@@ -189,10 +189,15 @@ sealed partial class ProjectedCallableEntries
     void DeclareFixedSlotForwarder(BirFileDeclaration[] files, IBirTypeDeclaration owner, BirFunctionDeclaration method,
         BirMethodImpl descriptor, ProjectedMethodPlan contract, NullableRepresentationFrame frame, string id, int[] exactLocations = null)
     {
-        // The selected interface owns the projected rows. The native virtual method
-        // remains the sole override point and takes one material argument per source parameter.
+        // Forward in the target MethodDef's physical order. A companion is a
+        // representation of its source argument, not another Kotlin parameter.
         var rows = method.TypeParams.Value;
-        var primary = Enumerable.Range(0, rows.Length).Select(i => new TypeNode.Tv("method", frame?.SourcePosition(i) ?? i)).ToArray();
+        var targetFrame = RepresentationsFor(method) ?? new NullableRepresentationFrame(rows.Length, []);
+        var slotFrame = frame ?? new NullableRepresentationFrame(contract.PrimaryArity, []);
+        var primary = Enumerable.Range(0, rows.Length).Select(i => {
+            var slot = targetFrame.PhysicalSlot(i);
+            return slotFrame.Variable(new TypeNode.Tv("method", slot.SourceIndex), slot.Representation);
+        }).ToArray();
         var actual = primary.Select(contract.NativeArgument).ToArray();
         var proofs = new List<BirMethodWitness>();
         var missing = new List<(int Position, TypeNode Bound)>();

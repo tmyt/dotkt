@@ -42,6 +42,9 @@ class ContextInterceptionContinuationInterceptor : ContinuationInterceptor {
 // therefore have to forward those distinct slots to Element's referenced stdlib DIMs.
 interface ContextInterceptionTransitiveElement : CoroutineContext.Element
 
+class ContextInterceptionDelegatingElement(delegate: ContextInterceptionTransitiveElement) :
+    ContextInterceptionTransitiveElement by delegate
+
 class ContextInterceptionTransitiveElementImplementation : ContextInterceptionTransitiveElement {
     companion object Key : CoroutineContext.Key<ContextInterceptionTransitiveElementImplementation>
     override val key: CoroutineContext.Key<*> get() = Key
@@ -135,6 +138,9 @@ class CoroutineContextInterceptionTests {
         assertEquals(EmptyCoroutineContext, e.minusKey(ContextInterceptionTransitiveElementImplementation.Key))
 
         assertEquals(true, contextInterceptionTransitiveGet(e, ContextInterceptionTransitiveElementImplementation.Key) === e)
+        val delegated: CoroutineContext.Element = ContextInterceptionDelegatingElement(e)
+        assertEquals(true, delegated[ContextInterceptionTransitiveElementImplementation.Key] === e)
+        assertEquals(null, delegated[ContinuationInterceptor])
     }
 
     @TestAttribute
