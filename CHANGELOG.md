@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.36 (2026-11-28)
+
+- A Kotlin class can again delegate to a subinterface of `CoroutineContext.Element`. Generic calls through the inherited interface slot retain the delegate's result (#2093).
+
 ## 0.9.35 (2026-11-28)
 
 - A call to a captured CLR generic method now forwards an independent `ref` argument to its original location, including an indexed array element (#1943).

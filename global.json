@@ -5,7 +5,7 @@
     "allowPrerelease": false
   },
   "msbuild-sdks": {
-    "DotKt.Sdk": "0.9.35",
-    "DotKt.Sdk.Mpp": "0.9.35"
+    "DotKt.Sdk": "0.9.36",
+    "DotKt.Sdk.Mpp": "0.9.36"
   }
 }
