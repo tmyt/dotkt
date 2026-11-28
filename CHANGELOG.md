@@ -5,6 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.35 (2026-11-28)
+
+- A call to a captured CLR generic method now forwards an independent `ref` argument to its original location, including an indexed array element (#1943).
+- A C# implementation reached through Kotlin virtual dispatch now sees current array elements without copying the array; an inherited Kotlin implementation retains Kotlin array semantics (#2071).
+- Under NativeAOT, ordinary Kotlin equality and hash dispatch honor the receiver's overrides when a collection also provides structural defaults (#2075).
+
 - Inherited generic methods can implement CLR interface slots when they admit the slot's type arguments. A base that disallows a supported stack-only argument, or a CLR base that imposes an additional special constraint, now requires an explicit implementation rather than emitting an unloadable class (#2081, #2087, #2089).
 - Kotlin overrides of CLR generic methods that accept stack-only type arguments now load and dispatch when called with a ref struct (#2077).
 - Kotlin generic overrides can construct a CLR generic class that requires multiple interfaces, retaining the caller's concrete type argument (#1966).
