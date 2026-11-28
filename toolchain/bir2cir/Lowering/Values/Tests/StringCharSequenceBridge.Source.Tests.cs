@@ -85,7 +85,9 @@ static partial class StringCharSequenceBridge
                 && ReferenceEquals(((BirExpressionStatement)method.Body.Value[11]).Expr.Value, arrayCast), "opaque restoration must be scalar/once only");
             Require(result.AppendedTypes is [var adapter] && ReferenceEquals(root.Types.Value[0], adapter)
                 && adapter.Name.Value == Adapter && adapter.Base.IsNull
-                && adapter.Methods.Value.Select(value => value.Name.Value).SequenceEqual(new[] { "get", "subSequence", "value", "length", "ToString" })
+                && adapter.Methods.Value.Select(value => value.Name.Value).SequenceEqual(new[] { "get", "subSequence", "value", "length", PhysicalWrap, "ToString" })
+                && adapter.Methods.Value[4] is { Static.Value: true, Virtual.Value: false, Vis.Value: "internal",
+                    Params.Value: [{ Type.Value: TypeNode.Fqn { Name: "object" } }], Ret.Value: TypeNode.Fqn { Name: CharSeq } }
                 && adapter.Ctors.Value[0].BaseArgs.IsNull && adapter.Ctors.Value[0].ThisArgs.IsNull
                 && adapter.Methods.Value[0].Mods.Value.Operator.Value && !adapter.Methods.Value[2].Attrs.IsPresent,
                 "single adapter declaration shape/order/presence");
