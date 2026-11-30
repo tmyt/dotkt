@@ -44,6 +44,33 @@ static partial class BottomCollectionNativeViews
         Require(blocked.OpaqueCollectionResult == null && escaped.Type.Value == canonical,
             "an escaping non-result use was silently rebound");
 
+        var sharedProducer = Read();
+        var sharedSlot = new BirVariable { Name = "shared", Type = canonical, Init = sharedProducer };
+        var transparent = new BirValueBlock { TransparentScope = true, Type = canonical,
+            Stmts = new IBirStatement[] { sharedSlot }, Result = new BirLocal { Name = "shared", Sty = canonical } };
+        var outsideRead = new BirLocal { Name = "shared", Sty = canonical };
+        var enclosing = new BirBlock { Body = new IBirStatement[] {
+            new BirExpressionStatement { Expr = transparent },
+            new BirExpressionStatement { Expr = new BirCallStatic { Method = "Consume", Ret = Obj,
+                Args = new IBirExpression[] { outsideRead } } } } };
+        PlanOpaqueCollectionOperand(transparent);
+        Require(sharedProducer.OpaqueCollectionResult == null && sharedSlot.Type.Value == canonical
+            && outsideRead.Sty.Value == canonical
+            && ReferenceEquals(((BirExpressionStatement)enclosing.Body.Value[0]).Expr.Value, transparent),
+            "a transparent prefix storage escaped the operand's ownership boundary");
+
+        // Transparency itself does not forbid the conversion. An actual outer
+        // expression scope contains all reads and owns the original local.
+        var ownedProducer = Read();
+        var ownedSlot = new BirVariable { Name = "owned", Type = canonical, Init = ownedProducer };
+        var ownedPrefix = new BirValueBlock { TransparentScope = true, Type = canonical,
+            Stmts = new IBirStatement[] { ownedSlot }, Result = new BirLocal { Name = "owned", Sty = canonical } };
+        var ownedBlock = new BirValueBlock { Type = canonical, Stmts = Array.Empty<IBirStatement>(), Result = ownedPrefix };
+        PlanOpaqueCollectionOperand(ownedBlock);
+        Require(ownedProducer.OpaqueCollectionResult == native && ownedSlot.Type.Value == Obj
+            && ownedBlock.Type.Value == Obj && ownedPrefix.Type.Value == Obj,
+            "a transparent result prefix lost its actual enclosing expression scope");
+
         var outer = Read(); var inner = Read();
         var outerSlot = new BirVariable { Name = "same", Type = canonical, Init = outer };
         var innerSlot = new BirVariable { Name = "same", Type = canonical, Init = inner };

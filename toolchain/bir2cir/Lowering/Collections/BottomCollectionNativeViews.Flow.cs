@@ -17,7 +17,8 @@ static partial class BottomCollectionNativeViews
         var containers = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
         var native = new Dictionary<BirGraphValue, TypeNode>(ReferenceEqualityComparer.Instance);
         var cache = new Dictionary<BirGraphValue, bool>(ReferenceEqualityComparer.Instance);
-        Scan(operand, new(StringComparer.Ordinal), null);
+        var owned = new HashSet<BirVariable>(ReferenceEqualityComparer.Instance);
+        Scan(operand, new(StringComparer.Ordinal), null, false);
         if (!Result(operand)) return;
         foreach (var variable in variables)
             foreach (var (use, parent) in uses.GetValueOrDefault(variable) ?? [])
@@ -41,7 +42,7 @@ static partial class BottomCollectionNativeViews
             node.OpaqueCollectionResult = physical;
         }
 
-        void Scan(BirGraphValue node, Dictionary<string, BirVariable> scope, BirGraphValue parent)
+        void Scan(BirGraphValue node, Dictionary<string, BirVariable> scope, BirGraphValue parent, bool ownsScope)
         {
             if (node is null or IBirExecutablePayload or BirFunctionDeclaration or BirConstructor or IBirTypeDeclaration) return;
             if (node is BirLocal { Name.HasValue: true } read && scope.TryGetValue(read.Name.Value, out var declaration))
@@ -53,22 +54,24 @@ static partial class BottomCollectionNativeViews
                 Use(stored, write, parent);
             if (node is BirVariable variable)
             {
-                Scan(variable.Init.OrDefault() as BirGraphValue, scope, variable);
+                Scan(variable.Init.OrDefault() as BirGraphValue, scope, variable, ownsScope);
                 if (variable.Name.HasValue) scope[variable.Name.Value] = variable;
+                if (ownsScope) owned.Add(variable);
                 return;
             }
             if (node is BirValueBlock block)
             {
                 var nested = block.TransparentScope.OrDefault() ? scope : new(scope, StringComparer.Ordinal);
-                foreach (var statement in block.Stmts.OrEmpty()) Scan((BirGraphValue)statement, nested, block);
-                Scan(block.Result.OrDefault() as BirGraphValue, nested, block);
+                var nestedOwnsScope = ownsScope || !block.TransparentScope.OrDefault();
+                foreach (var statement in block.Stmts.OrEmpty()) Scan((BirGraphValue)statement, nested, block, nestedOwnsScope);
+                Scan(block.Result.OrDefault() as BirGraphValue, nested, block, nestedOwnsScope);
                 return;
             }
             var fields = new Dictionary<string, Dictionary<string, BirVariable>>(StringComparer.Ordinal);
             node.VisitOwnChildSlots((field, role, child) => {
                 if (role != BirGenericFrameRole.Lexical) return;
                 if (!fields.TryGetValue(field, out var nested)) fields[field] = nested = new(scope, StringComparer.Ordinal);
-                Scan(child.Value, nested, node);
+                Scan(child.Value, nested, node, ownsScope);
             });
         }
 
@@ -84,7 +87,11 @@ static partial class BottomCollectionNativeViews
             if (node is BirLocal local)
             {
                 results.Add(local);
-                if (!bindings.TryGetValue(local, out var variable) || !Result(variable.Init.OrDefault() as BirGraphValue)) return false;
+                // A transparent prefix belongs to its enclosing lexical scope.
+                // Outside reads are not visible to this operand-only plan, so
+                // it may change storage only under an actual scope it owns.
+                if (!bindings.TryGetValue(local, out var variable) || !owned.Contains(variable)
+                    || !Result(variable.Init.OrDefault() as BirGraphValue)) return false;
                 variables.Add(variable);
                 return true;
             }
