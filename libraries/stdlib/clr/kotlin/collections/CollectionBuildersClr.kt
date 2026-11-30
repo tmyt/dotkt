@@ -1,12 +1,13 @@
 package kotlin.collections
 
 @PublishedApi
-internal class ClrListBuilder<E>(private val elements: ArrayList<E>) : AbstractMutableList<E>() {
+internal class ClrListBuilder<E>(capacity: Int) : AbstractMutableList<E>() {
+    private val elements = ArrayList<E>(capacity)
     private val access = BuilderAccess()
 
     fun build(): List<E> {
         access.complete()
-        return BuiltList(elements)
+        return BuiltList(elements) as Any as List<E>
     }
 
     override val size: Int get() = elements.size
@@ -47,9 +48,18 @@ internal class ClrListBuilder<E>(private val elements: ArrayList<E>) : AbstractM
     override fun retainAll(elements: Collection<E>): Boolean = bulk { this.elements.retainAll(elements) }
 }
 
-private class BuiltList<E>(private val elements: ArrayList<E>) : AbstractList<E>(), RandomAccess {
-    override val size: Int get() = elements.size
-    override fun get(index: Int): E = elements[index]
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.List")
+private abstract class NativeListStorage<E> : System.Collections.Generic.IList<E>
+
+@kotlin.clr.ClrTypeAlias("System.Collections.ObjectModel.ReadOnlyCollection")
+private open class ReadOnlyListStorage<E>(elements: System.Collections.Generic.IList<E>)
+
+private class BuiltList<E>(private val elements: ArrayList<E>) :
+    ReadOnlyListStorage<E>(elements as Any as NativeListStorage<E>),
+    DotKt.Runtime.CompilerServices.KotlinListClassifier, RandomAccess {
+    override fun equals(other: Any?): Boolean = elements == other
+    override fun hashCode(): Int = elements.hashCode()
+    override fun toString(): String = elements.toString()
 }
 
 // Iterators and mutable entries can outlive the action. They share the builder's write permission,
