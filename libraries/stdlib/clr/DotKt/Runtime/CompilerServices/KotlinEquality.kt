@@ -129,7 +129,7 @@ internal fun classifyEqualityType(value: Any, type: StarProjectionType): Equalit
     return EqualityTypePlan(-1, null, true, true)
 }
 
-private fun equalityView(value: Any, family: Int, storage: StarProjectionType?): StarProjectionType? {
+private fun equalityView(value: Any, family: Int, storage: StarProjectionType?, includeRawList: Boolean = false): StarProjectionType? {
     if (storage == null) {
         var base: StarProjectionType? = value.starProjectionRuntimeType()
         val definitions = when (family) { 0 -> listEqualityStorage; 1 -> setEqualityStorage; else -> mapEqualityStorage }
@@ -151,7 +151,8 @@ private fun equalityView(value: Any, family: Int, storage: StarProjectionType?):
         1 -> "System.Collections.Generic.ISet`1"
         else -> "System.Collections.Generic.IDictionary`2"
     }
-    if (storage == null) return findErasedProjectedView(value, preferred, fallback, failOnAmbiguity = false)
+    if (storage == null) return findErasedProjectedView(value, preferred, fallback,
+        failOnAmbiguity = false, includeRawList = includeRawList)
     // The bound base fixes the family and exact interface identity. Native
     // reimplementation of THAT interface remains virtual; unrelated faces do
     // not change the default. Do not reconstruct private native storage.
@@ -270,4 +271,37 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     } finally {
         disposeEnumerator(first)
     }
+}
+
+@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+    System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
+internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<*>): Boolean {
+    val count = left.size
+    if (right is KotlinListClassifier) {
+        // A CLR subclass can add unrelated interfaces to a Kotlin skeletal
+        // implementation. The Kotlin declaration still owns size and iterator.
+        val skeletal = right as? AbstractCollection<*>
+        if (count != (if (skeletal != null) skeletal.size else right.size)) return false
+        val peer = if (skeletal != null) skeletal.iterator() else right.iterator()
+        val own = left.iterator()
+        while (own.hasNext()) if (!kotlinEquals(own.next(), peer.next())) return false
+        return true
+    }
+    val view = equalityView(right, 0, null, includeRawList = true) ?: return false
+    if (count != (if (view.isGenericType) equalityCount(right, view)
+        else (right as kotlin.collections.ClrRawCollection).count())) return false
+    val get = if (view.isGenericType) projectedFamilyEnumeratorMethod(view) else null
+    val current = if (get == null) null else erasedProjectedMethod(get.returnType, "get_Current", 0)
+    val peer = if (get == null) (right as kotlin.collections.ClrRawEnumerable).GetEnumerator()
+        else invokeEquality(get, right, equalityNoArguments) as ClrRawEnumerator
+    try {
+        val own = left.iterator()
+        while (own.hasNext()) {
+            val value = own.next()
+            if (!peer.MoveNext()) throw NoSuchElementException()
+            val other = if (current == null) peer.current() else invokeEquality(current, peer, equalityNoArguments)
+            if (!kotlinEquals(value, other)) return false
+        }
+        return true
+    } finally { disposeEnumerator(peer) }
 }
