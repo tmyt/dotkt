@@ -74,9 +74,18 @@ static partial class DefaultArgSplice
         var file = new BirFileDeclaration { FileClass = "FrameDefaults", Methods = new[] { declaration, caller }, Types = Array.Empty<IBirTypeDeclaration>() };
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         var policy = GenericRepresentationPolicy.CreateSource(new[] { file }, new Dictionary<string, string>(), refs);
-        var restore = PrepareInlineDefaults(new[] { file }, refs);
+        var materializedSources = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
+        var restore = PrepareInlineDefaults(new[] { file }, refs, source => {
+            if (!materializedSources.Add(source))
+                throw new InvalidOperationException("Materialized default source was admitted twice");
+            return source;
+        });
         var preparedClosure = (BirNewClosure)call.PreparedDefaults.Value[1];
         var preparedSuspend = (BirNewSuspendLambda)call.PreparedDefaults.Value[2];
+        if (materializedSources.Count != 2 || !materializedSources.Contains(preparedClosure)
+            || !materializedSources.Contains(preparedSuspend) || materializedSources.Contains(sourceClosure)
+            || materializedSources.Contains(sourceSuspend))
+            throw new InvalidOperationException("Default admission did not report the actual independently materialized source occurrences");
         var stagedClosure = file.Types.Value.OfType<BirClassDefinition>().Single(type => type.Name.Value == ((TypeNode.Fqn)preparedClosure.ClosureType.Value).Name);
         var stagedSuspend = file.Methods.Value.Single(method => method.DeclarationId.OrDefault() == preparedSuspend.DeclarationId.Value);
         if (call.Args.Value[1] != null || call.Args.Value[2] != null || call.PreparedDefaults.Value[0] != null

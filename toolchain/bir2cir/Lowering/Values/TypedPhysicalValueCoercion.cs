@@ -30,6 +30,7 @@ static partial class TypedPhysicalValueCoercion
             DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations),
             LocalFunctionRuntime = roots.Any(root => root.FileClass.OrDefault() == FunctionValueRepresentation.FunctionRuntime),
             LocalArrayRuntime = roots.Any(root => root.FileClass.OrDefault() == ArrayRuntime),
+            LocalCollectionCopyRuntime = roots.Any(root => root.FileClass.OrDefault() == "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt"),
         };
         if (localCarriers != null)
             foreach (var (owner, carrier) in localCarriers) index.CarrierClasses[carrier] = owner;
@@ -39,9 +40,7 @@ static partial class TypedPhysicalValueCoercion
             index.ArrayNames = new BirTemporaryNames(root);
             RewriteMembers(root.Fields.OrEmpty(), [], root.Methods.OrEmpty(),
                 root.FileClass.HasValue ? new TypeNode.Fqn(root.FileClass.Value) : null, index);
-            // Adapters appended by a constructor also have a native result
-            // boundary. Visit each appended declaration once, in creation order.
-            for (var i = 0; i < root.Types.OrEmpty().Length; i++) RewriteType(root.Types.Value[i], index);
+            foreach (var type in root.Types.OrEmpty()) RewriteType(type, index);
         }
     }
 
@@ -90,6 +89,7 @@ static partial class TypedPhysicalValueCoercion
         internal bool ReferenceBuild;
         internal bool LocalFunctionRuntime;
         internal bool LocalArrayRuntime;
+        internal bool LocalCollectionCopyRuntime;
         internal ReferenceMetadataIndex References;
         BirMemberReference isValueType;
         internal BirNativeInstance IsValueType(TypeNode variable) =>

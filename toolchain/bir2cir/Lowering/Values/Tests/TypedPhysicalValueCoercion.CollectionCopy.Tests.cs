@@ -27,19 +27,20 @@ static partial class TypedPhysicalValueCoercion
         CoerceConstructorArguments(copy, scope, index);
         if (copy.KotlinCollectionCopy.IsPresent || copy.Args.Value[0] is not BirValueBlock snapshot
             || snapshot.Stmts.Value.Single() is not BirVariable { Init.Value: BirCast input }
-            || snapshot.Result.Value is not BirConditional { Cond.Value: BirIsInstance invariant,
-                Else.Value: BirGenericStatic { MemberRef.HasValue: true } view }
+            || snapshot.Result.Value is not BirConditional { Cond.Value: BirBinaryOperation { Op.Value: "==" },
+                Then.Value: BirCast, Else.Value: BirConditional { Cond.Value: BirIsInstance invariant,
+                    Else.Value: BirGenericStatic { MemberRef.HasValue: true } view } }
             || view.TypeArgs.Value.Single() != element || view.Ret.Value != enumerable
             || invariant.Type.Value != new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { element })
-            || view.Args.Value.Single() is not BirNew { LocalCtorIndex.Value: 0 }
+            || view.Args.Value.Single() is not BirCast { Type.Value: var raw,
+                E.Value: BirCallStatic { Method.Value: "collectionCopySource", MemberRef.HasValue: true } prepared }
+            || raw != RawEnumerable || prepared.Args.Value is not [BirLocal, BirClassReference { Type.Value: var witness }]
+            || witness != enumerable
             || !ReferenceEquals(input.E.Value, source))
             throw new InvalidOperationException("Selected copy did not MOVE the source into the exact physical element witness");
-        if (document.Types.Value.Single() is not BirClassDefinition facade || !facade.Interfaces.Value.SequenceEqual(new[] { RawEnumerable })
-            || facade.Methods.Value.Single().Body.Value.Single() is not BirReturn { Value.Value: BirNativeInstance forward }
-            || forward.Type.Value != RawEnumerable || forward.Ret.Value != RawEnumerator
-            || !facade.InterfaceSlotRefs.Value.Single().Slots.Value.Single().StructurallyEquals(forward.MemberRef.Value))
-            throw new InvalidOperationException("Collection copy reused a generic ordinary-element enumerator instead of the raw source protocol");
-        _ = new TypedCirProjection(new HashSet<string> { facade.Name.Value },
+        if (document.Types.OrEmpty().Length != 0 || prepared.MemberRef.Value.Assembly.Value != "DotKt.Stdlib")
+            throw new InvalidOperationException("Collection copy bypassed the shared runtime cursor selection or fabricated a local source facade");
+        _ = new TypedCirProjection(new HashSet<string>(),
             new BirTypeLowering.PhysicalTypeContext(refBuild: false)).ProjectCirFileDeclaration(document);
         var normalized = copy.DeepClone();
         CoerceConstructorArguments(copy, scope, index);
@@ -59,8 +60,8 @@ static partial class TypedPhysicalValueCoercion
             KotlinCollectionCopy = true };
         CoerceConstructorArguments(physicalCopy, scope, index);
         if (physicalCopy.KotlinCollectionCopy.IsPresent || physicalCopy.Args.Value[0] is not BirValueBlock
-            || document.Types.Value.Length != 1)
-            throw new InvalidOperationException("Physical alias-copy fact was not consumed using the one module-local raw facade");
+            || document.Types.OrEmpty().Length != 0)
+            throw new InvalidOperationException("Physical alias-copy fact was not consumed using the same runtime selection contract");
         var comparerType = new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer", new[] { element });
         var comparer = new BirCallStatic { Method = "comparer", Ret = comparerType, Args = Array.Empty<IBirExpression>() };
         var set = new TypeNode.Fqn("System.Collections.Generic.HashSet", new[] { element });

@@ -111,10 +111,36 @@ sealed partial class AliasConstructorDelegationExpansion
                     new BirExpressionStatement { Expr = unselected },
                 } } },
         };
-        Collect(new[] { root }, ReferenceMetadataIndex.Build(Array.Empty<string>()), _ => false, false);
+        var reference = (BirFileDeclaration)root.DeepClone();
+        var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        Collect(new[] { reference }, references, _ => false, true);
+        var retained = (BirNew)((BirExpressionStatement)reference.Methods.Value[0].Body.Value[0]).Expr.Value;
+        if (retained.ConstructorDeclarationId.IsPresent || retained.KotlinCollectionCopy.IsPresent
+            || ((BirClassDefinition)reference.Types.Value[0]).Ctors.Value[0].DeclarationId.Value != "copy")
+            throw new InvalidOperationException("Reference alias identity consumption changed or acquired a runtime conversion");
+        var expansion = Collect(new[] { root }, references, _ => false, false);
         if (!copy.KotlinCollectionCopy.OrDefault() || ordinary.KotlinCollectionCopy.IsPresent || unselected.KotlinCollectionCopy.IsPresent
             || copy.ConstructorDeclarationId.IsPresent || ordinary.ConstructorDeclarationId.IsPresent)
             throw new InvalidOperationException("Collection-copy admission did not use the selected source constructor contract");
+        var later = Construction("copy");
+        later.ArgTypes = new[] { (TypeNode)new TypeNode.Fqn("kotlin.collections.Collection", new[] { element }) };
+        var admitted = expansion.ApplyMaterialized(later);
+        if (!ReferenceEquals(admitted, later) || !later.KotlinCollectionCopy.OrDefault() || later.ConstructorDeclarationId.IsPresent)
+            throw new InvalidOperationException("Materialized source default missed the same selected constructor admission");
+        var selected = expansion.SelectAdapter("CopyAlias", new[] {
+            (TypeNode)new TypeNode.Fqn("kotlin.collections.Collection", new[] { element }) }, new[] { element });
+        if (!selected.TerminalCollectionCopy.OrDefault())
+            throw new InvalidOperationException("Open terminal copy contract was lost during specialization");
+        var fixedCollection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { new TypeNode.Fqn("System.String") });
+        var fixedAlias = (BirClassDefinition)((BirGraphValue)root.Types.Value[0]).DeepClone();
+        fixedAlias.Name = "FixedAlias";
+        fixedAlias.Ctors = new[] { new BirConstructor { DeclarationId = "fixed", Params = new[] {
+            new BirParameter { Name = "source", Type = fixedCollection } }, Body = Array.Empty<IBirStatement>() } };
+        var fixedExpansion = Collect(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { fixedAlias } } },
+            references, _ => false, false);
+        if (fixedExpansion.SelectAdapter("FixedAlias", new TypeNode[] { fixedCollection },
+                new TypeNode[] { new TypeNode.Fqn("System.String") }).TerminalCollectionCopy.IsPresent)
+            throw new InvalidOperationException("Coincidentally equal closed types invented an open copy-constructor contract");
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
         {
             var payload = Payload(Array.Empty<string>(), Array.Empty<TypeNode>(), Array.Empty<IBirStatement>(),
@@ -122,6 +148,8 @@ sealed partial class AliasConstructorDelegationExpansion
             if (((BirNew)ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, payload)).Arguments.Value[0])
                     .KotlinCollectionCopy.OrDefault() != true)
                 throw new InvalidOperationException("Selected collection-copy fact was lost in an executable carrier");
+            if (!ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, selected)).TerminalCollectionCopy.OrDefault())
+                throw new InvalidOperationException("Open terminal copy contract was lost in a constructor adapter carrier");
         }
     }
 
