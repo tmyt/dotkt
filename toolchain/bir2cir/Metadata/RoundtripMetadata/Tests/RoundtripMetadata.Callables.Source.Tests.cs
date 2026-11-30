@@ -119,7 +119,9 @@ static partial class RoundtripMetadata
         ExpectNames(parameter.Attrs.Value, ANullable, AKType, AKSuspendFn, AKNullableGen, "Probe.User", AKCtxFnType, AKCtxParam, AKExtReceiver, AKCollIdentity);
         ExpectNames(property.Attrs.Value, ANullable, AKSuspendFn, AKType, AKNullableGen, "Probe.User");
         ExpectNames(field.Attrs.Value, ANullable, AKReadOnly, AKType, AKSuspendFn, AKNullableGen, "Probe.User");
-        ExpectNames(method.RetAttrs.Value, AKType, ANullable, AKSuspendFn, AKCtxFnType, AKNothing, AKNullableGen, AKCollIdentity);
+        ExpectNames(method.RetAttrs.Value, "Probe.User", AKType, ANullable, AKSuspendFn, AKCtxFnType, AKNothing, AKNullableGen, AKCollIdentity);
+        if (!ReferenceEquals(method.RetAttrs.Value[0], user))
+            throw new InvalidOperationException("Callable metadata replaced an existing return attribute");
         foreach (var attribute in parameter.Attrs.Value.Concat(property.Attrs.Value).Concat(field.Attrs.Value).Concat(method.RetAttrs.Value))
             if (AttributeName(attribute) is var name && (name == AKType || name == AKNullableGen || name == AKSuspendFn || name == AKCollIdentity))
                 ExpectBinaryTypePayload(attribute, sourceType);
