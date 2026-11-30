@@ -104,6 +104,10 @@ open class BidirectionalPropertyBase(open var value: Int) {
     open fun set_value(next: Int) { value = next + 100 }
 }
 
+class KotlinPropertyOnlyOverride : BidirectionalPropertyBase(0) {
+    override var value: Int = 12
+}
+
 interface BidirectionalPropertyInterface {
     var value: Int
     fun get_value(): Int

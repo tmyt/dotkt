@@ -6,7 +6,7 @@ using DotKt.Bir;
 
 // W1-S4 (#46/#183) — RESOLVED-CLR-IR carry for the DECLARATION-SIDE override base slot. A Kotlin class member that
 // overrides a .NET base-CLASS virtual accessor (`override val message` on a `kotlin.Exception`->System.Exception base:
-// prop_get<message> plus `pendingOverrideOwner`="System.Exception" and `pendingOverrideMember`="get_Message" from
+// `pendingOverrideOwner`="System.Exception" and `pendingOverrideMember`="get_Message" from
 // DeclarationRename) needs ilemit to
 // `DefineMethodOverride` against the EXACT base virtual so the emitted method reuses the base vtable slot (else a fresh
 // newslot is minted and `callvirt System.Exception::get_Message` binds the base value, not the override).

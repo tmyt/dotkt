@@ -1539,23 +1539,19 @@ equality or the result of casting the raw token to `System.Type`.
 ## 5h. An auto-property's backing field is a compiler-generated `<Name>k__BackingField` (#228)
 
 An **accessor-routed** Kotlin property becomes a real CLR property (`Name` + dedicated
-`prop_get<Name>`/`prop_set<Name>` methods); its storage is
+getter/setter methods); its storage is
 emitted as a non-public field named **`<Name>k__BackingField`**, stamped
 `[System.Runtime.CompilerServices.CompilerGenerated]` — the same convention and attribute `csc` uses for a C#
 auto-property. Kotlin/JVM instead names the field after the property, which on the CLR would put a property and a field
 of the SAME name on one type: reflection-driven .NET libraries group candidate members by name and cannot resolve that
 pair (Newtonsoft's `SerializeObject` silently returned `{}`, and the round-trip back threw).
 
-The non-C# accessor spelling is intentional: it keeps a source function named `get_Name`/`set_Name` in a distinct CLR
-method domain. The CLR Property row names the actual methods through MethodSemantics, so `PropertyInfo.GetMethod`/
-`SetMethod`, normal C#/F# property access, and metadata-driven consumers use the property normally. Code that bypasses
-the Property row and searches for `Type.GetMethod("get_Name")` observes the different physical name; that convention
-is not the identity of a DotKt property.
-
-The angle brackets are the unspeakable boundary: Kotlin rejects `<` and `>` even inside a backtick-quoted identifier,
-so source code cannot declare a function in the compiler-reserved `prop_get<…>` / `prop_set<…>` method domain.
-Same-kind declarations that become identical only after CLR erasure are outside this accessor naming rule.
-They use the general declaration-identity binding and physical signature allocation rules.
+Accessors normally use `get_Name` / `set_Name`. A native base override keeps the selected CLR accessor name,
+even when a Kotlin function would otherwise take that same signature. The function keeps its Kotlin name;
+when it implements a distinct interface slot, the implementation is mapped explicitly. A freely named accessor
+that collides with a reserved function name may itself receive a distinct physical name instead.
+The CLR Property row identifies its actual MethodDefs through MethodSemantics, not their spelling.
+Same-kind declarations that become identical only after CLR erasure use the same declaration-identity allocation.
 
 **Framing:** interop-first, CLR-native. The name is un-writable in Kotlin: even backtick-quoted, the frontend rejects
 ``var `<Value>k__BackingField` = 0`` with *"name contains illegal characters: <>"* — so it can never collide with, or be
@@ -1605,8 +1601,8 @@ counted only the regular parameters on one side of a call produced a short argum
 `InvalidProgramException` at run, or (for a generic context type) a silent `null` argument.
 
 A **property** with context parameters is the same rule applied to its accessors: `context(s: Scale) val gauge`
-emits `prop_get<gauge>(Scale)`, and `context(s: Scale) val Int.bumped` emits
-`prop_get<bumped>(int __self, Scale)`. A TOP-LEVEL one is a pair of dedicated `prop_get`/`prop_set` statics on the
+emits `get_gauge(Scale)`, and `context(s: Scale) val Int.bumped` emits
+`get_bumped(int __self, Scale)`. A TOP-LEVEL one is a pair of getter/setter statics on the
 file class and no CLR property at all; a MEMBER one additionally gets a
 CLR property whose accessors take those arguments — a *parameterized* property, exactly as a member extension
 property (`class C { val T.p }`) already produced. Reflection therefore reports one index parameter for it, which is
@@ -1715,8 +1711,9 @@ property access, and callable reference.
 
 `kotc` writes that selected declaration identity into BIR. `bir2cir` lowers an isolated signature projection to find
 the declarations that actually collide. An explicit function/accessor `@ClrName` is authoritative, whether or not
-a collision occurs; function/accessor `@JvmName` has the same physical effect. Otherwise user MethodDef names stay
-unchanged: the compiler does not repair collisions with declaration-ID hashes or declaration-order suffixes.
+a collision occurs; function/accessor `@JvmName` has the same physical effect. Freely named MethodDefs retain their
+preferred name unless the final signatures collide. A disambiguated method is selected by declaration identity;
+irreconcilable fixed slots or explicit names are not silently renamed.
 Declarations and uses follow the same authoritative identity map, never a fresh search of the erased overload set.
 A declaration in an erased collision set additionally carries its pre-erasure Kotlin parameter and return types in
 `[KotlinDeclarationIdentity]`; `dll2klib` uses those facts to restore the original overload set and identity in a
@@ -1742,10 +1739,9 @@ the exact selected MethodDef across DLLs. C# overload resolution does not use th
 otherwise equal signatures; a C# caller can therefore require distinct explicit `@ClrName` names. Ordinary CLR APIs
 are not projected into a different Kotlin type by this rule.
 
-Unresolved collisions still require distinct explicit names: for example `String`/`String?` or identical parameter
-types and bounds under an explicitly shared CLR name. An open/override family needs one slot-wide physical representation;
-until such a family has a complete rule, a duplicate projected signature fails closed instead of being modified or
-renamed independently. `ilemit` receives the completed signatures and names and rejects duplicates, never applying
+Two explicit names cannot reserve the same signature, even when Kotlin distinguishes the parameters
+by nullability. An override must continue to implement its selected slot; a derived declaration cannot independently
+rename a fixed class override to escape a collision. `ilemit` receives the completed signatures and names and rejects duplicates, never applying
 a late `$dupN` repair or reselecting an overload.
 
 ## 7. Default arguments — a two-tier rule (native metadata, else a carried BIR expression)
@@ -3179,12 +3175,11 @@ representation seams, and ilemit only emits the declarations and MethodImpl desc
 Referenced suspend declarations are not routed through this bridge path until their logical result is carried
 explicitly (#511); bir2cir does not reconstruct that missing Kotlin fact from the physical `Task<T>` signature.
 
-### Two declarations that erase to one signature are REFUSED, never renamed
+### Erasure collisions are resolved by declaration identity
 
-`fun f(x: T?)` and `fun f(x: Any?)` on the same owner are different Kotlin types and Kotlin's own resolution tells
-them apart, but both emit `f(object)`: one CLR signature, one of the two unreachable, and whichever the emitter binds
-answers every call. That is a program with no valid CIL lowering, so it is **refused**, naming both source signatures
-and the signature they collapse onto. It is never resolved by silently renaming one of them.
+If Kotlin selects different declarations but their parameter and return types erase to the same CLR signature,
+bir2cir allocates different MethodDef names and binds each call to its selected declaration. A collision is
+refused if neither name can change, for example when both declarations explicitly request the same CLR name.
 
 Method **generic arity is part of the signature** (ECMA-335 I.8.6.1.6), so the neighbouring pair does *not* collide and
 keeps compiling: `fun <T> f(x: T?)` beside `fun f(x: Any?)` is two slots, and Kotlin reaches the generic one through

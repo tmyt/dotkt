@@ -49,6 +49,7 @@ static partial class DeclarationRename
                     if (!inInterface)
                     {
                         var nativeSlot = ResolveNetClassSlot(Overrides(method.Overrides.Value), Callable(method, ownerFrame), refs);
+                        if (property) method.Name = nativeSlot?.Accessor ?? slot;
                         if (nativeSlot == null && method.Vis.IsPresent) method.Vis = "public";
                         // A virtual class accessor needs the exact base operand
                         // for MethodImpl binding, not implicit interface naming.

@@ -35,7 +35,7 @@ if polymorphic:
     calls = [node for node in nodes if node.get("k") == "callInstance"
              and node.get("memberRef", {}).get("assembly") == "DotKt.Stdlib"
              and node["memberRef"].get("declaringType") == {"t": "fqn", "name": "dotkt$CharSequence"}]
-    for name in ("prop_get<length>", "get"):
+    for name in ("get_length", "get"):
         selected = [node for node in calls if node["memberRef"].get("name") == name]
         assert any(node.get("recv", {}).get("k") == "new"
                    and node["recv"].get("type") == {"t": "fqn", "name": "dotkt$StringCharSequence"}

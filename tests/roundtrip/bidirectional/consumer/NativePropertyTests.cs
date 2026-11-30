@@ -27,6 +27,16 @@ public class NativePropertyTests
         native.Item = second;
         Assert.That(item.GetValue(instance), Is.SameAs(second));
         Assert.That(instance.Caption, Is.EqualTo("override"));
+        var byName = typeof(ExportedNativeProperties).GetMethod("get_Caption",
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, Type.EmptyTypes);
+        Assert.That(byName, Is.EqualTo(typeof(ExportedNativeProperties).GetProperty("Caption")!.GetMethod));
+        Assert.That(native.Caption, Is.EqualTo("override"));
+        CaptionBase inherited = new IndependentCaption();
+        Assert.That(inherited.Caption, Is.EqualTo("base"));
+        Assert.That(((ICaptionMethod)instance).get_Caption(), Is.EqualTo("ordinary function"));
+        Assert.That(NativePropertiesKt.callOrdinaryCaption(instance), Is.EqualTo("ordinary function"));
+        Assert.That(typeof(ExportedNativeProperties).GetMethod("get_Caption", new[] { typeof(int) })!
+            .Invoke(instance, new object[] { 7 }), Is.EqualTo(7));
         Assert.That(typeof(ExportedNativeProperties).GetProperty("Caption")!.GetValue(instance), Is.EqualTo("override"));
         var restricted = typeof(ExportedNativeProperties).GetProperty("ProtectedValue",
             BindingFlags.Instance | BindingFlags.NonPublic)!;

@@ -1,6 +1,15 @@
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
+private fun Collection<Int>.erasedReceiver(): Int = 1
+private fun Collection<Int>?.erasedReceiver(): Int = 2
+
+private class ExplicitNameCollision {
+    @kotlin.clr.ClrName("run") fun selected(): Int = 7
+    fun run(): Int = 8
+    fun run(value: Int): Int = value
+}
+
 private var propertyAccessorTopStorage: Int = 1
 var propertyAccessorTopValue: Int
     get() = propertyAccessorTopStorage
@@ -145,6 +154,18 @@ private class SiblingDefaultInstance : SiblingIntDefault, SiblingTagged<Int> {
 }
 
 class PropertyAccessorCollisionTests {
+    @TestAttribute
+    fun identicalClrSignaturesKeepKotlinOverloadSelection() {
+        val present: Collection<Int> = listOf(7)
+        val optional: Collection<Int>? = present
+        assertEquals(1, present.erasedReceiver())
+        assertEquals(2, optional.erasedReceiver())
+        val exact = ExplicitNameCollision()
+        assertEquals(7, exact.selected())
+        assertEquals(8, exact.run())
+        assertEquals(9, exact.run(9))
+    }
+
     @TestAttribute
     fun propertiesAndSourceShapedFunctionsKeepDistinctPhysicalBodies() {
         propertyAccessorTopValue = 6

@@ -199,12 +199,11 @@ static partial class KotlinOverrideSlotBridge
                 // A generated existential slot carries its source-property association only as metadata; its
                 // compiler-assigned `$star$...` name is already the physical declaration and bypasses this ordinary
                 // source-property allocation.
-                else if (propertyName != null && explicitDescriptorMember == null
+                else if (propertyName != null && name == propertyName && explicitDescriptorMember == null
                     && !slot.PropertyCarrierPresent)
                 {
-                    // The local declaration is allocated later, but its accessor role is still an explicit semantic
-                    // fact here. Project the descriptor through the same one-way name allocator now; waiting until
-                    // final CIR would leave only the physical spelling and force a forbidden reverse parse.
+                    // Only a not-yet-allocated declaration needs its default.
+                    // An existing physical name may come from a selected base or interface slot.
                     descriptorMember = KotlinPropertyAccessors.PhysicalName(propertyName, accessorKind);
                 }
                 var slotHasDefault = supIsInterface && !slot.Abstract

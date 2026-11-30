@@ -52,7 +52,7 @@ internal static class RepresentationTypeMetadataInspector
                 if (name == "get")
                     Require(count == 1 && Primitive(metadata, ref signature, referenceSignature, "kotlin.Char", SignatureTypeCode.Char)
                         && Primitive(metadata, ref signature, referenceSignature, "kotlin.Int", SignatureTypeCode.Int32), "indexer signature changed");
-                else if (name == "prop_get<length>")
+                else if (name == "get_length")
                     Require(count == 0 && Primitive(metadata, ref signature, referenceSignature, "kotlin.Int", SignatureTypeCode.Int32),
                         "length signature changed");
                 else

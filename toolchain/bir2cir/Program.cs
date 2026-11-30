@@ -1111,12 +1111,13 @@ sealed class Pipeline
         var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs);
         DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { });
         DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes);
+        var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
+        var declarationPhysicalNames = DeclarationIdentityBinding.AllocatePhysicalNames(
+            declarationCollisionSources, out var declarationSemanticCarrierIds, collisionDisplacements);
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
             suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
-            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor));
+            descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements);
         nativeProofs.ApplyRefLikeOverrideRows();
-        var declarationPhysicalNames = DeclarationIdentityBinding.AllocatePhysicalNames(
-            declarationCollisionSources, out var declarationSemanticCarrierIds);
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, refs, suspendTransitions.ReportPhysicalIdentityConsumption);
         KotlinPropertyAccessors.FinalizePhysicalProperties(captured);

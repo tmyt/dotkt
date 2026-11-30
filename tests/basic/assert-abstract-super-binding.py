@@ -83,7 +83,7 @@ for name in derived_names:
 
 cir_expected = {
     "inheritedMethod": "RuntimeTypesSuperMethodBase",
-    "prop_get<inheritedProperty>": "RuntimeTypesSuperPropertyBase",
+    "get_inheritedProperty": "RuntimeTypesSuperPropertyBase",
 }
 for method, owner in cir_expected.items():
     matches = [call for call in cir_calls if call.get("method") == method]

@@ -222,8 +222,8 @@ def validate_sources() -> list[str]:
                 if line.lstrip().startswith("//"):
                     continue
                 if file == allocator and line.strip() in {
-                    '"get" => "prop_get<" + sourceName + ">",',
-                    '"set" => "prop_set<" + sourceName + ">",',
+                    '"get" => "get_" + sourceName,',
+                    '"set" => "set_" + sourceName,',
                 }:
                     continue
                 if any(pattern.search(line) for pattern in FORBIDDEN_SOURCE_PATTERNS):

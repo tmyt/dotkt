@@ -50,8 +50,12 @@ static partial class DeclarationIdentityBinding
         var cross = new BirFileDeclaration { FileClass = "pkg.Second", Methods = new[] { Method("other", parameter: Named("System.String")) } };
         AllocatePhysicalNames(new[] { new BirFileDeclaration { FileClass = "pkg.First", Methods = new[] { first } }, cross }, out var packageIds);
         Require(packageIds.SetEquals(new[] { "first", "other" }), "merged package/facade collision lost semantic carriers");
-        Refused(() => AllocatePhysicalNames(new[] { new BirFileDeclaration { FileClass = "Collision", Methods = new[] {
-            Method("left"), Method("right") } } }, out _), "automatic hash suffixes are not used");
+        var collisions = new BirFileDeclaration { FileClass = "Collision", Methods = new[] { Method("left"), Method("right") } };
+        var forward = AllocatePhysicalNames(new[] { collisions }, out _);
+        Array.Reverse(collisions.Methods.Value);
+        var reverse = AllocatePhysicalNames(new[] { collisions }, out _);
+        Require(forward["left"] != forward["right"] && forward.All(p => reverse[p.Key] == p.Value),
+            "equal signatures must remain distinct independently of declaration order");
         var generated = Method("generated") with { Generated = true };
         AllocatePhysicalNames(new[] { new BirFileDeclaration { FileClass = "Generated", Methods = new[] { generated, generated with { } } } }, out _);
         Refused(() => AllocatePhysicalNames(new[] { new BirFileDeclaration { Methods = new[] {

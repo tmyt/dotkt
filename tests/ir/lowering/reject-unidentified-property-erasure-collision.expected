@@ -1,4 +1,4 @@
 unresolved CLR physical signature collisions
-prop_get<value>
+get_value
 open/override family
 Assign a distinct @ClrName

@@ -9,7 +9,8 @@ static partial class DeclarationSignatureIdentity
     internal static void BindSelectedOverridesSource(IReadOnlyList<BirFileDeclaration> roots,
         SignatureAllocationPlan plan, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
         Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> publishMethods,
-        Action<BirMethodImpl> admitDescriptor, Action<BirMethodImpl> retireDescriptor)
+        Action<BirMethodImpl> admitDescriptor, Action<BirMethodImpl> retireDescriptor,
+        IReadOnlyDictionary<string, string> displacedNames = null)
     {
         ArgumentNullException.ThrowIfNull(publishMethods);
         ArgumentNullException.ThrowIfNull(admitDescriptor);
@@ -70,6 +71,8 @@ static partial class DeclarationSignatureIdentity
         foreach (var (file, owner) in owners.Values)
             foreach (var method in owner.Methods.OrEmpty().ToArray())
             {
+                bool Renamed(BirFunctionDeclaration m) => m.DeclarationId.OrDefault() is {} identity
+                    && displacedNames?.ContainsKey(identity) == true;
                 foreach (var id in method.SignatureOverrideDeclarations.OrEmpty())
                 {
                     if (id == null) continue;
@@ -83,7 +86,7 @@ static partial class DeclarationSignatureIdentity
                     {
                         selectedOwnerName = selected.Owner.Name.Value;
                         selectedInterface = selected.Owner.Kind.OrDefault() == "interface";
-                        name = selected.Method.Name.OrDefault();
+                        name = Renamed(selected.Method) ? displacedNames[id] : selected.Method.Name.OrDefault();
                         arity = selected.Method.TypeParams.OrEmpty().Length;
                         openParameters = selected.Method.Params.Value.Select(parameter => parameter.Type.OrDefault()).ToArray();
                         openReturn = selected.Method.Ret.OrDefault();
@@ -99,7 +102,8 @@ static partial class DeclarationSignatureIdentity
                     else continue;
                     var bodyAllocated = method.DeclarationId.OrDefault() is string implementationId
                         && plan.Parameters.ContainsKey(implementationId);
-                    if (!bodyAllocated && !plan.Parameters.ContainsKey(id) && !referencedAllocation) continue;
+                    if (!bodyAllocated && !plan.Parameters.ContainsKey(id) && !referencedAllocation
+                        && !Renamed(method) && !(selected.Method != null && Renamed(selected.Method))) continue;
                     foreach (var selectedOwner in SupertypeGraph.SelectedOverrideOwners(definitions[owner.Name.Value], definitions, refs,
                         method.ConstructedOverrideOwners, id, selectedOwnerName, declarations.ContainsKey(id) ? null : id))
                     {
@@ -113,7 +117,7 @@ static partial class DeclarationSignatureIdentity
                             : refs.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true));
                     }
                 }
-                if (method.DeclarationId.OrDefault() is string sourceId && plan.Parameters.ContainsKey(sourceId)
+                if (method.DeclarationId.OrDefault() is string sourceId && (plan.Parameters.ContainsKey(sourceId) || Renamed(method))
                     && PhysicalSlots.TryGetValue(sourceId, out var selectedPhysicalSlots))
                     foreach (var slot in selectedPhysicalSlots)
                         BindSlot(file, owner, method, slot.Descriptor, slot.IsInterface, DescriptorKey(slot.Descriptor));

@@ -969,7 +969,7 @@ for proj in "${PROJECTS[@]}"; do
 		basic_dll="$dir/bin/$CONFIGURATION/net10.0/DotKt.Tests.Basic.dll"
 		if dotnet "$METADATA_INSPECTOR_DLL" \
     --volatile-consumer "$basic_dll" 'GenericVolatileBox`2' \
-			"prop_get<value>" "prop_set<value>" \
+			"get_value" "set_value" \
 			>"$ROOT/build/nunit-$name.volatile-generic.log" 2>&1; then
 			echo "  local generic volatile field access IL OK"
 		else

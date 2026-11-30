@@ -8,11 +8,13 @@ static partial class DeclarationIdentityBinding
     // declarations feed the existing collision/name/semantic-carrier authority.
     sealed record NameAllocationRow(string Owner, string Package, string Id, string Name,
         string SourceName, string Sig, string ExplicitName, bool Generated, bool IndependentName,
-        int MethodArity, int ParamCount, bool IsStatic);
+        int MethodArity, int ParamCount, bool IsStatic, string Property, string Accessor,
+        bool HasBaseSlot, bool HasInterfaceSlot, bool InterfaceOwner, string[] OverrideIds,
+        bool FixedGeneratedName, bool GeneratedPropertySurface);
 
     internal static IReadOnlyDictionary<string, string> AllocatePhysicalNames(
         IReadOnlyList<BirFileDeclaration> physicalProjectionRoots,
-        out IReadOnlySet<string> semanticCarrierIds)
+        out IReadOnlySet<string> semanticCarrierIds, IDictionary<string, string> displacedNames = null)
     {
         var rows = new List<NameAllocationRow>();
         void Methods(IEnumerable<BirFunctionDeclaration> methods, string owner, string package,
@@ -28,7 +30,14 @@ static partial class DeclarationIdentityBinding
                         !method.Abstract.OrDefault() && (method.IndependentAliasSlot.OrDefault() || ownerKind == "interface"
                             || !method.Virtual.OrDefault() && !method.Override.OrDefault()
                                 && method.Overrides.OrEmpty().Length == 0),
-                        method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, method.Static.OrDefault()));
+                        method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, method.Static.OrDefault(),
+                        method.PropertyName.OrDefault(), method.PropertyAccessor.OrDefault(),
+                        method.PendingOverrideMember.HasValue || method.RequiresClrOverride.OrDefault()
+                            || method.ClrBaseImpls.OrEmpty().Length != 0 || DeclarationSignatureIdentity.HasSelectedClassSlot(method),
+                        method.ClrInterfaceImpls.OrEmpty().Length != 0 || method.Overrides.OrEmpty().Length != 0,
+                        ownerKind == "interface", method.SignatureOverrideDeclarations.OrEmpty(),
+                        method.Generated.OrDefault() && !method.ExtensionCoreDeclarationId.HasValue,
+                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault())));
         }
         foreach (var root in physicalProjectionRoots)
         {
@@ -39,11 +48,12 @@ static partial class DeclarationIdentityBinding
                 Methods(owner.Methods.OrEmpty(), owner.Name.OrDefault() ?? facade + "/<anonymous>", null,
                     owner.Generated.OrDefault(), owner.Kind.OrDefault());
         }
-        return AllocatePhysicalNamesCore(rows, out semanticCarrierIds);
+        return AllocatePhysicalNamesCore(rows, out semanticCarrierIds, displacedNames);
     }
 
     static IReadOnlyDictionary<string, string> AllocatePhysicalNamesCore(
-        IReadOnlyList<NameAllocationRow> allDeclarations, out IReadOnlySet<string> semanticCarrierIds)
+        IReadOnlyList<NameAllocationRow> allDeclarations, out IReadOnlySet<string> semanticCarrierIds,
+        IDictionary<string, string> displacedNames)
     {
         var declarations = allDeclarations.Where(declaration => declaration.Id != null).ToArray();
         var carrierIds = new HashSet<string>(StringComparer.Ordinal);
@@ -122,8 +132,7 @@ static partial class DeclarationIdentityBinding
             physicalById.Add(candidates.Key, names[0]);
         }
         // A non-owner-dependent existential slot is the same CLR contract as its source MethodDef, not a second
-        // independently named implementation. Propagate an explicit source name to that slot; an unresolved collision
-        // is rejected below instead of receiving an automatic declaration-id hash.
+        // independently named implementation. Propagate an explicit source name to that slot.
         foreach (var slot in declarations.Where(declaration =>
                      declaration.Id.Contains(ExistentialSlotMarker, StringComparison.Ordinal)
                      && declaration.Name == declaration.SourceName))
@@ -149,6 +158,65 @@ static partial class DeclarationIdentityBinding
             foreach (var id in ids) carrierIds.Add(id);
         }
 
+        displacedNames ??= new Dictionary<string, string>(StringComparer.Ordinal);
+        string NameOf(NameAllocationRow d) => d.Id == null ? d.Name : physicalById[d.Id];
+        void Displace(string id, string name)
+        {
+            physicalById[id] = name;
+            displacedNames[id] = name;
+        }
+        // Resolve accessor/function spelling conflicts only after erasure. A
+        // separate override or explicit name is a contract, not an overload to
+        // silently rename. The final check still rejects irreconcilable contracts.
+        var rowsByOwner = allDeclarations.GroupBy(d => d.Owner).ToDictionary(g => g.Key, g => g.ToArray());
+        var byId = declarations.ToLookup(d => d.Id);
+        var completed = new HashSet<string>(StringComparer.Ordinal);
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        void AllocateOwner(string owner)
+        {
+            if (completed.Contains(owner)) return;
+            if (!visiting.Add(owner)) throw new InvalidOperationException($"Cyclic override name allocation for '{owner}'");
+            var rows = rowsByOwner[owner];
+            var baseBound = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var d in rows.Where(d => !d.Generated && d.Id != null))
+            {
+                var ancestors = d.OverrideIds.SelectMany(id => byId[id]).Where(a => a.Owner != owner).ToArray();
+                foreach (var a in ancestors) AllocateOwner(a.Owner);
+                var classSlots = ancestors.Where(a => !a.InterfaceOwner).ToArray();
+                if (classSlots.Length != 0) baseBound.Add(d.Id);
+                // Do not leave a derived ReuseSlot method on its old name: it
+                // could silently override the sibling that retained that name.
+                var inherited = (classSlots.Length == 0 ? ancestors : classSlots)
+                    .Where(a => displacedNames.ContainsKey(a.Id) && a.Name == d.Name)
+                    .Select(NameOf).Distinct(StringComparer.Ordinal).ToArray();
+                if (inherited.Length == 1 && !d.HasBaseSlot && d.ExplicitName == null)
+                    Displace(d.Id, inherited[0]);
+            }
+            var occupied = rows.Select(d => (Name: NameOf(d), d.Sig)).ToHashSet();
+            foreach (var group in rows.GroupBy(d => (Name: NameOf(d), d.Sig)).Where(g => g.Skip(1).Any())
+                         .OrderBy(g => g.Key.Name, StringComparer.Ordinal).ThenBy(g => g.Key.Sig, StringComparer.Ordinal))
+            {
+                var members = group.DistinctBy(d => d.Generated ? (d.Owner, d.Id, d.Name) : (d.Owner, d.Id, d.SourceName)).ToArray();
+                int Priority(NameAllocationRow d) => d.FixedGeneratedName || d.Id == null || d.HasBaseSlot || baseBound.Contains(d.Id)
+                    || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface ? 1 : 0;
+                var ordered = members.OrderByDescending(Priority).ThenBy(d => d.Accessor != null)
+                    .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
+                foreach (var move in ordered.Skip(1))
+                {
+                    if (Priority(move) == 2) continue;
+                    var stem = move.Accessor != null
+                        ? "prop_" + move.Accessor + "<" + move.Property + ">"
+                        : "fun<" + move.Name + ">" + StableSuffix(AllocationIdentity(move.Id));
+                    var name = stem;
+                    for (var n = 1; !occupied.Add((name, move.Sig)); n++) name = stem + "$" + n;
+                    Displace(move.Id, name);
+                    carrierIds.Add(move.Id);
+                }
+            }
+            visiting.Remove(owner);
+            completed.Add(owner);
+        }
+        foreach (var owner in rowsByOwner.Keys) AllocateOwner(owner);
         var finalDeclarations = allDeclarations.Select(declaration =>
         {
             var finalName = declaration.Id != null
@@ -181,7 +249,7 @@ static partial class DeclarationIdentityBinding
                 $"CLR physical signature collision at " +
                 $"'{collision.Key.Owner}.{collision.Key.FinalName}' (generic arity {arity}; parameters [{parameters}]): " +
                 $"{declarationsText}. Assign a distinct @ClrName to an independently allocatable user declaration; " +
-                "declaration order and automatic hash suffixes are not used");
+                "fixed slots and explicit names cannot be silently renamed");
         }
         if (collisionDiagnostics.Count != 0)
             throw new InvalidOperationException(
