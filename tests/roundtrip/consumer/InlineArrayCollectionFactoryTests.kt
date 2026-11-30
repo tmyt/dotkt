@@ -25,5 +25,6 @@ class InlineArrayCollectionFactoryTests {
         check(packArray<Array<*>> { empty }[0] === empty)
         check(packNullableArray<Array<*>> { row }[0] === row)
         check(packNullableArray<Array<*>> { null }[0] == null)
+        check(packForwardedArray<Array<*>> { row }[0] === row)
     }
 }
