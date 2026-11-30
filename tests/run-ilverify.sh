@@ -47,7 +47,7 @@ declare -A ALLOWED_UNMANAGED_POINTER=()
 # must all match. Generated-name drift is deliberately caught by --audit-baseline.
 declare -A ILVERIFY_SPAN_RETURN=(
 	['NominalFunctionDelegateTests::heapView(int32[])']='forwarded heap-array Span'
-	['NominalFunctionDelegateTests::dotkt:lambda:56([S.P.CoreLib]System.Span`1<int32>)']='input Span identity callback'
+	['NominalFunctionDelegateTests::dotkt:lambda:57([S.P.CoreLib]System.Span`1<int32>)']='input Span identity callback'
 	['NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure150::invoke()']='heap-array Span callback'
 )
 
