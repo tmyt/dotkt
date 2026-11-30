@@ -164,8 +164,11 @@ Basic breakpoint binding and step-over were tested with NetCoreDbg 3.2.0-1092 on
 .NET 10.0.12. Optimized code may step differently. Inlined code within one build retains its
 original document, but breakpoint binding and stepping around multi-document methods depend on
 the debugger. Code inlined from another assembly does not carry the producer's source paths into
-the consumer's PDB. This does not provide Kotlin local-variable inspection or expression evaluation,
-coroutine logical stepping, SourceLink, or Edit and Continue.
+the consumer's PDB. Ordinary Kotlin locals that have an actual IL slot are exposed by their
+source names within their lexical ranges, including same-build inline locals. Generated
+temporaries are not exposed as source locals. Captured cells, coroutine-spilled locals, and
+locals eliminated by compilation are not reconstructed. Kotlin expression evaluation,
+coroutine logical stepping, SourceLink, and Edit and Continue are not provided.
 
 ### Kotlin compiler plugins
 
