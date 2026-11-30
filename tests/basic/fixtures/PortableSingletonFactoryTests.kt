@@ -43,6 +43,15 @@ class PortableSingletonFactoryTests {
         rejectsWrite { range[0] = null }
         rejectsWrite { cursor.remove() }
         rejectsWrite { entry.setValue(3) }
+        // A view obtained from the published list cannot grant write access to its backing list.
+        val publishedIterator = list.iterator()
+        check(publishedIterator.next() == "ready")
+        if (publishedIterator is MutableIterator<*>) rejectsWrite { publishedIterator.remove() }
+        val publishedCursor = list.listIterator(list.size)
+        check(publishedCursor.previous() == "ready")
+        if (publishedCursor is MutableListIterator<*>) rejectsWrite { publishedCursor.remove() }
+        val publishedRange = list.subList(0, list.size)
+        if (publishedRange is MutableList<*>) rejectsWrite { publishedRange.clear() }
         check(list.single() == "ready" && set.single() == 3 && map["first"] == 2)
         check(list == listOf("ready") && list.hashCode() == listOf("ready").hashCode())
         check(set == setOf(3) && set.hashCode() == setOf(3).hashCode())
