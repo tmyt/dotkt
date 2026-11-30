@@ -264,10 +264,13 @@ selector. If a conversion is declared on the target rather than the source,
 qualify that target declaration as in the third line. Ordinary and checked
 operators are separate functions; Kotlin does not choose a checked operator
 from surrounding arithmetic context. The source and selector expressions are
-evaluated once, in that order, before invoking the selected conversion.
+evaluated once, in the order written at the call site, before invoking the
+selected conversion. The invariant selector includes nullability: a conversion
+returning `Target?` takes `conversionTarget<Target?>()`.
 
 If another native member already uses an operator name, or distinct physical
-targets project to the same Kotlin signature, completion exposes distinct
+targets project to the same Kotlin signature (including generic signatures
+that can coincide when the owner is closed), completion exposes distinct
 explicit names instead of an ambiguous or shadowed overload. These have the
 form `op_ExplicitTo_<physical-target>_From_<physical-source>` (and corresponding
 implicit/checked names). For example, `Type_System_Ns_Int32` denotes
@@ -279,6 +282,12 @@ characters are escaped as `_Uhhhh_`, apart from the named separators. A final
 These are explainable type spellings, not hashes or metadata row numbers.
 Only colliding groups need these additional spellings; normal groups expose
 only the selector-based operator name. The selector is still supplied.
+
+An operator whose target cannot be a CLR generic argument (for example a
+pointer or a stack-only `ReadOnlySpan<T>`) instead exposes only its type-spelled
+explicit name and takes just the native source argument, without a selector.
+The same applies to an open target parameter whose native declaration admits
+stack-only types. No native conversion declaration is dropped for this reason.
 
 These calls do **not** enable implicit assignment/argument conversions or
 change Kotlin `as`/`is`. Existing ordinary conversion methods and primitive

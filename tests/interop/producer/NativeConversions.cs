@@ -35,6 +35,45 @@ namespace NativeConversions
         public static implicit operator GenericTarget<T>(GenericSource<T> source) => new(source.Value);
     }
     public sealed class GenericTarget<T>(T value) { public T Value => value; }
+    public sealed unsafe class PointerSource
+    {
+        public static explicit operator int*(PointerSource source) => null;
+    }
+    public sealed class SpanSource
+    {
+        public static implicit operator ReadOnlySpan<int>(SpanSource source) => new int[] { 7, 8 };
+        public static int Total(ReadOnlySpan<int> source)
+        {
+            int total = 0;
+            foreach (int value in source) total += value;
+            return total;
+        }
+    }
+    public sealed class StackChoice<T> where T : allows ref struct
+    {
+        public static implicit operator T(StackChoice<T> source) => default;
+    }
+    public sealed class PairSource<A, B>(B value)
+    {
+        public B Value => value;
+        public static implicit operator B(PairSource<A, B> source) => source.Value;
+    }
+    public sealed class ClosingChoice<A, B>(int tag)
+    {
+        public int Tag => tag;
+        public static implicit operator ClosingChoice<A, B>(A value) => new(1);
+        public static implicit operator ClosingChoice<A, B>(B value) => new(2);
+    }
+    public sealed class NamedSource(int value)
+    {
+        public int Value => value;
+        public static explicit operator int(NamedSource target) => target.Value;
+    }
+    public readonly struct ReferenceSource(int value)
+    {
+        public int Value => value;
+        public static explicit operator int(in ReferenceSource source) => source.Value;
+    }
     public readonly struct ValueSource(int value)
     {
         public int Value => value;

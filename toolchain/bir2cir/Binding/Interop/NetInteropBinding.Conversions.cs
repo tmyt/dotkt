@@ -9,8 +9,13 @@ static partial class NetInteropBinding
         if (original.Args.OrDefault() is not { Length: 2 } operands || !original.NativeMethodKey.HasValue ||
             original.ExternalMember.Value.Member.Value is not ("op_Implicit" or "op_Explicit" or "op_CheckedExplicit"))
             throw new InvalidOperationException("A projected conversion lost its exact declaration or target selector");
-        var inputSignature = original.ArgTypes.OrDefault() ?? original.ShapeTypes.OrDefault() ?? original.Sig.Value;
+        // Sig is in the selected declaration's frame. Use-site argTypes in a
+        // lifted reference can already be remapped into its adapter's frame.
+        var inputSignature = original.Sig.OrDefault() ?? original.ShapeTypes.OrDefault() ?? original.ArgTypes.Value;
         var sourceType = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(inputSignature[0], original.TypeArgs.OrEmpty());
+        MarkSourceReferenceOperands(operands, inputSignature);
+        IBirExpression source = SignatureValueTypes.Of(sourceType) is TypeNode.ByRef
+            ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(operands[0]) } : operands[0];
         // The marker's expression is an ordinary Kotlin argument: retain its
         // evaluation after the source, including exceptions and nested callables.
         // Only its physical parameter disappears. Do not clone either operand.
@@ -38,7 +43,7 @@ static partial class NetInteropBinding
         return new BirValueBlock {
             Type = original.Sty.HasValue ? original.Sty : original.Ret,
             Stmts = new IBirStatement[] {
-                new BirVariable { Name = name, Type = sourceType, Init = OptionalField<IBirExpression>.Of(operands[0]) },
+                new BirVariable { Name = name, Type = sourceType, Init = OptionalField<IBirExpression>.Of(source) },
                 new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(operands[1]) },
             },
             Result = OptionalField<IBirExpression>.Of((IBirExpression)result),

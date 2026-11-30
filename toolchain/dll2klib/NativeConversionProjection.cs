@@ -10,7 +10,7 @@ internal sealed partial class AssemblyScanner
     void AddNativeConversionViews(TypeDefinitionHandle owner, TypeDefinition definition, Class result,
         NameTable names, SignatureDecoder signatures, GenericContext ownerContext)
     {
-        var candidates = new List<(MethodDefinitionHandle Method, Function View, string Kind)>();
+        var candidates = new List<(MethodDefinitionHandle Method, Function View, string Kind, bool Selector)>();
         foreach (var handle in definition.GetMethods())
         {
             var method = _md.GetMethodDefinition(handle);
@@ -32,15 +32,21 @@ internal sealed partial class AssemblyScanner
             // The existing static projection lifts the real declaring owner's
             // frame and records its selected physical owner/member once.
             ProjectStaticOwnerParameters(owner, handle, view, names, signatures, context);
-            var selector = signatures.NamedType("kotlin.clr.ClrConversionTarget");
-            selector.Argument.Add(new KType.Types.Argument {
-                Projection = KType.Types.Argument.Types.Projection.Inv, Type = view.ReturnType.Clone(),
-            });
-            view.ValueParameter.Add(new ValueParameter { Name = names.String("target"), Type = selector });
+            var hasSelector = CanUseConversionSelector(handle, definition);
+            if (hasSelector)
+            {
+                var selector = signatures.NamedType("kotlin.clr.ClrConversionTarget");
+                selector.Argument.Add(new KType.Types.Argument {
+                    Projection = KType.Types.Argument.Types.Projection.Inv, Type = view.ReturnType.Clone(),
+                });
+                var selectorName = view.ValueParameter.Any(parameter => names.StringValue(parameter.Name) == "target")
+                    ? "conversionTarget" : "target";
+                view.ValueParameter.Add(new ValueParameter { Name = names.String(selectorName), Type = selector });
+            }
             var binding = ExternalMethodBinding(view, names, owner);
             AddStringAnnotationArgument(binding, names, "methodKey", RawSignatureTypeProvider.MethodKey(_md, handle));
-            AddBooleanAnnotationArgument(binding, names, "conversionTarget", true);
-            candidates.Add((handle, view, kind));
+            if (hasSelector) AddBooleanAnnotationArgument(binding, names, "conversionTarget", true);
+            candidates.Add((handle, view, kind, hasSelector));
         }
 
         // A friendly overload never competes with an unrelated native member.
@@ -56,10 +62,26 @@ internal sealed partial class AssemblyScanner
             .ToHashSet(StringComparer.Ordinal);
         var ambiguous = candidates.GroupBy(candidate => FunctionKey(candidate.View, names))
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        var closingCollisions = new HashSet<Function>(ReferenceEqualityComparer.Instance);
+        foreach (var group in candidates.GroupBy(candidate => candidate.Kind))
+        {
+            var family = group.ToArray();
+            for (int i = 0; i < family.Length; i++)
+                for (int j = i + 1; j < family.Length; j++)
+                    if ((family[i].View.TypeParameter.Count != 0 || family[j].View.TypeParameter.Count != 0) &&
+                        family[i].View.ValueParameter.Count == family[j].View.ValueParameter.Count &&
+                        family[i].View.ValueParameter.Zip(family[j].View.ValueParameter)
+                            .All(pair => MayShareClosedConversionType(pair.First.Type, pair.Second.Type)))
+                    {
+                        closingCollisions.Add(family[i].View);
+                        closingCollisions.Add(family[j].View);
+                    }
+        }
         foreach (var candidate in candidates.OrderBy(candidate =>
                      RawSignatureTypeProvider.MethodKey(_md, candidate.Method), StringComparer.Ordinal))
         {
-            if (unrelated.Contains(candidate.Kind) || ambiguous.Contains(FunctionKey(candidate.View, names)))
+            if (!candidate.Selector || unrelated.Contains(candidate.Kind) || ambiguous.Contains(FunctionKey(candidate.View, names)) ||
+                closingCollisions.Contains(candidate.View))
             {
                 var physical = NativeSignatureReader.Declaration(_md, candidate.Method);
                 var stem = candidate.Kind + "To_" + ConversionTypeName(physical.ReturnType) +
@@ -70,6 +92,35 @@ internal sealed partial class AssemblyScanner
             }
             result.Function.Add(candidate.View);
         }
+    }
+
+    bool CanUseConversionSelector(MethodDefinitionHandle method, TypeDefinition owner)
+    {
+        var target = NativeSignatureReader.Declaration(_md, method).ReturnType;
+        while (target is TypeNode.Mod modifier) target = modifier.Of;
+        if (target is TypeNode.Ptr or TypeNode.FnPtr or TypeNode.ByRef) return false;
+        if (target is TypeNode.Tv { Scope: "type" } variable)
+            return (_md.GetGenericParameter(owner.GetGenericParameters().ElementAt(variable.I)).Attributes &
+                GenericParameterAttributes.AllowByRefLike) == 0;
+        // Resolve the actual scoped return declaration, not its projected Kotlin
+        // name. Stack-only values cannot instantiate the ordinary selector.
+        return !_publicTypeCatalog.TryResolveMethodReturnDefinition(_md, method, out var declaration, _definitionPath) ||
+            !SignatureDecoderSeeds.Attributes(declaration.Reader).Has(declaration.Handle,
+                "System.Runtime.CompilerServices.IsByRefLikeAttribute", requireTrust: false);
+    }
+
+    // Collision naming only, never overload selection. Treat an owner's free
+    // variables conservatively: Choice<A,B>'s A/B sources can coincide after
+    // closing the owner, even though their open declaration signatures differ.
+    static bool MayShareClosedConversionType(KType left, KType right)
+    {
+        if (left.HasTypeParameter || right.HasTypeParameter) return true;
+        if (!left.HasClassName || !right.HasClassName) return SameProjectedType(left, right);
+        return left.ClassName == right.ClassName &&
+            (left.Nullable == right.Nullable || left.FlexibleUpperBound != null || right.FlexibleUpperBound != null) &&
+            left.Argument.Count == right.Argument.Count &&
+            left.Argument.Zip(right.Argument).All(pair => pair.First.Type == null || pair.Second.Type == null ||
+                MayShareClosedConversionType(pair.First.Type, pair.Second.Type));
     }
 
     // Source API spelling, not an identity codec or hash. Names describe the
