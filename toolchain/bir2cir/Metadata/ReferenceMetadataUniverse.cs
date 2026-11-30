@@ -90,18 +90,10 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
     internal Type ResolveTypeIn(string name, string assemblySimpleName)
     {
         EnsureReferences();
-        Type found = null;
-        foreach (var assembly in references)
-        {
-            if (!string.Equals(assembly.GetName().Name, assemblySimpleName, StringComparison.OrdinalIgnoreCase)) continue;
-            var match = TryType(assembly, name);
-            if (match == null) continue;
-            if (found != null && found != match)
-                throw new InvalidOperationException(
-                    $"bir2cir: type '{name}' is defined by more than one reference named '{assemblySimpleName}'");
-            found = match;
-        }
-        return found;
+        // The catalog owns explicit compile-set aliases as well as the selected
+        // assembly. Loading that entry also retains normal CLR type forwarding.
+        return catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
+            ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
 
     internal Type CoreType(string name)

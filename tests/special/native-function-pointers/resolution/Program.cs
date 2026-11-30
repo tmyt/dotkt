@@ -1,7 +1,35 @@
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
+
+// Metadata-only decoder unit: literal reflection metacharacters must not be
+// mistaken for nesting or signature syntax. No executable PE is synthesized.
+var names = new MetadataBuilder();
+names.AddModule(0, names.GetOrAddString("NativeNames"), names.GetOrAddGuid(Guid.NewGuid()), default, default);
+names.AddAssembly(names.GetOrAddString("NativeNames"), new Version(1, 0), default, default, default, default);
+var outer = names.AddTypeDefinition(TypeAttributes.Public, names.GetOrAddString("Physical"), names.GetOrAddString("Odd+Name"),
+    default, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+var nested = names.AddTypeDefinition(TypeAttributes.NestedPublic, default, names.GetOrAddString("Inner[Part]*&\\,"),
+    default, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+names.AddNestedType(nested, outer);
+var scope = names.AddAssemblyReference(names.GetOrAddString("NativeNames"), new Version(1, 0), default, default, default, default);
+var outerRef = names.AddTypeReference(scope, names.GetOrAddString("Physical"), names.GetOrAddString("Odd+Name"));
+var nestedRef = names.AddTypeReference(outerRef, default, names.GetOrAddString("Inner[Part]*&\\,"));
+var image = new BlobBuilder();
+new MetadataRootBuilder(names).Serialize(image, 0, 0);
+using (var provider = MetadataReaderProvider.FromMetadataImage(image.ToImmutableArray()))
+{
+    var reader = provider.GetMetadataReader();
+    foreach (var handle in new EntityHandle[] { outer, outerRef })
+        if (NativeSignatureReader.Type(reader, handle) != new TypeNode.Fqn("Physical.Odd\\+Name"))
+            throw new Exception("Literal '+' changed the native nominal identity");
+    foreach (var handle in new EntityHandle[] { nested, nestedRef })
+        if (NativeSignatureReader.Type(reader, handle) != new TypeNode.Fqn("Physical.Odd\\+Name+Inner\\[Part\\]\\*\\&\\\\\\,"))
+            throw new Exception("Nested native identifier escaping changed");
+}
+Console.WriteLine("Exact native nominal names: PASS");
 
 // Exercise the actual resolver with a real C# reference DLL. This does not
 // substitute a fake reflection type for the selected InterfaceImpl TypeSpec.
@@ -45,6 +73,14 @@ var expected = new Dictionary<string, TypeNode> {
     ["IUnmanagedPointers"] = new TypeNode.Array(new TypeNode.FnPtr(1, 0, 1, new TypeNode.Fqn("System.Void"), [new TypeNode.Fqn("System.Int32")])),
     ["IArrayControl"] = new TypeNode.Array(new TypeNode.Fqn("System.Int32")),
 };
+// A runtime-named ancestor must resolve through the normal compile catalog's
+// explicit stdlib twin mapping, even when no runtime twin was supplied.
+var contextOwner = new TypeNode.Fqn("NativePointers.IContextSlot");
+object[] contextCall = { null!, index, contextOwner, "Ping", 0, Array.Empty<TypeNode>(), null!,
+    null!, null!, null!, null!, null!, null!, null! };
+if (!(bool)resolve.Invoke(null, contextCall)! || (TypeNode)contextCall[7] != contextOwner)
+    throw new Exception("Reference-only stdlib ancestor prevented binding an interface's own method");
+Console.WriteLine("Reference-only stdlib ancestor: PASS");
 foreach (var (name, argument) in expected)
 {
     var definition = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)

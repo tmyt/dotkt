@@ -9,6 +9,7 @@ public interface ISlot<T> { void Ping(); void Put(T value); }
 public unsafe interface IPointers : ISlot<delegate* managed<int, void>[]> { }
 public unsafe interface IUnmanagedPointers : ISlot<delegate* unmanaged[Cdecl]<int, void>[]> { }
 public interface IArrayControl : ISlot<int[]> { }
+public interface IContextSlot : kotlin.coroutines.CoroutineContext { void Ping(); }
 
 public static unsafe class Api
 {
