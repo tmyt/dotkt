@@ -54,10 +54,28 @@ class CollectionFactoryNativeTests {
         check(NativeArrayWrites.NullableReads() == 3)
         check((NativeArrayWrites.ReadNullableCollection(native, true) as Set<Int?>) === source)
         check(NativeArrayWrites.NullableReads() == 4)
+        val safeSet = NativeArrayWrites.OtherNullableSet() as? Set<Int?>
+        check(safeSet != null && safeSet.size == 1 && safeSet.contains(17) && !safeSet.contains(null) && safeSet.first() == 17)
+        val checkedSet = NativeArrayWrites.OtherNullableSet() as Set<Int?>
+        check(checkedSet.size == 1 && checkedSet.contains(17) && !checkedSet.contains(null) && checkedSet.first() == 17)
+        NativeArrayWrites.ResetNullableReads()
+        check((NativeArrayWrites.ReadMaybeNullableCollection(native, 0)!! as? Set<Int?>) === source)
+        check(NativeArrayWrites.NullableReads() == 1)
+        check((NativeArrayWrites.ReadMaybeNullableCollection(native, 1)!! as? Set<Int?>) == null)
+        check(NativeArrayWrites.NullableReads() == 2)
+        check(try { NativeArrayWrites.ReadMaybeNullableCollection(native, 2)!! as? Set<Int?>; false }
+            catch (_: NullPointerException) { true })
+        check(NativeArrayWrites.NullableReads() == 3)
         val nonBottom = setOf<Int?>(1, null)
-        check((nonBottom as? System.Collections.Generic.IReadOnlyCollection<Int?>) == null)
-        check(try { nonBottom as System.Collections.Generic.IReadOnlyCollection<Int?>; false }
+        val canonical = nonBottom as System.Collections.Generic.IReadOnlyCollection<Int?>
+        check((nonBottom as Any) === (canonical as Any) && canonical.Count == 2)
+        check((nonBottom as? System.Collections.Generic.IReadOnlyCollection<Int?>) === canonical)
+        check(try { NativeArrayWrites.SaveNullableView(canonical); false }
             catch (_: System.InvalidCastException) { true })
+        val declared: System.Collections.Generic.IReadOnlyCollection<Int?> = System.Collections.Generic.List<Int?>()
+        val unknown: Any = declared
+        check((unknown as System.Collections.Generic.IReadOnlyCollection<Int?>) === declared)
+        check((unknown as? System.Collections.Generic.IReadOnlyCollection<Int?>) === declared)
     }
 
     @TestAttribute fun factoryListsRetainTheirNativeClosedElementFaces() {

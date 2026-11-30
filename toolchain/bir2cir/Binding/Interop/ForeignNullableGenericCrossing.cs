@@ -497,17 +497,15 @@ static partial class ForeignNullableGenericCrossing
             + "this interface on the .NET side.");
 
 
-    static void Walk(BirGraphValue node, string file, TypeNode importedView = null)
+    static void Walk(BirGraphValue node, string file)
     {
         // Presence of the selected declaration, not the operation's kind,
         // triggers the crossing check. Keep the producer's saved return until
         // this read; the caller's result and memberRef are not replacements.
         if (ForeignDeclarationFacts.Read(node) is { } declaration
-            && (declaration.MemberRef != null || declaration.DeclaredReturn != null)) CheckCall(node, declaration, file, importedView);
+            && (declaration.MemberRef != null || declaration.DeclaredReturn != null)) CheckCall(node, declaration, file);
         ForeignDeclarationFacts.ClearDeclaredReturn(node);
-        var imported = node is BirGenericStatic { Args.HasValue: true, Args.Value.Length: 1 } call && node.ImportedCollectionView is {} view
-            ? (call.Args.Value[0] as BirGraphValue, view) : ((BirGraphValue)null, (TypeNode)null);
-        node.VisitChildren(child => Walk(child, file, ReferenceEquals(child, imported.Item1) ? imported.Item2 : null));
+        node.VisitChildren(child => Walk(child, file));
     }
 
 
@@ -545,7 +543,7 @@ static partial class ForeignNullableGenericCrossing
     static bool IsNullableName(string name) =>
         name is "System.Nullable" or "System.Nullable`1";
 
-    static void CheckCall(BirGraphValue node, ForeignDeclarationFacts declaration, string file, TypeNode importedView)
+    static void CheckCall(BirGraphValue node, ForeignDeclarationFacts declaration, string file)
     {
         // The parameter vector comes off the resolved reference — the declaration's own, which is the whole point:
         // the node's argument types are the caller's Kotlin view and would hide the crossing.
@@ -557,8 +555,7 @@ static partial class ForeignNullableGenericCrossing
         if (declaration.DeclaredReturn is TypeNode ret
             && NullableGenericErasure.ErasureWouldMove(ret)
             && !(BottomCollectionNativeViews.TryNullableTarget(ret, out _)
-                && (BottomCollectionNativeViews.SameView(ret, importedView)
-                    || BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult))))
+                && BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult)))
             throw Refuse(file, declaration.Owner, declaration.Member, "return", ret);
     }
 

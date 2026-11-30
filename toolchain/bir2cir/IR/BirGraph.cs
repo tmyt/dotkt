@@ -31,10 +31,9 @@ internal abstract record BirGraphValue
     // keep it until final value coercion; it is not source or wire metadata.
     // Compiler-authored runtime operations are not source CLR publication sites.
     internal bool SourceClrBoundary { get; set; }
-    // Final physical view operations attest their actual exported/imported
-    // native face to the crossing validator. Neither fact is source metadata.
+    // Final checked exports and actual object-ABI result flows attest their
+    // physical representation to the crossing validator, not source metadata.
     internal TypeNode? ExportedCollectionView { get; set; }
-    internal TypeNode? ImportedCollectionView { get; set; }
     internal TypeNode? OpaqueCollectionResult { get; set; }
     internal bool CollectionSourceRecovery { get; set; }
     // A source function parameter requires callable adaptation, unlike a nominal

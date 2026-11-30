@@ -3038,8 +3038,8 @@ Kotlin expression's physical form is `List<Nullable<int32>>`**. A .NET API may s
 restates what a CLR member declares. The two do not meet, and neither can be bent to the other: `List<object>` and
 `List<Nullable<int32>>` are unrelated invariant reified generics with no conversion between them, and adapting by
 copying would give the argument different identity and different mutation semantics than the Kotlin source says it
-has. So calling such a member is refused at compile time, naming the member and the slot, rather than silently
-mis-typed.
+has. Such crossings are refused at compile time, except for the checked readonly edges below; they are not silently
+restated as object-generic CLR signatures.
 
 An explicit read-only native view of a declaration-proven bottom collection is a narrow exception.
 For a closed nullable value element, the view implements both the canonical object-reified Kotlin
@@ -3047,13 +3047,23 @@ storage face and the exact CLR nullable face on the same object. Reusing that st
 boundary preserves its identity, including when passed as `object`; it does not copy elements or
 recreate an adapter for each call. Its compiler-owned recovery capability retains the original Kotlin
 source. An explicit cast back to a Kotlin collection checks the actual returned value and recovers that
-source when present: a native method is not assumed to return its argument. This does not import
-arbitrary native nullable collections, reinterpret an object-generic face as the native nullable face,
-or change mutable/ref/out storage or implementing-slot rules.
+source when present: a native method is not assumed to return its argument. Canonical source casts
+still preserve an already compatible object-generic value and its identity; that alone does not
+prove it has the exact nullable CLR face. A selected readonly CLR parameter performs a checked export:
+it reuses a real compatible native face, or creates the readonly-bottom view; incompatible values throw
+`InvalidCastException`. Mutable bottom sources do not acquire fabricated readonly nullable faces.
+
+A collection-classifier recovery may carry the actual native return through its object ABI, including
+expression-local null-check staging, and then apply the ordinary Kotlin classifier to the actual value.
+Safe and checked casts agree on supported foreign Set values. This permission follows only the result
+delivered to recovery, not unrelated call arguments or escaping values elsewhere in its operand.
+Native nullable collections are not generally imported into typed object-generic storage, and mutable,
+ref/out and implementing-slot rules are unchanged.
 
 **Constructing the .NET type by hand is not a way round it**, and the refusal deliberately does not suggest one:
 `System.Collections.Generic.List<Int?>()` written in Kotlin erases its own argument the same way and produces a
-`List<object>`, so it reaches the identical wall. What does move is the .NET surface — an overload whose argument is
+`List<object>`, so it does not create `List<Nullable<int32>>`. The readonly export check above is not a mutable
+storage conversion. What does move is the .NET surface — an overload whose argument is
 object-typed, or whose element is not a nullable value type — or keeping the value on the .NET side of the boundary
 entirely. This is a real source break against a .NET API that declares such a member: `Api.CountPresent(NetList<Int?>())`
 compiled and ran before the erasure and is refused now, exactly as an `int?[]` parameter is.

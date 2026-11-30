@@ -236,13 +236,15 @@ static partial class BottomCollectionNativeViews
                 When(new CirIsInstance { Type = nullableTarget, E = Read("value") },
                     When(new CirIsInstance { Type = sourceTarget, E = Read("value") }, Return(Cast(sourceTarget, Read("value"))))),
                 new CirVariable { Name = "source", Type = Obj, Init = Recover(Read("value")) },
+                When(new CirIsInstance { Type = Face(KotlinCollectionIdentitySynthesis.MutableIterableIdentity), E = Read("source") },
+                    Return(sourceSafe ? new CirIsInstanceReference { Type = sourceTarget, E = Read("value") } : Cast(sourceTarget, Read("value")))),
                 When(new CirIsInstance { Type = Face(marker), E = Read("source") }, Return(new CirNew {
                     Type = storageType, Args = [Read("source")], ArgTypes = new TypeNode[] { Obj }, LocalCtorIndex = 0,
                 })),
-                // A native value without source-recovery capability is not
-                // imported by pretending its element became object. Null stays
-                // null; every other incompatible value takes the normal cast.
-                Return(sourceSafe ? new CirDefault { Type = sourceTarget } : Cast(sourceTarget, Cast(nullableTarget, Read("value")))),
+                // Preserve canonical Kotlin source casts and their identity.
+                // This is not proof of an exact native face: a later actual
+                // CLR export still goes through AsX<Nullable<T>> above.
+                Return(sourceSafe ? new CirIsInstanceReference { Type = sourceTarget, E = Read("value") } : Cast(sourceTarget, Read("value"))),
             ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T", SpecialConstraints = new[] { "struct", "new" },
                 Constraints = new TypeNode[] { Face("System.ValueType") } } } });
         }
