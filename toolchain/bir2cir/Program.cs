@@ -862,7 +862,7 @@ sealed class Pipeline
         }
         InheritedClassInterfaceBridge.ApplyAll(captured, AdmitBridgeMethods);
         var sourceCovariantSlots = CovariantInterfaceReturnBridge.ApplyAll(captured, refs, isValueFqn,
-            genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), (file, owner, method) => {
+            genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), out var listGetters, (file, owner, method) => {
                 AdmitBridgeMethods(owner, new[] { method });
                 if (referenceBuild) return;
                 var appended = StringCharSequenceBridge.ApplyMaterializedReturns(file, method);
@@ -1128,6 +1128,7 @@ sealed class Pipeline
 
         // These selections consume the complete physical declarations, after
         // collision allocation, without creating another source inventory.
+        listGetters.CompletePhysical();
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured);
         ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
             localCarriers: localExistentialOwners);

@@ -7,6 +7,7 @@ private class ImportedSet : LibrarySet()
 private class ImportedList<T>(elements: List<T>) : LibraryList<T>(elements)
 private class ImportedLazy<T>(value: T) : LibraryLazy<T>(value)
 private class ImportedEntries : ErasedEntries()
+private class ImportedMutableEntries : ErasedMutableEntries()
 private class ImportedBase : LibraryBase()
 
 class InheritedAbstractCollectionTests {
@@ -31,7 +32,12 @@ class InheritedAbstractCollectionTests {
         check((entries[0] as Any?) === TextEntry)
         val abstractView: AbstractList<CursorEntry<Any?>?> = entries
         check((abstractView[0] as Any?) === TextEntry)
-        check(entries.reads == 4)
+        check(list[0] === TextEntry && list[1] == null)
+        check(entries.reads == 6)
+        val mutableEntries = ImportedMutableEntries()
+        val mutable: MutableList<*> = mutableEntries
+        check(mutable[0] === TextEntry && mutable[1] == null)
+        check(mutableEntries.reads == 2)
         val integers: List<Int> = ImportedList(listOf(7, 9))
         check(integers[0] == 7 && integers[1] == 9)
         val nullable: List<String?> = ImportedList(listOf(null, "x"))

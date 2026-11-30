@@ -23,12 +23,14 @@ static partial class CovariantInterfaceReturnBridge
         internal int Arity { get; } = declaration.TypeParams.OrEmpty().Length;
         internal TypeNode.Fqn[] Interfaces { get; } = declaration.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().ToArray();
         internal BirFunctionDeclaration[] Methods => declaration.Methods.OrEmpty();
+        internal readonly List<SourceListGetter> ListGetters = new();
         internal TypeNode[] OwnArguments => Enumerable.Range(0, Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
     }
 
     internal static IReadOnlySet<SourceBridgedSlot> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, ValueTypeOracle isValue, GenericRepresentationPolicy representations,
         IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters,
+        out PendingListGetters listGetters,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration> onMaterialized = null, bool metadataBuild = false,
         IReadOnlyDictionary<string, string> localCarriers = null)
     {
@@ -43,6 +45,7 @@ static partial class CovariantInterfaceReturnBridge
         var hierarchy = new Lazy<Dictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(roots));
         foreach (var owner in definitions.Values.Where(value => value.Kind is "class" or "interface"))
             ApplySourceOwner(owner, definitions, refs, isValue, representations, sourceParameters, bridged, onMaterialized, metadataBuild, hierarchy);
+        listGetters = PublishSourceListGetters(definitions, refs, onMaterialized, metadataBuild);
         return bridged;
     }
 
@@ -111,6 +114,8 @@ static partial class CovariantInterfaceReturnBridge
                         slot.TypeParams.OrDefault(), arguments), valueReturn);
                 if (slot.DeclarationId.HasValue) descriptor.LocalOverrideTargets = new[] { slot.DeclarationId.Value };
                 KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
+                RecordSourceListGetter(owner, implementation, bridge,
+                    SourceListGet(slot.DeclarationId.OrDefault(), declaration.Name, slot.Name.Value, "method"), metadataBuild);
                 bridged.Add(new(implementation, DescriptorKey(application, slot.Name.Value, arity, slotParameters, slotReturn, refs, isValue)));
             }
         }
@@ -143,12 +148,7 @@ static partial class CovariantInterfaceReturnBridge
     {
         if (refs == null) return;
         var ownArguments = owner.OwnArguments;
-        var frames = refs.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
-        foreach (var declaration in definitions.Values)
-            if (NullableRepresentationViews.TypeFacts((BirGraphValue)declaration.Declaration)?.NullableFrame is { } frame)
-                frames[declaration.Name] = frame;
-        var mapping = new NullableRepresentationTypes(NullableRepresentationViews.TypeFacts((BirGraphValue)owner.Declaration)?.NullableFrame,
-            null, frames, isValue, policy: representations);
+        var mapping = SourceNativeSlotMapping(owner, definitions, refs, isValue, representations);
         foreach (var implementation in owner.Methods.ToArray())
         {
             if (implementation.Static.OrDefault() || owner.Kind == "interface" && implementation.Abstract.OrDefault()
@@ -254,9 +254,22 @@ static partial class CovariantInterfaceReturnBridge
                 var descriptor = SourceDescriptor(descriptorOwner, descriptorMember, arity, slotParameters, slotReturn,
                     KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(declarationParameters, physicalArguments), valueReturn);
                 KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, true);
+                RecordSourceListGetter(owner, implementation, bridge, SourceListGet(edge), metadataBuild);
                 bridged.Add(new(implementation, DescriptorKey(descriptorOwner, descriptorMember, arity, slotParameters, slotReturn, refs, isValue)));
             }
         }
+    }
+
+    static NullableRepresentationTypes SourceNativeSlotMapping(SourceDefinition owner,
+        IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs,
+        ValueTypeOracle isValue, GenericRepresentationPolicy representations)
+    {
+        var frames = refs.NullableTypeFrames.ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (var declaration in definitions.Values)
+            if (NullableRepresentationViews.TypeFacts((BirGraphValue)declaration.Declaration)?.NullableFrame is { } frame)
+                frames[declaration.Name] = frame;
+        return new NullableRepresentationTypes(NullableRepresentationViews.TypeFacts((BirGraphValue)owner.Declaration)?.NullableFrame,
+            null, frames, isValue, policy: representations);
     }
 
     static SourceBridgedSlot SourceBridgeKey(BirFunctionDeclaration implementation, int arity, string constraints, TypeNode[] parameters,

@@ -153,6 +153,13 @@ internal interface KotlinListIteratorValueSlot {
     fun dotktPreviousValue(): Any?
 }
 
+/** The selected closed native getter must still be the compiler's source forwarder. */
+@PublishedApi
+internal interface KotlinListGetSource {
+    fun dotktListUsesSourceGet(nativeFace: Any): Boolean
+    fun dotktListGetValue(index: Int): Any?
+}
+
 /** The Kotlin mutable-iterator slot that `System.Collections.Generic.IEnumerable<E>` cannot represent. */
 @PublishedApi
 internal interface KotlinMutableIteratorSlots {
