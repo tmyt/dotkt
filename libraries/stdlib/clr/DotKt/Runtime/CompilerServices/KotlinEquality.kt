@@ -57,11 +57,13 @@ internal fun kotlinInstanceHashCode(value: Any?): Int = kotlinHashCode(value!!)
 @PublishedApi
 internal fun structuralHash(value: Any, family: Int, storage: StarProjectionType? = null): Int {
     val view = equalityView(value, family, storage) ?: return equalityIdentityHash(value)
-    val elements = equalityEnumerator(value, view)
+    val enumerate = projectedFamilyEnumeratorMethod(view)
+    val elements = openEqualityEnumerator(value, enumerate)
     var hash = if (family == 0) 1 else 0
     try {
+        val current = if (family == 0) projectedEnumeratorCurrent(elements, enumerate) else null
         while (elements.MoveNext()) {
-            val element = elements.current()
+            val element = if (current == null) elements.current() else current.current()
             if (family == 2) {
                 val entry = element!!
                 val access = equalityEntryAccess(entry.starProjectionRuntimeType())
@@ -178,7 +180,11 @@ private fun equalityCount(value: Any, view: StarProjectionType): Int {
 }
 
 private fun equalityEnumerator(value: Any, view: StarProjectionType): ClrRawEnumerator =
-    projectedFamilyEnumerator(value, view) as ClrRawEnumerator
+    openEqualityEnumerator(value, projectedFamilyEnumeratorMethod(view))
+
+private fun openEqualityEnumerator(value: Any, enumerate: StarProjectionMethod): ClrRawEnumerator =
+    (invokeEquality(enumerate, value, equalityNoArguments)
+        ?: throw IllegalStateException("Collection GetEnumerator returned null")) as ClrRawEnumerator
 
 private val equalityNoArguments = emptyArray<Any?>()
 
@@ -243,13 +249,17 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     val rightView = equalityView(right, family, null) ?: return false
     if (equalityCount(left, leftView) != equalityCount(right, rightView)) return false
     if (family == 2) return mapStructuralEquals(left, leftView, right, rightView)
-    val first = equalityEnumerator(left, leftView)
+    val enumerateFirst = projectedFamilyEnumeratorMethod(leftView)
+    val first = openEqualityEnumerator(left, enumerateFirst)
     try {
         if (family == 0) {
-            val second = equalityEnumerator(right, rightView)
+            val enumerateSecond = projectedFamilyEnumeratorMethod(rightView)
+            val leftCurrent = projectedEnumeratorCurrent(first, enumerateFirst)
+            val second = openEqualityEnumerator(right, enumerateSecond)
             try {
+                val rightCurrent = projectedEnumeratorCurrent(second, enumerateSecond)
                 while (first.MoveNext()) {
-                    if (!second.MoveNext() || !kotlinEquals(first.current(), second.current())) return false
+                    if (!second.MoveNext() || !kotlinEquals(leftCurrent.current(), rightCurrent.current())) return false
                 }
                 return !second.MoveNext()
             } finally { disposeEnumerator(second) }
@@ -273,8 +283,6 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     }
 }
 
-@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
-    System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
 internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<*>): Boolean {
     val count = left.size
     if (right is KotlinListClassifier) {
@@ -291,15 +299,15 @@ internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<
     if (count != (if (view.isGenericType) equalityCount(right, view)
         else (right as kotlin.collections.ClrRawCollection).count())) return false
     val get = if (view.isGenericType) projectedFamilyEnumeratorMethod(view) else null
-    val current = if (get == null) null else erasedProjectedMethod(get.returnType, "get_Current", 0)
     val peer = if (get == null) (right as kotlin.collections.ClrRawEnumerable).GetEnumerator()
-        else invokeEquality(get, right, equalityNoArguments) as ClrRawEnumerator
+        else openEqualityEnumerator(right, get)
     try {
+        val current = if (get == null) null else projectedEnumeratorCurrent(peer, get)
         val own = left.iterator()
         while (own.hasNext()) {
             val value = own.next()
             if (!peer.MoveNext()) throw NoSuchElementException()
-            val other = if (current == null) peer.current() else invokeEquality(current, peer, equalityNoArguments)
+            val other = if (current == null) peer.current() else current.current()
             if (!kotlinEquals(value, other)) return false
         }
         return true
