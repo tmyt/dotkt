@@ -9,6 +9,9 @@ private class ImportedLazy<T>(value: T) : LibraryLazy<T>(value)
 private class ImportedEntries : ErasedEntries()
 private class ImportedMutableEntries : MutableEntries()
 private class ImportedBase : LibraryBase()
+private class MutationHost<U> {
+    fun pop(): (U, IndexedRows<String>) -> String = { _, rows -> rows.removeAt(0) }
+}
 
 class InheritedAbstractCollectionTests {
     @TestAttribute
@@ -17,7 +20,7 @@ class InheritedAbstractCollectionTests {
         rows.add(0, "inserted")
         check(rows.set(1, "changed") == "start")
         check(rows.removeAt(1) == "changed")
-        check(rows.removeAt(0) == "inserted")
+        check(MutationHost<Int>().pop()(42, rows) == "inserted")
     }
 
     @TestAttribute

@@ -371,6 +371,12 @@ for proj in "${PROJECTS[@]}"; do
 	# standard KLIB companion_object_name + nested class graph. Inspect both artifacts so a mutually-compatible
 	# producer/consumer bug cannot make the behavioral test pass while either interchange boundary is malformed.
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
+		# The lifted caller's !!0 must not capture the imported list declaration's !0.
+		jq -e '[.. | objects | select(.method? == "removeAt" and .ownerType.classifier.name? == "IndexedRows")
+			| .overrides[] | select(.owner.name == "kotlin.collections.MutableList") | .owner.args]
+			== [[{"t":"tv","scope":"type","i":0}]]' \
+			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedAbstractCollectionTests.bir.json" >/dev/null || {
+			echo "  IMPORTED MUTATION FAIL — expected the element in the selected list's declaration frame"; rc=1; }
 		if jq -e --slurpfile cir "$dir/obj/$CONFIGURATION/net10.0/cir/PortableMutableRenderingTests.cir.json" '
 			([.. | objects | select(.k? == "callInline" and
 				.callee.name? == "roundtrip.mutablepolicy.renderMutableInline")] | length >= 2) and
