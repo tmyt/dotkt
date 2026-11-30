@@ -1241,7 +1241,8 @@ private fun rawListIsMapStorage(receiver: Any): Boolean {
 // closure can be independent even when the same object also exposes dictionary entry storage.
 internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback: String,
     excludeDictionaryStorage: Boolean = false, elementWitness: StarProjectionType? = null,
-    failOnAmbiguity: Boolean = true, requiredElement: StarProjectionType? = null): StarProjectionType? {
+    failOnAmbiguity: Boolean = true, requiredElement: StarProjectionType? = null,
+    includeRawList: Boolean = false): StarProjectionType? {
     val runtimeType = receiver.starProjectionRuntimeType()
     val interfaces = runtimeType.getInterfaces()
     val listView = preferred == "System.Collections.Generic.IReadOnlyList`1"
@@ -1303,7 +1304,10 @@ internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback:
         if (!failOnAmbiguity) return null
         throw IllegalStateException("Ambiguous projected view " + preferred + " or " + fallback)
     }
-    return preferredMatch ?: fallbackMatch
+    // A raw-only List can participate in ordered equality. An ambiguous generic
+    // List already returned above; it must not gain a second chance through IList.
+    return preferredMatch ?: fallbackMatch ?: if (includeRawList && receiver is StarProjectionRawList
+        && !rawListIsMapStorage(receiver)) StarProjectionRawList::class as StarProjectionType else null
 }
 
 private fun sameProjectedArguments(left: StarProjectionType, right: StarProjectionType): Boolean {

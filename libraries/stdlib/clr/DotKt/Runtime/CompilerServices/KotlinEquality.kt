@@ -129,7 +129,7 @@ internal fun classifyEqualityType(value: Any, type: StarProjectionType): Equalit
     return EqualityTypePlan(-1, null, true, true)
 }
 
-private fun equalityView(value: Any, family: Int, storage: StarProjectionType?): StarProjectionType? {
+private fun equalityView(value: Any, family: Int, storage: StarProjectionType?, includeRawList: Boolean = false): StarProjectionType? {
     if (storage == null) {
         var base: StarProjectionType? = value.starProjectionRuntimeType()
         val definitions = when (family) { 0 -> listEqualityStorage; 1 -> setEqualityStorage; else -> mapEqualityStorage }
@@ -151,7 +151,8 @@ private fun equalityView(value: Any, family: Int, storage: StarProjectionType?):
         1 -> "System.Collections.Generic.ISet`1"
         else -> "System.Collections.Generic.IDictionary`2"
     }
-    if (storage == null) return findErasedProjectedView(value, preferred, fallback, failOnAmbiguity = false)
+    if (storage == null) return findErasedProjectedView(value, preferred, fallback,
+        failOnAmbiguity = false, includeRawList = includeRawList)
     // The bound base fixes the family and exact interface identity. Native
     // reimplementation of THAT interface remains virtual; unrelated faces do
     // not change the default. Do not reconstruct private native storage.
@@ -167,6 +168,7 @@ private fun equalityView(value: Any, family: Int, storage: StarProjectionType?):
 }
 
 private fun equalityCount(value: Any, view: StarProjectionType): Int {
+    if (!view.isGenericType) return (value as kotlin.collections.ClrRawCollection).count()
     val name = view.getGenericTypeDefinition().fullName!!
     return projectedParentCollectionCount(value, view,
         if (name == "System.Collections.Generic.IReadOnlyList`1"
@@ -177,7 +179,8 @@ private fun equalityCount(value: Any, view: StarProjectionType): Int {
 }
 
 private fun equalityEnumerator(value: Any, view: StarProjectionType): ClrRawEnumerator =
-    projectedFamilyEnumerator(value, view) as ClrRawEnumerator
+    if (view.isGenericType) projectedFamilyEnumerator(value, view) as ClrRawEnumerator
+    else (value as kotlin.collections.ClrRawEnumerable).GetEnumerator()
 
 private val equalityNoArguments = emptyArray<Any?>()
 
@@ -270,4 +273,24 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     } finally {
         disposeEnumerator(first)
     }
+}
+
+internal fun skeletalOrderedEquals(left: List<*>, right: List<*>): Boolean {
+    val leftView = equalityView(left, 0, null, includeRawList = true) ?: return false
+    val rightView = equalityView(right, 0, null, includeRawList = true) ?: return false
+    if (equalityCount(left, leftView) != equalityCount(right, rightView)) return false
+    // Match the common algorithm's observable order: acquire the peer iterator
+    // first, then read one peer element per element actually yielded by this list.
+    val peer = equalityEnumerator(right, rightView)
+    try {
+        val own = equalityEnumerator(left, leftView)
+        try {
+            while (own.MoveNext()) {
+                val value = own.current()
+                if (!peer.MoveNext()) throw NoSuchElementException()
+                if (!kotlinEquals(value, peer.current())) return false
+            }
+            return true
+        } finally { disposeEnumerator(own) }
+    } finally { disposeEnumerator(peer) }
 }
