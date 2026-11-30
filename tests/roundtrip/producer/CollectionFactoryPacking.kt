@@ -39,7 +39,36 @@ object VirtualListPacker : ListPacker {
 private fun <T> packedGenericValue(value: T): T =
     ObliviousBox<MutableList<out T>>(mutableListOf(value)).Value[0]
 
+private class FactoryArrayHolder<E>(val values: ArrayList<E>)
+
+private fun <T> holdGenericArray(value: Array<T>): FactoryArrayHolder<Array<T>> =
+    FactoryArrayHolder(arrayListOf(value))
+
+private fun <T> holdNullableGenericArray(value: Array<T>?): FactoryArrayHolder<Array<T>?> =
+    FactoryArrayHolder(arrayListOf(value))
+
+private fun <T> holdProjectedGenericArray(value: Array<out T>): FactoryArrayHolder<Array<out T>> =
+    FactoryArrayHolder(arrayListOf(value))
+
+private fun holdStarArray(value: Array<*>): FactoryArrayHolder<Array<*>> =
+    FactoryArrayHolder(arrayListOf(value))
+
 fun verifyCollectionFactoryPacking() {
+    // An ordinary class application must keep the list's selected array element witness.
+    val ints = arrayOf(1, 2)
+    val held = holdGenericArray(ints)
+    check(held.values.size == 1 && held.values[0] === ints)
+    ints[0] = 3
+    check(held.values[0][0] == 3)
+    val nullableElements = arrayOf<Int?>(null, 7)
+    val heldNullableElements = holdGenericArray(nullableElements)
+    check(heldNullableElements.values[0] === nullableElements)
+    check(heldNullableElements.values[0][0] == null && heldNullableElements.values[0][1] == 7)
+    check(holdNullableGenericArray(ints).values[0] === ints)
+    check(holdNullableGenericArray<Int>(null).values[0] == null)
+    check(holdProjectedGenericArray(ints).values[0] === ints)
+    check(holdStarArray(ints).values[0] === ints)
+
     val direct = ObliviousBox<MutableList<out String>>(mutableListOf("direct", "second"))
     check(direct.Value.size == 2)
     check(direct.Value[0] == "direct")
