@@ -31,9 +31,11 @@ var setCursor = new SplitCurrentSet { 7 };
 var setPeer = new HashSet<int> { 7 };
 var mapCursor = new SplitCurrentMap { [7] = 11 };
 var mapPeer = new Dictionary<int, int> { [7] = 11 };
+var selectedMapHash = EqualityKt.opaqueHash(mapCursor);
 if (!EqualityKt.opaqueEquals(setCursor, setPeer) || !EqualityKt.opaqueEquals(setPeer, setCursor)
     || EqualityKt.opaqueHash(setCursor) != EqualityKt.opaqueHash(setPeer)
-    || EqualityKt.opaqueHash(mapCursor) != EqualityKt.opaqueHash(mapPeer)
+    || selectedMapHash != 12 || selectedMapHash != EqualityKt.opaqueHash(mapPeer)
+    || mapCursor.Cursor.Opens != 1 || mapCursor.Cursor.Reads != 1 || mapCursor.Cursor.Disposes != 1
     || setCursor.Cursor.RawReads != 0 || mapCursor.Cursor.RawReads != 0
     || setCursor.Cursor.Opens != setCursor.Cursor.Disposes || mapCursor.Cursor.Opens != mapCursor.Cursor.Disposes)
     throw new Exception("Set/map operations lost their selected cursor contract or disposal");
