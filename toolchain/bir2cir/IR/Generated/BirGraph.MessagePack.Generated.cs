@@ -2942,6 +2942,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
         OptionalField<int> field3 = default;
+        OptionalField<bool> field4 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -2962,6 +2963,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
+                case "conversionTarget":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -2972,13 +2977,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Member = field1,
             PairedMember = field2,
             ReadonlyOperands = field3,
+            ConversionTarget = field4,
         };
     }
 
     internal static void WriteBirExternalMemberBinding(ref MessagePackWriter writer, BirExternalMemberBinding value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.PairedMember.IsPresent ? 1 : 0) + (value.ReadonlyOperands.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.PairedMember.IsPresent ? 1 : 0) + (value.ReadonlyOperands.IsPresent ? 1 : 0) + (value.ConversionTarget.IsPresent ? 1 : 0));
         if (value.Owner.IsPresent)
         {
             writer.Write("owner");
@@ -3013,6 +3019,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 writer.Write(value.ReadonlyOperands.Value);
+            }
+        }
+        if (value.ConversionTarget.IsPresent)
+        {
+            writer.Write("conversionTarget");
+            if (value.ConversionTarget.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.ConversionTarget.Value);
             }
         }
     }

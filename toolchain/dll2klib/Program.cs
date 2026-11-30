@@ -2644,6 +2644,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             AddNrtParamsOverloadBridges(projectedConstructors, result.Constructor, names, isAnnotation);
             AddNrtParamsOverloadBridges(projectedFunctions, result.Function, names);
+            AddNativeConversionViews(handle, def, result, names, signatures, typeContext);
         }
         if (comparisons != null)
             AddComparisonExtensions(handle, comparisons, operatorPackage!, names, signatures, typeContext);
@@ -5071,8 +5072,8 @@ internal sealed partial class AssemblyScanner : IDisposable
     }
 
     // Publish the operator's actual static/instance MethodDef through the ordinary
-    // function path. Conversion overloads require result-type selection and cannot
-    // be exposed by this parameter-based Kotlin call surface.
+    // function path. Conversion overloads use their separate target-selector
+    // projection; publishing them here would lose result-type selection.
     private static bool IsExplicitOperatorMethod(string name, MethodAttributes attributes) =>
         (attributes & MethodAttributes.RTSpecialName) == 0 &&
         (attributes & (MethodAttributes.Static | MethodAttributes.Virtual)) != (MethodAttributes.Static | MethodAttributes.Virtual) &&
