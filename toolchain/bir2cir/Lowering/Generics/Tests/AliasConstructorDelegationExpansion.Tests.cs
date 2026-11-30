@@ -78,8 +78,79 @@ sealed partial class AliasConstructorDelegationExpansion
         SelfTestStatementRegions();
         SelfTestNestedConstructions();
         SelfTestCarrier();
+        SelfTestCollectionCopySelection();
         TypedCallEvalLowering.SelfTest();
         Console.WriteLine("[alias constructor expansion] self-test OK (owning composition, lexical scopes, nested identity, executable codecs)");
+    }
+
+    static void SelfTestCollectionCopySelection()
+    {
+        var parameter = new TypeNode.Tv("type", 0);
+        var collection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { parameter });
+        var native = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { parameter });
+        var element = new TypeNode.Tv("method", 0);
+        BirNew Construction(string id) => new() {
+            Type = new TypeNode.Fqn("CopyAlias", new TypeNode[] { element }), ConstructorDeclarationId = id,
+            Args = new IBirExpression[] { Read("source") }, ArgTypes = new TypeNode[] { new TypeNode.Fqn("object") },
+        };
+        var copy = Construction("copy");
+        var ordinary = Construction("native");
+        var unselected = Construction(null);
+        var root = new BirFileDeclaration {
+            Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+                Name = "CopyAlias", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "E" } },
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias") } },
+                Ctors = new[] {
+                    new BirConstructor { DeclarationId = "copy", Params = new[] { new BirParameter { Name = "source", Type = collection } }, Body = Array.Empty<IBirStatement>() },
+                    new BirConstructor { DeclarationId = "native", Params = new[] { new BirParameter { Name = "source", Type = native } }, Body = Array.Empty<IBirStatement>() },
+                },
+            } },
+            Methods = new[] { new BirFunctionDeclaration { Name = "probe", Params = Array.Empty<BirParameter>(),
+                Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] {
+                    new BirExpressionStatement { Expr = copy }, new BirExpressionStatement { Expr = ordinary },
+                    new BirExpressionStatement { Expr = unselected },
+                } } },
+        };
+        var reference = (BirFileDeclaration)root.DeepClone();
+        var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        Collect(new[] { reference }, references, _ => false, true);
+        var retained = (BirNew)((BirExpressionStatement)reference.Methods.Value[0].Body.Value[0]).Expr.Value;
+        if (retained.ConstructorDeclarationId.IsPresent || !retained.KotlinCollectionCopy.OrDefault()
+            || ((BirClassDefinition)reference.Types.Value[0]).Ctors.Value[0].DeclarationId.Value != "copy")
+            throw new InvalidOperationException("Reference source lost the selected fact before runtime payload capture or changed alias identity consumption");
+        var expansion = Collect(new[] { root }, references, _ => false, false);
+        if (!copy.KotlinCollectionCopy.OrDefault() || ordinary.KotlinCollectionCopy.IsPresent || unselected.KotlinCollectionCopy.IsPresent
+            || copy.ConstructorDeclarationId.IsPresent || ordinary.ConstructorDeclarationId.IsPresent)
+            throw new InvalidOperationException("Collection-copy admission did not use the selected source constructor contract");
+        var later = Construction("copy");
+        later.ArgTypes = new[] { (TypeNode)new TypeNode.Fqn("kotlin.collections.Collection", new[] { element }) };
+        var admitted = expansion.ApplyMaterialized(later);
+        if (!ReferenceEquals(admitted, later) || !later.KotlinCollectionCopy.OrDefault() || later.ConstructorDeclarationId.IsPresent)
+            throw new InvalidOperationException("Materialized source default missed the same selected constructor admission");
+        var selected = expansion.SelectAdapter("CopyAlias", new[] {
+            (TypeNode)new TypeNode.Fqn("kotlin.collections.Collection", new[] { element }) }, new[] { element });
+        if (!selected.TerminalCollectionCopy.OrDefault())
+            throw new InvalidOperationException("Open terminal copy contract was lost during specialization");
+        var fixedCollection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { new TypeNode.Fqn("System.String") });
+        var fixedAlias = (BirClassDefinition)((BirGraphValue)root.Types.Value[0]).DeepClone();
+        fixedAlias.Name = "FixedAlias";
+        fixedAlias.Ctors = new[] { new BirConstructor { DeclarationId = "fixed", Params = new[] {
+            new BirParameter { Name = "source", Type = fixedCollection } }, Body = Array.Empty<IBirStatement>() } };
+        var fixedExpansion = Collect(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { fixedAlias } } },
+            references, _ => false, false);
+        if (fixedExpansion.SelectAdapter("FixedAlias", new TypeNode[] { fixedCollection },
+                new TypeNode[] { new TypeNode.Fqn("System.String") }).TerminalCollectionCopy.IsPresent)
+            throw new InvalidOperationException("Coincidentally equal closed types invented an open copy-constructor contract");
+        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+        {
+            var payload = Payload(Array.Empty<string>(), Array.Empty<TypeNode>(), Array.Empty<IBirStatement>(),
+                new IBirExpression[] { copy }, new TypeNode[] { element });
+            if (((BirNew)ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, payload)).Arguments.Value[0])
+                    .KotlinCollectionCopy.OrDefault() != true)
+                throw new InvalidOperationException("Selected collection-copy fact was lost in an executable carrier");
+            if (!ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, selected)).TerminalCollectionCopy.OrDefault())
+                throw new InvalidOperationException("Open terminal copy contract was lost in a constructor adapter carrier");
+        }
     }
 
     static void SelfTestStatementRegions()

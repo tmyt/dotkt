@@ -6,6 +6,7 @@ import roundtrip.inheritedabstractcollections.*
 private class ImportedSet : LibrarySet()
 private class ImportedList<T>(elements: List<T>) : LibraryList<T>(elements)
 private class ImportedLazy<T>(value: T) : LibraryLazy<T>(value)
+private class ImportedEntries : ErasedEntries()
 private class ImportedBase : LibraryBase()
 
 class InheritedAbstractCollectionTests {
@@ -23,6 +24,14 @@ class InheritedAbstractCollectionTests {
 
     @TestAttribute
     fun importedGenericAbstractListPreservesElementFrames() {
+        val entries = ImportedEntries()
+        val list: List<*> = entries
+        val cursor = list.iterator()
+        check(cursor.next() === TextEntry && cursor.next() == null)
+        check((entries[0] as Any?) === TextEntry)
+        val abstractView: AbstractList<CursorEntry<Any?>?> = entries
+        check((abstractView[0] as Any?) === TextEntry)
+        check(entries.reads == 4)
         val integers: List<Int> = ImportedList(listOf(7, 9))
         check(integers[0] == 7 && integers[1] == 9)
         val nullable: List<String?> = ImportedList(listOf(null, "x"))

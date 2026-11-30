@@ -14,11 +14,42 @@ if (EqualityKt.projectedSize(new List<int> { 11, 12 }) != 2 ||
     EqualityKt.opaqueEquals(new List<int> { 2, 3 }, new List<int> { 3, 2 }))
     throw new Exception("Projected list size and structural equality");
 var split = new ExplicitCounts();
+object fallback = new SortedList<int, int> { [0] = 93 }.Values;
+if (fallback is not IList<int> || fallback is IReadOnlyList<int>) throw new Exception("Expected an IList-only control");
+if (!Equals(EqualityKt.projectedFirst(split), 71) || !Equals(EqualityKt.projectedFirst(fallback), 93))
+    throw new Exception("Read-only indexing did not preserve the preferred and fallback generic indexers");
 if (EqualityKt.projectedSize(split) != 17 || EqualityKt.projectedMutableSize(split) != 23)
     throw new Exception("Read-only and mutable explicit Count slots were conflated");
 if (!EqualityKt.opaqueEquals(new ExplicitSequence { 0 }, new List<int> { 42 }))
     throw new Exception("Structural equality did not use the selected generic enumerator");
 Console.WriteLine("Projected CLR collection slots passed");
+
+var authored = new SkeletalNumbers();
+var multiple = new DualNumbers();
+if (!EqualityKt.opaqueEquals(multiple, authored) || !EqualityKt.opaqueEquals(authored, multiple)
+    || !EqualityKt.opaqueEquals(authored, new SplitCurrent { 7, 9 })
+    || EqualityKt.opaqueEquals(authored, new List<int> { 9, 7 })
+    || authored.closeCount() != 0 || multiple.closeCount() != 0)
+    throw new Exception("Skeletal equality did not preserve the original Kotlin iterator or the selected CLR slot");
+
+sealed class DualNumbers : SkeletalNumbers, IReadOnlyList<string>
+{
+    int IReadOnlyCollection<string>.Count => throw new Exception("Wrong Count");
+    string IReadOnlyList<string>.this[int i] => throw new Exception("Wrong indexer");
+    IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new Exception("Wrong enumerator");
+}
+sealed class SplitCurrent : List<int>, IEnumerable<int>
+{
+    IEnumerator<int> IEnumerable<int>.GetEnumerator() => new Cursor(base.GetEnumerator());
+    sealed class Cursor(IEnumerator<int> source) : IEnumerator<int>
+    {
+        public int Current => source.Current;
+        object System.Collections.IEnumerator.Current => throw new Exception("Wrong Current");
+        public bool MoveNext() => source.MoveNext();
+        public void Dispose() => source.Dispose();
+        public void Reset() => throw new NotSupportedException();
+    }
+}
 
 class Overrides : List<int>
 {
@@ -35,6 +66,8 @@ sealed class ExplicitSequence : List<int>, IEnumerable<int>
 }
 sealed class ExplicitCounts : List<int>, IReadOnlyList<int>, IList<int>
 {
+    int IReadOnlyList<int>.this[int i] => 71;
+    int IList<int>.this[int i] { get => 93; set => throw new NotSupportedException(); }
     int IReadOnlyCollection<int>.Count => 17;
     int ICollection<int>.Count => 23;
 }

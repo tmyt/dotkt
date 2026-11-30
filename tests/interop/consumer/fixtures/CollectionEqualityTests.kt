@@ -3,9 +3,25 @@ package interop.collectionequality
 import NUnit.Framework.TestAttribute
 import EqualityInterop.*
 import MutableListInterop.MutableAndReadOnlyList
+import MutableListInterop.RawMutableList
 import MutableListInterop.SameElementList
 import CollectionStorageInterop.MutableSetAndReadOnlyList
 import CollectionStorageInterop.AmbiguousCollectionCounts
+
+private open class TwoNumbers : AbstractList<Int>() {
+    override val size get() = 2
+    override fun get(index: Int) = when (index) {
+        0 -> 7
+        1 -> 9
+        else -> throw IndexOutOfBoundsException()
+    }
+}
+
+private class IdentitySensitiveList(val peer: Any) : TwoNumbers() {
+    var calls = 0
+    override fun equals(other: Any?): Boolean { calls++; return other === peer }
+    fun inheritedEquals(other: Any) = super.equals(other)
+}
 
 class CollectionEqualityTests {
     @TestAttribute
@@ -94,5 +110,13 @@ class CollectionEqualityTests {
         check((reimplemented as List<*>).size == 3)
         check((reimplemented as MutableList<*>).size == 2)
         check(!reimplemented.equals(ordinary))
+        val inherited: Any = TwoNumbers()
+        check(inherited == first && first == inherited)
+        check(inherited != ambiguous && inherited != reimplemented)
+        check(inherited.equals(RawMutableList()))
+        check(!inherited.equals(intArrayOf(7, 9)))
+        val authored = IdentitySensitiveList(first)
+        check(authored == first && authored.calls == 1)
+        check(authored.inheritedEquals(first) && authored.calls == 1)
     }
 }

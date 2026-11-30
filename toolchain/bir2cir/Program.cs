@@ -465,7 +465,8 @@ sealed class Pipeline
         // Preparation stages the actual default occurrences while their source
         // frames still exist. Representation rewrites those owning occurrences
         // in place; restoration keeps the transformed payload, not an old copy.
-        var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs);
+        var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs,
+            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized);
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
         var declaredMethodFrames = substituteStdlibBuild

@@ -15,6 +15,9 @@ internal interface StarProjectionModule
 @kotlin.clr.ClrTypeAlias("System.Reflection.MethodInfo")
 @PublishedApi
 internal interface StarProjectionMethod {
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "ReturnType")
+    val returnType: StarProjectionType
+
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsVirtual")
     val isVirtual: Boolean
 
@@ -1255,7 +1258,8 @@ private fun rawListIsMapStorage(receiver: Any): Boolean {
 // closure can be independent even when the same object also exposes dictionary entry storage.
 internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback: String,
     excludeDictionaryStorage: Boolean = false, elementWitness: StarProjectionType? = null,
-    failOnAmbiguity: Boolean = true, requiredElement: StarProjectionType? = null): StarProjectionType? {
+    failOnAmbiguity: Boolean = true, requiredElement: StarProjectionType? = null,
+    includeRawList: Boolean = false): StarProjectionType? {
     val runtimeType = receiver.starProjectionRuntimeType()
     val interfaces = runtimeType.getInterfaces()
     val listView = preferred == "System.Collections.Generic.IReadOnlyList`1"
@@ -1317,7 +1321,10 @@ internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback:
         if (!failOnAmbiguity) return null
         throw IllegalStateException("Ambiguous projected view " + preferred + " or " + fallback)
     }
-    return preferredMatch ?: fallbackMatch
+    // A raw-only List can participate in ordered equality. An ambiguous generic
+    // List already returned above; it must not gain a second chance through IList.
+    return preferredMatch ?: fallbackMatch ?: if (includeRawList && receiver is StarProjectionRawList
+        && !rawListIsMapStorage(receiver)) StarProjectionRawList::class as StarProjectionType else null
 }
 
 private fun sameProjectedArguments(left: StarProjectionType, right: StarProjectionType): Boolean {
@@ -1495,6 +1502,29 @@ internal fun projectedFamilyEnumerator(receiver: Any, family: StarProjectionType
     }
 }
 
+/** A selected cursor's value contract, independent of advancement and disposal. */
+private val projectedEnumeratorNoArguments = emptyArray<Any?>()
+
+@PublishedApi
+internal class ProjectedEnumeratorCurrent internal constructor(
+    private val enumerator: Any, private val getter: StarProjectionMethod
+) {
+    fun current(): Any? {
+        // Only an actual compiler-owned adapter exposes this capability. A
+        // foreign cursor's raw Current can disagree with its selected generic slot.
+        if (enumerator is KotlinErasedEnumerator) return enumerator.dotktCurrentValue()
+        return try {
+            getter.invoke(enumerator, projectedEnumeratorNoArguments)
+        } catch (failure: StarProjectionInvocationException) {
+            throw (failure.innerException ?: failure)
+        }
+    }
+}
+
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
+internal fun projectedEnumeratorCurrent(enumerator: Any, selectedGetEnumerator: StarProjectionMethod): ProjectedEnumeratorCurrent =
+    ProjectedEnumeratorCurrent(enumerator, erasedProjectedMethod(selectedGetEnumerator.returnType, "get_Current", 0))
+
 @PublishedApi
 internal fun projectedViewEnumeratorErased(receiver: Any, preferredView: Any?, family: Int): Any? {
     if (family == 1) return projectedSetEnumeratorErased(receiver, preferredView)
@@ -1591,14 +1621,20 @@ internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionT
 @PublishedApi
 internal fun projectedListGetErased(receiver: Any, index: Int): Any? = projectedListViewGetErased(receiver, null, index)
 
+// Read-only access can also select IList<T>, even if the application never uses a mutable-list operation.
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IList`1", "System.Runtime")
+private fun projectedListItem(receiver: Any, list: StarProjectionType, index: Int): Any? =
+    erasedProjectedMethod(list, "get_Item", 1).invoke(receiver, arrayOf(index))
+
 @PublishedApi
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyList`1", "System.Runtime")
 internal fun projectedListViewGetErased(receiver: Any, preferredView: Any?, index: Int): Any? {
     val preferred = if (preferredView == null) null else preferredView as StarProjectionType
     val view = projectedListFamily(receiver, preferred)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) return receiver.get(index)
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no CLR List surface")
     return try {
-        erasedProjectedMethod(list, "get_Item", 1).invoke(receiver, arrayOf(index))
+        projectedListItem(receiver, list, index)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -1665,7 +1701,7 @@ internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any?
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) return receiver.get(index)
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     return try {
-        erasedProjectedMethod(list, "get_Item", 1).invoke(receiver, arrayOf(index))
+        projectedListItem(receiver, list, index)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }

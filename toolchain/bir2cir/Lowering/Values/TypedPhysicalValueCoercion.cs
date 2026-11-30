@@ -30,6 +30,7 @@ static partial class TypedPhysicalValueCoercion
             DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations),
             LocalFunctionRuntime = roots.Any(root => root.FileClass.OrDefault() == FunctionValueRepresentation.FunctionRuntime),
             LocalArrayRuntime = roots.Any(root => root.FileClass.OrDefault() == ArrayRuntime),
+            LocalCollectionCopyRuntime = roots.Any(root => root.FileClass.OrDefault() == "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt"),
         };
         if (localCarriers != null)
             foreach (var (owner, carrier) in localCarriers) index.CarrierClasses[carrier] = owner;
@@ -72,7 +73,7 @@ static partial class TypedPhysicalValueCoercion
         _ => throw new InvalidOperationException("Unaccounted physical declaration " + declaration.GetType().Name),
     };
 
-    sealed class Index
+    sealed partial class Index
     {
         readonly Dictionary<string, List<MethodShape>> methods = new(StringComparer.Ordinal);
         readonly Dictionary<string, TypeNode> fields = new(StringComparer.Ordinal);
@@ -90,6 +91,7 @@ static partial class TypedPhysicalValueCoercion
         internal bool ReferenceBuild;
         internal bool LocalFunctionRuntime;
         internal bool LocalArrayRuntime;
+        internal bool LocalCollectionCopyRuntime;
         internal ReferenceMetadataIndex References;
         BirMemberReference isValueType;
         internal BirNativeInstance IsValueType(TypeNode variable) =>
@@ -1274,7 +1276,15 @@ static partial class TypedPhysicalValueCoercion
     static void CoerceInputs(BirGraphValue node, Scope scope, Index index)
     {
         if (node is BirBinaryOperation binary) WidenNumericOperands(binary, scope, index);
-        if (index.ReferenceBuild && node is not BirBinaryOperation { Op.HasValue: true, Op.Value: "===" }) return;
+        if (index.ReferenceBuild)
+        {
+            // Runtime inline/default snapshots were already captured opaquely.
+            // Consume the fact on the actual retained reference expression only;
+            // that expression still targets the source alias, not a native copy.
+            if (node is BirNew reference) reference.KotlinCollectionCopy = default;
+            else if (node is BirNewClr physicalReference) physicalReference.KotlinCollectionCopy = default;
+            if (node is not BirBinaryOperation { Op.HasValue: true, Op.Value: "===" }) return;
+        }
         OptionalField<IBirExpression> C(OptionalField<IBirExpression> value, TypeNode target, TypeNode selected = null) => value.HasValue && target != null
             ? OptionalField<IBirExpression>.Of(CoerceExpression(value.Value, target, scope, index, selected)) : value;
         OptionalField<IBirExpression> Cross(OptionalField<IBirExpression> value, TypeNode target, bool native, TypeNode selected = null)
@@ -1437,6 +1447,19 @@ static partial class TypedPhysicalValueCoercion
         var member = Member(node);
         var targets = member != null ? ParameterTypes(node) : ArgumentTypes(node);
         var args = Arguments(node);
+        var collectionCopy = node switch {
+            BirNew copy => copy.KotlinCollectionCopy.OrDefault(), BirNewClr copy => copy.KotlinCollectionCopy.OrDefault(), _ => false,
+        };
+        if (collectionCopy)
+        {
+            if (member?.Kind.OrDefault() != "ctor" || args is not { Length: > 0 } || targets?.Length != args.Length
+                || targets[0] is not TypeNode.Fqn { Args: [var element] } enumerable
+                || ReferenceMetadataIndex.BareOwnerFqn(enumerable.Name) != "System.Collections.Generic.IEnumerable")
+                throw new InvalidOperationException("Selected Kotlin collection copy has no physical enumerable element contract");
+            args[0] = index.CollectionElementView(enumerable, args[0]);
+            if (node is BirNew copy) copy.KotlinCollectionCopy = default;
+            else ((BirNewClr)node).KotlinCollectionCopy = default;
+        }
         CoerceVector(args, targets, scope, index, ArgumentTypes(node), node);
         if (member?.Kind.OrDefault() != "ctor" || args == null || targets?.Length != args.Length) return;
         for (var i = 0; i < args.Length; i++)
@@ -1743,6 +1766,7 @@ static partial class TypedPhysicalValueCoercion
 
     internal static void SelfTest()
     {
+        SelfTestCollectionCopy();
         var pointerMetadata = new ReferenceDotKtMetadata();
         pointerMetadata.DotKtOwners.Add("kotlin.collections.Collection");
         var pointerIndex = new Index(Array.Empty<BirFileDeclaration>(), () => null) {

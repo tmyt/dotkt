@@ -1324,6 +1324,7 @@ static void VerifyReverseEnumeratorBridge(string producerPath)
     const string enumeratorT = "System.Collections.Generic.IEnumerator`1";
     const string enumerator = "System.Collections.IEnumerator";
     const string disposable = "System.IDisposable";
+    const string erasedEnumerator = "DotKt.Runtime.CompilerServices.KotlinErasedEnumerator";
     using var stream = File.OpenRead(producerPath);
     using var pe = new PEReader(stream);
     var md = pe.GetMetadataReader();
@@ -1346,13 +1347,13 @@ static void VerifyReverseEnumeratorBridge(string producerPath)
         .OrderBy(name => name, StringComparer.Ordinal).ToArray();
     Require(adapterFaces.SequenceEqual(new[]
         {
-            StripArities(enumeratorT), StripArities(disposable), enumerator,
+            StripArities(enumeratorT), StripArities(disposable), enumerator, erasedEnumerator,
         }.OrderBy(name => name, StringComparer.Ordinal), StringComparer.Ordinal),
         $"'{adapter}' interface set is [{string.Join(", ", adapterFaces)}]");
     RequireMethodImpls(adapters[0], adapter, new[]
     {
         (enumerator, "MoveNext"), (enumeratorT, "get_Current"), (enumerator, "get_Current"),
-        (enumerator, "Reset"), (disposable, "Dispose"),
+        (enumerator, "Reset"), (disposable, "Dispose"), (erasedEnumerator, "dotktCurrentValue"),
     });
 
     // The implementer's two halves. `TrackedBag` is the cross-module fixture; its `iterator()` is Kotlin's only
