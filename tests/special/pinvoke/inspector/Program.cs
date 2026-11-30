@@ -36,6 +36,13 @@ static void VerifyDll(string path)
         ["checkUtf16"] = (0x0105, 0x0080),
         ["checkUtf8"] = (0x0105, 0x0080),
         ["companionAdd"] = (0x0100, 0x0080),
+        ["returnUtf16"] = (0x0104, 0x0080),
+        ["replaceUtf8"] = (0x0100, 0x0080),
+        ["outUtf16"] = (0x0104, 0x0080),
+        ["fillUtf16"] = (0x0104, 0x0080),
+        ["fillUtf8"] = (0x0104, 0x0080),
+        ["appendUtf16"] = (0x0104, 0x0080),
+        ["borrowedUtf16"] = (0x0100, 0x0080),
     };
     using var stream = File.OpenRead(path);
     using var pe = new PEReader(stream);
@@ -69,6 +76,18 @@ static void VerifyDll(string path)
             else
                 Require(descriptor.IsNil, "UTF-16 input should use the method's CharSet, not a parameter override");
         }
+        if (name is "replaceUtf8" or "outUtf16" or "fillUtf16" or "fillUtf8" or "appendUtf16")
+        {
+            var parameter = method.GetParameters().Select(metadata.GetParameter).Single(p => p.SequenceNumber == 1);
+            var direction = parameter.Attributes & (ParameterAttributes.In | ParameterAttributes.Out);
+            Require(direction == (name is "replaceUtf8" or "appendUtf16"
+                    ? ParameterAttributes.In | ParameterAttributes.Out : ParameterAttributes.Out),
+                name + " lost exact native string direction metadata");
+            var descriptor = parameter.GetMarshallingDescriptor();
+            Require(name is "replaceUtf8" or "fillUtf8"
+                ? !descriptor.IsNil && metadata.GetBlobBytes(descriptor) is [0x30]
+                : descriptor.IsNil, name + " lost its string encoding/CharSet contract");
+        }
         actual[name] = ((int)import.Attributes, (int)method.ImplAttributes);
     }
     Require(actual.Count == expected.Count, $"expected {expected.Count} imports, found {actual.Count}");
@@ -92,7 +111,7 @@ static void VerifyKlib(string path)
 
     foreach (var name in new[]
              { "add", "increment", "none", "ansi", "auto", "options", "setError", "modeEcho", "echoIntPtr", "echoUIntPtr",
-               "checkUtf16", "checkUtf8" })
+               "checkUtf16", "checkUtf8", "returnUtf16", "replaceUtf8", "outUtf16", "fillUtf16", "fillUtf8", "appendUtf16", "borrowedUtf16" })
     {
         var function = fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == name);
         Require((function.Flags & (1 << 12)) != 0, $"{name} lost Kotlin IS_EXTERNAL");

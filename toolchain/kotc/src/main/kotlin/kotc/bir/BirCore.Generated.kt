@@ -417,7 +417,8 @@ data class BirExternalMemberBinding(
     val owner: String,
     val member: String,
     val pairedMember: String? = null,
-    val readonlyOperands: Int? = null
+    val readonlyOperands: Int? = null,
+    val conversionTarget: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -432,6 +433,10 @@ data class BirExternalMemberBinding(
         }
         readonlyOperands?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"readonlyOperands\":")
+            output.append(value)
+        }
+        conversionTarget?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"conversionTarget\":")
             output.append(value)
         }
         output.append('}')
