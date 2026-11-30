@@ -60,6 +60,29 @@ static partial class ClrMemberResolution
             }
             if (Slots("IObjectDiamond").Length != 1)
                 throw new InvalidOperationException("Primitive and forwarded nominal encodings of the same core type diverged");
+            var inherited = refs.MetadataInterfaceRoot(refs.ResolveRefTypeIn("ScopedDerived", "ScopedJoin"), []);
+            var parent = refs.MetadataBaseOwner(inherited);
+            var directRaw = refs.MetadataInterfaceOwners(inherited).Single(row => row.Definition.Name == "IRaw`1");
+            var baseRaw = refs.MetadataInterfaceOwners(parent).Single(row => row.Definition.Name == "IRaw`1");
+            if (!directRaw.Equals(baseRaw))
+                throw new InvalidOperationException("A constructed base lost its decoded argument's defining assembly");
+            var rawTarget = refs.RawEnumeratorBaseTarget(new TypeNode.Fqn("ScopedDerived"));
+            if (rawTarget.Method.DeclaringType != directRaw.Definition || rawTarget.Owner != directRaw.Owner)
+                throw new InvalidOperationException("The same default cursor body through a constructed base became ambiguous");
+            var comparable = refs.ResolveRefType("System.IComparable", 1);
+            var shorthand = refs.MetadataInterfaceOwners(comparable, [new TypeNode.Fqn("object")]).First();
+            var explicitCore = refs.MetadataInterfaceOwners(comparable, [new TypeNode.Fqn("System.Object")]).First();
+            if (!shorthand.Equals(explicitCore))
+                throw new InvalidOperationException("A physical caller shorthand split the same core construction");
+            using (var local = ReferenceMetadataIndex.Build([core, a]))
+            {
+                var generic = local.ResolveRefType("System.IComparable", 1);
+                var external = local.MetadataInterfaceOwners(generic, [new TypeNode.Fqn("N.Value")]).First();
+                local.SetLocalEmittedTypes(new HashSet<string> { "N.Value" });
+                var authored = local.MetadataInterfaceOwners(generic, [new TypeNode.Fqn("N.Value")]).First();
+                if (external.Equals(authored) || !authored.Signature.Definitions.Contains(null))
+                    throw new InvalidOperationException("A locally emitted caller type acquired a referenced namesake's definition");
+            }
             var functions = Slots("IFunctions");
             if (functions.Length != 2 || functions[0].Equals(functions[1])
                 || !functions.Select(row => ((TypeNode.FnPtr)((TypeNode.Array)row.Owner.Args.Single()).Elem).CallingConvention)
@@ -70,6 +93,21 @@ static partial class ClrMemberResolution
             if (first.Equals(second) || first.Owner != second.Owner
                 || first.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Fqn { Name: "N.Value" } }])
                 throw new InvalidOperationException("Correlated owner substitution lost a scoped nested argument");
+            foreach (var metadata in new[] { false, true })
+            {
+                var derived = new BirClassDefinition { Name = "ScopedReimplementation",
+                    Base = new TypeNode.Fqn("ScopedCollisionBase"), Interfaces = new TypeNode[] { new TypeNode.Fqn("IClosedA") },
+                    Methods = new[] { new BirFunctionDeclaration { Name = "replacement", ClrInterfaceImpls = new[] {
+                        new BirMethodImpl { Owner = new TypeNode.Fqn("IClosedB"), Member = "Ping", Arity = 0,
+                            Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } } } };
+                var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } };
+                ResolveInterfaceSlots(null, [root], refs, metadataBuild: metadata);
+                if (root.Types.Value is not [_, BirInterfaceDefinition bridge]
+                    || !bridge.Interfaces.Value.SequenceEqual(new TypeNode[] { second.Owner })
+                    || !derived.Interfaces.Value.SequenceEqual(new TypeNode[] {
+                        new TypeNode.Fqn("IClosedA"), new TypeNode.Fqn(bridge.Name.Value) }))
+                    throw new InvalidOperationException("A different scoped argument covered the selected inherited interface slot");
+            }
             var original = new TypeNode.Fqn("UnboundCaller", [new TypeNode.Tv("type", 0)]);
             var open = refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn("IPermuted`2", "ScopedJoin"),
                 [new TypeNode.Fqn("System.Int32"), original], openShape: true)
@@ -119,6 +157,10 @@ static partial class ClrMemberResolution
         var left = metadata.AddTypeReference(a, Text("N"), Text("Value"));
         var right = metadata.AddTypeReference(b, Text("N"), Text("Value"));
         var forwarded = metadata.AddTypeReference(facade, Text("System"), Text("Object"));
+        var core = ScopedAssemblyReference(metadata, typeof(object).Assembly.GetName());
+        var objectType = metadata.AddTypeReference(core, Text("System"), Text("Object"));
+        var enumerable = metadata.AddTypeReference(core, Text("System.Collections"), Text("IEnumerable"));
+        var enumerator = metadata.AddTypeReference(core, Text("System.Collections"), Text("IEnumerator"));
         TypeDefinitionHandle Face(string name, int method = 4) => metadata.AddTypeDefinition(
             TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract, default, Text(name), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(method));
@@ -138,6 +180,21 @@ static partial class ClrMemberResolution
         metadata.AddGenericParameter(permuted, GenericParameterAttributes.None, Text("U"), 1);
         var closedA = Face("IClosedA"); var closedB = Face("IClosedB"); var functions = Face("IFunctions");
         var primitive = Face("IObjectPrimitive"); var nominal = Face("IObjectNominal"); var diamond = Face("IObjectDiamond");
+        var raw = Face("IRaw`1");
+        metadata.AddGenericParameter(raw, GenericParameterAttributes.None, Text("T"), 0);
+        var il = new BlobBuilder();
+        var code = new BlobBuilder(); code.WriteByte(0x14); code.WriteByte(0x2a); // ldnull; ret
+        var body = new MethodBodyStreamEncoder(il).AddMethodBody(new InstructionEncoder(code));
+        var cursorSignature = new BlobBuilder(); cursorSignature.WriteByte(0x20); cursorSignature.WriteByte(0);
+        cursorSignature.WriteByte(0x12); cursorSignature.WriteCompressedInteger(CodedIndex.TypeDefOrRef(enumerator));
+        var cursorBlob = metadata.GetOrAddBlob(cursorSignature);
+        var implementation = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+            MethodImplAttributes.IL, Text("GetEnumerator"), cursorBlob, body, MetadataTokens.ParameterHandle(1));
+        var declaration = metadata.AddMemberReference(enumerable, Text("GetEnumerator"), cursorBlob);
+        metadata.AddMethodImplementation(raw, implementation, declaration);
+        TypeDefinitionHandle Class(string name, EntityHandle parent) => metadata.AddTypeDefinition(
+            TypeAttributes.Public | TypeAttributes.Abstract, default, Text(name), parent,
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(5));
         void Named(BlobBuilder blob, EntityHandle type) {
             blob.WriteByte((byte)SignatureTypeKind.Class); blob.WriteCompressedInteger(CodedIndex.TypeDefOrRef(type));
         }
@@ -161,7 +218,15 @@ static partial class ClrMemberResolution
         metadata.AddInterfaceImplementation(primitive, Apply(slot, blob => blob.WriteByte(0x1c)));
         metadata.AddInterfaceImplementation(nominal, Apply(slot, blob => Named(blob, forwarded)));
         metadata.AddInterfaceImplementation(diamond, primitive); metadata.AddInterfaceImplementation(diamond, nominal);
-        return ScopedImage(metadata);
+        metadata.AddInterfaceImplementation(raw, enumerable);
+        var baseType = Class("ScopedBase`1", objectType);
+        metadata.AddGenericParameter(baseType, GenericParameterAttributes.None, Text("T"), 0);
+        metadata.AddInterfaceImplementation(baseType, Apply(raw, blob => { blob.WriteByte(0x13); blob.WriteByte(0); }));
+        var derived = Class("ScopedDerived", Apply(baseType, blob => Named(blob, left)));
+        metadata.AddInterfaceImplementation(derived, Apply(raw, blob => Named(blob, left)));
+        var collisionBase = Class("ScopedCollisionBase", objectType);
+        metadata.AddInterfaceImplementation(collisionBase, closedB);
+        return ScopedImage(metadata, il);
     }
 
     static MetadataBuilder ScopedMetadata(string name)
@@ -178,11 +243,11 @@ static partial class ClrMemberResolution
         metadata.AddAssemblyReference(metadata.GetOrAddString(name.Name), name.Version, default,
             metadata.GetOrAddBlob(name.GetPublicKeyToken() ?? []), default, default);
 
-    static byte[] ScopedImage(MetadataBuilder metadata)
+    static byte[] ScopedImage(MetadataBuilder metadata, BlobBuilder il = null)
     {
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
-            new MetadataRootBuilder(metadata), new BlobBuilder(), flags: CorFlags.ILOnly).Serialize(image);
+            new MetadataRootBuilder(metadata), il ?? new BlobBuilder(), flags: CorFlags.ILOnly).Serialize(image);
         return image.ToArray();
     }
 }

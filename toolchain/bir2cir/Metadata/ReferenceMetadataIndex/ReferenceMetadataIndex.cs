@@ -179,16 +179,47 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal NativeSignatureReader.Signature MetadataMethodSignature(MethodBase method) => _nativeSignatures.ExactMethod(method);
     readonly Dictionary<Type, (Type Definition, System.Reflection.Metadata.EntityHandle Edge)[]> _metadataInterfaces = new();
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(Type root, TypeNode[] args, bool openShape = false)
+        => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
+
+    internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
     {
         var arguments = args.Select((argument, index) => {
             var scoped = NativeSignatureReader.ScopedType.Bind(argument, CallerDefinition);
             return openShape ? scoped.WithShape(new TypeNode.Tv("type", index)) : scoped;
         }).ToArray();
-        return WalkInterfaceOwners([new(root, NativeSignatureReader.ScopedType.Owner(root, arguments))]);
+        return new(root, NativeSignatureReader.ScopedType.Owner(root, arguments));
     }
 
-    Type CallerDefinition(TypeNode.Fqn type) => _universe.ResolveType(type.Name,
-        HasExactOwnerPunctuation(type.Name) ? 0 : type.Args?.Length ?? 0, throwOnAmbiguity: false);
+    internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(MetadataInterfaceOwner root) => WalkInterfaceOwners([root]);
+
+    Type CallerDefinition(TypeNode.Fqn type)
+    {
+        if (IsLocalEmittedType(type.Name)) return null;
+        var canonical = (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(new TypeNode.Fqn(type.Name));
+        // These are the existing physical primitive tokens, not guessed source
+        // classifier aliases. Arbitrary unresolved qualified names stay opaque.
+        if (canonical.Name != type.Name) return _universe.CoreType(canonical.Name);
+        return _universe.ResolveType(type.Name,
+            HasExactOwnerPunctuation(type.Name) ? 0 : type.Args?.Length ?? 0, throwOnAmbiguity: false);
+    }
+
+    internal MetadataInterfaceOwner MetadataBaseOwner(MetadataInterfaceOwner owner)
+    {
+        var reader = _universe.ModuleMetadata(owner.Definition.Module);
+        var row = reader.GetTypeDefinition((System.Reflection.Metadata.TypeDefinitionHandle)
+            System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(owner.Definition.MetadataToken));
+        if (row.BaseType.IsNil) return null;
+        var signature = ReadScopedOwner(owner, reader, row.BaseType);
+        return new(signature.Definitions[0]
+            ?? throw new InvalidOperationException("bir2cir: a decoded base has no defining type"), signature);
+    }
+
+    NativeSignatureReader.ScopedType ReadScopedOwner(MetadataInterfaceOwner owner,
+        System.Reflection.Metadata.MetadataReader reader, System.Reflection.Metadata.EntityHandle handle) =>
+        NativeSignatureReader.TypeWithIdentity(reader, handle, owner.Signature.Arguments.ToArray(), (metadata, nominal) => {
+            var leaf = NativeSignatureReader.NominalLeaf(metadata, nominal);
+            return ScopedDefinition(owner.Definition, metadata, leaf.Scope, leaf.Name);
+        }, _universe.CoreType);
 
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceAncestors(
         IEnumerable<MetadataInterfaceOwner> roots) =>
@@ -217,11 +248,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         foreach (var edge in edges)
         {
             var reader = _universe.ModuleMetadata(item.Definition.Module);
-            var signature = NativeSignatureReader.TypeWithIdentity(reader, edge.Edge, item.Signature.Arguments.ToArray(),
-                (metadata, handle) => {
-                    var leaf = NativeSignatureReader.NominalLeaf(metadata, handle);
-                    return ScopedDefinition(item.Definition, metadata, leaf.Scope, leaf.Name);
-                }, _universe.CoreType);
+            var signature = ReadScopedOwner(item, reader, edge.Edge);
             yield return new(edge.Definition, signature);
         }
     }

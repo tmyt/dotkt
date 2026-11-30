@@ -16,13 +16,9 @@ sealed partial class ReferenceMetadataIndex
         var iface = _universe.CoreType("System.Collections.IEnumerable");
         var cursor = _universe.CoreType("System.Collections.IEnumerator");
         var start = ClrMemberResolution.ResolveOwnerType(owner, this);
-        var chain = new Stack<(Type Def, TypeNode.Fqn Spec)>();
-        for (var t = start; t != null; t = t.BaseType)
-        {
-            var decl = t.IsConstructedGenericType ? t.GetGenericTypeDefinition() : t;
-            var spec = t == start ? owner : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(NativeDeclarationType(t), owner.Args ?? []);
-            chain.Push((decl, spec));
-        }
+        var chain = new Stack<MetadataInterfaceOwner>();
+        for (var current = MetadataInterfaceRoot(start, owner.Args ?? []); current != null; current = MetadataBaseOwner(current))
+            chain.Push(current);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         MethodInfo ExplicitBody(Type type)
         {
@@ -34,14 +30,15 @@ sealed partial class ReferenceMetadataIndex
         }
         (MethodInfo Method, TypeNode.Fqn Owner) selected = default, visible = default;
         var defaults = new Dictionary<MetadataInterfaceOwner, MethodInfo>();
-        foreach (var (type, spec) in chain)
+        foreach (var current in chain)
         {
+            var (type, spec) = current;
             var methods = type.GetMethods(flags);
             var found = methods.SingleOrDefault(m => m.IsPublic && m.IsVirtual && m.Name == "GetEnumerator" && !m.IsGenericMethod
                 && m.GetParameters().Length == 0 && m.ReturnType == cursor);
             var inheritedVirtual = visible.Method;
             if (found != null) visible = (found, spec);
-            var edges = MetadataInterfaceOwners(type, spec.Args ?? []).Where(edge => edge.Definition.IsInterface).ToArray();
+            var edges = MetadataInterfaceOwners(current).Where(edge => edge.Definition.IsInterface).ToArray();
             foreach (var edge in edges)
                 if (ExplicitBody(edge.Definition) is { } defaultBody) defaults[edge] = defaultBody;
             if (ExplicitBody(type) is { } body)
