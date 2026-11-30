@@ -199,7 +199,7 @@ static partial class MemberCallSubstitution
                 var chosen = distinct[0];
                 // An authored Kotlin list indexer has its own virtual return slot. Replacing it
                 // with the CLR interface's slot exports its element through the native ABI.
-                if (chosen.Owner.Name == "kotlin.collections.List" && chosen.Member == "get"
+                if ((chosen.Owner.Name is "kotlin.collections.List" or "kotlin.collections.MutableList") && chosen.Member == "get"
                     && selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true
                         || refs.DeclarationIdentityReturn(selectedId, ownerToken, methodArity, false) != null))
                     return null;

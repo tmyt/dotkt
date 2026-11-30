@@ -46,6 +46,18 @@ open class LibraryLazy<T>(override val value: T) : Lazy<T> {
     override fun isInitialized(): Boolean = true
 }
 
+abstract class MutableCursorBase<T> : AbstractMutableList<T>() {
+    fun indexed(index: Int): T = get(index)
+}
+open class MutableEntries : MutableCursorBase<CursorEntry<Any?>>() {
+    override val size get() = 1
+    @Suppress("UNCHECKED_CAST")
+    override fun get(index: Int): CursorEntry<Any?> = TextEntry as CursorEntry<Any?>
+    override fun add(index: Int, element: CursorEntry<Any?>): Unit = error("unused")
+    override fun set(index: Int, element: CursorEntry<Any?>): CursorEntry<Any?> = error("unused")
+    override fun removeAt(index: Int): CursorEntry<Any?> = error("unused")
+}
+
 open class OrdinaryBase<T>(val value: T)
 open class LibraryBase : OrdinaryBase<String?>(null), CollectionTag {
     override fun tag(): String = "base"
