@@ -52,14 +52,6 @@ static partial class BottomCollectionNativeViews
     internal static bool SameView(TypeNode left, TypeNode right) => left != null && right != null
         && BirTypeLowering.CanonicalPhysicalSlotType(left) == BirTypeLowering.CanonicalPhysicalSlotType(right);
 
-    // This operation's object ABI is authored by the same compiler that emits
-    // Source below. Binding can select its MemberRef later; bootstrap/reference
-    // preparation does not need to reflect an as-yet-unemitted runtime class.
-    internal static BirCallStatic RecoverCall(IBirExpression value, TypeNode result) => new() {
-        Owner = Face(Runtime), Method = "Source", Ret = result, Sig = new[] { Obj },
-        CalleeParams = new[] { Obj }, CalleeRet = Obj, Args = new[] { value }, CollectionSourceRecovery = true,
-    };
-
     internal static BirGenericStatic ViewCall(ReferenceMetadataIndex refs, IBirExpression value,
         TypeNode target, bool safe = false, bool sourceStorage = false, bool crossingCheck = false)
     {

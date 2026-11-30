@@ -17,6 +17,14 @@ public static class NativeArrayWrites
     public static IReadOnlyCollection<T> EchoCollection<T>(IReadOnlyCollection<T> values) => values;
     public static IReadOnlyCollection<int?> EchoNullableCollection(IReadOnlyCollection<int?> values) => values;
     public static IReadOnlyCollection<int?> OtherNullableCollection(IReadOnlyCollection<int?> values) => new int?[] { 17, null };
+    private static int nullableReads;
+    public static void ResetNullableReads() => nullableReads = 0;
+    public static int NullableReads() => nullableReads;
+    public static IReadOnlyCollection<int?> ReadNullableCollection(IReadOnlyCollection<int?> values, bool echo)
+    {
+        nullableReads++;
+        return echo ? values : new int?[] { 17, null };
+    }
     private static IReadOnlyCollection<int?> savedNullableView;
     public static void SaveNullableView(IReadOnlyCollection<int?> value) => savedNullableView = value;
     public static bool SameSavedNullableView(IReadOnlyCollection<int?> value) => ReferenceEquals(savedNullableView, value);
@@ -49,6 +57,9 @@ public static class NativeArrayWrites
     }
     public static bool Same(object first, object second) => ReferenceEquals(first, second);
     public static T Identity<T>(T value) => value;
+    public static object SourceViewForWitness(object value, int witness) => Assembly.Load("DotKt.Stdlib")
+        .GetType("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", throwOnError: true)!
+        .GetMethod("kotlinCollectionSourceValue", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [value, witness])!;
     public static bool SameList<T>(object first, IReadOnlyList<T> second) => ReferenceEquals(first, second);
     public static bool ReplaceListAndObserve(ref IReadOnlyList<int> slot, IReadOnlyList<int> replacement, Action callback)
     {

@@ -21,7 +21,9 @@ private class PolicyReplacingCollection<T>(first: T) : AbstractMutableCollection
     override fun add(element: T): Boolean { calls++; values[0] = element; return result }
 }
 
-private class PolicyList<T>(val values: MutableList<T>) : AbstractMutableList<T>() {
+private interface PolicyListBuilder<T> : MutableCollection<T>
+
+private class PolicyList<T>(val values: MutableList<T>) : AbstractMutableList<T>(), PolicyListBuilder<T> {
     var ranges = 0
     override val size: Int get() = values.size
     override fun get(index: Int): T = values[index]
@@ -115,7 +117,8 @@ class MutableSkeletonPolicyTests {
         val cursor = list.iterator()
         list[0] = 42
         check(cursor.next() == 42)
-        list.add(4)
+        val builder: PolicyListBuilder<Int> = list
+        check(builder.add(4) && builder.remove(4) && !builder.remove(4))
         policyConcurrent { cursor.next() }
         policyConcurrent { cursor.remove() }
     }

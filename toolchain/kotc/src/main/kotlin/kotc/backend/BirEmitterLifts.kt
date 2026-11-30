@@ -690,6 +690,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,
 				args = arguments, anySlot = anySlot, declarationId = memberDeclarationIdentity)
+				.copy(externalMember = externalMember)
 			val body = if (fn.returnType.isUnit()) BirExpressionStatement(callE) else BirReturn(callE)
 			liftedFunction(lname, freeTps, parameters, liftedFuncType.ret, listOf(body), semanticOwner)
 		}

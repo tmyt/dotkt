@@ -12,6 +12,7 @@ static partial class PInvokeLowering
     const string DllImport = "System.Runtime.InteropServices.DllImportAttribute";
     const string MarshalAs = "System.Runtime.InteropServices.MarshalAsAttribute";
     const string Out = "System.Runtime.InteropServices.OutAttribute";
+    const string In = "System.Runtime.InteropServices.InAttribute";
 
     static readonly HashSet<string> ScalarTypes = new(StringComparer.Ordinal)
     {
@@ -98,7 +99,6 @@ static partial class PInvokeLowering
             throw Error(method, $"'{name}' must not be generic");
         if (method.Abstract.OrDefault() || method.Virtual.OrDefault() || method.Override.OrDefault())
             throw Error(method, $"'{name}' must not occupy a managed virtual slot");
-        ValidateSignature(method, name, refs, localEnums);
 
         var import = imports[0];
         var ctorRef = import.MemberRef.OrDefault();
@@ -167,6 +167,7 @@ static partial class PInvokeLowering
             }
 
         if (entryPoint != name && !seen.Contains("EntryPoint")) pseudoFields.Add("EntryPoint");
+        ValidateSignature(method, name, refs, localEnums, charSet != "none");
         method.Pinvoke = new BirPInvoke
         {
             Module = module,
@@ -201,64 +202,99 @@ static partial class PInvokeLowering
         BirFunctionDeclaration method,
         string name,
         ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localEnums)
+        IReadOnlySet<string> localEnums,
+        bool hasStringEncoding)
     {
         if (!method.Ret.HasValue)
             throw Error(method, $"'{name}' has no return type");
         var returnType = method.Ret.Value;
-        if (returnType is not TypeNode.Fqn { Name: "System.Void" or "void" or "kotlin.Unit" } &&
+        if (returnType is TypeNode.Fqn { Name: "System.String", Args: null })
+            ValidateStringMarshalling(method, $"'{name}' string return", method.RetAttrs.OrEmpty(), refs,
+                hasStringEncoding, output: true);
+        else if (returnType is not TypeNode.Fqn { Name: "System.Void" or "void" or "kotlin.Unit" } &&
             !SupportedScalar(returnType, refs, localEnums))
             throw Error(method,
                 $"'{name}' does not support return type '{FieldLegality.Render(returnType)}'. " +
-                "Use a supported blittable primitive, enum, IntPtr, or UIntPtr. Strings are supported only as by-value input parameters.");
+                "Use a supported blittable primitive, enum, IntPtr, UIntPtr, or an explicitly encoded string.");
 
         foreach (var parameter in method.Params.OrEmpty())
         {
             if (!parameter.Type.HasValue)
                 throw Error(method, $"'{name}' has a parameter with no type");
             var type = parameter.Type.Value;
-            if (type is TypeNode.Fqn { Name: "System.String", Args: null })
+            var element = type is TypeNode.ByRef byRefType ? byRefType.Of : type;
+            if (element is TypeNode.Fqn { Name: "System.String", Args: null })
             {
-                ValidateStringInput(method, name, parameter, refs);
+                var label = $"'{name}' string parameter '{parameter.Name.OrDefault() ?? "<unnamed>"}'";
+                var output = ValidateDirection(method, label, parameter.Attrs.OrEmpty(), refs);
+                if (output && type is not TypeNode.ByRef)
+                    throw Error(method, $"{label} must be input-only; use StringBuilder for a writable buffer");
+                ValidateStringMarshalling(method, label, parameter.Attrs.OrEmpty(), refs,
+                    hasStringEncoding, output: type is TypeNode.ByRef);
+                continue;
+            }
+            if (type is TypeNode.Fqn { Name: "System.Text.StringBuilder", Args: null } &&
+                !SupportedScalar(type, refs, localEnums))
+            {
+                var label = $"'{name}' StringBuilder parameter '{parameter.Name.OrDefault() ?? "<unnamed>"}'";
+                var standard = refs.ResolveRefTypeIn("System.Text.StringBuilder", "System.Runtime")
+                    ?? refs.ResolveRefTypeIn("System.Text.StringBuilder", typeof(object).Assembly.GetName().Name);
+                if (standard == null || refs.ResolveRefType("System.Text.StringBuilder") != standard)
+                    throw Error(method, $"{label} requires the standard CLR System.Text.StringBuilder type");
+                if (!ValidateDirection(method, label, parameter.Attrs.OrEmpty(), refs))
+                    throw Error(method, $"{label} requires OutAttribute for its writable buffer");
+                ValidateStringMarshalling(method, label, parameter.Attrs.OrEmpty(), refs,
+                    hasStringEncoding, output: true);
                 continue;
             }
             if (!SupportedScalar(type is TypeNode.ByRef byRef ? byRef.Of : type, refs, localEnums))
                 throw Error(method,
                     $"'{name}' does not support parameter '{parameter.Name.OrDefault() ?? "<unnamed>"}' " +
                     $"of type '{FieldLegality.Render(type)}'. Use a supported blittable primitive, enum, IntPtr, " +
-                    "UIntPtr, ClrRef of one of those types, or a by-value input string.");
+                    "UIntPtr, ClrRef of one of those types, an encoded string, or an explicitly directed StringBuilder.");
         }
     }
 
-    static void ValidateStringInput(BirFunctionDeclaration method, string name, BirParameter parameter, ReferenceMetadataIndex refs)
+    // These pseudo-attributes must refer to the real CLR constructors: Reflection.Emit recognizes their names.
+    static BirMemberReference StandardStringCtor(BirFunctionDeclaration method, string label, BirAttribute attr,
+        string fullName, string contract, ReferenceMetadataIndex refs)
     {
-        var label = $"'{name}' string parameter '{parameter.Name.OrDefault() ?? "<unnamed>"}'";
-        var attributes = parameter.Attrs.OrEmpty();
-        // Reflection.Emit recognizes these pseudo-attributes by full name. Never let
-        // a lookalike turn into Param/FieldMarshal flags through ordinary emission.
-        BirMemberReference StandardCtor(BirAttribute attr, string fullName, string contract)
-        {
-            var member = attr.MemberRef.OrDefault();
-            var expected = refs.ResolveRefTypeIn(fullName, contract)
-                ?? refs.ResolveRefTypeIn(fullName, typeof(object).Assembly.GetName().Name);
-            if (!attr.AttrExternal.OrDefault() || member?.Kind.OrDefault() != "ctor" ||
-                member.DeclaringType.OrDefault() is not TypeNode.Fqn owner || owner.Name != fullName ||
-                expected == null || refs.ResolveRefTypeIn(fullName, member.Assembly.OrDefault()) != expected)
-                throw Error(method, $"{label} requires the standard CLR {fullName} constructor");
-            return member;
-        }
-        foreach (var attr in attributes.Where(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: Out }))
-        {
-            if (StandardCtor(attr, Out, "System.Runtime").ParameterTypes.OrEmpty().Length != 0)
-                throw Error(method, $"{label} requires the parameterless CLR OutAttribute constructor");
-            throw Error(method, $"{label} must be input-only; use a native buffer for writable output");
-        }
+        var member = attr.MemberRef.OrDefault();
+        var expected = refs.ResolveRefTypeIn(fullName, contract)
+            ?? refs.ResolveRefTypeIn(fullName, typeof(object).Assembly.GetName().Name);
+        if (!attr.AttrExternal.OrDefault() || member?.Kind.OrDefault() != "ctor" ||
+            member.DeclaringType.OrDefault() is not TypeNode.Fqn owner || owner.Name != fullName ||
+            expected == null || refs.ResolveRefTypeIn(fullName, member.Assembly.OrDefault()) != expected)
+            throw Error(method, $"{label} requires the standard CLR {fullName} constructor");
+        return member;
+    }
 
-        // With no override the runtime uses the already emitted DllImport CharSet.
+    static bool ValidateDirection(BirFunctionDeclaration method, string label, BirAttribute[] attributes,
+        ReferenceMetadataIndex refs)
+    {
+        var output = false;
+        foreach (var attr in attributes.Where(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: Out or In }))
+        {
+            var kind = ((TypeNode.Fqn)attr.Attr.Value).Name;
+            if (StandardStringCtor(method, label, attr, kind, "System.Runtime", refs).ParameterTypes.OrEmpty().Length != 0)
+                throw Error(method, $"{label} requires the parameterless CLR {kind} constructor");
+            output |= kind == Out;
+        }
+        return output;
+    }
+
+    static void ValidateStringMarshalling(BirFunctionDeclaration method, string label, BirAttribute[] attributes,
+        ReferenceMetadataIndex refs, bool hasStringEncoding, bool output)
+    {
         var marshal = attributes.Where(attr => attr.Attr.OrDefault() is TypeNode.Fqn { Name: MarshalAs }).ToArray();
-        if (marshal.Length == 0) return;
+        if (marshal.Length == 0)
+        {
+            if (output && !hasStringEncoding)
+                throw Error(method, $"{label} requires an explicit CharSet or MarshalAs encoding");
+            return;
+        }
         if (marshal.Length != 1 ||
-            StandardCtor(marshal[0], MarshalAs, "System.Runtime.InteropServices").ParameterTypes.OrEmpty() is not
+            StandardStringCtor(method, label, marshal[0], MarshalAs, "System.Runtime.InteropServices", refs).ParameterTypes.OrEmpty() is not
                 [TypeNode.Fqn { Name: "System.Runtime.InteropServices.UnmanagedType" or "System.Int16" }] ||
             marshal[0].NamedArgs.OrEmpty().Length != 0 ||
             marshal[0].Args.OrEmpty() is not [var value] ||

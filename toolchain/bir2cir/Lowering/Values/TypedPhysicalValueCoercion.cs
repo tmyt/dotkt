@@ -450,7 +450,7 @@ static partial class TypedPhysicalValueCoercion
             return conditional;
         }
         var got = ExprType(value, scope, index);
-        if (got != target && NativeCollectionView(value as IBirExpression, target, index) is {} collectionView)
+        if (got != target && NativeCollectionView(value as IBirExpression, target, scope, index) is {} collectionView)
             return collectionView;
         if (value is IBirExpression native && index.DelegateAdapters?.AdaptNominalValue(index.Document, native, got, target,
                 index.IsValue, scope.OwnerFrame, scope.MethodFrame) is {} nominalAdapter)
@@ -462,9 +462,14 @@ static partial class TypedPhysicalValueCoercion
         return NeedsConversion(got, target, index) ? Cast(value, target) : value;
     }
 
-    static BirGenericStatic NativeCollectionView(IBirExpression value, TypeNode target, Index index, bool safe = false)
+    static BirGenericStatic NativeCollectionView(IBirExpression value, TypeNode target, Scope scope, Index index, bool safe = false)
     {
-        if (index.ReferenceBuild) return null;
+        if (value == null || index.ReferenceBuild || index.References == null
+            || !BottomCollectionNativeViews.TryTarget(target, out _, out _)) return null;
+        // A compilation containing only native declarations has no Kotlin
+        // collection value contract to export (including --no-stdlib builds).
+        if (!index.References.HasDotKtOwner("kotlin.collections.Collection")) return null;
+        ValidateNativePointerConversion(ExprType(Graph(value), scope, index), Object);
         return BottomCollectionNativeViews.ViewCall(index.References, value, target, safe);
     }
 
@@ -1333,10 +1338,11 @@ static partial class TypedPhysicalValueCoercion
                 if (value.ExactNativeCollectionTarget.OrDefault() is {} exactSafe && !index.ReferenceBuild
                     && BottomCollectionNativeViews.ViewCall(index.References, value.E.OrDefault(), exactSafe, safe: true, sourceStorage: true) is {} storedSafe)
                 {
+                    ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                     value.E = Field(storedSafe);
                     value.ExactNativeCollectionTarget = default;
                 }
-                else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), index, safe: true) is {} collectionSafe)
+                else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index, safe: true) is {} collectionSafe)
                     value.E = Field(collectionSafe);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
@@ -1348,10 +1354,11 @@ static partial class TypedPhysicalValueCoercion
                 if (value.ExactNativeCollectionTarget.OrDefault() is {} exactView && !index.ReferenceBuild
                     && BottomCollectionNativeViews.ViewCall(index.References, value.E.OrDefault(), exactView, sourceStorage: true) is {} storedView)
                 {
+                    ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                     value.E = Field(storedView);
                     value.ExactNativeCollectionTarget = default;
                 }
-                else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), index) is {} collectionView)
+                else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index) is {} collectionView)
                     value.E = Field(collectionView);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
             case BirVariable value: value.Init = C(value.Init, value.Type.OrDefault()); break;
@@ -1734,6 +1741,23 @@ static partial class TypedPhysicalValueCoercion
 
     internal static void SelfTest()
     {
+        var pointerMetadata = new ReferenceDotKtMetadata();
+        pointerMetadata.DotKtOwners.Add("kotlin.collections.Collection");
+        var pointerIndex = new Index(Array.Empty<BirFileDeclaration>(), () => null) {
+            References = ReferenceMetadataIndex.DefaultDemandTestIndex(pointerMetadata),
+        };
+        var pointerScope = new Scope(locals: new Dictionary<string, TypeNode> {
+            ["pointer"] = new TypeNode.FnPtr(0, 0, 0, new TypeNode.Fqn("System.Int32"), Array.Empty<TypeNode>()),
+        });
+        foreach (var safe in new[] { false, true })
+        {
+            try {
+                NativeCollectionView(new BirLocal { Name = "pointer" }, new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList",
+                    new TypeNode[] { new TypeNode.Fqn("System.Int32") }), pointerScope, pointerIndex, safe);
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("native function-pointer value requires its exact signature", StringComparison.Ordinal)) { continue; }
+            throw new InvalidOperationException("A native collection helper hid an inadmissible function-pointer operand");
+        }
         var integer = new TypeNode.Fqn("System.Int32");
         var text = new TypeNode.Fqn("System.String");
         var target = new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList", new TypeNode[] { text });

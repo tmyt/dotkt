@@ -4875,6 +4875,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
     public OptionalField<string> Member { get; set; }
     public OptionalField<string> PairedMember { get; set; }
     public OptionalField<int> ReadonlyOperands { get; set; }
+    public OptionalField<bool> ConversionTarget { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -4961,7 +4962,8 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
             && EqualField(Owner, value.Owner, (left, right) => EqualityComparer<SourceDeclarationType>.Default.Equals(left, right))
             && EqualField(Member, value.Member, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(PairedMember, value.PairedMember, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(ReadonlyOperands, value.ReadonlyOperands, (left, right) => EqualityComparer<int>.Default.Equals(left, right));
+            && EqualField(ReadonlyOperands, value.ReadonlyOperands, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(ConversionTarget, value.ConversionTarget, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -4969,6 +4971,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         WriteOptional(writer, "member", Member, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "pairedMember", PairedMember, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "readonlyOperands", ReadonlyOperands, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "conversionTarget", ConversionTarget, (writer, value) => { writer.WriteBooleanValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -4978,6 +4981,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         if (Member.IsPresent) result["member"] = Member.IsNull ? null : JsonValue.Create(Member.Value);
         if (PairedMember.IsPresent) result["pairedMember"] = PairedMember.IsNull ? null : JsonValue.Create(PairedMember.Value);
         if (ReadonlyOperands.IsPresent) result["readonlyOperands"] = ReadonlyOperands.IsNull ? null : JsonValue.Create(ReadonlyOperands.Value);
+        if (ConversionTarget.IsPresent) result["conversionTarget"] = ConversionTarget.IsNull ? null : JsonValue.Create(ConversionTarget.Value);
         projected?.Invoke(this, result);
         return result;
     }

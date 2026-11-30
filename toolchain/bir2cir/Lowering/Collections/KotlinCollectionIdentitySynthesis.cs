@@ -33,7 +33,7 @@ static partial class KotlinCollectionIdentitySynthesis
     const string SetIdentity = "DotKt.Runtime.CompilerServices.KotlinSetClassifier";
     const string MutableSetIdentity = "DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier";
     internal const string IterableIdentity = "DotKt.Runtime.CompilerServices.KotlinIterableClassifier";
-    const string MutableIterableIdentity = "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier";
+    internal const string MutableIterableIdentity = "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier";
 
     sealed record Def<T>(T Node, TypeNode.Fqn Base, TypeNode.Fqn[] Interfaces);
 
