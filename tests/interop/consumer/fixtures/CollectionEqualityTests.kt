@@ -23,6 +23,26 @@ private class IdentitySensitiveList(val peer: Any) : TwoNumbers() {
     fun inheritedEquals(other: Any) = super.equals(other)
 }
 
+private interface EqualityReader<T>
+private object TextReader : EqualityReader<String>
+@Suppress("UNCHECKED_CAST")
+private fun erasedReader() = TextReader as EqualityReader<Any?>
+
+private class ErasedReaderList : AbstractList<EqualityReader<Any?>>() {
+    override val size get() = 1
+    override fun get(index: Int) = erasedReader()
+    override fun iterator(): Iterator<EqualityReader<Any?>> = EqualityReaderCursor()
+}
+private class EqualityReaderCursor : Iterator<EqualityReader<Any?>> {
+    private var available = true
+    override fun hasNext() = available
+    override fun next(): EqualityReader<Any?> {
+        if (!available) throw NoSuchElementException()
+        available = false
+        return erasedReader()
+    }
+}
+
 class CollectionEqualityTests {
     @TestAttribute
     fun nullableForeignClassifierGuardsDoNotCallEquals() {
@@ -38,6 +58,9 @@ class CollectionEqualityTests {
 
     @TestAttribute
     fun realStdlibDefaultsPreserveTheNativeEqualsHashContract() {
+        val bound: Any = arrayListOf<Any?>(erasedReader())
+        val authored: Any = ErasedReaderList()
+        check(bound == authored && authored == bound && bound.hashCode() == authored.hashCode())
         val first = LinkedHashSet<Int>()
         first.add(23); first.add(42)
         val second = LinkedHashSet<Int>()

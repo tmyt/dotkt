@@ -25,6 +25,11 @@ if (!EqualityKt.opaqueEquals(new ExplicitSequence { 0 }, new List<int> { 42 }))
 Console.WriteLine("Projected CLR collection slots passed");
 
 var authored = new SkeletalNumbers();
+var native = new List<int> { 7, 9 };
+var typed = new SplitCurrent { 7, 9 };
+if (!EqualityKt.opaqueEquals(native, typed) || !EqualityKt.opaqueEquals(typed, native)
+    || EqualityKt.opaqueHash(typed) != EqualityKt.opaqueHash(native))
+    throw new Exception("Bound list equality and hashing must use the same selected generic Current");
 var multiple = new DualNumbers();
 if (!EqualityKt.opaqueEquals(multiple, authored) || !EqualityKt.opaqueEquals(authored, multiple)
     || !EqualityKt.opaqueEquals(authored, new SplitCurrent { 7, 9 })
