@@ -42,6 +42,8 @@ class CollectionFactoryPackingTests {
 
     @TestAttribute
     fun consumerUsesSelectedFactoryOverload() {
+        val numbers: Collection<Any> = listOf(7, 8)
+        check(copyWithConstructorDefault(numbers)[0] == 7)
         val value = ObliviousBox<MutableList<out String>>(mutableListOf("consumer"))
         check(value.Value.size == 1)
         check(value.Value[0] == "consumer")

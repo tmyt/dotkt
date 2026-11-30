@@ -4,6 +4,8 @@ using DotKt.Cir;
 
 static partial class ReverseEnumeratorBridgeSynthesis
 {
+    const string ErasedEnumerator = "DotKt.Runtime.CompilerServices.KotlinErasedEnumerator";
+
     internal static IReadOnlyList<BirClassDefinition> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs,
         Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> publishMethods,
@@ -113,6 +115,12 @@ static partial class ReverseEnumeratorBridgeSynthesis
             new IBirStatement[] { SourceReturn(Field("_cur")) });
         rawCurrent.SpecialName = true; rawCurrent.Generated = true;
         rawCurrent.ClrInterfaceImpls = new[] { SourceDescriptor(new TypeNode.Fqn(IEnumerator), "get_Current", rawElement) };
+        // Native Current is a publication boundary, not the Kotlin value slot:
+        // its T can differ from the erased element carried by this iterator.
+        var erasedCurrent = SourceMethod("dotktCurrentValue", "public", rawElement,
+            new IBirStatement[] { SourceReturn(Field("_cur")) });
+        erasedCurrent.ClrInterfaceImpls = new[] {
+            SourceDescriptor(new TypeNode.Fqn(ErasedEnumerator), "dotktCurrentValue", rawElement) };
         var reset = SourceMethod("Reset", "public", new TypeNode.Fqn("void"), new IBirStatement[] {
             new BirThrow { Value = E(new BirNew { Type = new TypeNode.Fqn("System.NotSupportedException"),
                 ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }) },
@@ -136,7 +144,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
             Name = name, Kind = "class", Generated = true, Abstract = false, Final = true,
             BeforeFieldInit = true, Vis = "internal", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = OptionalField<TypeNode>.Null,
-            Interfaces = new TypeNode[] { Constructed(IEnumeratorT, targetElement), new TypeNode.Fqn(IEnumerator), new TypeNode.Fqn(IDisposable) },
+            Interfaces = new TypeNode[] { Constructed(IEnumeratorT, targetElement), new TypeNode.Fqn(IEnumerator),
+                new TypeNode.Fqn(IDisposable), new TypeNode.Fqn(ErasedEnumerator) },
             Fields = new[] {
                 new BirFieldDeclaration { Name = "_it", Type = BirGraphValue.CopyType(wrapped), Vis = "private", InitOnly = true },
                 new BirFieldDeclaration { Name = "_cur", Type = rawElement, Vis = "private" },
@@ -147,7 +156,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 Body = new IBirStatement[] { new BirSetField { OwnerType = Self(), Recv = E(new BirThis()), Name = "_it",
                     Value = E(new BirLocal { Name = "source" }) } },
             } },
-            Methods = new[] { moveNext, current, rawCurrent, reset, dispose },
+            Methods = new[] { moveNext, current, rawCurrent, erasedCurrent, reset, dispose },
         };
     }
 

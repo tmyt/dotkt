@@ -4,6 +4,8 @@ import ProjectedConstructionInterop.ObliviousBox
 
 fun <T> copyForwardedArrayList(values: Array<T>): ArrayList<T> = arrayListOf(*values)
 
+fun copyWithConstructorDefault(values: Collection<Any>, result: ArrayList<Any> = ArrayList(values)): ArrayList<Any> = result
+
 fun <T> setSelected(first: Boolean, left: Array<T>, right: Array<T>, value: T) {
     (if (first) left else right)[0] = value
 }
