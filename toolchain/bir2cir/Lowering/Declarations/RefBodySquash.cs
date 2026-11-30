@@ -25,6 +25,28 @@ static partial class RefBodySquash
     public static CirFileDeclaration LowerLiteralPlaceholders(CirFileDeclaration root,
         BirTypeLowering.PhysicalTypeContext context)
     {
+        // Retained prologues can construct native values. Their selected parameter
+        // is a real CLR slot even while ordinary Kotlin primitive parameters remain
+        // metadata facades. Preserve that literal BEFORE the placeholder walk loses
+        // its payload; neither ilemit nor an argument-type guess may repair it later.
+        root = CirBodyRewrite.RewriteCirFileDeclaration(root, node => node switch {
+            CirNew value when value.MemberRef.HasValue => value with {
+                Args = ConstructorArguments(value.Args, ConstructorParameters(value.MemberRef.Value), context),
+            },
+            CirNewClr value => value with {
+                Args = ConstructorArguments(value.Args, ConstructorParameters(value.MemberRef), context),
+            },
+            _ => node,
+        });
+        root = root with { Types = root.Types.Select(type => type with {
+            Ctors = type.Ctors.HasValue ? OptionalField<CirConstructor[]>.Of(type.Ctors.Value.Select(ctor => ctor with {
+                BaseArgs = ctor.BaseArgs.HasValue ? OptionalField<ICirExpression[]>.Of(ConstructorArguments(
+                    ctor.BaseArgs.Value, ctor.BaseCtorRef.HasValue ? ConstructorParameters(ctor.BaseCtorRef.Value)
+                        : ctor.DelegationSig.OrDefault(), context)) : ctor.BaseArgs,
+                ThisArgs = ctor.ThisArgs.HasValue ? OptionalField<ICirExpression[]>.Of(ConstructorArguments(
+                    ctor.ThisArgs.Value, ctor.DelegationSig.OrDefault(), context)) : ctor.ThisArgs,
+            }).ToArray()) : type.Ctors,
+        }).ToArray() };
         return CirBodyRewrite.RewriteCirFileDeclaration(root, node =>
         {
             if (node is CirConstant { Type: TypeNode.Fqn facade } constant)
@@ -35,6 +57,38 @@ static partial class RefBodySquash
             }
             return node;
         });
+    }
+
+    static TypeNode[] ConstructorParameters(MemberRefNode selected)
+    {
+        var arguments = (selected.DeclaringType as TypeNode.Fqn)?.Args ?? [];
+        return selected.ParameterTypes?.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, arguments)).ToArray();
+    }
+
+    static ICirExpression[] ConstructorArguments(ICirExpression[] arguments, TypeNode[] parameters,
+        BirTypeLowering.PhysicalTypeContext context)
+    {
+        if (parameters == null) return arguments;
+        if (arguments.Length != parameters.Length)
+            throw new InvalidOperationException("bir2cir: selected metadata constructor argument count changed");
+        return arguments.Select((argument, index) => {
+            if (argument is CirConstant { Type: TypeNode.Fqn facade } literal)
+            {
+                var parameter = parameters[index];
+                // Custom modifiers remain on the selected signature, but do not
+                // change the evaluation-stack type of its value operand.
+                while (parameter is TypeNode.Mod modifier) parameter = modifier.Of;
+                var physical = BirTypeLowering.LowerSlot(facade, context, BirTypeLowering.PhysicalSlotRole.Value, force: true);
+                // The shared physical key also normalizes Kotlin primitive names;
+                // it must not turn a still-retained facade parameter into a CLR slot.
+                if (physical != facade && parameter is TypeNode.Fqn target
+                    && BirTypeLowering.LowerSlot(target, context, BirTypeLowering.PhysicalSlotRole.Value, force: true) == target
+                    && DeclarationIdentityBinding.PhysicalTypeSignature(physical)
+                    == DeclarationIdentityBinding.PhysicalTypeSignature(target))
+                    return literal with { Type = physical };
+            }
+            return argument;
+        }).ToArray();
     }
 
 }

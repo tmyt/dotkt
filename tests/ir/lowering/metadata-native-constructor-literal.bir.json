@@ -1,0 +1,33 @@
+{
+  "fileClass": "MetadataNativeLiteralKt",
+  "methods": [], "fields": [], "properties": [],
+  "types": [
+    {
+      "name": "NativeLiteralCapacity", "kind": "class",
+      "base": {"t":"fqn","name":"System.IO.MemoryStream"},
+      "interfaces": [], "fields": [], "methods": [],
+      "ctors": [{
+        "params": [], "body": [], "thisArgs": null,
+        "baseArgs": [{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":3}],
+        "delegationSig": [{"t":"fqn","name":"kotlin.Int"}],
+        "delegationNativeKey": "32:1:11:primitive:8"
+      }]
+    },
+    {
+      "name": "FacadeLiteralBase", "kind": "class", "base": null,
+      "interfaces": [], "fields": [], "methods": [],
+      "ctors": [{"params":[{"name":"count","type":{"t":"fqn","name":"kotlin.Int"}}],"body":[]}]
+    },
+    {
+      "name": "FacadeLiteralDerived", "kind": "class",
+      "base": {"t":"fqn","name":"FacadeLiteralBase"},
+      "interfaces": [], "fields": [], "methods": [],
+      "ctors": [{
+        "params": [], "body": [], "thisArgs": null,
+        "baseArgs": [{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":3}],
+        "delegationSig": [{"t":"fqn","name":"kotlin.Int"}]
+      }]
+    }
+  ],
+  "refTypes": []
+}
