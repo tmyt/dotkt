@@ -13,11 +13,22 @@ static partial class KotlinCollectionIdentitySynthesis
             if (owner.Name.HasValue)
                 definitions[owner.Name.Value] = new(owner, owner.Base.OrDefault() as TypeNode.Fqn,
                     owner.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().ToArray());
+        var hierarchy = SupertypeGraph.CollectSource(roots);
         foreach (var definition in definitions.Values)
         {
             var selected = SelectIdentities(SupertypeNames(definition, definitions, refs));
             if (selected.Count == 0) continue;
             var interfaces = definition.Node.Interfaces.OrEmpty().ToList();
+            // This proof belongs to the declaration, before Nothing and the
+            // Kotlin/native collection distinction are physically erased. A
+            // use-site cast or an empty runtime Count is never such evidence.
+            var edges = SupertypeGraph.Reachable(hierarchy[definition.Node.Name.Value], hierarchy, refs, sourceFrames: true)
+                .Select(edge => edge.spec).ToArray();
+            var mutable = edges.Any(edge => edge.Name is MutableCollection or MutableList or MutableSet or MutableIterable);
+            var bottom = edges.Where(edge => edge.Args is { Length: 1 } && NodeType.IsNothing(edge.Args[0])).ToArray();
+            if (!mutable && bottom.Any(edge => edge.Name is Collection or List or Set))
+                selected = selected.Concat(new[] { bottom.Any(edge => edge.Name == List)
+                    ? BottomCollectionNativeViews.BottomList : BottomCollectionNativeViews.BottomCollection }).ToArray();
             foreach (var identity in selected)
                 if (!interfaces.OfType<TypeNode.Fqn>().Any(type => type.Name == identity))
                     interfaces.Add(new TypeNode.Fqn(identity));

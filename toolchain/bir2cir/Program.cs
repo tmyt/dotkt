@@ -1397,7 +1397,11 @@ sealed class Pipeline
                 is { IsValueType: false },
             referencedCarrier: (target, source) => refs.TryExistentialPhysicalOwner(target.Name, out var carrier)
                 && carrier == source.Name, references: refs);
-        foreach (var root in physicalDocuments) FunctionSignatureIdentity.Complete(root);
+        foreach (var root in physicalDocuments)
+        {
+            if (_options.StdlibMode != BuildStdlibMode.App) BottomCollectionNativeViews.BindOwnedCalls(root);
+            FunctionSignatureIdentity.Complete(root);
+        }
 
         // Final executable CIR admission: every call/conversion and suspend state machine is now physical.
         // Ordered operands cross return, loop-transfer and protected-region boundaries only at an empty stack.
@@ -1455,6 +1459,13 @@ sealed class Pipeline
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
+            if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
+                throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
+            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs);
+            if (fixedMemberTable != null) nativeViews = nativeViews with {
+                WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
+            };
+            physicalDefinitions.Add(new CirFile(BottomCollectionNativeViews.OutputName, nativeViews));
         }
 
         // #71 S2: emit the embedded round-trip attribute-class defs ONCE per assembly, as a dedicated synthetic CIR

@@ -450,6 +450,8 @@ static partial class TypedPhysicalValueCoercion
             return conditional;
         }
         var got = ExprType(value, scope, index);
+        if (got != target && NativeCollectionView(value as IBirExpression, target, index) is {} collectionView)
+            return collectionView;
         if (value is IBirExpression native && index.DelegateAdapters?.AdaptNominalValue(index.Document, native, got, target,
                 index.IsValue, scope.OwnerFrame, scope.MethodFrame) is {} nominalAdapter)
             return Graph(nominalAdapter);
@@ -458,6 +460,21 @@ static partial class TypedPhysicalValueCoercion
             return Graph(adapter);
         if (FunctionViewOperand(value, got, target, index) is { } view) return Cast(view, target);
         return NeedsConversion(got, target, index) ? Cast(value, target) : value;
+    }
+
+    static BirGenericStatic NativeCollectionView(IBirExpression value, TypeNode target, Index index, bool safe = false)
+    {
+        if (value == null || index.ReferenceBuild || index.References == null
+            || !BottomCollectionNativeViews.TryTarget(target, out var helper, out var element)) return null;
+        // A compilation containing only native declarations has no Kotlin
+        // collection value contract to export (including --no-stdlib builds).
+        if (!index.References.HasDotKtOwner("kotlin.collections.Collection")) return null;
+        if (safe) helper = "Try" + helper;
+        var owner = index.References.ResolveRefType(BottomCollectionNativeViews.Runtime);
+        var method = owner.GetMethods().Single(method => method.Name == helper);
+        return new BirGenericStatic { Type = new TypeNode.Fqn(BottomCollectionNativeViews.Runtime), Method = helper,
+            TypeArgs = new[] { element }, Ret = target, Args = new[] { value },
+            MemberRef = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, index.References, method, "method", owner, null)) };
     }
 
     static TypeNode Underlying(TypeNode type) => type switch {
@@ -1317,6 +1334,8 @@ static partial class TypedPhysicalValueCoercion
             case BirInstanceOrNull value:
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } safe)
                     value.E = Field(Expression(safe));
+                if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), index, safe: true) is {} collectionSafe)
+                    value.E = Field(collectionSafe);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
             case BirConcat value:
@@ -1324,6 +1343,8 @@ static partial class TypedPhysicalValueCoercion
             case BirCast value:
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } converted)
                     value.E = Field(Expression(converted));
+                if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), index) is {} collectionView)
+                    value.E = Field(collectionView);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
             case BirVariable value: value.Init = C(value.Init, value.Type.OrDefault()); break;
             case BirSetLocal value:

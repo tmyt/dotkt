@@ -1,0 +1,196 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+// Bottom-element read-only Kotlin declarations have one source identity, not
+// one CLR instantiation for every possible consumer. These physical adapters
+// expose a requested native face without copying or replacing that source.
+static class BottomCollectionNativeViews
+{
+    const string Namespace = "DotKt.Runtime.CompilerServices.";
+    internal const string Runtime = Namespace + "CollectionNativeViews";
+    internal const string Capability = Namespace + "KotlinCollectionNativeView";
+    internal const string BottomCollection = Namespace + "KotlinBottomCollectionClassifier";
+    internal const string BottomList = Namespace + "KotlinBottomListClassifier";
+    internal const string OutputName = "zzz-dotkt-collection-native-views.cir.json";
+    const string CollectionView = Namespace + "BottomCollectionNativeView";
+    const string ListView = Namespace + "BottomListNativeView";
+    const string EnumeratorView = Namespace + "BottomCollectionEnumerator";
+    const string Collection = "System.Collections.Generic.IReadOnlyCollection`1";
+    const string List = "System.Collections.Generic.IReadOnlyList`1";
+    const string Enumerable = "System.Collections.Generic.IEnumerable`1";
+    const string Enumerator = "System.Collections.Generic.IEnumerator`1";
+    const string RawEnumerable = "System.Collections.IEnumerable";
+    const string RawEnumerator = "System.Collections.IEnumerator";
+    static readonly TypeNode Obj = new TypeNode.Fqn("System.Object");
+    static readonly TypeNode Void = new TypeNode.Fqn("System.Void");
+    static readonly TypeNode Int = new TypeNode.Fqn("System.Int32");
+    static readonly TypeNode Bool = new TypeNode.Fqn("System.Boolean");
+    static TypeNode.Fqn Face(string name, TypeNode element = null) => new(name, element == null ? null : [element]);
+    static CirLocal Read(string name) => new() { Name = name };
+    static CirCast Cast(TypeNode type, ICirExpression value) => new() { Type = type, E = value };
+    static CirReturn Return(ICirExpression value) => new() { Value = OptionalField<ICirExpression>.Of(value) };
+    static CirIf When(ICirExpression condition, params ICirStatement[] statements) => new() {
+        Branches = [new CirConditionalBranch { Cond = OptionalField<ICirExpression>.Of(condition), Body = statements }],
+    };
+    static CirParameter Parameter(string name, TypeNode type) => new() { Name = name, Type = type };
+
+    internal static bool TryTarget(TypeNode target, out string helper, out TypeNode element)
+    {
+        while (target is TypeNode.Nullable or TypeNode.Oblivious)
+            target = target is TypeNode.Nullable n ? n.Of : ((TypeNode.Oblivious)target).Of;
+        helper = null; element = null;
+        if (target is not TypeNode.Fqn { Args.Length: 1 } face) return false;
+        helper = face.Name switch {
+            List or "System.Collections.Generic.IReadOnlyList" => "AsList",
+            Collection or "System.Collections.Generic.IReadOnlyCollection" => "AsCollection",
+            Enumerable or "System.Collections.Generic.IEnumerable" => "AsEnumerable",
+            _ => null,
+        };
+        if (helper == null) return false;
+        element = face.Args[0];
+        return true;
+    }
+
+    // During the runtime twin build these definitions belong to this output,
+    // even though selection used their reference-twin declarations. State that
+    // ownership upstream; an external MemberRef cannot name this assembly.
+    internal static void BindOwnedCalls(BirFileDeclaration root)
+    {
+        void Walk(BirGraphSlot slot)
+        {
+            var node = slot.Value;
+            if (node == null || node is IBirExecutablePayload) return;
+            node.VisitChildSlots(Walk);
+            var reference = node switch {
+                BirCallStatic call => call.MemberRef.OrDefault(),
+                BirNativeStatic call => call.MemberRef.OrDefault(),
+                BirGenericStatic call => call.MemberRef.OrDefault(),
+                _ => null,
+            };
+            if (reference?.DeclaringType.OrDefault() is not TypeNode.Fqn { Name: Runtime }) return;
+            if (node is BirCallStatic local) { local.MemberRef = default; return; }
+            var (owner, method, args, typeArgs, result) = node switch {
+                BirNativeStatic call => (call.Type, call.Method, call.Args, call.TypeArgs, call.Ret),
+                BirGenericStatic call => (call.Type, call.Method, call.Args, call.TypeArgs, call.Ret),
+                _ => throw new InvalidOperationException("Unaccounted native-view call"),
+            };
+            slot.Replace(new BirCallStatic { Owner = owner, Method = method, Args = args, TypeArgs = typeArgs,
+                Ret = result, Sig = reference.ParameterTypes, CalleeParams = reference.ParameterTypes,
+                CalleeRet = reference.ReturnType });
+        }
+        root.VisitChildSlots(Walk);
+    }
+
+    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs)
+    {
+        var tv = new TypeNode.Tv("type", 0);
+        MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
+        {
+            var definition = refs.ResolveRefType(owner.Name);
+            var selected = definition.GetMethods().Single(m => m.Name == method && m.GetParameters().Length == parameterCount);
+            return ClrMemberResolution.MemberRefOf(null, refs, selected, "method", definition, owner.Args) with { DeclaringType = owner };
+        }
+        CirNativeInstance Call(TypeNode.Fqn owner, string method, TypeNode result, ICirExpression receiver, params ICirExpression[] args) => new() {
+            Type = owner, Method = method, Ret = result, Recv = receiver, Args = args, Dispatch = "callvirt",
+            MemberRef = Bind(owner, method, args.Length),
+        };
+        CirCallInstance SourceCall(ICirExpression value) => new() {
+            OwnerType = Face(Capability), Method = "get_Source", Recv = Cast(Face(Capability), value),
+            Args = [], Sig = Array.Empty<TypeNode>(), Ret = Obj, Virtual = true,
+        };
+        CirCallStatic Recover(ICirExpression value) => new() {
+            Owner = Face(Runtime), Method = "Source", Ret = Obj, Sig = new[] { Obj }, Args = [value],
+        };
+        CirMethod Method(string name, TypeNode result, CirParameter[] parameters, ICirStatement[] body,
+            TypeNode.Fqn slot = null, string slotName = null) => new() {
+            Name = name, Static = slot == null, Override = false, Virtual = slot != null,
+            Vis = "public", Generated = true, ClrFinal = slot != null, Ret = result, Params = parameters, Body = body,
+            ClrInterfaceImpls = slot == null ? default(OptionalField<CirMethodImpl[]>) : new[] { new CirMethodImpl {
+                Owner = slot, Member = slotName ?? name, Arity = 0,
+                Params = parameters.Select(p => p.Type).ToArray(), Ret = result,
+                MemberRef = slot.Name == Capability ? default(OptionalField<MemberRefNode>) : Bind(slot, slotName ?? name, parameters.Length),
+            } },
+        };
+        var baseCtor = ClrMemberResolution.ParameterlessBaseCtorRef(null, refs, "System.Object");
+        CirTypeDeclaration Carrier(string name, TypeNode fieldType, TypeNode[] interfaces, CirMethod[] methods) => new() {
+            Name = name, Kind = CirTypeKind.Class, Vis = "public", Generated = true, Final = true,
+            Base = Obj, TypeParams = new[] { new CirTypeParameter { Name = "T" } }, Interfaces = interfaces,
+            Fields = new[] { new CirField { Name = "source", Type = fieldType, Vis = "private", ReadOnly = true } },
+            Ctors = new[] { new CirConstructor { Vis = "public", Params = [Parameter("source", fieldType)], BaseArgs = Array.Empty<ICirExpression>(), BaseCtorRef = baseCtor,
+                Body = [new CirFieldStore { OwnerType = Face(name, tv), Name = "source", Recv = new CirThis(), Value = Read("source") }] } },
+            Methods = methods,
+            InterfaceSlotRefs = methods.SelectMany(method => method.ClrInterfaceImpls.OrEmpty())
+                .Where(slot => slot.MemberRef.HasValue).Select(slot => slot.MemberRef.Value)
+                .GroupBy(reference => (reference.DeclaringType, reference.Assembly))
+                .Select(group => new CirInterfaceSlotSet { Owner = group.Key.DeclaringType,
+                    Assembly = group.Key.Assembly, Slots = group.Distinct().ToArray() }).ToArray(),
+        };
+        CirFieldRead Field(string owner) => new() { OwnerType = Face(owner, tv), Name = "source", Recv = new CirThis() };
+        var types = new List<CirTypeDeclaration>();
+        types.Add(new CirTypeDeclaration { Name = Capability, Kind = CirTypeKind.Interface, Vis = "public", Abstract = true, Generated = true,
+            Methods = new[] { new CirMethod { Name = "get_Source", Static = false, Override = false, Virtual = true, Abstract = true,
+                Vis = "public", Ret = Obj, Params = [] } }, Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Interfaces = Array.Empty<TypeNode>() });
+
+        foreach (var list in new[] { false, true })
+        {
+            var owner = list ? ListView : CollectionView;
+            ICirExpression Source() => Field(owner);
+            CirNew IteratorView() => new() {
+                Type = Face(EnumeratorView, tv), Args = [Call(Face(Enumerable, Obj), "GetEnumerator", Face(Enumerator, Obj),
+                    Cast(Face(Enumerable, Obj), Source()))],
+                ArgTypes = new TypeNode[] { Face(Enumerator, Obj) }, LocalCtorIndex = 0,
+            };
+            var methods = new List<CirMethod> {
+                Method("get_Source", Obj, [], [Return(Source())], Face(Capability)),
+                Method("get_Count", Int, [], [Return(Call(Face(Collection, Obj), "get_Count", Int,
+                    Cast(Face(Collection, Obj), Source())))], Face(Collection, tv)),
+                Method("GetEnumerator", Face(Enumerator, tv), [], [Return(IteratorView())], Face(Enumerable, tv)),
+                Method("rawEnumerator", Face(RawEnumerator), [], [Return(IteratorView())], Face(RawEnumerable), "GetEnumerator"),
+            };
+            if (list) methods.Add(Method("get_Item", tv, [Parameter("index", Int)], [Return(Cast(tv,
+                Call(Face(List, Obj), "get_Item", Obj, Cast(Face(List, Obj), Source()), Read("index"))))], Face(List, tv)));
+            types.Add(Carrier(owner, Obj, [Face(Capability), Face(list ? List : Collection, tv), Face(Enumerable, tv), Face(RawEnumerable)], methods.ToArray()));
+        }
+        ICirExpression Iterator() => Field(EnumeratorView);
+        var disposable = Face("System.IDisposable");
+        types.Add(Carrier(EnumeratorView, Face(Enumerator, Obj), [Face(Enumerator, tv), Face(RawEnumerator), disposable], [
+            Method("get_Current", tv, [], [Return(Cast(tv, Call(Face(Enumerator, Obj), "get_Current", Obj, Iterator())))], Face(Enumerator, tv)),
+            Method("rawCurrent", Obj, [], [Return(Call(Face(Enumerator, Obj), "get_Current", Obj, Iterator()))], Face(RawEnumerator), "get_Current"),
+            Method("MoveNext", Bool, [], [Return(Call(Face(RawEnumerator), "MoveNext", Bool, Iterator()))], Face(RawEnumerator)),
+            Method("Reset", Void, [], [new CirExpressionStatement { Expr = Call(Face(RawEnumerator), "Reset", Void, Iterator()) }], Face(RawEnumerator)),
+            Method("Dispose", Void, [], [new CirExpressionStatement { Expr = Call(disposable, "Dispose", Void, Iterator()) }], disposable),
+        ]));
+
+        var exports = new List<CirMethod> {
+            Method("Source", Obj, [Parameter("value", Obj)], [
+                When(new CirIsInstance { Type = Face(Capability), E = Read("value") }, Return(SourceCall(Read("value")))),
+                Return(Read("value")),
+            ]),
+        };
+        foreach (var (faceName, helper, marker, adapter) in new[] {
+            (List, "AsList", BottomList, ListView), (Collection, "AsCollection", BottomCollection, CollectionView),
+            (Enumerable, "AsEnumerable", BottomCollection, CollectionView),
+        })
+        {
+            var mtv = new TypeNode.Tv("method", 0);
+            var target = Face(faceName, mtv);
+            foreach (var safe in new[] { false, true })
+            {
+                exports.Add(Method(safe ? "Try" + helper : helper, target, [Parameter("value", Obj)], [
+                    // Preserve compatible native objects verbatim, including a view
+                    // already transported through object or another native module.
+                    When(new CirIsInstance { Type = target, E = Read("value") }, Return(Cast(target, Read("value")))),
+                    new CirVariable { Name = "source", Type = Obj, Init = OptionalField<ICirExpression>.Of(Recover(Read("value"))) },
+                    When(new CirIsInstance { Type = Face(marker), E = Read("source") }, Return(new CirNew {
+                        Type = Face(adapter, mtv), Args = [Read("source")], ArgTypes = new[] { Obj }, LocalCtorIndex = 0,
+                    })),
+                    Return(safe ? new CirDefault { Type = target } : Cast(target, Read("value"))),
+                ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T" } } });
+            }
+        }
+        types.Add(new CirTypeDeclaration { Name = Runtime, Kind = CirTypeKind.Class, Vis = "public", Generated = true,
+            Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Methods = exports.ToArray() });
+        return new CirFileDeclaration { FileClass = "", Fields = [], Methods = [], Types = types.ToArray() };
+    }
+}

@@ -37,6 +37,24 @@ static partial class KotlinCollectionIdentitySynthesis
         ApplyAll(new[] { first, second }, refs);
         if (!first.StructurallyEquals(once))
             throw new InvalidOperationException("Typed nominal collection markers were appended more than once");
+        var nothing = new TypeNode.Fqn("kotlin.Nothing");
+        BirClassDefinition BottomOwner(string name, TypeNode element, string family = List) => new() {
+            Name = name, Kind = "class", Interfaces = new TypeNode[] { new TypeNode.Fqn(family, new[] { element }) },
+        };
+        var bottomList = BottomOwner("BottomList", nothing);
+        var bottomSet = BottomOwner("BottomSet", nothing, Set);
+        var nullableBottom = BottomOwner("NullableBottom", new TypeNode.Nullable(nothing));
+        var mutableBottom = BottomOwner("MutableBottom", nothing, MutableList);
+        var derivedBottom = new BirClassDefinition { Name = "DerivedBottom", Kind = "class", Base = new TypeNode.Fqn("BottomList") };
+        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            bottomList, bottomSet, nullableBottom, mutableBottom, derivedBottom,
+        } } }, refs);
+        if (!Names(bottomList).Contains(BottomCollectionNativeViews.BottomList)
+            || !Names(bottomSet).Contains(BottomCollectionNativeViews.BottomCollection)
+            || !Names(derivedBottom).Contains(BottomCollectionNativeViews.BottomList)
+            || Names(nullableBottom).Any(name => name is BottomCollectionNativeViews.BottomList or BottomCollectionNativeViews.BottomCollection)
+            || Names(mutableBottom).Any(name => name is BottomCollectionNativeViews.BottomList or BottomCollectionNativeViews.BottomCollection))
+            throw new InvalidOperationException("Native bottom views must be proved from nonnullable readonly declaration edges");
         Console.WriteLine("[typed nominal collection identities] self-test OK (module BFS, independent set/mutability/iteration, edge order, source facts and idempotence)");
     }
 }

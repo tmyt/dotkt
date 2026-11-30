@@ -294,10 +294,11 @@ internal fun kotlinCollectionStorageCastCandidate(value: Any?, witness: Int, sto
 // Operational storage faces do not grant Kotlin mutability. This predicate is separate from the physical type
 // test: an erased reified target may be object, which would accept even an ineligible sentinel object.
 @PublishedApi
-internal fun kotlinCollectionMatches(value: Any?, witness: Int, dictionary: StarProjectionType,
+internal fun kotlinCollectionMatches(candidate: Any?, witness: Int, dictionary: StarProjectionType,
     readOnlyDictionary: StarProjectionType, set: StarProjectionType, readOnlySet: StarProjectionType,
     list: StarProjectionType, genericList: StarProjectionType, readOnlyList: StarProjectionType,
     collection: StarProjectionType, readOnlyCollection: StarProjectionType): Boolean {
+    val value = collectionSourceValue(candidate)
     // An opaque Object carrier no longer supplies a native checked cast's null rejection.
     // The source witness owns nullability for both membership tests and checked casts.
     if (value == null) return (witness and 1) != 0
@@ -339,10 +340,11 @@ internal fun kotlinCollectionMatches(value: Any?, witness: Int, dictionary: Star
 }
 
 @PublishedApi
-internal fun kotlinCollectionCastCandidate(value: Any?, witness: Int, dictionary: StarProjectionType,
+internal fun kotlinCollectionCastCandidate(candidate: Any?, witness: Int, dictionary: StarProjectionType,
     readOnlyDictionary: StarProjectionType, set: StarProjectionType, readOnlySet: StarProjectionType,
     list: StarProjectionType, genericList: StarProjectionType, readOnlyList: StarProjectionType,
     collection: StarProjectionType, readOnlyCollection: StarProjectionType): Any? {
+    val value = collectionSourceValue(candidate)
     if (value == null && (witness and 1) == 0)
         throw NullPointerException("null cannot be cast to a non-null type")
     if (!kotlinCollectionMatches(value, witness, dictionary, readOnlyDictionary, set, readOnlySet,
@@ -350,6 +352,9 @@ internal fun kotlinCollectionCastCandidate(value: Any?, witness: Int, dictionary
         throw ClassCastException("Value is not an instance of the requested Kotlin collection classifier")
     return value
 }
+
+@kotlin.clr.ClrIntrinsic("DotKt.Runtime.CompilerServices.CollectionNativeViews.Source")
+private fun collectionSourceValue(value: Any?): Any? = error("CLR binding")
 
 @kotlin.clr.ClrTypeAlias("System.Collections.IList")
 private interface StarProjectionRawList {
@@ -373,11 +378,12 @@ private interface StarProjectionRawCollection {
 // Emitted Kotlin identities and the actual generic CLR faces select the narrower physical classifier.
 @PublishedApi
 internal fun starProjectionKotlinCollectionIsInstance(
-    value: Any?,
+    candidate: Any?,
     kind: Int,
     firstOpenType: StarProjectionType,
     secondOpenType: StarProjectionType,
 ): Boolean {
+    val value = collectionSourceValue(candidate)
     if (value == null) return false
     if (kind == 6 || kind == 7) {
         if (value is KotlinMapDefaultSlots) return kind == 6 || value is KotlinMutableMapSlots
@@ -405,22 +411,26 @@ internal fun starProjectionKotlinNullableCollectionIsInstance(
 
 @PublishedApi
 internal fun starProjectionKotlinCollectionCast(
-    value: Any?,
+    candidate: Any?,
     kind: Int,
     firstOpenType: StarProjectionType,
     secondOpenType: StarProjectionType,
 ): Any {
+    val value = collectionSourceValue(candidate)
     if (starProjectionKotlinCollectionIsInstance(value, kind, firstOpenType, secondOpenType)) return value!!
     throw ClassCastException("Value is not an instance of the requested Kotlin collection classifier")
 }
 
 @PublishedApi
 internal fun starProjectionKotlinCollectionSafeCast(
-    value: Any?,
+    candidate: Any?,
     kind: Int,
     firstOpenType: StarProjectionType,
     secondOpenType: StarProjectionType,
-): Any? = if (starProjectionKotlinCollectionIsInstance(value, kind, firstOpenType, secondOpenType)) value else null
+): Any? {
+    val value = collectionSourceValue(candidate)
+    return if (starProjectionKotlinCollectionIsInstance(value, kind, firstOpenType, secondOpenType)) value else null
+}
 
 @PublishedApi
 internal fun starProjectionKotlinNullableCollectionCast(
