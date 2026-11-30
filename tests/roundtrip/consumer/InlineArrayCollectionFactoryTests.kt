@@ -11,6 +11,7 @@ class InlineArrayCollectionFactoryTests {
         val exact = packArray { leaf }
         check(exact[0] === leaf && NativeListShape.IsExact<Array<Int>>(exact))
         check(NativeListShape.IsExact<Array<Int>>(exactIntRows(leaf)))
+        check(NativeListShape.IsExact<Array<Int>>(packForwardedArray { leaf }))
         val nativeRow = arrayOf(leaf)
         val nativeRows = packArray { nativeRow }
         check(nativeRows[0] === nativeRow && NativeListShape.IsExact<Array<Array<Int>>>(nativeRows))
