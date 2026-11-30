@@ -28,6 +28,8 @@ val topLevel = "42".toInt()
 fun exerciseSourceCases() {
     check(documents() == 42 && controlFlow() == 3 && branch(true) == 17 && branch(false) == 23)
     check(SourceInitializer().value == 42 && topLevel == 42 && loweredEvaluations() == 42 && supplied() == 42)
+    check(sourceLocalScopes() == 42 && sourceLocalExpressions() == 42)
+    check(sourceLocalEarlyReturn(true) == 7 && sourceLocalEarlyReturn(false) == 9)
 }
 
 fun loweredEvaluations(): Int {

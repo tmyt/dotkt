@@ -211,7 +211,7 @@ internal fun BirEmitter.tryStmt(node: IrTry): BirTry {
 
 internal fun BirEmitter.bodyStmts(e: IrExpression): List<BirStatement> =
 	// A sole for-loop is itself an IrBlock; preserve it for stmt's structured-loop projection.
-	if (e is IrBlock && e.origin?.toString() != "FOR_LOOP") e.statements.flatMap { stmt(it) } else stmt(e)
+	if (e is IrBlock && e.origin?.toString() != "FOR_LOOP") sourceScopedStatements(e) { e.statements.flatMap { stmt(it) } } else stmt(e)
 
 /** `try`/`catch` in value position -> a temp local assigned in each branch, returned via a valueBlock. */
 internal fun BirEmitter.tryExpr(node: IrTry): BirValueBlock {
@@ -260,6 +260,11 @@ internal fun BirEmitter.sourceMarkedValue(node: IrExpression): BirExpression {
  *  states which emitted shapes count. A nullable Nothing literal is a real null value and must be assigned;
  *  only non-null Nothing transfers control without producing a result. */
 internal fun BirEmitter.assignBranch(e: IrExpression, tv: String): Pair<List<BirStatement>, Boolean> {
+	val (result, scope) = withSourceScope(e) { assignBranchCore(e, tv) }
+	return sourceScopeStatements(result.first, scope) to result.second
+}
+
+private fun BirEmitter.assignBranchCore(e: IrExpression, tv: String): Pair<List<BirStatement>, Boolean> {
 	// The branch's Kotlin type owns Unit coercion, including empty blocks and declaration-final blocks.
 	// Execute every statement first; only normal completion reaches the explicit Unit result assignment.
 	if (e.type.isUnit()) {
@@ -467,6 +472,13 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 // A composite introduces no source scope. Its prefix runs in order and its
 // last expression supplies the value, just like the ordinary tail of a block.
 internal fun BirEmitter.containerValue(block: IrContainerExpression): BirExpression {
+	val (value, scope) = withSourceScope(block) { containerValueCore(block) }
+	if (scope == null) return value
+	return if (value is kotc.bir.BirValueBlock) value.copy(sourceScope = scope)
+		else kotc.bir.BirValueBlock(stmts = emptyList(), result = value, sourceScope = scope)
+}
+
+private fun BirEmitter.containerValueCore(block: IrContainerExpression): BirExpression {
 	val last = block.statements.lastOrNull()
 	// After the specialized paths, a Unit-valued block executes every statement and produces Unit.
 	// A Nothing tail never produces that value, even if IR gives its enclosing block the Unit type;

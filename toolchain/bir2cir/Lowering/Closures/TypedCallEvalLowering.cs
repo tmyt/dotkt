@@ -75,7 +75,7 @@ static class TypedCallEvalLowering
 
     static void MergeNestedResult(BirValueBlock block)
     {
-        while (block.Result.OrDefault() is BirValueBlock inner)
+        while (block.Result.OrDefault() is BirValueBlock inner && !inner.SourceScope.HasValue)
         {
             block.Stmts = block.Stmts.OrEmpty().Concat(inner.Stmts.OrEmpty()).ToArray();
             if (!block.Type.HasValue) block.Type = inner.Type;

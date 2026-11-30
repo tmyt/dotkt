@@ -9,12 +9,13 @@ sealed partial class InlineExpansion
     {
         if (!HasEarlyReturn(body))
         {
-            if (!unit && body.LastOrDefault() is BirReturn { Value.HasValue: true } tail)
-                return (body[..^1], HygieneClone(tail.Value.Value));
+            var tailIndex = Array.FindLastIndex(body, statement => statement is not BirSourcePoint);
+            if (!unit && tailIndex >= 0 && body[tailIndex] is BirReturn { Value.HasValue: true } tail)
+                return (body[..tailIndex], HygieneClone(tail.Value.Value));
             if (!unit) return (body, TerminalNothing());
-            if (body.LastOrDefault() is BirReturn unitTail)
+            if (tailIndex >= 0 && body[tailIndex] is BirReturn unitTail)
             {
-                var statements = body[..^1].ToList();
+                var statements = body[..tailIndex].ToList();
                 if (unitTail.Value.OrDefault() is { } value && value is not BirConstant)
                     statements.Add(new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(HygieneClone(value)) });
                 body = statements.ToArray();
@@ -54,10 +55,11 @@ sealed partial class InlineExpansion
             node.VisitChildren(child => found |= Found(child));
             return found;
         }
+        var last = Array.FindLastIndex(body, statement => statement is not BirSourcePoint);
         for (var index = 0; index < body.Length; index++)
         {
             var node = (BirGraphValue)body[index];
-            if (index == body.Length - 1 && node is BirReturn tail)
+            if (index == last && node is BirReturn tail)
             {
                 if (tail.Value.HasValue && Found((BirGraphValue)tail.Value.Value)) return true;
             }

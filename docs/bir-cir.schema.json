@@ -1205,7 +1205,7 @@
     "birValueBlock": {
       "type": "object", "x-dotkt-model": { "name": "BirValueBlock", "domain": "birCore", "role": "expression", "sourceRegions": [{ "statements": "stmts", "result": "result" }], "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } } },
       "properties": {
-        "k": { "const": "valueBlock" }, "joinNullBranch": { "const": true },
+        "k": { "const": "valueBlock" }, "joinNullBranch": { "const": true }, "sourceScope": { "type": "string" },
         "transparentScope": { "const": true, "$comment": "Prefix declarations belong to the enclosing lexical scope; the sequence still evaluates at its expression site." },
         "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
         "stmts": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
@@ -1302,7 +1302,8 @@
       "properties": {
         "k": { "const": "var" }, "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
         "init": { "oneOf": [ { "$ref": "#/$defs/birExpressionNode" }, { "type": "null" } ] },
-        "joinNullBranch": { "const": true }, "outer": { "type": "boolean" }
+        "joinNullBranch": { "const": true }, "outer": { "type": "boolean" },
+        "sourceLocal": { "$ref": "#/$defs/sourceLocal" }
       },
       "required": ["k", "name", "type"], "additionalProperties": false
     },
@@ -1319,7 +1320,7 @@
     },
     "birSourcePoint": {
       "type": "object", "x-dotkt-model": { "name": "BirSourcePoint", "domain": "birCore", "role": "statement" },
-      "properties": { "k": { "const": "sourcePoint" }, "span": { "$ref": "#/$defs/sourceSpan" } },
+      "properties": { "k": { "const": "sourcePoint" }, "span": { "$ref": "#/$defs/sourceSpan" }, "scope": { "$ref": "#/$defs/sourceScope" } },
       "required": ["k"], "additionalProperties": false
     },
     "birBreak": {
@@ -1928,6 +1929,18 @@
       "properties": { "f": { "type": "string" }, "l": { "type": "integer" }, "c": { "type": "integer" }, "el": { "type": "integer" }, "ec": { "type": "integer" } },
       "required": ["f", "l", "c", "el", "ec"], "additionalProperties": false
     },
+    "cirSourceLocal": {
+      "type": "object", "x-dotkt-model": { "name": "CirSourceLocal", "domain": "cirExecutableValues" },
+      "description": "Source identity bound to this exact physical variable; an absent scopeId selects its method scope.",
+      "properties": { "declarationId": { "type": "string" }, "sourceName": { "type": "string" }, "scopeId": { "type": "string" } },
+      "required": ["declarationId", "sourceName"], "additionalProperties": false
+    },
+    "cirSourceScope": {
+      "type": "object", "x-dotkt-model": { "name": "CirSourceScope", "domain": "cirExecutableValues" },
+      "description": "An explicit non-executable lexical range boundary, not a hidden sequence point.",
+      "properties": { "id": { "type": "string" }, "enter": { "type": "boolean" } },
+      "required": ["id", "enter"], "additionalProperties": false
+    },
     "cirConditionalBranch": {
       "type": "object", "x-dotkt-model": { "name": "CirConditionalBranch", "domain": "cirExecutableValues" },
       "properties": { "cond": { "$ref": "#/$defs/cirExpressionNode" }, "else": { "type": "boolean", "const": true }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } } },
@@ -1940,12 +1953,12 @@
     },
     "cirSourcePoint": {
       "type": "object", "x-dotkt-model": { "name": "CirSourcePoint", "domain": "cirExecutable", "roles": ["statement"] },
-      "properties": { "k": { "const": "sourcePoint" }, "span": { "$ref": "#/$defs/cirSourceSpan" } },
+      "properties": { "k": { "const": "sourcePoint" }, "span": { "$ref": "#/$defs/cirSourceSpan" }, "scope": { "$ref": "#/$defs/cirSourceScope" } },
       "required": ["k"], "additionalProperties": false
     },
     "cirVar": {
       "type": "object", "x-dotkt-model": { "name": "CirVariable", "domain": "cirExecutable", "roles": ["statement"], "sourceConsumed": ["_callEvalTemporary", "role"], "sourceProperties": { "_callEvalTemporary": { "type": "boolean" }, "role": { "type": "string" } } },
-      "properties": { "k": { "const": "var" }, "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "init": { "oneOf": [{ "$ref": "#/$defs/cirExpressionNode" }, { "type": "null" }] } },
+      "properties": { "k": { "const": "var" }, "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "init": { "oneOf": [{ "$ref": "#/$defs/cirExpressionNode" }, { "type": "null" }] }, "sourceLocal": { "$ref": "#/$defs/cirSourceLocal" } },
       "required": ["k", "name", "type"], "additionalProperties": false
     },
     "cirSetLocal": {
@@ -2082,7 +2095,7 @@
     },
     "cirValueBlockNode": {
       "type": "object", "x-dotkt-model": { "name": "CirValueBlock", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["_erasedValueVariable", "transparentScope"] },
-      "properties": { "k": { "const": "valueBlock" }, "stmts": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "result": { "$ref": "#/$defs/cirExpressionNode" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" } },
+      "properties": { "k": { "const": "valueBlock" }, "stmts": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "result": { "$ref": "#/$defs/cirExpressionNode" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "sourceScope": { "type": "string" } },
       "required": ["k", "stmts", "result"], "additionalProperties": false
     },
     "cirReturnExpressionNode": {
@@ -2792,6 +2805,18 @@
       },
       "required": ["f"],
       "additionalProperties": false
+    },
+    "sourceLocal": {
+      "type": "object", "x-dotkt-model": { "name": "BirSourceLocal", "domain": "birCoreValues" },
+      "description": "A Kotlin variable declaration's source identity, name, and lexical scope, independent of backend storage names.",
+      "properties": { "declarationId": { "type": "string" }, "sourceName": { "type": "string" }, "scopeId": { "type": "string" } },
+      "required": ["declarationId", "sourceName"], "additionalProperties": false
+    },
+    "sourceScope": {
+      "type": "object", "x-dotkt-model": { "name": "BirSourceScope", "domain": "birCoreValues" },
+      "description": "A Kotlin lexical scope boundary retained independently of generated blocks and source lines.",
+      "properties": { "id": { "type": "string" }, "enter": { "type": "boolean" } },
+      "required": ["id", "enter"], "additionalProperties": false
     },
     "sourceSpan": {
       "type": "object",
