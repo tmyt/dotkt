@@ -738,6 +738,13 @@ static partial class FBoundStarProjectionErasure
             {
                 var ordinary = frame != null && frame.PhysicalSlot(index).Representation
                     is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
+                // A class without companions still closes ordinary arguments. Keep an
+                // actual array witness, not an erased array value or projected component.
+                var implicitRole = frame == null ? context.Values?.ApplicationRole(application.Name,
+                    NullableRepresentationFrame.Role.Ordinary) ?? NullableRepresentationFrame.Role.Ordinary : (NullableRepresentationFrame.Role?)null;
+                var implicitArray = implicitRole is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable
+                    && StripSourceNullability(argument) is TypeNode.Array array
+                    && !GenericArrayStorageLowering.NeedsStorage(array, hasVariableWitness: true);
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
                     || context.NativeProofs?.ExactTypeArgument(application.Name, index) == true;
                 // A native construction consumes a CLR argument, not the opaque value
@@ -746,7 +753,7 @@ static partial class FBoundStarProjectionErasure
                 var nestedNative = nativeArguments && PreservesNestedNativeWitnessHead(argument, context);
                 // A variant Kotlin value keeps its carrier even as a nested ordinary witness.
                 return RewriteType(argument, context, boundDeclaration,
-                    preserveArrayShape: nativeOwner || ordinary,
+                    preserveArrayShape: nativeOwner || ordinary || implicitArray,
                     preserveConstructedHead: nestedNative || exact && !ContainsExistentialProjection(argument)
                         || ordinary && !(StripSourceNullability(argument) is TypeNode.Fqn variant
                             && context.ProjectionCanChangeConstruction(variant)),

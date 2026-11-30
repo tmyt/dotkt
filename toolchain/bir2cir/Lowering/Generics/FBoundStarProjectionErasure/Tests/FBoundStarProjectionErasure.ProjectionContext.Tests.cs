@@ -23,6 +23,7 @@ static partial class FBoundStarProjectionErasure
         };
         var ownerFrame = new NullableRepresentationFrame(1, new[] { 0 });
         var otherFrame = new NullableRepresentationFrame(2, Array.Empty<int>());
+        var storageFrame = new NullableRepresentationFrame(1, Array.Empty<int>(), storageIndices: new[] { 0 });
         var owned = new BirClassDefinition { Name = "Owned", Kind = "class", Vis = "public",
             Base = new TypeNode.Fqn("kotlin.Any"),
             TypeParams = new[] { Parameter("T") } };
@@ -30,6 +31,9 @@ static partial class FBoundStarProjectionErasure
             Base = new TypeNode.Fqn("kotlin.Any"),
             TypeParams = new[] { Parameter("T", "out"), Parameter("Nullable") },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(ownerFrame) };
+        var storageOwner = new BirClassDefinition { Name = "StorageOwner", Kind = "class",
+            TypeParams = new[] { Parameter("T"), Parameter("Storage") },
+            KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(storageFrame) };
         var laterPhysicalOccurrence = new BirClassDefinition { Name = "FrameOwner", Kind = "class", Generated = true,
             TypeParams = new[] { Parameter("A"), Parameter("B") },
             KotlinSupertypesPre = SourceTypeFacts.Empty.MergeNullableFrame(otherFrame) };
@@ -45,7 +49,7 @@ static partial class FBoundStarProjectionErasure
         const string referenceFace = "System.Collections.Generic.IEnumerable";
         var blocksReferenceVariance = new BirInterfaceDefinition { Name = referenceFace, Kind = "interface",
             TypeParams = new[] { Parameter("T") } };
-        var original = new IBirTypeDeclaration[] { owned, frameOwner, laterPhysicalOccurrence,
+        var original = new IBirTypeDeclaration[] { owned, storageOwner, frameOwner, laterPhysicalOccurrence,
             earlierRetired, lastRetired, sameNameRetired, blocksReferenceVariance };
         var file = new BirFileDeclaration { FileClass = "ProjectionTests", Types = original };
         var aliases = new Dictionary<string, string>(refs.Aliases, StringComparer.Ordinal) {
@@ -55,7 +59,7 @@ static partial class FBoundStarProjectionErasure
         var values = GenericRepresentationPolicy.CreateSource(new[] { file }, aliases, refs);
         values.PrepareSourceLocations(new[] { file });
         var ledger = new AliasDeclarationTransitions();
-        file.Types = new IBirTypeDeclaration[] { owned, frameOwner, laterPhysicalOccurrence };
+        file.Types = new IBirTypeDeclaration[] { owned, storageOwner, frameOwner, laterPhysicalOccurrence };
         // Replacement-list order is not Original declaration order.
         ledger.Record(file, original, file.Types.Value, new[] {
             new AliasDeclarationTransitions.Replacement(blocksReferenceVariance, null, null),
@@ -95,6 +99,10 @@ static partial class FBoundStarProjectionErasure
         var logical = Use("Owned", text);
         var expectedCarrier = new TypeNode.Fqn("Owned" + CarrierMark);
         var methodVariable = new TypeNode.Tv("method", 0);
+        var openArray = new TypeNode.Array(methodVariable);
+        var arrayStorage = new TypeNode.Fqn("System.Array");
+        Require(source.ClassApplicationLayout("Owned") == null,
+            "implicit ordinary argument control unexpectedly acquired a companion frame");
         var cases = new (TypeNode Input, TypeNode Expected, bool Bound, bool PreserveHead, bool PreserveArray)[] {
             (logical, expectedCarrier, false, false, false),
             (new TypeNode.Nullable(logical), new TypeNode.Nullable(expectedCarrier), false, false, false),
@@ -104,6 +112,11 @@ static partial class FBoundStarProjectionErasure
             (new TypeNode.ByRef(logical), new TypeNode.ByRef(logical), false, false, false),
             (new TypeNode.Array(methodVariable), new TypeNode.Fqn("System.Array"), false, false, false),
             (new TypeNode.Array(methodVariable), new TypeNode.Array(methodVariable), false, false, true),
+            (Use("Owned", openArray), Use("Owned", openArray), false, true, false),
+            (Use("Owned", new TypeNode.Nullable(openArray)), Use("Owned", new TypeNode.Nullable(openArray)), false, true, false),
+            (Use("Owned", new TypeNode.Array(new TypeNode.Projection("out", methodVariable))), Use("Owned", arrayStorage), false, true, false),
+            (Use("Owned", new TypeNode.Array(new TypeNode.Star())), Use("Owned", arrayStorage), false, true, false),
+            (Use("StorageOwner", openArray, openArray), Use("StorageOwner", openArray, arrayStorage), false, true, false),
             (new TypeNode.Projection("out", logical), expectedCarrier, false, false, false),
             (new TypeNode.Fn(false, logical, new TypeNode[] { new TypeNode.Nullable(logical) }),
                 new TypeNode.Fn(false, expectedCarrier, new TypeNode[] { new TypeNode.Nullable(expectedCarrier) }), false, false, false),

@@ -6,6 +6,9 @@ import roundtrip.factorypacking.*
 import ProjectedConstructionInterop.NativeListShape
 
 class CollectionFactoryPackingTests {
+    private fun <T> importedRows(values: ArrayList<Array<Array<T>>>): NestedArrayRows<Array<T>> =
+        NestedArrayRows<Array<T>>(values)
+
     @TestAttribute
     fun kotlinListPreservesErasedElementsAndNativeArrayIdentity() {
         val readers = packElement(reader(true))
@@ -38,6 +41,10 @@ class CollectionFactoryPackingTests {
     @TestAttribute
     fun importedProducerKeepsFactoryPacking() {
         verifyCollectionFactoryPacking()
+        verifyNestedArrayRows()
+        val item = arrayOf(1, 2)
+        val values = arrayListOf(arrayOf(item))
+        check(importedRows(values).values === values)
     }
 
     @TestAttribute
