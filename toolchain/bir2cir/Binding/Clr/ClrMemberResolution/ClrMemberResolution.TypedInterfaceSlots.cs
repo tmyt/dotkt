@@ -77,9 +77,8 @@ static partial class ClrMemberResolution
         if (candidates.Count < 2) return candidates;
         // Hiding belongs to the constructed inheritance edge: a declaration on
         // ISlot<int> does not hide the same MethodDef reached on ISlot<string>.
-        var hidden = new HashSet<(Type Definition, TypeNode.Fqn Owner)>();
-        foreach (var (definition, owner) in candidates.Select(c => (c.Method.DeclaringType, selectionOwner(c))).Distinct())
-            hidden.UnionWith(refs.MetadataInterfaceOwners(definition, owner.Args ?? []).Skip(1)); // exclude the root itself
+        var hidden = refs.MetadataInterfaceAncestors(
+            candidates.Select(c => (c.Method.DeclaringType, selectionOwner(c))).Distinct()).ToHashSet();
         return candidates.Where(c => !hidden.Contains((c.Method.DeclaringType, selectionOwner(c))))
             .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, selectionOwner(c))).ToList();
     }
