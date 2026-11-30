@@ -134,6 +134,12 @@ internal interface KotlinIteratorValueSlot {
     fun dotktNextValue(): Any?
 }
 
+/** The current Kotlin payload, without advancing or publishing a native typed value. */
+@PublishedApi
+internal interface KotlinErasedEnumerator {
+    fun dotktCurrentValue(): Any?
+}
+
 /** The reverse-direction value slot is independent of forward iteration. */
 @PublishedApi
 internal interface KotlinListIteratorValueSlot {
