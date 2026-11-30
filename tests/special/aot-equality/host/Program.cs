@@ -14,8 +14,10 @@ if (EqualityKt.projectedSize(new List<int> { 11, 12 }) != 2 ||
     EqualityKt.opaqueEquals(new List<int> { 2, 3 }, new List<int> { 3, 2 }))
     throw new Exception("Projected list size and structural equality");
 var split = new ExplicitCounts();
-if (!Equals(EqualityKt.projectedFirst(split), 71) || !Equals(EqualityKt.projectedMutableFirst(split), 93))
-    throw new Exception("Read-only and mutable projected indexers were not preserved");
+object fallback = new SortedList<int, int> { [0] = 93 }.Values;
+if (fallback is not IList<int> || fallback is IReadOnlyList<int>) throw new Exception("Expected an IList-only control");
+if (!Equals(EqualityKt.projectedFirst(split), 71) || !Equals(EqualityKt.projectedFirst(fallback), 93))
+    throw new Exception("Read-only indexing did not preserve the preferred and fallback generic indexers");
 if (EqualityKt.projectedSize(split) != 17 || EqualityKt.projectedMutableSize(split) != 23)
     throw new Exception("Read-only and mutable explicit Count slots were conflated");
 if (!EqualityKt.opaqueEquals(new ExplicitSequence { 0 }, new List<int> { 42 }))

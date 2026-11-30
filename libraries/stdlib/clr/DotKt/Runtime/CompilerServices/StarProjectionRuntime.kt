@@ -1577,6 +1577,7 @@ internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionT
 @PublishedApi
 internal fun projectedListGetErased(receiver: Any, index: Int): Any? = projectedListViewGetErased(receiver, null, index)
 
+// Read-only access can also select IList<T>, even if the application never uses a mutable-list operation.
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IList`1", "System.Runtime")
 private fun projectedListItem(receiver: Any, list: StarProjectionType, index: Int): Any? =
     erasedProjectedMethod(list, "get_Item", 1).invoke(receiver, arrayOf(index))
