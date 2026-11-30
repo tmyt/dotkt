@@ -61,6 +61,11 @@ class CollectionEqualityTests {
         val bound: Any = arrayListOf<Any?>(erasedReader())
         val authored: Any = ErasedReaderList()
         check(bound == authored && authored == bound && bound.hashCode() == authored.hashCode())
+        val typed = SplitCurrent()
+        typed.Add(7); typed.Add(9)
+        val split: Any = typed
+        val numbers: Any = arrayListOf(7, 9)
+        check(numbers == split && split == numbers && split.hashCode() == numbers.hashCode())
         val first = LinkedHashSet<Int>()
         first.add(23); first.add(42)
         val second = LinkedHashSet<Int>()

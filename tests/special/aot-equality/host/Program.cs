@@ -1,3 +1,5 @@
+using EqualityInterop;
+
 object value = new();
 if (!EqualityKt.opaqueEquals(value, value) || EqualityKt.opaqueEquals(value, new object())
     || !EqualityKt.opaqueEquals(null, null) || EqualityKt.opaqueHash(value) != value.GetHashCode())
@@ -31,6 +33,9 @@ if (!EqualityKt.opaqueEquals(native, typed) || !EqualityKt.opaqueEquals(typed, n
     || EqualityKt.opaqueHash(typed) != EqualityKt.opaqueHash(native))
     throw new Exception("Bound list equality and hashing must use the same selected generic Current");
 var multiple = new DualNumbers();
+var independent = new IndependentSequence();
+if (!EqualityKt.opaqueEquals(new List<int> { 11, 13 }, independent) || independent.Opens != 1)
+    throw new Exception("Equality must read the selected cursor once, not reopen the Kotlin iterator");
 if (!EqualityKt.opaqueEquals(multiple, authored) || !EqualityKt.opaqueEquals(authored, multiple)
     || !EqualityKt.opaqueEquals(authored, new SplitCurrent { 7, 9 })
     || EqualityKt.opaqueEquals(authored, new List<int> { 9, 7 })
@@ -43,16 +48,14 @@ sealed class DualNumbers : SkeletalNumbers, IReadOnlyList<string>
     string IReadOnlyList<string>.this[int i] => throw new Exception("Wrong indexer");
     IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new Exception("Wrong enumerator");
 }
-sealed class SplitCurrent : List<int>, IEnumerable<int>
+sealed class IndependentSequence : SkeletalNumbers, IEnumerable<int>
 {
-    IEnumerator<int> IEnumerable<int>.GetEnumerator() => new Cursor(base.GetEnumerator());
-    sealed class Cursor(IEnumerator<int> source) : IEnumerator<int>
+    public int Opens { get; private set; }
+    IEnumerator<int> IEnumerable<int>.GetEnumerator()
     {
-        public int Current => source.Current;
-        object System.Collections.IEnumerator.Current => throw new Exception("Wrong Current");
-        public bool MoveNext() => source.MoveNext();
-        public void Dispose() => source.Dispose();
-        public void Reset() => throw new NotSupportedException();
+        Opens++;
+        yield return 11;
+        yield return 13;
     }
 }
 
