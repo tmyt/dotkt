@@ -16,6 +16,8 @@ using SelectedParameterHeader = KotlinOverrideSlotBridge.SelectedParameterHeader
 // (`removeAll`, `retainAll`, `addAll`) or a differently-shaped one. Without a slot there is nothing for a projected
 // call to dispatch on, so a Kotlin class that OVERRIDES one of them could not be reached: the call site can only see
 // an erased BCL face.
+// Source-read slots additionally retain a Kotlin List's declared size/iterator for structural equality when
+// native view selection is ambiguous; they do not replace a nonambiguous native implementation.
 //
 // Give every emitted class whose Kotlin supertypes reach such a member a real compiler-owned CLR interface slot and
 // one private `dotkt$slot$…` bridge per member, wired by an exact `clrInterfaceImpls` MethodImpl descriptor. Each

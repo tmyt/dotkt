@@ -103,7 +103,8 @@ static partial class KotlinCollectionSlotSynthesis
                 SelectedMethodHeader.FromSource(own), false, own.Overrides.OrEmpty());
             return true;
         }
-        var candidates = selected?.Where(candidate => SourceOverrides(candidate.Overrides, slot)).ToArray();
+        var candidates = selected?.Where(candidate => (slot.SourceRead || candidate.Overrides.Any(OwnsSupplementalOverride))
+            && SourceOverrides(candidate.Overrides, slot)).ToArray();
         if (candidates is { Length: 1 }) { target = candidates[0]; return true; }
         // External defaults carry their own slot interfaces; only current local declarations are searched here.
         foreach (var (application, definition) in LocalSourceSupertypeClosure(owner, definitions))

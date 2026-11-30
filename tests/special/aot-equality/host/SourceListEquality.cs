@@ -20,7 +20,12 @@ static class SourceListEquality
         var numbers = new List<int> { 7, 9 };
         if (!EqualityKt.opaqueEquals(numbers, new CompletedSize()) || !EqualityKt.opaqueEquals(numbers, new InheritedIterator()))
             throw new Exception("Abstract or inherited source reads");
-        if (EqualityKt.opaqueEquals(numbers, new NativeCollectionMixed()))
+        if (!EqualityKt.opaqueEquals(new SkeletalNumbers(), new CompletedSize())
+            || EqualityKt.opaqueEquals(new SkeletalNumbers(), new ExtraSourceFace(original)))
+            throw new Exception("Skeletal LHS must read the ambiguous nonskeletal Kotlin RHS contract");
+        var collectionOnly = new NativeCollectionMixed();
+        if (EqualityKt.opaqueEquals(numbers, collectionOnly)
+            || (object)collectionOnly is DotKt.Runtime.CompilerServices.KotlinListReadSlots)
             throw new Exception("A native list with only a Kotlin collection contract is not a source list");
         foreach (var count in new[] { 1, 2 })
         {

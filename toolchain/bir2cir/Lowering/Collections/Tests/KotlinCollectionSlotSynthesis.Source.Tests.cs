@@ -138,6 +138,32 @@ static partial class KotlinCollectionSlotSynthesis
             && sameNames.Methods.Value.Length == 2,
             "source read slots must use selected Kotlin declarations, not native faces or matching member names");
 
+        var inheritedReads = new SourceDefinition(sameNames);
+        var inheritedIterator = Method(List, "iterator", "inheritedIterator", "method", any);
+        inheritedIterator.Overrides = inheritedIterator.Overrides.Value.Concat(new[] {
+            new BirOverride { Owner = T(MutableIterable), Member = "iterator", Kind = "method", Arity = 0 } }).ToArray();
+        var selectedReads = new[] { new SourceTarget(new TypeNode.Fqn("SelectedBase"),
+            SelectedMethodHeader.FromSource(inheritedIterator), true, inheritedIterator.Overrides.Value) };
+        var noDefinitions = new Dictionary<string, SourceDefinition>();
+        Require(TryResolveSourceImplementation(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktSourceIterator"),
+                noDefinitions, selectedReads, out _)
+            && !TryResolveSourceImplementation(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktIterator"),
+                noDefinitions, selectedReads, out _),
+            "a source-read-only inherited fact must not authorize unrelated mutable iterator dispatch");
+
+        var inheritedSizeHeader = SelectedMethodHeader.FromSource(sourceSize);
+        inheritedSizeHeader.ExplicitClrName = inheritedSizeHeader.Name;
+        var inheritedSize = new SourceTarget(new TypeNode.Fqn("SelectedBase"),
+            inheritedSizeHeader, true, sourceSize.Overrides.Value, Array.Empty<TypeNode>());
+        var inheritedSizeBridge = SourceBridge(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktSourceSize"),
+            inheritedSize, new Dictionary<string, SourceDefinition> {
+                ["DotKt.Runtime.CompilerServices.KotlinListReadSlots"] = new(Carrier("DotKt.Runtime.CompilerServices.KotlinListReadSlots", integer, "dotktSourceSize")) }, refs, null);
+        var inheritedSizeCall = Forward(inheritedSizeBridge);
+        Require(inheritedSizeCall.OwnerType.Value is TypeNode.Fqn { Name: "SelectedBase" }
+            && inheritedSizeCall.PropertyName.Value == "size" && inheritedSizeCall.Prop.Value == "get"
+            && inheritedSizeCall.DeclarationId.Value == sourceSize.DeclarationId.Value && inheritedSizeCall.Virtual.Value,
+            "the closed inherited size getter lost its selected declaration, accessor or virtual dispatch");
+
         var inheritedMethod = Method(Collection, "contains", "baseContains", "method", boolean, Parameter(variable));
         var baseType = new BirClassDefinition { Name = "Parent", Kind = "class", TypeParams = new[] {
                 new BirTypeParameter { Name = "Outer" }, new BirTypeParameter { Name = "Element" } }, Methods = new[] { inheritedMethod } };
