@@ -1372,7 +1372,7 @@ sealed partial class TypedCirProjection
 
     internal CirNativeInstance ProjectCirNativeInstance(BirNativeInstance value)
     {
-        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value._resolvedMethodTypeParams.IsPresent || value.KotlinHashStorageSignature.IsPresent || value.NativeMethodKey.IsPresent || value.Prop.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SuspendCall.IsPresent)
+        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value._resolvedMethodTypeParams.IsPresent || value.NativeMethodKey.IsPresent || value.Prop.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SuspendCall.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirNativeInstance");
         CheckSourceStamp(value.Sty, value.Ret);
         return new CirNativeInstance

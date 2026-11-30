@@ -12,6 +12,7 @@ public static class NativeArrayWrites
     public static void Write<T>(T[] values, T value) { values[0] = value; values[2] = value; }
     public static void WriteInts(int[] values, int value) { values[0] = value; values[2] = value; }
     public static T First<T>(IReadOnlyList<T> values) => values[0];
+    public static int[] FirstIntArray(object values) => ((IReadOnlyList<int[]>)values)[0];
     public static IReadOnlyList<T> EchoList<T>(IReadOnlyList<T> values) => values;
     public static IReadOnlyCollection<T> EchoCollection<T>(IReadOnlyCollection<T> values) => values;
     public static IReadOnlyCollection<int?> EchoNullableCollection(IReadOnlyCollection<int?> values) => values;

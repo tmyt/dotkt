@@ -42,7 +42,8 @@ class CollectionFactoryNativeTests {
         val copiedNative = forwardedNativeArrayList(arrayOf(System.TimeSpan.FromTicks(11)))
         check(NativeArrayWrites.First(copiedNative as IReadOnlyList<System.TimeSpan>).Ticks == 11L)
         val element = intArrayOf(7)
-        check(arrayListOf(element)[0] === element && mutableListOf(element)[0] === element)
+        check(NativeArrayWrites.FirstIntArray(arrayListOf(element)) === element)
+        check(NativeArrayWrites.FirstIntArray(mutableListOf(element)) === element)
         val reader = constructionReader()
         val selected = arrayListOf(reader)[0]
         check(selected.label() == "text" && (selected as Any) === ConstructionTextReader)

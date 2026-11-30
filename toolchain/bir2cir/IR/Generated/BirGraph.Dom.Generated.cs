@@ -4931,7 +4931,6 @@ internal static class BirGraphDom
                 case "sty": break;
                 case "super": break;
                 case "prop": break;
-                case "kotlinHashStorageSignature": break;
                 case "suspendCall": break;
                 case "_capturedGenericArgument": break;
                 case "_capturedGenericResult": break;
@@ -4962,7 +4961,6 @@ internal static class BirGraphDom
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             Super = Field<bool>(fields, "super", value => value!.GetValue<bool>()),
             Prop = Field<string>(fields, "prop", value => value!.GetValue<string>()),
-            KotlinHashStorageSignature = Field<bool>(fields, "kotlinHashStorageSignature", value => value!.GetValue<bool>()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
             _capturedGenericArgument = Field<CapturedGenericArgument[]>(fields, "_capturedGenericArgument", value => ((JsonArray)value!).Select(item0 => ReadCapturedGenericArgument(item0!)).ToArray()),
             _capturedGenericResult = Field<TypeNode>(fields, "_capturedGenericResult", value => TypeNode.Read(value) ?? throw new FormatException()),

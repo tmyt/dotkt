@@ -29,11 +29,6 @@ static partial class KotlinHashStorageLowering
                 construction.ArgTypes = construction.ArgTypes.Value.Append(comparer).ToArray();
                 construction.Args = construction.Args.Value.Append<IBirExpression>(call).ToArray();
             }
-            else if (node is BirNativeInstance call && call.KotlinHashStorageSignature.IsPresent)
-            {
-                call.KotlinHashStorageSignature = default;
-                call.ArgTypes = ((TypeNode.Fqn)call.Type.Value).Args.Select(BirGraphValue.CopyType).ToArray();
-            }
         }
         Walk(root);
     }
