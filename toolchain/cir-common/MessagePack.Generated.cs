@@ -5575,6 +5575,7 @@ public static class CirMessagePack
         ICirExpression field_result = default!;
         OptionalField<TypeNode> field_type = default!;
         OptionalField<string> field_sourceScope = default!;
+        OptionalField<bool> field_sourceScopeContinuation = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -5599,19 +5600,23 @@ public static class CirMessagePack
                     Seen(ref seen, 16UL);
                     field_sourceScope = OptionalField<string>.Of(Read_value1(ref reader));
                     break;
+                case "sourceScopeContinuation":
+                    Seen(ref seen, 32UL);
+                    field_sourceScopeContinuation = OptionalField<bool>.Of(Read_value201(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirValueBlock { Stmts = field_stmts, Result = field_result, Type = field_type, SourceScope = field_sourceScope };
+        var value = new CirValueBlock { Stmts = field_stmts, Result = field_result, Type = field_type, SourceScope = field_sourceScope, SourceScopeContinuation = field_sourceScopeContinuation };
         return value;
     }
 
     private static void Write_cirValueBlockNode(ref MessagePackWriter writer, CirValueBlock node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(3 + (node.Type.IsPresent ? 1 : 0) + (node.SourceScope.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(3 + (node.Type.IsPresent ? 1 : 0) + (node.SourceScope.IsPresent ? 1 : 0) + (node.SourceScopeContinuation.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("valueBlock");
         writer.Write("stmts");
@@ -5627,6 +5632,11 @@ public static class CirMessagePack
         {
             writer.Write("sourceScope");
             Write_value1(ref writer, node.SourceScope.Value, depth + 1);
+        }
+        if (node.SourceScopeContinuation.IsPresent)
+        {
+            writer.Write("sourceScopeContinuation");
+            Write_value201(ref writer, node.SourceScopeContinuation.Value, depth + 1);
         }
     }
 
@@ -5768,7 +5778,7 @@ public static class CirMessagePack
                     break;
                 case "elems":
                     Seen(ref seen, 4UL);
-                    field_elems = Read_value202(ref reader);
+                    field_elems = Read_value203(ref reader);
                     break;
                 default: throw new FormatException();
             }
@@ -5788,7 +5798,7 @@ public static class CirMessagePack
         writer.Write("elem");
         Write_type(ref writer, node.Elem, depth + 1);
         writer.Write("elems");
-        Write_value202(ref writer, node.Elems, depth + 1);
+        Write_value203(ref writer, node.Elems, depth + 1);
     }
 
     private static CirNewArraySized Read_cirNewArraySizedNode(ref MessagePackReader reader)
@@ -6030,7 +6040,7 @@ public static class CirMessagePack
                     break;
                 case "elems":
                     Seen(ref seen, 4UL);
-                    field_elems = Read_value202(ref reader);
+                    field_elems = Read_value203(ref reader);
                     break;
                 case "ctorRef":
                     Seen(ref seen, 8UL);
@@ -6058,7 +6068,7 @@ public static class CirMessagePack
         writer.Write("elem");
         Write_type(ref writer, node.Elem, depth + 1);
         writer.Write("elems");
-        Write_value202(ref writer, node.Elems, depth + 1);
+        Write_value203(ref writer, node.Elems, depth + 1);
         writer.Write("ctorRef");
         Write_memberRef(ref writer, node.CtorRef, depth + 1);
         writer.Write("addRef");
@@ -6089,7 +6099,7 @@ public static class CirMessagePack
                     break;
                 case "parts":
                     Seen(ref seen, 4UL);
-                    field_parts = Read_value203(ref reader);
+                    field_parts = Read_value204(ref reader);
                     break;
                 case "ctorRef":
                     Seen(ref seen, 8UL);
@@ -6125,7 +6135,7 @@ public static class CirMessagePack
         writer.Write("elem");
         Write_type(ref writer, node.Elem, depth + 1);
         writer.Write("parts");
-        Write_value203(ref writer, node.Parts, depth + 1);
+        Write_value204(ref writer, node.Parts, depth + 1);
         writer.Write("ctorRef");
         Write_memberRef(ref writer, node.CtorRef, depth + 1);
         writer.Write("addRef");
@@ -6712,7 +6722,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 4UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 case "argTypes":
                     Seen(ref seen, 8UL);
@@ -6744,7 +6754,7 @@ public static class CirMessagePack
         writer.Write("type");
         Write_type(ref writer, node.Type, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
         if (node.ArgTypes.IsPresent)
         {
             writer.Write("argTypes");
@@ -6783,7 +6793,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 4UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 case "memberRef":
                     Seen(ref seen, 8UL);
@@ -6807,7 +6817,7 @@ public static class CirMessagePack
         writer.Write("type");
         Write_type(ref writer, node.Type, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
         writer.Write("memberRef");
         Write_memberRef(ref writer, node.MemberRef, depth + 1);
     }
@@ -6872,7 +6882,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 1024UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 default: throw new FormatException();
             }
@@ -6936,7 +6946,7 @@ public static class CirMessagePack
             Write_type(ref writer, node.Ret.Value, depth + 1);
         }
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
     }
 
     private static CirCallInstance Read_cirCallInstanceNode(ref MessagePackReader reader)
@@ -7009,7 +7019,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 4096UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 default: throw new FormatException();
             }
@@ -7073,7 +7083,7 @@ public static class CirMessagePack
         writer.Write("recv");
         Write_cirExpressionNode(ref writer, node.Recv, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
     }
 
     private static CirConstrainedCall Read_cirConstrainedCallNode(ref MessagePackReader reader)
@@ -7141,7 +7151,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 2048UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 default: throw new FormatException();
             }
@@ -7197,7 +7207,7 @@ public static class CirMessagePack
         writer.Write("recv");
         Write_cirExpressionNode(ref writer, node.Recv, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
     }
 
     private static CirGenericStatic Read_cirGenericStaticNode(ref MessagePackReader reader)
@@ -7231,7 +7241,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 16UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 case "memberRef":
                     Seen(ref seen, 32UL);
@@ -7259,7 +7269,7 @@ public static class CirMessagePack
         writer.Write("typeArgs");
         Write_value33(ref writer, node.TypeArgs, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
         writer.Write("memberRef");
         Write_memberRef(ref writer, node.MemberRef, depth + 1);
     }
@@ -7302,7 +7312,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 32UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 case "memberRef":
                     Seen(ref seen, 64UL);
@@ -7310,7 +7320,7 @@ public static class CirMessagePack
                     break;
                 case "receiverMode":
                     Seen(ref seen, 128UL);
-                    field_receiverMode = Read_value204(ref reader);
+                    field_receiverMode = Read_value205(ref reader);
                     break;
                 case "dispatch":
                     Seen(ref seen, 256UL);
@@ -7340,11 +7350,11 @@ public static class CirMessagePack
         writer.Write("recv");
         Write_cirExpressionNode(ref writer, node.Recv, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
         writer.Write("memberRef");
         Write_memberRef(ref writer, node.MemberRef, depth + 1);
         writer.Write("receiverMode");
-        Write_value204(ref writer, node.ReceiverMode, depth + 1);
+        Write_value205(ref writer, node.ReceiverMode, depth + 1);
         writer.Write("dispatch");
         Write_value199(ref writer, node.Dispatch, depth + 1);
     }
@@ -8166,7 +8176,7 @@ public static class CirMessagePack
                     break;
                 case "handlerExact":
                     Seen(ref seen, 128UL);
-                    field_handlerExact = Read_value205(ref reader);
+                    field_handlerExact = Read_value206(ref reader);
                     break;
                 case "memberRef":
                     Seen(ref seen, 256UL);
@@ -8222,7 +8232,7 @@ public static class CirMessagePack
         writer.Write("handler");
         Write_cirExpressionNode(ref writer, node.Handler, depth + 1);
         writer.Write("handlerExact");
-        Write_value205(ref writer, node.HandlerExact, depth + 1);
+        Write_value206(ref writer, node.HandlerExact, depth + 1);
         if (node.MemberRef.IsPresent)
         {
             writer.Write("memberRef");
@@ -8300,7 +8310,7 @@ public static class CirMessagePack
                     break;
                 case "handlerExact":
                     Seen(ref seen, 128UL);
-                    field_handlerExact = Read_value205(ref reader);
+                    field_handlerExact = Read_value206(ref reader);
                     break;
                 case "memberRef":
                     Seen(ref seen, 256UL);
@@ -8356,7 +8366,7 @@ public static class CirMessagePack
         writer.Write("handler");
         Write_cirExpressionNode(ref writer, node.Handler, depth + 1);
         writer.Write("handlerExact");
-        Write_value205(ref writer, node.HandlerExact, depth + 1);
+        Write_value206(ref writer, node.HandlerExact, depth + 1);
         if (node.MemberRef.IsPresent)
         {
             writer.Write("memberRef");
@@ -8422,7 +8432,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 16UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 case "dispatch":
                     Seen(ref seen, 32UL);
@@ -8478,7 +8488,7 @@ public static class CirMessagePack
         writer.Write("recv");
         Write_cirExpressionNode(ref writer, node.Recv, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
         writer.Write("dispatch");
         Write_value199(ref writer, node.Dispatch, depth + 1);
         if (node.MemberRef.IsPresent)
@@ -8550,7 +8560,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 8UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 case "memberRef":
                     Seen(ref seen, 16UL);
@@ -8600,7 +8610,7 @@ public static class CirMessagePack
         writer.Write("method");
         Write_value1(ref writer, node.Method, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
         if (node.MemberRef.IsPresent)
         {
             writer.Write("memberRef");
@@ -8940,7 +8950,7 @@ public static class CirMessagePack
                     break;
                 case "parts":
                     Seen(ref seen, 2UL);
-                    field_parts = Read_value202(ref reader);
+                    field_parts = Read_value203(ref reader);
                     break;
                 default: throw new FormatException();
             }
@@ -8958,7 +8968,7 @@ public static class CirMessagePack
         writer.Write("k");
         writer.Write("concat");
         writer.Write("parts");
-        Write_value202(ref writer, node.Parts, depth + 1);
+        Write_value203(ref writer, node.Parts, depth + 1);
     }
 
     private static CirDelegateInvoke Read_cirDelegateInvokeNode(ref MessagePackReader reader)
@@ -8987,7 +8997,7 @@ public static class CirMessagePack
                     break;
                 case "args":
                     Seen(ref seen, 8UL);
-                    field_args = Read_value202(ref reader);
+                    field_args = Read_value203(ref reader);
                     break;
                 case "invokeRef":
                     Seen(ref seen, 16UL);
@@ -9013,7 +9023,7 @@ public static class CirMessagePack
         writer.Write("recv");
         Write_cirExpressionNode(ref writer, node.Recv, depth + 1);
         writer.Write("args");
-        Write_value202(ref writer, node.Args, depth + 1);
+        Write_value203(ref writer, node.Args, depth + 1);
         writer.Write("invokeRef");
         Write_memberRef(ref writer, node.InvokeRef, depth + 1);
     }
@@ -9093,7 +9103,7 @@ public static class CirMessagePack
                     break;
                 case "values":
                     Seen(ref seen, 8UL);
-                    field_values = OptionalField<CirPhysicalEnumValue[]>.Of(Read_value206(ref reader));
+                    field_values = OptionalField<CirPhysicalEnumValue[]>.Of(Read_value207(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -9120,7 +9130,7 @@ public static class CirMessagePack
         if (node.Values.IsPresent)
         {
             writer.Write("values");
-            Write_value206(ref writer, node.Values.Value, depth + 1);
+            Write_value207(ref writer, node.Values.Value, depth + 1);
         }
     }
 
@@ -9253,7 +9263,7 @@ public static class CirMessagePack
                     break;
                 case "values":
                     Seen(ref seen, 4UL);
-                    field_values = OptionalField<CirPhysicalEnumValue[]>.Of(Read_value206(ref reader));
+                    field_values = OptionalField<CirPhysicalEnumValue[]>.Of(Read_value207(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -9275,7 +9285,7 @@ public static class CirMessagePack
         if (node.Values.IsPresent)
         {
             writer.Write("values");
-            Write_value206(ref writer, node.Values.Value, depth + 1);
+            Write_value207(ref writer, node.Values.Value, depth + 1);
         }
     }
 
@@ -9593,7 +9603,7 @@ public static class CirMessagePack
                     break;
                 case "captures":
                     Seen(ref seen, 32UL);
-                    field_captures = Read_value202(ref reader);
+                    field_captures = Read_value203(ref reader);
                     break;
                 case "delegateCtorRef":
                     Seen(ref seen, 64UL);
@@ -9626,7 +9636,7 @@ public static class CirMessagePack
             Write_value33(ref writer, node.TypeArgs.Value, depth + 1);
         }
         writer.Write("captures");
-        Write_value202(ref writer, node.Captures, depth + 1);
+        Write_value203(ref writer, node.Captures, depth + 1);
         writer.Write("delegateCtorRef");
         Write_memberRef(ref writer, node.DelegateCtorRef, depth + 1);
     }
@@ -9890,7 +9900,7 @@ public static class CirMessagePack
                     break;
                 case "captures":
                     Seen(ref seen, 8UL);
-                    field_captures = Read_value202(ref reader);
+                    field_captures = Read_value203(ref reader);
                     break;
                 default: throw new FormatException();
             }
@@ -9915,7 +9925,7 @@ public static class CirMessagePack
             Write_value33(ref writer, node.TypeArgs.Value, depth + 1);
         }
         writer.Write("captures");
-        Write_value202(ref writer, node.Captures, depth + 1);
+        Write_value203(ref writer, node.Captures, depth + 1);
     }
 
     private static CirObjectMethod Read_cirObjectMethodNode(ref MessagePackReader reader)
@@ -9935,7 +9945,7 @@ public static class CirMessagePack
                     break;
                 case "method":
                     Seen(ref seen, 2UL);
-                    field_method = Read_value207(ref reader);
+                    field_method = Read_value208(ref reader);
                     break;
                 case "recv":
                     Seen(ref seen, 4UL);
@@ -9961,7 +9971,7 @@ public static class CirMessagePack
         writer.Write("k");
         writer.Write("objMethod");
         writer.Write("method");
-        Write_value207(ref writer, node.Method, depth + 1);
+        Write_value208(ref writer, node.Method, depth + 1);
         writer.Write("recv");
         Write_cirExpressionNode(ref writer, node.Recv, depth + 1);
         if (node.Arg.IsPresent)
@@ -10514,16 +10524,16 @@ public static class CirMessagePack
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        string field_declarationId = default!;
+        string field_id = default!;
         string field_sourceName = default!;
         OptionalField<string> field_scopeId = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "declarationId":
+                case "id":
                     Seen(ref seen, 1UL);
-                    field_declarationId = Read_value1(ref reader);
+                    field_id = Read_value1(ref reader);
                     break;
                 case "sourceName":
                     Seen(ref seen, 2UL);
@@ -10538,7 +10548,7 @@ public static class CirMessagePack
         }
         if ((seen & 3UL) != 3UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirSourceLocal { DeclarationId = field_declarationId, SourceName = field_sourceName, ScopeId = field_scopeId };
+        var value = new CirSourceLocal { Id = field_id, SourceName = field_sourceName, ScopeId = field_scopeId };
         return value;
     }
 
@@ -10546,8 +10556,8 @@ public static class CirMessagePack
     {
         CheckDepth(depth);
         writer.WriteMapHeader(2 + (node.ScopeId.IsPresent ? 1 : 0));
-        writer.Write("declarationId");
-        Write_value1(ref writer, node.DeclarationId, depth + 1);
+        writer.Write("id");
+        Write_value1(ref writer, node.Id, depth + 1);
         writer.Write("sourceName");
         Write_value1(ref writer, node.SourceName, depth + 1);
         if (node.ScopeId.IsPresent)
@@ -10657,6 +10667,19 @@ public static class CirMessagePack
         IrMessagePack.WriteString(ref writer, node);
     }
 
+    private static bool Read_value201(ref MessagePackReader reader)
+    {
+        var value = reader.ReadBoolean();
+        if (value != true) throw new FormatException();
+        return value;
+    }
+
+    private static void Write_value201(ref MessagePackWriter writer, bool node, int depth)
+    {
+        if (node != true) throw new FormatException();
+        writer.Write(node);
+    }
+
     private static IScalarValue Read_cirScalarValue(ref MessagePackReader reader) =>
         Discriminator(reader, "a") switch
         {
@@ -10701,13 +10724,13 @@ public static class CirMessagePack
         }
     }
 
-    private static ICirExpression[] Read_value202(ref MessagePackReader reader)
+    private static ICirExpression[] Read_value203(ref MessagePackReader reader)
     {
         var value = ReadArray<ICirExpression>(ref reader, Read_cirExpressionNode);
         return value;
     }
 
-    private static void Write_value202(ref MessagePackWriter writer, ICirExpression[] node, int depth)
+    private static void Write_value203(ref MessagePackWriter writer, ICirExpression[] node, int depth)
     {
         CheckDepth(depth);
         writer.WriteArrayHeader(node.Length);
@@ -10717,13 +10740,13 @@ public static class CirMessagePack
         }
     }
 
-    private static CirSpreadPart[] Read_value203(ref MessagePackReader reader)
+    private static CirSpreadPart[] Read_value204(ref MessagePackReader reader)
     {
         var value = ReadArray<CirSpreadPart>(ref reader, Read_cirSpreadPart);
         return value;
     }
 
-    private static void Write_value203(ref MessagePackWriter writer, CirSpreadPart[] node, int depth)
+    private static void Write_value204(ref MessagePackWriter writer, CirSpreadPart[] node, int depth)
     {
         CheckDepth(depth);
         writer.WriteArrayHeader(node.Length);
@@ -10733,39 +10756,39 @@ public static class CirMessagePack
         }
     }
 
-    private static string Read_value204(ref MessagePackReader reader)
+    private static string Read_value205(ref MessagePackReader reader)
     {
         var value = IrMessagePack.ReadString(ref reader);
         if (value is not ("address" or "value")) throw new FormatException();
         return value;
     }
 
-    private static void Write_value204(ref MessagePackWriter writer, string node, int depth)
+    private static void Write_value205(ref MessagePackWriter writer, string node, int depth)
     {
         if (node is not ("address" or "value")) throw new FormatException();
         IrMessagePack.WriteString(ref writer, node);
     }
 
-    private static bool Read_value205(ref MessagePackReader reader)
+    private static bool Read_value206(ref MessagePackReader reader)
     {
         var value = reader.ReadBoolean();
         if (value != true) throw new FormatException();
         return value;
     }
 
-    private static void Write_value205(ref MessagePackWriter writer, bool node, int depth)
+    private static void Write_value206(ref MessagePackWriter writer, bool node, int depth)
     {
         if (node != true) throw new FormatException();
         writer.Write(node);
     }
 
-    private static CirPhysicalEnumValue[] Read_value206(ref MessagePackReader reader)
+    private static CirPhysicalEnumValue[] Read_value207(ref MessagePackReader reader)
     {
         var value = ReadArray<CirPhysicalEnumValue>(ref reader, Read_cirPhysicalEnumValue);
         return value;
     }
 
-    private static void Write_value206(ref MessagePackWriter writer, CirPhysicalEnumValue[] node, int depth)
+    private static void Write_value207(ref MessagePackWriter writer, CirPhysicalEnumValue[] node, int depth)
     {
         CheckDepth(depth);
         writer.WriteArrayHeader(node.Length);
@@ -10775,14 +10798,14 @@ public static class CirMessagePack
         }
     }
 
-    private static string Read_value207(ref MessagePackReader reader)
+    private static string Read_value208(ref MessagePackReader reader)
     {
         var value = IrMessagePack.ReadString(ref reader);
         if (value is not ("GetHashCode" or "ToString" or "Equals")) throw new FormatException();
         return value;
     }
 
-    private static void Write_value207(ref MessagePackWriter writer, string node, int depth)
+    private static void Write_value208(ref MessagePackWriter writer, string node, int depth)
     {
         if (node is not ("GetHashCode" or "ToString" or "Equals")) throw new FormatException();
         IrMessagePack.WriteString(ref writer, node);
@@ -10852,7 +10875,7 @@ public static class CirMessagePack
                     break;
                 case "else":
                     Seen(ref seen, 2UL);
-                    field_else = OptionalField<bool>.Of(Read_value205(ref reader));
+                    field_else = OptionalField<bool>.Of(Read_value206(ref reader));
                     break;
                 case "body":
                     Seen(ref seen, 4UL);
@@ -10879,7 +10902,7 @@ public static class CirMessagePack
         if (node.Else.IsPresent)
         {
             writer.Write("else");
-            Write_value205(ref writer, node.Else.Value, depth + 1);
+            Write_value206(ref writer, node.Else.Value, depth + 1);
         }
         writer.Write("body");
         Write_value194(ref writer, node.Body, depth + 1);

@@ -63,7 +63,7 @@ sealed partial class InlineExpansion
         var scopedBody = SourceScopeBinding.InlineBody(new IBirStatement[] {
             new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = true } },
             new BirVariable { Name = "source", Type = integer, SourceLocal = new BirSourceLocal {
-                DeclarationId = "declaration", SourceName = "value", ScopeId = "lexical" } },
+                Id = "declaration", SourceName = "value", ScopeId = "lexical" } },
             new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "source" }) },
             new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = false } },
         });

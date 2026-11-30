@@ -48,7 +48,7 @@ sealed partial class Emitter
         SourceScopeRange scope = null;
         if (source.ScopeId.HasValue)
             scope = state.Scopes.FirstOrDefault(candidate => candidate.Id == source.ScopeId.Value)
-                ?? throw new InvalidOperationException("CIR source local has no lexical range: " + source.DeclarationId);
+                ?? throw new InvalidOperationException("CIR source local has no lexical range: " + source.Id);
         state.Locals.Add(new(source.SourceName, slot.LocalIndex, _il.ILOffset, scope));
     }
 
@@ -56,10 +56,17 @@ sealed partial class Emitter
     {
         foreach (var pair in _sourceLocals.OrderBy(pair => pair.Key.MetadataToken))
         {
+            if (pair.Value.Scopes.Count != 0)
+                throw new InvalidOperationException("CIR source scope has no matching exit");
             var method = MetadataTokens.MethodDefinitionHandle(pair.Key.MetadataToken);
             var definition = assembly.GetMethodDefinition(method);
             if (definition.RelativeVirtualAddress == 0) continue;
             var codeSize = image.GetMethodBody(definition.RelativeVirtualAddress).GetILReader().Length;
+            // Portable PDB requires the first scope to span the whole method.
+            // Its empty variable run ends at the first child scope's same list index.
+            symbols.AddLocalScope(method, default,
+                MetadataTokens.LocalVariableHandle(symbols.GetRowCount(TableIndex.LocalVariable) + 1),
+                default, 0, codeSize);
             foreach (var local in pair.Value.Locals.OrderBy(local => local.Start)
                 .ThenByDescending(local => local.Scope?.End ?? codeSize))
             {

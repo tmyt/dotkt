@@ -25134,6 +25134,7 @@ internal sealed record BirValueBlock : BirGraphNode, IBirExpression, IBirAttribu
     public OptionalField<TypeNode> _erasedValueVariable { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<TypeNode> Sty { get; set; }
+    public OptionalField<bool> SourceScopeContinuation { get; set; }
     public override TypeNode? ResultTypeStamp => Sty.OrDefault();
     public override TypeNode? FunctionTypeStamp => Sty.OrDefault();
     public override TypeNode? CallBindingTypeHint => Sty.OrDefault() ?? Type.OrDefault();
@@ -25319,7 +25320,8 @@ internal sealed record BirValueBlock : BirGraphNode, IBirExpression, IBirAttribu
             && EqualField(Result, value.Result, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(_erasedValueVariable, value._erasedValueVariable, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(Sty, value.Sty, (left, right) => TypeNodeDataEquality.Equal(left, right));
+            && EqualField(Sty, value.Sty, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(SourceScopeContinuation, value.SourceScopeContinuation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -25333,6 +25335,7 @@ internal sealed record BirValueBlock : BirGraphNode, IBirExpression, IBirAttribu
         WriteOptional(writer, "_erasedValueVariable", _erasedValueVariable, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "sty", Sty, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "sourceScopeContinuation", SourceScopeContinuation, (writer, value) => { writer.WriteBooleanValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -25348,6 +25351,7 @@ internal sealed record BirValueBlock : BirGraphNode, IBirExpression, IBirAttribu
         if (_erasedValueVariable.IsPresent) result["_erasedValueVariable"] = _erasedValueVariable.IsNull ? null : TypeNode.Write(_erasedValueVariable.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (Sty.IsPresent) result["sty"] = Sty.IsNull ? null : TypeNode.Write(Sty.Value);
+        if (SourceScopeContinuation.IsPresent) result["sourceScopeContinuation"] = SourceScopeContinuation.IsNull ? null : JsonValue.Create(SourceScopeContinuation.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -28802,10 +28806,9 @@ internal sealed record BirBasicEnumCarrierEntry : BirGraphValue
 
 internal sealed record BirSourceLocal : BirGraphValue
 {
-    public OptionalField<string> DeclarationId { get; set; }
+    public OptionalField<string> Id { get; set; }
     public OptionalField<string> SourceName { get; set; }
     public OptionalField<string> ScopeId { get; set; }
-    public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -28826,7 +28829,7 @@ internal sealed record BirSourceLocal : BirGraphValue
     }
     public override void VisitStringFields(Action<string> visit)
     {
-        if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
+        if (Id.HasValue) { visit((string)Id.Value); }
         if (SourceName.HasValue) { visit((string)SourceName.Value); }
         if (ScopeId.HasValue) { visit((string)ScopeId.Value); }
     }
@@ -28890,13 +28893,13 @@ internal sealed record BirSourceLocal : BirGraphValue
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirSourceLocal value
-            && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(Id, value.Id, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SourceName, value.SourceName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ScopeId, value.ScopeId, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
-        WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "id", Id, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "sourceName", SourceName, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "scopeId", ScopeId, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
@@ -28904,7 +28907,7 @@ internal sealed record BirSourceLocal : BirGraphValue
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
     {
         var result = new JsonObject();
-        if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
+        if (Id.IsPresent) result["id"] = Id.IsNull ? null : JsonValue.Create(Id.Value);
         if (SourceName.IsPresent) result["sourceName"] = SourceName.IsNull ? null : JsonValue.Create(SourceName.Value);
         if (ScopeId.IsPresent) result["scopeId"] = ScopeId.IsNull ? null : JsonValue.Create(ScopeId.Value);
         projected?.Invoke(this, result);

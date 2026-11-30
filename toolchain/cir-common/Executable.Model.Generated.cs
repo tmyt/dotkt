@@ -135,8 +135,8 @@ public sealed partial record CirSourceSpan : ICirChildren
 
 public sealed partial record CirSourceLocal : ICirChildren
 {
-    [JsonPropertyName("declarationId"), JsonRequired]
-    public required string DeclarationId { get; init; }
+    [JsonPropertyName("id"), JsonRequired]
+    public required string Id { get; init; }
     [JsonPropertyName("sourceName"), JsonRequired]
     public required string SourceName { get; init; }
     [JsonPropertyName("scopeId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -883,6 +883,8 @@ public sealed partial record CirValueBlock : CirNode, ICirExpression
     public OptionalField<TypeNode> Type { get; init; }
     [JsonPropertyName("sourceScope"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<string> SourceScope { get; init; }
+    [JsonPropertyName("sourceScopeContinuation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<bool> SourceScopeContinuation { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get

@@ -9120,6 +9120,7 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode> field6 = default;
         OptionalField<TypeNode> field7 = default;
         OptionalField<TypeNode> field8 = default;
+        OptionalField<bool> field9 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -9127,7 +9128,7 @@ internal static partial class BirGraphJson
             if (!reader.Read()) throw new FormatException();
             switch (key)
             {
-                case "k": Seen(ref seen, 1UL << 9); if (ReadString(ref reader) != "valueBlock") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 10); if (ReadString(ref reader) != "valueBlock") throw new FormatException(); break;
                 case "joinNullBranch":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
@@ -9164,6 +9165,10 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
+                case "sourceScopeContinuation":
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -9179,6 +9184,7 @@ internal static partial class BirGraphJson
             _erasedValueVariable = field6,
             SuspendFnTypePre = field7,
             Sty = field8,
+            SourceScopeContinuation = field9,
         };
     }
 
@@ -10267,7 +10273,7 @@ internal static partial class BirGraphJson
             if (!reader.Read()) throw new FormatException();
             switch (key)
             {
-                case "declarationId":
+                case "id":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
@@ -10285,7 +10291,7 @@ internal static partial class BirGraphJson
         Require(reader, JsonTokenType.EndObject);
         return new BirSourceLocal
         {
-            DeclarationId = field0,
+            Id = field0,
             SourceName = field1,
             ScopeId = field2,
         };

@@ -314,7 +314,7 @@ sealed partial class Emitter
             case CirConvert e: return EmitConv(e);
             case CirValueBlock e:
             {
-                if (e.SourceScope.HasValue) RecordSourceScope(new CirSourceScope { Id = e.SourceScope.Value, Enter = true });
+                if (e.SourceScope.HasValue && !e.SourceScopeContinuation.OrDefault()) RecordSourceScope(new CirSourceScope { Id = e.SourceScope.Value, Enter = true });
                 // Inlined scope function: run the spliced statements, then yield the result expression.
                 foreach (var st in e.Stmts) EmitStmt(st);
                 var type = EmitExpr(e.Result);

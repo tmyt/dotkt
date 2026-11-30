@@ -39,7 +39,8 @@ static partial class SuspendColdLowering
         BirFunctionDeclaration ColdEntryDirect(IBirStatement[] body)
         {
             var statements = body.Select(statement => (IBirStatement)ReplaceCoroutineContextDirect((BirGraphValue)statement)).ToList();
-            if (IsUnitTn(_resultType) && (statements.Count == 0 || statements[^1] is not BirReturn))
+            var last = SourceScopeBinding.LastExecutable(statements);
+            if (IsUnitTn(_resultType) && (last < 0 || statements[last] is not BirReturn))
                 statements.Add(Ret(UnitValue()));
             return ColdMethod(statements.ToArray());
         }

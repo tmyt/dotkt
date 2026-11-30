@@ -6,6 +6,88 @@ using DotKt.Cir;
 // Move the authored boundaries; do not add a return-value spill just to close debug metadata.
 static class SourceScopeBinding
 {
+    internal static int LastExecutable(IReadOnlyList<IBirStatement> statements)
+    {
+        for (var index = statements.Count - 1; index >= 0; index--)
+            if (statements[index] is not BirSourcePoint) return index;
+        return -1;
+    }
+
+    internal static BirSourcePoint Boundary(string id, bool enter) => new() {
+        Scope = new BirSourceScope { Id = id, Enter = enter },
+    };
+
+    internal static void BeginLifted(BirValueBlock block, List<IBirStatement> prefix)
+    {
+        if (block?.SourceScope.HasValue == true && !block.SourceScopeContinuation.OrDefault())
+            prefix.Add(Boundary(block.SourceScope.Value, true));
+    }
+
+    internal static IBirExpression FinishLifted(BirValueBlock block, IBirExpression result) =>
+        block?.SourceScope.HasValue == true ? new BirValueBlock {
+            Type = block.Type, Stmts = Array.Empty<IBirStatement>(), Result = OptionalField<IBirExpression>.Of(result),
+            SourceScope = block.SourceScope, SourceScopeContinuation = true,
+        } : result;
+
+    // The same IL local in a later invocation of a state machine has no value
+    // from the preceding invocation. End those physical ranges at the authored
+    // resume label, then reopen only the lexical ranges for subsequent declarations.
+    internal static IBirStatement[] SplitRangesAtLabels(IBirStatement[] statements, IReadOnlySet<int> labels,
+        Func<BirGraphValue, bool> deferredFrame)
+    {
+        var scopes = new List<string>();
+        var body = new BirBlock { Body = statements };
+        Visit(body);
+        if (scopes.Count != 0) throw new InvalidOperationException("Unclosed source scope in resumed frame");
+        return body.Body.Value;
+
+        void Pop(string id)
+        {
+            if (scopes.Count == 0 || scopes[^1] != id)
+                throw new InvalidOperationException("Mismatched source scope in resumed frame: " + id);
+            scopes.RemoveAt(scopes.Count - 1);
+        }
+
+        void Visit(BirGraphValue node)
+        {
+            if (node == null || node is IBirExecutablePayload or BirFunctionDeclaration or IBirTypeDeclaration) return;
+            if (deferredFrame(node))
+            {
+                node.VisitCurrentFrameSlots(slot => Visit(slot.Value));
+                return;
+            }
+            if (node is BirSourcePoint { Scope.HasValue: true } point)
+            {
+                if (point.Scope.Value.Enter.Value) scopes.Add(point.Scope.Value.Id.Value);
+                else Pop(point.Scope.Value.Id.Value);
+                return;
+            }
+            var block = node as BirValueBlock;
+            if (block?.SourceScope.HasValue == true && !block.SourceScopeContinuation.OrDefault())
+                scopes.Add(block.SourceScope.Value);
+            node.VisitSourceChildren((_, _, slot) => Visit(slot.Value), region => {
+                List<IBirStatement> changed = null;
+                for (var index = 0; index < region.Statements.Length; index++)
+                {
+                    var statement = region.Statements[index];
+                    if (statement is BirLabel label && labels.Contains(label.Id.Value) && scopes.Count != 0)
+                    {
+                        changed ??= new(region.Statements[..index]);
+                        changed.AddRange(scopes.AsEnumerable().Reverse().Select(id => Boundary(id, false)));
+                        changed.Add(statement);
+                        changed.AddRange(scopes.Select(id => Boundary(id, true)));
+                    }
+                    else changed?.Add(statement);
+                    Visit((BirGraphValue)statement);
+                }
+                if (changed != null)
+                    (region.ReplaceStatements ?? throw new InvalidOperationException("Resume range has no owning statement vector"))(changed.ToArray());
+                if (region.Result is { } result) Visit(result.Value);
+            });
+            if (block?.SourceScope.HasValue == true) Pop(block.SourceScope.Value);
+        }
+    }
+
     internal static BirValueBlock InlineBody(IBirStatement[] statements)
     {
         if (statements.LastOrDefault() is BirSourcePoint { Span.IsPresent: false, Scope.HasValue: true } end

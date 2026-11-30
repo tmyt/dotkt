@@ -9,7 +9,7 @@ sealed partial class InlineExpansion
     {
         if (!HasEarlyReturn(body))
         {
-            var tailIndex = Array.FindLastIndex(body, statement => statement is not BirSourcePoint);
+            var tailIndex = SourceScopeBinding.LastExecutable(body);
             if (!unit && tailIndex >= 0 && body[tailIndex] is BirReturn { Value.HasValue: true } tail)
                 return (body[..tailIndex], HygieneClone(tail.Value.Value));
             if (!unit) return (body, TerminalNothing());
@@ -55,7 +55,7 @@ sealed partial class InlineExpansion
             node.VisitChildren(child => found |= Found(child));
             return found;
         }
-        var last = Array.FindLastIndex(body, statement => statement is not BirSourcePoint);
+        var last = SourceScopeBinding.LastExecutable(body);
         for (var index = 0; index < body.Length; index++)
         {
             var node = (BirGraphValue)body[index];

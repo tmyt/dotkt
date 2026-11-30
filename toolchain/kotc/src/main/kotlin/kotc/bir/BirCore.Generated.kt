@@ -4594,15 +4594,15 @@ data class BirLabel(
 }
 
 data class BirSourceLocal(
-    val declarationId: String,
+    val id: String,
     val sourceName: String,
     val scopeId: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
         var hasField = false
-        if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
-        TypeNodeJson.writeString(declarationId, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"id\":")
+        TypeNodeJson.writeString(id, output)
         if (hasField) output.append(','); hasField = true; output.append("\"sourceName\":")
         TypeNodeJson.writeString(sourceName, output)
         scopeId?.let { value ->

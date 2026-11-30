@@ -171,7 +171,7 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 	val loopVar = bodyBlock?.statements?.getOrNull(0) as? IrVariable
 	if (iterVar == null || bodyBlock == null || loopVar == null) return null
 	val source = (iterVar.initializer as? IrCall)?.let { dispatchReceiver(it) ?: extensionReceiver(it) }
-	val body = bodyBlock.statements.drop(1).flatMap { stmt(it) }
+	val body = sourceScopedStatements(bodyBlock) { bodyBlock.statements.drop(1).flatMap { stmt(it) } }
 	// `for (x in array)` -> an indexed loop (avoids the kotlin iterator types). No `elem`: bir2cir derives the
 	// loop-variable element type off the array operand's (now faithful) type.
 	if (source != null && isArrayType(source.type))
@@ -458,13 +458,16 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 			)
 		}
 		val (subjVar, subj) = bindOnce(tmp.initializer!!, tmp.type, "__subj")
+		val declaredSubject = subjVar?.copy(sourceLocal = sourceLocal(tmp))
 		valSubst[key] = subj
 		val result = ternary(whenExpr)
 		restore()
 		// The wrapping valueBlock carries the when's result type: the old bare `cond` surfaced it (ternary's
 		// "type"), and bir2cir's call-arg type inference sniffs the argument node's type field.
-		return if (subjVar == null) result
-		else sourceValueBlock(type = birType(whenExpr.type), stmts = listOf(subjVar), result = result)
+		return if (declaredSubject == null) result
+		else withSourceScope(block) {
+			sourceValueBlock(type = birType(whenExpr.type), stmts = listOf(declaredSubject), result = result)
+		}.let { (value, scope) -> value.copy(sourceScope = scope) }
 	}
 	return containerValue(block)
 }

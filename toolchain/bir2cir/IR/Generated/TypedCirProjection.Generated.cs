@@ -520,7 +520,7 @@ sealed partial class TypedCirProjection
     {
         return new CirSourceLocal
         {
-            DeclarationId = Require(value.DeclarationId),
+            Id = Require(value.Id),
             SourceName = Require(value.SourceName),
             ScopeId = ProjectOptional(value.ScopeId, item => item, allowNull: false),
         };
@@ -835,6 +835,7 @@ sealed partial class TypedCirProjection
             Result = ProjectExpression(Require(value.Result)),
             Type = ProjectOptional(value.Type, item => item, allowNull: false),
             SourceScope = ProjectOptional(value.SourceScope, item => item, allowNull: false),
+            SourceScopeContinuation = ProjectOptional(value.SourceScopeContinuation, item => item, allowNull: false),
         };
     }
 

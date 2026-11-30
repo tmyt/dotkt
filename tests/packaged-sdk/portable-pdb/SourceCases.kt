@@ -30,6 +30,8 @@ fun exerciseSourceCases() {
     check(SourceInitializer().value == 42 && topLevel == 42 && loweredEvaluations() == 42 && supplied() == 42)
     check(sourceLocalScopes() == 42 && sourceLocalExpressions() == 42)
     check(sourceLocalEarlyReturn(true) == 7 && sourceLocalEarlyReturn(false) == 9)
+    check(sourceLocalStructured() == 2)
+    sourceLocalResumeCases()
 }
 
 fun loweredEvaluations(): Int {
@@ -47,4 +49,4 @@ private fun readNumber() = 21
 private fun makePair() = Pair(20, 2)
 private fun nullableString(): String? = "value"
 
-fun supplied(value: Int = if (readNumber() > 0) 42 else 0): Int = value
+fun supplied(value: Int = run { val declared = readNumber(); if (declared > 0) 42 else 0 }): Int = value

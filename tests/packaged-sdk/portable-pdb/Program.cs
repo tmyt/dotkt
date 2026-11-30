@@ -63,8 +63,7 @@ var inline = inlineMethod.GetCustomAttributes().Select(metadata.GetCustomAttribu
 var carrier = metadata.GetBlobReader(inline.Value);
 Require(carrier.ReadUInt16() == 1 && carrier.ReadSerializedString() == DotKt.Bir.BirCarrier.MessagePackV1, "Unexpected inline carrier.");
 var payload = MessagePack.MessagePackSerializer.ConvertToJson(carrier.ReadBytes(carrier.ReadInt32()));
-Require(payload.Contains("\"k\":\"sourcePoint\"") && !payload.Contains("\"span\":")
-    && !payload.Contains("\"sourceLocal\":") && !payload.Contains("\"sourceScope\":"),
+Require(payload.Contains("\"k\":\"sourcePoint\"") && !ContainsProducerDebugFacts(JsonNode.Parse(payload)!),
     "The executable DLL carrier must not contain the producer's source spans or locals.");
 
 var supplied = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
@@ -95,8 +94,7 @@ Require(defaultFacts is { Int32Value: 0 } && defaultFacts.StringValue == default
     && defaultFacts.BytesValue!.SequenceEqual(defaultBytes),
     "The projection metadata reader did not preserve the indexed default carrier.");
 var defaultPayload = MessagePack.MessagePackSerializer.ConvertToJson(defaultFacts.BytesValue!);
-Require(defaultPayload.Contains("\"k\":\"sourcePoint\"") && !defaultPayload.Contains("\"span\":")
-    && !defaultPayload.Contains("\"sourceLocal\":") && !defaultPayload.Contains("\"sourceScope\":"),
+Require(defaultPayload.Contains("\"k\":\"sourcePoint\"") && !ContainsProducerDebugFacts(JsonNode.Parse(defaultPayload)!),
     "The default expression carrier must not contain the producer's source spans or locals.");
 
 var entries = pe.ReadDebugDirectory();
@@ -129,6 +127,9 @@ foreach (var handle in metadata.MethodDefinitions)
     var method = metadata.GetMethodDefinition(handle);
     var body = pe.GetMethodBody(method.RelativeVirtualAddress);
     int codeSize = body.GetILReader().Length;
+    var scopes = pdb.GetLocalScopes(handle).Select(pdb.GetLocalScope).ToArray();
+    Require(scopes.Length == 0 || scopes[0].StartOffset == 0 && scopes[0].EndOffset == codeSize,
+        "The first Portable PDB local scope must span the whole method.");
     Require(info.LocalSignature == body.LocalSignature, "PDB local signature does not match the method body.");
     int previous = -1;
     foreach (var point in points)
@@ -185,9 +186,13 @@ var opcodes = typeof(OpCodes).GetFields(System.Reflection.BindingFlags.Public | 
     .Where(field => field.FieldType == typeof(OpCode)).Select(field => (OpCode)field.GetValue(null)!)
     .ToDictionary(opcode => opcode.Value);
 
-(string Name, int Slot, int Start, int End)[] SourceLocals(string methodName)
+(string Name, int Slot, int Start, int End)[] SourceLocals(string methodName, string owner = null)
 {
-    var handle = metadata.MethodDefinitions.Single(handle => metadata.GetString(metadata.GetMethodDefinition(handle).Name) == methodName);
+    var handle = metadata.MethodDefinitions.Single(handle => {
+        var method = metadata.GetMethodDefinition(handle);
+        return metadata.GetString(method.Name) == methodName
+            && (owner == null || metadata.GetString(metadata.GetTypeDefinition(method.GetDeclaringType()).Name) == owner);
+    });
     var definition = metadata.GetMethodDefinition(handle);
     var body = pe.GetMethodBody(definition.RelativeVirtualAddress);
     var signature = metadata.GetBlobReader(metadata.GetStandaloneSignature(body.LocalSignature).Signature);
@@ -257,6 +262,26 @@ foreach (var (name, text) in new[] { ("inExpression", "        inExpression + 1"
 var early = SourceLocals("sourceLocalEarlyReturn").OrderBy(local => local.Start).ToArray();
 Require(early.Length == 2 && early.All(local => local.Name == "branchLocal") && early[0].End <= early[1].Start,
     "An early return kept its local visible in the sibling path.");
+Require(SourceLocals("sourceLocalStructured").Select(local => local.Name).Order()
+    .SequenceEqual(new[] { "left", "right", "subject", "sum" }),
+    "Destructuring or the materialized named when subject lost its lexical declaration.");
+var resumeOwner = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition).Select(type => metadata.GetString(type.Name))
+    .Single(name => name.Contains("_sourceLocalResume$", StringComparison.Ordinal));
+var resumedLocals = SourceLocals("invokeSuspend", resumeOwner);
+var beforeResume = resumedLocals.Single(local => local.Name == "before");
+var afterResume = resumedLocals.Single(local => local.Name == "after");
+Require(beforeResume.End <= afterResume.Start,
+    "A local from the preceding physical invocation remains visible after resumption.");
+Require(SourceLocals("sourceLocalDirectSuspend$dotkt_suspend").Single().Name == "direct",
+    "A suspension-free direct function lost its ordinary local.");
+
+static bool ContainsProducerDebugFacts(JsonNode node) => node switch {
+    JsonObject value => value.ContainsKey("sourceLocal") || value.ContainsKey("sourceScope")
+        || value.ContainsKey("span") || value["k"]?.GetValue<string>() == "sourcePoint" && value.ContainsKey("scope")
+        || value.Any(property => property.Value != null && ContainsProducerDebugFacts(property.Value)),
+    JsonArray value => value.Any(child => child != null && ContainsProducerDebugFacts(child)),
+    _ => false,
+};
 
 static void Require(bool result, string message)
 {

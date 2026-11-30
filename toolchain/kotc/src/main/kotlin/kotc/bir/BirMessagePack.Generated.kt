@@ -3680,8 +3680,8 @@ internal object BirMessagePack {
     private fun writeBirSourceLocal(value: BirSourceLocal, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
         packer.packMapHeader(2 + (if (value.scopeId == null) 0 else 1))
-        packer.packString("declarationId")
-        MessagePackText.write(packer, value.declarationId)
+        packer.packString("id")
+        MessagePackText.write(packer, value.id)
         packer.packString("sourceName")
         MessagePackText.write(packer, value.sourceName)
         value.scopeId?.let { child ->

@@ -1203,7 +1203,7 @@
       "required": ["k", "id", "funcType"], "additionalProperties": false
     },
     "birValueBlock": {
-      "type": "object", "x-dotkt-model": { "name": "BirValueBlock", "domain": "birCore", "role": "expression", "sourceRegions": [{ "statements": "stmts", "result": "result" }], "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } } },
+      "type": "object", "x-dotkt-model": { "name": "BirValueBlock", "domain": "birCore", "role": "expression", "sourceRegions": [{ "statements": "stmts", "result": "result" }], "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "sourceScopeContinuation": { "const": true, "$comment": "Physical prefix lifting already emitted this scope's entry; close it only after evaluating this result." } } },
       "properties": {
         "k": { "const": "valueBlock" }, "joinNullBranch": { "const": true }, "sourceScope": { "type": "string" },
         "transparentScope": { "const": true, "$comment": "Prefix declarations belong to the enclosing lexical scope; the sequence still evaluates at its expression site." },
@@ -1932,8 +1932,8 @@
     "cirSourceLocal": {
       "type": "object", "x-dotkt-model": { "name": "CirSourceLocal", "domain": "cirExecutableValues" },
       "description": "Source identity bound to this exact physical variable; an absent scopeId selects its method scope.",
-      "properties": { "declarationId": { "type": "string" }, "sourceName": { "type": "string" }, "scopeId": { "type": "string" } },
-      "required": ["declarationId", "sourceName"], "additionalProperties": false
+      "properties": { "id": { "type": "string" }, "sourceName": { "type": "string" }, "scopeId": { "type": "string" } },
+      "required": ["id", "sourceName"], "additionalProperties": false
     },
     "cirSourceScope": {
       "type": "object", "x-dotkt-model": { "name": "CirSourceScope", "domain": "cirExecutableValues" },
@@ -2095,7 +2095,7 @@
     },
     "cirValueBlockNode": {
       "type": "object", "x-dotkt-model": { "name": "CirValueBlock", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["_erasedValueVariable", "transparentScope"] },
-      "properties": { "k": { "const": "valueBlock" }, "stmts": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "result": { "$ref": "#/$defs/cirExpressionNode" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "sourceScope": { "type": "string" } },
+      "properties": { "k": { "const": "valueBlock" }, "stmts": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "result": { "$ref": "#/$defs/cirExpressionNode" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "sourceScope": { "type": "string" }, "sourceScopeContinuation": { "const": true, "$comment": "The entry was emitted in a lifted prefix; this expression emits only its explicit exit after its result." } },
       "required": ["k", "stmts", "result"], "additionalProperties": false
     },
     "cirReturnExpressionNode": {
@@ -2809,8 +2809,8 @@
     "sourceLocal": {
       "type": "object", "x-dotkt-model": { "name": "BirSourceLocal", "domain": "birCoreValues" },
       "description": "A Kotlin variable declaration's source identity, name, and lexical scope, independent of backend storage names.",
-      "properties": { "declarationId": { "type": "string" }, "sourceName": { "type": "string" }, "scopeId": { "type": "string" } },
-      "required": ["declarationId", "sourceName"], "additionalProperties": false
+      "properties": { "id": { "type": "string" }, "sourceName": { "type": "string" }, "scopeId": { "type": "string" } },
+      "required": ["id", "sourceName"], "additionalProperties": false
     },
     "sourceScope": {
       "type": "object", "x-dotkt-model": { "name": "BirSourceScope", "domain": "birCoreValues" },
