@@ -211,6 +211,15 @@ static class ClrMemberReferences
             : lowered;
     }
 
+    internal static TypeNode[] PhysicalOwnerArguments(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes,
+        Type openOwner, TypeNode[] ownerArgs, bool? ownerArgumentsAreMethodSlots = null)
+    {
+        var methodSlots = ownerArgumentsAreMethodSlots
+            ?? (openOwner != null && openOwner.IsGenericType && ClrDeclarationMatching.ArgumentsAreMethodSlots(openOwner));
+        return (ownerArgs ?? Array.Empty<TypeNode>())
+            .Select(argument => PhysicalOwnerArg(references, localTypes, argument, typeArg: !methodSlots)).ToArray();
+    }
+
     internal static TypeNode DeclaringTypeRef(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MemberInfo member, Type openOwner, TypeNode[] ownerArgs,
         bool? ownerArgumentsAreMethodSlots = null, Type selectedEdge = null, TypeNode.Fqn selectedMetadataEdge = null)
     {
@@ -222,11 +231,7 @@ static class ClrMemberReferences
         // lowered later. Most generic arguments are storage slots (Root-V applies); delegate and KProperty
         // arguments are method slots (Root-H applies). Treating every owner argument as storage rewrites e.g.
         // KProperty1<List<T>, R> to KProperty1<IList<T>, R>, although its get receiver remains IReadOnlyList<T>.
-        var methodSlots = ownerArgumentsAreMethodSlots
-            ?? (openOwner != null && openOwner.IsGenericType && ClrDeclarationMatching.ArgumentsAreMethodSlots(openOwner));
-        var argsAreSlots = !methodSlots;
-        var args = (ownerArgs ?? Array.Empty<TypeNode>())
-            .Select(a => PhysicalOwnerArg(references, localTypes, a, typeArg: argsAreSlots)).ToArray();
+        var args = PhysicalOwnerArguments(references, localTypes, openOwner, ownerArgs, ownerArgumentsAreMethodSlots);
         var openDefinition = openOwner == null ? null : ClrDeclarationMatching.SafeDef(openOwner);
         // The receiver IS the declarer: its own arguments apply unchanged.
         if (openDefinition != null && openDefinition == declaring)

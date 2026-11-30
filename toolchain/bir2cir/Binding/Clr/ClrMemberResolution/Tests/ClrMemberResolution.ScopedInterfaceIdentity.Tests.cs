@@ -1,0 +1,188 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+
+static partial class ClrMemberResolution
+{
+    static void ScopedMetadataIdentitySelfTest()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "dotkt-scoped-interfaces-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var a = Path.Combine(folder, "ScopedValueA.dll");
+            var b = Path.Combine(folder, "ScopedValueB.dll");
+            var join = Path.Combine(folder, "ScopedJoin.dll");
+            File.WriteAllBytes(a, ScopedValueImage("ScopedValueA"));
+            File.WriteAllBytes(b, ScopedValueImage("ScopedValueB"));
+            File.WriteAllBytes(join, ScopedJoinImage());
+            var core = typeof(object).Assembly.Location;
+            var forwarder = Assembly.Load("System.Runtime").Location;
+            using var refs = ReferenceMetadataIndex.Build([core, forwarder, a, b, join]);
+            ReferenceMetadataIndex.MetadataInterfaceOwner[] Slots(string name) =>
+                refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn(name, "ScopedJoin"), [])
+                    .Where(row => row.Definition.Name == "ISlot`1").ToArray();
+            foreach (var name in new[] { "IDirect", "IJoin" })
+            {
+                var rows = Slots(name);
+                if (rows.Length != 2 || rows[0].Owner != rows[1].Owner || rows[0].Equals(rows[1])
+                    || rows.SelectMany(row => row.Signature.Definitions).Where(type => type?.FullName == "N.Value")
+                        .Select(type => type.Assembly.GetName().Name).Distinct().Count() != 2)
+                    throw new InvalidOperationException("Same-name nested TypeDefs collapsed before interface selection");
+            }
+            var hiddenA = Slots("IHideA").Single();
+            if (Slots("IJoin").Count(row => row.Equals(hiddenA)) != 1)
+                throw new InvalidOperationException("A redeclaration hid a different defining assembly's construction");
+            foreach (var metadata in new[] { false, true })
+            {
+                foreach (var owner in new[] { "IDirect", "IJoin" })
+                {
+                    try { Resolve(owner, metadata); throw new Exception("Expected two scoped candidates"); }
+                    catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { }
+                }
+                var selected = Resolve("IOnlyA", metadata);
+                if (selected.Owner.Value != hiddenA.Owner || selected.Member.Value != "Ping")
+                    throw new InvalidOperationException("An unused same-name peer rejected a unique interface slot");
+                if (!TryResolveAliasedInterfaceSlotByShape(null, refs, new TypeNode.Fqn("IOnlyA"), "Ping", 0, [], null,
+                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner)
+                    throw new InvalidOperationException("Ordinary unique selection changed its existing public owner shape");
+                foreach (var owner in new[] { "IDirect", "IJoin" })
+                {
+                    try {
+                        TryResolveAliasedInterfaceSlotByShape(null, refs, new TypeNode.Fqn(owner), "Ping", 0, [], null,
+                            out _, out _, out _, out _);
+                        throw new Exception("Expected ordinary scoped ambiguity");
+                    } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 declarations")) { }
+                }
+            }
+            if (Slots("IObjectDiamond").Length != 1)
+                throw new InvalidOperationException("Primitive and forwarded nominal encodings of the same core type diverged");
+            var functions = Slots("IFunctions");
+            if (functions.Length != 2 || functions[0].Equals(functions[1])
+                || !functions.Select(row => ((TypeNode.FnPtr)((TypeNode.Array)row.Owner.Args.Single()).Elem).CallingConvention)
+                    .Order().SequenceEqual(new[] { 0, 1 }))
+                throw new InvalidOperationException("Scoped candidate identity lost exact function-pointer conventions");
+            var first = Slots("IClosedA").Single();
+            var second = Slots("IClosedB").Single();
+            if (first.Equals(second) || first.Owner != second.Owner
+                || first.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Fqn { Name: "N.Value" } }])
+                throw new InvalidOperationException("Correlated owner substitution lost a scoped nested argument");
+            var original = new TypeNode.Fqn("UnboundCaller", [new TypeNode.Tv("type", 0)]);
+            var open = refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn("IPermuted`2", "ScopedJoin"),
+                [new TypeNode.Fqn("System.Int32"), original], openShape: true)
+                .Single(row => row.Definition.Name == "ISlot`1");
+            if (open.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Tv { Scope: "type", I: 1 } }]
+                || open.Signature.Identity is not TypeNode.Fqn { Args: [TypeNode.Array {
+                    Elem: TypeNode.Fqn { Name: "UnboundCaller", Args: [TypeNode.Tv { Scope: "type", I: 0 }] } }] }
+                || !open.Signature.Definitions.Contains(null))
+                throw new InvalidOperationException("Caller symbols were rebound or an unknown source acquired a defining assembly");
+            // Same exact path remains deduplicated, but a different file with the
+            // same assembly name remains a compile-reference conflict.
+            using var duplicatePath = ReferenceMetadataIndex.Build([core, a, a]);
+            var copy = Path.Combine(folder, "ValueCopy.dll"); File.Copy(a, copy);
+            try { using var conflict = ReferenceMetadataIndex.Build([core, a, copy]); throw new Exception("Expected reference conflict"); }
+            catch (ArgumentException error) when (error.Message.Contains("conflicting references")) { }
+
+            BirMethodImpl Resolve(string owner, bool metadata)
+            {
+                var descriptor = new BirMethodImpl { Owner = new TypeNode.Fqn(owner), Member = "Ping", Arity = 0,
+                    Params = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("System.Void") };
+                var type = new BirClassDefinition { Name = "ScopedConsumer", Methods = new[] {
+                    new BirFunctionDeclaration { Name = "body", ClrInterfaceImpls = new[] { descriptor } } } };
+                ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { type } }], refs, metadataBuild: metadata);
+                return descriptor;
+            }
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    static byte[] ScopedValueImage(string name)
+    {
+        var metadata = ScopedMetadata(name);
+        var core = ScopedAssemblyReference(metadata, typeof(object).Assembly.GetName());
+        var parent = metadata.AddTypeReference(core, metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
+        metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("N"), metadata.GetOrAddString("Value"), parent,
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        return ScopedImage(metadata);
+    }
+
+    static byte[] ScopedJoinImage()
+    {
+        var metadata = ScopedMetadata("ScopedJoin");
+        StringHandle Text(string value) => metadata.GetOrAddString(value);
+        var a = ScopedAssemblyReference(metadata, new AssemblyName("ScopedValueA, Version=1.0.0.0"));
+        var b = ScopedAssemblyReference(metadata, new AssemblyName("ScopedValueB, Version=1.0.0.0"));
+        var facade = ScopedAssemblyReference(metadata, Assembly.Load("System.Runtime").GetName());
+        var left = metadata.AddTypeReference(a, Text("N"), Text("Value"));
+        var right = metadata.AddTypeReference(b, Text("N"), Text("Value"));
+        var forwarded = metadata.AddTypeReference(facade, Text("System"), Text("Object"));
+        TypeDefinitionHandle Face(string name, int method = 4) => metadata.AddTypeDefinition(
+            TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract, default, Text(name), default,
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(method));
+        void Ping() => metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract
+            | MethodAttributes.NewSlot | MethodAttributes.HideBySig, MethodImplAttributes.IL, Text("Ping"),
+            metadata.GetOrAddBlob(new byte[] { 0x20, 0, 1 }), -1, MetadataTokens.ParameterHandle(1));
+        var slot = Face("ISlot`1", 1);
+        metadata.AddGenericParameter(slot, GenericParameterAttributes.None, Text("T"), 0);
+        Ping();
+        metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract
+            | MethodAttributes.NewSlot | MethodAttributes.HideBySig, MethodImplAttributes.IL, Text("Put"),
+            metadata.GetOrAddBlob(new byte[] { 0x20, 1, 1, 0x13, 0 }), -1, MetadataTokens.ParameterHandle(1));
+        var hide = Face("IHideA", 3); Ping();
+        var direct = Face("IDirect"); var join = Face("IJoin"); var unique = Face("IOnlyA");
+        var permuted = Face("IPermuted`2");
+        metadata.AddGenericParameter(permuted, GenericParameterAttributes.None, Text("T"), 0);
+        metadata.AddGenericParameter(permuted, GenericParameterAttributes.None, Text("U"), 1);
+        var closedA = Face("IClosedA"); var closedB = Face("IClosedB"); var functions = Face("IFunctions");
+        var primitive = Face("IObjectPrimitive"); var nominal = Face("IObjectNominal"); var diamond = Face("IObjectDiamond");
+        void Named(BlobBuilder blob, EntityHandle type) {
+            blob.WriteByte((byte)SignatureTypeKind.Class); blob.WriteCompressedInteger(CodedIndex.TypeDefOrRef(type));
+        }
+        TypeSpecificationHandle Apply(EntityHandle head, params Action<BlobBuilder>[] arguments) {
+            var blob = new BlobBuilder(); blob.WriteByte(0x15); Named(blob, head); blob.WriteCompressedInteger(arguments.Length);
+            foreach (var argument in arguments) argument(blob);
+            return metadata.AddTypeSpecification(metadata.GetOrAddBlob(blob));
+        }
+        var slotA = Apply(slot, blob => Named(blob, left)); var slotB = Apply(slot, blob => Named(blob, right));
+        metadata.AddInterfaceImplementation(hide, slotA);
+        metadata.AddInterfaceImplementation(direct, slotA); metadata.AddInterfaceImplementation(direct, slotB);
+        metadata.AddInterfaceImplementation(join, hide); metadata.AddInterfaceImplementation(join, slotB);
+        metadata.AddInterfaceImplementation(unique, slotA);
+        metadata.AddInterfaceImplementation(permuted, Apply(slot, blob => { blob.WriteByte(0x1d); blob.WriteByte(0x13); blob.WriteCompressedInteger(1); }));
+        metadata.AddInterfaceImplementation(closedA, Apply(permuted, blob => blob.WriteByte(8), blob => Named(blob, left)));
+        metadata.AddInterfaceImplementation(closedB, Apply(permuted, blob => blob.WriteByte(8), blob => Named(blob, right)));
+        foreach (var convention in new byte[] { 0, 1 })
+            metadata.AddInterfaceImplementation(functions, Apply(slot, blob => {
+                blob.WriteByte(0x1d); blob.WriteByte(0x1b); blob.WriteByte(convention); blob.WriteByte(1); blob.WriteByte(1); blob.WriteByte(8);
+            }));
+        metadata.AddInterfaceImplementation(primitive, Apply(slot, blob => blob.WriteByte(0x1c)));
+        metadata.AddInterfaceImplementation(nominal, Apply(slot, blob => Named(blob, forwarded)));
+        metadata.AddInterfaceImplementation(diamond, primitive); metadata.AddInterfaceImplementation(diamond, nominal);
+        return ScopedImage(metadata);
+    }
+
+    static MetadataBuilder ScopedMetadata(string name)
+    {
+        var metadata = new MetadataBuilder();
+        metadata.AddModule(0, metadata.GetOrAddString(name + ".dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
+        metadata.AddAssembly(metadata.GetOrAddString(name), new Version(1, 0, 0, 0), default, default, default, AssemblyHashAlgorithm.None);
+        metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default,
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        return metadata;
+    }
+
+    static AssemblyReferenceHandle ScopedAssemblyReference(MetadataBuilder metadata, AssemblyName name) =>
+        metadata.AddAssemblyReference(metadata.GetOrAddString(name.Name), name.Version, default,
+            metadata.GetOrAddBlob(name.GetPublicKeyToken() ?? []), default, default);
+
+    static byte[] ScopedImage(MetadataBuilder metadata)
+    {
+        var image = new BlobBuilder();
+        new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
+            new MetadataRootBuilder(metadata), new BlobBuilder(), flags: CorFlags.ILOnly).Serialize(image);
+        return image.ToArray();
+    }
+}

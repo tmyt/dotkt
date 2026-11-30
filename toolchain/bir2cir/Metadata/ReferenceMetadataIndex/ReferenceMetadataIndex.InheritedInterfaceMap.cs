@@ -33,7 +33,7 @@ sealed partial class ReferenceMetadataIndex
             return body == null ? null : type.GetMethods(flags).Single(m => m.MetadataToken == body.BodyMethodDef);
         }
         (MethodInfo Method, TypeNode.Fqn Owner) selected = default, visible = default;
-        var defaults = new Dictionary<(Type Definition, TypeNode.Fqn Owner), MethodInfo>();
+        var defaults = new Dictionary<MetadataInterfaceOwner, MethodInfo>();
         foreach (var (type, spec) in chain)
         {
             var methods = type.GetMethods(flags);
@@ -55,8 +55,8 @@ sealed partial class ReferenceMetadataIndex
         }
         if (selected.Method == null)
         {
-            var mostSpecific = defaults.Where(d => !defaults.Keys.Any(k => k != d.Key &&
-                MetadataInterfaceOwners(k.Definition, k.Owner.Args ?? []).Contains(d.Key))).ToArray();
+            var mostSpecific = defaults.Where(d => !defaults.Keys.Any(k => !k.Equals(d.Key) &&
+                MetadataInterfaceAncestors([k]).Contains(d.Key))).ToArray();
             if (mostSpecific is [var only]) selected = (only.Value, only.Key.Owner);
         }
         if (selected.Method is { IsAbstract: false } target &&

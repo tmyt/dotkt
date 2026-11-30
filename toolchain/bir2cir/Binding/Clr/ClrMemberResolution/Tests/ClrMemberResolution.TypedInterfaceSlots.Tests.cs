@@ -9,6 +9,7 @@ static partial class ClrMemberResolution
     {
         TypedInterfaceConstraintSelfTest();
         MetadataConstructedSlotsSelfTest();
+        ScopedMetadataIdentitySelfTest();
         var text = new TypeNode.Fqn("System.String");
         var owner = new TypeNode.Fqn("Fixture.Interface", new TypeNode[] { new TypeNode.Fqn("System.Object"), text });
         var get = new BirFunctionDeclaration { Name = "get_Value", PropertyName = "Value", PropertyAccessor = "get",

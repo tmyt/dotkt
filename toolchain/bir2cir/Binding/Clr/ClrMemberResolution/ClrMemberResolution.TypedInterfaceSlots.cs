@@ -69,22 +69,23 @@ static partial class ClrMemberResolution
     }
 
     sealed record InterfaceCandidate(MethodInfo Method, MemberRefNode Reference,
-        TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return, TypeNode.Fqn SelectionOwner);
+        TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return,
+        ReferenceMetadataIndex.MetadataInterfaceOwner SelectionOwner);
 
     static List<InterfaceCandidate> ConstructedInterfaceWinners(List<InterfaceCandidate> candidates,
-        ReferenceMetadataIndex refs, Func<InterfaceCandidate, TypeNode.Fqn> selectionOwner)
+        ReferenceMetadataIndex refs)
     {
         if (candidates.Count < 2) return candidates;
         // Hiding belongs to the constructed inheritance edge: a declaration on
         // ISlot<int> does not hide the same MethodDef reached on ISlot<string>.
         var hidden = refs.MetadataInterfaceAncestors(
-            candidates.Select(c => (c.Method.DeclaringType, selectionOwner(c))).Distinct()).ToHashSet();
-        return candidates.Where(c => !hidden.Contains((c.Method.DeclaringType, selectionOwner(c))))
-            .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, selectionOwner(c))).ToList();
+            candidates.Select(c => c.SelectionOwner).Distinct()).ToHashSet();
+        return candidates.Where(c => !hidden.Contains(c.SelectionOwner))
+            .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, c.SelectionOwner)).ToList();
     }
 
     static List<InterfaceCandidate> OrdinaryInterfaceWinners(List<InterfaceCandidate> candidates, ReferenceMetadataIndex refs) =>
-        ConstructedInterfaceWinners(candidates, refs, candidate => candidate.SelectionOwner);
+        ConstructedInterfaceWinners(candidates, refs);
 
     // A local declaration at another arity can hide the reference spelling,
     // but not the runtime interface that owns a resolved MethodImpl.
@@ -120,8 +121,7 @@ static partial class ClrMemberResolution
             var open = ExternalSlotOwner(iface, refs)
                 ?? throw new InvalidOperationException($"bir2cir: interface MethodImpl owner '{iface.Name}' does not resolve in the reference set");
             var arguments = iface.Args ?? Array.Empty<TypeNode>();
-            var frame = Enumerable.Range(0, arguments.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
-            var declarationOwners = refs.MetadataInterfaceOwners(open, metadataBuild ? arguments : frame).ToArray();
+            var declarationOwners = refs.MetadataInterfaceOwners(open, arguments, openShape: !metadataBuild).ToArray();
             foreach (var entry in group)
             {
                 var descriptor = entry.Descriptor;
@@ -136,7 +136,7 @@ static partial class ClrMemberResolution
                         var declaringArguments = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
                         return new InterfaceCandidate(method, reference, declaringArguments,
                             reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
-                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), (TypeNode.Fqn)reference.DeclaringType);
+                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), edge);
                     })).ToList();
                 var candidates = named.Where(candidate => candidate.Parameters.SequenceEqual(parameters, slotComparer)
                     && slotComparer.Equals(candidate.Return, result)).ToList();
@@ -150,7 +150,7 @@ static partial class ClrMemberResolution
                     }).ToList();
                 }
                 var declarations = metadataBuild
-                    ? ConstructedInterfaceWinners(candidates, refs, c => (TypeNode.Fqn)c.Reference.DeclaringType)
+                    ? ConstructedInterfaceWinners(candidates, refs)
                     : OrdinaryInterfaceWinners(candidates, refs);
                 if (declarations.Count != 1)
                 {

@@ -154,8 +154,9 @@ static partial class ClrMemberResolution
         var ownerArgs = physicalOwner.Args ?? Array.Empty<TypeNode>();
         var slotComparer = new InterfaceSlotTypeComparer(refs);
         var candidates = new List<InterfaceCandidate>();
-        var frame = Enumerable.Range(0, ownerArgs.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
-        foreach (var edge in refs.MetadataInterfaceOwners(open, frame))
+        var matchArgs = selectionOwnerArgs ?? (emittedOwnerArgs != null ? ownerArgs : null);
+        var selectionArguments = ClrMemberReferences.PhysicalOwnerArguments(refs, bindingLocalTypes, open, matchArgs ?? ownerArgs);
+        foreach (var edge in refs.MetadataInterfaceOwners(open, selectionArguments, openShape: true))
         foreach (var method in edge.Definition.GetMethods(
                      BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
@@ -174,12 +175,9 @@ static partial class ClrMemberResolution
             // MethodDef in the physical storage frame. Comparing the latter to Kotlin scalar
             // parameters would lose Add(E) when the interface is ICollection<S(E)>.
             var selectionArgs = declaringArgs;
-            var selectedOwner = (TypeNode.Fqn)reference.DeclaringType;
-            var matchArgs = selectionOwnerArgs ?? (emittedOwnerArgs != null ? ownerArgs : null);
             if (matchArgs != null)
             {
                 var selectionOwner = ClrMemberReferences.DeclaringTypeRef(refs, bindingLocalTypes, method, open, matchArgs, selectedMetadataEdge: edge.Owner) as TypeNode.Fqn;
-                selectedOwner = selectionOwner;
                 selectionArgs = selectionOwner?.Args ?? Array.Empty<TypeNode>();
             }
             var selectionParameters = reference.ParameterTypes
@@ -193,7 +191,7 @@ static partial class ClrMemberResolution
                     != wantedShape)
                     continue;
             }
-            candidates.Add(new(method, reference, declaringArgs, parameters, returnType, selectedOwner));
+            candidates.Add(new(method, reference, declaringArgs, parameters, returnType, edge));
         }
         // Hide a base declaration only on the constructed edge actually inherited
         // by the more derived candidate, not on every use of its generic TypeDef.
