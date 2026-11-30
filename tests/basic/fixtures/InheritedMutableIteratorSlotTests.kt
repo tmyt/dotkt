@@ -7,6 +7,12 @@ private class InheritedIteratorCollection<T>(private val items: MutableList<T>) 
     override fun iterator(): MutableIterator<T> { iteratorCalls++; return items.iterator() }
 }
 
+private interface CollectionBuilder<E> : MutableCollection<E>
+private class DelegatingCollectionBuilder<E>(items: MutableList<E>) : CollectionBuilder<E>, MutableCollection<E> by items
+private fun removeBuilderText(builder: CollectionBuilder<String?>, value: String?): Boolean = builder.remove(value)
+private fun containsBuilderText(builder: CollectionBuilder<String?>, value: String?): Boolean = builder.contains(value)
+private fun removeBuilderInt(builder: CollectionBuilder<Int?>, value: Int?): Boolean = builder.remove(value)
+
 private fun <T> verifyInheritedIteratorOperations(first: T, second: T, absent: T) {
     val items = mutableListOf(first, second, first)
     val collection = InheritedIteratorCollection(items)
@@ -32,6 +38,18 @@ private fun <T> verifyInheritedDequeIterator(first: T, second: T) {
 }
 
 class InheritedMutableIteratorSlotTests {
+    @TestAttribute fun nullableSubinterfaceCallsKeepTheirClosedDeclarationFrame() {
+        val textItems = mutableListOf<String?>("x", null, "other")
+        val text: CollectionBuilder<String?> = DelegatingCollectionBuilder(textItems)
+        check(containsBuilderText(text, "x") && containsBuilderText(text, null))
+        check(removeBuilderText(text, "x") && !removeBuilderText(text, "missing"))
+        check(removeBuilderText(text, null) && textItems.size == 1 && textItems[0] == "other")
+        val intItems = mutableListOf<Int?>(7, null, 9)
+        val ints: CollectionBuilder<Int?> = DelegatingCollectionBuilder(intItems)
+        check(removeBuilderInt(ints, 7) && removeBuilderInt(ints, null) && !removeBuilderInt(ints, 11))
+        check(intItems.size == 1 && intItems[0] == 9)
+    }
+
     @TestAttribute fun inheritedContainsAndRemoveUseTheAuthoredMutableIterator() {
         val items = mutableListOf("value", "other")
         val authored = InheritedIteratorCollection(items)
