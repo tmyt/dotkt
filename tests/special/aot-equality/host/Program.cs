@@ -20,6 +20,33 @@ if (!EqualityKt.opaqueEquals(new ExplicitSequence { 0 }, new List<int> { 42 }))
     throw new Exception("Structural equality did not use the selected generic enumerator");
 Console.WriteLine("Projected CLR collection slots passed");
 
+var authored = new SkeletalNumbers();
+var multiple = new DualNumbers();
+if (!EqualityKt.opaqueEquals(multiple, authored) || !EqualityKt.opaqueEquals(authored, multiple)
+    || !EqualityKt.opaqueEquals(authored, new SplitCurrent { 7, 9 })
+    || EqualityKt.opaqueEquals(authored, new List<int> { 9, 7 })
+    || authored.closeCount() != 0 || multiple.closeCount() != 0)
+    throw new Exception("Skeletal equality did not preserve the original Kotlin iterator or the selected CLR slot");
+
+sealed class DualNumbers : SkeletalNumbers, IReadOnlyList<string>
+{
+    int IReadOnlyCollection<string>.Count => throw new Exception("Wrong Count");
+    string IReadOnlyList<string>.this[int i] => throw new Exception("Wrong indexer");
+    IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new Exception("Wrong enumerator");
+}
+sealed class SplitCurrent : List<int>, IEnumerable<int>
+{
+    IEnumerator<int> IEnumerable<int>.GetEnumerator() => new Cursor(base.GetEnumerator());
+    sealed class Cursor(IEnumerator<int> source) : IEnumerator<int>
+    {
+        public int Current => source.Current;
+        object System.Collections.IEnumerator.Current => throw new Exception("Wrong Current");
+        public bool MoveNext() => source.MoveNext();
+        public void Dispose() => source.Dispose();
+        public void Reset() => throw new NotSupportedException();
+    }
+}
+
 class Overrides : List<int>
 {
     public int Calls;

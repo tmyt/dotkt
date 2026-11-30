@@ -168,7 +168,6 @@ private fun equalityView(value: Any, family: Int, storage: StarProjectionType?, 
 }
 
 private fun equalityCount(value: Any, view: StarProjectionType): Int {
-    if (!view.isGenericType) return (value as kotlin.collections.ClrRawCollection).count()
     val name = view.getGenericTypeDefinition().fullName!!
     return projectedParentCollectionCount(value, view,
         if (name == "System.Collections.Generic.IReadOnlyList`1"
@@ -179,8 +178,7 @@ private fun equalityCount(value: Any, view: StarProjectionType): Int {
 }
 
 private fun equalityEnumerator(value: Any, view: StarProjectionType): ClrRawEnumerator =
-    if (view.isGenericType) projectedFamilyEnumerator(value, view) as ClrRawEnumerator
-    else (value as kotlin.collections.ClrRawEnumerable).GetEnumerator()
+    projectedFamilyEnumerator(value, view) as ClrRawEnumerator
 
 private val equalityNoArguments = emptyArray<Any?>()
 
@@ -275,22 +273,35 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     }
 }
 
-internal fun skeletalOrderedEquals(left: List<*>, right: List<*>): Boolean {
-    val leftView = equalityView(left, 0, null, includeRawList = true) ?: return false
-    val rightView = equalityView(right, 0, null, includeRawList = true) ?: return false
-    if (equalityCount(left, leftView) != equalityCount(right, rightView)) return false
-    // Match the common algorithm's observable order: acquire the peer iterator
-    // first, then read one peer element per element actually yielded by this list.
-    val peer = equalityEnumerator(right, rightView)
+@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+    System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
+internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<*>): Boolean {
+    val count = left.size
+    if (right is KotlinListClassifier) {
+        // A CLR subclass can add unrelated interfaces to a Kotlin skeletal
+        // implementation. The Kotlin declaration still owns size and iterator.
+        val skeletal = right as? AbstractCollection<*>
+        if (count != (if (skeletal != null) skeletal.size else right.size)) return false
+        val peer = if (skeletal != null) skeletal.iterator() else right.iterator()
+        val own = left.iterator()
+        while (own.hasNext()) if (!kotlinEquals(own.next(), peer.next())) return false
+        return true
+    }
+    val view = equalityView(right, 0, null, includeRawList = true) ?: return false
+    if (count != (if (view.isGenericType) equalityCount(right, view)
+        else (right as kotlin.collections.ClrRawCollection).count())) return false
+    val get = if (view.isGenericType) projectedFamilyEnumeratorMethod(view) else null
+    val current = if (get == null) null else erasedProjectedMethod(get.returnType, "get_Current", 0)
+    val peer = if (get == null) (right as kotlin.collections.ClrRawEnumerable).GetEnumerator()
+        else invokeEquality(get, right, equalityNoArguments) as ClrRawEnumerator
     try {
-        val own = equalityEnumerator(left, leftView)
-        try {
-            while (own.MoveNext()) {
-                val value = own.current()
-                if (!peer.MoveNext()) throw NoSuchElementException()
-                if (!kotlinEquals(value, peer.current())) return false
-            }
-            return true
-        } finally { disposeEnumerator(own) }
+        val own = left.iterator()
+        while (own.hasNext()) {
+            val value = own.next()
+            if (!peer.MoveNext()) throw NoSuchElementException()
+            val other = if (current == null) peer.current() else invokeEquality(current, peer, equalityNoArguments)
+            if (!kotlinEquals(value, other)) return false
+        }
+        return true
     } finally { disposeEnumerator(peer) }
 }

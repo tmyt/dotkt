@@ -114,6 +114,7 @@ class CollectionEqualityTests {
         check(inherited == first && first == inherited)
         check(inherited != ambiguous && inherited != reimplemented)
         check(inherited.equals(RawMutableList()))
+        check(!inherited.equals(intArrayOf(7, 9)))
         val authored = IdentitySensitiveList(first)
         check(authored == first && authored.calls == 1)
         check(authored.inheritedEquals(first) && authored.calls == 1)
