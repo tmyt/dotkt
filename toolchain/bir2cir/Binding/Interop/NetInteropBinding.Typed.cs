@@ -12,6 +12,8 @@ static partial class NetInteropBinding
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             var result = node switch {
+                BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
+                    => LowerProjectedConversion(call, references),
                 BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMember.HasValue == true
                     => LowerProjectedComparison(call, references, ++comparisonSite),
                 BirCallStatic call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),

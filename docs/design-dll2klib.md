@@ -360,6 +360,21 @@ declaring type's parameters, so Kotlin can infer both from the operands without 
 parameterized static qualifier. The target owner uses those trailing method variables.
 `bir2cir` restores the closed owner and passes only genuine method arguments to the CLR call.
 
+Conversion operators use the same selected static-owner frame and an exact
+`methodKey` whose open signature includes the native return type. Their Kotlin
+declarations add a trailing invariant `ClrConversionTarget<ReturnType>` parameter,
+so normal frontend overload resolution selects a full constructed target.
+`ClrExternal.conversionTarget` forwards this source-shape fact without asking
+kotc to select a CLR conversion. bir2cir preserves both argument evaluations,
+removes only the marker's physical parameter, and passes the selected native key
+to the ordinary native binder at its existing clock. The resulting complete
+MemberRef retains the operator name/kind and return-only identity. ilemit never
+selects a conversion from a source or expected target type.
+
+Distinct operators whose Kotlin parameter shapes collapse, or conflict with an
+unrelated member of the same name, receive owner-scoped type-spelled names instead
+of ambiguous convenience overloads. Non-colliding conversions are not duplicated.
+
 The annotation is not propagated beyond BIR. `kotc` requires both facts to
 recognize the current-format external declaration and transports
 `physicalOwner` in the existing owner/type fields; `bir2cir` uses that exact

@@ -243,6 +243,49 @@ lookup follow the ordinary .NET platform rules and remain the application's resp
   as direct calls. Calling `op_True` or `op_False` does not make a receiver a Kotlin Boolean.
 - C#-defined **extension methods** surface as Kotlin extension functions.
 
+### CLR conversion operators
+
+Call a conversion explicitly on the type that **declares** it and supply its
+target type with `kotlin.clr.conversionTarget<T>()`:
+
+```kotlin
+import kotlin.clr.conversionTarget
+
+val words = Source.op_Implicit(value, conversionTarget<System.Collections.Generic.List<String>>())
+val numbers = Source.op_Implicit(value, conversionTarget<System.Collections.Generic.List<Int>>())
+val target = Target.op_Explicit(value, conversionTarget<Target>())
+val checked = Source.op_CheckedExplicit(value, conversionTarget<Int>())
+```
+
+The invariant selector distinguishes full constructed types, including targets
+with the same simple name in different namespaces, nested types, and arrays.
+For a generic declaring type, its arguments are inferred from the source and
+selector. If a conversion is declared on the target rather than the source,
+qualify that target declaration as in the third line. Ordinary and checked
+operators are separate functions; Kotlin does not choose a checked operator
+from surrounding arithmetic context. The source and selector expressions are
+evaluated once, in that order, before invoking the selected conversion.
+
+If another native member already uses an operator name, or distinct physical
+targets project to the same Kotlin signature, completion exposes distinct
+explicit names instead of an ambiguous or shadowed overload. These have the
+form `op_ExplicitTo_<physical-target>_From_<physical-source>` (and corresponding
+implicit/checked names). For example, `Type_System_Ns_Int32` denotes
+`System.Int32`; `_Nested_` separates nested types, `_Arity_1` denotes a generic
+definition, and `_Of_..._And_..._End` encloses constructed arguments.
+`Vector_Of_..._End` denotes an SZ array. Literal non-alphanumeric identifier
+characters are escaped as `_Uhhhh_`, apart from the named separators. A final
+`_DeclarationN` disambiguates otherwise occupied names deterministically.
+These are explainable type spellings, not hashes or metadata row numbers.
+Only colliding groups need these additional spellings; normal groups expose
+only the selector-based operator name. The selector is still supplied.
+
+These calls do **not** enable implicit assignment/argument conversions or
+change Kotlin `as`/`is`. Existing ordinary conversion methods and primitive
+`toInt()`-style operations are unchanged. As for other direct CLR operators,
+static interface dispatch requiring a witness and unsupported array-rank
+projections are not new callable forms.
+
 ### Kotlin arrays as `System.Array`
 
 Starting with 0.9.20, Kotlin's primitive, unsigned and generic arrays can be passed directly to a
