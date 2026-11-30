@@ -55,6 +55,19 @@ static partial class ForeignStarProjectionBinding
                     "nullable owner substitution admitted an unrelated parameter type");
             }
         }
+        var annotatedOwnerSlot = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
+        foreach (var argument in new TypeNode[] { new TypeNode.Star(), new TypeNode.Projection("in", String) })
+            Require(refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer", new[] { argument }),
+                "Equals", null, 0, new TypeNode[] { annotatedOwnerSlot, annotatedOwnerSlot },
+                out _, out _, out _, out _, out _, out _, out _, out _),
+                "nullable annotation hid an already-selected owner slot's declaration identity");
+        Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IDictionary", new TypeNode[] { String, Int }),
+            "ContainsKey", null, 0, new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("type", 1)) },
+            out _, out _, out _, out _, out _, out _, out _, out _),
+            "annotated distinct owner slots were conflated");
+        Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.ICollection", new TypeNode[] { new TypeNode.Nullable(Int) }),
+            "Remove", null, 0, new[] { Int }, out _, out _, out _, out _, out _, out _, out _, out _),
+            "nullable value construction was conflated with its nonnullable argument");
         foreach (var statement in statements.Skip(2))
         {
             var expression = ((BirExpressionStatement)statement).Expr.Value;
