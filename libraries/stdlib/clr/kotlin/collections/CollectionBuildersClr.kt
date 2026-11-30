@@ -110,14 +110,21 @@ internal class ClrMapBuilder<K, V>(private val elements: LinkedHashMap<K, V>) : 
     override fun put(key: K, value: V): V? { access.checkMutable(); return elements.put(key, value) }
     override fun remove(key: K): V? { access.checkMutable(); return elements.remove(key) }
     override fun clear() { access.checkMutable(); elements.clear() }
-    override val entries: MutableSet<MutableMap.MutableEntry<K, V>> = BuilderEntries(elements, access)
+    // As in LinkedHashMap, entries produced by the iterator are mutable; query operands need not be.
+    @Suppress("UNCHECKED_CAST")
+    override val entries = BuilderEntries(elements, access) as MutableSet<MutableMap.MutableEntry<K, V>>
 }
 
 private class BuilderEntries<K, V>(
     private val elements: LinkedHashMap<K, V>, private val access: BuilderAccess
-) : AbstractMutableSet<MutableMap.MutableEntry<K, V>>() {
+) : AbstractMutableSet<Map.Entry<K, V>>() {
     override val size: Int get() = elements.size
-    override fun add(element: MutableMap.MutableEntry<K, V>): Boolean = throw UnsupportedOperationException()
+    override fun add(element: Map.Entry<K, V>): Boolean = throw UnsupportedOperationException()
+    override fun contains(element: Map.Entry<K, V>): Boolean = elements.entries.contains(element)
+    override fun remove(element: Map.Entry<K, V>): Boolean {
+        access.checkMutable()
+        return elements.entries.remove(element)
+    }
     override fun clear() { access.checkMutable(); elements.clear() }
     override fun iterator(): MutableIterator<MutableMap.MutableEntry<K, V>> {
         val cursor = elements.entries.iterator()
