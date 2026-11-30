@@ -69,7 +69,7 @@ static partial class ClrMemberResolution
     }
 
     sealed record InterfaceCandidate(MethodInfo Method, MemberRefNode Reference,
-        TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return, Type Edge);
+        TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return, TypeNode.Fqn SelectionOwner);
 
     static List<InterfaceCandidate> ConstructedInterfaceWinners(List<InterfaceCandidate> candidates,
         ReferenceMetadataIndex refs, Func<InterfaceCandidate, TypeNode.Fqn> selectionOwner)
@@ -84,10 +84,8 @@ static partial class ClrMemberResolution
             .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, selectionOwner(c))).ToList();
     }
 
-    static List<InterfaceCandidate> OrdinaryInterfaceWinners(List<InterfaceCandidate> candidates) =>
-        candidates.Where(candidate => !candidates.Any(other => other.Edge != candidate.Edge
-                && other.Edge.GetInterfaces().Contains(candidate.Edge)))
-            .DistinctBy(candidate => (candidate.Method.Module, candidate.Method.MetadataToken, candidate.Edge)).ToList();
+    static List<InterfaceCandidate> OrdinaryInterfaceWinners(List<InterfaceCandidate> candidates, ReferenceMetadataIndex refs) =>
+        ConstructedInterfaceWinners(candidates, refs, candidate => candidate.SelectionOwner);
 
     // A local declaration at another arity can hide the reference spelling,
     // but not the runtime interface that owns a resolved MethodImpl.
@@ -123,10 +121,8 @@ static partial class ClrMemberResolution
             var open = ExternalSlotOwner(iface, refs)
                 ?? throw new InvalidOperationException($"bir2cir: interface MethodImpl owner '{iface.Name}' does not resolve in the reference set");
             var arguments = iface.Args ?? Array.Empty<TypeNode>();
-            var declarationOwners = metadataBuild ? refs.MetadataInterfaceOwners(open, arguments)
-                    .Select(edge => (edge.Definition, edge.Owner, Edge: (Type)null)).ToArray()
-                : new[] { open }.Concat(open.GetInterfaces())
-                    .Select(edge => (Definition: ClrDeclarationMatching.SafeDef(edge), Owner: (TypeNode.Fqn)null, Edge: edge)).ToArray();
+            var frame = Enumerable.Range(0, arguments.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+            var declarationOwners = refs.MetadataInterfaceOwners(open, metadataBuild ? arguments : frame).ToArray();
             foreach (var entry in group)
             {
                 var descriptor = entry.Descriptor;
@@ -137,11 +133,11 @@ static partial class ClrMemberResolution
                         && method.GetParameters().Length == parameters.Length)
                     .Select(method => {
                         var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, method, edge.Owner)
-                            : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, edge.Edge);
+                            : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, selectedMetadataEdge: edge.Owner);
                         var declaringArguments = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
                         return new InterfaceCandidate(method, reference, declaringArguments,
                             reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
-                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), edge.Edge);
+                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), (TypeNode.Fqn)reference.DeclaringType);
                     })).ToList();
                 var candidates = named.Where(candidate => candidate.Parameters.SequenceEqual(parameters, slotComparer)
                     && slotComparer.Equals(candidate.Return, result)).ToList();
@@ -156,7 +152,7 @@ static partial class ClrMemberResolution
                 }
                 var declarations = metadataBuild
                     ? ConstructedInterfaceWinners(candidates, refs, c => (TypeNode.Fqn)c.Reference.DeclaringType)
-                    : OrdinaryInterfaceWinners(candidates);
+                    : OrdinaryInterfaceWinners(candidates, refs);
                 if (declarations.Count != 1)
                 {
                     var body = methods.FirstOrDefault(method => method.ClrInterfaceImpls.OrEmpty().Any(value => ReferenceEquals(value, descriptor)));

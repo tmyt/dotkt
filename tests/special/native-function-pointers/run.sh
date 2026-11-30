@@ -16,6 +16,9 @@ need_dotnet_reference_sets
 dotnet build "$ROOT/tests/special/native-function-pointers/reference/NativePointers.csproj" -c Release -v:q --nologo
 reference="$ROOT/tests/special/native-function-pointers/reference/obj/Release/net10.0/ref/NativePointers.dll"
 implementation="$ROOT/tests/special/native-function-pointers/reference/bin/Release/net10.0/NativePointers.dll"
+printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$reference" > "$OUT/resolution.rsp"
+dotnet run --project "$ROOT/tests/special/native-function-pointers/resolution/Resolution.csproj" -c Release -- \
+    "$reference" "$OUT/resolution.rsp"
 printf '%s\n' "$reference" "$DOTNET_REFPACK_DIR/System.Runtime.dll" "$DOTNET_REFPACK_DIR/System.Collections.dll" "$STDLIB_RT_DLL" > "$OUT/references.rsp"
 dotnet "$ROOT/build/dll2klib-bin/dll2klib.dll" --out "$OUT/klib" @"$OUT/references.rsp"
 separator=:
