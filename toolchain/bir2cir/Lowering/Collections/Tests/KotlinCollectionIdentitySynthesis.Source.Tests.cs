@@ -55,6 +55,39 @@ static partial class KotlinCollectionIdentitySynthesis
             || Names(nullableBottom).Any(name => name is BottomCollectionNativeViews.BottomList or BottomCollectionNativeViews.BottomCollection)
             || Names(mutableBottom).Any(name => name is BottomCollectionNativeViews.BottomList or BottomCollectionNativeViews.BottomCollection))
             throw new InvalidOperationException("Native bottom views must be proved from nonnullable readonly declaration edges");
+        var inner = BirGraphDom.ReadBirFileDeclaration(System.Text.Json.Nodes.JsonNode.Parse("""
+        {"types":[
+          {"kind":"class","name":"Outer","typeParams":[{"name":"A"}]},
+          {"kind":"class","name":"Outer.Base","semanticOwner":"Outer","mods":{"inner":true},"outerTypeParamCount":1,
+           "typeParams":[{"name":"A"},{"name":"B"}],"interfaces":[{"t":"fqn","name":"kotlin.collections.List","args":[{"t":"tv","scope":"type","i":0}]}]},
+          {"kind":"class","name":"Outer.Child","semanticOwner":"Outer","mods":{"inner":true},"outerTypeParamCount":1,
+           "typeParams":[{"name":"A"}],"base":{"t":"fqn","name":"Outer.Base","args":[{"t":"fqn","name":"kotlin.Nothing"},{"t":"tv","scope":"type","i":0}]}}]}
+        """));
+        TypeOwnershipLowering.PrepareOwnershipFacts(new[] { inner });
+        TypeOwnershipLowering.ProjectInnerApplications(new[] { inner }, refs);
+        ApplyAll(new[] { inner }, refs);
+        if (Names(inner.Types.Value[2]).Contains(BottomCollectionNativeViews.BottomList))
+            throw new InvalidOperationException("An inner own argument was mistaken for the enclosing collection element");
+        var referenced = new BirClassDefinition { Name = "ReferencedBottom", Kind = "class",
+            Base = new TypeNode.Fqn("ReferencedList", new TypeNode[] { nothing }) };
+        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { referenced } } },
+            ReferenceMetadataIndex.BottomCollectionProofTestIndex());
+        if (!Names(referenced).Contains(BottomCollectionNativeViews.BottomList))
+            throw new InvalidOperationException("A referenced generic source base lost its bottom specialization");
         Console.WriteLine("[typed nominal collection identities] self-test OK (module BFS, independent set/mutability/iteration, edge order, source facts and idempotence)");
+    }
+}
+
+sealed partial class ReferenceMetadataIndex
+{
+    internal static ReferenceMetadataIndex BottomCollectionProofTestIndex()
+    {
+        var metadata = new ReferenceDotKtMetadata();
+        metadata.DotKtOwners.Add("ReferencedList");
+        var index = DefaultDemandTestIndex(metadata);
+        index._physicalTypeBySemanticName["ReferencedList"] = "ReferencedList`1";
+        index._referenceTypeShapesByPhysicalOwner["ReferencedList`1"] = new ReferenceTypeShape(1, "class", null,
+            new[] { new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { new TypeNode.Tv("type", 0) }) });
+        return index;
     }
 }

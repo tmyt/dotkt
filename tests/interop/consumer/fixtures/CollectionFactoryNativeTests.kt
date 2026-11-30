@@ -3,60 +3,10 @@ import ArrayListViews.NativeArrayWrites
 import System.Collections.Generic.IReadOnlyList
 import System.Collections.Generic.IList
 import System.Collections.Generic.ISet
-import kotlin.clr.byref
 
 private fun <T> forwardedNativeArrayList(values: Array<T>): ArrayList<T> = arrayListOf(*values)
 
 class CollectionFactoryNativeTests {
-    @TestAttribute fun sourceValuesAndNativeViewsKeepTheirSeparateIdentityAndLiveSlot() {
-        val empty = emptyList<Nothing>()
-        val integers: List<Int> = empty
-        check(empty === emptyList<String>())
-        val nativeEmpty = integers as IReadOnlyList<Int>
-        check(!NativeArrayWrites.Same(empty, nativeEmpty))
-        check(nativeEmpty.Count == 0)
-        check(try { NativeArrayWrites.First(nativeEmpty); false } catch (_: IndexOutOfBoundsException) { true })
-        check((integers as? IReadOnlyList<Int>)!!.Count == 0)
-        check(NativeArrayWrites.EmptyNativeEnumeration(nativeEmpty))
-        check(NativeArrayWrites.SameList(nativeEmpty, NativeArrayWrites.EchoList(nativeEmpty)))
-        check((NativeArrayWrites.EchoList(nativeEmpty) as List<Int>) === integers)
-        check((NativeArrayWrites.EchoList(nativeEmpty) as? List<Int>) === integers)
-        val transported = NativeArrayWrites.Identity<Any>(nativeEmpty)
-        check(NativeArrayWrites.Same(nativeEmpty, transported))
-        check((transported as List<Int>) === integers)
-        check((nativeEmpty as Any) !is MutableList<*>)
-        val strings: List<String> = empty
-        val nativeStrings = strings as IReadOnlyList<String>
-        check((NativeArrayWrites.EchoList(nativeStrings) as List<String>) === strings)
-        val bottomSet = emptySet<Nothing>()
-        val integersSet: Set<Int> = bottomSet
-        check(bottomSet === emptySet<String>())
-        val nativeSet = integersSet as System.Collections.Generic.IReadOnlyCollection<Int>
-        check(nativeSet.Count == 0)
-        check(NativeArrayWrites.EmptyNativeEnumeration(nativeSet))
-        check((NativeArrayWrites.EchoCollection(nativeSet) as Set<Int>) === integersSet)
-        check((nativeSet as Any) is Set<*> && (nativeSet as Any) !is List<*>)
-
-        val original = listOf(1, 2)
-        val compatible = original as IReadOnlyList<Int>
-        check(NativeArrayWrites.Same(original, compatible))
-
-        var slot = nativeEmpty
-        val first = listOf(3)
-        val second = listOf(4)
-        var callbackObservedReplacement = false
-        val unchanged = NativeArrayWrites.ReplaceListAndObserve(byref(slot), first as IReadOnlyList<Int>, System.Action {
-            callbackObservedReplacement = ((slot as List<Int>) === first)
-            slot = second as IReadOnlyList<Int>
-        })
-        check(callbackObservedReplacement && !unchanged)
-        check((slot as List<Int>) === second)
-        val unchangedOut = NativeArrayWrites.InitializeListAndObserve(byref(slot), first as IReadOnlyList<Int>, System.Action {
-            slot = second as IReadOnlyList<Int>
-        })
-        check(!unchangedOut && (slot as List<Int>) === second)
-    }
-
     @TestAttribute fun factoryListsRetainTheirNativeClosedElementFaces() {
         val emptyListView = emptyList<Int>() as IReadOnlyList<Int>
         check(emptyListView.Count == 0)

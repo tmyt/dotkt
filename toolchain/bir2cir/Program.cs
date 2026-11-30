@@ -785,13 +785,15 @@ sealed class Pipeline
         if (!referenceBuild) ClrEventImplBinding.BindLocalSubscriptionsAll(captured);
         if (appBuild)
             foreach (var source in captured) CollectionIdentityRecord.RecordTypeEdges(source);
-        if (!referenceBuild) KotlinCollectionIdentitySynthesis.ApplyAll(captured, refs);
         for (var index = 0; index < captured.Length; index++)
             BirTypeLowering.ValidatePointerVocabulary(captured[index], OutputNameFor(inputsWithSources[index].Path));
         FBoundStarProjectionErasure.RecordArrayTypeEdges(captured);
         var pendingOverrideParameters = KotlinOverrideSlotBridge.CaptureSourceParameters(captured);
         TypeOwnershipLowering.RecordNestedSourceTypes(captured, refs);
         TypeOwnershipLowering.ProjectInnerApplications(captured, refs);
+        // Bottom collection proofs substitute declaration-relative variables;
+        // inner Kotlin applications must first acquire that same frame order.
+        if (!referenceBuild) KotlinCollectionIdentitySynthesis.ApplyAll(captured, refs);
         NullableTvErasureCallRealign.ProjectDeclarationApplications(nullableDeclarations);
         // Native raise slots use the newly flattened declaring-owner frame.
         if (!referenceBuild) ClrEventImplBinding.BindRaisesAll(captured, refs);

@@ -182,6 +182,10 @@ static class BottomCollectionNativeViews
                     // already transported through object or another native module.
                     When(new CirIsInstance { Type = target, E = Read("value") }, Return(Cast(target, Read("value")))),
                     new CirVariable { Name = "source", Type = Obj, Init = OptionalField<ICirExpression>.Of(Recover(Read("value"))) },
+                    // A CLR marker inherited from a readonly base cannot revoke
+                    // a derived declaration's actual mutable source contract.
+                    When(new CirIsInstance { Type = Face(KotlinCollectionIdentitySynthesis.MutableIterableIdentity), E = Read("source") },
+                        Return(safe ? new CirDefault { Type = target } : Cast(target, Read("value")))),
                     When(new CirIsInstance { Type = Face(marker), E = Read("source") }, Return(new CirNew {
                         Type = Face(adapter, mtv), Args = [Read("source")], ArgTypes = new[] { Obj }, LocalCtorIndex = 0,
                     })),

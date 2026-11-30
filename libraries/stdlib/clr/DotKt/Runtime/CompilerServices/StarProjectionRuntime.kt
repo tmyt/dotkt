@@ -298,7 +298,7 @@ internal fun kotlinCollectionMatches(candidate: Any?, witness: Int, dictionary: 
     readOnlyDictionary: StarProjectionType, set: StarProjectionType, readOnlySet: StarProjectionType,
     list: StarProjectionType, genericList: StarProjectionType, readOnlyList: StarProjectionType,
     collection: StarProjectionType, readOnlyCollection: StarProjectionType): Boolean {
-    val value = collectionSourceValue(candidate)
+    val value = kotlinCollectionSourceValue(candidate, witness)
     // An opaque Object carrier no longer supplies a native checked cast's null rejection.
     // The source witness owns nullability for both membership tests and checked casts.
     if (value == null) return (witness and 1) != 0
@@ -344,7 +344,7 @@ internal fun kotlinCollectionCastCandidate(candidate: Any?, witness: Int, dictio
     readOnlyDictionary: StarProjectionType, set: StarProjectionType, readOnlySet: StarProjectionType,
     list: StarProjectionType, genericList: StarProjectionType, readOnlyList: StarProjectionType,
     collection: StarProjectionType, readOnlyCollection: StarProjectionType): Any? {
-    val value = collectionSourceValue(candidate)
+    val value = kotlinCollectionSourceValue(candidate, witness)
     if (value == null && (witness and 1) == 0)
         throw NullPointerException("null cannot be cast to a non-null type")
     if (!kotlinCollectionMatches(value, witness, dictionary, readOnlyDictionary, set, readOnlySet,
@@ -355,6 +355,10 @@ internal fun kotlinCollectionCastCandidate(candidate: Any?, witness: Int, dictio
 
 @kotlin.clr.ClrIntrinsic("DotKt.Runtime.CompilerServices.CollectionNativeViews.Source")
 private fun collectionSourceValue(value: Any?): Any? = error("CLR binding")
+
+@PublishedApi
+internal fun kotlinCollectionSourceValue(value: Any?, witness: Int): Any? =
+    if ((witness and -2) == 0) value else collectionSourceValue(value)
 
 @kotlin.clr.ClrTypeAlias("System.Collections.IList")
 private interface StarProjectionRawList {
