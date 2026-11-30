@@ -1,0 +1,1 @@
+error DOTKTPINVOKE001: P/Invoke 'lookalike' StringBuilder parameter 'buffer' requires the standard CLR System.Text.StringBuilder type

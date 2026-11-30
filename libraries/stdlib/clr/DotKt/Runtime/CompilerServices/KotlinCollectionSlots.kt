@@ -26,6 +26,13 @@ internal interface KotlinSetClassifier : KotlinCollectionClassifier
 @PublishedApi
 internal interface KotlinMutableSetClassifier : KotlinSetClassifier, KotlinMutableCollectionClassifier
 
+// A declaration-owned non-null bottom element permits a new closed read-only
+// native face. These do not describe runtime emptiness or mutable storage.
+@PublishedApi
+internal interface KotlinBottomCollectionClassifier : KotlinCollectionClassifier
+@PublishedApi
+internal interface KotlinBottomListClassifier : KotlinBottomCollectionClassifier, KotlinListClassifier
+
 /** Kotlin map behavior is independent of the native dictionary's signatures and missing-key conventions. */
 @PublishedApi
 internal interface KotlinMapDefaultSlots {

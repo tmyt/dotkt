@@ -222,7 +222,7 @@ static partial class RoundtripMetadata
         if (method.RetNothing.OrDefault()) returns.Add(HeaderMarker(AKNothing));
         if (method.NullableGenericRet.HasValue) { returns.Add(TypeCarrier(AKNullableGen, method.NullableGenericRet.Value)); method.NullableGenericRet = default; }
         if (method.CollIdentityRet.HasValue) { returns.Add(TypeCarrier(AKCollIdentity, method.CollIdentityRet.Value)); method.CollIdentityRet = default; }
-        if (returns.Count != 0) method.RetAttrs = returns.ToArray();
+        if (returns.Count != 0) method.RetAttrs = method.RetAttrs.OrEmpty().Concat(returns).ToArray();
         return identityPosition;
     }
 

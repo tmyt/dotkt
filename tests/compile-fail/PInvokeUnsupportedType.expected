@@ -1,3 +1,2 @@
 PInvokeUnsupportedType.kt(4,
-error DOTKTPINVOKE001: P/Invoke 'unsupportedPInvoke' does not support return type 'System.String'
-Strings are supported only as by-value input parameters
+error DOTKTPINVOKE001: P/Invoke 'unsupportedPInvoke' string return requires an explicit CharSet or MarshalAs encoding
