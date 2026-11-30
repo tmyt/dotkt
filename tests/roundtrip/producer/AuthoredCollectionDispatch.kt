@@ -23,3 +23,15 @@ class ResetDerived : ResetBase(), ResetChild {
 }
 
 fun baseReset(value: ResetBase) = value.clear()
+
+open class DefaultReset : AbstractMutableCollection<String>() {
+    var iteratorCalls = 0
+    override val size get() = 0
+    override fun add(element: String) = false
+    override fun iterator(): MutableIterator<String> {
+        iteratorCalls++
+        return arrayListOf<String>().iterator()
+    }
+}
+
+fun inheritedDefaultReset(value: DefaultReset) = value.clear()

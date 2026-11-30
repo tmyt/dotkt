@@ -171,8 +171,13 @@ static partial class MemberCallSubstitution
         {
             // A selected authored Kotlin declaration owns its virtual slot, even when
             // its CLR spelling also names an intrinsic on a mapped ancestor.
-            if (selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true
-                || refs.DeclarationIdentityReturn(selectedId, ownerToken, methodArity, false) != null))
+            // The selected implementation can belong to a referenced base rather
+            // than the receiver owner. Its ID, not an override-edge search, owns
+            // that declaration; the later owner binder closes its construction.
+            var authoredReference = refs.TryDeclarationIdentity(selectedId, out _, out var declaringOwner, out _, out _)
+                && !refs.TryDeclarationClrBinding(selectedId, out _)
+                && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null;
+            if (selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true || authoredReference))
                 return null;
             var renamed = node.Method.OrDefault();
             var directArguments = owner.Args ?? Array.Empty<TypeNode>();

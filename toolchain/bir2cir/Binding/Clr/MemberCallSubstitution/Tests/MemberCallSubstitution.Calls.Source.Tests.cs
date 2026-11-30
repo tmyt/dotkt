@@ -52,9 +52,15 @@ static partial class MemberCallSubstitution
                         && selectedCall.OwnerType.Value is TypeNode.Fqn { Name: "Own" } && selectedCall.Method.Value == physical,
                         "an exact authored declaration must retain its own slot and receiver, not the mapped ancestor");
                 }
-                Require(TransformCall(Authored(null), refs, context) is BirNativeInstance { Method.HasValue: true } nativeSlot
-                    && nativeSlot.Method.Value == physical,
-                    "without an authored selection the exact inherited native slot must remain available");
+                var inheritedReference = Authored("referenced-" + member);
+                inheritedReference.OwnerType = new TypeNode.Fqn("Child");
+                Require(TransformCall(inheritedReference, refs, context) == null
+                    && inheritedReference.OwnerType.Value is TypeNode.Fqn { Name: "Child" },
+                    "a selected referenced base declaration must survive until its actual owner is closed");
+                foreach (var identity in new[] { null, "native-" + member })
+                    Require(TransformCall(Authored(identity), refs, context) is BirNativeInstance { Method.HasValue: true } nativeSlot
+                        && nativeSlot.Method.Value == physical,
+                        "an unselected or explicitly mapped native slot must remain available");
             }
 
             var parseArguments = new IBirExpression[] { Effect("TextOnce", text), new BirLocal { Name = "result", Sty = integer } };
@@ -195,6 +201,8 @@ sealed partial class ReferenceMetadataIndex
             new("Probe.Collection", "clear", 0, "Clear", true, false, ParamTypeNodes: Array.Empty<TypeNode>()),
             new("Probe.Collection", "contains", 1, "Contains", true, false, ParamTypeNodes: new TypeNode[] { integer }),
         };
+        foreach (var binding in index._membersByOwner["Probe.Collection"])
+            index._declarationById["native-" + binding.Name] = binding;
         foreach (var (member, physical, parameters) in new[] {
             ("clear", "Clear", Array.Empty<TypeNode>()), ("contains", "Contains", new TypeNode[] { integer }),
         }) index._declarationById["referenced-" + member] = new("Own", physical, parameters.Length, null, true, false,
