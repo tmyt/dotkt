@@ -17,6 +17,13 @@ class ArraySourceSurface(
 
 class GenericArraySource<T>(val values: Array<T>)
 
+class ProjectedArrayRows<E>(val values: ArrayList<Array<E>>)
+
+fun <T> projectedRows(values: ArrayList<Array<Array<out T>>>): ProjectedArrayRows<Array<out T>> =
+    ProjectedArrayRows<Array<out T>>(values)
+
+fun starRows(values: ArrayList<Array<Array<*>>>): ProjectedArrayRows<Array<*>> = ProjectedArrayRows<Array<*>>(values)
+
 class InlineArraySource<T>(val values: Array<T?>) {
     @Suppress("UNCHECKED_CAST")
     inline fun edit(change: (T) -> T): T {

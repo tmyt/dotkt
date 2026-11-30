@@ -95,10 +95,21 @@ sealed class NullableRepresentationTypes
         TypeNode.Oblivious o => new TypeNode.Oblivious(ElementArgument(o.Of)),
         TypeNode.Projection p => p with { Of = ElementArgument(p.Of) },
         TypeNode.Array a when GenericArrayStorageLowering.NeedsStorage(a, hasVariableWitness: true) =>
-            new TypeNode.Fqn("System.Array"),
+            ProjectedArrayElement(a),
         TypeNode.Fqn f => Named(f, NullableGenericErasure.Pos.Argument, storage: true),
         _ => Argument(type),
     };
+
+    static TypeNode ProjectedArrayElement(TypeNode.Array array)
+    {
+        var component = array.Elem;
+        while (component is TypeNode.Nullable or TypeNode.Oblivious)
+            component = component is TypeNode.Nullable n ? n.Of : ((TypeNode.Oblivious)component).Of;
+        // The list holds the existing allocation. A nested invariant vector contains
+        // arrays, but even a deeper Kotlin view may be backed by System.Array[].
+        var anyArray = new TypeNode.Fqn("System.Array");
+        return component is TypeNode.Array ? new TypeNode.Array(anyArray) : anyArray;
+    }
     TypeNode NullableElementArgument(TypeNode type) => type switch {
         TypeNode.Nullable n => NullableElementArgument(n.Of), TypeNode.Oblivious o => NullableElementArgument(o.Of),
         TypeNode.Projection p => p with { Of = NullableElementArgument(p.Of) },

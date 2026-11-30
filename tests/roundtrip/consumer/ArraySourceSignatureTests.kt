@@ -6,6 +6,8 @@ import NUnit.Framework.TestAttribute
 import roundtrip.arraysource.*
 import kotlin.coroutines.*
 
+private fun <E> packRow(value: Array<E>): ArrayList<Array<E>> = arrayListOf(value)
+
 class ArraySourceSignatureTests {
     @TestAttribute
     fun localStarArraysKeepRuntimeComponents() {
@@ -14,6 +16,26 @@ class ArraySourceSignatureTests {
 
     @TestAttribute
     fun importedStarArraysKeepRuntimeComponents() {
+        val item = arrayOf(42)
+        val projectedItem: Array<out Int> = item
+        val row = arrayOf(projectedItem)
+        val input = packRow(row)
+        val rows = projectedRows(input)
+        check(rows.values === input && rows.values[0] === row && row[0] === item)
+        item[0] = 99
+        check(rows.values[0][0][0] == 99)
+        val star: Array<*> = arrayOf("first")
+        val starInput = arrayListOf(arrayOf(star))
+        val stars = starRows(starInput)
+        check(stars.values === starInput && stars.values[0][0] === star)
+        stars.values[0][0] = item
+        check(starInput[0][0] === item)
+        // Even a deeper Kotlin view may have System.Array[] as its actual allocation.
+        val broad: Any = arrayOf<Array<*>>(starInput[0])
+        @Suppress("UNCHECKED_CAST")
+        val deep = broad as Array<Array<Array<*>>>
+        val deepValues = arrayListOf(deep)
+        check(deepValues[0] === broad && deepValues[0][0][0] === item)
         check(openInlineArray("s").edit { it + "!" } == "s!")
         check(hasNumberArray<Int> { arrayOf(1L) } && !hasNumberArray<Int> { arrayOf("not a number") })
         val wideAllocation: Any = arrayOf<Any?>("not a string array")

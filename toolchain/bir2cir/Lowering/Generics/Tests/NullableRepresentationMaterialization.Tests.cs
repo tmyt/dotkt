@@ -179,6 +179,13 @@ static partial class NullableRepresentationMaterialization
             && !storageOwner.KotlinSupertypesPre.Value.Bounds.ContainsKey(1), "Storage-only frame failed to preserve source bounds independently of physical companions");
         var captures = new[] { (TypeNode)TestTv(0), TestTv(0, "type") };
         var captureMapping = new NullableRepresentationTypes(roleFrame, roleFrame, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+        var openLeaf = new TypeNode.Array(new TypeNode.Star());
+        var anyArray = TestType("System.Array");
+        var nested = new TypeNode.Array(new TypeNode.Nullable(openLeaf));
+        TestRequire(TestSame(captureMapping.ElementArgument(nested), new TypeNode.Array(anyArray))
+            && TestSame(captureMapping.ElementArgument(new TypeNode.Array(nested)), new TypeNode.Array(anyArray))
+            && TestSame(captureMapping.ElementArgument(new TypeNode.Array(new TypeNode.Projection("out", openLeaf))), anyArray),
+            "A list may rely on an invariant vector of array references, but not a more precise runtime component");
         var captureFrame = CaptureFrame(captures, captureMapping);
         TestRequire(captureFrame.PhysicalArity == 8 && TestTypes(captureMapping.CloseMethod(captureFrame, captures),
             TestTv(0), TestTv(0, "type"), TestTv(1), TestTv(1, "type"), TestTv(2), TestTv(2, "type"), TestTv(3), TestTv(3, "type")),

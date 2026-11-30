@@ -1206,6 +1206,9 @@ Use an explicit `System.Collections.Generic.List<E>` when a native API needs tha
 no implicit list copy. An array with a known component keeps its ordinary CLR type (for example,
 `ArrayList<Array<Int>>` is a `List<int[]>`). A projected array such as `Array<*>` uses
 `System.Array`, so the same Kotlin list can hold both an `int[]` and a `string[]`.
+For `ArrayList<Array<Array<*>>>`, the outer invariant array stores array references:
+the native list element is `System.Array[]`. This retains the original outer and inner arrays;
+it does not require their innermost elements to be `object`.
 
 `MutableCollection<E>` IS `System.Collections.Generic.ICollection<E>` and `MutableList<E>` IS `IList<E>`, and neither
 BCL interface has a slot for Kotlin's `removeAll(elements)`, `retainAll(elements)`, `addAll(elements)` or
