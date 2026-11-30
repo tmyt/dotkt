@@ -107,11 +107,11 @@ static partial class KotlinOverrideSlotBridge
                 var impl = FindImplementer(owner, defs, owner.Methods, spec.Name, name, semanticName,
                     slot.DeclarationId, propertyName, accessorKind,
                     methodArity, selectionParams, slot.TypeParameters, supArgs, ownArgs,
-                    semanticSlotTypeParams: SourceParameters(slot), carrierSeam: carrierSeam)
+                    semanticSlotTypeParams: SourceParameters(slot), carrierSeam: carrierSeam, slotSource: slot.Source)
                     ?? FindImplementer(owner, defs, candidates.Where(candidate => inheritedSignatures?.ContainsKey(candidate) == true), spec.Name, name, semanticName,
                         slot.DeclarationId, propertyName, accessorKind,
                         methodArity, selectionParams, slot.TypeParameters, supArgs, ownArgs,
-                        inheritedSignatures, SourceParameters(slot), carrierSeam);
+                        inheritedSignatures, SourceParameters(slot), carrierSeam, slot.Source);
                 if (impl == null) continue;
                 // A locally-emitted Kotlin interface may itself be @ClrTypeAlias-bound to a referenced CLR
                 // interface. Its Kotlin accessor keeps the dedicated property name, while the MethodImpl descriptor
@@ -655,7 +655,8 @@ static partial class KotlinOverrideSlotBridge
         string propertyName, string accessorKind, int methodArity, TypeNode[] slotParams, BirTypeParameter[] slotTypeParams,
         TypeNode[] slotOwnerArgs, TypeNode[] ownArgs,
         IReadOnlyDictionary<OverrideMethod,TypeNode[]> inheritedSignatures = null,
-        BirTypeParameter[] semanticSlotTypeParams = null, Func<TypeNode,TypeNode,bool> carrierSeam = null)
+        BirTypeParameter[] semanticSlotTypeParams = null, Func<TypeNode,TypeNode,bool> carrierSeam = null,
+        BirFunctionDeclaration slotSource = null)
     {
         OverrideMethod found = null;
         var ownerFrame = owner.Frame;
@@ -672,11 +673,20 @@ static partial class KotlinOverrideSlotBridge
             // physical name; `kotlinSourceMember` is the carried frontend identity that relates those two projections.
             // An unchanged implementation still has that semantic name directly even when its local base was renamed.
             // The override closure below remains the independent proof that this candidate actually fills this slot.
-            else if ((m.Name != physicalName
-                      && (slotDeclarationId == null
-                          || m.Name != semanticName
-                              && m.KotlinSourceMember != semanticName))
-                     || m.Property(out _, out _)) continue;
+            else
+            {
+                if (m.Property(out _, out _)) continue;
+                if (m.Name != physicalName)
+                {
+                    if (m.Name != semanticName && m.KotlinSourceMember != semanticName) continue;
+                    // A projected fake override has no declaration ID of its own. Its
+                    // retained source name and the edge to that exact owner identify it.
+                    if (slotDeclarationId == null && !(slotSource?.FakeOverride.OrDefault() == true
+                        && slotSource.KotlinSourceMember.OrDefault() == semanticName
+                        && m.Overrides.Any(edge => edge.Owner is TypeNode.Fqn from && from.Name == supName
+                            && edge.Kind == "method" && edge.Member == semanticName))) continue;
+                }
+            }
             if ((m.Arity) != methodArity) continue;
             // Generic constraints are part of a CLR MethodDef's implementation contract even when name, arity,
             // parameters, and return are otherwise identical. Kotlin's frontend has already selected the override;
