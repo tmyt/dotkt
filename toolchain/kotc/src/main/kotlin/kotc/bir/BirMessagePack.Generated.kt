@@ -148,6 +148,8 @@ internal object BirMessagePack {
             is BirContinue -> writeBirContinue(value, packer, depth)
             is BirGoto -> writeBirGoto(value, packer, depth)
             is BirLabel -> writeBirLabel(value, packer, depth)
+            is BirSourceLocal -> writeBirSourceLocal(value, packer, depth)
+            is BirSourceScope -> writeBirSourceScope(value, packer, depth)
             is BirSourceSpan -> writeBirSourceSpan(value, packer, depth)
         }
     }
@@ -3231,12 +3233,16 @@ internal object BirMessagePack {
 
     private fun writeBirValueBlock(value: BirValueBlock, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.joinNullBranch == null) 0 else 1) + (if (value.transparentScope == null) 0 else 1) + (if (value.type == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.joinNullBranch == null) 0 else 1) + (if (value.sourceScope == null) 0 else 1) + (if (value.transparentScope == null) 0 else 1) + (if (value.type == null) 0 else 1))
         packer.packString("k")
         packer.packString("valueBlock")
         value.joinNullBranch?.let { child ->
             packer.packString("joinNullBranch")
             packer.packBoolean(child)
+        }
+        value.sourceScope?.let { child ->
+            packer.packString("sourceScope")
+            MessagePackText.write(packer, child)
         }
         value.transparentScope?.let { child ->
             packer.packString("transparentScope")
@@ -3554,7 +3560,7 @@ internal object BirMessagePack {
 
     private fun writeBirVariable(value: BirVariable, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.init == BirField.Absent) 0 else 1) + (if (value.joinNullBranch == null) 0 else 1) + (if (value.outer == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.init == BirField.Absent) 0 else 1) + (if (value.joinNullBranch == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.sourceLocal == null) 0 else 1))
         packer.packString("k")
         packer.packString("var")
         packer.packString("name")
@@ -3579,6 +3585,10 @@ internal object BirMessagePack {
         value.outer?.let { child ->
             packer.packString("outer")
             packer.packBoolean(child)
+        }
+        value.sourceLocal?.let { child ->
+            packer.packString("sourceLocal")
+            writeBirSourceLocal(child, packer, depth + 1)
         }
     }
 
@@ -3612,12 +3622,16 @@ internal object BirMessagePack {
 
     private fun writeBirSourcePoint(value: BirSourcePoint, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.span == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.span == null) 0 else 1) + (if (value.scope == null) 0 else 1))
         packer.packString("k")
         packer.packString("sourcePoint")
         value.span?.let { child ->
             packer.packString("span")
             writeBirSourceSpan(child, packer, depth + 1)
+        }
+        value.scope?.let { child ->
+            packer.packString("scope")
+            writeBirSourceScope(child, packer, depth + 1)
         }
     }
 
@@ -3661,6 +3675,28 @@ internal object BirMessagePack {
         packer.packString("label")
         packer.packString("id")
         packer.packInt(value.id)
+    }
+
+    private fun writeBirSourceLocal(value: BirSourceLocal, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2 + (if (value.scopeId == null) 0 else 1))
+        packer.packString("id")
+        MessagePackText.write(packer, value.id)
+        packer.packString("sourceName")
+        MessagePackText.write(packer, value.sourceName)
+        value.scopeId?.let { child ->
+            packer.packString("scopeId")
+            MessagePackText.write(packer, child)
+        }
+    }
+
+    private fun writeBirSourceScope(value: BirSourceScope, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2)
+        packer.packString("id")
+        MessagePackText.write(packer, value.id)
+        packer.packString("enter")
+        packer.packBoolean(value.enter)
     }
 
     private fun writeBirSourceSpan(value: BirSourceSpan, packer: MessagePacker, depth: Int) {
