@@ -8,6 +8,7 @@ public abstract partial record TypeNode
     public sealed partial record Fqn(string Name, TypeNode[]? Args = null) : TypeNode
     {
         public SourceClassifier? Classifier { get; init; }
+        public string? Assembly { get; init; }
     }
 
     public sealed partial record Tv(string Scope, int I) : TypeNode;
@@ -43,7 +44,7 @@ internal static class TypeNodeWireContract
 {
     internal static readonly (string Tag, string[] Fields)[] Properties =
     [
-        ("fqn", ["t", "name", "args", "classifier"]),
+        ("fqn", ["t", "name", "args", "classifier", "assembly"]),
         ("tv", ["t", "scope", "i"]),
         ("star", ["t"]),
         ("projection", ["t", "variance", "of"]),
@@ -64,7 +65,7 @@ internal static class TypeNodeDataEquality
     internal static bool Equal(TypeNode? left, TypeNode? right)
         => ReferenceEquals(left, right) || (left, right) switch
         {
-            (TypeNode.Fqn a, TypeNode.Fqn b) => a.Name == b.Name && Items(a.Args, b.Args, (left0, right0) => Equal(left0, right0)) && Equal(a.Classifier, b.Classifier),
+            (TypeNode.Fqn a, TypeNode.Fqn b) => a.Name == b.Name && Items(a.Args, b.Args, (left0, right0) => Equal(left0, right0)) && Equal(a.Classifier, b.Classifier) && a.Assembly == b.Assembly,
             (TypeNode.Tv a, TypeNode.Tv b) => a.Scope == b.Scope && a.I == b.I,
             (TypeNode.Star a, TypeNode.Star b) => true,
             (TypeNode.Projection a, TypeNode.Projection b) => a.Variance == b.Variance && Equal(a.Of, b.Of),

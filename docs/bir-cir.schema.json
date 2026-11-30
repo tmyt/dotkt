@@ -1394,13 +1394,14 @@
     },
     "tFqn": {
       "type": "object",
-      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier"] },
+      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier", "assembly"] },
       "description": "A named type — a PURE Kotlin/CLR FQN identity. kotc emits identity ONLY; bir2cir DERIVES the CLR form (primitive opcode / generic construction / referenced-type resolution). Replaces plain-FQN, clr:, clrg:Name[..], @Name, and the primitive shorthand (int/string/void/object/…).",
       "properties": {
         "t":    { "const": "fqn" },
         "name": { "type": "string", "description": "e.g. kotlin.Int, kotlin.collections.List, System.Exception, dotkt$CharSequence (a compiler-generated synthetic — `$` is Kotlin-unspeakable; the def carries generated:true)" },
         "args": { "type": "array", "items": { "$ref": "#/$defs/type" }, "description": "generic type arguments; absent = non-generic" },
-        "classifier": { "$ref": "#/$defs/sourceClassifier", "description": "Kotlin classifier identity, including a top-level declaration whose binding name differs from its Kotlin name. It does not occur in a physical member signature." }
+        "classifier": { "$ref": "#/$defs/sourceClassifier", "description": "Kotlin classifier identity, including a top-level declaration whose binding name differs from its Kotlin name. It does not occur in a physical member signature." },
+        "assembly": { "type": "string", "x-dotkt-kotlin": false, "description": "CIR-only explicit resolution scope for the exact CLR metadata name (including generic arity). Resolves through that target reference, including its forwarders; never a preference among global matches." }
       },
       "required": ["t", "name"],
       "additionalProperties": false
