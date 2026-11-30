@@ -298,7 +298,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val off = node?.startOffset ?: return CompilerMessageLocation.create(fe.name)
 		if (off < 0) return CompilerMessageLocation.create(fe.name)
 		val lc = fe.getLineAndColumnNumbers(off)
-		return CompilerMessageLocation.create(fe.name, lc.line, lc.column, null)
+		return CompilerMessageLocation.create(fe.name, lc.line + 1, lc.column + 1, null)
 	}
 
 	/**
@@ -311,11 +311,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 */
 	internal fun sourcePosition(node: IrElement?): kotc.bir.BirDeclarationPosition? {
 		val loc = locationOf(node) ?: return null
-		// IrFileEntry.getLineAndColumnNumbers (behind locationOf) yields 0-based line/column here; emit the
-		// user-facing 1-based `File.kt:line` convention (editors, grep -n, compiler errors) so the diagnostic
-		// points at the real source line. line<0 = a file-only location (no offset) -> emit just the path.
+		// locationOf already normalizes IrFileEntry's zero-based coordinates for diagnostics.
+		// Keep that same one-based position in BIR; file-only locations still omit coordinates.
 		val line = loc.line
-		return if (line >= 0) kotc.bir.BirDeclarationPosition(loc.path, line + 1, loc.column + 1)
+		return if (line >= 0) kotc.bir.BirDeclarationPosition(loc.path, line, loc.column)
 			else kotc.bir.BirDeclarationPosition(loc.path)
 	}
 

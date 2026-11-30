@@ -1,1 +1,2 @@
 a .NET event can be raised only through an event declaration
+ClrEventStoredHandleRaise.kt:6:9
