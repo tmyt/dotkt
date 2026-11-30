@@ -14,6 +14,8 @@ if (EqualityKt.projectedSize(new List<int> { 11, 12 }) != 2 ||
     EqualityKt.opaqueEquals(new List<int> { 2, 3 }, new List<int> { 3, 2 }))
     throw new Exception("Projected list size and structural equality");
 var split = new ExplicitCounts();
+if (!Equals(EqualityKt.projectedFirst(split), 71) || !Equals(EqualityKt.projectedMutableFirst(split), 93))
+    throw new Exception("Read-only and mutable projected indexers were not preserved");
 if (EqualityKt.projectedSize(split) != 17 || EqualityKt.projectedMutableSize(split) != 23)
     throw new Exception("Read-only and mutable explicit Count slots were conflated");
 if (!EqualityKt.opaqueEquals(new ExplicitSequence { 0 }, new List<int> { 42 }))
@@ -35,6 +37,8 @@ sealed class ExplicitSequence : List<int>, IEnumerable<int>
 }
 sealed class ExplicitCounts : List<int>, IReadOnlyList<int>, IList<int>
 {
+    int IReadOnlyList<int>.this[int i] => 71;
+    int IList<int>.this[int i] { get => 93; set => throw new NotSupportedException(); }
     int IReadOnlyCollection<int>.Count => 17;
     int ICollection<int>.Count => 23;
 }

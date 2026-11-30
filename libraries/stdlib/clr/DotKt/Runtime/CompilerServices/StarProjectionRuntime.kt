@@ -1577,14 +1577,19 @@ internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionT
 @PublishedApi
 internal fun projectedListGetErased(receiver: Any, index: Int): Any? = projectedListViewGetErased(receiver, null, index)
 
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IList`1", "System.Runtime")
+private fun projectedListItem(receiver: Any, list: StarProjectionType, index: Int): Any? =
+    erasedProjectedMethod(list, "get_Item", 1).invoke(receiver, arrayOf(index))
+
 @PublishedApi
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyList`1", "System.Runtime")
 internal fun projectedListViewGetErased(receiver: Any, preferredView: Any?, index: Int): Any? {
     val preferred = if (preferredView == null) null else preferredView as StarProjectionType
     val view = projectedListFamily(receiver, preferred)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) return receiver.get(index)
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no CLR List surface")
     return try {
-        erasedProjectedMethod(list, "get_Item", 1).invoke(receiver, arrayOf(index))
+        projectedListItem(receiver, list, index)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -1651,7 +1656,7 @@ internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any?
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) return receiver.get(index)
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     return try {
-        erasedProjectedMethod(list, "get_Item", 1).invoke(receiver, arrayOf(index))
+        projectedListItem(receiver, list, index)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
