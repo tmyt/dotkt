@@ -52,11 +52,16 @@ static partial class BottomCollectionNativeViews
     internal static bool SameView(TypeNode left, TypeNode right) => left != null && right != null
         && BirTypeLowering.CanonicalPhysicalSlotType(left) == BirTypeLowering.CanonicalPhysicalSlotType(right);
 
+    internal readonly record struct ViewTarget(TypeNode Type, string Helper, TypeNode Element);
+
+    internal static ViewTarget? SelectView(ReferenceMetadataIndex refs, IBirExpression value, TypeNode target) =>
+        value != null && refs != null && TryTarget(target, out var helper, out var element)
+            && refs.HasDotKtOwner("kotlin.collections.Collection") ? new(target, helper, element) : null;
+
     internal static BirGenericStatic ViewCall(ReferenceMetadataIndex refs, IBirExpression value,
-        TypeNode target, bool safe = false, bool sourceStorage = false, bool crossingCheck = false)
+        ViewTarget view, bool safe = false, bool sourceStorage = false, bool crossingCheck = false)
     {
-        if (value == null || refs == null || !TryTarget(target, out var helper, out var element)
-            || !refs.HasDotKtOwner("kotlin.collections.Collection")) return null;
+        var (target, helper, element) = view;
         helper = sourceStorage ? (safe ? "TrySource" : "Source") + helper : safe ? "Try" + helper : helper;
         if (sourceStorage)
             element = element switch {
@@ -93,8 +98,9 @@ static partial class BottomCollectionNativeViews
             if (args != null && declaration?.MemberRef?.ParameterTypes.OrDefault() is { } parameters
                 && args.Length == parameters.Length)
                 for (var index = 0; index < args.Length; index++)
-                    if (TryNullableTarget(parameters[index], out var target))
-                        args[index] = ViewCall(refs, args[index], target, crossingCheck: true);
+                    if (TryNullableTarget(parameters[index], out var target)
+                        && SelectView(refs, args[index], target) is {} view)
+                        args[index] = ViewCall(refs, args[index], view, crossingCheck: true);
         }
     }
 

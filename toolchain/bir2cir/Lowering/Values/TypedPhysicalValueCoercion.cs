@@ -466,10 +466,10 @@ static partial class TypedPhysicalValueCoercion
 
     static BirGenericStatic NativeCollectionView(IBirExpression value, TypeNode target, Scope scope, Index index, bool safe = false, bool sourceStorage = false)
     {
-        if (index.ReferenceBuild) return null;
-        var call = BottomCollectionNativeViews.ViewCall(index.References, value, target, safe, sourceStorage: sourceStorage);
-        if (call != null) ValidateNativePointerConversion(ExprType(Graph(value), scope, index), Object);
-        return call;
+        if (index.ReferenceBuild || BottomCollectionNativeViews.SelectView(index.References, value, target) is not {} view)
+            return null;
+        ValidateNativePointerConversion(ExprType(Graph(value), scope, index), Object);
+        return BottomCollectionNativeViews.ViewCall(index.References, value, view, safe, sourceStorage: sourceStorage);
     }
 
     static TypeNode Underlying(TypeNode type) => type switch {
