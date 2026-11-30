@@ -1,6 +1,7 @@
 # Ordinary Kotlin collection values use Object, while exact native IList slots remain reified.
 # This fixture pins every value-flow edge: upcasts into ordinary storage preserve identity without a wrapper,
-# reverse transitions state a checked cast, and caller-facing result projections keep the exact physical result
+# reverse mutable transitions state a checked cast, while readonly native slots select their explicit source/native
+# conversion. Caller-facing result projections keep the exact physical result
 # on the inner call. Native memberRef/fieldRef/delegation descriptors below remain exact CLR declarations.
 
 # Return edges. Check the parameter and return/body separately because Kotlin type metadata may appear between
@@ -18,7 +19,7 @@
 +"k":"var","name":"untypedConditional","type":{"t":"fqn","name":"System.Object"},"init":{"k":"cond","cond":{"k":"const","type":{"t":"fqn","name":"System.Boolean"},"value":{"a":"bool","value":true}},"then":{"k":"local","name":"mutable"},"else":{"k":"local","name":"readonly"}}
 
 # Field-store edges use either the final declaration table or an exact fieldRef, never a transient emitter field type.
-?any(.[] | .. | objects; ir_matches({"k":"staticFieldSet","ownerType":{"t":"fqn","name":"CollectionViewValueFlowProbeKt"},"name":"readonlyField","fieldRef":{"kind":"field","assembly":"CollectionViewValueFlowProbe","declaringType":{"t":"fqn","name":"CollectionViewValueFlowProbeKt"},"name":"readonlyField","genericArity":0,"returnType":{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList","args":[{"t":"fqn","name":"System.Int32"}]}},"value":{"k":"cast","type":{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList","args":[{"t":"fqn","name":"System.Int32"}]},"e":{"k":"local","name":"mutable"}}}))
+?any(.[] | .. | objects; ir_matches({"k":"staticFieldSet","ownerType":{"t":"fqn","name":"CollectionViewValueFlowProbeKt"},"name":"readonlyField","fieldRef":{"kind":"field","assembly":"CollectionViewValueFlowProbe","declaringType":{"t":"fqn","name":"CollectionViewValueFlowProbeKt"},"name":"readonlyField","genericArity":0,"returnType":{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList","args":[{"t":"fqn","name":"System.Int32"}]}},"value":{"k":"clrGenericStatic","type":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.CollectionNativeViews"},"method":"AsList","typeArgs":[{"t":"fqn","name":"System.Int32"}],"args":[{"k":"local","name":"mutable"}],"memberRef":{"kind":"method","assembly":"DotKt.Stdlib","declaringType":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.CollectionNativeViews"},"name":"AsList","genericArity":1,"returnType":{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList`1","args":[{"t":"tv","scope":"method","i":0}]},"callingConvention":"static","parameterTypes":[{"t":"fqn","name":"System.Object"}]}}}))
 +"k":"staticFieldSet","ownerType":{"t":"fqn","name":"CollectionViewValueFlowProbeKt"},"name":"mutableField","value":{"k":"cast","type":{"t":"fqn","name":"System.Collections.Generic.IList","args":[{"t":"fqn","name":"System.Int32"}]},"e":{"k":"local","name":"readonly"}}
 ?any(.[] | .. | objects; ir_matches({"k":"cast","type":{"t":"fqn","name":"System.Collections.Generic.IList","args":[{"t":"fqn","name":"System.Int32"}]},"e":{"k":"staticField","ownerType":{"t":"fqn","name":"CollectionViewValueFlowProbeKt"},"name":"readonlyField","fieldRef":{"kind":"field"}}}))
 

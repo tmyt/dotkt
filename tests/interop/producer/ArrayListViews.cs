@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 
 namespace ArrayListViews;
 
@@ -11,6 +13,42 @@ public static class NativeArrayWrites
     public static void Write<T>(T[] values, T value) { values[0] = value; values[2] = value; }
     public static void WriteInts(int[] values, int value) { values[0] = value; values[2] = value; }
     public static T First<T>(IReadOnlyList<T> values) => values[0];
+    public static IReadOnlyList<T> EchoList<T>(IReadOnlyList<T> values) => values;
+    public static IReadOnlyCollection<T> EchoCollection<T>(IReadOnlyCollection<T> values) => values;
+    // Invoke the selected source bodies: consumer factory markers deliberately
+    // remain enabled while the independent native-view boundary is established.
+    public static object SourceEmptyList() => SourceFactoryBody("kotlin.collections.CollectionsKt", "emptyList");
+    public static object SourceEmptySet() => SourceFactoryBody("kotlin.collections.SetsKt", "emptySet");
+    private static object SourceFactoryBody(string owner, string method) => Assembly.Load("DotKt.Stdlib")
+        .GetType(owner, throwOnError: true)!.GetMethods(BindingFlags.Public | BindingFlags.Static)
+        .Single(candidate => candidate.Name == method && candidate.IsGenericMethodDefinition
+            && candidate.GetGenericArguments().Length == 1 && candidate.GetParameters().Length == 0)
+        .MakeGenericMethod(typeof(int)).Invoke(null, null)!;
+    public static bool EmptyNativeEnumeration<T>(IReadOnlyCollection<T> values)
+    {
+        using var enumerator = values.GetEnumerator();
+        var raw = ((System.Collections.IEnumerable)values).GetEnumerator();
+        try { return values.Count == 0 && !enumerator.MoveNext() && !raw.MoveNext(); }
+        finally { (raw as IDisposable)?.Dispose(); }
+    }
+    public static bool Same(object first, object second) => ReferenceEquals(first, second);
+    public static T Identity<T>(T value) => value;
+    public static object SourceViewForWitness(object value, int witness) => Assembly.Load("DotKt.Stdlib")
+        .GetType("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", throwOnError: true)!
+        .GetMethod("kotlinCollectionSourceValue", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [value, witness])!;
+    public static bool SameList<T>(object first, IReadOnlyList<T> second) => ReferenceEquals(first, second);
+    public static bool ReplaceListAndObserve(ref IReadOnlyList<int> slot, IReadOnlyList<int> replacement, Action callback)
+    {
+        slot = replacement;
+        callback();
+        return ReferenceEquals(slot, replacement);
+    }
+    public static bool InitializeListAndObserve(out IReadOnlyList<int> slot, IReadOnlyList<int> replacement, Action callback)
+    {
+        slot = replacement;
+        callback();
+        return ReferenceEquals(slot, replacement);
+    }
     public static int Sum(IReadOnlyList<int> values)
     {
         if (values.Count != 3) throw new InvalidOperationException("Unexpected view size");

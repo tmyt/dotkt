@@ -1,10 +1,11 @@
 # The synthesized guard owns its nullable opaque result, even without an input sty stamp. Nominal and storage
-# eligibility protect a single evaluation; the successful physical test returns the same object, not a closed view.
+# eligibility protect a single evaluation; the successful physical test recovers the source object from a native
+# view capability instead of manufacturing a closed native face. Ordinary source objects remain unchanged.
 ?any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"fqn","name":"System.Object"}}) and has("cond"))
 +"k":"var","name":"dotkt$collectionClassifier$value$0","type":{"t":"fqn","name":"System.Object"},"init":{"k":"local","name":"value"}
 +"method":"kotlinCollectionStorageMatches"
 +"method":"kotlinCollectionMatches"
-?any(.[] | .. | objects; ir_matches({"k":"cond","then":{"k":"isInstRef","type":{"t":"fqn","name":"System.Object"},"e":{"k":"local","name":"dotkt$collectionClassifier$value$0"}},"else":{"k":"const","type":{"t":"fqn","name":"System.Object"},"value":{"a":"null"}}}))
+?any(.[] | .. | objects; ir_matches({"k":"cond","then":{"k":"isInstRef","type":{"t":"fqn","name":"System.Object"},"e":{"k":"callStatic","owner":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"},"method":"kotlinCollectionSourceValue","sig":[{"t":"fqn","name":"object"},{"t":"fqn","name":"int"}],"ret":{"t":"fqn","name":"System.Object"},"args":[{"k":"local","name":"dotkt$collectionClassifier$value$0"},{"k":"const","type":{"t":"fqn","name":"System.Int32"},"value":{"a":"i32","value":14}}],"memberRef":{"kind":"method","assembly":"DotKt.Stdlib","declaringType":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"},"name":"kotlinCollectionSourceValue","genericArity":0,"returnType":{"t":"fqn","name":"System.Object"},"callingConvention":"static","parameterTypes":[{"t":"fqn","name":"System.Object"},{"t":"fqn","name":"System.Int32"}]}}},"else":{"k":"const","type":{"t":"fqn","name":"System.Object"},"value":{"a":"null"}}}))
 +"retNullableFlags":[2]
 +"bytes":"gqF0qG51bGxhYmxlom9mg6F0o2ZxbqRuYW1lu2tvdGxpbi5jb2xsZWN0aW9ucy5JdGVyYWJsZaRhcmdzkYKhdKNmcW6kbmFtZa1rb3RsaW4uU3RyaW5n"
 -"method":"starProjectionSafeCast"
