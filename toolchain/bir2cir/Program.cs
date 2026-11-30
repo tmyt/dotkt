@@ -456,8 +456,12 @@ sealed class Pipeline
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
         RoundtripMetadata.FreezeSuspendResults(captured);
-        InheritedMemberOwnerBinding.ProjectOwners(captured, refs);
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
+        bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
+            edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
+            && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner.Name)
+            && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null);
+        InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);
         var valueSources = ValueRepresentationLowering.CaptureSource(captured, sourceIndex.DeclarationIds);
@@ -680,10 +684,7 @@ sealed class Pipeline
             // Inherited interface implementations supply an existing slot, not
             // a second abstract declaration. Preserve their selected source row
             // before retiring the exact fake override occurrence.
-            InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, (edge, arity) =>
-                edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
-                && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner.Name)
-                && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null));
+            InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, PublishedKotlinDeclaration);
             RoundtripMetadata.FreezeSourceDeclarations(source);
         }
         // Finish every source-use pass before representation/name allocation
