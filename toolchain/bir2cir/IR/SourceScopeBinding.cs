@@ -29,6 +29,55 @@ static class SourceScopeBinding
             SourceScope = block.SourceScope, SourceScopeContinuation = true,
         } : result;
 
+    internal static IBirExpression Value(IBirExpression expression)
+    {
+        while (expression is BirValueBlock { SourceScope.HasValue: true, Result.HasValue: true } block
+            && block.SourceScopeContinuation.OrDefault() && block.Stmts.OrEmpty().Length == 0)
+            expression = block.Result.Value;
+        return expression;
+    }
+
+    // A real outlining boundary owns two physical frames, even when both retain
+    // the same source lexical scope. Borrowed inputs become parameters, not locals.
+    internal static (IBirExpression Caller, IBirStatement[] Helper) Outline(
+        IBirStatement[] before, IBirExpression replacement, IBirStatement[] suffix)
+    {
+        var active = new List<string>();
+        foreach (var statement in before) Visit((BirGraphValue)statement);
+        foreach (var id in active.AsEnumerable().Reverse())
+            replacement = new BirValueBlock { Stmts = Array.Empty<IBirStatement>(), Result = OptionalField<IBirExpression>.Of(replacement),
+                SourceScope = id, SourceScopeContinuation = true };
+        return (replacement, active.Select(id => (IBirStatement)Boundary(id, true)).Concat(suffix).ToArray());
+
+        void Exit(string id)
+        {
+            if (active.Count == 0 || active[^1] != id)
+                throw new InvalidOperationException("Mismatched source scope at outlining boundary: " + id);
+            active.RemoveAt(active.Count - 1);
+        }
+        void Visit(BirGraphValue node)
+        {
+            if (node == null || node is IBirExecutablePayload or BirFunctionDeclaration or IBirTypeDeclaration) return;
+            if (node is BirSourcePoint { Scope.HasValue: true } point)
+            {
+                if (point.Scope.Value.Enter.Value) active.Add(point.Scope.Value.Id.Value);
+                else Exit(point.Scope.Value.Id.Value);
+                return;
+            }
+            var block = node as BirValueBlock;
+            if (block?.SourceScope.HasValue == true && !block.SourceScopeContinuation.OrDefault())
+                active.Add(block.SourceScope.Value);
+            var currentFrame = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
+            node.VisitCurrentFrameSlots(slot => currentFrame.Add(slot.Value));
+            node.VisitSourceChildren((_, _, slot) => { if (currentFrame.Contains(slot.Value)) Visit(slot.Value); }, region => {
+                foreach (var statement in region.Statements)
+                    if (currentFrame.Contains((BirGraphValue)statement)) Visit((BirGraphValue)statement);
+                if (region.Result is { } result && currentFrame.Contains(result.Value)) Visit(result.Value);
+            });
+            if (block?.SourceScope.HasValue == true) Exit(block.SourceScope.Value);
+        }
+    }
+
     // The same IL local in a later invocation of a state machine has no value
     // from the preceding invocation. End those physical ranges at the authored
     // resume label, then reopen only the lexical ranges for subsequent declarations.
