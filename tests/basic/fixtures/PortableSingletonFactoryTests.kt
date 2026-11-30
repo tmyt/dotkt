@@ -4,6 +4,11 @@ package portablesingletonfactories
 
 import NUnit.Framework.TestAttribute
 
+private class CountedKey {
+    var hashes = 0
+    override fun hashCode(): Int { hashes++; return 37 }
+}
+
 class PortableSingletonFactoryTests {
     private fun rejectsWrite(write: () -> Unit) {
         try { write() } catch (_: UnsupportedOperationException) { return }
@@ -43,6 +48,12 @@ class PortableSingletonFactoryTests {
         check(set == setOf(3) && set.hashCode() == setOf(3).hashCode())
         check(map == mapOf("first" to 2) && map.hashCode() == mapOf("first" to 2).hashCode())
         check(buildList<Int>(0) {}.isEmpty() && buildSet<Int> {}.isEmpty() && buildMap<Int, Int> {}.isEmpty())
+        val key = CountedKey()
+        var atEnd = 0
+        val keys = buildSet { add(key); atEnd = key.hashes }
+        check(key.hashes == atEnd && keys.size == 1)
+        val keyed = buildMap { put(key, 1); atEnd = key.hashes }
+        check(key.hashes == atEnd && keyed.size == 1)
     }
 
     @TestAttribute fun buildersDoNotReplaceTheActionException() {

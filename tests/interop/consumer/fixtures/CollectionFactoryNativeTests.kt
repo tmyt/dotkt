@@ -3,6 +3,7 @@ import CollectionFactoryWitness.SelectedBodies
 import CollectionFactoryWitness.ExactCopySource
 import CollectionFactoryWitness.SplitCopySource
 import CollectionFactoryWitness.DualArrayCopySource
+import CollectionFactoryWitness.BuilderNativeContracts
 import ArrayListViews.NativeArrayWrites
 import System.Collections.Generic.IReadOnlyList
 import System.Collections.Generic.IList
@@ -17,6 +18,15 @@ private object ConstructionTextReader : ConstructionReader<String> { override fu
 private fun constructionReader(): ConstructionReader<Any?> = ConstructionTextReader as ConstructionReader<Any?>
 
 class CollectionFactoryNativeTests {
+    @TestAttribute fun completedBuildersKeepReadOnlyNativeStorageAndViews() {
+        val list = buildList<String> { add("a"); add("b") }
+        BuilderNativeContracts.List(list, list as IReadOnlyList<String>)
+        val set = buildSet<String> { add("a"); add("a"); add("b") }
+        BuilderNativeContracts.Set(set, set as System.Collections.Generic.IReadOnlyCollection<String>)
+        val map = buildMap<String, String> { put("a", "1"); put("b", "2") }
+        BuilderNativeContracts.Map(map, map as System.Collections.Generic.IReadOnlyDictionary<String, String>)
+    }
+
     @TestAttribute fun factoryListsRetainTheirNativeClosedElementFaces() {
         val emptyListView = emptyList<Int>() as IReadOnlyList<Int>
         check(emptyListView.Count == 0)
