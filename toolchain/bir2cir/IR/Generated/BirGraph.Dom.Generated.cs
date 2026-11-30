@@ -1485,6 +1485,7 @@ internal static class BirGraphDom
                 case "statements": break;
                 case "arguments": break;
                 case "terminalSignature": break;
+                case "terminalCollectionCopy": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirConstructorAdapterPayload at {source.GetPath()}");
             }
         return new BirConstructorAdapterPayload
@@ -1494,6 +1495,7 @@ internal static class BirGraphDom
             Statements = Field<IBirStatement[]>(fields, "statements", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Arguments = Field<IBirExpression[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             TerminalSignature = Field<TypeNode[]>(fields, "terminalSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            TerminalCollectionCopy = Field<bool>(fields, "terminalCollectionCopy", value => value!.GetValue<bool>()),
         };
     }
 

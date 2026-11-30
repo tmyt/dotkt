@@ -522,7 +522,8 @@
         "signature": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "statements": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
         "arguments": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
-        "terminalSignature": { "type": "array", "items": { "$ref": "#/$defs/type" } }
+        "terminalSignature": { "type": "array", "items": { "$ref": "#/$defs/type" } },
+        "terminalCollectionCopy": { "type": "boolean" }
       },
       "required": ["parameters", "signature", "statements", "arguments", "terminalSignature"], "additionalProperties": false
     },

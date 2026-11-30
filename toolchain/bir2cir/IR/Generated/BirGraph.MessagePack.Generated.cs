@@ -7734,6 +7734,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<IBirStatement[]> field2 = default;
         OptionalField<IBirExpression[]> field3 = default;
         OptionalField<TypeNode[]> field4 = default;
+        OptionalField<bool> field5 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -7758,6 +7759,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
+                case "terminalCollectionCopy":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -7769,13 +7774,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Statements = field2,
             Arguments = field3,
             TerminalSignature = field4,
+            TerminalCollectionCopy = field5,
         };
     }
 
     internal static void WriteBirConstructorAdapterPayload(ref MessagePackWriter writer, BirConstructorAdapterPayload value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Parameters.IsPresent ? 1 : 0) + (value.Signature.IsPresent ? 1 : 0) + (value.Statements.IsPresent ? 1 : 0) + (value.Arguments.IsPresent ? 1 : 0) + (value.TerminalSignature.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Parameters.IsPresent ? 1 : 0) + (value.Signature.IsPresent ? 1 : 0) + (value.Statements.IsPresent ? 1 : 0) + (value.Arguments.IsPresent ? 1 : 0) + (value.TerminalSignature.IsPresent ? 1 : 0) + (value.TerminalCollectionCopy.IsPresent ? 1 : 0));
         if (value.Parameters.IsPresent)
         {
             writer.Write("parameters");
@@ -7844,6 +7850,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 {
                     CirMessagePack.WriteType(ref writer, item0, depth + 1 + 1);
                 }
+            }
+        }
+        if (value.TerminalCollectionCopy.IsPresent)
+        {
+            writer.Write("terminalCollectionCopy");
+            if (value.TerminalCollectionCopy.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.TerminalCollectionCopy.Value);
             }
         }
     }

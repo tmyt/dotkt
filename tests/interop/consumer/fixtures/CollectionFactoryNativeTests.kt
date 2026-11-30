@@ -1,11 +1,15 @@
 import NUnit.Framework.TestAttribute
 import CollectionFactoryWitness.ExactCopySource
+import CollectionFactoryWitness.CollectionCopyInputs
+import CollectionFactoryWitness.SplitCopySource
+import CollectionFactoryWitness.DualArrayCopySource
 import ArrayListViews.NativeArrayWrites
 import System.Collections.Generic.IReadOnlyList
 import System.Collections.Generic.IList
 import System.Collections.Generic.ISet
 
 private fun <T> forwardedNativeArrayList(values: Array<T>): ArrayList<T> = arrayListOf(*values)
+private fun <T> copiedSelectedCollection(values: Collection<T>): ArrayList<T> = ArrayList(values)
 private interface ConstructionReader<T> { fun label(): String }
 private object ConstructionTextReader : ConstructionReader<String> { override fun label() = "text" }
 
@@ -55,6 +59,20 @@ class CollectionFactoryNativeTests {
         check(copiedNumbers[0] == 7 && copiedNumbers[1] == 8)
         copiedNumbers.add("copy")
         check(sourceNumbers.size == 2 && copiedNumbers[2] == "copy")
+        val dual = ForeignStar.Factory.DualAliasListAsObject() as List<Int>
+        check(ArrayList<Int>(dual)[0] == 73)
+        val split = SplitCopySource()
+        val splitCollection: Collection<Any> = split as Collection<Int>
+        check(ArrayList<Any>(splitCollection)[0] == 73)
+        check(split.Enumerations == 1 && split.Reads == 1 && split.Disposals == 1)
+        check(split.RawEnumerations == 0 && split.RawReads == 0)
+        val arraySource = DualArrayCopySource() as Collection<IntArray>
+        val sourceElement = arraySource.first()
+        check(copiedSelectedCollection(arraySource)[0] === sourceElement)
+        var nullArgumentRejected = false
+        try { ArrayList<Int>(CollectionCopyInputs.NullValue<Collection<Int>>()) }
+        catch (failure: System.ArgumentNullException) { nullArgumentRejected = true }
+        check(nullArgumentRejected)
         val exact = ExactCopySource<Int>(9)
         val exactCopy = ArrayList<Int>(exact as Collection<Int>)
         check(exactCopy[0] == 9 && exact.Copies == 1 && exact.Enumerations == 0)

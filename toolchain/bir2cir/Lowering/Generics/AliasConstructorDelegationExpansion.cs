@@ -43,13 +43,15 @@ sealed partial class AliasConstructorDelegationExpansion
             }
             if (node is BirNew construction && IsAlias((construction.Type.OrDefault() as TypeNode.Fqn)?.Name))
             {
-                expansion.PreserveCollectionCopy(construction);
+                if (!carryForReference) expansion.PreserveCollectionCopy(construction);
                 construction.ConstructorDeclarationId = default;
             }
             if (node is BirConstructor constructor && IsAlias(constructor.ThisArgs.HasValue ? owner : baseOwner))
                 constructor.DelegationDeclarationId = default;
             node.VisitChildren(child => Consume(child, owner, baseOwner));
         }
+        // Keep the existing alias identity-consumption clock in both modes;
+        // retained reference expressions do not enter runtime copy coercion.
         foreach (var file in files) Consume(file);
         foreach (var alias in definitions.Values) TypedCallEvalLowering.Apply(alias, isValue);
         if (carryForReference)
@@ -85,9 +87,9 @@ sealed partial class AliasConstructorDelegationExpansion
         if (IsCollectionCopy(signature)) construction.KotlinCollectionCopy = true;
     }
 
-    static bool IsCollectionCopy(TypeNode[] signature, TypeNode element = null) => signature is [TypeNode.Fqn {
+    static bool IsCollectionCopy(TypeNode[] signature) => signature is [TypeNode.Fqn {
         Name: "kotlin.collections.Collection", Args: [var parameter],
-    }] && parameter == (element ?? new TypeNode.Tv("type", 0));
+    }] && parameter == new TypeNode.Tv("type", 0);
 
     public void Apply(BirFileDeclaration root)
     {
@@ -104,11 +106,24 @@ sealed partial class AliasConstructorDelegationExpansion
     BirGraphValue RewriteConstructions(BirGraphValue node)
     {
         node.VisitChildSlots(slot => slot.Replace(RewriteConstructions(slot.Value)));
-        if (node is BirNew construction && !terminalConstructions.Contains(construction)
-            && ExpandConstruction(construction) is { } expanded)
-            return RewriteConstructions(expanded);
+        if (node is BirNew construction)
+        {
+            // Defaults can be materialized after the initial owning walk. Their
+            // exact selected source ID is still available at this same boundary.
+            if (construction.Type.OrDefault() is TypeNode.Fqn owner
+                && (aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name))
+                    || references?.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name)) == true))
+            {
+                PreserveCollectionCopy(construction);
+                construction.ConstructorDeclarationId = default;
+            }
+            if (!terminalConstructions.Contains(construction) && ExpandConstruction(construction) is { } expanded)
+                return RewriteConstructions(expanded);
+        }
         return node;
     }
+
+    internal BirGraphValue ApplyMaterialized(BirGraphValue source) => RewriteConstructions(source);
 
     BirConstructorAdapterPayload SelectAdapter(string owner, TypeNode[] signature, TypeNode[] ownerArguments)
     {
@@ -136,8 +151,7 @@ sealed partial class AliasConstructorDelegationExpansion
         // Adapter signatures come from the selected terminal source declaration.
         // A wrapper constructor may copy a collection even when its own input
         // does not, or delegate to capacity construction instead of copying.
-        terminal.KotlinCollectionCopy = ownerArguments.Length == 1 && IsCollectionCopy(adapter.TerminalSignature.Value, ownerArguments[0])
-            ? OptionalField<bool>.Of(true) : default;
+        terminal.KotlinCollectionCopy = adapter.TerminalCollectionCopy;
         terminalConstructions.Add(terminal);
         return new BirValueBlock { Stmts = host.PreStmts.OrEmpty().Concat(materialized.Statements.Value).ToArray(), Result = terminal };
     }
@@ -192,6 +206,7 @@ sealed partial class AliasConstructorDelegationExpansion
                 Parameters = parameters.Names, Signature = parameters.Types, Statements = Array.Empty<IBirStatement>(),
                 Arguments = parameters.Names.Select((name, slot) => (IBirExpression)new BirLocal { Name = name, Sty = parameters.Types[slot] }).ToArray(),
                 TerminalSignature = parameters.Types,
+                TerminalCollectionCopy = IsCollectionCopy(parameters.Types) ? OptionalField<bool>.Of(true) : default,
             };
         active.Remove(key);
         memo[key] = result;
@@ -214,7 +229,8 @@ sealed partial class AliasConstructorDelegationExpansion
         var materialized = Materialize(tail, replacements);
         statements.AddRange(materialized.Statements.Value);
         return new BirConstructorAdapterPayload { Parameters = parameters.Names, Signature = parameters.Types,
-            Statements = statements.ToArray(), Arguments = materialized.Arguments.Value, TerminalSignature = tail.TerminalSignature };
+            Statements = statements.ToArray(), Arguments = materialized.Arguments.Value, TerminalSignature = tail.TerminalSignature,
+            TerminalCollectionCopy = tail.TerminalCollectionCopy };
     }
 
     static int SelectConstructor(string owner, BirClassDefinition type, TypeNode[] signature, TypeNode[] ownerArguments)

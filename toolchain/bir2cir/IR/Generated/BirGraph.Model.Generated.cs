@@ -9583,6 +9583,7 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
     public OptionalField<IBirStatement[]> Statements { get; set; }
     public OptionalField<IBirExpression[]> Arguments { get; set; }
     public OptionalField<TypeNode[]> TerminalSignature { get; set; }
+    public OptionalField<bool> TerminalCollectionCopy { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Signature.HasValue) { foreach (var item0 in Signature.Value) { visit("signature", (TypeNode)item0); } }
@@ -9733,7 +9734,8 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
             && EqualField(Signature, value.Signature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(Statements, value.Statements, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Arguments, value.Arguments, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(TerminalSignature, value.TerminalSignature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)));
+            && EqualField(TerminalSignature, value.TerminalSignature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(TerminalCollectionCopy, value.TerminalCollectionCopy, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -9742,6 +9744,7 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
         WriteOptional(writer, "statements", Statements, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "arguments", Arguments, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "terminalSignature", TerminalSignature, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "terminalCollectionCopy", TerminalCollectionCopy, (writer, value) => { writer.WriteBooleanValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -9752,6 +9755,7 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
         if (Statements.IsPresent) result["statements"] = Statements.IsNull ? null : new JsonArray(Statements.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Arguments.IsPresent) result["arguments"] = Arguments.IsNull ? null : new JsonArray(Arguments.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (TerminalSignature.IsPresent) result["terminalSignature"] = TerminalSignature.IsNull ? null : new JsonArray(TerminalSignature.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (TerminalCollectionCopy.IsPresent) result["terminalCollectionCopy"] = TerminalCollectionCopy.IsNull ? null : JsonValue.Create(TerminalCollectionCopy.Value);
         projected?.Invoke(this, result);
         return result;
     }

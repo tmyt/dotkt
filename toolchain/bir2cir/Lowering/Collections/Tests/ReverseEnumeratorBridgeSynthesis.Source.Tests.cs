@@ -80,14 +80,20 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
         var adapter = emitted[0];
         Need(adapter.Interfaces.Value.SequenceEqual(new TypeNode[] { Constructed(IEnumeratorT, ownerT),
-                new TypeNode.Fqn(IEnumerator), new TypeNode.Fqn(IDisposable) })
+                new TypeNode.Fqn(IEnumerator), new TypeNode.Fqn(IDisposable), new TypeNode.Fqn(ErasedEnumerator) })
             && adapter.Fields.Value.Select(field => field.Name.Value).SequenceEqual(new[] { "_it", "_cur" })
             && adapter.Fields.Value[0].Type.Value == carrier && adapter.Fields.Value[0].InitOnly.Value
             && adapter.Ctors.Value.Single().BaseArgs.IsNull && adapter.Ctors.Value.Single().ThisArgs.IsNull
             && adapter.Methods.Value.Select(method => method.Name.Value).SequenceEqual(new[] {
-                "MoveNext", "get_Current", NonGenericCurrentName, "Reset", "Dispose" })
+                "MoveNext", "get_Current", NonGenericCurrentName, "dotktCurrentValue", "Reset", "Dispose" })
             && !adapter.Methods.Value.Last().BodyTerminates.IsPresent,
             "adapter's native layout, construction ABI or descriptor order changed");
+        var erasedCurrent = adapter.Methods.Value[3];
+        Need(erasedCurrent.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn(ErasedEnumerator)
+            && erasedCurrent.ClrInterfaceImpls.Value.Single().Member.Value == "dotktCurrentValue"
+            && erasedCurrent.Ret.Value == new TypeNode.Fqn("System.Object")
+            && erasedCurrent.Body.Value is [BirReturn { Value.Value: BirFieldGet { Name.Value: "_cur" } }],
+            "erased Current capability advanced the cursor, cast its payload, or selected a native Current slot");
         var branch = ((BirIf)adapter.Methods.Value[0].Body.Value[0]).Branches.Value.Single();
         Need(branch.Cond.Value is BirCallInstance hasNext && hasNext.Method.Value == "physicalHasNext"
             && branch.Body.Value[0] is BirSetField { Value.Value: BirCallStatic { Method.Value: "kotlinFunctionObject",
