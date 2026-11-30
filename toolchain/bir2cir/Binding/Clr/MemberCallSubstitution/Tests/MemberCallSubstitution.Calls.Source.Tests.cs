@@ -63,6 +63,15 @@ static partial class MemberCallSubstitution
                         "an unselected or explicitly mapped native slot must remain available");
             }
 
+            _localDeclarationIds = new HashSet<string> { "array-object" };
+            var arrayObject = new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Array"), Method = "toString",
+                DeclarationId = "array-object", AnySlot = true, Recv = new BirLocal { Name = "array" },
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+                Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.Any"),
+                    Member = "toString", Kind = "method", Arity = 0 } } };
+            Require(TransformCall(arrayObject, refs, context) is BirObjectMethod,
+                "an unmatched native-ancestor search must not suppress independent array object lowering");
+
             var parseArguments = new IBirExpression[] { Effect("TextOnce", text), new BirLocal { Name = "result", Sty = integer } };
             var selected = new BirCallStatic { Method = "sameName", DeclarationId = "selected-parse", DeclarationReferencedIntrinsic = true,
                 Sig = new TypeNode[] { text, integer }, Args = parseArguments, Ret = boolean };

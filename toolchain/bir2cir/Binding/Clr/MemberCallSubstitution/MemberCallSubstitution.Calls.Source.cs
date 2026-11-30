@@ -169,16 +169,6 @@ static partial class MemberCallSubstitution
         if (instance && !node.Super.HasValue && !refs.TryResolveClrOwner(ownerToken, out _, out _)
             && node.Instance.Overrides.HasValue && !node.HasIdentity(out _, out _))
         {
-            // A selected authored Kotlin declaration owns its virtual slot, even when
-            // its CLR spelling also names an intrinsic on a mapped ancestor.
-            // The selected implementation can belong to a referenced base rather
-            // than the receiver owner. Its ID, not an override-edge search, owns
-            // that declaration; the later owner binder closes its construction.
-            var authoredReference = refs.TryDeclarationIdentity(selectedId, out _, out var declaringOwner, out _, out _)
-                && !refs.TryDeclarationClrBinding(selectedId, out _)
-                && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null;
-            if (selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true || authoredReference))
-                return null;
             var renamed = node.Method.OrDefault();
             var directArguments = owner.Args ?? Array.Empty<TypeNode>();
             var inheritedSignature = (refs.DeclarationOverrideParameters(selectedId) ?? declarationSignature)?
@@ -206,6 +196,15 @@ static partial class MemberCallSubstitution
                         $"{SupertypeGraph.TypeKey(candidate.Owner)}.{candidate.Member}->{candidate.Binding.Intrinsic}")));
             if (distinct.Count == 1)
             {
+                // Protect the selected Kotlin slot from this native substitution,
+                // not from the independent lowerings below when no slot matched.
+                // A referenced implementation may belong to a base; its exact ID
+                // owns that declaration and the later binder closes its owner.
+                var authoredReference = refs.TryDeclarationIdentity(selectedId, out _, out var declaringOwner, out _, out _)
+                    && !refs.TryDeclarationClrBinding(selectedId, out _)
+                    && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null;
+                if (selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true || authoredReference))
+                    return null;
                 var chosen = distinct[0];
                 owner = new TypeNode.Fqn(chosen.Owner.Name, chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray());
                 ownerToken = memberOwner = chosen.Owner.Name;
