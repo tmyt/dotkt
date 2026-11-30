@@ -15,6 +15,9 @@ internal interface StarProjectionModule
 @kotlin.clr.ClrTypeAlias("System.Reflection.MethodInfo")
 @PublishedApi
 internal interface StarProjectionMethod {
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "ReturnType")
+    val returnType: StarProjectionType
+
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsVirtual")
     val isVirtual: Boolean
 
