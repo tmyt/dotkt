@@ -29,6 +29,22 @@ internal class ClrListBuilder<E>(private val elements: ArrayList<E>) : AbstractM
         modCount++
         return old
     }
+
+    // Keep the backing list's snapshot-before-mutation semantics when the argument is a live view of us.
+    private inline fun bulk(mutate: () -> Boolean): Boolean {
+        access.checkMutable()
+        val before = size
+        try { return mutate() }
+        finally { if (before != size) modCount++ }
+    }
+
+    override fun addAll(elements: Collection<E>): Boolean = bulk { this.elements.addAll(elements) }
+    override fun addAll(index: Int, elements: Collection<E>): Boolean = bulk {
+        AbstractList.checkPositionIndex(index, size)
+        this.elements.addAll(index, elements)
+    }
+    override fun removeAll(elements: Collection<E>): Boolean = bulk { this.elements.removeAll(elements) }
+    override fun retainAll(elements: Collection<E>): Boolean = bulk { this.elements.retainAll(elements) }
 }
 
 private class BuiltList<E>(private val elements: ArrayList<E>) : AbstractList<E>(), RandomAccess {
