@@ -9,6 +9,9 @@ class CollectionFactoryPackingTests {
     private fun <T> importedRows(values: ArrayList<Array<Array<T>>>): NestedArrayRows<Array<T>> =
         NestedArrayRows<Array<T>>(values)
 
+    private fun <T> importedRowsFromFactory(): NestedArrayRows<Array<T>> =
+        NestedArrayRows<Array<T>>(emptyNestedArrayValues<Array<T>>())
+
     @TestAttribute
     fun kotlinListPreservesErasedElementsAndNativeArrayIdentity() {
         val readers = packElement(reader(true))
@@ -45,6 +48,10 @@ class CollectionFactoryPackingTests {
         val item = arrayOf(1, 2)
         val values = arrayListOf(arrayOf(item))
         check(importedRows(values).values === values)
+        val factoryRows = importedRowsFromFactory<Int>()
+        check(factoryRows.values.isEmpty())
+        factoryRows.values.add(arrayOf(item))
+        check(factoryRows.values[0][0] === item)
     }
 
     @TestAttribute

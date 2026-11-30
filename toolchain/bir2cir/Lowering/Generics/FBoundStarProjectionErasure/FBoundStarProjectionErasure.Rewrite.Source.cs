@@ -314,7 +314,11 @@ static partial class FBoundStarProjectionErasure
             BirCallStatic value => value._innerFactoryArguments.OrDefault(), _ => false };
         var nestedNative = witness && PreservesNestedNativeWitnessHead(argument, state.Projection)
             && (sourceId != null ? NeedsMaterialPrimary(index) : ClrMemberResolution.HasInvariantGenericUse(call, index, state.References));
-        var projected = state.Projection.Rewrite(argument, bound, preserveArrayShape: preserveArray || elementWitness,
+        // A selected invariant signature such as List<U[]> needs the same array
+        // argument as a class construction; an erased U would change its result ABI.
+        var invariantArray = witness && HasRepresentableArrayArgument(argument)
+            && (sourceId != null ? NeedsMaterialPrimary(index) : ClrMemberResolution.HasInvariantGenericUse(call, index, state.References));
+        var projected = state.Projection.Rewrite(argument, bound, preserveArrayShape: preserveArray || elementWitness || invariantArray,
             preserveConstructedHead: nestedNative
                 || witness && !ContainsExistentialProjection(argument)
                 && (PreservesNativeWitnessHead(argument, state.Projection)

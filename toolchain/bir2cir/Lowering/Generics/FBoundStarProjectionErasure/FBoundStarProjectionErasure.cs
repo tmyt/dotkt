@@ -717,6 +717,10 @@ static partial class FBoundStarProjectionErasure
         type is TypeNode.Fqn { Args: null, Name: "kotlin.Unit" or "void" or "System.Void" };
 
 
+    static bool HasRepresentableArrayArgument(TypeNode argument) =>
+        StripSourceNullability(argument) is TypeNode.Array array
+        && !GenericArrayStorageLowering.NeedsStorage(array, hasVariableWitness: true);
+
     static TypeNode RewriteType(TypeNode type, CarrierProjectionContext context, bool boundDeclaration = false,
         bool preserveConstructedHead = false, bool preserveArrayShape = false, bool sourceOverrideOwner = false)
     {
@@ -743,8 +747,7 @@ static partial class FBoundStarProjectionErasure
                 var implicitRole = frame == null ? context.Values?.ApplicationRole(application.Name,
                     NullableRepresentationFrame.Role.Ordinary) ?? NullableRepresentationFrame.Role.Ordinary : (NullableRepresentationFrame.Role?)null;
                 var implicitArray = implicitRole is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable
-                    && StripSourceNullability(argument) is TypeNode.Array array
-                    && !GenericArrayStorageLowering.NeedsStorage(array, hasVariableWitness: true);
+                    && HasRepresentableArrayArgument(argument);
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
                     || context.NativeProofs?.ExactTypeArgument(application.Name, index) == true;
                 // A native construction consumes a CLR argument, not the opaque value
