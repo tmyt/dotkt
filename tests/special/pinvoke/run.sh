@@ -79,11 +79,11 @@ bash "$ROOT/tests/run-ilverify.sh" "$PRODUCER_DLL" "$CONSUMER_DLL" "$KOTLIN_CSHA
 cir_dir="$ROOT/tests/special/pinvoke/producer/obj/Release/net10.0/cir"
 jq -s -e '
   [.[] | .. | objects | select(.pinvoke != null and .name != null)] as $imports |
-  ($imports | length) == 13 and
+  ($imports | length) == 14 and
   all($imports[];
     .extern == true and (.body | length) == 0 and
     ((.mods.external // false) == false) and
     all(.attrs[]?; .attr.name != "System.Runtime.InteropServices.DllImportAttribute"))
-' "$cir_dir"/*.cir.json >/dev/null || die "BIR external + DllImport facts did not become thirteen bodyless CIR pinvoke descriptors"
+' "$cir_dir"/*.cir.json >/dev/null || die "BIR external + DllImport facts did not become the expected bodyless CIR pinvoke descriptors"
 
 info "PASS  Kotlin/C# DllImport emits exact MethodImport metadata, executes, and round-trips through dll2klib"

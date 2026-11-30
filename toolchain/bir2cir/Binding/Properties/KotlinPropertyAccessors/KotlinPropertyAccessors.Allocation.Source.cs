@@ -59,7 +59,7 @@ static partial class KotlinPropertyAccessors
             foreach (var method in methods)
                 // Preserve a narrower physical identity authored earlier.
                 if (TryIdentity(method, out var name, out var kind) && method.Name.OrDefault() == name)
-                    SetPhysicalName(method, PhysicalName(name, kind));
+                    SetPhysicalName(method, method.SelectedClrAccessorName ?? PhysicalName(name, kind));
             var removed = new List<BirPropertyDeclaration>();
             foreach (var property in properties)
                 if (!AllocateProperty(property, methods, stripIdentity: false)) removed.Add(property);

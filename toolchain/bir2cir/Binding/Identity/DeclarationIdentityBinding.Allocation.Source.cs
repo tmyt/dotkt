@@ -14,7 +14,8 @@ static partial class DeclarationIdentityBinding
 
     internal static IReadOnlyDictionary<string, string> AllocatePhysicalNames(
         IReadOnlyList<BirFileDeclaration> physicalProjectionRoots,
-        out IReadOnlySet<string> semanticCarrierIds, IDictionary<string, string> displacedNames = null)
+        out IReadOnlySet<string> semanticCarrierIds, IDictionary<string, string> displacedNames = null,
+        ReferenceMetadataIndex refs = null)
     {
         var rows = new List<NameAllocationRow>();
         void Methods(IEnumerable<BirFunctionDeclaration> methods, string owner, string package,
@@ -48,12 +49,12 @@ static partial class DeclarationIdentityBinding
                 Methods(owner.Methods.OrEmpty(), owner.Name.OrDefault() ?? facade + "/<anonymous>", null,
                     owner.Generated.OrDefault(), owner.Kind.OrDefault());
         }
-        return AllocatePhysicalNamesCore(rows, out semanticCarrierIds, displacedNames);
+        return AllocatePhysicalNamesCore(rows, out semanticCarrierIds, displacedNames, refs);
     }
 
     static IReadOnlyDictionary<string, string> AllocatePhysicalNamesCore(
         IReadOnlyList<NameAllocationRow> allDeclarations, out IReadOnlySet<string> semanticCarrierIds,
-        IDictionary<string, string> displacedNames)
+        IDictionary<string, string> displacedNames, ReferenceMetadataIndex refs)
     {
         var declarations = allDeclarations.Where(declaration => declaration.Id != null).ToArray();
         var carrierIds = new HashSet<string>(StringComparer.Ordinal);
@@ -170,6 +171,10 @@ static partial class DeclarationIdentityBinding
         // silently rename. The final check still rejects irreconcilable contracts.
         var rowsByOwner = allDeclarations.GroupBy(d => d.Owner).ToDictionary(g => g.Key, g => g.ToArray());
         var byId = declarations.ToLookup(d => d.Id);
+        // A C# extension marker and its implementation wrapper expose the
+        // same member; use its source accessor role even on a physical-only copy.
+        NameAllocationRow SourceOf(NameAllocationRow d) =>
+            d.Id != null && d.Generated ? byId[AllocationIdentity(d.Id)].FirstOrDefault() ?? d : d;
         var completed = new HashSet<string>(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         void AllocateOwner(string owner)
@@ -178,12 +183,25 @@ static partial class DeclarationIdentityBinding
             if (!visiting.Add(owner)) throw new InvalidOperationException($"Cyclic override name allocation for '{owner}'");
             var rows = rowsByOwner[owner];
             var baseBound = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var d in rows.Where(d => !d.Generated && d.Id != null))
+            // An object expression has a generated owner but user-authored overrides.
+            foreach (var d in rows.Where(d => !d.FixedGeneratedName && d.Id != null && d.OverrideIds.Length != 0))
             {
                 var ancestors = d.OverrideIds.SelectMany(id => byId[id]).Where(a => a.Owner != owner).ToArray();
                 foreach (var a in ancestors) AllocateOwner(a.Owner);
                 var classSlots = ancestors.Where(a => !a.InterfaceOwner).ToArray();
                 if (classSlots.Length != 0) baseBound.Add(d.Id);
+                else if (!d.HasBaseSlot && d.ExplicitName == null && !d.IndependentName && refs != null
+                    && (d.Accessor != null || d.Name == d.SourceName))
+                {
+                    foreach (var id in d.OverrideIds)
+                    {
+                        if (byId.Contains(id) || !refs.TryDeclarationSignatureSlot(id, out var slot, requireOverridable: true)
+                            || slot.IsInterface || slot.SignatureAllocated) continue;
+                        baseBound.Add(d.Id);
+                        if (d.Name != slot.Name) Displace(d.Id, slot.Name);
+                        break;
+                    }
+                }
                 // Do not leave a derived ReuseSlot method on its old name: it
                 // could silently override the sibling that retained that name.
                 var inherited = (classSlots.Length == 0 ? ancestors : classSlots)
@@ -198,14 +216,16 @@ static partial class DeclarationIdentityBinding
             {
                 var members = group.DistinctBy(d => d.Generated ? (d.Owner, d.Id, d.Name) : (d.Owner, d.Id, d.SourceName)).ToArray();
                 int Priority(NameAllocationRow d) => d.FixedGeneratedName || d.Id == null || d.HasBaseSlot || baseBound.Contains(d.Id)
-                    || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface ? 1 : 0;
+                    || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface
+                        || d.Generated && SourceOf(d).Accessor != null ? 1 : 0;
                 var ordered = members.OrderByDescending(Priority).ThenBy(d => d.Accessor != null)
                     .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
                 foreach (var move in ordered.Skip(1))
                 {
                     if (Priority(move) == 2) continue;
-                    var stem = move.Accessor != null
-                        ? "prop_" + move.Accessor + "<" + move.Property + ">"
+                    var source = SourceOf(move);
+                    var stem = source.Accessor != null
+                        ? "prop_" + source.Accessor + "<" + source.Property + ">"
                         : "fun<" + move.Name + ">" + StableSuffix(AllocationIdentity(move.Id));
                     var name = stem;
                     for (var n = 1; !occupied.Add((name, move.Sig)); n++) name = stem + "$" + n;

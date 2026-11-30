@@ -98,7 +98,7 @@ static partial class KotlinPropertyAccessors
             };
             foreach (var method in methods)
                 if (TryIdentity(method, out var sourceName, out var kind) && method.Name.OrDefault() == sourceName)
-                    SetPhysicalName(method, PhysicalName(sourceName, kind));
+                    SetPhysicalName(method, method.SelectedClrAccessorName ?? PhysicalName(sourceName, kind));
             foreach (var property in properties) AllocateProperty(property, methods, stripIdentity: false);
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.FrozenSourceFact) Walk(slot.Value);

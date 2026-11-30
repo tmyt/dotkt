@@ -176,10 +176,17 @@ static partial class CompanionExtensionBinding
                 setterSignature = Signature(parts.Setter, setterName, markerSimple, specialName: true);
             }
             var getterSignature = Signature(parts.Getter, getterName, markerSimple, specialName: true);
+            // The marker group's PropertyDef must follow the allocated signature
+            // MethodDefs, not the tentative C# extension spellings above.
+            var association = parts.Getter.PropertyAssociation.OrDefault() ?? parts.SourceName;
+            getterSignature.PropertyAssociation = association;
+            if (setterSignature != null) setterSignature.PropertyAssociation = association;
             signatures.Add(getterSignature);
             if (setterSignature != null) signatures.Add(setterSignature);
             var property = new BirPropertyDeclaration {
-                Name = parts.SourceName, Type = BirGraphValue.CopyType(parts.Getter.Ret.Value), Get = getterName,
+                Name = parts.SourceName, PropertyAssociation = association,
+                KotlinAccessors = setterSignature == null ? new[] { "get" } : new[] { "get", "set" },
+                Type = BirGraphValue.CopyType(parts.Getter.Ret.Value), Get = getterName,
                 GetSig = AccessorSignature(getterSignature), GetRet = BirGraphValue.CopyType(getterSignature.Ret.Value),
                 GetMethodArity = getterSignature.TypeParams.OrEmpty().Length,
                 Set = setterSignature == null ? OptionalField<string>.Null : setterName,

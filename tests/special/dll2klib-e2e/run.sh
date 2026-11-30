@@ -466,6 +466,8 @@ dotnet "$ILEMIT_DLL" "$OUT/explicit-slot-il" ExplicitSlotProbe \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
 	"$OUT/explicit-slot-cir/explicit-slot-probe.cir.json"
 write_runtimeconfig "$OUT/explicit-slot-il" ExplicitSlotProbe
+jq -e 'any(.types[]; (.name | endswith(".DerivedProperty")) and any(.properties[]?; .name == "Value" and .get == "Value"))' \
+    "$OUT/explicit-slot-cir/explicit-slot-probe.cir.json" >/dev/null || die "override lost its selected native accessor name"
 cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS" "$OUT/explicit-slot-il/"
 explicit_slot_actual="$(dotnet "$OUT/explicit-slot-il/ExplicitSlotProbe.dll")"
 [[ "$explicit_slot_actual" == "463" ]] \

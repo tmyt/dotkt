@@ -224,9 +224,13 @@ static partial class KotlinOverrideSlotBridge
                 }).ToArray();
                 header.Ret=result;
                 if (parameters!=null) header.TypeParams=parameters;
+                // Calling the DIM virtually would redispatch to the unrelated class
+                // member if its signature also captures the implementation's own slot.
+                var dispatch=virtualCall && !(property && HasFinalSourceCollision(definition,declaration,member,
+                    descriptor.Arity.Value,sourceParameters,result,context,true));
                 bridge=BuildBridgeSource(declaration,header,slotParameters.Select(SignatureValueTypes.Of).ToArray(),slotReturn,
                     $"dotkt${(property ? "$dimprop" : "$dimmethod")}${SafeName(name)}${ordinal++}",
-                    context.IsValue,context.References,callOwner,virtualCall,member,physicalImplementation:true,declarationSignature:callSignature);
+                    context.IsValue,context.References,callOwner,dispatch,member,physicalImplementation:true,declarationSignature:callSignature);
                 for (var index=0;index<slotParameters.Length;index++)
                     bridge.Params.Value[index].Type=BirGraphValue.CopyType(slotParameters[index]);
                 if (!property) RoundtripMetadata.AddSourceMethodIdentity(bridge,name);

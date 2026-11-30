@@ -23,6 +23,7 @@ static void VerifyDll(string path)
     var expected = new Dictionary<string, (int Import, int Impl)>(StringComparer.Ordinal)
     {
         ["add"] = (0x0240, 0x0080),
+        ["difference_i32"] = (0x0100, 0x0080),
         ["increment"] = (0x0100, 0x0080),
         ["none"] = (0x0100, 0x0080),
         ["ansi"] = (0x0102, 0x0080),
@@ -46,6 +47,11 @@ static void VerifyDll(string path)
         var import = method.GetImport();
         if (import.Module.IsNil) continue;
         var name = metadata.GetString(method.Name);
+        if (metadata.GetString(import.Name) == "difference_i32")
+        {
+            Require(name != "difference_i32", "the managed import should yield its name to the explicit method");
+            name = "difference_i32";
+        }
         Require((method.Attributes & (MethodAttributes.Static | MethodAttributes.PinvokeImpl)) ==
                 (MethodAttributes.Static | MethodAttributes.PinvokeImpl),
             $"{name} is not a static PinvokeImpl MethodDef");

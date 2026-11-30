@@ -1547,7 +1547,8 @@ of the SAME name on one type: reflection-driven .NET libraries group candidate m
 pair (Newtonsoft's `SerializeObject` silently returned `{}`, and the round-trip back threw).
 
 Accessors normally use `get_Name` / `set_Name`. A native base override keeps the selected CLR accessor name,
-even when a Kotlin function would otherwise take that same signature. The function keeps its Kotlin name;
+even when a Kotlin function would otherwise take that same signature. The function is still called by its
+original name in Kotlin, but its CLR MethodDef has a distinct name;
 when it implements a distinct interface slot, the implementation is mapped explicitly. A freely named accessor
 that collides with a reserved function name may itself receive a distinct physical name instead.
 The CLR Property row identifies its actual MethodDefs through MethodSemantics, not their spelling.

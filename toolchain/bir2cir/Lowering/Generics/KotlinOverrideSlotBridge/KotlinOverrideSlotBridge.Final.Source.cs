@@ -274,8 +274,11 @@ static partial class KotlinOverrideSlotBridge
             }
             if (!needsSignature && definition.Kind == "class" && selectedBody == null
                 && IsNativeSlotOwner(slot.DescriptorSpec.Name, defs, refs.HasDotKtOwner))
-                DeclarationSignatureIdentity.RecordSelectedPhysicalSlot(implementation.Source,
-                    Descriptor(),slot.IsInterface);
+            {
+                var nativeDescriptor = Descriptor();
+                nativeDescriptor.RewriteOwnTypeFieldsInPlace((_, _, type) => context.Physical(type));
+                DeclarationSignatureIdentity.RecordSelectedPhysicalSlot(implementation.Source, nativeDescriptor,slot.IsInterface);
+            }
             if (!needsSignature && !needsProperty && !needsInterface && !needsBase) return;
             if (!slot.IsInterface)
             {

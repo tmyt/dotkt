@@ -14,7 +14,8 @@ static partial class KotlinPropertyAccessors
     sealed record FinalProperty(Func<string> Name, Action<string> Rename, string Association, string Signature,
         FinalAccessor[] Accessors);
 
-    internal static void FinalizePhysicalProperties(IReadOnlyList<BirFileDeclaration> roots)
+    internal static void FinalizePhysicalProperties(IReadOnlyList<BirFileDeclaration> roots,
+        IReadOnlyDictionary<string, string> displacedNames = null)
     {
         // Resolve associations in each actual file before combining file facades.
         foreach (var owners in roots.GroupBy(root => root.FileClass.OrDefault() ?? "<file>"))
@@ -50,7 +51,7 @@ static partial class KotlinPropertyAccessors
                                 })).ToArray()));
                 }
             }
-            AllocateFinalPropertyNames(rows);
+            AllocateFinalPropertyNames(rows, displacedNames);
             foreach (var property in properties) { property.KotlinAccessors = default; property.PropertyAssociation = default; }
         }
 
@@ -100,7 +101,8 @@ static partial class KotlinPropertyAccessors
         return setter?.ExplicitName != null ? setter.Name : null;
     }
 
-    static void AllocateFinalPropertyNames(IReadOnlyList<FinalProperty> properties)
+    static void AllocateFinalPropertyNames(IReadOnlyList<FinalProperty> properties,
+        IReadOnlyDictionary<string, string> displacedNames = null)
     {
         foreach (var group in properties.GroupBy(property =>
             (Name: property.Name() ?? throw new InvalidOperationException("property has no name"), property.Signature)))
@@ -127,6 +129,9 @@ static partial class KotlinPropertyAccessors
                     }
                 if (candidate.ExplicitName != null) property.Rename(candidate.ExplicitName);
                 else if (candidate.IsBridge) property.Rename(group.Key.Name + "$bridge$" + DeclarationIdentityBinding.StableSuffix(property.Association));
+                else if (property.Accessors.FirstOrDefault(m => m.Identity != null
+                    && displacedNames?.ContainsKey(m.Identity) == true) is {} moved)
+                    property.Rename(moved.Name);
             }
             var remaining = allocation.GroupBy(candidate => candidate.Property.Name()
                     ?? throw new InvalidOperationException("property has no physical name")).Where(names => names.Count() > 1).ToArray();

@@ -176,6 +176,8 @@ public class BidirectionalTests
         Assert.That(BidirectionalStaticAlpha.answer(2), Is.EqualTo(42));
         Assert.That(BidirectionalStaticBeta.answer(), Is.EqualTo(84));
         Assert.That(BidirectionalStaticAlpha.echo<string, string>("typed"), Is.EqualTo("typed"));
+        Assert.That(BidirectionalStaticAlpha.label, Is.EqualTo("alpha"));
+        Assert.That(BidirectionalStaticAlpha.get_label(), Is.EqualTo("function"));
         Assert.That(LibraryKt.bidirectionalStaticCalls(), Is.EqualTo("42:42:84:ok:7:9:11"));
 
         static MethodInfo[] Implementations(string name) => typeof(BidirectionalStaticAlpha).Assembly.GetTypes()

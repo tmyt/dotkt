@@ -171,7 +171,7 @@ static void WritePropertySlots(string path, string refPack)
     var owner = mod.DefineType("PropertySlots.Base", TypeAttributes.Public);
     owner.AddInterfaceImplementation(face.CreateType());
     owner.DefineDefaultConstructor(MethodAttributes.Public);
-    var getter = owner.DefineMethod("FetchValue", slot, integer, Type.EmptyTypes);
+    var getter = owner.DefineMethod("Value", slot, integer, Type.EmptyTypes);
     var il = getter.GetILGenerator();
     il.Emit(OpCodes.Ldc_I4_1);
     il.Emit(OpCodes.Ret);

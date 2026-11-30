@@ -228,6 +228,11 @@ class RoundtripSurfaceTests {
 
     @TestAttribute
     fun referencedVarOverValSetterUsesTheGetterPropertyAllocation() {
+        val base: roundtrip.memberextensionsurface.DisplacedSlotBase = object : roundtrip.memberextensionsurface.DisplacedSlotBase() {
+            override fun read(): Int = 3
+        }
+        ClassicAssert.AreEqual(1, base.reserved())
+        ClassicAssert.AreEqual(3, base.read())
         val value = RemappedMutableProperty()
         ClassicAssert.AreEqual(2, value.size)
         value.size = 9

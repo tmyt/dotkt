@@ -8,6 +8,11 @@ import System.IntPtr
 import System.UIntPtr
 import kotlin.clr.ClrRef
 
+@DllImportAttribute("dotkt_pinvoke_probe")
+external fun difference_i32(left: Int, right: Int): Int
+@kotlin.clr.ClrName("difference_i32")
+fun managedSum(left: Int, right: Int): Int = left + right
+
 @DllImportAttribute(
     "dotkt_pinvoke_probe",
     EntryPoint = "add_i32",

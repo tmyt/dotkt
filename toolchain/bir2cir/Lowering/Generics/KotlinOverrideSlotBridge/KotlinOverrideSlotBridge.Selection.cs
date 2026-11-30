@@ -204,7 +204,7 @@ static partial class KotlinOverrideSlotBridge
                 {
                     // Only a not-yet-allocated declaration needs its default.
                     // An existing physical name may come from a selected base or interface slot.
-                    descriptorMember = KotlinPropertyAccessors.PhysicalName(propertyName, accessorKind);
+                    descriptorMember = slot.Source?.SelectedClrAccessorName ?? KotlinPropertyAccessors.PhysicalName(propertyName, accessorKind);
                 }
                 var slotHasDefault = supIsInterface && !slot.Abstract
                     && slot.BodyPresent;
