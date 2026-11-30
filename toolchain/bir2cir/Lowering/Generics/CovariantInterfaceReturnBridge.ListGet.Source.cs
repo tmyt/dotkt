@@ -55,14 +55,19 @@ static partial class CovariantInterfaceReturnBridge
         foreach (var owner in definitions.Values) Ensure(owner);
         return new(() => { foreach (var completion in completions) completion(); });
 
-        SourceListProvider Parent(TypeNode.Fqn application)
+        SourceListProvider Parent(TypeNode.Fqn application, out TypeNode.Fqn referencedBase)
         {
+            referencedBase = null;
             if (application == null) return null;
-            if (!definitions.TryGetValue(application.Name, out var parent)) return null;
+            if (!definitions.TryGetValue(application.Name, out var parent))
+            {
+                referencedBase = application;
+                return null;
+            }
             Ensure(parent);
             if (providers.TryGetValue(parent.Name, out var provider)) return provider with { Owner = application };
             return parent.Declaration.Base.OrDefault() is TypeNode.Fqn next
-                ? Parent((TypeNode.Fqn)SubstOwnerTvs(next, application.Args ?? [])) : null;
+                ? Parent((TypeNode.Fqn)SubstOwnerTvs(next, application.Args ?? []), out referencedBase) : null;
         }
 
         void Ensure(SourceDefinition owner)
@@ -87,9 +92,9 @@ static partial class CovariantInterfaceReturnBridge
             var implementation = implementations[0];
             var sourceSelf = new TypeNode.Fqn(owner.Name, owner.OwnArguments.Length == 0 ? null : owner.OwnArguments);
             var baseType = owner.Declaration.Base.OrDefault() as TypeNode.Fqn;
-            var parent = Parent(baseType);
-            var inherited = parent == null && baseType != null && refs != null
-                ? refs.CompilerInterfaceBaseTarget(baseType, ListGetContract, ListGetMatches) : null;
+            var parent = Parent(baseType, out var referencedBase);
+            var inherited = parent == null && referencedBase != null && refs != null
+                ? refs.CompilerInterfaceBaseTarget(referencedBase, ListGetContract, ListGetMatches) : null;
             IBirExpression baseCall = parent != null ? new BirCallInstance {
                 OwnerType = parent.Owner, Method = parent.Matches.Name, Recv = new BirThis(), Virtual = false, Super = true,
                 Sig = new TypeNode[] { matchesInput }, Ret = matchesResult,

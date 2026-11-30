@@ -7,6 +7,7 @@ static class ListGetDispatchChecks
 {
     public static void Run()
     {
+        NativeListGetKt.checkErasedListGetFaces();
         var inherited = new Inherited();
         Equal("source", NativeListGetKt.listGetStar(inherited, 0));
         Equal(1, inherited.getCalls());

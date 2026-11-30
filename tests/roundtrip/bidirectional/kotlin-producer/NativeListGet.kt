@@ -1,3 +1,5 @@
+import roundtrip.inheritedabstractcollections.*
+
 open class NativeGetList : AbstractList<String>() {
     private var calls = 0
     override val size: Int get() = 1
@@ -26,3 +28,19 @@ fun listGetString(value: Any): String = (value as List<String>)[0]
 @Suppress("UNCHECKED_CAST")
 fun listGetObject(value: Any): Any? = (value as List<Any?>)[0]
 fun listGetSize(value: Any): Int = (value as List<*>).size
+
+private open class ListGetMiddle : ErasedEntries()
+private class ListGetLeaf : ListGetMiddle() {
+    override fun get(index: Int): CursorEntry<Any?>? = super.get(index)
+}
+
+// Both JIT and AOT must take a positive source path: a checked native
+// Entry<object> return cannot carry TextEntry's Entry<string> value.
+fun checkErasedListGetFaces() {
+    val readonly = ListGetLeaf()
+    val list: List<*> = readonly
+    check(list[0] === TextEntry && list[1] == null && readonly.reads == 2)
+    val writable = ErasedMutableEntries()
+    val mutable: MutableList<*> = writable
+    check(mutable[0] === TextEntry && mutable[1] == null && writable.reads == 2)
+}
