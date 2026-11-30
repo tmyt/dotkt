@@ -41,6 +41,33 @@ static partial class ForeignStarProjectionBinding
             "nullable classifier did not capture its original operand once before the null branch");
         Require(refs.TryForeignStarMethod(list, "get_Count", null, 0, Array.Empty<TypeNode>(),
             out _, out _, out var token, out _, out _, out _, out _, out _), "actual framework Count was not selectable");
+        foreach (var element in new TypeNode[] { new TypeNode.Nullable(String), new TypeNode.Nullable(Int) })
+        {
+            var collection = new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { element });
+            foreach (var member in new[] { "Remove", "Contains" })
+            {
+                Require(refs.TryForeignStarMethod(collection, member, null, 0, new[] { element },
+                    out _, out _, out _, out var selectedName, out _, out _, out _, out _)
+                    && selectedName == member, "closed nullable owner slot was peeled before substitution");
+                Require(!refs.TryForeignStarMethod(collection, member, null, 0,
+                    new TypeNode[] { new TypeNode.Fqn("System.Guid") },
+                    out _, out _, out _, out _, out _, out _, out _, out _),
+                    "nullable owner substitution admitted an unrelated parameter type");
+            }
+        }
+        var annotatedOwnerSlot = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
+        foreach (var argument in new TypeNode[] { new TypeNode.Star(), new TypeNode.Projection("in", String) })
+            Require(refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer", new[] { argument }),
+                "Equals", null, 0, new TypeNode[] { annotatedOwnerSlot, annotatedOwnerSlot },
+                out _, out _, out _, out _, out _, out _, out _, out _),
+                "nullable annotation hid an already-selected owner slot's declaration identity");
+        Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IDictionary", new TypeNode[] { String, Int }),
+            "ContainsKey", null, 0, new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("type", 1)) },
+            out _, out _, out _, out _, out _, out _, out _, out _),
+            "annotated distinct owner slots were conflated");
+        Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.ICollection", new TypeNode[] { new TypeNode.Nullable(Int) }),
+            "Remove", null, 0, new[] { Int }, out _, out _, out _, out _, out _, out _, out _, out _),
+            "nullable value construction was conflated with its nonnullable argument");
         foreach (var statement in statements.Skip(2))
         {
             var expression = ((BirExpressionStatement)statement).Expr.Value;

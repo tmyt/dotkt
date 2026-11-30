@@ -352,6 +352,11 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   read-only preference applies only when both represent the same element closure. MutableCollection Count selects
   its eligible mutable Collection contract, not an unrelated read-only one. Existential List Count and indexed access
   prefer an eligible generic List view over raw IList storage.
+  The inherited Kotlin `AbstractList.equals` and `AbstractMutableList.equals` use the
+  receiver's virtual size and iterator, even if a subclass implements another CLR list
+  interface. A Kotlin skeletal peer likewise keeps its own iterator. For a foreign
+  list, equality reads Count and the generic enumerator's Current from the selected
+  list contract; a raw-only IList uses its non-generic contract.
   Existential MutableList Count, indexed reads, and default emptiness instead select its eligible mutable
   `IList<T>` contract and that interface's `ICollection<T>` parent. Readonly List faces do not participate,
   even for the same element type. Raw `IList` is used only when no eligible generic mutable List view exists;

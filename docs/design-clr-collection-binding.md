@@ -96,6 +96,10 @@ CLR arity in a referenced owner's spelling must not hide its native enumeration 
 
 ## Member behavior
 
+When Kotlin selects a class's virtual `get`, including inside the inherited `AbstractList` iterator,
+the call uses that declaration's Kotlin return type. An explicitly selected CLR indexer has its own
+return type and can reject a value that Kotlin's erased getter can return.
+
 Members with direct BCL equivalents are substituted from stdlib metadata, for example `size` to `Count` and indexed access to the CLR indexer. Members without a one-to-one BCL operation retain real Kotlin bodies that use bound primitive members. This keeps stdlib policy in the stdlib rather than adding symbol recognition to the compiler.
 
 A declared Kotlin `iterator()` keeps its virtual slot whether abstract or concrete, in the current module or a
