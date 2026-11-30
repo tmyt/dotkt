@@ -6,6 +6,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Calls through Kotlin collection subinterfaces retain nullable element types when binding inherited CLR operations (#2098).
+- CLR conversion operators can be called explicitly from Kotlin with an exact target selector, including return-only overloads and checked conversions (#1468). Kotlin implicit conversions and `as`/`is` are unchanged.
 - A Kotlin collection builder can inherit the implementations of `add` and `remove` from a mutable list base without failing CLR type loading (#2095).
 
 ## 0.9.36 (2026-11-28)

@@ -12,6 +12,8 @@ static partial class NetInteropBinding
             if (node == null || node is IBirExecutablePayload) return node;
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             var result = node switch {
+                BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
+                    => LowerProjectedConversion(call, references),
                 BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMember.HasValue == true
                     => LowerProjectedComparison(call, references, ++comparisonSite),
                 BirCallStatic call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
@@ -111,13 +113,18 @@ static partial class NetInteropBinding
     static OptionalField<T> ValueOnly<T>(OptionalField<T> value) => value.HasValue ? value : default;
     static OptionalField<SourceTypeVector> ForeignSignature(SourceCall call, bool isStatic)
         => !isStatic && call.Signature.HasValue ? OptionalField<SourceTypeVector>.Of(SourceTypeVector.Create(call.Signature.Value)) : default;
+    static void MarkSourceReferenceOperands(IBirExpression[] operands, TypeNode[] signature)
+    {
+        if (operands.Length == signature.Length)
+            for (int i = 0; i < operands.Length; i++)
+                if (operands[i] is BirArrayGet indexed && SignatureValueTypes.Of(signature[i]) is TypeNode.ByRef)
+                    indexed.SourceClrBoundary = true;
+    }
+
     static BirGraphValue LowerCall(SourceCall call, ReferenceMetadataIndex refs)
     {
-        if (call.Arguments.OrDefault() is { } operands && (call.Signature.OrDefault() ?? call.Shapes.OrDefault()) is { } signatureBeforeBinding &&
-            operands.Length == signatureBeforeBinding.Length)
-            for (int i = 0; i < operands.Length; i++)
-                if (operands[i] is BirArrayGet indexed && SignatureValueTypes.Of(signatureBeforeBinding[i]) is TypeNode.ByRef)
-                    indexed.SourceClrBoundary = true;
+        if (call.Arguments.OrDefault() is { } operands && (call.Signature.OrDefault() ?? call.Shapes.OrDefault()) is { } signatureBeforeBinding)
+            MarkSourceReferenceOperands(operands, signatureBeforeBinding);
         if (call.ExternalMember.HasValue)
         {
             if (!call.Static) return LowerSelectedExternalMember(call, refs);
