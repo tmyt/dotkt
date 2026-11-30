@@ -6,6 +6,7 @@ static partial class BottomCollectionNativeViews
 {
     internal static void NullableViewSelfTest()
     {
+        OpaqueFlowSelfTest();
         static void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Nullable collection views: " + message); }
         var integer = new TypeNode.Fqn("kotlin.Int");
@@ -52,6 +53,9 @@ static partial class BottomCollectionNativeViews
         }
 
         var definitions = SynthDefsFile(ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
+        foreach (var method in definitions.Types.Single(type => type.Name == Runtime).Methods.Value.Where(method => method.Name.StartsWith("TrySource", StringComparison.Ordinal)))
+            Require(method.Body.Value.Last() is CirReturn { Value.Value: CirIsInstanceReference },
+                "a safe canonical cast returned a Boolean test instead of its reference");
         foreach (var name in new[] { CollectionStorage, ListStorage })
         {
             var view = definitions.Types.Single(type => type.Name == name);

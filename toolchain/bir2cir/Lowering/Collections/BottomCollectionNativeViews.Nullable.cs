@@ -80,23 +80,14 @@ static partial class BottomCollectionNativeViews
     internal static void MaterializeNullableCrossings(BirFileDeclaration root, ReferenceMetadataIndex refs)
     {
         if (!refs.HasDotKtOwner("kotlin.collections.Collection")) return;
-        Walk(new BirGraphSlot(() => root, _ => throw new InvalidOperationException("Cannot replace a file")), false, false);
-        void Walk(BirGraphSlot slot, bool sourceRecovery, bool opaque)
+        Walk(root);
+        void Walk(BirGraphValue node)
         {
-            var node = slot.Value;
             if (node is null or IBirExecutablePayload) return;
-            if (node is BirFunctionDeclaration or BirConstructor or IBirTypeDeclaration)
-                sourceRecovery = opaque = false;
-            var recoveryCall = KotlinCollectionClassifierLowering.IsSourceRecoveryCall(node);
-            var recovery = sourceRecovery || recoveryCall;
-            opaque |= recoveryCall;
-            // Only an actual object slot can carry an unchanged native result.
-            // A typed temporary still requires the checked source-storage view.
-            if (node is BirVariable variable && !ObjectSlot(variable.Type.OrDefault())
-                || node is BirValueBlock block && block.Type.HasValue && !ObjectSlot(block.Type.Value)) opaque = false;
-            var hereOpaque = opaque;
-            node.VisitOwnChildSlots((_, role, child) => Walk(child,
-                role == BirGenericFrameRole.Lexical && recovery, role == BirGenericFrameRole.Lexical && hereOpaque));
+            node.VisitChildren(Walk);
+            if (KotlinCollectionClassifierLowering.IsSourceRecoveryCall(node)
+                && TypedPhysicalValueCoercion.Arguments(node) is { Length: > 0 } recovered)
+                PlanOpaqueCollectionOperand((BirGraphValue)recovered[0]);
             var declaration = ForeignDeclarationFacts.Read(node);
             var args = TypedPhysicalValueCoercion.Arguments(node);
             if (args != null && declaration?.MemberRef?.ParameterTypes.OrDefault() is { } parameters
@@ -104,19 +95,6 @@ static partial class BottomCollectionNativeViews
                 for (var index = 0; index < args.Length; index++)
                     if (TryNullableTarget(parameters[index], out var target))
                         args[index] = ViewCall(refs, args[index], target, crossingCheck: true);
-            if (!sourceRecovery || node is not IBirExpression || declaration?.DeclaredReturn is not { } result
-                || !TryNullableTarget(result, out var native)) return;
-            // The checked source-recovery edge consumes the real native result
-            // as object. Do not first restate it as the erased source interface.
-            node.RewriteOwnTypeFieldsInPlace((field, _, type) => field is "ret" or "dynRet" or "sty" ? native : type);
-            if (opaque)
-            {
-                node.OpaqueCollectionResult = native;
-                return;
-            }
-            var imported = ViewCall(refs, (IBirExpression)node, native, sourceStorage: true, crossingCheck: true);
-            imported.ImportedCollectionView = native;
-            slot.Replace(imported);
         }
     }
 

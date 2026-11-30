@@ -1339,13 +1339,14 @@ static partial class TypedPhysicalValueCoercion
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
             case BirInstanceOrNull value:
+                var exactSafe = value.ExactNativeCollectionTarget.OrDefault();
+                value.ExactNativeCollectionTarget = default;
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } safe)
                     value.E = Field(Expression(safe));
-                if (value.ExactNativeCollectionTarget.OrDefault() is {} exactSafe
+                if (exactSafe != null
                     && NativeCollectionView(value.E.OrDefault(), exactSafe, scope, index, safe: true, sourceStorage: true) is {} storedSafe)
                 {
                     value.E = Field(storedSafe);
-                    value.ExactNativeCollectionTarget = default;
                 }
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index, safe: true) is {} collectionSafe)
                     value.E = Field(collectionSafe);
@@ -1354,13 +1355,14 @@ static partial class TypedPhysicalValueCoercion
             case BirConcat value:
                 foreach (var part in value.Parts.OrEmpty()) ValidateNativePointerConversion(ExprType(Graph(part), scope, index), Object); break;
             case BirCast value:
+                var exactView = value.ExactNativeCollectionTarget.OrDefault();
+                value.ExactNativeCollectionTarget = default;
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } converted)
                     value.E = Field(Expression(converted));
-                if (value.ExactNativeCollectionTarget.OrDefault() is {} exactView
+                if (exactView != null
                     && NativeCollectionView(value.E.OrDefault(), exactView, scope, index, sourceStorage: true) is {} storedView)
                 {
                     value.E = Field(storedView);
-                    value.ExactNativeCollectionTarget = default;
                 }
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index) is {} collectionView)
                     value.E = Field(collectionView);

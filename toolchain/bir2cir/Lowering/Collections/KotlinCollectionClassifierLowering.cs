@@ -17,7 +17,7 @@ static partial class KotlinCollectionClassifierLowering
         if (node.CollectionSourceRecovery) return true;
         var member = ForeignDeclarationFacts.Read(node)?.MemberRef;
         return member?.DeclaringType.OrDefault() is TypeNode.Fqn owner
-            && (owner.Name == RuntimeOwner && member.Name.OrDefault() is CastCandidate or SourceValue
+            && (owner.Name == RuntimeOwner && member.Name.OrDefault() is CastCandidate or "kotlinCollectionStorageCastCandidate" or SourceValue
                 || owner.Name == BottomCollectionNativeViews.Runtime && member.Name.OrDefault() == "Source");
     }
 
