@@ -298,6 +298,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val off = node?.startOffset ?: return CompilerMessageLocation.create(fe.name)
 		if (off < 0) return CompilerMessageLocation.create(fe.name)
 		val lc = fe.getLineAndColumnNumbers(off)
+		if (lc.line < 0 || lc.column < 0) return CompilerMessageLocation.create(fe.name)
 		return CompilerMessageLocation.create(fe.name, lc.line + 1, lc.column + 1, null)
 	}
 

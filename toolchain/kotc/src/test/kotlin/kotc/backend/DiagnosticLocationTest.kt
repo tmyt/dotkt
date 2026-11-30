@@ -55,4 +55,18 @@ class DiagnosticLocationTest {
         assertNull(BirEmitter().locationOf(node(0)))
         assertNull(BirEmitter().sourcePosition(node(0)))
     }
+
+    @Test
+    fun unmappableOffsetKeepsFileOnlyLocation() {
+        val emitter = BirEmitter().apply {
+            fileEntry = NaiveSourceBasedFileEntryImpl("Offsets.kt", intArrayOf(), 0, 0)
+        }
+        val node = node(0)
+        val location = emitter.locationOf(node)!!
+        assertEquals("Offsets.kt", location.path)
+        assertEquals(-1, location.line)
+        assertEquals(-1, location.column)
+        assertEquals(BirDeclarationPosition("Offsets.kt"), emitter.sourcePosition(node))
+        assertNull(emitter.sourcePoint(node))
+    }
 }
