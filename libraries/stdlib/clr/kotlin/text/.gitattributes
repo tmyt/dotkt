@@ -1,0 +1,2 @@
+# Preserve the exact upstream generator's whitespace in hash-pinned tables.
+_*.kt eol=lf whitespace=-blank-at-eol
