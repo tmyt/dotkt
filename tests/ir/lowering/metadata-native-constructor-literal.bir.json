@@ -48,6 +48,20 @@
           "args":[{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":3}]}],
         "delegationSig":[{"t":"fqn","name":"LiteralTag"}]
       }]
+    },
+    {
+      "name":"FacadeHolder", "kind":"class", "base":null,
+      "interfaces":[], "fields":[], "methods":[],
+      "ctors":[{"params":[{"name":"value","type":{"t":"fqn","name":"FacadeLiteralBase"}}],"body":[]}]
+    },
+    {
+      "name":"NestedFacadeLiteral", "kind":"class", "base":{"t":"fqn","name":"FacadeHolder"},
+      "interfaces":[], "fields":[], "methods":[],
+      "ctors":[{"params":[],"body":[],"thisArgs":null,
+        "baseArgs":[{"k":"new","type":{"t":"fqn","name":"FacadeLiteralBase"},
+          "argTypes":[{"t":"fqn","name":"kotlin.Int"}],
+          "args":[{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":3}]}],
+        "delegationSig":[{"t":"fqn","name":"FacadeLiteralBase"}]}]
     }
   ],
   "refTypes": []

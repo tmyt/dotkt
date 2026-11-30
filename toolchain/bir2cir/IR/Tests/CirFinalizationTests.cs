@@ -109,6 +109,16 @@ static class CirFinalizationTests
         var nested = new CirNewClr { Type = new TypeNode.Fqn("NativeOuter"),
             MemberRef = Constructor(new TypeNode.Fqn("NativeOuter"), new TypeNode.Fqn("NativeBase")),
             Args = [New(selected)] };
+        var sourceValue = new CirLocal { Name = "existing" };
+        var utf16 = new AttributeArgument.Utf16Value([0x0041, 0xd800, 0]);
+        var wide = new AttributeArgument.Int64Value(long.MaxValue);
+        var tuple = new TypeNode.Fqn("System.Tuple`3", [new TypeNode.Fqn("System.Object"),
+            new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int64")]);
+        var mixed = new CirNew { Type = tuple, MemberRef = new MemberRefNode(MemberRefNode.Kinds.Ctor,
+            "System.Runtime", tuple, ".ctor", 0, MemberRefNode.Void, MemberRefNode.Instance,
+            [new TypeNode.Tv("type", 0), new TypeNode.Tv("type", 1), new TypeNode.Tv("type", 2)]),
+            Args = [sourceValue, new CirConstant { Type = new TypeNode.Fqn("kotlin.String"), Value = utf16 },
+                new CirConstant { Type = new TypeNode.Fqn("kotlin.Long"), Value = wide }] };
         var input = new CirFileDeclaration { FileClass = "MetadataLiteralSlots", Fields = [], Methods = [],
             Types = [new CirTypeDeclaration { Kind = CirTypeKind.Class, Name = "Derived", Ctors = new[] {
                 new CirConstructor { Params = [], Body = [], BaseCtorRef = selected, BaseArgs = new ICirExpression[] { Literal() },
@@ -123,6 +133,7 @@ static class CirFinalizationTests
                             LocalCtorIndex = 0, ArgTypes = new[] { physical }, Args = [Literal()] } },
                         new CirExpressionStatement { Expr = new CirNew { Type = new TypeNode.Fqn("LocalFacade"),
                             LocalCtorIndex = 0, ArgTypes = new[] { facade }, Args = [Literal()] } },
+                        new CirExpressionStatement { Expr = mixed },
                     } },
                 new CirConstructor { Params = [], Body = [], DelegationSig = new[] { facade },
                     ThisArgs = new ICirExpression[] { Literal() } },
@@ -151,6 +162,13 @@ static class CirFinalizationTests
         Native(((CirNew)statements[4].Expr).Args[0]);
         Native(((CirNew)statements[5].Expr).Args[0]);
         Facade(((CirNew)statements[6].Expr).Args[0]);
+        var mixedOutput = (CirNew)statements[7].Expr;
+        if (!Equals(mixedOutput.Args[0], sourceValue)
+            || mixedOutput.Args[1] is not CirConstant { Type: TypeNode.Fqn { Name: "string" or "System.String" } } text
+            || !ReferenceEquals(text.Value, utf16)
+            || mixedOutput.Args[2] is not CirConstant { Type: TypeNode.Fqn { Name: "long" or "System.Int64" } } number
+            || !ReferenceEquals(number.Value, wide))
+            throw new InvalidOperationException("Mixed constructor positions changed a nonliteral or UTF16/Int64 payload");
         Facade(constructors[1].ThisArgs.Value[0]);
         Native(constructors[2].ThisArgs.Value[0]);
         if (!ReferenceEquals(((CirNew)statements[0].Expr).MemberRef.Value, selected)
