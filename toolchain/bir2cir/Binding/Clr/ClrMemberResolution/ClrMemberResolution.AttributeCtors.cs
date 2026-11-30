@@ -74,9 +74,10 @@ static partial class ClrMemberResolution
         TypeNode InContract(TypeNode node) => node is TypeNode.Mod modifier
             ? modifier with { Of = InContract(modifier.Of) }
             : ((TypeNode.Fqn)node) with { Assembly = contract };
-        var reference = ClrMemberReferences.MemberRefOf(refs, null, ctor, MemberRefNode.Kinds.Ctor, owner, null);
+        // This is the framework's MethodDef, not a Kotlin declaration with a shipped twin.
+        var reference = ClrMemberReferences.MetadataDeclaration(refs, ctor, (TypeNode.Fqn)attribute.Attr);
         return attribute with { ArgTypes = attribute.ArgTypes.Select(InContract).ToArray(),
-            MemberRef = reference with { ParameterTypes = reference.ParameterTypes.Select(InContract).ToArray() } };
+            MemberRef = reference with { Assembly = contract, ParameterTypes = reference.ParameterTypes.Select(InContract).ToArray() } };
     }
 
     static MemberRefNode ResolveAppliedAttributeCtor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode.Fqn attrFqn, string assembly, IReadOnlyList<TypeNode> arguments, string nativeKey = null)
