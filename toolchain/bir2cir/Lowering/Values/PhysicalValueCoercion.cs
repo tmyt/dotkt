@@ -37,9 +37,10 @@ static partial class PhysicalValueCoercion
     internal static void ValidateNativePointerConversion(TypeNode source, TypeNode target)
     {
         if (source == null || target == null || IsVoid(target)) return;
-        if ((source is TypeNode.FnPtr || target is TypeNode.FnPtr)
-            && BirTypeLowering.CanonicalPhysicalSlotType(source) != BirTypeLowering.CanonicalPhysicalSlotType(target))
-            throw new InvalidOperationException("bir2cir: a native function-pointer value requires its exact signature; boxing and checked casts are not supported"
+        var kind = source is TypeNode.FnPtr || target is TypeNode.FnPtr ? "function-pointer"
+            : source is TypeNode.Ptr || target is TypeNode.Ptr ? "data-pointer" : null;
+        if (kind != null && BirTypeLowering.CanonicalPhysicalSlotType(source) != BirTypeLowering.CanonicalPhysicalSlotType(target))
+            throw new InvalidOperationException($"bir2cir: a native {kind} value requires its exact signature; boxing and checked casts are not supported"
                 + $" (source={TypeNode.ToJson(source)}, target={TypeNode.ToJson(target)})");
     }
 

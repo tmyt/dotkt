@@ -364,6 +364,7 @@ expect_pointer_shape_failure() {
 expect_pointer_shape_failure generic "cannot occupy a CLR generic argument"
 expect_pointer_shape_failure star "has no exact CLR pointee signature"
 expect_pointer_shape_failure function "cannot occupy a CLR generic argument"
+expect_pointer_shape_failure safe-cast "native data-pointer value requires its exact signature"
 
 expect_constraint_failure class ReferenceConstraintBox "reference type"
 expect_constraint_failure struct StructConstraintBox "value type"
