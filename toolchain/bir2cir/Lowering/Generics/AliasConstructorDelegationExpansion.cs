@@ -34,7 +34,7 @@ sealed partial class AliasConstructorDelegationExpansion
             }
         bool IsAlias(string owner) => owner != null && (definitions.ContainsKey(owner) || refs.Aliases.ContainsKey(owner));
         var expansion = new AliasConstructorDelegationExpansion(definitions, refs);
-        void Consume(BirGraphValue node, string owner = null, string baseOwner = null, bool metadataExpression = false)
+        void Consume(BirGraphValue node, string owner = null, string baseOwner = null)
         {
             if (node is BirClassDefinition type)
             {
@@ -44,19 +44,18 @@ sealed partial class AliasConstructorDelegationExpansion
             if (node is BirNew construction && IsAlias((construction.Type.OrDefault() as TypeNode.Fqn)?.Name))
             {
                 expansion.PreserveCollectionCopy(construction);
-                if (!metadataExpression) construction.ConstructorDeclarationId = default;
+                if (!carryForReference) construction.ConstructorDeclarationId = default;
             }
             if (!carryForReference && node is BirConstructor constructor && IsAlias(constructor.ThisArgs.HasValue ? owner : baseOwner))
                 constructor.DelegationDeclarationId = default;
-            node.VisitOwnChildSlots((field, _, slot) => Consume(slot.Value, owner, baseOwner,
-                metadataExpression || (carryForReference && ((node is BirConstructor && field is "preStmts" or "baseArgs" or "thisArgs")
-                    || (node is BirFieldDeclaration && field == "init")))));
+            node.VisitChildren(child => Consume(child, owner, baseOwner));
         }
         // Capture the same selected fact for outgoing runtime payloads in both
         // modes. The final reference boundary consumes only its remaining IR.
-        // RefBodySquash retains constructor prologues and field initializers.
-        // Their selected identities must reach the exact metadata binder;
-        // body/default/inline and all runtime consumption stay at the old clock.
+        // A metadata prologue can materialize a planned/default/inline expression
+        // after this walk. Keep its selected source declaration through those
+        // snapshots until the actual metadata binder consumes it. Runtime alias
+        // expansion still consumes the identity at its original source clock.
         foreach (var file in files) Consume(file);
         foreach (var alias in definitions.Values) TypedCallEvalLowering.Apply(alias, isValue);
         if (carryForReference)

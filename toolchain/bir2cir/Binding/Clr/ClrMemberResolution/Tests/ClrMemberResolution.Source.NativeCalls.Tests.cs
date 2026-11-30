@@ -129,6 +129,40 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(metadataConstruction.Args.Value, metadataArguments)
                 && ReferenceEquals(metadataConstruction.Args.Value[0], metadataOperand),
                 "metadata constructor binding remapped the declaring frame, closed its open slots or replaced its operand");
+
+            foreach (var sourceInteger in new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Array(new TypeNode.Fqn("kotlin.Int")) })
+            foreach (var metadata in sourceInteger is TypeNode.Array ? new[] { true } : new[] { false, true, false })
+            {
+                // This core-only universe has no stdlib aliases. Preserve its
+                // explicit frame in both modes; real alias substitution is
+                // covered by the stdlib-backed emitted metadata regression.
+                var expectedInteger = sourceInteger;
+                var expectedCallback = new TypeNode.Fqn("System.Func`1", new TypeNode[] { expectedInteger });
+                var callback = new BirNewClosure { ClosureType = new TypeNode.Fqn("MetadataCallback"), Method = "invoke",
+                    Captures = Array.Empty<IBirExpression>(), FuncType = new TypeNode.Fn(false, sourceInteger, Array.Empty<TypeNode>()) };
+                var callbackArguments = new IBirExpression[] { callback };
+                var lazy = new BirNew { Type = new TypeNode.Fqn("System.Lazy`1", new TypeNode[] { sourceInteger }),
+                    Args = callbackArguments, ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.Func`1", new TypeNode[] { sourceInteger }) },
+                    MemberSignature = new TypeNode[] { new TypeNode.Fqn("System.Func`1", new TypeNode[] { typeTv }) } };
+                var callbackFile = new BirFileDeclaration { FileClass = "NativeMetadataCallback", Types = Array.Empty<IBirTypeDeclaration>(),
+                    Methods = new[] { new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(), Ret = unit,
+                        Body = new IBirStatement[] { Evaluate(lazy) } } } };
+                Apply(callbackFile, references, localTypes, metadata);
+                Need(callback.DotktDelegateSlot.Value == expectedCallback,
+                    $"selected constructor slot crossed the wrong metadata/runtime frame (metadata={metadata}, actual={TypeNode.ToJson(callback.DotktDelegateSlot.Value)}, expected={TypeNode.ToJson(expectedCallback)})");
+                MaterializeDelegateSlots(new PhysicalDelegateDeclarations(), callbackFile, references, localTypes, metadataBuild: metadata);
+                var function = BirTypeLowering.LowerPhysicalType(callback.FuncType.Value, references.Aliases, references.IsValueType,
+                    references.PhysicalTypeNames, false, localTypes, refBuild: metadata, nullableFrames: references.NullableTypeFrames);
+                if (function is TypeNode.Fn fn) function = BirTypeLowering.DelegateFqnOf(fn);
+                Need(!callback.DotktDelegateSlot.IsPresent, "metadata delegate slot was not consumed");
+                Need(SameDelegate(callback.DelegateCtorRef.Value.DeclaringType.Value, expectedCallback)
+                    && callback.DelegateCtorRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var constructorElement] }
+                    && constructorElement == expectedInteger,
+                    $"metadata delegate constructor changed its selected frame: {TypeNode.ToJson(callback.DelegateCtorRef.Value.DeclaringType.Value)}");
+                Need(SameDelegate(function, expectedCallback), $"metadata delegate function changed its frame: {TypeNode.ToJson(function)}");
+                Need(ReferenceEquals(lazy.Args.Value, callbackArguments) && ReferenceEquals(lazy.Args.Value[0], callback)
+                    && callbackFile.Types.Value.Length == 0, "metadata delegate materialization changed owning arguments or added an unnecessary adapter");
+            }
             Need(upper.MemberRef.Value.Name.Value == "ToUpperInvariant" && upper.ResolvedMemberReturn.Value == text
                 && upper.DelegateCtorRef.HasValue && ReferenceEquals(upper.Recv.Value, upperReceiver)
                 && joined.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text })

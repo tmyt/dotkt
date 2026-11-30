@@ -1,0 +1,6 @@
+# The selected constructor and its exact callback must use the SAME metadata argument,
+# not Lazy<kotlin.Int> with Func<System.Int32>. The natural method remains metadata-shaped.
+# A void-to-Unit adapter's singleton field is also a metadata declaration,
+# not the shipped runtime twin of that same field.
+?any(.[] | .types[]? | .methods[]? | .. | objects; ir_matches({"k":"staticField","fieldRef":{"kind":"field","assembly":"DotKt.Private.Stdlib","declaringType":{"t":"fqn","name":"kotlin.Unit"},"name":"INSTANCE","returnType":{"t":"fqn","name":"kotlin.Unit"}}}))
+?any(.[] | .types[]? | select(.name == "MetadataDelegateConstructor") | .ctors[]? | .. | objects; ir_matches({"k":"new","memberRef":{"declaringType":{"t":"fqn","name":"System.Lazy`1","args":[{"t":"fqn","name":"kotlin.Int"}]},"parameterTypes":[{"t":"fqn","name":"System.Func`1","args":[{"t":"tv","scope":"type","i":0}]}]},"args":[{"k":"newClosure","funcType":{"t":"fqn","name":"System.Func`1","args":[{"t":"fqn","name":"kotlin.Int"}]},"delegateCtorRef":{"declaringType":{"t":"fqn","name":"System.Func`1","args":[{"t":"fqn","name":"kotlin.Int"}]}}}]}))

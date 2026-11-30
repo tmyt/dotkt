@@ -109,7 +109,7 @@ static partial class ClrMemberResolution
             if (arguments?.Length == physicalReference.ParameterTypes.Length)
                 for (var index = 0; index < arguments.Length; index++)
                     MarkDelegateSlot((BirGraphValue)arguments[index], SupertypeGraph.SubstOwnerTvs(
-                        physicalReference.ParameterTypes[index], ownerArguments ?? []), bindingReferences, bindingLocalTypes);
+                        physicalReference.ParameterTypes[index], ownerArguments ?? []), bindingReferences, bindingLocalTypes, metadataBuild: true);
         }
         else StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, Array.Empty<TypeNode>(), selected,
             ownerArguments ?? Array.Empty<TypeNode>());

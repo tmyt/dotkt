@@ -6,3 +6,6 @@
 -"delegationDeclarationId"
 -"memberSignature"
 -"name":"System.Collections.Generic.List"
+# A delegation evaluation plan also survives as one actual initialization, with
+# both default/supplied readers reusing that value rather than duplicating it.
+?any(.[] | .types[]? | select(.name == "PlannedDerived") | .ctors[]?; (.baseArgs | length) == 2 and .baseArgs[0].k == "local" and .baseArgs[1].k == "local" and .baseArgs[0].name == .baseArgs[1].name and ([.. | objects | select(.k? == "new" and .memberRef.declaringType.name? == "kotlin.collections.ArrayList`3")] | length) == 1)
