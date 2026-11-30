@@ -40,6 +40,10 @@ private fun <T> packedGenericValue(value: T): T =
     ObliviousBox<MutableList<out T>>(mutableListOf(value)).Value[0]
 
 private class FactoryArrayHolder<E>(val values: ArrayList<E>)
+private class NullableElementHolder<E>(val values: ArrayList<E?>)
+
+private fun <T> holdNullableElements(values: ArrayList<Array<T>?>): NullableElementHolder<Array<T>> =
+    NullableElementHolder(values)
 
 private fun <T> holdGenericArray(value: Array<T>): FactoryArrayHolder<Array<T>> =
     FactoryArrayHolder(arrayListOf(value))
@@ -66,6 +70,9 @@ fun verifyCollectionFactoryPacking() {
     check(heldNullableElements.values[0][0] == null && heldNullableElements.values[0][1] == 7)
     check(holdNullableGenericArray(ints).values[0] === ints)
     check(holdNullableGenericArray<Int>(null).values[0] == null)
+    val nullableSlots = arrayListOf<Array<Int>?>(ints, null)
+    val heldSlots = holdNullableElements(nullableSlots)
+    check(heldSlots.values === nullableSlots && heldSlots.values[0] === ints && heldSlots.values[1] == null)
     check(holdProjectedGenericArray(ints).values[0] === ints)
     check(holdStarArray(ints).values[0] === ints)
 
