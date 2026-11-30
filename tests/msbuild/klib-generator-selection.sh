@@ -10,11 +10,16 @@ other="$fixture/$(basename "$original")"
 
 check() {
     local tool=$1 expected=$2 log
-    log=$(dotnet msbuild "$project" -t:DotKtGenerateReferenceKlibs "-p:DotKtDll2Klib=$tool" -v:minimal) || {
+    log=$(dotnet msbuild "$project" -t:DotKtGenerateReferenceKlibs "-p:DotKtDll2Klib=$tool" -v:normal) || {
         echo "$log" >&2; return 1;
     }
     local ran=no
-    if grep -Fq 'dll2klib:' <<<"$log"; then ran=yes; fi
+    if grep -Fq 'dll2klib:' <<<"$log"; then
+        ran=yes
+        if ! grep -Fq "dotnet \"$tool\" --out" <<<"$log" || ! grep -Fq 'KLIB(s) up to date' <<<"$log"; then
+            echo "wrong generator or unnecessary regeneration: $log" >&2; return 1
+        fi
+    fi
     [[ $ran == "$expected" ]] || { echo "expected generator run=$expected for $tool: $log" >&2; return 1; }
 }
 check "$other" yes
