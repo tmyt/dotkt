@@ -225,8 +225,11 @@ static partial class FBoundStarProjectionErasure
             IBirTypeDeclaration value => value.Params.HasValue, _ => false,
         };
         var function = node as BirFunctionDeclaration;
+        // IR copies annotations onto inherited interface views. A copied intrinsic describes
+        // the original binding, not the CLR signature of this Kotlin abstract declaration.
         var nativeMethod = context.Values?.HasNativeMethodSignature(physicalSignature,
-            attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }),
+            function?.FakeOverride.OrDefault() != true
+                && attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }),
             function?.Overrides.OrEmpty().Select(edge => edge.Owner.OrDefault()) ?? Enumerable.Empty<TypeNode>()) == true;
         var reified = node switch { BirCast value => value.ReifiedTypeOperand.OrDefault(),
             BirInstanceOrNull value => value.ReifiedTypeOperand.OrDefault(), _ => false };

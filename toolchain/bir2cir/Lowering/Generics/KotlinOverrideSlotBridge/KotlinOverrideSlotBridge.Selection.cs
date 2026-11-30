@@ -240,6 +240,19 @@ static partial class KotlinOverrideSlotBridge
         var cls = implementingTypeView.Definition;
         if (refs == null) return;
         var supArgs = spec.Args ?? Array.Empty<TypeNode>();
+        ILookup<string, TypeNode.Fqn> reachedApplications = null;
+        TypeNode.Fqn DescriptorApplication(TypeNode.Fqn marker)
+        {
+            if (phase == Phase.PhysicalBridges)
+            {
+                if (spec.Name == marker.Name) return spec;
+                reachedApplications ??= SupertypeGraph.Reachable(new Def { Interfaces = [spec] }, defs, refs)
+                    .ToLookup(edge => edge.spec.Name, edge => edge.spec, StringComparer.Ordinal);
+                var candidates = reachedApplications[marker.Name].Take(2).ToArray();
+                if (candidates.Length == 1) return candidates[0];
+            }
+            return (TypeNode.Fqn)sourceMapping.Slot(marker);
+        }
         foreach (var impl in methods.ToList())
         {
             if (suspendValues && !impl.Suspend) continue;
@@ -535,11 +548,11 @@ static partial class KotlinOverrideSlotBridge
                         && markerBinding.Intrinsic != null)
                     {
                         // `owner` remains the pristine Kotlin declaration identity so the exact lookup above can
-                        // distinguish nullable constructed overloads. The MethodImpl descriptor is physical: erase
-                        // each reified owner argument before lowering its alias. In particular,
+                        // distinguish nullable constructed overloads. The MethodImpl descriptor belongs to the
+                        // reached physical application, which may use a different element representation. In particular,
                         // Comparable<Int?> selects compareTo(Int?) semantically but implements the collapsed
                         // non-generic System.IComparable.CompareTo(object) face physically.
-                        var materializedOwner = (TypeNode.Fqn)sourceMapping.Slot(owner);
+                        var materializedOwner = DescriptorApplication(owner);
                         selectedDescriptorOwner = new TypeNode.Fqn(materializedOwner.Name, materializedOwner.Args?.Select(argument =>
                             NullableGenericErasure.EraseArgument(argument, isValue)).ToArray());
                         descriptorMember = markerBinding.Intrinsic;

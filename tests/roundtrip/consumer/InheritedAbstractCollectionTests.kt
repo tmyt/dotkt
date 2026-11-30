@@ -11,6 +11,19 @@ private class ImportedMutableEntries : MutableEntries()
 private class ImportedBase : LibraryBase()
 
 class InheritedAbstractCollectionTests {
+    private fun checkConstructedInterfaceElementStorage() {
+        val rows = KeyEntries()
+        val keys: EntryKeys = rows
+        val declared: IndexedEntries<CursorEntry<Any?>> = keys
+        @Suppress("UNCHECKED_CAST")
+        val stored = TextEntry as CursorEntry<Any?>
+        rows.add(0, stored)
+        check((declared[0] as Any) === TextEntry)
+        val next = CompatibleEntry()
+        check((rows.set(0, next) as Any) === TextEntry)
+        check(rows.removeAt(0) === next && rows.size == 0)
+    }
+
     @TestAttribute
     fun importedAbstractSetBaseRetainsItsSourceArityAndOverrides() {
         val original = ImportedSet()
@@ -25,6 +38,7 @@ class InheritedAbstractCollectionTests {
 
     @TestAttribute
     fun importedGenericAbstractListPreservesElementFrames() {
+        checkConstructedInterfaceElementStorage()
         val entries = ImportedEntries()
         val list: List<*> = entries
         val cursor = list.iterator()

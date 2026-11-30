@@ -74,6 +74,11 @@ static partial class NullableRepresentationDemand
                 foreach (var iface in owner.View.Interfaces.OfType<TypeNode.Fqn>())
                 {
                     if (policy.OwnsValueSlots(iface.Name) || !policy.HasNativeConstraint(iface)) continue;
+                    // A Kotlin interface publishes its own abstract slots as well as the native
+                    // superinterface. Their element storage and native type argument can differ.
+                    if (owner.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(owner.View.Name))
+                        foreach (var tv in (iface.Args ?? []).OfType<TypeNode.Tv>().Where(v => v.Scope == "type"))
+                            owner.Signature.Add(tv, RepresentationRole.Storage);
                     BirGraphNameFields.VisitTypeNodes(iface, node => {
                         if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } application ||
                             policy.OwnsValueSlots(application.Name) || !policy.HasNativeConstraint(application)) return;

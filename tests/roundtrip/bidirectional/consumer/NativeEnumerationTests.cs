@@ -72,6 +72,14 @@ public class NativeEnumerationTests
     {
         AssertEnumeration(NativeEnumerationKt.localInheritedEnumerationSet(), "local");
         AssertEnumeration(NativeEnumerationKt.referencedInheritedEnumerationSet(), "referenced");
+        IList<roundtrip.inheritedabstractcollections.CursorEntry<object>> rows =
+            new roundtrip.inheritedabstractcollections.KeyEntries();
+        var first = new roundtrip.inheritedabstractcollections.CompatibleEntry();
+        rows.Insert(0, first);
+        Assert.That(rows[0], Is.SameAs(first));
+        AssertEnumeration<roundtrip.inheritedabstractcollections.CursorEntry<object>>(rows, first);
+        rows.RemoveAt(0);
+        Assert.That(rows.Count, Is.Zero);
     }
 
     [Test]

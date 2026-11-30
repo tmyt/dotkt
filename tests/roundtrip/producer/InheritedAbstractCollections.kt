@@ -19,6 +19,33 @@ open class LibraryList<T>(private val elements: List<T>) : AbstractList<T>() {
 
 interface CursorEntry<T>
 object TextEntry : CursorEntry<String>
+class CompatibleEntry : CursorEntry<Any?>
+
+interface IndexedEntries<T> : MutableList<T> { override fun get(index: Int): T }
+interface EntryKeys : IndexedEntries<CursorEntry<Any?>>
+class KeyEntries : AbstractMutableList<CursorEntry<Any?>>(), EntryKeys {
+    private var entry: CursorEntry<Any?>? = null
+    override val size get() = if (entry == null) 0 else 1
+    override fun get(index: Int): CursorEntry<Any?> {
+        check(index == 0)
+        return checkNotNull(entry)
+    }
+    override fun add(index: Int, element: CursorEntry<Any?>) {
+        check(index == 0 && entry == null)
+        entry = element
+    }
+    override fun set(index: Int, element: CursorEntry<Any?>): CursorEntry<Any?> {
+        val old = get(index)
+        entry = element
+        return old
+    }
+    override fun removeAt(index: Int): CursorEntry<Any?> {
+        val old = get(index)
+        entry = null
+        return old
+    }
+}
+
 open class ErasedEntries : AbstractList<CursorEntry<Any?>?>() {
     var reads = 0
     override val size get() = 2
