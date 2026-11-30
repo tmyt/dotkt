@@ -805,6 +805,7 @@ internal static class BirGraphDom
                 case "arity": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "selectedPublicDeclaration": break;
                 case "physicalDeclarationId": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirOverride at {source.GetPath()}");
             }
@@ -816,6 +817,7 @@ internal static class BirGraphDom
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
             PhysicalDeclarationId = Field<string>(fields, "physicalDeclarationId", value => value!.GetValue<string>()),
         };
     }

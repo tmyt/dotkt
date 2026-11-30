@@ -14,4 +14,6 @@ class ExportedCovariantIndexer : VirtualIndexers.NominalGrid() {
 }
 
 fun importedInheritedIndex(keys: roundtrip.indexedinterfaces.IndexedKeys): String = keys[0]
+fun nativeReadonlyIndex(keys: List<String>): String = keys[0]
 fun nativeMutableIndex(keys: MutableList<String>): String = keys[0]
+fun importedNarrowRead(reader: roundtrip.indexedinterfaces.ExportedReader): String = reader.read()

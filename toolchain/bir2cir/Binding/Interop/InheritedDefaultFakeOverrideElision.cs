@@ -7,7 +7,7 @@ using DotKt.Cir;
 static partial class InheritedDefaultFakeOverrideElision
 {
     public static void Apply(BirFileDeclaration root, Action<BirFunctionDeclaration> retireActual,
-        Func<BirOverride, int, bool> isProjectedDeclaration = null)
+        Func<BirOverride, int, bool> isPublishedDeclaration = null)
     {
         // Selection is per file and last declaration wins, including a later
         // non-interface shadow. Current owning type placement is flat.
@@ -26,6 +26,9 @@ static partial class InheritedDefaultFakeOverrideElision
             {
                 var method = methods[index];
                 if (!method.FakeOverride.OrDefault()) continue;
+                if (isPublishedDeclaration != null && method.Overrides.OrEmpty().Any(edge =>
+                    edge.SelectedPublicDeclaration.OrDefault() && isPublishedDeclaration(edge, method.TypeParams.OrEmpty().Length)))
+                    method.FacadeModalityFlags |= KotlinFacadeModality.InheritedPublicDeclaration;
                 // A method-generic Kotlin property is exposed by its accessor MethodDefs, not a CLR Property row.
                 // Its inherited obligations already have declaring slots. Don't count the transitive override
                 // edges or choose one here: normal interface inheritance retains *all* the original slots.
@@ -39,14 +42,7 @@ static partial class InheritedDefaultFakeOverrideElision
                     && edges.All(edge => edge.Kind.OrDefault() == "method" && edge.DeclarationId.HasValue)
                     && edges.Select(edge => edge.DeclarationId.Value).Distinct(StringComparer.Ordinal).Count() == 1;
                 if (!method.InheritedImplementation.HasValue && !inheritedProperty && !inheritedMethod)
-                {
-                    // A retained physical interface slot must not be a new Kotlin declaration
-                    // on reimport when its original declaration is already visible by inheritance.
-                    if (isProjectedDeclaration != null && method.Abstract.OrDefault() && !method.PropertyAssociation.HasValue
-                        && method.Overrides.OrEmpty().Any(edge => isProjectedDeclaration(edge, method.TypeParams.OrEmpty().Length)))
-                        method.Generated = true;
                     continue;
-                }
                 if (KotlinPropertyAccessors.TryIdentity(method, out _, out var role) && method.PropertyAssociation.HasValue)
                 {
                     if (!removedAccessors.TryGetValue(method.PropertyAssociation.Value, out var roles))

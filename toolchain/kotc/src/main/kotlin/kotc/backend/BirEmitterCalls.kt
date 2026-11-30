@@ -75,7 +75,6 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.util.classId
 import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
-import org.jetbrains.kotlin.ir.util.collectRealOverrides
 import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
@@ -923,12 +922,15 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
 			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 			selectedTarget.correspondingPropertySymbol == null && rendered.method == selectedTarget.name.asString()) {
-			val declaration = selectedTarget.collectRealOverrides().singleOrNull()
-			if (declaration != null && declaration.overriddenSymbols.isNotEmpty()) {
+			val declaration = selectedTarget.inheritedRedeclaration()
+			if (declaration != null) {
 				val owner = declaration.parent as? IrClass
 				val id = declarationIdForPhysicalAllocation(declaration)
-				if (owner != null && id != null)
-					return rendered.copy(ownerType = ownerSpec(owner, dispatchReceiver(call)?.type), declarationId = id)
+				val receiver = dispatchReceiver(call)?.type
+				if (owner != null && id != null && receiver != null) {
+					val application = correspondingSupertypeInstantiation(receiver, owner, allowCapturedArguments = true, requireUnique = true)
+					if (application != null) return rendered.copy(ownerType = birType(application), declarationId = id)
+				}
 			}
 			if (selectedTarget.typeParameters.isNotEmpty()) {
 				val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
