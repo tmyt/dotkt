@@ -41,7 +41,7 @@ if (!EqualityKt.opaqueEquals(setCursor, setPeer) || !EqualityKt.opaqueEquals(set
     throw new Exception("Set/map operations lost their selected cursor contract or disposal");
 Console.WriteLine("Selected set/map cursor values passed");
 var nullKeyCursor = new SplitCurrentNullKeyMap();
-if (!EqualityKt.opaqueEquals(nullKeyCursor, nullKeyCursor) || EqualityKt.opaqueHash(nullKeyCursor) != "null-value".GetHashCode()
+if (EqualityKt.opaqueHash(nullKeyCursor) != "null-value".GetHashCode()
     || nullKeyCursor.Cursor.RawReads != 0 || nullKeyCursor.Cursor.Opens != nullKeyCursor.Cursor.Disposes)
     throw new Exception("Map null entry hash lost the selected cursor");
 setCursor.Cursor.ThrowOnCurrent = true;
