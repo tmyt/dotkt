@@ -178,33 +178,44 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal NativeSignatureReader.Signature NativeMethodSignature(MethodBase method) => _nativeSignatures.Method(method);
     internal NativeSignatureReader.Signature MetadataMethodSignature(MethodBase method) => _nativeSignatures.ExactMethod(method);
     readonly Dictionary<Type, (Type Definition, TypeNode.Fqn Edge)[]> _metadataInterfaces = new();
-    internal IEnumerable<(Type Definition, TypeNode.Fqn Owner)> MetadataInterfaceOwners(Type root, TypeNode[] args)
+    internal IEnumerable<(Type Definition, TypeNode.Fqn Owner)> MetadataInterfaceOwners(Type root, TypeNode[] args) =>
+        WalkInterfaceOwners([(root, new(root.FullName, args.Length == 0 ? null : args))]);
+
+    internal IEnumerable<(Type Definition, TypeNode.Fqn Owner)> MetadataInterfaceAncestors(
+        IEnumerable<(Type Definition, TypeNode.Fqn Owner)> roots) =>
+        WalkInterfaceOwners(roots.SelectMany(DirectInterfaceOwners));
+
+    IEnumerable<(Type Definition, TypeNode.Fqn Owner)> WalkInterfaceOwners(
+        IEnumerable<(Type Definition, TypeNode.Fqn Owner)> roots)
     {
         var seen = new HashSet<(Type, TypeNode.Fqn)>();
-        var pending = new Stack<(Type Definition, TypeNode.Fqn Owner)>();
-        pending.Push((root, new(root.FullName, args.Length == 0 ? null : args)));
+        var pending = new Stack<(Type Definition, TypeNode.Fqn Owner)>(roots);
         while (pending.TryPop(out var item))
         {
             if (!seen.Add(item)) continue;
             yield return item;
-            if (!_metadataInterfaces.TryGetValue(item.Definition, out var edges))
-            {
-                var reader = _universe.ModuleMetadata(item.Definition.Module);
-                edges = DeclaredMetadataInterfaces(reader, item.Definition).Select(row => {
-                    var target = row.Scope == item.Definition.Assembly.FullName ? item.Definition.Assembly.GetType(row.Name)
-                        : ResolveRefTypeIn(row.Name, new AssemblyName(row.Scope).Name);
-                    // A compiler-produced interface row can explicitly name the shipped twin.
-                    // It is not part of the ordinary compile-reference lookup after twin collapse.
-                    if (target == null && _universe.PhysicalStdlib is { } shipped && row.Scope == shipped.FullName)
-                        target = shipped.GetType(row.Name);
-                    return (target ?? throw new InvalidOperationException(
-                        $"bir2cir: metadata interface '{row.Name}' not found in '{row.Scope}'"), row.Edge);
-                }).ToArray();
-                _metadataInterfaces.Add(item.Definition, edges);
-            }
-            foreach (var edge in edges)
-                pending.Push((edge.Definition, (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Edge, item.Owner.Args ?? [])));
+            foreach (var parent in DirectInterfaceOwners(item)) pending.Push(parent);
         }
+    }
+    IEnumerable<(Type Definition, TypeNode.Fqn Owner)> DirectInterfaceOwners((Type Definition, TypeNode.Fqn Owner) item)
+    {
+        if (!_metadataInterfaces.TryGetValue(item.Definition, out var edges))
+        {
+            var reader = _universe.ModuleMetadata(item.Definition.Module);
+            edges = DeclaredMetadataInterfaces(reader, item.Definition).Select(row => {
+                var target = row.Scope == item.Definition.Assembly.FullName ? item.Definition.Assembly.GetType(row.Name)
+                    : ResolveRefTypeIn(row.Name, new AssemblyName(row.Scope).Name);
+                // A compiler-produced interface row can explicitly name the shipped twin.
+                // It is not part of the ordinary compile-reference lookup after twin collapse.
+                if (target == null && _universe.PhysicalStdlib is { } shipped && row.Scope == shipped.FullName)
+                    target = shipped.GetType(row.Name);
+                return (target ?? throw new InvalidOperationException(
+                    $"bir2cir: metadata interface '{row.Name}' not found in '{row.Scope}'"), row.Edge);
+            }).ToArray();
+            _metadataInterfaces.Add(item.Definition, edges);
+        }
+        foreach (var edge in edges)
+            yield return (edge.Definition, (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Edge, item.Owner.Args ?? []));
     }
     internal TypeNode NativeFieldSignature(FieldInfo field) => _nativeSignatures.Field(field);
 

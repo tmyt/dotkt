@@ -81,6 +81,8 @@ static partial class ClrMemberResolution
     interface IMetadataPair : IMetadataSlot<int>, IMetadataSlot<string> { }
     interface IHideInt : IMetadataSlot<int> { new void Ping(); }
     interface IShadow : IHideInt, IMetadataSlot<string> { }
+    interface IHideArray<T> : IMetadataSlot<T[]> { new void Ping(); }
+    interface IDiamond<T> : IHideArray<T>, IMetadataSlot<T[]> { }
     interface IMixed<T> : IMetadataSlot<int>, IMetadataSlot<T[]> { }
     class MetadataOuter<T> { internal interface IFace<U> { } }
     class MetadataOuter { internal interface IFace<T, U> { void Ping(); } }
@@ -147,6 +149,9 @@ static partial class ClrMemberResolution
         foreach (var metadata in new[] { false, true })
         {
             var hidingOwner = new TypeNode.Fqn(typeof(IHideInt).FullName);
+            var closed = new TypeNode.Fqn(typeof(IHideArray<>).FullName, [text]);
+            if (Resolve(metadata, new TypeNode.Fqn(typeof(IDiamond<>).FullName, [text]), "Ping").Owner.Value != closed)
+                throw new InvalidOperationException("Diamond paths did not converge on the same constructed ancestor");
             if (Resolve(metadata, hidingOwner, "Ping").Owner.Value != hidingOwner)
                 throw new InvalidOperationException("A redeclaration did not hide its own constructed ancestor");
             try {
