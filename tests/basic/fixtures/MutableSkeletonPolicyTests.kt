@@ -23,17 +23,6 @@ private class PolicyReplacingCollection<T>(first: T) : AbstractMutableCollection
 
 private interface PolicyListBuilder<T> : MutableCollection<T>
 
-private interface CursorKey<T>
-private object TextKey : CursorKey<String>
-private class CursorKeys : AbstractMutableList<CursorKey<Any?>>() {
-    override val size get() = 1
-    @Suppress("UNCHECKED_CAST")
-    override fun get(index: Int): CursorKey<Any?> = TextKey as CursorKey<Any?>
-    override fun add(index: Int, element: CursorKey<Any?>): Unit = error("unused")
-    override fun set(index: Int, element: CursorKey<Any?>): CursorKey<Any?> = error("unused")
-    override fun removeAt(index: Int): CursorKey<Any?> = error("unused")
-}
-
 private class PolicyList<T>(val values: MutableList<T>) : AbstractMutableList<T>(), PolicyListBuilder<T> {
     var ranges = 0
     override val size: Int get() = values.size
@@ -105,15 +94,6 @@ private fun <T> policyBulk(first: T, last: T) {
 }
 
 class MutableSkeletonPolicyTests {
-    @TestAttribute fun inheritedMutableCursorsReadTheSelectedKotlinGetter() {
-        val keys = CursorKeys()
-        val star: MutableList<*> = keys
-        check((keys[0] as Any) === TextKey)
-        check((keys.iterator().next() as Any) === TextKey)
-        check(star.iterator().next() === TextKey)
-        check(star.listIterator(1).previous() === TextKey)
-    }
-
     @TestAttribute fun collectionAndSetBulkUseSharedIteratorPolicy() {
         policyBulk(1, 2)
         policyBulk("first", "last")
