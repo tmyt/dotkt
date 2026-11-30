@@ -75,6 +75,7 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.util.classId
 import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
+import org.jetbrains.kotlin.ir.util.collectRealOverrides
 import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
@@ -917,13 +918,22 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		}
 	}
 	val physicalIdentityTarget = identityTarget ?: run {
-		// An inherited abstract member has no implementation for resolveFakeOverride.
-		// A single declaring slot across the override edges is still an exact call target.
+		// An abstract interface view has no implementation, but can still select an exact
+		// declaration. Its owner and identity must describe that same Kotlin declaration.
 		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
-			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE && selectedTarget.typeParameters.isNotEmpty() &&
+			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 			selectedTarget.correspondingPropertySymbol == null && rendered.method == selectedTarget.name.asString()) {
-			val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
-			if (id != null) return rendered.copy(declarationId = id)
+			val declaration = selectedTarget.collectRealOverrides().singleOrNull()
+			if (declaration != null && declaration.overriddenSymbols.isNotEmpty()) {
+				val owner = declaration.parent as? IrClass
+				val id = declarationIdForPhysicalAllocation(declaration)
+				if (owner != null && id != null)
+					return rendered.copy(ownerType = ownerSpec(owner, dispatchReceiver(call)?.type), declarationId = id)
+			}
+			if (selectedTarget.typeParameters.isNotEmpty()) {
+				val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
+				if (id != null) return rendered.copy(declarationId = id)
+			}
 		}
 		return rendered
 	}

@@ -679,7 +679,10 @@ sealed class Pipeline
             // Inherited interface implementations supply an existing slot, not
             // a second abstract declaration. Preserve their selected source row
             // before retiring the exact fake override occurrence.
-            InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration);
+            InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, (edge, arity) =>
+                edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
+                && edge.Owner.OrDefault() is TypeNode.Fqn owner && !refs.TryResolveClrOwner(owner.Name, out _, out _)
+                && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null));
             RoundtripMetadata.FreezeSourceDeclarations(source);
         }
         // Finish every source-use pass before representation/name allocation
