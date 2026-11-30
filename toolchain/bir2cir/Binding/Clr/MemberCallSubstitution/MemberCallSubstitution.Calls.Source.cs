@@ -197,6 +197,12 @@ static partial class MemberCallSubstitution
             if (distinct.Count == 1)
             {
                 var chosen = distinct[0];
+                // An authored Kotlin list indexer has its own virtual return slot. Replacing it
+                // with the CLR interface's slot exports its element through the native ABI.
+                if (chosen.Owner.Name == "kotlin.collections.List" && chosen.Member == "get"
+                    && selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true
+                        || refs.DeclarationIdentityReturn(selectedId, ownerToken, methodArity, false) != null))
+                    return null;
                 owner = new TypeNode.Fqn(chosen.Owner.Name, chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray());
                 ownerToken = memberOwner = chosen.Owner.Name;
                 node.Method = chosen.Member;

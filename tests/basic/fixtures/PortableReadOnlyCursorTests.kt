@@ -19,7 +19,30 @@ private class AuthoredCursor : AbstractList<Int>() {
     override fun listIterator(index: Int): ListIterator<Int> = listOf(77).listIterator(index)
 }
 
+private interface CursorEntry<T>
+private object TextEntry : CursorEntry<String>
+private class ErasedEntries : AbstractList<CursorEntry<Any?>?>() {
+    var reads = 0
+    override val size: Int get() = 2
+    @Suppress("UNCHECKED_CAST")
+    override fun get(index: Int): CursorEntry<Any?>? {
+        reads++
+        return if (index == 0) TextEntry as CursorEntry<Any?> else null
+    }
+}
+
 class PortableReadOnlyCursorTests {
+    @TestAttribute fun inheritedIteratorReadsTheKotlinElement() {
+        val entries = ErasedEntries()
+        val list: List<*> = entries
+        val cursor = list.iterator()
+        check(cursor.next() === TextEntry)
+        check(cursor.next() == null)
+        check(entries.reads == 2)
+        check(list[0] === TextEntry)
+        check(entries.reads == 3)
+    }
+
     @TestAttribute fun nativeReadonlyCursorsFollowLiveGrowthAndShrink() {
         val source = System.Collections.Generic.List<Int>()
         source.Add(1)
