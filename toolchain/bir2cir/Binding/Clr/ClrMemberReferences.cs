@@ -118,6 +118,16 @@ static class ClrMemberReferences
         return reference;
     }
 
+    internal static MemberRefNode MetadataDeclaration(ReferenceMetadataIndex refs, FieldInfo selected, TypeNode.Fqn owner)
+    {
+        var field = OpenFieldDeclarationOf(selected);
+        var reference = new MemberRefNode(MemberRefNode.Kinds.Field,
+            field.Module.Assembly.GetName().Name, owner, field.Name, 0, refs.MetadataFieldSignature(field));
+        ValidateDeclaringArity(refs, field, owner);
+        reference.Validate();
+        return reference;
+    }
+
     internal static MemberRefNode FieldRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field, Type openOwner, TypeNode[] ownerArgs)
     {
         field = OpenFieldDeclarationOf(field);
