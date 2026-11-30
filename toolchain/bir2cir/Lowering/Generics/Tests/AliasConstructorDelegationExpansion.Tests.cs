@@ -115,9 +115,9 @@ sealed partial class AliasConstructorDelegationExpansion
         var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
         Collect(new[] { reference }, references, _ => false, true);
         var retained = (BirNew)((BirExpressionStatement)reference.Methods.Value[0].Body.Value[0]).Expr.Value;
-        if (retained.ConstructorDeclarationId.IsPresent || retained.KotlinCollectionCopy.IsPresent
+        if (retained.ConstructorDeclarationId.IsPresent || !retained.KotlinCollectionCopy.OrDefault()
             || ((BirClassDefinition)reference.Types.Value[0]).Ctors.Value[0].DeclarationId.Value != "copy")
-            throw new InvalidOperationException("Reference alias identity consumption changed or acquired a runtime conversion");
+            throw new InvalidOperationException("Reference source lost the selected fact before runtime payload capture or changed alias identity consumption");
         var expansion = Collect(new[] { root }, references, _ => false, false);
         if (!copy.KotlinCollectionCopy.OrDefault() || ordinary.KotlinCollectionCopy.IsPresent || unselected.KotlinCollectionCopy.IsPresent
             || copy.ConstructorDeclarationId.IsPresent || ordinary.ConstructorDeclarationId.IsPresent)

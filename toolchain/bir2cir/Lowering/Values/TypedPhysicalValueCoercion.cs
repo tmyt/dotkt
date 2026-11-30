@@ -40,7 +40,9 @@ static partial class TypedPhysicalValueCoercion
             index.ArrayNames = new BirTemporaryNames(root);
             RewriteMembers(root.Fields.OrEmpty(), [], root.Methods.OrEmpty(),
                 root.FileClass.HasValue ? new TypeNode.Fqn(root.FileClass.Value) : null, index);
-            foreach (var type in root.Types.OrEmpty()) RewriteType(type, index);
+            // Adapters appended by a constructor also have a native result
+            // boundary. Visit each appended declaration once, in creation order.
+            for (var i = 0; i < root.Types.OrEmpty().Length; i++) RewriteType(root.Types.Value[i], index);
         }
     }
 
@@ -1274,7 +1276,15 @@ static partial class TypedPhysicalValueCoercion
     static void CoerceInputs(BirGraphValue node, Scope scope, Index index)
     {
         if (node is BirBinaryOperation binary) WidenNumericOperands(binary, scope, index);
-        if (index.ReferenceBuild && node is not BirBinaryOperation { Op.HasValue: true, Op.Value: "===" }) return;
+        if (index.ReferenceBuild)
+        {
+            // Runtime inline/default snapshots were already captured opaquely.
+            // Consume the fact on the actual retained reference expression only;
+            // that expression still targets the source alias, not a native copy.
+            if (node is BirNew reference) reference.KotlinCollectionCopy = default;
+            else if (node is BirNewClr physicalReference) physicalReference.KotlinCollectionCopy = default;
+            if (node is not BirBinaryOperation { Op.HasValue: true, Op.Value: "===" }) return;
+        }
         OptionalField<IBirExpression> C(OptionalField<IBirExpression> value, TypeNode target, TypeNode selected = null) => value.HasValue && target != null
             ? OptionalField<IBirExpression>.Of(CoerceExpression(value.Value, target, scope, index, selected)) : value;
         OptionalField<IBirExpression> Cross(OptionalField<IBirExpression> value, TypeNode target, bool native, TypeNode selected = null)
