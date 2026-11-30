@@ -380,6 +380,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Select(p => ClrDeclarationMatching.MemberSigOf(this, p.ParameterType)).ToArray();
     }
 
+    internal TypeNode[] ReferencedKotlinConstructorSourceSlots(TypeNode.Fqn owner, string identity)
+    {
+        if (identity == null || IsLocalEmittedType(owner.Name) || !HasDotKtOwner(owner.Name)) return null;
+        return SelectedReferenceConstructor(owner, identity).GetParameters()
+            .Select(p => ReferenceMetadataReader.KotlinTypeOf(p.GetCustomAttributesData(), p.Member.DeclaringType.Assembly)
+                ?? ClrDeclarationMatching.MemberSigOf(this, p.ParameterType)).ToArray();
+    }
+
     // Resolve the exact MethodDef named by the frontend-selected Kotlin declaration identity. The identity selects;
     // the semantic call signature only validates that the selected declaration still has the physical ABI this use
     // expects after every representation pass. A failed validation is not permission to search sibling overloads.

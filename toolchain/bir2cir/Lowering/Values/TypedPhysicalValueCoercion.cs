@@ -72,7 +72,7 @@ static partial class TypedPhysicalValueCoercion
         _ => throw new InvalidOperationException("Unaccounted physical declaration " + declaration.GetType().Name),
     };
 
-    sealed class Index
+    sealed partial class Index
     {
         readonly Dictionary<string, List<MethodShape>> methods = new(StringComparer.Ordinal);
         readonly Dictionary<string, TypeNode> fields = new(StringComparer.Ordinal);
@@ -1399,6 +1399,19 @@ static partial class TypedPhysicalValueCoercion
         var member = Member(node);
         var targets = member != null ? ParameterTypes(node) : ArgumentTypes(node);
         var args = Arguments(node);
+        var collectionCopy = node switch {
+            BirNew copy => copy.KotlinCollectionCopy.OrDefault(), BirNewClr copy => copy.KotlinCollectionCopy.OrDefault(), _ => false,
+        };
+        if (collectionCopy)
+        {
+            if (member?.Kind.OrDefault() != "ctor" || args is not { Length: > 0 } || targets?.Length != args.Length
+                || targets[0] is not TypeNode.Fqn { Args: [var element] } enumerable
+                || ReferenceMetadataIndex.BareOwnerFqn(enumerable.Name) != "System.Collections.Generic.IEnumerable")
+                throw new InvalidOperationException("Selected Kotlin collection copy has no physical enumerable element contract");
+            args[0] = index.CollectionElementView(enumerable, args[0]);
+            if (node is BirNew copy) copy.KotlinCollectionCopy = default;
+            else ((BirNewClr)node).KotlinCollectionCopy = default;
+        }
         CoerceVector(args, targets, scope, index, ArgumentTypes(node), node);
         if (member?.Kind.OrDefault() != "ctor" || args == null || targets?.Length != args.Length) return;
         for (var i = 0; i < args.Length; i++)
@@ -1705,6 +1718,7 @@ static partial class TypedPhysicalValueCoercion
 
     internal static void SelfTest()
     {
+        SelfTestCollectionCopy();
         var integer = new TypeNode.Fqn("System.Int32");
         var text = new TypeNode.Fqn("System.String");
         var target = new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList", new TypeNode[] { text });

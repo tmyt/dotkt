@@ -3902,6 +3902,7 @@ internal static class BirGraphDom
                 case "memberMethodTypeParams": break;
                 case "memberSignature": break;
                 case "memberReturnType": break;
+                case "kotlinCollectionCopy": break;
                 case "suspendFnTypePre": break;
                 case "nullableWitnessCount": break;
                 case "nullablePendingWitnesses": break;
@@ -3925,6 +3926,7 @@ internal static class BirGraphDom
             MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            KotlinCollectionCopy = Field<bool>(fields, "kotlinCollectionCopy", value => value!.GetValue<bool>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableWitnessCount = Field<int>(fields, "nullableWitnessCount", value => value!.GetValue<int>()),
             NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
@@ -4550,6 +4552,7 @@ internal static class BirGraphDom
                 case "args": break;
                 case "memberRef": break;
                 case "argTypes": break;
+                case "kotlinCollectionCopy": break;
                 case "constructorNativeKey": break;
                 case "kotlinHashStorageSignature": break;
                 case "memberSignature": break;
@@ -4563,6 +4566,7 @@ internal static class BirGraphDom
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            KotlinCollectionCopy = Field<bool>(fields, "kotlinCollectionCopy", value => value!.GetValue<bool>()),
             ConstructorNativeKey = Field<string>(fields, "constructorNativeKey", value => value!.GetValue<string>()),
             KotlinHashStorageSignature = Field<bool>(fields, "kotlinHashStorageSignature", value => value!.GetValue<bool>()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),

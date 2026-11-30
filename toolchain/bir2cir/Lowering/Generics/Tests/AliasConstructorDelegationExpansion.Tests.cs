@@ -78,8 +78,51 @@ sealed partial class AliasConstructorDelegationExpansion
         SelfTestStatementRegions();
         SelfTestNestedConstructions();
         SelfTestCarrier();
+        SelfTestCollectionCopySelection();
         TypedCallEvalLowering.SelfTest();
         Console.WriteLine("[alias constructor expansion] self-test OK (owning composition, lexical scopes, nested identity, executable codecs)");
+    }
+
+    static void SelfTestCollectionCopySelection()
+    {
+        var parameter = new TypeNode.Tv("type", 0);
+        var collection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { parameter });
+        var native = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { parameter });
+        var element = new TypeNode.Tv("method", 0);
+        BirNew Construction(string id) => new() {
+            Type = new TypeNode.Fqn("CopyAlias", new TypeNode[] { element }), ConstructorDeclarationId = id,
+            Args = new IBirExpression[] { Read("source") }, ArgTypes = new TypeNode[] { new TypeNode.Fqn("object") },
+        };
+        var copy = Construction("copy");
+        var ordinary = Construction("native");
+        var unselected = Construction(null);
+        var root = new BirFileDeclaration {
+            Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+                Name = "CopyAlias", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "E" } },
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias") } },
+                Ctors = new[] {
+                    new BirConstructor { DeclarationId = "copy", Params = new[] { new BirParameter { Name = "source", Type = collection } }, Body = Array.Empty<IBirStatement>() },
+                    new BirConstructor { DeclarationId = "native", Params = new[] { new BirParameter { Name = "source", Type = native } }, Body = Array.Empty<IBirStatement>() },
+                },
+            } },
+            Methods = new[] { new BirFunctionDeclaration { Name = "probe", Params = Array.Empty<BirParameter>(),
+                Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] {
+                    new BirExpressionStatement { Expr = copy }, new BirExpressionStatement { Expr = ordinary },
+                    new BirExpressionStatement { Expr = unselected },
+                } } },
+        };
+        Collect(new[] { root }, ReferenceMetadataIndex.Build(Array.Empty<string>()), _ => false, false);
+        if (!copy.KotlinCollectionCopy.OrDefault() || ordinary.KotlinCollectionCopy.IsPresent || unselected.KotlinCollectionCopy.IsPresent
+            || copy.ConstructorDeclarationId.IsPresent || ordinary.ConstructorDeclarationId.IsPresent)
+            throw new InvalidOperationException("Collection-copy admission did not use the selected source constructor contract");
+        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
+        {
+            var payload = Payload(Array.Empty<string>(), Array.Empty<TypeNode>(), Array.Empty<IBirStatement>(),
+                new IBirExpression[] { copy }, new TypeNode[] { element });
+            if (((BirNew)ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, payload)).Arguments.Value[0])
+                    .KotlinCollectionCopy.OrDefault() != true)
+                throw new InvalidOperationException("Selected collection-copy fact was lost in an executable carrier");
+        }
     }
 
     static void SelfTestStatementRegions()
