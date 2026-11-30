@@ -8,7 +8,8 @@ using DotKt.Cir;
 static partial class CollectionHelperBinding
 {
     internal static void Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
-        IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured)
+        IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured,
+        IReadOnlySet<string> localDeclarationIds = null)
     {
         bool IsInterface(string owner) => captured.Kinds.TryGetValue(owner, out var kind) ? kind == "interface"
             : references != null && references.TryResolveClrOwner(owner, out _, out var referenceKind) && referenceKind == "interface";
@@ -21,6 +22,12 @@ static partial class CollectionHelperBinding
             if (node is not BirCallInstance operation || operation.ClrOwnerResolved.OrDefault()
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             bool rebindOverride = false;
+            var selectedDeclarationId = operation.DeclarationId.OrDefault()
+                ?? operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault())
+                    ?.DeclarationId.OrDefault();
+            bool PreserveAuthored() => rebindOverride && MemberCallSubstitution.IsSelectedAuthoredDeclaration(
+                selectedDeclarationId, operation.TypeArgs.OrEmpty().Length,
+                references, localDeclarationIds);
             if (!operation.Super.OrDefault() && (!aliases.ContainsKey(owner.Name) || !IsInterface(owner.Name))
                 && (KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation)
                     ?? operation.Overrides.OrEmpty().FirstOrDefault(marker =>
@@ -46,6 +53,7 @@ static partial class CollectionHelperBinding
                         || operation.Prop.OrDefault() is "get" or "set", operation.TypeArgs.OrEmpty().Length,
                     operation.Sty.OrDefault() ?? operation.Ret.OrDefault(), enumeratorOwner);
                 if (plan == null) return operation;
+                if (PreserveAuthored()) return node;
                 call = RenderCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
                 if (operation.Super.OrDefault() && protocol == MemberCallSubstitution.IteratorProtocol.NonGeneric &&
                     enumeratorOwner == null && plan.Method == "iteratorOverRawEnumerable")
@@ -74,6 +82,7 @@ static partial class CollectionHelperBinding
                     operation.PropertyAccessor.OrDefault() ?? operation.Prop.OrDefault(), arguments.Length,
                     owner.Name == "kotlin.collections.MutableMap");
                 if (helper == null || owner.Args is not { Length: 2 }) return operation;
+                if (PreserveAuthored()) return node;
                 var (key, value) = MemberCallSubstitution.MapTypeArguments(owner, context.Receiver(operation.Recv.OrDefault()),
                     context.Constraints, references);
                 var operands = new List<IBirExpression> { operation.Recv.OrDefault()
@@ -106,6 +115,7 @@ static partial class CollectionHelperBinding
                     ?? MemberCallSubstitution.SelectCollectionDefault(operation.Method.OrDefault(), operation.Prop.OrDefault(), arguments.Length,
                         operation.Recv.HasValue, owner, element, projected, preferred);
                 if (plan == null) return operation;
+                if (PreserveAuthored()) return node;
                 call = RenderCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
             }
             call.TypeArgs = call.TypeArgs.Value.Select(SourceHelperBinder.SourceArgument).ToArray();

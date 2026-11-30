@@ -45,6 +45,19 @@ static partial class MemberCallSubstitution
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, true, context);
 
+    internal static bool IsSelectedAuthoredDeclaration(string selectedId, int methodArity,
+        ReferenceMetadataIndex refs, IReadOnlySet<string> localDeclarationIds)
+    {
+        if (selectedId == null) return false;
+        if (localDeclarationIds?.Contains(selectedId) == true) return true;
+        return refs != null && refs.TryDeclarationIdentity(selectedId, out _, out var declaringOwner, out _, out _)
+            && !refs.TryDeclarationClrBinding(selectedId, out _)
+            && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null
+            // A logical stdlib reference row alone is not a physical authored
+            // MethodDef when the shipped twin is not in this compile set.
+            && refs.SelectedPhysicalMethod(selectedId) != null;
+    }
+
     static BirGraphValue TransformCall(SourceCall node, ReferenceMetadataIndex refs, bool instance,
         CollectionHelperBinding.CollectionSourceContext context)
     {
@@ -200,14 +213,7 @@ static partial class MemberCallSubstitution
                 // not from the independent lowerings below when no slot matched.
                 // A referenced implementation may belong to a base; its exact ID
                 // owns that declaration and the later binder closes its owner.
-                var authoredReference = refs.TryDeclarationIdentity(selectedId, out _, out var declaringOwner, out _, out _)
-                    && !refs.TryDeclarationClrBinding(selectedId, out _)
-                    && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null
-                    // A logical stdlib reference row alone is not a physical
-                    // authored MethodDef. Its explicit native bindings still own
-                    // substitution when the shipped twin is not in this set.
-                    && refs.SelectedPhysicalMethod(selectedId) != null;
-                if (selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true || authoredReference))
+                if (IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
                     return null;
                 var chosen = distinct[0];
                 owner = new TypeNode.Fqn(chosen.Owner.Name, chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray());

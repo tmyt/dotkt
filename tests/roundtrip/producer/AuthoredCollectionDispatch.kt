@@ -2,6 +2,7 @@ package roundtrip.authoredcollectiondispatch
 
 interface Resettable : MutableCollection<String> {
     override fun clear()
+    override fun add(element: String): Boolean
 }
 
 interface ResetChild : Resettable
@@ -9,6 +10,9 @@ interface ResetChild : Resettable
 fun directReset(value: Resettable) = value.clear()
 fun inheritedReset(value: ResetChild) = value.clear()
 fun nativeReset(value: MutableCollection<String>) = value.clear()
+fun directAdd(value: Resettable, element: String) = value.add(element)
+fun inheritedAdd(value: ResetChild, element: String) = value.add(element)
+fun nativeAdd(value: MutableCollection<String>, element: String) = value.add(element)
 
 open class ResetBase : AbstractMutableCollection<String>(), Resettable {
     var calls: Int = 0
