@@ -44,6 +44,7 @@ using SelectedParameterHeader = KotlinOverrideSlotBridge.SelectedParameterHeader
 // the ref surface stays pure Kotlin and every consumer re-derives the physical form from it.
 static partial class KotlinCollectionSlotSynthesis
 {
+    const string Iterable = "kotlin.collections.Iterable";
     const string MutableIterable = "kotlin.collections.MutableIterable";
     const string Collection = "kotlin.collections.Collection";
     const string List = "kotlin.collections.List";
@@ -88,6 +89,12 @@ static partial class KotlinCollectionSlotSynthesis
 
     static readonly Slot[] Slots = new Slot[]
     {
+        new() { DeclaringInterface = Iterable, Member = "iterator", Arity = 0,
+                SlotInterface = "DotKt.Runtime.CompilerServices.KotlinIterableReadSlots",
+                SlotMember = "dotktSourceIterator", Bridge = "dotkt$slot$sourceIterator", EraseReturn = true },
+        new() { DeclaringInterface = Collection, Member = "size", Arity = 0, Kind = "getter",
+                SlotInterface = "DotKt.Runtime.CompilerServices.KotlinCollectionSizeSlot",
+                SlotMember = "dotktSourceSize", Bridge = "dotkt$slot$sourceSize" },
         new() { DeclaringInterface = MutableIterable, Member = "iterator", Arity = 0,
                 SlotInterface = IteratorSlots, SlotMember = "dotktIterator", Bridge = "dotkt$slot$iterator",
                 EraseReturn = true },

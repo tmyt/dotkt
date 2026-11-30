@@ -240,6 +240,9 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     if (left === right) return true
     if (right === null || right.starProjectionRuntimeType().isArray) return false
     val leftView = equalityView(left, family, storage) ?: return false
+    if (family == 0 && right is KotlinListClassifier
+        && right is KotlinCollectionSizeSlot && right is KotlinIterableReadSlots)
+        return nativeListEqualsSourceList(left, leftView, right, right)
     val rightView = equalityView(right, family, null) ?: return false
     if (equalityCount(left, leftView) != equalityCount(right, rightView)) return false
     if (family == 2) return mapStructuralEquals(left, leftView, right, rightView)
@@ -273,16 +276,27 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     }
 }
 
+private fun nativeListEqualsSourceList(left: Any, leftView: StarProjectionType,
+    size: KotlinCollectionSizeSlot, iterator: KotlinIterableReadSlots): Boolean {
+    if (equalityCount(left, leftView) != size.dotktSourceSize()) return false
+    val selected = projectedFamilyEnumeratorMethod(leftView)
+    val own = (invokeEquality(selected, left, equalityNoArguments)
+        ?: throw IllegalStateException("Collection GetEnumerator returned null")) as ClrRawEnumerator
+    try {
+        val current = projectedEnumeratorCurrent(own, selected)
+        val peer = iterator.dotktSourceIterator() as Iterator<*>
+        while (own.MoveNext()) if (!kotlinEquals(current.current(), peer.next())) return false
+        return true
+    } finally { disposeEnumerator(own) }
+}
+
 @System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
     System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
 internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<*>): Boolean {
     val count = left.size
-    if (right is KotlinListClassifier) {
-        // A CLR subclass can add unrelated interfaces to a Kotlin skeletal
-        // implementation. The Kotlin declaration still owns size and iterator.
-        val skeletal = right as? AbstractCollection<*>
-        if (count != (if (skeletal != null) skeletal.size else right.size)) return false
-        val peer = if (skeletal != null) skeletal.iterator() else right.iterator()
+    if (right is KotlinListClassifier && right is KotlinCollectionSizeSlot && right is KotlinIterableReadSlots) {
+        if (count != right.dotktSourceSize()) return false
+        val peer = right.dotktSourceIterator() as Iterator<*>
         val own = left.iterator()
         while (own.hasNext()) if (!kotlinEquals(own.next(), peer.next())) return false
         return true

@@ -114,6 +114,25 @@ static partial class KotlinCollectionSlotSynthesis
             && ((BirConditional)((BirReturn)Bridge(maps, "dotkt$slot$dotktMapGetOrDefault").Body.Value[0]).Value.Value).Else.Value
                 is BirLocal { Name.Value: "p1" }, "map query miss values lost null/default operand selection");
 
+        var sourceSize = Method(Collection, "size", "allocatedSize", "getter", integer);
+        sourceSize.PropertyName = "size"; sourceSize.PropertyAccessor = "get";
+        var sourceIterator = Method(Iterable, "iterator", "allocatedIterator", "method", T("kotlin.collections.Iterator"));
+        var sourceReads = new BirClassDefinition { Name = "SourceReads", Kind = "class", Methods = new[] { sourceSize, sourceIterator } };
+        var sameNames = new BirClassDefinition { Name = "UnrelatedReads", Kind = "class", Methods = new[] {
+            new BirFunctionDeclaration { Name = "size", Ret = integer },
+            new BirFunctionDeclaration { Name = "iterator", Ret = any } } };
+        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sourceReads, sameNames,
+            Carrier("DotKt.Runtime.CompilerServices.KotlinCollectionSizeSlot", integer, "dotktSourceSize"),
+            Carrier("DotKt.Runtime.CompilerServices.KotlinIterableReadSlots", any, "dotktSourceIterator") } } }, refs, _ => false, null);
+        var sizeCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceSize"));
+        var iteratorCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceIterator"));
+        Require(sizeCall.PropertyName.Value == "size" && sizeCall.Prop.Value == "get"
+            && sizeCall.DeclarationId.Value == sourceSize.DeclarationId.Value && sizeCall.Virtual.Value
+            && iteratorCall.DeclarationId.Value == sourceIterator.DeclarationId.Value
+            && iteratorCall.Method.Value == "allocatedIterator" && iteratorCall.Virtual.Value
+            && sameNames.Methods.Value.Length == 2,
+            "source read slots must use selected Kotlin declarations, not native faces or matching member names");
+
         var inheritedMethod = Method(Collection, "contains", "baseContains", "method", boolean, Parameter(variable));
         var baseType = new BirClassDefinition { Name = "Parent", Kind = "class", TypeParams = new[] {
                 new BirTypeParameter { Name = "Outer" }, new BirTypeParameter { Name = "Element" } }, Methods = new[] { inheritedMethod } };

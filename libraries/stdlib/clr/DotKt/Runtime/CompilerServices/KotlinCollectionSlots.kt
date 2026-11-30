@@ -153,6 +153,18 @@ internal interface KotlinListIteratorValueSlot {
     fun dotktPreviousValue(): Any?
 }
 
+/** The source iterator, independently of unrelated closed native enumerable faces. */
+@PublishedApi
+internal interface KotlinIterableReadSlots {
+    fun dotktSourceIterator(): Any
+}
+
+/** The source size getter, independently of unrelated closed native collection faces. */
+@PublishedApi
+internal interface KotlinCollectionSizeSlot {
+    fun dotktSourceSize(): Int
+}
+
 /** The Kotlin mutable-iterator slot that `System.Collections.Generic.IEnumerable<E>` cannot represent. */
 @PublishedApi
 internal interface KotlinMutableIteratorSlots {
