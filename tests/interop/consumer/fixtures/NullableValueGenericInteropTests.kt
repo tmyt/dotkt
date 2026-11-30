@@ -82,6 +82,8 @@ class NullableValueGenericInteropTests {
         assertEquals(8L, slots.Find(true, 8L))
         val refs = NvGen.ReferenceSlot<String>()
         check(refs.IsMissing(null) && !refs.IsMissing("present"))
+        val projected: NvGen.ReferenceSlot<in String> = refs
+        check(projected.IsMissing(null) && !projected.IsMissing("present"))
         assertEquals(42, NvGen.SpecializedSlot<Int>().Read(7))
     }
 
