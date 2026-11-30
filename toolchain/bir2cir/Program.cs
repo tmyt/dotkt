@@ -682,7 +682,7 @@ sealed class Pipeline
             // before retiring the exact fake override occurrence.
             InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, (edge, arity) =>
                 edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
-                && edge.Owner.OrDefault() is TypeNode.Fqn owner && !refs.TryResolveClrOwner(owner.Name, out _, out _)
+                && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner.Name)
                 && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null));
             RoundtripMetadata.FreezeSourceDeclarations(source);
         }
