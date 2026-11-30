@@ -1706,34 +1706,38 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && call is TypeNode.Fqn { Args: null } physicalCarrier
             && TryExistentialPhysicalOwner(declarationApplication.Name, out var declaredCarrier)
             && string.Equals(declaredCarrier, physicalCarrier.Name, StringComparison.Ordinal)) return true;
+        // An exact structural slot identity remains exact even when its owner argument is hidden by a projection.
+        if (declaration.Equals(call)) return true;
+        // kotc keeps an already-selected CLR overload's owner slot in `sig` (`Duo<*, String>.Pick(B)` carries
+        // `tv(type,1)`, not the substituted String). Compare both declaration and call slots in the source owner's
+        // constructed semantic view; otherwise T0 and T1 either both look wildcard-like or neither matches.
+        var declarationOwnerSlot = ForeignOwnerSlot(declaration);
+        var callOwnerSlot = ForeignOwnerSlot(call);
+        if (declarationOwnerSlot != null && declarationOwnerSlot.Equals(callOwnerSlot)) return true;
+        if (callOwnerSlot is { } callOwnerTv)
+        {
+            if (callOwnerTv.I < 0 || callOwnerTv.I >= ownerArgs.Count
+                || ownerArgs[callOwnerTv.I] is TypeNode.Star) return false;
+            var supplied = ProjectionBound(ownerArgs[callOwnerTv.I]);
+            if (declarationOwnerSlot is { } declarationOwnerTv
+                && declarationOwnerTv.I >= 0 && declarationOwnerTv.I < ownerArgs.Count
+                && ownerArgs[declarationOwnerTv.I] is not TypeNode.Star)
+                return DeclarationDescribesCall(ProjectionBound(ownerArgs[declarationOwnerTv.I]), supplied);
+            return ForeignStarDeclarationDescribesCall(declaration, supplied, Array.Empty<TypeNode>());
+        }
+        if (declarationOwnerSlot is { } ownerTv)
+        {
+            if (ownerTv.I < 0 || ownerTv.I >= ownerArgs.Count || ownerArgs[ownerTv.I] is TypeNode.Star) return false;
+            return DeclarationDescribesCall(ProjectionBound(ownerArgs[ownerTv.I]), call);
+        }
+        // Close owner slots before discarding nullability: !0 closed as String? must be compared with the
+        // supplied String?, not with String after its annotation has already been removed.
         if (declaration is TypeNode.Nullable dn)
             return call is TypeNode.Nullable cn
                 ? ForeignStarDeclarationDescribesCall(dn.Of, cn.Of, ownerArgs)
                 : ForeignStarDeclarationDescribesCall(dn.Of, call, ownerArgs);
         if (call is TypeNode.Nullable callNullable)
             return ForeignStarDeclarationDescribesCall(declaration, callNullable.Of, ownerArgs);
-        // Nullability annotations do not change an imported CLR declaration slot. After peeling them, an exact
-        // structural slot identity is still exact even when its owner argument is hidden by a projection.
-        if (declaration.Equals(call)) return true;
-        // kotc keeps an already-selected CLR overload's owner slot in `sig` (`Duo<*, String>.Pick(B)` carries
-        // `tv(type,1)`, not the substituted String). Compare both declaration and call slots in the source owner's
-        // constructed semantic view; otherwise T0 and T1 either both look wildcard-like or neither matches.
-        if (call is TypeNode.Tv { Scope: "type" } callOwnerTv)
-        {
-            if (callOwnerTv.I < 0 || callOwnerTv.I >= ownerArgs.Count
-                || ownerArgs[callOwnerTv.I] is TypeNode.Star) return false;
-            var supplied = ProjectionBound(ownerArgs[callOwnerTv.I]);
-            if (declaration is TypeNode.Tv { Scope: "type" } declarationOwnerTv
-                && declarationOwnerTv.I >= 0 && declarationOwnerTv.I < ownerArgs.Count
-                && ownerArgs[declarationOwnerTv.I] is not TypeNode.Star)
-                return DeclarationDescribesCall(ProjectionBound(ownerArgs[declarationOwnerTv.I]), supplied);
-            return ForeignStarDeclarationDescribesCall(declaration, supplied, Array.Empty<TypeNode>());
-        }
-        if (declaration is TypeNode.Tv { Scope: "type" } ownerTv)
-        {
-            if (ownerTv.I < 0 || ownerTv.I >= ownerArgs.Count || ownerArgs[ownerTv.I] is TypeNode.Star) return false;
-            return DeclarationDescribesCall(ProjectionBound(ownerArgs[ownerTv.I]), call);
-        }
         if (declaration is TypeNode.Tv) return true;
         if (declaration is TypeNode.Fqn df && call is TypeNode.Fqn cf)
         {
@@ -1751,6 +1755,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 (declared, supplied) => ForeignStarDeclarationDescribesCall(declared, supplied, ownerArgs));
         return DeclarationDescribesCall(declaration, call);
     }
+
+    // A nullable annotation on an owner parameter does not replace its declaration-frame identity.
+    // Keep that identity until both sides have been closed in the same owner application.
+    static TypeNode.Tv ForeignOwnerSlot(TypeNode type) => type switch
+    {
+        TypeNode.Tv { Scope: "type" } variable => variable,
+        TypeNode.Nullable nullable => ForeignOwnerSlot(nullable.Of),
+        TypeNode.Oblivious oblivious => ForeignOwnerSlot(oblivious.Of),
+        TypeNode.Projection projection => ForeignOwnerSlot(projection.Of),
+        _ => null,
+    };
 
     static TypeNode ProjectionBound(TypeNode type) => type switch
     {
