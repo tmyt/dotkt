@@ -1711,14 +1711,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && call is TypeNode.Fqn { Args: null } physicalCarrier
             && TryExistentialPhysicalOwner(declarationApplication.Name, out var declaredCarrier)
             && string.Equals(declaredCarrier, physicalCarrier.Name, StringComparison.Ordinal)) return true;
-        if (declaration is TypeNode.Nullable dn)
-            return call is TypeNode.Nullable cn
-                ? ForeignStarDeclarationDescribesCall(dn.Of, cn.Of, ownerArgs)
-                : ForeignStarDeclarationDescribesCall(dn.Of, call, ownerArgs);
-        if (call is TypeNode.Nullable callNullable)
-            return ForeignStarDeclarationDescribesCall(declaration, callNullable.Of, ownerArgs);
-        // Nullability annotations do not change an imported CLR declaration slot. After peeling them, an exact
-        // structural slot identity is still exact even when its owner argument is hidden by a projection.
+        // An exact structural slot identity remains exact even when its owner argument is hidden by a projection.
         if (declaration.Equals(call)) return true;
         // kotc keeps an already-selected CLR overload's owner slot in `sig` (`Duo<*, String>.Pick(B)` carries
         // `tv(type,1)`, not the substituted String). Compare both declaration and call slots in the source owner's
@@ -1739,6 +1732,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (ownerTv.I < 0 || ownerTv.I >= ownerArgs.Count || ownerArgs[ownerTv.I] is TypeNode.Star) return false;
             return DeclarationDescribesCall(ProjectionBound(ownerArgs[ownerTv.I]), call);
         }
+        // Close owner slots before discarding nullability: !0 closed as String? must be compared with the
+        // supplied String?, not with String after its annotation has already been removed.
+        if (declaration is TypeNode.Nullable dn)
+            return call is TypeNode.Nullable cn
+                ? ForeignStarDeclarationDescribesCall(dn.Of, cn.Of, ownerArgs)
+                : ForeignStarDeclarationDescribesCall(dn.Of, call, ownerArgs);
+        if (call is TypeNode.Nullable callNullable)
+            return ForeignStarDeclarationDescribesCall(declaration, callNullable.Of, ownerArgs);
         if (declaration is TypeNode.Tv) return true;
         if (declaration is TypeNode.Fqn df && call is TypeNode.Fqn cf)
         {
