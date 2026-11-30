@@ -34,18 +34,18 @@ internal actual inline fun <T> Array<out T>.asArrayList(): ArrayList<T> =
 @SinceKotlin("1.3")
 @kotlin.internal.InlineOnly
 internal actual inline fun <E> buildListInternal(builderAction: MutableList<E>.() -> Unit): List<E> {
-    val list = ArrayList<E>()
+    val list = ClrListBuilder(ArrayList<E>())
     builderAction(list)
-    return list
+    return list.build()
 }
 
 @PublishedApi
 @SinceKotlin("1.3")
 @kotlin.internal.InlineOnly
 internal actual inline fun <E> buildListInternal(capacity: Int, builderAction: MutableList<E>.() -> Unit): List<E> {
-    val list = ArrayList<E>(capacity)
+    val list = ClrListBuilder(ArrayList<E>(capacity))
     builderAction(list)
-    return list
+    return list.build()
 }
 
 /**

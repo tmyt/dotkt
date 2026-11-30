@@ -5,6 +5,62 @@ package portablesingletonfactories
 import NUnit.Framework.TestAttribute
 
 class PortableSingletonFactoryTests {
+    private fun rejectsWrite(write: () -> Unit) {
+        try { write() } catch (_: UnsupportedOperationException) { return }
+        error("completed builder accepted a write")
+    }
+
+    @TestAttribute fun completedBuilderViewsCannotChangeThePublishedStorage() {
+        var actions = 0
+        lateinit var range: MutableList<String?>
+        lateinit var cursor: MutableIterator<Int>
+        lateinit var entry: MutableMap.MutableEntry<String, Int>
+        val list = buildList<String?> {
+            actions++
+            add(null)
+            range = subList(0, 1)
+            range[0] = "ready"
+        }
+        val set = buildSet<Int> {
+            actions++
+            add(3)
+            cursor = iterator()
+            check(cursor.next() == 3)
+        }
+        val map = buildMap<String, Int> {
+            actions++
+            put("first", 1)
+            entry = entries.single()
+            check(entry.setValue(2) == 1)
+        }
+        check(actions == 3)
+        check(list !is MutableList<*> && set !is MutableSet<*> && map !is MutableMap<*, *>)
+        rejectsWrite { range[0] = null }
+        rejectsWrite { cursor.remove() }
+        rejectsWrite { entry.setValue(3) }
+        check(list.single() == "ready" && set.single() == 3 && map["first"] == 2)
+        check(list == listOf("ready") && list.hashCode() == listOf("ready").hashCode())
+        check(set == setOf(3) && set.hashCode() == setOf(3).hashCode())
+        check(map == mapOf("first" to 2) && map.hashCode() == mapOf("first" to 2).hashCode())
+        check(buildList<Int>(0) {}.isEmpty() && buildSet<Int> {}.isEmpty() && buildMap<Int, Int> {}.isEmpty())
+    }
+
+    @TestAttribute fun buildersDoNotReplaceTheActionException() {
+        val failure = IllegalStateException("builder action")
+        var calls = 0
+        for (kind in 0..2) {
+            try {
+                when (kind) {
+                    0 -> buildList<Int>(1) { calls++; add(1); throw failure }
+                    1 -> buildSet<Int>(1) { calls++; add(1); throw failure }
+                    else -> buildMap<Int, Int>(1) { calls++; put(1, 1); throw failure }
+                }
+                error("builder published a result after the action failed")
+            } catch (error: IllegalStateException) { check(error === failure) }
+        }
+        check(calls == 3)
+    }
+
     @TestAttribute fun capacityHintsAreElementCountsWithoutOverflow() {
         for (size in listOf(Int.MIN_VALUE, -1, 0, 1, 2, 3, 100, (1 shl 30) - 1, 1 shl 30, Int.MAX_VALUE)) {
             check(kotlin.collections.mapCapacity(size) == size)
@@ -59,7 +115,10 @@ class PortableSingletonFactoryTests {
             var setFailed = false
             try { buildSet<Int>(capacity) { actions++; add(1) } }
             catch (_: IllegalArgumentException) { setFailed = true }
-            check(mapFailed && setFailed && actions == 0)
+            var listFailed = false
+            try { buildList<Int>(capacity) { actions++; add(1) } }
+            catch (_: IllegalArgumentException) { listFailed = true }
+            check(mapFailed && setFailed && listFailed && actions == 0)
         }
         var inputs = ""
         fun key(): String { inputs += "k"; return "key" }
