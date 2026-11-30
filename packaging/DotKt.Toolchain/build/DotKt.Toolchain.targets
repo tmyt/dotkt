@@ -131,6 +131,16 @@
                       Lines="$(_DotKtAllKlibReferences)"
                       Overwrite="true"
                       WriteOnlyWhenDifferent="true" />
+    <!-- The executable timestamp detects replacement in place, not a switch to another older tool.
+         Pair the selected path with its own success stamp: dll2klib can legitimately leave every KLIB untouched. -->
+    <ItemGroup Condition="'@(_DotKtKlibReference)' != ''">
+      <_DotKtGenerator Include="$(DotKtDll2Klib)" />
+      <_DotKtGeneratorSelection Include="$(DotKtReferenceKlibPath)/.generator-path">
+        <Stamp>$(DotKtReferenceKlibPath)/.generator-applied</Stamp>
+      </_DotKtGeneratorSelection>
+    </ItemGroup>
+    <WriteLinesToFile Condition="'@(_DotKtGeneratorSelection)' != ''" File="@(_DotKtGeneratorSelection)"
+                      Lines="@(_DotKtGenerator->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
   <!-- The in-process launcher keeps one project-local packed KLIB per DLL and schedules independent stale references
@@ -138,10 +148,11 @@
        aggregate MSBuild target does not regenerate the whole set. No shared machine-wide cache participates. -->
   <Target Name="DotKtGenerateReferenceKlibs"
           DependsOnTargets="DotKtWriteReferenceKlibRsp"
-          Inputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference);$(DotKtDll2Klib);$(DotKtReferenceKlibResponseFile)"
-          Outputs="@(_DotKtKlibReference->'%(KlibPath)')">
+          Inputs="@(_DotKtKlibReference);@(_DotKtGeneratorSelection);@(_DotKtDelegateCatalogReference);$(DotKtDll2Klib);$(DotKtReferenceKlibResponseFile)"
+          Outputs="@(_DotKtKlibReference->'%(KlibPath)');@(_DotKtGeneratorSelection->'%(Stamp)')">
     <Message Importance="high" Text="DotKt: projecting $(_DotKtAllKlibReferenceCount) reference assembly/assemblies -> KLIB (jobs=$(DotKtDll2KlibJobs))" />
     <Exec Command="dotnet &quot;$(DotKtDll2Klib)&quot; --out &quot;$(DotKtReferenceKlibPath)&quot; --jobs &quot;$(DotKtDll2KlibJobs)&quot; @&quot;$(DotKtReferenceKlibResponseFile)&quot;" />
+    <Touch Files="@(_DotKtGeneratorSelection->'%(Stamp)')" Condition="'@(_DotKtGeneratorSelection)' != ''" AlwaysCreate="true" />
   </Target>
 
   <!-- Public extension contract for analysis/editor integrations in a single-TFM/inner build. The companion

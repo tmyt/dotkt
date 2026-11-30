@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Reuse an already projected project: changing only the selected path must start
+# dll2klib, even if it elects not to rewrite a single KLIB.
+set -euo pipefail
+project=$1
+original=$2
+fixture=$(mktemp -d "$(dirname "$project")/prebuilt generator.XXXXXX")
+cp -a "$(dirname "$original")/." "$fixture/"
+other="$fixture/$(basename "$original")"
+
+check() {
+    local tool=$1 expected=$2 log
+    log=$(dotnet msbuild "$project" -t:DotKtGenerateReferenceKlibs "-p:DotKtDll2Klib=$tool" -v:minimal) || {
+        echo "$log" >&2; return 1;
+    }
+    local ran=no
+    if grep -Fq 'dll2klib:' <<<"$log"; then ran=yes; fi
+    [[ $ran == "$expected" ]] || { echo "expected generator run=$expected for $tool: $log" >&2; return 1; }
+}
+check "$other" yes
+check "$other" no
+check "$original" yes
+echo 'PASS  selected KLIB generator changes and unchanged generator no-op'
