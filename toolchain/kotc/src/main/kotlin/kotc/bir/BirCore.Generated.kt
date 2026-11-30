@@ -513,7 +513,8 @@ data class BirOverride(
     val kind: String,
     val arity: Int,
     val declarationId: String? = null,
-    val nativeMethodKey: String? = null
+    val nativeMethodKey: String? = null,
+    val selectedPublicDeclaration: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -533,6 +534,10 @@ data class BirOverride(
         nativeMethodKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeMethodKey\":")
             TypeNodeJson.writeString(value, output)
+        }
+        selectedPublicDeclaration?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"selectedPublicDeclaration\":")
+            output.append(value)
         }
         output.append('}')
     }

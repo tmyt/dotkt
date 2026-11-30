@@ -917,13 +917,25 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		}
 	}
 	val physicalIdentityTarget = identityTarget ?: run {
-		// An inherited abstract member has no implementation for resolveFakeOverride.
-		// A single declaring slot across the override edges is still an exact call target.
+		// An abstract interface view has no implementation, but can still select an exact
+		// declaration. Its owner and identity must describe that same Kotlin declaration.
 		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
-			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE && selectedTarget.typeParameters.isNotEmpty() &&
+			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 			selectedTarget.correspondingPropertySymbol == null && rendered.method == selectedTarget.name.asString()) {
-			val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
-			if (id != null) return rendered.copy(declarationId = id)
+			val declaration = selectedTarget.inheritedRedeclaration()
+			if (declaration != null) {
+				val owner = declaration.parent as? IrClass
+				val id = declarationIdForPhysicalAllocation(declaration)
+				val receiver = dispatchReceiver(call)?.type
+				if (owner != null && id != null && receiver != null) {
+					val application = correspondingSupertypeInstantiation(receiver, owner, allowCapturedArguments = true, requireUnique = true)
+					if (application != null) return rendered.copy(ownerType = birType(application), declarationId = id)
+				}
+			}
+			if (selectedTarget.typeParameters.isNotEmpty()) {
+				val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
+				if (id != null) return rendered.copy(declarationId = id)
+			}
 		}
 		return rendered
 	}
