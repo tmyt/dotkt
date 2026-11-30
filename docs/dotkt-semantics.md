@@ -3035,7 +3035,7 @@ otherwise a new array retains the destination's actual CLR component. Spare entr
 the non-JVM contract, not JVM null termination. Reified `Collection<T>.toTypedArray()` allocates its native component
 directly and enumerates once, without an intermediate boxed array.
 
-### A .NET `G<int?>` has no Kotlin counterpart, and the crossing is REFUSED
+### Ordinary .NET `G<int?>` crossings are refused; explicit bottom collection views remain checked
 
 The rule makes `object` the only argument Kotlin can put in a reified position for a nullable value type, so **no
 Kotlin expression's physical form is `List<Nullable<int32>>`**. A .NET API may still declare one — `List<int?>`,
@@ -3045,6 +3045,16 @@ restates what a CLR member declares. The two do not meet, and neither can be ben
 copying would give the argument different identity and different mutation semantics than the Kotlin source says it
 has. So calling such a member is refused at compile time, naming the member and the slot, rather than silently
 mis-typed.
+
+An explicit read-only native view of a declaration-proven bottom collection is a narrow exception.
+For a closed nullable value element, the view implements both the canonical object-reified Kotlin
+storage face and the exact CLR nullable face on the same object. Reusing that stored view at a native
+boundary preserves its identity, including when passed as `object`; it does not copy elements or
+recreate an adapter for each call. Its compiler-owned recovery capability retains the original Kotlin
+source. An explicit cast back to a Kotlin collection checks the actual returned value and recovers that
+source when present: a native method is not assumed to return its argument. This does not import
+arbitrary native nullable collections, reinterpret an object-generic face as the native nullable face,
+or change mutable/ref/out storage or implementing-slot rules.
 
 **Constructing the .NET type by hand is not a way round it**, and the refusal deliberately does not suggest one:
 `System.Collections.Generic.List<Int?>()` written in Kotlin erases its own argument the same way and produces a

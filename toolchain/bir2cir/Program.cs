@@ -238,6 +238,7 @@ static class Bir2Cir
                 KotlinOverrideSlotBridge.SourceParameterSnapshotSelfTest();
                 CollectionIdentityRecord.SourceSelfTest();
                 KotlinCollectionIdentitySynthesis.SourceSelfTest();
+                BottomCollectionNativeViews.NullableViewSelfTest();
                 FBoundStarProjectionErasure.ArraySourceFactsSelfTest();
                 TypeOwnershipLowering.SelfTestSourceApplications();
                 TypeOwnershipLowering.SelfTestLatePlacement();
@@ -1361,6 +1362,7 @@ sealed class Pipeline
             // Materialize each construction's final delegate and any required
             // adapter as owning typed declarations with exact member bindings.
             ClrMemberResolution.MaterializeDelegateSlots(delegateDeclarations, root, refs, emittedLocalTypes, localExistentialOwners);
+            if (!_options.RefBuild) BottomCollectionNativeViews.MaterializeNullableCrossings(root, refs);
             ForeignStarProjectionBinding.DropDeclarationSignatures(root);
             // A saved foreign return is the resolver's declaration fact, not a
             // value to reconstruct from the caller-facing type or memberRef.

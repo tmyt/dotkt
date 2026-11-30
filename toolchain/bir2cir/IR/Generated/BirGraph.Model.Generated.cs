@@ -1515,6 +1515,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
     public OptionalField<bool> ReifiedTypeOperand { get; set; }
     public OptionalField<TypeNode> ErasedTypeOperand { get; set; }
     public OptionalField<IBirExpression> E { get; set; }
+    public OptionalField<TypeNode> ExactNativeCollectionTarget { get; set; }
     public OptionalField<bool> DotktProjectedCollection { get; set; }
     public OptionalField<TypeNode> _erasedValueVariable { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
@@ -1536,6 +1537,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
     {
         if (Type.HasValue) { visit("type", (TypeNode)Type.Value); }
         if (ErasedTypeOperand.HasValue) { visit("erasedTypeOperand", (TypeNode)ErasedTypeOperand.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { visit("exactNativeCollectionTarget", (TypeNode)ExactNativeCollectionTarget.Value); }
         if (_erasedValueVariable.HasValue) { visit("_erasedValueVariable", (TypeNode)_erasedValueVariable.Value); }
         if (Sty.HasValue) { visit("sty", (TypeNode)Sty.Value); }
     }
@@ -1544,6 +1546,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
     {
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite("type", BirGenericFrameRole.Lexical, Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(rewrite("erasedTypeOperand", BirGenericFrameRole.Lexical, ErasedTypeOperand.Value));
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(rewrite("exactNativeCollectionTarget", BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value));
         if (_erasedValueVariable.HasValue) _erasedValueVariable = OptionalField<TypeNode>.Of(rewrite("_erasedValueVariable", BirGenericFrameRole.Lexical, _erasedValueVariable.Value));
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite("sty", BirGenericFrameRole.Lexical, Sty.Value));
     }
@@ -1554,6 +1557,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite("type", BirGenericFrameRole.Lexical, Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(rewrite("erasedTypeOperand", BirGenericFrameRole.Lexical, ErasedTypeOperand.Value));
         if (E.HasValue) { visit("e", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)E.Value!, replacement => E = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(rewrite("exactNativeCollectionTarget", BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value));
         if (_erasedValueVariable.HasValue) _erasedValueVariable = OptionalField<TypeNode>.Of(rewrite("_erasedValueVariable", BirGenericFrameRole.Lexical, _erasedValueVariable.Value));
         if (KotlinTypeWitness.HasValue) { visit("kotlinTypeWitness", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)KotlinTypeWitness.Value!, replacement => KotlinTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (KotlinRuntimeTypeWitness.HasValue) { visit("kotlinRuntimeTypeWitness", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)KotlinRuntimeTypeWitness.Value!, replacement => KotlinRuntimeTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
@@ -1568,6 +1572,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(type("type", BirPhysicalTypeRole.Value, Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(type("erasedTypeOperand", BirPhysicalTypeRole.Structural, ErasedTypeOperand.Value));
         if (E.HasValue) { child("e", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)E.Value!, replacement => E = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type("exactNativeCollectionTarget", BirPhysicalTypeRole.Value, ExactNativeCollectionTarget.Value));
         if (_erasedValueVariable.HasValue) _erasedValueVariable = OptionalField<TypeNode>.Of(type("_erasedValueVariable", BirPhysicalTypeRole.Structural, _erasedValueVariable.Value));
         if (KotlinTypeWitness.HasValue) { child("kotlinTypeWitness", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)KotlinTypeWitness.Value!, replacement => KotlinTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (KotlinRuntimeTypeWitness.HasValue) { child("kotlinRuntimeTypeWitness", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)KotlinRuntimeTypeWitness.Value!, replacement => KotlinRuntimeTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
@@ -1584,6 +1589,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
     {
         if (Type.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Type.Value, visit); }
         if (ErasedTypeOperand.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)ErasedTypeOperand.Value, visit); }
+        if (ExactNativeCollectionTarget.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)ExactNativeCollectionTarget.Value, visit); }
         if (_erasedValueVariable.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)_erasedValueVariable.Value, visit); }
         if (Sty.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Sty.Value, visit); }
     }
@@ -1591,6 +1597,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
     {
         if (Type.HasValue) { BirGraphNameFields.VisitType((TypeNode)Type.Value, visit); }
         if (ErasedTypeOperand.HasValue) { BirGraphNameFields.VisitType((TypeNode)ErasedTypeOperand.Value, visit); }
+        if (ExactNativeCollectionTarget.HasValue) { BirGraphNameFields.VisitType((TypeNode)ExactNativeCollectionTarget.Value, visit); }
         if (_erasedValueVariable.HasValue) { BirGraphNameFields.VisitType((TypeNode)_erasedValueVariable.Value, visit); }
         if (Sty.HasValue) { BirGraphNameFields.VisitType((TypeNode)Sty.Value, visit); }
     }
@@ -1628,6 +1635,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
         ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(CopyType(ErasedTypeOperand.Value)) : ErasedTypeOperand,
         E = E.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)E.Value).DeepClone()) : E,
+        ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(CopyType(ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
         _erasedValueVariable = _erasedValueVariable.HasValue ? OptionalField<TypeNode>.Of(CopyType(_erasedValueVariable.Value)) : _erasedValueVariable,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
         KotlinTypeWitness = KotlinTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)KotlinTypeWitness.Value).DeepClone()) : KotlinTypeWitness,
@@ -1642,6 +1650,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
             Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
             ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(CopyType(ErasedTypeOperand.Value)) : ErasedTypeOperand,
             E = E.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)E.Value).DeepClone(born)) : E,
+            ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(CopyType(ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
             _erasedValueVariable = _erasedValueVariable.HasValue ? OptionalField<TypeNode>.Of(CopyType(_erasedValueVariable.Value)) : _erasedValueVariable,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
             KotlinTypeWitness = KotlinTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)KotlinTypeWitness.Value).DeepClone(born)) : KotlinTypeWitness,
@@ -1656,6 +1665,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
     {
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(rewrite(Type.Value)) : Type,
         ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(rewrite(ErasedTypeOperand.Value)) : ErasedTypeOperand,
+        ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(rewrite(ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
         _erasedValueVariable = _erasedValueVariable.HasValue ? OptionalField<TypeNode>.Of(rewrite(_erasedValueVariable.Value)) : _erasedValueVariable,
         Sty = Sty.HasValue ? OptionalField<TypeNode>.Of(rewrite(Sty.Value)) : Sty,
     };
@@ -1666,6 +1676,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Type.Value)) : Type,
         ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ErasedTypeOperand.Value)) : ErasedTypeOperand,
         E = E.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)E.Value)) : E,
+        ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
         _erasedValueVariable = _erasedValueVariable.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, _erasedValueVariable.Value)) : _erasedValueVariable,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
         KotlinTypeWitness = KotlinTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value)) : KotlinTypeWitness,
@@ -1677,6 +1688,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
     {
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite(Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(rewrite(ErasedTypeOperand.Value));
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(rewrite(ExactNativeCollectionTarget.Value));
         if (_erasedValueVariable.HasValue) _erasedValueVariable = OptionalField<TypeNode>.Of(rewrite(_erasedValueVariable.Value));
         if (Sty.HasValue) Sty = OptionalField<TypeNode>.Of(rewrite(Sty.Value));
     }
@@ -1687,6 +1699,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         if (Type.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Type.Value); }
         if (ErasedTypeOperand.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)ErasedTypeOperand.Value); }
         if (E.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)ExactNativeCollectionTarget.Value); }
         if (_erasedValueVariable.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)_erasedValueVariable.Value); }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
         if (KotlinTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
@@ -1701,6 +1714,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Type.Value)); }
         if (ErasedTypeOperand.HasValue) { ErasedTypeOperand = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ErasedTypeOperand.Value)); }
         if (E.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value)); }
         if (_erasedValueVariable.HasValue) { _erasedValueVariable = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, _erasedValueVariable.Value)); }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
         if (KotlinTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
@@ -1715,6 +1729,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.ValueType, Type.Value)); }
         if (ErasedTypeOperand.HasValue) { ErasedTypeOperand = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, ErasedTypeOperand.Value)); }
         if (E.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, ExactNativeCollectionTarget.Value)); }
         if (_erasedValueVariable.HasValue) { _erasedValueVariable = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, _erasedValueVariable.Value)); }
         if (KotlinTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
         if (KotlinRuntimeTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)KotlinRuntimeTypeWitness.Value); }
@@ -1728,6 +1743,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Type.Value)); }
         if (ErasedTypeOperand.HasValue) { ErasedTypeOperand = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, ErasedTypeOperand.Value)); }
         if (E.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, ExactNativeCollectionTarget.Value)); }
         if (_erasedValueVariable.HasValue) { _erasedValueVariable = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, _erasedValueVariable.Value)); }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
         if (KotlinTypeWitness.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
@@ -1741,6 +1757,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
             && EqualField(ReifiedTypeOperand, value.ReifiedTypeOperand, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ErasedTypeOperand, value.ErasedTypeOperand, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(E, value.E, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
+            && EqualField(ExactNativeCollectionTarget, value.ExactNativeCollectionTarget, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(DotktProjectedCollection, value.DotktProjectedCollection, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(_erasedValueVariable, value._erasedValueVariable, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -1759,6 +1776,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         WriteOptional(writer, "reifiedTypeOperand", ReifiedTypeOperand, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "erasedTypeOperand", ErasedTypeOperand, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "e", E, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        WriteOptional(writer, "exactNativeCollectionTarget", ExactNativeCollectionTarget, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "dotktProjectedCollection", DotktProjectedCollection, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "_erasedValueVariable", _erasedValueVariable, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -1779,6 +1797,7 @@ internal sealed record BirCast : BirGraphNode, IBirExpression, IBirAttributeValu
         if (ReifiedTypeOperand.IsPresent) result["reifiedTypeOperand"] = ReifiedTypeOperand.IsNull ? null : JsonValue.Create(ReifiedTypeOperand.Value);
         if (ErasedTypeOperand.IsPresent) result["erasedTypeOperand"] = ErasedTypeOperand.IsNull ? null : TypeNode.Write(ErasedTypeOperand.Value);
         if (E.IsPresent) result["e"] = E.IsNull ? null : ((BirGraphValue)E.Value).ToDom(projected);
+        if (ExactNativeCollectionTarget.IsPresent) result["exactNativeCollectionTarget"] = ExactNativeCollectionTarget.IsNull ? null : TypeNode.Write(ExactNativeCollectionTarget.Value);
         if (DotktProjectedCollection.IsPresent) result["dotktProjectedCollection"] = DotktProjectedCollection.IsNull ? null : JsonValue.Create(DotktProjectedCollection.Value);
         if (_erasedValueVariable.IsPresent) result["_erasedValueVariable"] = _erasedValueVariable.IsNull ? null : TypeNode.Write(_erasedValueVariable.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
@@ -2027,6 +2046,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
     public OptionalField<bool> ReifiedTypeOperand { get; set; }
     public OptionalField<TypeNode> ErasedTypeOperand { get; set; }
     public OptionalField<IBirExpression> E { get; set; }
+    public OptionalField<TypeNode> ExactNativeCollectionTarget { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<IBirExpression> KotlinTypeWitness { get; set; }
     public OptionalField<IBirExpression> KotlinRuntimeTypeWitness { get; set; }
@@ -2039,12 +2059,14 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
     {
         if (Type.HasValue) { visit("type", (TypeNode)Type.Value); }
         if (ErasedTypeOperand.HasValue) { visit("erasedTypeOperand", (TypeNode)ErasedTypeOperand.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { visit("exactNativeCollectionTarget", (TypeNode)ExactNativeCollectionTarget.Value); }
     }
     public override void RewriteOwnTypeFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite("type", BirGenericFrameRole.Lexical, Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(rewrite("erasedTypeOperand", BirGenericFrameRole.Lexical, ErasedTypeOperand.Value));
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(rewrite("exactNativeCollectionTarget", BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value));
     }
     public override void RewriteOwnFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
@@ -2053,6 +2075,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite("type", BirGenericFrameRole.Lexical, Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(rewrite("erasedTypeOperand", BirGenericFrameRole.Lexical, ErasedTypeOperand.Value));
         if (E.HasValue) { visit("e", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)E.Value!, replacement => E = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(rewrite("exactNativeCollectionTarget", BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value));
         if (KotlinTypeWitness.HasValue) { visit("kotlinTypeWitness", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)KotlinTypeWitness.Value!, replacement => KotlinTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (KotlinRuntimeTypeWitness.HasValue) { visit("kotlinRuntimeTypeWitness", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)KotlinRuntimeTypeWitness.Value!, replacement => KotlinRuntimeTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (KotlinClassifierPredicate.HasValue) { visit("kotlinClassifierPredicate", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)KotlinClassifierPredicate.Value!, replacement => KotlinClassifierPredicate = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
@@ -2065,6 +2088,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(type("type", BirPhysicalTypeRole.Value, Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(type("erasedTypeOperand", BirPhysicalTypeRole.Structural, ErasedTypeOperand.Value));
         if (E.HasValue) { child("e", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)E.Value!, replacement => E = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type("exactNativeCollectionTarget", BirPhysicalTypeRole.Value, ExactNativeCollectionTarget.Value));
         if (KotlinTypeWitness.HasValue) { child("kotlinTypeWitness", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)KotlinTypeWitness.Value!, replacement => KotlinTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (KotlinRuntimeTypeWitness.HasValue) { child("kotlinRuntimeTypeWitness", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)KotlinRuntimeTypeWitness.Value!, replacement => KotlinRuntimeTypeWitness = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (KotlinClassifierPredicate.HasValue) { child("kotlinClassifierPredicate", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)KotlinClassifierPredicate.Value!, replacement => KotlinClassifierPredicate = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
@@ -2077,11 +2101,13 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
     {
         if (Type.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Type.Value, visit); }
         if (ErasedTypeOperand.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)ErasedTypeOperand.Value, visit); }
+        if (ExactNativeCollectionTarget.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)ExactNativeCollectionTarget.Value, visit); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
         if (Type.HasValue) { BirGraphNameFields.VisitType((TypeNode)Type.Value, visit); }
         if (ErasedTypeOperand.HasValue) { BirGraphNameFields.VisitType((TypeNode)ErasedTypeOperand.Value, visit); }
+        if (ExactNativeCollectionTarget.HasValue) { BirGraphNameFields.VisitType((TypeNode)ExactNativeCollectionTarget.Value, visit); }
     }
     public override void VisitChildren(Action<BirGraphValue> visit)
     {
@@ -2117,6 +2143,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
         ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(CopyType(ErasedTypeOperand.Value)) : ErasedTypeOperand,
         E = E.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)E.Value).DeepClone()) : E,
+        ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(CopyType(ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
         KotlinTypeWitness = KotlinTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)KotlinTypeWitness.Value).DeepClone()) : KotlinTypeWitness,
         KotlinRuntimeTypeWitness = KotlinRuntimeTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)KotlinRuntimeTypeWitness.Value).DeepClone()) : KotlinRuntimeTypeWitness,
@@ -2129,6 +2156,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
             Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
             ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(CopyType(ErasedTypeOperand.Value)) : ErasedTypeOperand,
             E = E.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)E.Value).DeepClone(born)) : E,
+            ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(CopyType(ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
             KotlinTypeWitness = KotlinTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)KotlinTypeWitness.Value).DeepClone(born)) : KotlinTypeWitness,
             KotlinRuntimeTypeWitness = KotlinRuntimeTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)KotlinRuntimeTypeWitness.Value).DeepClone(born)) : KotlinRuntimeTypeWitness,
@@ -2141,6 +2169,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
     {
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(rewrite(Type.Value)) : Type,
         ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(rewrite(ErasedTypeOperand.Value)) : ErasedTypeOperand,
+        ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(rewrite(ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
     };
     public override BirGraphValue RewriteGenericFrame(
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
@@ -2149,6 +2178,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Type.Value)) : Type,
         ErasedTypeOperand = ErasedTypeOperand.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ErasedTypeOperand.Value)) : ErasedTypeOperand,
         E = E.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)E.Value)) : E,
+        ExactNativeCollectionTarget = ExactNativeCollectionTarget.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value)) : ExactNativeCollectionTarget,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
         KotlinTypeWitness = KotlinTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value)) : KotlinTypeWitness,
         KotlinRuntimeTypeWitness = KotlinRuntimeTypeWitness.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinRuntimeTypeWitness.Value)) : KotlinRuntimeTypeWitness,
@@ -2158,6 +2188,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
     {
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite(Type.Value));
         if (ErasedTypeOperand.HasValue) ErasedTypeOperand = OptionalField<TypeNode>.Of(rewrite(ErasedTypeOperand.Value));
+        if (ExactNativeCollectionTarget.HasValue) ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(rewrite(ExactNativeCollectionTarget.Value));
     }
     public override void VisitGenericFrame(
         Action<BirGenericFrameRole, TypeNode> type,
@@ -2166,6 +2197,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         if (Type.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Type.Value); }
         if (ErasedTypeOperand.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)ErasedTypeOperand.Value); }
         if (E.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)ExactNativeCollectionTarget.Value); }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
         if (KotlinTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
         if (KotlinRuntimeTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinRuntimeTypeWitness.Value); }
@@ -2178,6 +2210,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Type.Value)); }
         if (ErasedTypeOperand.HasValue) { ErasedTypeOperand = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ErasedTypeOperand.Value)); }
         if (E.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, ExactNativeCollectionTarget.Value)); }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
         if (KotlinTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
         if (KotlinRuntimeTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)KotlinRuntimeTypeWitness.Value); }
@@ -2190,6 +2223,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.ValueType, Type.Value)); }
         if (ErasedTypeOperand.HasValue) { ErasedTypeOperand = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, ErasedTypeOperand.Value)); }
         if (E.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, ExactNativeCollectionTarget.Value)); }
         if (KotlinTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
         if (KotlinRuntimeTypeWitness.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)KotlinRuntimeTypeWitness.Value); }
         if (KotlinClassifierPredicate.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)KotlinClassifierPredicate.Value); }
@@ -2201,6 +2235,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Type.Value)); }
         if (ErasedTypeOperand.HasValue) { ErasedTypeOperand = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, ErasedTypeOperand.Value)); }
         if (E.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)E.Value); }
+        if (ExactNativeCollectionTarget.HasValue) { ExactNativeCollectionTarget = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, ExactNativeCollectionTarget.Value)); }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
         if (KotlinTypeWitness.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)KotlinTypeWitness.Value); }
         if (KotlinRuntimeTypeWitness.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)KotlinRuntimeTypeWitness.Value); }
@@ -2212,6 +2247,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
             && EqualField(ReifiedTypeOperand, value.ReifiedTypeOperand, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ErasedTypeOperand, value.ErasedTypeOperand, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(E, value.E, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
+            && EqualField(ExactNativeCollectionTarget, value.ExactNativeCollectionTarget, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(KotlinTypeWitness, value.KotlinTypeWitness, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(KotlinRuntimeTypeWitness, value.KotlinRuntimeTypeWitness, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
@@ -2224,6 +2260,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         WriteOptional(writer, "reifiedTypeOperand", ReifiedTypeOperand, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "erasedTypeOperand", ErasedTypeOperand, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "e", E, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        WriteOptional(writer, "exactNativeCollectionTarget", ExactNativeCollectionTarget, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "kotlinTypeWitness", KotlinTypeWitness, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "kotlinRuntimeTypeWitness", KotlinRuntimeTypeWitness, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
@@ -2238,6 +2275,7 @@ internal sealed record BirInstanceOrNull : BirGraphNode, IBirExpression, IBirAtt
         if (ReifiedTypeOperand.IsPresent) result["reifiedTypeOperand"] = ReifiedTypeOperand.IsNull ? null : JsonValue.Create(ReifiedTypeOperand.Value);
         if (ErasedTypeOperand.IsPresent) result["erasedTypeOperand"] = ErasedTypeOperand.IsNull ? null : TypeNode.Write(ErasedTypeOperand.Value);
         if (E.IsPresent) result["e"] = E.IsNull ? null : ((BirGraphValue)E.Value).ToDom(projected);
+        if (ExactNativeCollectionTarget.IsPresent) result["exactNativeCollectionTarget"] = ExactNativeCollectionTarget.IsNull ? null : TypeNode.Write(ExactNativeCollectionTarget.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (KotlinTypeWitness.IsPresent) result["kotlinTypeWitness"] = KotlinTypeWitness.IsNull ? null : ((BirGraphValue)KotlinTypeWitness.Value).ToDom(projected);
         if (KotlinRuntimeTypeWitness.IsPresent) result["kotlinRuntimeTypeWitness"] = KotlinRuntimeTypeWitness.IsNull ? null : ((BirGraphValue)KotlinRuntimeTypeWitness.Value).ToDom(projected);

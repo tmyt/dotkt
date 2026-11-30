@@ -14,6 +14,22 @@ public static class NativeArrayWrites
     public static T First<T>(IReadOnlyList<T> values) => values[0];
     public static IReadOnlyList<T> EchoList<T>(IReadOnlyList<T> values) => values;
     public static IReadOnlyCollection<T> EchoCollection<T>(IReadOnlyCollection<T> values) => values;
+    public static IReadOnlyCollection<int?> EchoNullableCollection(IReadOnlyCollection<int?> values) => values;
+    public static IReadOnlyCollection<int?> OtherNullableCollection(IReadOnlyCollection<int?> values) => new int?[] { 17, null };
+    private static IReadOnlyCollection<int?> savedNullableView;
+    public static void SaveNullableView(IReadOnlyCollection<int?> value) => savedNullableView = value;
+    public static bool SameSavedNullableView(IReadOnlyCollection<int?> value) => ReferenceEquals(savedNullableView, value);
+    public static bool SameSavedNullableObject(object value) => ReferenceEquals(savedNullableView, value);
+    public static bool SameNullableView(IReadOnlyCollection<int?> first, IReadOnlyCollection<int?> second) => ReferenceEquals(first, second);
+    public static bool SameNullableEnumerable(IEnumerable<int?> first, IEnumerable<int?> second) => ReferenceEquals(first, second);
+    public static int? FirstNullable(IReadOnlyList<int?> values) => values[0];
+    public static bool EmptyNullableNativeEnumeration(IReadOnlyCollection<int?> values)
+    {
+        using var enumerator = values.GetEnumerator();
+        var raw = ((System.Collections.IEnumerable)values).GetEnumerator();
+        try { return values.Count == 0 && !enumerator.MoveNext() && !raw.MoveNext(); }
+        finally { (raw as IDisposable)?.Dispose(); }
+    }
     public static bool EmptyNativeEnumeration<T>(IReadOnlyCollection<T> values)
     {
         using var enumerator = values.GetEnumerator();

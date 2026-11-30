@@ -5,7 +5,7 @@ using DotKt.Cir;
 // Bottom-element read-only Kotlin declarations have one source identity, not
 // one CLR instantiation for every possible consumer. These physical adapters
 // expose a requested native face without copying or replacing that source.
-static class BottomCollectionNativeViews
+static partial class BottomCollectionNativeViews
 {
     const string Namespace = "DotKt.Runtime.CompilerServices.";
     internal const string Runtime = Namespace + "CollectionNativeViews";
@@ -16,6 +16,8 @@ static class BottomCollectionNativeViews
     const string CollectionView = Namespace + "BottomCollectionNativeView";
     const string ListView = Namespace + "BottomListNativeView";
     const string EnumeratorView = Namespace + "BottomCollectionEnumerator";
+    const string CollectionStorage = Namespace + "BottomNullableCollectionNativeView";
+    const string ListStorage = Namespace + "BottomNullableListNativeView";
     const string Collection = "System.Collections.Generic.IReadOnlyCollection`1";
     const string List = "System.Collections.Generic.IReadOnlyList`1";
     const string Enumerable = "System.Collections.Generic.IEnumerable`1";
@@ -151,6 +153,40 @@ static class BottomCollectionNativeViews
             if (list) methods.Add(Method("get_Item", tv, [Parameter("index", Int)], [Return(Cast(tv,
                 Call(Face(List, Obj), "get_Item", Obj, Cast(Face(List, Obj), Source()), Read("index"))))], Face(List, tv)));
             types.Add(Carrier(owner, Obj, [Face(Capability), Face(list ? List : Collection, tv), Face(Enumerable, tv), Face(RawEnumerable)], methods.ToArray()));
+
+            // A nullable value is never object, so these two closed faces
+            // cannot unify. One actual view can implement both, preserving its
+            // identity in canonical Kotlin storage AND at the exact CLR edge.
+            var storage = list ? ListStorage : CollectionStorage;
+            var nullable = Face("System.Nullable`1", tv);
+            ICirExpression StoredSource() => Field(storage);
+            CirNew NullableIterator() => new() { Type = Face(EnumeratorView, nullable),
+                Args = [Call(Face(Enumerable, Obj), "GetEnumerator", Face(Enumerator, Obj), Cast(Face(Enumerable, Obj), StoredSource()))],
+                ArgTypes = new TypeNode[] { Face(Enumerator, Obj) }, LocalCtorIndex = 0 };
+            var storageMethods = new List<CirMethod> {
+                Method("get_Source", Obj, [], [Return(StoredSource())], Face(Capability)),
+                Method("get_Count", Int, [], [Return(Call(Face(Collection, Obj), "get_Count", Int,
+                    Cast(Face(Collection, Obj), StoredSource())))], Face(Collection, Obj)),
+                Method("nativeCount", Int, [], [Return(Call(Face(Collection, Obj), "get_Count", Int,
+                    Cast(Face(Collection, Obj), StoredSource())))], Face(Collection, nullable), "get_Count"),
+                Method("GetEnumerator", Face(Enumerator, Obj), [], [Return(Call(Face(Enumerable, Obj), "GetEnumerator", Face(Enumerator, Obj),
+                    Cast(Face(Enumerable, Obj), StoredSource())))], Face(Enumerable, Obj)),
+                Method("nativeEnumerator", Face(Enumerator, nullable), [], [Return(NullableIterator())], Face(Enumerable, nullable), "GetEnumerator"),
+                Method("rawEnumerator", Face(RawEnumerator), [], [Return(Call(Face(RawEnumerable), "GetEnumerator", Face(RawEnumerator),
+                    Cast(Face(RawEnumerable), StoredSource())))], Face(RawEnumerable), "GetEnumerator"),
+            };
+            if (list)
+            {
+                storageMethods.Add(Method("get_Item", Obj, [Parameter("index", Int)], [Return(Call(Face(List, Obj), "get_Item", Obj,
+                    Cast(Face(List, Obj), StoredSource()), Read("index")))], Face(List, Obj)));
+                storageMethods.Add(Method("nativeItem", nullable, [Parameter("index", Int)], [Return(Cast(nullable, Call(Face(List, Obj), "get_Item", Obj,
+                    Cast(Face(List, Obj), StoredSource()), Read("index"))))], Face(List, nullable), "get_Item"));
+            }
+            types.Add(Carrier(storage, Obj, [Face(Capability), Face(list ? List : Collection, Obj), Face(Enumerable, Obj),
+                Face(list ? List : Collection, nullable), Face(Enumerable, nullable), Face(RawEnumerable)], storageMethods.ToArray()) with {
+                TypeParams = new[] { new CirTypeParameter { Name = "T", SpecialConstraints = new[] { "struct", "new" },
+                    Constraints = new TypeNode[] { Face("System.ValueType") } } },
+            });
         }
         ICirExpression Iterator() => Field(EnumeratorView);
         var disposable = Face("System.IDisposable");
@@ -192,6 +228,23 @@ static class BottomCollectionNativeViews
                     Return(safe ? new CirDefault { Type = target } : Cast(target, Read("value"))),
                 ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T" } } });
             }
+            var sourceTarget = Face(faceName, Obj);
+            var storageType = Face(faceName == List ? ListStorage : CollectionStorage, mtv);
+            var nullableTarget = Face(faceName, Face("System.Nullable`1", mtv));
+            foreach (var sourceSafe in new[] { false, true })
+            exports.Add(Method((sourceSafe ? "TrySource" : "Source") + helper, sourceTarget, [Parameter("value", Obj)], [
+                When(new CirIsInstance { Type = nullableTarget, E = Read("value") },
+                    When(new CirIsInstance { Type = sourceTarget, E = Read("value") }, Return(Cast(sourceTarget, Read("value"))))),
+                new CirVariable { Name = "source", Type = Obj, Init = Recover(Read("value")) },
+                When(new CirIsInstance { Type = Face(marker), E = Read("source") }, Return(new CirNew {
+                    Type = storageType, Args = [Read("source")], ArgTypes = new TypeNode[] { Obj }, LocalCtorIndex = 0,
+                })),
+                // A native value without source-recovery capability is not
+                // imported by pretending its element became object. Null stays
+                // null; every other incompatible value takes the normal cast.
+                Return(sourceSafe ? new CirDefault { Type = sourceTarget } : Cast(sourceTarget, Cast(nullableTarget, Read("value")))),
+            ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T", SpecialConstraints = new[] { "struct", "new" },
+                Constraints = new TypeNode[] { Face("System.ValueType") } } } });
         }
         types.Add(new CirTypeDeclaration { Name = Runtime, Kind = CirTypeKind.Class, Vis = "public", Generated = true,
             Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Methods = exports.ToArray() });

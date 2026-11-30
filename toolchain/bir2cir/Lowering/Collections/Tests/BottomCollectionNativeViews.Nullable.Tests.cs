@@ -1,0 +1,65 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+static partial class BottomCollectionNativeViews
+{
+    internal static void NullableViewSelfTest()
+    {
+        static void Require(bool condition, string message)
+        { if (!condition) throw new InvalidOperationException("Nullable collection views: " + message); }
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var logical = Face(Collection, new TypeNode.Nullable(integer));
+        var operand = new BirLocal { Name = "source" };
+        var cast = new BirCast { Type = logical, E = operand };
+        var safe = new BirInstanceOrNull { Type = logical, E = new BirLocal { Name = "source" } };
+        var parameter = new BirParameter { Name = "source", Type = logical };
+        var root = new BirFileDeclaration { FileClass = "ViewTest", Methods = new[] { new BirFunctionDeclaration {
+            Name = "view", Ret = Void, Params = new[] { parameter }, Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = cast }, new BirExpressionStatement { Expr = safe },
+            } } } };
+        bool Value(TypeNode.Fqn type) => type.Name is "kotlin.Int" or "System.Int32";
+        NullableGenericErasure.Apply(root, Value);
+        Require(cast.Type.Value == Face(Collection, new TypeNode.Fqn("object"))
+            && parameter.Type.Value == cast.Type.Value && cast.ExactNativeCollectionTarget.HasValue
+            && safe.ExactNativeCollectionTarget.Value == cast.ExactNativeCollectionTarget.Value
+            && ReferenceEquals(cast.E.Value, operand), "canonical erasure or exact-target ownership changed");
+        var clone = (BirCast)cast.DeepClone();
+        Require(clone.ExactNativeCollectionTarget.Value == cast.ExactNativeCollectionTarget.Value
+            && !ReferenceEquals(((TypeNode.Fqn)clone.ExactNativeCollectionTarget.Value).Args,
+                ((TypeNode.Fqn)cast.ExactNativeCollectionTarget.Value).Args), "target did not participate in deep cloning");
+        var context = new BirTypeLowering.PhysicalTypeContext(false,
+            aliases: new Dictionary<string, string> { ["kotlin.Int"] = "System.Int32" }, isValue: Value);
+        BirTypeLowering.Apply(root, context);
+        Require(cast.ExactNativeCollectionTarget.Value == Face(Collection, Face("System.Nullable`1", Face("System.Int32")))
+            && !cast.Type.Value.Equals(cast.ExactNativeCollectionTarget.Value), "native and source faces were conflated");
+
+        var local = new BirCast { Type = Face(Collection, new TypeNode.Nullable(Face("External.Inner"))), E = new BirLocal { Name = "otherSource" } };
+        CaptureNullableTargets(local, type => type.Name == "External.Inner");
+        var localRoot = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "view", Type = Obj, Init = local } } };
+        BirTypeLowering.Apply(localRoot, new BirTypeLowering.PhysicalTypeContext(false,
+            physicalNames: new Dictionary<string, string> { ["External.Inner"] = "External`1+Inner" },
+            localTypes: new HashSet<string> { "Local" }));
+        Require(local.ExactNativeCollectionTarget.Value == Face(Collection, Face("System.Nullable`1", Face("External`1+Inner"))),
+            "exact target escaped the shared physical-name projection");
+        foreach (var target in new TypeNode[] { Face("System.Collections.Generic.ICollection`1", new TypeNode.Nullable(integer)),
+            Face(Collection, new TypeNode.Nullable(Face("System.String"))),
+            Face(Collection, new TypeNode.Nullable(new TypeNode.Tv("method", 0))) })
+        {
+            var ordinary = new BirCast { Type = target, E = new BirLocal { Name = "ordinarySource" } };
+            CaptureNullableTargets(ordinary, Value);
+            Require(!ordinary.ExactNativeCollectionTarget.IsPresent, "an unproved or mutable target acquired a native-view fact");
+        }
+
+        var definitions = SynthDefsFile(ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
+        foreach (var name in new[] { CollectionStorage, ListStorage })
+        {
+            var view = definitions.Types.Single(type => type.Name == name);
+            Require(view.TypeParams.Value.Single().SpecialConstraints.Value.Contains("struct")
+                && view.Interfaces.Value.Contains(Face(Enumerable, Obj))
+                && view.Interfaces.Value.Contains(Face(Enumerable, Face("System.Nullable`1", new TypeNode.Tv("type", 0))))
+                && view.Fields.Value.Length == 1, "the native view is not one constrained, dual-face, source-retaining object");
+        }
+        Console.WriteLine("[nullable collection native views] self-test OK (canonical storage, exact targets, generated clone/name traversal, readonly domain and dual CLR faces)");
+    }
+}
