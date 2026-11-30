@@ -14,8 +14,8 @@ if (NativeMethodsKt.returnUtf16(1) != "日😀" || NativeMethodsKt.returnUtf16(0
     throw new InvalidOperationException("C# string return/null marshalling changed");
 string? text = "日😀";
 var alias = text;
-if (NativeMethodsKt.replaceUtf8(ref text, 1) != 1 || text != "日😀" || alias != "日😀" ||
-    NativeMethodsKt.replaceUtf8(ref text, 2) != 1 || text != "日😀" ||
+if (NativeMethodsKt.replaceUtf8(ref text, 1) != 1 || text != "日😀!" || alias != "日😀" ||
+    NativeMethodsKt.replaceUtf8(ref text, 2) != 1 || text != "日😀!" ||
     NativeMethodsKt.replaceUtf8(ref text, 0) != 1 || text != null || alias != "日😀")
     throw new InvalidOperationException("C# ref string replacement/unchanged/null or managed alias changed");
 NativeMethodsKt.outUtf16(out text, 1);
@@ -32,6 +32,10 @@ var small = new System.Text.StringBuilder(1);
 if (NativeMethodsKt.fillUtf16(small, small.Capacity + 1) != 0 || small.ToString() != "" ||
     NativeMethodsKt.fillUtf16(null, 0) != -1)
     throw new InvalidOperationException("C# insufficient-capacity/null buffer changed");
+buffer.Clear();
+if (NativeMethodsKt.fillUtf8(buffer, buffer.Capacity + 1) != 7 || buffer.ToString() != "日😀" ||
+    NativeMethodsKt.fillUtf8(null, 0) != -1)
+    throw new InvalidOperationException("C# explicit UTF8 buffer override changed");
 if (System.Runtime.InteropServices.Marshal.PtrToStringUni(NativeMethodsKt.borrowedUtf16()) != "日😀")
     throw new InvalidOperationException("C# explicit borrowed pointer adapter changed");
 Console.WriteLine("C# consumes DotKt P/Invoke: OK");

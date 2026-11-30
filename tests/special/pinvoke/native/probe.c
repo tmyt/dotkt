@@ -28,6 +28,7 @@ int32_t check_utf8(const unsigned char *value) {
 
 static const uint16_t utf16_text[] = { 0x65e5, 0xd83d, 0xde00, 0 };
 static const unsigned char utf8_text[] = { 0xe6, 0x97, 0xa5, 0xf0, 0x9f, 0x98, 0x80, 0 };
+static const unsigned char utf8_replacement[] = { 0xe6, 0x97, 0xa5, 0xf0, 0x9f, 0x98, 0x80, '!', 0 };
 
 // This runner is Unix-only: malloc/free are the CLR marshaller's allocation contract.
 // Windows native producers must instead use CoTaskMemAlloc/CoTaskMemFree.
@@ -40,14 +41,17 @@ uint16_t *return_utf16(int32_t mode) {
 }
 
 int32_t replace_utf8(unsigned char **value, int32_t mode) {
-    int32_t was_expected = check_utf8(*value);
+    // Accept both original and replacement text so each successive transition is observable.
+    int32_t was_expected = !*value ? -1 :
+        (strcmp((const char *)*value, (const char *)utf8_text) == 0 ||
+            strcmp((const char *)*value, (const char *)utf8_replacement) == 0);
     if (mode == 2) return was_expected; // unchanged pointer: CLR retains its temporary's ownership
     free(*value); // native replacement owns releasing the incoming marshalled allocation
     *value = NULL;
     if (mode) {
-        *value = malloc(sizeof(utf8_text));
+        *value = malloc(sizeof(utf8_replacement));
         if (!*value) abort();
-        memcpy(*value, utf8_text, sizeof(utf8_text));
+        memcpy(*value, utf8_replacement, sizeof(utf8_replacement));
     }
     return was_expected;
 }
@@ -65,6 +69,14 @@ int32_t fill_utf16(uint16_t *value, int32_t capacity) {
     if (capacity < 4) return 0;
     memcpy(value, utf16_text, sizeof(utf16_text));
     return 3;
+}
+
+int32_t fill_utf8(unsigned char *value, int32_t capacity) {
+    if (!value) return -1;
+    if (capacity > 0) value[0] = 0;
+    if (capacity < (int32_t)sizeof(utf8_text)) return 0;
+    memcpy(value, utf8_text, sizeof(utf8_text));
+    return 7;
 }
 
 int32_t append_utf16(uint16_t *value, int32_t capacity) {

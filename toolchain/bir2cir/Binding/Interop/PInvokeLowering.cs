@@ -233,13 +233,18 @@ static partial class PInvokeLowering
                     hasStringEncoding, output: type is TypeNode.ByRef);
                 continue;
             }
-            if (type is TypeNode.Fqn { Name: "System.Text.StringBuilder", Args: null })
+            if (type is TypeNode.Fqn { Name: "System.Text.StringBuilder", Args: null } &&
+                !SupportedScalar(type, refs, localEnums))
             {
                 var label = $"'{name}' StringBuilder parameter '{parameter.Name.OrDefault() ?? "<unnamed>"}'";
+                var standard = refs.ResolveRefTypeIn("System.Text.StringBuilder", "System.Runtime")
+                    ?? refs.ResolveRefTypeIn("System.Text.StringBuilder", typeof(object).Assembly.GetName().Name);
+                if (standard == null || refs.ResolveRefType("System.Text.StringBuilder") != standard)
+                    throw Error(method, $"{label} requires the standard CLR System.Text.StringBuilder type");
                 if (!ValidateDirection(method, label, parameter.Attrs.OrEmpty(), refs))
                     throw Error(method, $"{label} requires OutAttribute for its writable buffer");
                 ValidateStringMarshalling(method, label, parameter.Attrs.OrEmpty(), refs,
-                    hasStringEncoding, output: true, buffer: true);
+                    hasStringEncoding, output: true);
                 continue;
             }
             if (!SupportedScalar(type is TypeNode.ByRef byRef ? byRef.Of : type, refs, localEnums))
@@ -279,7 +284,7 @@ static partial class PInvokeLowering
     }
 
     static void ValidateStringMarshalling(BirFunctionDeclaration method, string label, BirAttribute[] attributes,
-        ReferenceMetadataIndex refs, bool hasStringEncoding, bool output, bool buffer = false)
+        ReferenceMetadataIndex refs, bool hasStringEncoding, bool output)
     {
         var marshal = attributes.Where(attr => attr.Attr.OrDefault() is TypeNode.Fqn { Name: MarshalAs }).ToArray();
         if (marshal.Length == 0)
@@ -299,8 +304,6 @@ static partial class PInvokeLowering
                 (int)System.Runtime.InteropServices.UnmanagedType.LPTStr or
                 (int)System.Runtime.InteropServices.UnmanagedType.LPUTF8Str))
             throw Error(method, $"{label} supports only MarshalAs(LPStr, LPWStr, LPTStr, or LPUTF8Str)");
-        if (buffer && MarshalAsValue(method, value) == (int)System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)
-            throw Error(method, $"{label} supports only MarshalAs(LPStr, LPWStr, or LPTStr)");
     }
 
     static int? MarshalAsValue(BirFunctionDeclaration method, IBirAttributeValue value) => value switch

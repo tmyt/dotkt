@@ -221,11 +221,14 @@ the appropriate `Marshal.PtrToString…` adapter, and explicitly apply the API's
 when required. DotKt does not infer ownership from a name or native library.
 
 A by-value `System.Text.StringBuilder` with `[Out]` (and optionally `[In]`) represents a writable,
-call-scoped buffer. Its encoding must be explicit; supported overrides are `LPStr`, `LPWStr`, and
-`LPTStr` (not `LPUTF8Str`, which the CLR does not support for StringBuilder). Allocate sufficient
+call-scoped buffer. Its encoding must be explicit; supported overrides are `LPStr`, `LPWStr`,
+`LPTStr`, and `LPUTF8Str`. Allocate sufficient
 `Capacity` before calling and pass the native API's own size/count arguments correctly; there is no
 special parameter-name convention. The marshaller includes a terminator beyond `Capacity`, while
-native APIs may count it in their size argument. Native code must not exceed that allocation, replace
+native APIs may count it in their size argument. `Capacity` counts managed characters, not encoded
+bytes: match the API's count units and choose a bound that fits the runtime's encoded buffer. Native
+code must write a defined null-terminated result even on failure whenever the CLR copies the buffer
+back; a failure status or returned count does not suppress copy-back. Native code must not exceed that allocation, replace
 its pointer, free it, or retain it after the call. `ClrRef<StringBuilder>` and other writable buffer
 shapes are outside this supported subset; `IntPtr` adapters remain available for other contracts.
 

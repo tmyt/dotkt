@@ -83,6 +83,9 @@ external fun outUtf16(@OutAttribute value: ClrRef<String?>, mode: Int)
 @DllImportAttribute("dotkt_pinvoke_probe", EntryPoint = "fill_utf16", CharSet = CharSet.Unicode)
 external fun fillUtf16(@OutAttribute value: StringBuilder?, capacity: Int): Int
 
+@DllImportAttribute("dotkt_pinvoke_probe", EntryPoint = "fill_utf8", CharSet = CharSet.Unicode)
+external fun fillUtf8(@OutAttribute @MarshalAsAttribute(UnmanagedType.LPUTF8Str) value: StringBuilder?, capacity: Int): Int
+
 @DllImportAttribute("dotkt_pinvoke_probe", EntryPoint = "append_utf16", CharSet = CharSet.Unicode)
 external fun appendUtf16(@InAttribute @OutAttribute value: StringBuilder, capacity: Int): Int
 

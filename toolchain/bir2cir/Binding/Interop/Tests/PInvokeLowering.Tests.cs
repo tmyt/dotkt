@@ -9,7 +9,7 @@ static partial class PInvokeLowering
         TypeNode integer = new TypeNode.Fqn("System.Int32"), text = new TypeNode.Fqn("System.String");
         var ctor = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Ctor,
             typeof(System.Runtime.InteropServices.DllImportAttribute).Assembly.GetName().Name,
-            new TypeNode.Fqn(DllImport), ".ctor", 0, new TypeNode.Fqn("System.Void"),
+            new TypeNode.Fqn(DllImport), ".ctor", 0, new TypeNode.Fqn("void"),
             MemberRefNode.Instance, new[] { text }));
         var import = new BirAttribute {
             Attr = new TypeNode.Fqn(DllImport), AttrExternal = true, MemberRef = ctor, ArgTypes = new[] { text },
@@ -69,19 +69,21 @@ static partial class PInvokeLowering
         if (FieldLegality.PosPrefix("probe/Native.kt", 7) != "Native.kt:7: "
             || FieldLegality.PosPrefix("probe/Native.kt", -1) != "Native.kt: " || FieldLegality.PosPrefix(null, 7) != "")
             throw new InvalidOperationException("Typed declaration position formatting changed");
-        StringOutputSelfTest();
+        StringOutputSelfTest(import);
         Console.WriteLine("[typed P/Invoke] self-test OK (flat/nested declarations, native refs/enums, descriptor ownership, presence)");
     }
 
-    static void StringOutputSelfTest()
+    static void StringOutputSelfTest(BirAttribute import)
     {
-        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location,
+            Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location), "System.Runtime.dll") });
         TypeNode text = new TypeNode.Fqn("System.String"), buffer = new TypeNode.Fqn("System.Text.StringBuilder");
         BirAttribute Attribute(Type type, params IBirAttributeValue[] values) => new() {
             Attr = new TypeNode.Fqn(type.FullName), AttrExternal = true, Args = values,
+            ArgTypes = values.Length == 0 ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Fqn("System.Runtime.InteropServices.UnmanagedType") },
             MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Ctor,
                 type.Assembly.GetName().Name, new TypeNode.Fqn(type.FullName), ".ctor", 0,
-                new TypeNode.Fqn("System.Void"), MemberRefNode.Instance,
+                new TypeNode.Fqn("void"), MemberRefNode.Instance,
                 values.Length == 0 ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Fqn("System.Runtime.InteropServices.UnmanagedType") })),
         };
         var output = Attribute(typeof(System.Runtime.InteropServices.OutAttribute));
@@ -111,9 +113,46 @@ static partial class PInvokeLowering
             throw new InvalidOperationException("P/Invoke validation replaced actual marshalling attributes");
         Reject(Method(text, parameter with { Type = text }), "must be input-only", encoding: true);
         Validate(Method(text, parameter with { Type = buffer, Attrs = new[] { output } }), encoding: true);
-        Reject(Method(text, parameter with { Type = buffer, Attrs = new[] { output, utf8 } }),
-            "supports only MarshalAs(LPStr, LPWStr, or LPTStr)", encoding: true);
+        Validate(Method(text, parameter with { Type = buffer, Attrs = new[] { output, utf8 } }), encoding: true);
         Reject(Method(text, parameter with { Type = buffer, Attrs = Array.Empty<BirAttribute>() }),
             "requires OutAttribute", encoding: true);
+        Reject(Method(new TypeNode.Fqn("System.Void"), parameter with { Type = buffer, Attrs = new[] { output } }),
+            "requires an explicit CharSet or MarshalAs encoding");
+        Reject(Method(buffer), "does not support return type");
+        Reject(Method(text, parameter with { Type = new TypeNode.ByRef(buffer) }), "does not support parameter", encoding: true);
+        var input = Attribute(typeof(System.Runtime.InteropServices.InAttribute));
+        Validate(Method(text, parameter with { Attrs = new[] { input, utf8 } }), encoding: true);
+        Validate(Method(text, parameter with { Attrs = Array.Empty<BirAttribute>() }), encoding: true);
+        Reject(Method(text, parameter with { Attrs = new[] { input with { AttrExternal = false } } }),
+            "requires the standard CLR System.Runtime.InteropServices.InAttribute constructor", encoding: true);
+        refs.SetLocalEmittedTypes(new HashSet<string> { "System.Text.StringBuilder" });
+        Reject(Method(text, parameter with { Type = buffer, Attrs = new[] { output } }),
+            "requires the standard CLR System.Text.StringBuilder type", encoding: true);
+        ValidateSignature(Method(new TypeNode.Fqn("System.Int32"), new BirParameter { Name = "value", Type = buffer }),
+            "strings", refs, new HashSet<string> { "System.Text.StringBuilder" }, hasStringEncoding: false);
+        refs.SetLocalEmittedTypes(new HashSet<string>());
+
+        // The real metadata owner must preserve a return override before import
+        // validation and the owning BIR -> CIR projection, even with a different method CharSet.
+        var unicodeImport = (BirAttribute)import.DeepClone();
+        var charset = (BirEnumValue)unicodeImport.NamedArgs.Value[0].Value.Value;
+        charset.Entry = "Unicode"; charset.PhysicalValue = "3";
+        returned.Static = true;
+        returned.Mods = new BirModifiers { External = true };
+        returned.Attrs = new[] { unicodeImport };
+        returned.RoundtripMetadataPending = true;
+        returned.RetNullableFlags = new[] { 2 };
+        var file = new BirFileDeclaration { FileClass = "ReturnProbe", Methods = new[] { returned } };
+        RoundtripMetadata.CompleteMetadata(file, runtimeMode: false);
+        if (!ReferenceEquals(returned.RetAttrs.Value[0], utf8) || returned.RetAttrs.Value.Length != 2)
+            throw new InvalidOperationException("Nullable return metadata lost its existing MarshalAs override");
+        TypedAttributeBinding.Apply(new HashSet<string>(), file, refs, "return-marshal-test");
+        Apply(file, refs, new HashSet<string>());
+        var cir = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(refBuild: true))
+            .ProjectCirFileDeclaration(file);
+        var physicalReturn = cir.Methods.Single().RetAttrs.Value.Single(a => a.Attr is TypeNode.Fqn { Name: MarshalAs });
+        if (cir.Methods.Single().Pinvoke.Value.CharSet != "unicode"
+            || physicalReturn.MemberRef?.Name != ".ctor" || physicalReturn.Args.Length != 1)
+            throw new InvalidOperationException("Physical P/Invoke return projection lost its explicit encoding override");
     }
 }
