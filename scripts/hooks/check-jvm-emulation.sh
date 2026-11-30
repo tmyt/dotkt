@@ -42,7 +42,7 @@ $matches
 
 Project rule (CLAUDE.md Design doctrine / docs/dotkt-semantics.md): the acceptance test for every behavior choice is "consistent, documented, convincingly explainable" — Kotlin/JVM is a reader reference, NEVER a compat target, and "the JVM does it" passes none of the three conditions. Re-verify this change, in order:
 1. Does the Kotlin spec/KDoc contract fix this behavior? -> honor it by default and frame it "Kotlin contract" (cite the spec/KDoc, not the JVM).
-2. Does Kotlin leave it unspecified? -> take the CLR-NATIVE form (native GetHashCode, CLR boxing/identity, BCL formatting/ordering/case mapping) and frame it "deliberate CLR choice (reason)". Do NOT hand-force the JVM value.
+2. Does Kotlin leave it unspecified? -> take the CLR-NATIVE form (native GetHashCode, CLR boxing/identity, BCL formatting/ordering/native character primitives) and frame it "deliberate CLR choice (reason)". Do NOT hand-force the JVM value.
 3. Does CLR/interop consistency convincingly outweigh even the KDoc letter? -> an "interop-first deviation" is allowed, but it must be consistent, convincingly explained, and recorded in docs/dotkt-semantics.md. Kotlin full casing is not such a deviation: it uses the pinned portable Unicode policy, distinct from explicit native CLR casing.
 
 If this edit replicates a JVM-specific artifact (the hashCode 31-polynomial, JVM boxing caches, JVM exception message text, @Jvm* semantics) with no justification beyond JVM behavior, STOP and reconsider — the CLR-native form is almost certainly the right one. If the JVM mention is legitimate (Kotlin/JVM-hosted frontend infrastructure, or a comment RECORDING an accepted deviation), state that justification explicitly in your report and continue.

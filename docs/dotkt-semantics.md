@@ -1095,6 +1095,11 @@ other native classification use the target CLR's Unicode version. Kotlin
 `CharCategory.value`/`code` and the explicit BCL-category translation are
 unchanged. Neither full casing nor deprecated string case wrappers depend on
 `CurrentCulture`, and normal builds require no Unicode download or ICU swap.
+These providers can observably disagree: a pinned `Char.uppercase()` or
+`titlecaseChar()` need not equal CLR-backed `uppercaseChar()` for characters
+outside the pinned data, or for CLR invariant-specific rules. Deprecated string
+wrappers use the private pinned lowercase predicate, not public CLR `isLowerCase`;
+for example `"ⅰx".capitalize()` is `"Ⅰx"` even though CLR `IsLower('ⅰ')` is false.
 
 ## 5c. `Map` values preserve Kotlin covariance across invariant CLR dictionaries
 

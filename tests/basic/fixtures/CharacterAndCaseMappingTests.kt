@@ -37,6 +37,8 @@ class CharacterAndCaseMappingTests {
         assertEquals("σ", "Σ".lowercase())
         assertEquals("a\u0301ς'", "A\u0301Σ'".lowercase())
         assertEquals("aσ\u0301b", "AΣ\u0301B".lowercase())
+        assertEquals("aς\uA7D1", "AΣ\uA7D1".lowercase())
+        assertEquals("\u0345σ", "\u0345Σ".lowercase())
         assertEquals("Ss", 'ß'.titlecase())
         assertEquals("Ffi", '\uFB03'.titlecase())
         assertEquals("\u02BCN", '\u0149'.titlecase())
@@ -45,6 +47,10 @@ class CharacterAndCaseMappingTests {
         assertEquals("\u10D0", '\u10D0'.titlecase())
         // A later Unicode addition must not silently enter the pinned table.
         assertEquals("\uA7D1", "\uA7D1".uppercase())
+        assertEquals("\uA7D1", '\uA7D1'.uppercase())
+        assertEquals('\uA7D1', '\uA7D1'.titlecaseChar())
+        assertEquals("I", '\u0131'.uppercase())
+        assertEquals('I', '\u0131'.titlecaseChar())
 
         val upper = System.Char.ConvertFromUtf32(0x10400)
         val lower = System.Char.ConvertFromUtf32(0x10428)
@@ -57,6 +63,11 @@ class CharacterAndCaseMappingTests {
         val malformedLower = charArrayOf(0xd800.toChar(), 'a', 0xdc00.toChar(), 0xdfff.toChar(), 'σ').concatToString()
         assertEquals(malformedUpper, malformed.uppercase())
         assertEquals(malformedLower, malformed.lowercase())
+        for (unit in charArrayOf(0xd800.toChar(), 0xdc00.toChar(), 0xdfff.toChar())) {
+            assertEquals(unit.toString(), unit.uppercase())
+            assertEquals(unit.toString(), unit.lowercase())
+            assertEquals(unit.toString(), unit.titlecase())
+        }
 
         val uppercase: (String) -> String = String::uppercase
         val lowercase: (Char) -> String = Char::lowercase
