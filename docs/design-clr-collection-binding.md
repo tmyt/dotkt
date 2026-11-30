@@ -96,10 +96,9 @@ CLR arity in a referenced owner's spelling must not hide its native enumeration 
 
 ## Member behavior
 
-For a Kotlin-authored `List`, a Kotlin indexed read returns the value from its virtual `get`, including
-when called by an inherited iterator or through `List<*>`. The closed CLR indexer is a separate boundary:
-it can reject an erased Kotlin element that cannot be returned as its CLR element type. A native list
-with no Kotlin `get` continues to use its selected CLR indexer.
+When Kotlin selects a class's virtual `get`, including inside the inherited `AbstractList` iterator,
+the call uses that declaration's Kotlin return type. An explicitly selected CLR indexer has its own
+return type and can reject a value that Kotlin's erased getter can return.
 
 Members with direct BCL equivalents are substituted from stdlib metadata, for example `size` to `Count` and indexed access to the CLR indexer. Members without a one-to-one BCL operation retain real Kotlin bodies that use bound primitive members. This keeps stdlib policy in the stdlib rather than adding symbol recognition to the compiler.
 

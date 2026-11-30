@@ -162,12 +162,6 @@ internal interface KotlinCollectionDefaultSlots {
     fun dotktContainsAll(elements: Any): Boolean
 }
 
-/** Reads the Kotlin element without exporting it through the closed CLR indexer's return type. */
-@PublishedApi
-internal interface KotlinListValueSlot {
-    fun dotktGetValue(index: Int): Any?
-}
-
 /** Kotlin list members whose BCL surface is absent or whose projected argument cannot name its closed slot. */
 @PublishedApi
 internal interface KotlinListDefaultSlots {

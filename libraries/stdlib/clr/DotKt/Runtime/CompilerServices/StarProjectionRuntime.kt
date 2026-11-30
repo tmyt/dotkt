@@ -1599,8 +1599,6 @@ private fun projectedListItem(receiver: Any, list: StarProjectionType, index: In
 @PublishedApi
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyList`1", "System.Runtime")
 internal fun projectedListViewGetErased(receiver: Any, preferredView: Any?, index: Int): Any? {
-    val source = receiver as? KotlinListValueSlot
-    if (source != null) return source.dotktGetValue(index)
     val preferred = if (preferredView == null) null else preferredView as StarProjectionType
     val view = projectedListFamily(receiver, preferred)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) return receiver.get(index)
