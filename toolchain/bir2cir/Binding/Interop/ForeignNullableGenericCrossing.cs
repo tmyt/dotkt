@@ -497,15 +497,17 @@ static partial class ForeignNullableGenericCrossing
             + "this interface on the .NET side.");
 
 
-    static void Walk(BirGraphValue node, string file)
+    static void Walk(BirGraphValue node, string file, TypeNode importedView = null)
     {
         // Presence of the selected declaration, not the operation's kind,
         // triggers the crossing check. Keep the producer's saved return until
         // this read; the caller's result and memberRef are not replacements.
         if (ForeignDeclarationFacts.Read(node) is { } declaration
-            && (declaration.MemberRef != null || declaration.DeclaredReturn != null)) CheckCall(declaration, file);
+            && (declaration.MemberRef != null || declaration.DeclaredReturn != null)) CheckCall(node, declaration, file, importedView);
         ForeignDeclarationFacts.ClearDeclaredReturn(node);
-        node.VisitChildren(child => Walk(child, file));
+        var imported = node is BirGenericStatic { Args.HasValue: true, Args.Value.Length: 1 } call && node.ImportedCollectionView is {} view
+            ? (call.Args.Value[0] as BirGraphValue, view) : ((BirGraphValue)null, (TypeNode)null);
+        node.VisitChildren(child => Walk(child, file, ReferenceEquals(child, imported.Item1) ? imported.Item2 : null));
     }
 
 
@@ -543,29 +545,36 @@ static partial class ForeignNullableGenericCrossing
     static bool IsNullableName(string name) =>
         name is "System.Nullable" or "System.Nullable`1";
 
-    static void CheckCall(ForeignDeclarationFacts declaration, string file)
+    static void CheckCall(BirGraphValue node, ForeignDeclarationFacts declaration, string file, TypeNode importedView)
     {
         // The parameter vector comes off the resolved reference — the declaration's own, which is the whole point:
         // the node's argument types are the caller's Kotlin view and would hide the crossing.
         if (declaration.MemberRef?.ParameterTypes.OrDefault() is { } parameters)
-            CheckParameters(parameters, file, declaration.Owner, declaration.Member);
+            CheckParameters(parameters, file, declaration.Owner, declaration.Member, TypedPhysicalValueCoercion.Arguments(node));
         // The RETURN is read off the stamped FOREIGN declaration, never off the node's own `ret`: that one is the
         // caller's Kotlin view and has already been erased as a Kotlin slot, so it says `List<object>` for a member
         // declaring `List<int?>` and the crossing would be invisible.
         if (declaration.DeclaredReturn is TypeNode ret
-            && NullableGenericErasure.ErasureWouldMove(ret))
+            && NullableGenericErasure.ErasureWouldMove(ret)
+            && !(BottomCollectionNativeViews.TryNullableTarget(ret, out _)
+                && (BottomCollectionNativeViews.SameView(ret, importedView)
+                    || BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult))))
             throw Refuse(file, declaration.Owner, declaration.Member, "return", ret);
     }
 
     // One declaration-parameter policy for the DOM member lane and owning
     // applied-attribute constructors resolved after that lane has completed.
-    internal static void CheckParameters(IReadOnlyList<TypeNode> parameters, string file, string owner, string member)
+    internal static void CheckParameters(IReadOnlyList<TypeNode> parameters, string file, string owner, string member,
+        IReadOnlyList<IBirExpression> arguments = null)
     {
         for (var index = 0; index < parameters.Count; index++)
             if (parameters[index] is { } parameter)
             {
                 var documentType = AsDocumentNullable(parameter);
-                if (NullableGenericErasure.ErasureWouldMove(documentType))
+                if (NullableGenericErasure.ErasureWouldMove(documentType)
+                    && !(BottomCollectionNativeViews.TryNullableTarget(parameters[index], out _)
+                        && arguments?.Count == parameters.Count && arguments[index] is BirGraphValue value
+                        && BottomCollectionNativeViews.SameView(value.ExportedCollectionView, parameters[index])))
                     throw Refuse(file, owner, member, "parameter " + index, documentType);
             }
     }

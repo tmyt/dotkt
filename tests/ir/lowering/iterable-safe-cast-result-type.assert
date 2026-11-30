@@ -1,11 +1,12 @@
 # The synthesized guard owns its nullable opaque result, even without an input sty stamp. Nominal and storage
-# eligibility protect a single evaluation; the successful physical test recovers the source object from a native
-# view capability instead of manufacturing a closed native face. Ordinary source objects remain unchanged.
+# eligibility protect a single evaluation. Recover through the object ABI before opaque storage, then test the
+# recovered source without manufacturing a closed native face. Ordinary source objects remain unchanged.
 ?any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"fqn","name":"System.Object"}}) and has("cond"))
-+"k":"var","name":"dotkt$collectionClassifier$value$0","type":{"t":"fqn","name":"System.Object"},"init":{"k":"local","name":"value"}
+?any(.[] | .. | objects; ir_matches({"k":"var","name":"dotkt$collectionClassifier$value$0","type":{"t":"fqn","name":"System.Object"},"init":{"k":"callStatic","owner":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.CollectionNativeViews"},"method":"Source","sig":[{"t":"fqn","name":"System.Object"}],"ret":{"t":"fqn","name":"System.Object"},"args":[{"k":"local","name":"value"}],"memberRef":{"kind":"method","assembly":"DotKt.Stdlib","declaringType":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.CollectionNativeViews"},"name":"Source","genericArity":0,"returnType":{"t":"fqn","name":"System.Object"},"callingConvention":"static","parameterTypes":[{"t":"fqn","name":"System.Object"}]}}}))
 +"method":"kotlinCollectionStorageMatches"
 +"method":"kotlinCollectionMatches"
-?any(.[] | .. | objects; ir_matches({"k":"cond","then":{"k":"isInstRef","type":{"t":"fqn","name":"System.Object"},"e":{"k":"callStatic","owner":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.CollectionNativeViews"},"method":"Source","sig":[{"t":"fqn","name":"System.Object"}],"ret":{"t":"fqn","name":"System.Object"},"args":[{"k":"local","name":"dotkt$collectionClassifier$value$0"}],"memberRef":{"kind":"method","assembly":"DotKt.Stdlib","declaringType":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.CollectionNativeViews"},"name":"Source","genericArity":0,"returnType":{"t":"fqn","name":"System.Object"},"callingConvention":"static","parameterTypes":[{"t":"fqn","name":"System.Object"}]}}},"else":{"k":"const","type":{"t":"fqn","name":"System.Object"},"value":{"a":"null"}}}))
+?any(.[] | .. | objects; ir_matches({"k":"cond","then":{"k":"isInstRef","type":{"t":"fqn","name":"System.Object"},"e":{"k":"local","name":"dotkt$collectionClassifier$value$0"}},"else":{"k":"const","type":{"t":"fqn","name":"System.Object"},"value":{"a":"null"}}}))
+?([.[] | .. | objects | select(.method? == "Source" and .owner?.name? == "DotKt.Runtime.CompilerServices.CollectionNativeViews")] | length) == 1
 +"retNullableFlags":[2]
 +"bytes":"gqF0qG51bGxhYmxlom9mg6F0o2ZxbqRuYW1lu2tvdGxpbi5jb2xsZWN0aW9ucy5JdGVyYWJsZaRhcmdzkYKhdKNmcW6kbmFtZa1rb3RsaW4uU3RyaW5n"
 -"method":"starProjectionSafeCast"
