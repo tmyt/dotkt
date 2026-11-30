@@ -12,3 +12,8 @@ class ExportedProtectedIndexer : VirtualIndexers.ProtectedGrid<Int>(17) {
 class ExportedCovariantIndexer : VirtualIndexers.NominalGrid() {
     override operator fun get(key: Int): VirtualIndexers.ResultDerived = VirtualIndexers.ResultDerived()
 }
+
+fun importedInheritedIndex(keys: roundtrip.indexedinterfaces.IndexedKeys): String = keys[0]
+fun nativeReadonlyIndex(keys: List<String>): String = keys[0]
+fun nativeMutableIndex(keys: MutableList<String>): String = keys[0]
+fun importedNarrowRead(reader: roundtrip.indexedinterfaces.ExportedReader): String = reader.read()

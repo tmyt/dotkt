@@ -145,7 +145,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 		// (`{t:nullable,of:tv}` from the uniform birType) — the decl-level `nullable` flag is RETIRED. bir2cir derives
 		// the nullable-generic-local erasure (`type` -> object) from the type node.
 		BirVariable(name = localSlotName(node), type = birType(node.type),
-			init = init?.let { BirField.Value(it) } ?: BirField.Null, outer = true.takeIf { exactOuter })
+			init = init?.let { BirField.Value(it) } ?: BirField.Null, outer = true.takeIf { exactOuter }, sourceLocal = sourceLocal(node))
 	})
 	// Only the delegate has local storage; call sites project the accessor bodies.
 	is IrLocalDelegatedProperty -> stmt(node.delegate!!)
@@ -246,7 +246,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	// A function-local class -> lift it to a top-level synthetic type (captures become leading ctor params).
 	is IrClass -> listOf(liftLocalClass(node))
 	is IrBlock -> listOf((if (node.origin?.toString() == "FOR_LOOP") birForLoop(node) else null)
-		?: BirBlock(node.statements.flatMap { stmt(it) }))
+		?: BirBlock(sourceScopedStatements(node) { node.statements.flatMap { stmt(it) } }))
 	// IrComposite: a scope-less statement container (e.g. a desugared loop body) -> a flat block.
 	is IrComposite -> node.statements.flatMap { stmt(it) }
 	is IrExpression -> listOf(BirExpressionStatement(expr(node)))

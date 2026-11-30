@@ -78,9 +78,54 @@ sealed partial class AliasConstructorDelegationExpansion
         SelfTestStatementRegions();
         SelfTestNestedConstructions();
         SelfTestCarrier();
+        SelfTestMetadataIdentityLifetime();
         SelfTestCollectionCopySelection();
         TypedCallEvalLowering.SelfTest();
         Console.WriteLine("[alias constructor expansion] self-test OK (owning composition, lexical scopes, nested identity, executable codecs)");
+    }
+
+    static void SelfTestMetadataIdentityLifetime()
+    {
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        foreach (var metadata in new[] { false, true })
+        {
+            var owner = new TypeNode.Fqn("Probe.MetadataAlias");
+            var alias = new BirClassDefinition { Name = owner.Name, Kind = "class", Ctors = Array.Empty<BirConstructor>(),
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias") } } };
+            var construction = new BirNew { Type = owner, Args = Array.Empty<IBirExpression>(),
+                ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "selected-alias-constructor" };
+            var prologue = (BirNew)construction.DeepClone();
+            prologue.ConstructorDeclarationId = "selected-prologue-constructor";
+            var initializer = (BirNew)construction.DeepClone();
+            initializer.ConstructorDeclarationId = "selected-field-constructor";
+            var planned = (BirNew)construction.DeepClone();
+            planned.ConstructorDeclarationId = "selected-planned-constructor";
+            var delegation = new BirConstructor { BaseArgs = Array.Empty<IBirExpression>(),
+                DelegationSig = Array.Empty<TypeNode>(), DelegationDeclarationId = "selected-alias-base",
+                PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = prologue } },
+                DelegationBindings = new[] { new BirCallBinding { Id = "planned", Expr = planned, Type = owner,
+                    Kind = "value", Phase = "arg", Stable = false } } };
+            var opaque = new byte[] { 3, 2, 1 };
+            var method = new BirFunctionDeclaration { Name = "use", InlineBir = opaque,
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = construction } } };
+            var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+                alias, new BirClassDefinition { Name = "Probe.Derived", Kind = "class", Base = owner, Ctors = new[] { delegation } },
+            }, Methods = new[] { method }, Fields = new[] {
+                new BirFieldDeclaration { Name = "metadataValue", Type = owner, Static = true, Init = initializer },
+            } };
+            _ = Collect(new[] { file }, refs, _ => false, carryForReference: metadata);
+            if (construction.ConstructorDeclarationId.HasValue != metadata || prologue.ConstructorDeclarationId.HasValue != metadata
+                || delegation.DelegationDeclarationId.HasValue != metadata
+                || initializer.ConstructorDeclarationId.HasValue != metadata
+                || planned.ConstructorDeclarationId.HasValue != metadata
+                || (metadata && (construction.ConstructorDeclarationId.Value != "selected-alias-constructor"
+                    || prologue.ConstructorDeclarationId.Value != "selected-prologue-constructor"
+                    || delegation.DelegationDeclarationId.Value != "selected-alias-base"
+                    || initializer.ConstructorDeclarationId.Value != "selected-field-constructor"
+                    || planned.ConstructorDeclarationId.Value != "selected-planned-constructor"))
+                || !ReferenceEquals(method.InlineBir.Value, opaque))
+                throw new InvalidOperationException("Alias constructor identity must reach metadata binding, without changing runtime consumption or opaque snapshots");
+        }
     }
 
     static void SelfTestCollectionCopySelection()
@@ -115,9 +160,9 @@ sealed partial class AliasConstructorDelegationExpansion
         var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
         Collect(new[] { reference }, references, _ => false, true);
         var retained = (BirNew)((BirExpressionStatement)reference.Methods.Value[0].Body.Value[0]).Expr.Value;
-        if (retained.ConstructorDeclarationId.IsPresent || !retained.KotlinCollectionCopy.OrDefault()
+        if (retained.ConstructorDeclarationId.OrDefault() != "copy" || !retained.KotlinCollectionCopy.OrDefault()
             || ((BirClassDefinition)reference.Types.Value[0]).Ctors.Value[0].DeclarationId.Value != "copy")
-            throw new InvalidOperationException("Reference source lost the selected fact before runtime payload capture or changed alias identity consumption");
+            throw new InvalidOperationException("Metadata source lost its selected declaration or the copy fact before executable payload capture");
         var expansion = Collect(new[] { root }, references, _ => false, false);
         if (!copy.KotlinCollectionCopy.OrDefault() || ordinary.KotlinCollectionCopy.IsPresent || unselected.KotlinCollectionCopy.IsPresent
             || copy.ConstructorDeclarationId.IsPresent || ordinary.ConstructorDeclarationId.IsPresent)
