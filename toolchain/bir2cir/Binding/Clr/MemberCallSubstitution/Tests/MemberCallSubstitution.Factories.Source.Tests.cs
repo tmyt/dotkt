@@ -16,6 +16,8 @@ static partial class MemberCallSubstitution
         metadata.Aliases["kotlin.collections.HashSet"] = "System.Collections.Generic.HashSet";
         metadata.TypeArity["kotlin.collections.HashSet"] = 1;
         metadata.Aliases["kotlin.text.StringBuilder"] = "System.Text.StringBuilder";
+        metadata.Aliases["kotlin.collections.ArrayList"] = "System.Collections.Generic.List";
+        metadata.TypeArity["kotlin.collections.ArrayList"] = 1;
         metadata.MemberBindings.Add(new MemberBinding("Producer", "selectedArray", 1, null, false, true,
             ParamTypeNodes: new TypeNode[] { new TypeNode.Array(text) }, DeclarationId: "referenced-array",
             ArrayFactoryKind: "vararg"));
@@ -31,6 +33,11 @@ static partial class MemberCallSubstitution
                 ["sized"] = new("sized", null, null),
             };
             var context = new CollectionHelperBinding.CollectionSourceContext();
+            var copy = new BirNew { Type = new TypeNode.Fqn("kotlin.collections.ArrayList", new TypeNode[] { integer }),
+                KotlinCollectionCopy = true, ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { integer }) },
+                Args = new IBirExpression[] { new BirLocal { Name = "source" } } };
+            Require(TransformNew(copy, refs) is BirNewClr { KotlinCollectionCopy.HasValue: true, KotlinCollectionCopy.Value: true },
+                "selected Kotlin collection-copy custody was lost at alias substitution");
             BirCallStatic Effect(string name, TypeNode type) => new() {
                 Method = name, Ret = type, Args = Array.Empty<IBirExpression>(),
             };
