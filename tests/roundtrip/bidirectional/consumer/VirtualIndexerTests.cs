@@ -23,6 +23,8 @@ public class VirtualIndexerRoundtripTests
         Assert.That(declared.DeclaringType.Assembly, Is.EqualTo(typeof(roundtrip.indexedinterfaces.IndexedKeys).Assembly));
         _ = roundtrip.indexedinterfaces.InheritedIndexedInterfaceKt.inheritedIndex(keys);
         Assert.That(calls.Last, Is.EqualTo(declared));
+        _ = roundtrip.indexedinterfaces.InheritedIndexedInterfaceKt.appliedIndex(keys);
+        Assert.That(calls.Last, Is.EqualTo(declared));
         _ = VirtualIndexersKt.importedInheritedIndex(keys);
         Assert.That(calls.Last, Is.EqualTo(declared));
         _ = VirtualIndexersKt.nativeReadonlyIndex(keys);

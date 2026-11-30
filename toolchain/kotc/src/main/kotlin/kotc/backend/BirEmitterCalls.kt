@@ -917,20 +917,15 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		}
 	}
 	val physicalIdentityTarget = identityTarget ?: run {
-		// An abstract interface view has no implementation, but can still select an exact
-		// declaration. Its owner and identity must describe that same Kotlin declaration.
+		// Dispatch through the source view can have meaning of its own. Record which
+		// declaration was selected without replacing that view with a parent type.
 		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
 			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 			selectedTarget.correspondingPropertySymbol == null && rendered.method == selectedTarget.name.asString()) {
-			val declaration = selectedTarget.inheritedRedeclaration()
-			if (declaration != null) {
-				val owner = declaration.parent as? IrClass
-				val id = declarationIdForPhysicalAllocation(declaration)
-				val receiver = dispatchReceiver(call)?.type
-				if (owner != null && id != null && receiver != null) {
-					val application = correspondingSupertypeInstantiation(receiver, owner, allowCapturedArguments = true, requireUnique = true)
-					if (application != null) return rendered.copy(ownerType = birType(application), declarationId = id)
-				}
+			val receiver = dispatchReceiver(call)?.type
+			if (receiver != null) {
+				val selected = selectInheritedPublicEdge(selectedTarget, rendered.overrides.orEmpty(), receiver)
+				if (selected != null) return rendered.copy(overrides = selected)
 			}
 			if (selectedTarget.typeParameters.isNotEmpty()) {
 				val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
