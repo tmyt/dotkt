@@ -36,6 +36,9 @@ internal fun equalityTypePlan(value: Any, type: StarProjectionType): EqualityTyp
     } finally { exitEqualityCell(cell) }
 }
 
+@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+    System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties,
+    "System.Collections.Generic.KeyValuePair`2", "System.Runtime")
 internal fun equalityEntryAccess(type: StarProjectionType): EqualityEntryAccess {
     val cell = equalityTypeCache.get(type)
     enterEqualityCell(cell)
