@@ -36,6 +36,13 @@ public static class SelectedBodies
 
 public static class BuilderNativeContracts
 {
+    public static void ArrayElement(object original, object kotlinView, object element)
+    {
+        Require(ReferenceEquals(original, kotlinView), "exact array list view must preserve identity");
+        Require(original is IReadOnlyList<int[]> read && ReferenceEquals(read[0], element), "exact read-only array element");
+        Require(original is IList<int[]> list && list.IsReadOnly && ReferenceEquals(list[0], element), "exact array storage face");
+    }
+
     public static void List(object original, IReadOnlyList<string> view)
     {
         Require(ReferenceEquals(original, view), "list view must retain the compatible original reference");

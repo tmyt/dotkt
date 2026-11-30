@@ -11,6 +11,9 @@ import System.Collections.Generic.ISet
 
 private fun <T> forwardedNativeArrayList(values: Array<T>): ArrayList<T> = arrayListOf(*values)
 private fun <T> copiedSelectedCollection(values: Collection<T>): ArrayList<T> = ArrayList(values)
+private fun <T> buildArrayListDirectly(value: Array<T>): List<Array<T>> = buildList { add(value) }
+private fun <T> buildSingleElementList(value: T): List<T> = buildList { add(value) }
+private fun <T> forwardBuilderArray(value: Array<T>): List<Array<T>> = buildSingleElementList(value)
 private interface ConstructionReader<T> { fun label(): String }
 private object ConstructionTextReader : ConstructionReader<String> { override fun label() = "text" }
 
@@ -21,6 +24,14 @@ class CollectionFactoryNativeTests {
     @TestAttribute fun completedBuildersKeepReadOnlyNativeStorageAndViews() {
         val list = buildList<String> { add("a"); add("b") }
         BuilderNativeContracts.List(list, list as IReadOnlyList<String>)
+        val element = arrayOf(1, 2)
+        val direct = buildArrayListDirectly(element)
+        val forwarded = forwardBuilderArray(element)
+        check(direct[0] === element && forwarded[0] === element)
+        val expected = listOf(element)
+        check(forwarded == expected && expected == forwarded && forwarded.hashCode() == expected.hashCode())
+        BuilderNativeContracts.ArrayElement(direct, direct as IReadOnlyList<Array<Int>>, element)
+        BuilderNativeContracts.ArrayElement(forwarded, forwarded as IReadOnlyList<Array<Int>>, element)
         val set = buildSet<String> { add("a"); add("a"); add("b") }
         BuilderNativeContracts.Set(set, set as System.Collections.Generic.IReadOnlyCollection<String>)
         val map = buildMap<String, String> { put("a", "1"); put("b", "2") }
