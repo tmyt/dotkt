@@ -464,15 +464,12 @@ static partial class TypedPhysicalValueCoercion
         return NeedsConversion(got, target, index) ? Cast(value, target) : value;
     }
 
-    static BirGenericStatic NativeCollectionView(IBirExpression value, TypeNode target, Scope scope, Index index, bool safe = false)
+    static BirGenericStatic NativeCollectionView(IBirExpression value, TypeNode target, Scope scope, Index index, bool safe = false, bool sourceStorage = false)
     {
-        if (value == null || index.ReferenceBuild || index.References == null
-            || !BottomCollectionNativeViews.TryTarget(target, out _, out _)) return null;
-        // A compilation containing only native declarations has no Kotlin
-        // collection value contract to export (including --no-stdlib builds).
-        if (!index.References.HasDotKtOwner("kotlin.collections.Collection")) return null;
+        if (index.ReferenceBuild || BottomCollectionNativeViews.SelectView(index.References, value, target) is not {} view)
+            return null;
         ValidateNativePointerConversion(ExprType(Graph(value), scope, index), Object);
-        return BottomCollectionNativeViews.ViewCall(index.References, value, target, safe);
+        return BottomCollectionNativeViews.ViewCall(index.References, value, view, safe, sourceStorage: sourceStorage);
     }
 
     static TypeNode Underlying(TypeNode type) => type switch {
@@ -1347,10 +1344,9 @@ static partial class TypedPhysicalValueCoercion
                 value.ExactNativeCollectionTarget = default;
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } safe)
                     value.E = Field(Expression(safe));
-                if (exactSafe != null && !index.ReferenceBuild
-                    && BottomCollectionNativeViews.ViewCall(index.References, value.E.OrDefault(), exactSafe, safe: true, sourceStorage: true) is {} storedSafe)
+                if (exactSafe != null
+                    && NativeCollectionView(value.E.OrDefault(), exactSafe, scope, index, safe: true, sourceStorage: true) is {} storedSafe)
                 {
-                    ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                     value.E = Field(storedSafe);
                 }
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index, safe: true) is {} collectionSafe)
@@ -1364,10 +1360,9 @@ static partial class TypedPhysicalValueCoercion
                 value.ExactNativeCollectionTarget = default;
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } converted)
                     value.E = Field(Expression(converted));
-                if (exactView != null && !index.ReferenceBuild
-                    && BottomCollectionNativeViews.ViewCall(index.References, value.E.OrDefault(), exactView, sourceStorage: true) is {} storedView)
+                if (exactView != null
+                    && NativeCollectionView(value.E.OrDefault(), exactView, scope, index, sourceStorage: true) is {} storedView)
                 {
-                    ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                     value.E = Field(storedView);
                 }
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index) is {} collectionView)
