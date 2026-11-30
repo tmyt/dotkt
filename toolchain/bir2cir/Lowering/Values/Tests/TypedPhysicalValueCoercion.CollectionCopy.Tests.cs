@@ -46,6 +46,15 @@ static partial class TypedPhysicalValueCoercion
         CoerceConstructorArguments(copy, scope, index);
         if (!copy.StructurallyEquals(normalized)) throw new InvalidOperationException("Consumed copy fact was applied twice");
 
+        var referenceCopy = Construction(source, true);
+        var runtimeSnapshot = (BirNew)referenceCopy.DeepClone();
+        index.ReferenceBuild = true;
+        CoerceInputs(referenceCopy, scope, index);
+        index.ReferenceBuild = false;
+        if (referenceCopy.KotlinCollectionCopy.IsPresent || !ReferenceEquals(referenceCopy.Args.Value[0], source)
+            || !runtimeSnapshot.KotlinCollectionCopy.OrDefault())
+            throw new InvalidOperationException("Reference fact consumption adapted its source argument or modified an independent runtime snapshot");
+
         var ordinary = Construction(source, false);
         CoerceConstructorArguments(ordinary, scope, index);
         if (ordinary.Args.Value[0] is not BirCast cast || cast.Type.Value != enumerable || !ReferenceEquals(cast.E.Value, source))
