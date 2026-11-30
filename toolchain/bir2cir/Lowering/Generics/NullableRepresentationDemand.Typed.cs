@@ -93,16 +93,21 @@ static partial class NullableRepresentationDemand
                 var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(i => !policy.OwnsValueSlots(i.Name) && policy.HasNativeConstraint(i))
                     .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
                 if (native.Count == 0) continue;
-                var values = new Variables();
+                // An opaque scalar or open T? is an object slot. Only a retained T uses
+                // the interface's own physical storage argument; the inherited default
+                // lives on its declaring interface, not on this one.
+                void ValueSlot(TypeNode slot)
+                {
+                    if (slot is TypeNode.Tv { Scope: "type" } value && native.Contains(value.I))
+                        owner.Signature.Add(value, RepresentationRole.Storage);
+                }
                 foreach (var method in owner.View.Methods.OrEmpty())
                 {
-                    if (method.Static.OrDefault() || policy.HasNativeMethodSignature(method)) continue;
-                    RequireRepresentation(method.RetKotlinType.OrDefault() ?? method.Ret.OrDefault(), RepresentationRole.Storage, values);
-                    foreach (var p in method.Params.OrEmpty())
-                        RequireRepresentation(p.KotlinType.OrDefault() ?? p.Type.OrDefault(), RepresentationRole.Storage, values);
+                    if (method.Static.OrDefault() || policy.HasNativeMethodSignature(method)
+                        || InheritedDefaultFakeOverrideElision.UsesInheritedInterfaceSlot(method)) continue;
+                    ValueSlot(method.Ret.OrDefault());
+                    foreach (var p in method.Params.OrEmpty()) ValueSlot(p.Type.OrDefault());
                 }
-                foreach (var role in new[] { RepresentationRole.Storage, RepresentationRole.NullableStorage })
-                    owner.Signature.For("type", role).UnionWith(values.For("type", role).Where(native.Contains));
             }
         foreach (var owner in owners)
         {

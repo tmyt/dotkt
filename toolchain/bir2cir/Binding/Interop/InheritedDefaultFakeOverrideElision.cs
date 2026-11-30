@@ -6,6 +6,18 @@ using DotKt.Cir;
 // from ancestor bodies, CLR metadata or an allocated physical member spelling.
 static partial class InheritedDefaultFakeOverrideElision
 {
+    internal static bool UsesInheritedInterfaceSlot(BirFunctionDeclaration method)
+    {
+        if (!method.FakeOverride.OrDefault()) return false;
+        if (method.InheritedImplementation.HasValue) return true;
+        if (!method.Abstract.OrDefault() || method.TypeParams.OrEmpty().Length == 0) return false;
+        var edges = method.Overrides.OrEmpty();
+        if (method.PropertyAssociation.HasValue)
+            return KotlinPropertyAccessors.TryIdentity(method, out _, out _) && edges.Any(e => e.DeclarationId.HasValue);
+        return edges.Length != 0 && edges.All(e => e.Kind.OrDefault() == "method" && e.DeclarationId.HasValue)
+            && edges.Select(e => e.DeclarationId.Value).Distinct(StringComparer.Ordinal).Count() == 1;
+    }
+
     public static void Apply(BirFileDeclaration root, Action<BirFunctionDeclaration> retireActual)
     {
         // Selection is per file and last declaration wins, including a later
@@ -24,20 +36,11 @@ static partial class InheritedDefaultFakeOverrideElision
             for (var index = methods.Length - 1; index >= 0; index--)
             {
                 var method = methods[index];
-                if (!method.FakeOverride.OrDefault()) continue;
                 // A method-generic Kotlin property is exposed by its accessor MethodDefs, not a CLR Property row.
                 // Its inherited obligations already have declaring slots. Don't count the transitive override
                 // edges or choose one here: normal interface inheritance retains *all* the original slots.
                 // Republishing a fake accessor would instead shadow the source property in reference KLIBs.
-                var inheritedProperty = method.Abstract.OrDefault() && method.TypeParams.OrEmpty().Length != 0
-                    && method.PropertyAssociation.HasValue && KotlinPropertyAccessors.TryIdentity(method, out _, out _)
-                    && method.Overrides.OrEmpty().Any(inherited => inherited.DeclarationId.HasValue);
-                var inheritedMethod = !method.PropertyAssociation.HasValue && method.Abstract.OrDefault()
-                    && method.TypeParams.OrEmpty().Length != 0
-                    && method.Overrides.OrEmpty() is { Length: > 0 } edges
-                    && edges.All(edge => edge.Kind.OrDefault() == "method" && edge.DeclarationId.HasValue)
-                    && edges.Select(edge => edge.DeclarationId.Value).Distinct(StringComparer.Ordinal).Count() == 1;
-                if (!method.InheritedImplementation.HasValue && !inheritedProperty && !inheritedMethod) continue;
+                if (!UsesInheritedInterfaceSlot(method)) continue;
                 if (KotlinPropertyAccessors.TryIdentity(method, out _, out var role) && method.PropertyAssociation.HasValue)
                 {
                     if (!removedAccessors.TryGetValue(method.PropertyAssociation.Value, out var roles))
