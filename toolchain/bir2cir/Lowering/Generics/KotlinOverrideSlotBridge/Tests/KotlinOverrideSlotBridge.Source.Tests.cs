@@ -85,15 +85,27 @@ static partial class KotlinOverrideSlotBridge
         var selection = CreateSourceSelection(new[] { new BirFileDeclaration { Types=new IBirTypeDeclaration[] { owner } } });
         var views = new OverrideViews(selection.Declarations);
         var constructedView = new TypeNode.Fqn("ElementBox$star");
-        BirFunctionDeclaration Select(IEnumerable<BirFunctionDeclaration> candidates,string identity="selected-base") =>
-            FindImplementer(views.Owner(selection.Definitions["Derived"]),new Dictionary<string,SupertypeGraph.Def>(),
-                candidates.Select(views.Method),"Base","NativeAccept","accept",identity,null,null,0,
+        var hierarchy=new Dictionary<string,SupertypeGraph.Def> {
+            ["Base"]=new() { Interfaces=new[] { new TypeNode.Fqn("Root") } },
+        };
+        BirFunctionDeclaration Select(IEnumerable<BirFunctionDeclaration> candidates,string identity="selected-base",
+            BirFunctionDeclaration declaration=null,string slotOwner="Base") =>
+            FindImplementer(views.Owner(selection.Definitions["Derived"]),hierarchy,
+                candidates.Select(views.Method),slotOwner,"NativeAccept","accept",identity,null,null,0,
                 new TypeNode[] { constructedView },null,Array.Empty<TypeNode>(),new TypeNode[] { variable },
-                carrierSeam:(slot,body)=>slot==constructedView && body is TypeNode.Fqn { Name:"ElementBox",Args.Length:1 })?.Source;
+                carrierSeam:(slot,body)=>slot==constructedView && body is TypeNode.Fqn { Name:"ElementBox",Args.Length:1 },
+                slotSource:declaration)?.Source;
         if (!ReferenceEquals(Select(new[] { constructed }),constructed)
             || Select(new[] { constructed },"other-base")!=null
             || Select(new[] { constructed,(BirFunctionDeclaration)constructed.DeepClone() })!=null)
             throw new InvalidOperationException("Renamed local slot lost its exact unchanged-source constructed override");
+        var projected=new BirFunctionDeclaration { Name="NativeAccept",KotlinSourceMember="accept",FakeOverride=true };
+        if (!ReferenceEquals(Select(new[] { constructed },null,projected),constructed)
+            || Select(new[] { constructed },null,projected,"Root")!=null)
+            throw new InvalidOperationException("Renamed fake slot must select the exact override owner");
+        projected.FakeOverride=false;
+        if (Select(new[] { constructed },null,projected)!=null)
+            throw new InvalidOperationException("An ordinary renamed slot without an ID has no source identity proof");
 
         var suspend = new BirFunctionDeclaration { DeclarationId="selected-suspend",SuspendSourceParams=Array.Empty<TypeNode>(),
             SuspendSourceRet=new TypeNode.Fqn("kotlin.Unit") };

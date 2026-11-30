@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- A Kotlin collection builder can inherit the implementations of `add` and `remove` from a mutable list base without failing CLR type loading (#2095).
+
 ## 0.9.36 (2026-11-28)
 
 - A Kotlin class can again delegate to a subinterface of `CoroutineContext.Element`. Generic calls through the inherited interface slot retain the delegate's result (#2093).
