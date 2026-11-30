@@ -2,3 +2,5 @@
 ?any(.[] | .types[]?; .name == "NativeLiteralCapacity" and (.ctors[0] | ir_matches({"baseCtorRef":{"kind":"ctor","declaringType":{"t":"fqn","name":"System.IO.MemoryStream"},"parameterTypes":[{"t":"fqn","name":"System.Int32"}]},"baseArgs":[{"k":"const","type":{"t":"fqn","name":"int"},"value":{"a":"i32","value":3}}]})))
 ?any(.[] | .types[]?; .name == "FacadeLiteralBase" and (.ctors[0].params[0].type == {"t":"fqn","name":"kotlin.Int"}))
 ?any(.[] | .types[]?; .name == "FacadeLiteralDerived" and (.ctors[0] | ir_matches({"localCtorIndex":0,"delegationSig":[{"t":"fqn","name":"kotlin.Int"}],"baseArgs":[{"k":"const","type":{"t":"fqn","name":"System.Object"},"value":{"a":"null"}}]})))
+?any(.[] | .types[]?; .name == "LiteralTag" and (.ctors[0].params[0].type == {"t":"fqn","name":"int"}))
+?any(.[] | .types[]?; .name == "LocalAnnotationLiteral" and (.ctors[0].baseArgs[0] | ir_matches({"k":"new","type":{"t":"fqn","name":"LiteralTag"},"localCtorIndex":0,"argTypes":[{"t":"fqn","name":"int"}],"args":[{"k":"const","type":{"t":"fqn","name":"int"},"value":{"a":"i32","value":3}}]})))

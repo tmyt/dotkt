@@ -119,6 +119,10 @@ static class CirFinalizationTests
                         new CirExpressionStatement { Expr = nested },
                         new CirExpressionStatement { Expr = New(selected with { ParameterTypes = [
                             new TypeNode.Mod(false, new TypeNode.Fqn("NativeModifier"), physical) ] }) },
+                        new CirExpressionStatement { Expr = new CirNew { Type = new TypeNode.Fqn("LocalScalar"),
+                            LocalCtorIndex = 0, ArgTypes = new[] { physical }, Args = [Literal()] } },
+                        new CirExpressionStatement { Expr = new CirNew { Type = new TypeNode.Fqn("LocalFacade"),
+                            LocalCtorIndex = 0, ArgTypes = new[] { facade }, Args = [Literal()] } },
                     } },
                 new CirConstructor { Params = [], Body = [], DelegationSig = new[] { facade },
                     ThisArgs = new ICirExpression[] { Literal() } },
@@ -129,8 +133,8 @@ static class CirFinalizationTests
         var constructors = output.Types[0].Ctors.Value;
         void Native(ICirExpression expression)
         {
-            if (expression is not CirConstant { Value: AttributeArgument.Int32Value { Value: 3 } } literal
-                || DeclarationIdentityBinding.PhysicalTypeSignature(literal.Type) != "System.Int32")
+            if (expression is not CirConstant { Type: TypeNode.Fqn { Name: "int" or "System.Int32" },
+                Value: AttributeArgument.Int32Value { Value: 3 } })
                 throw new InvalidOperationException("A selected native constructor lost its literal stack type/payload");
         }
         void Facade(ICirExpression expression)
@@ -145,6 +149,8 @@ static class CirFinalizationTests
         Facade(((CirNew)statements[2].Expr).Args[0]);
         Native(((CirNew)((CirNewClr)statements[3].Expr).Args[0]).Args[0]);
         Native(((CirNew)statements[4].Expr).Args[0]);
+        Native(((CirNew)statements[5].Expr).Args[0]);
+        Facade(((CirNew)statements[6].Expr).Args[0]);
         Facade(constructors[1].ThisArgs.Value[0]);
         Native(constructors[2].ThisArgs.Value[0]);
         if (!ReferenceEquals(((CirNew)statements[0].Expr).MemberRef.Value, selected)

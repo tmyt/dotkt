@@ -33,6 +33,12 @@ static partial class RefBodySquash
             CirNew value when value.MemberRef.HasValue => value with {
                 Args = ConstructorArguments(value.Args, ConstructorParameters(value.MemberRef.Value), context),
             },
+            // Local binding already closed the winning declaration's parameter
+            // vector. Annotation constructors, for example, have physical scalar
+            // slots even in metadata mode; do not rebind that vector here.
+            CirNew value when value.LocalCtorIndex.HasValue && value.ArgTypes.HasValue => value with {
+                Args = ConstructorArguments(value.Args, value.ArgTypes.Value, context),
+            },
             CirNewClr value => value with {
                 Args = ConstructorArguments(value.Args, ConstructorParameters(value.MemberRef), context),
             },

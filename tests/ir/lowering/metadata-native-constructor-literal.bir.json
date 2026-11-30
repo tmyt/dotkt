@@ -27,6 +27,27 @@
         "baseArgs": [{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":3}],
         "delegationSig": [{"t":"fqn","name":"kotlin.Int"}]
       }]
+    },
+    {
+      "name": "LiteralTag", "kind": "class", "mods": {"annotation":true},
+      "interfaces": [{"t":"fqn","name":"kotlin.Annotation"}], "fields": [], "methods": [],
+      "ctors": [{"params":[{"name":"code","type":{"t":"fqn","name":"kotlin.Int"}}],"body":[]}]
+    },
+    {
+      "name": "TagHolder", "kind": "class", "base": null,
+      "interfaces": [], "fields": [], "methods": [],
+      "ctors": [{"params":[{"name":"tag","type":{"t":"fqn","name":"LiteralTag"}}],"body":[]}]
+    },
+    {
+      "name": "LocalAnnotationLiteral", "kind": "class",
+      "base": {"t":"fqn","name":"TagHolder"}, "interfaces": [], "fields": [], "methods": [],
+      "ctors": [{
+        "params": [], "body": [], "thisArgs": null,
+        "baseArgs": [{"k":"new","type":{"t":"fqn","name":"LiteralTag"},
+          "argTypes":[{"t":"fqn","name":"int"}],
+          "args":[{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":3}]}],
+        "delegationSig":[{"t":"fqn","name":"LiteralTag"}]
+      }]
     }
   ],
   "refTypes": []
