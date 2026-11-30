@@ -57,6 +57,8 @@ class CollectionEqualityTests {
 
     @TestAttribute
     fun mapEqualityUsesLookupRatherThanACartesianEntryScan() {
+        val stdlib = (HashMap<Any?, Any?>() as System.Object).GetType().Assembly
+        check(NativeEqualityContract.HasMapLookupMetadata(stdlib))
         var smallerCalls = 0
         for (size in arrayOf(32, 64)) {
             val left = HashMap<LookupKey, Int>()
