@@ -12,6 +12,15 @@ private class ImportedBase : LibraryBase()
 
 class InheritedAbstractCollectionTests {
     @TestAttribute
+    fun importedMutableListViewPreservesIndexedMutationResults() {
+        val rows: NamedRows = LibraryRows()
+        rows.add(0, "inserted")
+        check(rows.set(1, "changed") == "start")
+        check(rows.removeAt(1) == "changed")
+        check(rows.removeAt(0) == "inserted")
+    }
+
+    @TestAttribute
     fun importedAbstractSetBaseRetainsItsSourceArityAndOverrides() {
         val original = ImportedSet()
         val source: Set<Any?> = original
