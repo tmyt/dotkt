@@ -16,6 +16,14 @@ public static class NativeArrayWrites
     public static IReadOnlyCollection<T> EchoCollection<T>(IReadOnlyCollection<T> values) => values;
     public static IReadOnlyCollection<int?> EchoNullableCollection(IReadOnlyCollection<int?> values) => values;
     public static IReadOnlyCollection<int?> OtherNullableCollection(IReadOnlyCollection<int?> values) => new int?[] { 17, null };
+    private static int nullableReads;
+    public static void ResetNullableReads() => nullableReads = 0;
+    public static int NullableReads() => nullableReads;
+    public static IReadOnlyCollection<int?> ReadNullableCollection(IReadOnlyCollection<int?> values, bool echo)
+    {
+        nullableReads++;
+        return echo ? values : new int?[] { 17, null };
+    }
     private static IReadOnlyCollection<int?> savedNullableView;
     public static void SaveNullableView(IReadOnlyCollection<int?> value) => savedNullableView = value;
     public static bool SameSavedNullableView(IReadOnlyCollection<int?> value) => ReferenceEquals(savedNullableView, value);

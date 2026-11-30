@@ -26,6 +26,10 @@ class SourceCollectionNativeViewsTests {
         NativeArrayWrites.SaveNullableView(native)
         check(NativeArrayWrites.SameSavedNullableView(native))
         check(NativeArrayWrites.SameSavedNullableObject(native))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewChecked<Any>(native)))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewSafe<Any>(native)))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewChecked<Any?>(native)))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewSafe<Any?>(native)))
         val alias = native
         check(NativeArrayWrites.SameSavedNullableView(alias))
         val safe = native as? System.Collections.Generic.IReadOnlyCollection<Int?>
@@ -47,6 +51,16 @@ class SourceCollectionNativeViewsTests {
         check(try { NativeArrayWrites.OtherNullableCollection(native) as Set<Int?>; false }
             catch (_: System.InvalidCastException) { true })
         check((NativeArrayWrites.OtherNullableCollection(native) as? Set<Int?>) == null)
+        NativeArrayWrites.ResetNullableReads()
+        check((NativeArrayWrites.ReadNullableCollection(native, true) as? Set<Int?>) === source)
+        check(NativeArrayWrites.NullableReads() == 1)
+        check((NativeArrayWrites.ReadNullableCollection(native, false) as? Set<Int?>) == null)
+        check(NativeArrayWrites.NullableReads() == 2)
+        check(try { NativeArrayWrites.ReadNullableCollection(native, false) as Set<Int?>; false }
+            catch (_: System.InvalidCastException) { true })
+        check(NativeArrayWrites.NullableReads() == 3)
+        check((NativeArrayWrites.ReadNullableCollection(native, true) as Set<Int?>) === source)
+        check(NativeArrayWrites.NullableReads() == 4)
         val nonBottom = setOf<Int?>(1, null)
         check((nonBottom as? System.Collections.Generic.IReadOnlyCollection<Int?>) == null)
         check(try { nonBottom as System.Collections.Generic.IReadOnlyCollection<Int?>; false }

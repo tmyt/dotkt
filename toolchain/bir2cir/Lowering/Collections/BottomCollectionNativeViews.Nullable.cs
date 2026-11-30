@@ -52,7 +52,6 @@ static partial class BottomCollectionNativeViews
     internal static bool SameView(TypeNode left, TypeNode right) => left != null && right != null
         && BirTypeLowering.CanonicalPhysicalSlotType(left) == BirTypeLowering.CanonicalPhysicalSlotType(right);
 
-
     internal static BirGenericStatic ViewCall(ReferenceMetadataIndex refs, IBirExpression value,
         TypeNode target, bool safe = false, bool sourceStorage = false, bool crossingCheck = false)
     {
