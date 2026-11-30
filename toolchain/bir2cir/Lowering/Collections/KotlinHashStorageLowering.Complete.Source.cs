@@ -4,6 +4,8 @@ using DotKt.Cir;
 
 static partial class KotlinHashStorageLowering
 {
+    internal static void RequestComparer(BirNewClr construction) => construction.KotlinHashStorageSignature = true;
+
     // Close generated native signatures at their final value-representation
     // clock. Presence, not the marker's boolean value, requests completion.
     internal static void Complete(BirGraphValue root)

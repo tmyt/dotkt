@@ -9,9 +9,9 @@ private fun <T> forwardedNativeArrayList(values: Array<T>): ArrayList<T> = array
 
 class CollectionFactoryNativeTests {
     @TestAttribute fun sourceValuesAndNativeViewsKeepTheirSeparateIdentityAndLiveSlot() {
-        val empty = NativeArrayWrites.SourceEmptyList() as List<Nothing>
+        val empty = emptyList<Nothing>()
         val integers: List<Int> = empty
-        check((empty as Any) === NativeArrayWrites.SourceEmptyList())
+        check(empty === emptyList<String>())
         val nativeEmpty = integers as IReadOnlyList<Int>
         check(!NativeArrayWrites.Same(empty, nativeEmpty))
         check(nativeEmpty.Count == 0)
@@ -28,8 +28,9 @@ class CollectionFactoryNativeTests {
         val strings: List<String> = empty
         val nativeStrings = strings as IReadOnlyList<String>
         check((NativeArrayWrites.EchoList(nativeStrings) as List<String>) === strings)
-        val emptySet = NativeArrayWrites.SourceEmptySet() as Set<Nothing>
-        val integersSet: Set<Int> = emptySet
+        val bottomSet = emptySet<Nothing>()
+        val integersSet: Set<Int> = bottomSet
+        check(bottomSet === emptySet<String>())
         val nativeSet = integersSet as System.Collections.Generic.IReadOnlyCollection<Int>
         check(nativeSet.Count == 0)
         check(NativeArrayWrites.EmptyNativeEnumeration(nativeSet))

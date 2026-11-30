@@ -561,24 +561,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             throw new InvalidOperationException($"Compiler-authored helper '{owner}.{name}' has {matches.Length} exact source declarations");
         return matches[0];
     }
-    public bool TryDeclarationFactory(
+    public bool TryDeclarationArrayFactory(
         string id,
-        out string collectionKind,
         out string arrayKind,
         out string arrayElementHint)
     {
-        collectionKind = null;
         arrayKind = null;
         arrayElementHint = null;
         if (id == null || !_declarationById.TryGetValue(id, out var binding)) return false;
-        collectionKind = binding.CollectionFactoryKind;
         arrayKind = binding.ArrayFactoryKind;
         arrayElementHint = binding.ArrayFactoryElementHint;
-        return collectionKind != null || arrayKind != null;
+        return arrayKind != null;
     }
-
-    public int[] DeclarationFactoryVarargPositions(string id) =>
-        _declarationById[id].VarargPositions;
     // ownerFqn -> declared parameter count -> the ctor declarations of that arity (#86 D1). A list, because a
     // same-arity overload set must be REFUSED rather than resolved by arity alone.
     readonly Dictionary<string, Dictionary<int, List<CtorBinding>>> _ctorsByOwner = new(StringComparer.Ordinal);
@@ -634,7 +628,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly Dictionary<(string Name, SignatureKey Signature), string> _extMemberIntrinsics = new();
     readonly Dictionary<string, (string Getter, string Conv)> _inlineBacking = new(StringComparer.Ordinal);
     readonly Dictionary<string, List<(string Owner, string RecvKey, TypeKey ParamKey)>> _topLevelStatics = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _collectionFactories = new(StringComparer.Ordinal); // @ClrCollectionFactory fun name -> "list"/"set"
     readonly ReferenceExecutablePayloads _executablePayloads;
 
     // ---- .NET-interop resolution (A2 / #61): the LONG-LIVED metadata universe over the exact compile references.
@@ -965,7 +958,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     _topLevelStatics[kv.Key] = lst = new List<(string, string, TypeKey)>();
                 lst.AddRange(kv.Value);
             }
-            foreach (var kv in asm.DotKt.CollectionFactories) _collectionFactories.TryAdd(kv.Key, kv.Value);
         }
         // A flattened Kotlin identity cannot distinguish where nested CLR generic slots are owned. Current-format
         // external classifiers carry the exact TypeDef spelling, so exact physical indexes remain authoritative;
@@ -979,10 +971,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             _referenceTypeShapes.Remove(ambiguous);
         }
     }
-
-    // Name index used by MapVarianceRealign for calls without a declaration identity.
-    // Collection construction itself requires TryDeclarationFactory's exact selected binding.
-    public string CollectionFactoryKind(string funName) => _collectionFactories.GetValueOrDefault(funName);
 
     // The @KotlinDefault BIR splice map for a call's callee — (argPosition -> decoded default-expression BIR). #146:
     // dll2klib-projected calls already carry their exact file-facade `ownerType` in BIR, so use that structural identity
@@ -1144,9 +1132,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         && a.SignatureAllocated == b.SignatureAllocated
         && Same(a.DeclarationSemanticParams, b.DeclarationSemanticParams)
         && Same(a.DeclarationSemanticReturn, b.DeclarationSemanticReturn)
-        && a.CollectionFactoryKind == b.CollectionFactoryKind && a.ArrayFactoryKind == b.ArrayFactoryKind
+        && a.ArrayFactoryKind == b.ArrayFactoryKind
         && a.ArrayFactoryElementHint == b.ArrayFactoryElementHint
-        && Same(a.VarargPositions, b.VarargPositions)
         && Same(a.SemanticReifiedTypeParameterIndices, b.SemanticReifiedTypeParameterIndices)
         && Same(a.NullableWitnessTypeParameterIndices, b.NullableWitnessTypeParameterIndices)
         && Same(a.ReflectedWitnessIndices, b.ReflectedWitnessIndices)
@@ -5840,7 +5827,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, List<(string Owner, string RecvKey, ReferenceMetadataReader.TypeKey ParamKey)>> TopLevelStatics = new(StringComparer.Ordinal);
     // Collection factory names used by map realignment, not construction lowering.
     // Selected factory identity and parameter packing live in MemberBinding.
-    public readonly Dictionary<string, string> CollectionFactories = new(StringComparer.Ordinal);
     // A defaulted parameter's default-value expression as BIR (from @KotlinDefault), for CROSS-MODULE splice of an
     // omitted argument. Keyed "ownerFqn|methodName|paramCount" -> (argPosition -> decoded BIR). The DefaultArgSplice
     // pass reads this to fill trailing omitted args BEFORE the CharSequence bridge + type lowering (so a String default
@@ -5884,7 +5870,7 @@ sealed record MethodSlotIdentity(string PhysicalMember, BirTypeParameter[] TypeP
 // (DeclarationTypeNode), the same one `ParamTypeNodes` uses, which keeps generic parameters as `Tv` — a declaration
 // the caller substitutes. The two are not interchangeable: `Iterable<E>.iterator()` is `Iterator` in the first and
 // `Iterator<!0>` in the second, and only the second says what the call site's type argument completes.
-sealed record MemberBinding(string Owner, string Name, int ParamCount, string Intrinsic, bool IsAbstract, bool IsStatic, int PropertyAccess = 0, string PropertyName = null, int[] ByrefPositions = null, bool Suspend = false, bool Conv = false, TypeNode ConvTo = null, TypeNode ReturnType = null, int MethodArity = 0, TypeNode[] ParamTypeNodes = null, bool IsVirtual = false, TypeNode KotlinReturnType = null, TypeNode SuspendReturnType = null, TypeNode NullableGenericRet = null, TypeNode[] NullableGenericParams = null, TypeNode ReturnTypeNode = null, int MetadataToken = 0, string SourcePropertyName = null, string AccessorKind = null, string AssociatedPropertyName = null, bool IsPropertyBridge = false, bool IsPublic = false, string PropertyAssociation = null, string SourcePropertyAssociation = null, string SourceMethodName = null, BirTypeParameter[] MethodTypeParams = null, string DeclarationId = null, string DeclarationSourceName = null, string DeclarationPhysicalOwner = null, TypeNode[] DeclarationSemanticParams = null, TypeNode DeclarationSemanticReturn = null, string CollectionFactoryKind = null, string ArrayFactoryKind = null, string ArrayFactoryElementHint = null, int CountStart = -1, int CountEnd = -1, int[] SemanticReifiedTypeParameterIndices = null, int[] NullableWitnessTypeParameterIndices = null, TypeNode[] KotlinParameterTypes = null, string InnerConstructorOwner = null, string InnerConstructorDeclaration = null, int[] InnerConstructorTypeArguments = null, BirTypeParameter[] SemanticMethodTypeParams = null, NullableRepresentationFrame NullableFrame = null)
+sealed record MemberBinding(string Owner, string Name, int ParamCount, string Intrinsic, bool IsAbstract, bool IsStatic, int PropertyAccess = 0, string PropertyName = null, int[] ByrefPositions = null, bool Suspend = false, bool Conv = false, TypeNode ConvTo = null, TypeNode ReturnType = null, int MethodArity = 0, TypeNode[] ParamTypeNodes = null, bool IsVirtual = false, TypeNode KotlinReturnType = null, TypeNode SuspendReturnType = null, TypeNode NullableGenericRet = null, TypeNode[] NullableGenericParams = null, TypeNode ReturnTypeNode = null, int MetadataToken = 0, string SourcePropertyName = null, string AccessorKind = null, string AssociatedPropertyName = null, bool IsPropertyBridge = false, bool IsPublic = false, string PropertyAssociation = null, string SourcePropertyAssociation = null, string SourceMethodName = null, BirTypeParameter[] MethodTypeParams = null, string DeclarationId = null, string DeclarationSourceName = null, string DeclarationPhysicalOwner = null, TypeNode[] DeclarationSemanticParams = null, TypeNode DeclarationSemanticReturn = null, string ArrayFactoryKind = null, string ArrayFactoryElementHint = null, int CountStart = -1, int CountEnd = -1, int[] SemanticReifiedTypeParameterIndices = null, int[] NullableWitnessTypeParameterIndices = null, TypeNode[] KotlinParameterTypes = null, string InnerConstructorOwner = null, string InnerConstructorDeclaration = null, int[] InnerConstructorTypeArguments = null, BirTypeParameter[] SemanticMethodTypeParams = null, NullableRepresentationFrame NullableFrame = null)
 {
     // Capture the selected reference MethodDef while scanning it. A local type may shadow its owner
     // during stdlib self-compilation; resolving that owner again is not declaration identity.
@@ -5904,7 +5890,6 @@ sealed record MemberBinding(string Owner, string Name, int ParamCount, string In
     public TypeNode SignatureReturn { get; init; }
     public string PhysicalVisibility { get; init; }
     public byte[][] ParameterNullableFlags { get; init; }
-    public int[] VarargPositions { get; init; } = Array.Empty<int>();
 }
 
 sealed record ReferencedMethodDeclaration(string PhysicalMember, TypeNode[] Parameters, TypeNode Return,

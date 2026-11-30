@@ -131,35 +131,6 @@ static partial class MemberCallSubstitution
         }
     }
 
-    static BirNewList ListLiteral(BirCallStatic call, TypeNode element, IEnumerable<IBirExpression> elements) => new() {
-        Elem = FactoryType(element), Elems = elements.Select(FactoryClone).ToArray(),
-        Sty = call.Sty.HasValue ? OptionalField<TypeNode>.Of(FactoryType(call.Sty.Value)) : default,
-    };
-
-    // An unpacked list literal has no intermediate T[] allocation. Expose its
-    // actual element before scalar/array coercion can narrow each operand to T.
-    internal static void PrepareElementLiterals(BirFileDeclaration root, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, LocalFactory> factories, IReadOnlySet<string> localIds)
-    {
-        BirGraphValue Rewrite(BirGraphValue node)
-        {
-            if (node == null || node is IBirExecutablePayload) return node;
-            node.VisitChildSlots(slot => slot.Replace(Rewrite(slot.Value)));
-            if (node is not BirCallStatic call || call.DeclarationId.OrDefault() is not { } id
-                || call.TypeArgs.OrDefault() is not { Length: > 1 } arguments) return node;
-            factories.TryGetValue(id, out var local);
-            if (local != null ? local.CollectionKind != "list"
-                : localIds.Contains(id) || !refs.TryDeclarationFactory(id, out var kind, out _, out _) || kind != "list")
-                return node;
-            var frame = local?.Frame ?? refs.NullableMethodFrame(id);
-            if (frame?.ElementIndices.Contains(0) != true) return node;
-            var element = arguments[frame.Variable(new TypeNode.Tv("method", 0), NullableRepresentationFrame.Role.Element).I];
-            if (element == arguments[frame.SourcePosition(0)]) return node;
-            var elements = FactoryElems(call.Args.OrEmpty(), local?.VarargPositions ?? refs.DeclarationFactoryVarargPositions(id));
-            return elements == null ? node : ListLiteral(call, element, elements);
-        }
-        Rewrite(root);
-    }
 
     internal static IBirExpression TryFactorySubst(BirCallStatic node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context)
@@ -168,33 +139,15 @@ static partial class MemberCallSubstitution
         var typeArguments = node.TypeArgs.OrDefault();
         var declarationId = node.DeclarationId.OrDefault();
         _localFactories.TryGetValue(declarationId ?? "", out var local);
-        string collectionKind, arrayKind, elementHint;
+        string arrayKind, elementHint;
         if (local != null)
-            (collectionKind, arrayKind, elementHint) = (local.CollectionKind, local.ArrayKind, local.ArrayElementHint);
+            (arrayKind, elementHint) = (local.ArrayKind, local.ArrayElementHint);
         else if (node.DeclarationReferencedFactory.OrDefault())
         {
-            if (declarationId == null || !refs.TryDeclarationFactory(declarationId, out collectionKind, out arrayKind, out elementHint))
+            if (declarationId == null || !refs.TryDeclarationArrayFactory(declarationId, out arrayKind, out elementHint))
                 throw new InvalidOperationException($"bir2cir: selected referenced declaration identity '{declarationId}' lost its factory binding");
         }
         else return null;
-        if (collectionKind != null)
-        {
-            var elements = FactoryElems(arguments, local?.VarargPositions ?? refs.DeclarationFactoryVarargPositions(declarationId));
-            if (elements == null || typeArguments == null) return null;
-            var frame = local != null ? local.Frame : refs.NullableMethodFrame(declarationId);
-            var elementSlot = collectionKind != "set" && frame?.ElementIndices.Contains(0) == true
-                ? frame.Variable(new TypeNode.Tv("method", 0), NullableRepresentationFrame.Role.Element).I
-                : frame?.SourcePosition(0) ?? 0;
-            var element = typeArguments[elementSlot];
-            if (element == null) return null;
-            if (collectionKind == "set")
-            {
-                var literal = KotlinHashStorageLowering.SetLiteral(element, elements.Select(FactoryClone));
-                if (node.Sty.HasValue) literal.Sty = FactoryType(node.Sty.Value);
-                return literal;
-            }
-            return ListLiteral(node, element, elements);
-        }
         if (arrayKind == null) return null;
         var arrayFrame = local != null ? local.Frame : refs.NullableMethodFrame(declarationId);
         TypeNode componentWitness = null;
@@ -238,14 +191,6 @@ static partial class MemberCallSubstitution
             return spread;
         }
         return new BirNewArray { Elem = FactoryType(canonical), Elems = (wrapper?.Elems.OrEmpty() ?? Array.Empty<IBirExpression>()).Select(FactoryClone).ToArray() };
-    }
-
-    static IEnumerable<IBirExpression> FactoryElems(IBirExpression[] arguments, int[] varargPositions)
-    {
-        if (varargPositions.Length == 0) return arguments;
-        if (varargPositions.Length == 1 && varargPositions[0] == 0 && arguments.Length == 1 && arguments[0] is BirNewArray wrapper)
-            return wrapper.Elems.OrEmpty();
-        return null;
     }
 
     internal static BirSpreadConcat TransformSpread(BirSpreadConcat spread)

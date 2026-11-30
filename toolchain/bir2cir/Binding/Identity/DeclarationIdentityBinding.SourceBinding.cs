@@ -20,7 +20,7 @@ static partial class DeclarationIdentityBinding
         }
         if (intrinsic != null) return new(kind == "newDelegate" ? ReferencedAction.StaticIntrinsicDelegate : ReferencedAction.MarkIntrinsic,
             name, owner, intrinsic);
-        if (refs.TryDeclarationFactory(id, out _, out _, out _) && kind == "callStatic" && (!factoryMarker || deferUnknown))
+        if (refs.TryDeclarationArrayFactory(id, out _, out _) && kind == "callStatic" && (!factoryMarker || deferUnknown))
             return new(ReferencedAction.MarkFactory);
         if (deferUnknown && kind is "callInstance" or "constrainedCall"
             && (refs.TryResolveClrOwner(owner, out _, out _) || AliasHelperHoist.IsNativeArrayOwner(owner))) return new(ReferencedAction.Skip);

@@ -16,24 +16,19 @@ static partial class MemberCallSubstitution
         metadata.Aliases["kotlin.collections.HashSet"] = "System.Collections.Generic.HashSet";
         metadata.TypeArity["kotlin.collections.HashSet"] = 1;
         metadata.Aliases["kotlin.text.StringBuilder"] = "System.Text.StringBuilder";
-        metadata.MemberBindings.Add(new MemberBinding("Producer", "selectedList", 1, null, false, true,
-            ParamTypeNodes: new TypeNode[] { new TypeNode.Array(text) }, DeclarationId: "referenced-list",
-            CollectionFactoryKind: "list") { VarargPositions = new[] { 0 } });
+        metadata.MemberBindings.Add(new MemberBinding("Producer", "selectedArray", 1, null, false, true,
+            ParamTypeNodes: new TypeNode[] { new TypeNode.Array(text) }, DeclarationId: "referenced-array",
+            ArrayFactoryKind: "vararg"));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
         var previousFactories = _localFactories;
         var previousOracle = _isValue;
         try
         {
             _isValue = type => type.Name is "kotlin.Int" or "kotlin.Float";
-            var permuted = new NullableRepresentationFrame(1, new[] { 0 }, new[] { 1, 0 });
             _localFactories = new Dictionary<string, LocalFactory> {
-                ["list"] = new("list", null, null, new[] { 0 }, null),
-                ["permuted-list"] = new("list", null, null, new[] { 0 }, permuted),
-                ["set"] = new("set", null, null, new[] { 0 }, null),
-                ["single-array-element"] = new("list", null, null, Array.Empty<int>(), null),
-                ["array"] = new(null, "vararg", null, new[] { 0 }, null),
-                ["primitive-array"] = new(null, "vararg", "kotlin.Int", new[] { 0 }, null),
-                ["sized"] = new(null, "sized", null, Array.Empty<int>(), null),
+                ["array"] = new("vararg", null, null),
+                ["primitive-array"] = new("vararg", "kotlin.Int", null),
+                ["sized"] = new("sized", null, null),
             };
             var context = new CollectionHelperBinding.CollectionSourceContext();
             BirCallStatic Effect(string name, TypeNode type) => new() {
@@ -77,32 +72,11 @@ static partial class MemberCallSubstitution
                     is BirConstant { Value.Value: BirLiteral.NullLiteral }, "unsigned storage/wrap or erased companion value changed");
 
             var pack = new BirNewArray { Elem = text, Elems = new IBirExpression[] { Effect("first", text), Effect("second", text) } };
-            var source = Factory("list", new IBirExpression[] { pack }, new TypeNode[] { text });
-            source.Sty = new TypeNode.Fqn("kotlin.collections.MutableList", new TypeNode[] { text });
-            var literal = (BirNewList)TryFactorySubst(source, refs, context);
-            Require(literal.Elems.Value.Length == 2 && TypeNodeDataEquality.Equal(literal.Sty.Value, source.Sty.Value)
-                && !ReferenceEquals(literal.Elems.Value[0], pack.Elems.Value[0]), "collection literal lost result surface or independent element ownership");
-            Require(TryFactorySubst(Factory("unknown", source.Args.Value, source.TypeArgs.Value), refs, context) == null
-                && TryFactorySubst(Factory("list", new IBirExpression[] { array }, new TypeNode[] { integer }), refs, context) == null,
-                "factory selection used a name or decomposed a forwarded vararg");
-            var singleArray = (BirNewList)TryFactorySubst(Factory("single-array-element", new IBirExpression[] { pack }, new TypeNode[] { new TypeNode.Array(text) }), refs, context);
-            Require(singleArray.Elems.Value.Single() is BirNewArray, "non-vararg array was decomposed into literal elements");
-            var frameArguments = new TypeNode[permuted.PhysicalArity];
-            frameArguments[permuted.SourcePosition(0)] = text;
-            frameArguments[permuted.NullableVariable(new TypeNode.Tv("method", 0)).I] = any;
-            Require(TryFactorySubst(Factory("permuted-list", new IBirExpression[] { pack }, frameArguments), refs, context)
-                is BirNewList { Elem.Value: TypeNode.Fqn { Name: "kotlin.String" } }, "factory selected a frame companion instead of the ordinary type argument");
-            var referenced = Factory("referenced-list", new IBirExpression[] { pack }, new TypeNode[] { text });
+            var referenced = Factory("referenced-array", new IBirExpression[] { pack }, new TypeNode[] { text });
             referenced.DeclarationReferencedFactory = true;
-            Require(TryFactorySubst(referenced, refs, context) is BirNewList { Elems.Value.Length: 2 }, "exact referenced factory metadata was not consumed");
-
-            var set = (BirValueBlock)TryFactorySubst(Factory("set", new IBirExpression[] { pack }, new TypeNode[] { text }), refs, context);
-            Require(set.Stmts.Value.Take(2).Cast<BirVariable>().Select(variable => ((BirCallStatic)variable.Init.Value).Method.Value)
-                .SequenceEqual(new[] { "first", "second" })
-                && ((BirVariable)set.Stmts.Value[2]).Init.Value is BirNewClr { KotlinHashStorageSignature.Value: true }
-                && set.Stmts.Value.Skip(3).Cast<BirExpressionStatement>().All(statement =>
-                    statement.Expr.Value is BirNativeInstance { KotlinHashStorageSignature.Value: true }),
-                "hash storage allocation or comparer callbacks overtook literal element evaluation");
+            Require(TryFactorySubst(referenced, refs, context) is BirNewArray { Elems.Value.Length: 2 }, "exact referenced array factory was not consumed");
+            Require(TryFactorySubst(Factory("unknown", referenced.Args.Value, referenced.TypeArgs.Value), refs, context) == null,
+                "factory selection used the call spelling instead of its identity");
             var sized = Factory("sized", new IBirExpression[] { Number(3) }, new TypeNode[] { integer });
             sized.Ret = new TypeNode.Array(new TypeNode.Nullable(integer));
             Require(TryFactorySubst(sized, refs, context) is BirNewArraySized { Elem.Value: TypeNode.Fqn { Name: "object" } },
