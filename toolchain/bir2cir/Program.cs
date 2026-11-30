@@ -1306,7 +1306,7 @@ sealed class Pipeline
         // Resolve every file's operands on its continuing owning graph before
         // declaration binding or CGI can add edits.
         foreach (var root in physicalDocuments)
-            ClrMemberResolution.Apply(root, refs, emittedLocalTypes);
+            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk
         // has already bound its own call sites; it does not consume these edits.

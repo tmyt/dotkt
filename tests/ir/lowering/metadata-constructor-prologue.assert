@@ -1,0 +1,8 @@
+# Actual source constructor selection from ReferenceBase(ArrayList(values)). The source
+# Collection<E> slot is erased to kotlin.Any in the metadata image. Preserve that exact
+# MethodDef and all three current physical owner arguments, not native List's single T.
+?any(.[] | .types[]? | select(.name == "ReferenceDerived") | .ctors[]?; ir_matches({"params":[{"name":"values","type":{"t":"fqn","name":"kotlin.Any"}}],"baseArgs":[{"k":"new","type":{"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"}]},"args":[{"k":"local","name":"values"}],"memberRef":{"kind":"ctor","assembly":"DotKt.Private.Stdlib","declaringType":{"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"}]},"name":".ctor","genericArity":0,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[{"t":"fqn","name":"kotlin.Any"}]}}]}))
+-"constructorDeclarationId"
+-"delegationDeclarationId"
+-"memberSignature"
+-"name":"System.Collections.Generic.List"

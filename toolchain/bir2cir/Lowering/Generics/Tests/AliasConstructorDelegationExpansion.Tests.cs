@@ -78,8 +78,46 @@ sealed partial class AliasConstructorDelegationExpansion
         SelfTestStatementRegions();
         SelfTestNestedConstructions();
         SelfTestCarrier();
+        SelfTestMetadataIdentityLifetime();
         TypedCallEvalLowering.SelfTest();
         Console.WriteLine("[alias constructor expansion] self-test OK (owning composition, lexical scopes, nested identity, executable codecs)");
+    }
+
+    static void SelfTestMetadataIdentityLifetime()
+    {
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        foreach (var metadata in new[] { false, true })
+        {
+            var owner = new TypeNode.Fqn("Probe.MetadataAlias");
+            var alias = new BirClassDefinition { Name = owner.Name, Kind = "class", Ctors = Array.Empty<BirConstructor>(),
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias") } } };
+            var construction = new BirNew { Type = owner, Args = Array.Empty<IBirExpression>(),
+                ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "selected-alias-constructor" };
+            var prologue = (BirNew)construction.DeepClone();
+            prologue.ConstructorDeclarationId = "selected-prologue-constructor";
+            var initializer = (BirNew)construction.DeepClone();
+            initializer.ConstructorDeclarationId = "selected-field-constructor";
+            var delegation = new BirConstructor { BaseArgs = Array.Empty<IBirExpression>(),
+                DelegationSig = Array.Empty<TypeNode>(), DelegationDeclarationId = "selected-alias-base",
+                PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = prologue } } };
+            var opaque = new byte[] { 3, 2, 1 };
+            var method = new BirFunctionDeclaration { Name = "use", InlineBir = opaque,
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = construction } } };
+            var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+                alias, new BirClassDefinition { Name = "Probe.Derived", Kind = "class", Base = owner, Ctors = new[] { delegation } },
+            }, Methods = new[] { method }, Fields = new[] {
+                new BirFieldDeclaration { Name = "metadataValue", Type = owner, Static = true, Init = initializer },
+            } };
+            _ = Collect(new[] { file }, refs, _ => false, carryForReference: metadata);
+            if (construction.ConstructorDeclarationId.IsPresent || prologue.ConstructorDeclarationId.HasValue != metadata
+                || delegation.DelegationDeclarationId.HasValue != metadata
+                || initializer.ConstructorDeclarationId.HasValue != metadata
+                || (metadata && (prologue.ConstructorDeclarationId.Value != "selected-prologue-constructor"
+                    || delegation.DelegationDeclarationId.Value != "selected-alias-base"
+                    || initializer.ConstructorDeclarationId.Value != "selected-field-constructor"))
+                || !ReferenceEquals(method.InlineBir.Value, opaque))
+                throw new InvalidOperationException("Alias constructor identity must reach metadata binding, without changing runtime consumption or opaque snapshots");
+        }
     }
 
     static void SelfTestStatementRegions()

@@ -108,6 +108,27 @@ static partial class ClrMemberResolution
                 "selected constructor declaration lost priority over applicability or consumed the wrong facts");
             Need(!local.MemberRef.IsPresent && ReferenceEquals(local.Args.Value, localArguments) && local.ArgTypes.HasValue,
                 "a current local constructor was rebound through reflection");
+
+            // Metadata references retain the selected declaration's open slots
+            // and instantiate only its owner in the current caller's frame.
+            var callerVariable = new TypeNode.Tv("type", 1);
+            var metadataOperand = new BirLocal { Name = "source", Sty = obj };
+            var metadataArguments = new IBirExpression[] { metadataOperand };
+            var metadataConstruction = new BirNew {
+                Type = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { callerVariable }),
+                Args = metadataArguments, ArgTypes = new TypeNode[] { obj },
+                MemberSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable`1", new TypeNode[] { typeTv }) },
+            };
+            Apply(metadataConstruction, references, localTypes, metadataBuild: true);
+            Need(metadataConstruction.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn {
+                    Name: "System.Collections.Generic.List`1", Args: [TypeNode.Tv { Scope: "type", I: 1 }] }
+                && metadataConstruction.MemberRef.Value.ParameterTypes.Value is [TypeNode.Fqn {
+                    Name: "System.Collections.Generic.IEnumerable`1", Args: [TypeNode.Tv { Scope: "type", I: 0 }] }]
+                && metadataConstruction.ResolvedMemberReturn.Value == unit
+                && !metadataConstruction.MemberSignature.IsPresent && !metadataConstruction.ArgTypes.IsPresent
+                && ReferenceEquals(metadataConstruction.Args.Value, metadataArguments)
+                && ReferenceEquals(metadataConstruction.Args.Value[0], metadataOperand),
+                "metadata constructor binding remapped the declaring frame, closed its open slots or replaced its operand");
             Need(upper.MemberRef.Value.Name.Value == "ToUpperInvariant" && upper.ResolvedMemberReturn.Value == text
                 && upper.DelegateCtorRef.HasValue && ReferenceEquals(upper.Recv.Value, upperReceiver)
                 && joined.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text })

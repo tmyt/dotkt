@@ -33,19 +33,24 @@ sealed partial class AliasConstructorDelegationExpansion
                         throw new InvalidOperationException($"Duplicate alias constructor owner '{owner}'");
             }
         bool IsAlias(string owner) => owner != null && (definitions.ContainsKey(owner) || refs.Aliases.ContainsKey(owner));
-        void Consume(BirGraphValue node, string owner = null, string baseOwner = null)
+        void Consume(BirGraphValue node, string owner = null, string baseOwner = null, bool metadataExpression = false)
         {
             if (node is BirClassDefinition type)
             {
                 owner = type.Name.OrDefault();
                 baseOwner = (type.Base.OrDefault() as TypeNode.Fqn)?.Name;
             }
-            if (node is BirNew construction && IsAlias((construction.Type.OrDefault() as TypeNode.Fqn)?.Name))
+            if (!metadataExpression && node is BirNew construction && IsAlias((construction.Type.OrDefault() as TypeNode.Fqn)?.Name))
                 construction.ConstructorDeclarationId = default;
-            if (node is BirConstructor constructor && IsAlias(constructor.ThisArgs.HasValue ? owner : baseOwner))
+            if (!carryForReference && node is BirConstructor constructor && IsAlias(constructor.ThisArgs.HasValue ? owner : baseOwner))
                 constructor.DelegationDeclarationId = default;
-            node.VisitChildren(child => Consume(child, owner, baseOwner));
+            node.VisitOwnChildSlots((field, _, slot) => Consume(slot.Value, owner, baseOwner,
+                metadataExpression || (carryForReference && ((node is BirConstructor && field is "preStmts" or "baseArgs" or "thisArgs")
+                    || (node is BirFieldDeclaration && field == "init")))));
         }
+        // RefBodySquash retains constructor prologues and field initializers.
+        // Their selected identities must reach the exact metadata binder;
+        // body/default/inline and all runtime consumption stay at the old clock.
         foreach (var file in files) Consume(file);
         foreach (var alias in definitions.Values) TypedCallEvalLowering.Apply(alias, isValue);
         var expansion = new AliasConstructorDelegationExpansion(definitions, refs);
