@@ -9545,6 +9545,7 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
     public OptionalField<IBirStatement[]> Statements { get; set; }
     public OptionalField<IBirExpression[]> Arguments { get; set; }
     public OptionalField<TypeNode[]> TerminalSignature { get; set; }
+    public OptionalField<bool> TerminalCollectionCopy { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Signature.HasValue) { foreach (var item0 in Signature.Value) { visit("signature", (TypeNode)item0); } }
@@ -9695,7 +9696,8 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
             && EqualField(Signature, value.Signature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(Statements, value.Statements, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Arguments, value.Arguments, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(TerminalSignature, value.TerminalSignature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)));
+            && EqualField(TerminalSignature, value.TerminalSignature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(TerminalCollectionCopy, value.TerminalCollectionCopy, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -9704,6 +9706,7 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
         WriteOptional(writer, "statements", Statements, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "arguments", Arguments, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "terminalSignature", TerminalSignature, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "terminalCollectionCopy", TerminalCollectionCopy, (writer, value) => { writer.WriteBooleanValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -9714,6 +9717,7 @@ internal sealed record BirConstructorAdapterPayload : BirGraphValue, IBirExecuta
         if (Statements.IsPresent) result["statements"] = Statements.IsNull ? null : new JsonArray(Statements.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Arguments.IsPresent) result["arguments"] = Arguments.IsNull ? null : new JsonArray(Arguments.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (TerminalSignature.IsPresent) result["terminalSignature"] = TerminalSignature.IsNull ? null : new JsonArray(TerminalSignature.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (TerminalCollectionCopy.IsPresent) result["terminalCollectionCopy"] = TerminalCollectionCopy.IsNull ? null : JsonValue.Create(TerminalCollectionCopy.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -25364,6 +25368,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
     public OptionalField<BirTypeParameter[]> MemberMethodTypeParams { get; set; }
     public OptionalField<TypeNode[]> MemberSignature { get; set; }
     public OptionalField<TypeNode> MemberReturnType { get; set; }
+    public OptionalField<bool> KotlinCollectionCopy { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<int> NullableWitnessCount { get; set; }
     public OptionalField<IBirExpression[]> NullablePendingWitnesses { get; set; }
@@ -25656,6 +25661,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
             && EqualField(MemberMethodTypeParams, value.MemberMethodTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(MemberSignature, value.MemberSignature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(MemberReturnType, value.MemberReturnType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(KotlinCollectionCopy, value.KotlinCollectionCopy, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(NullableWitnessCount, value.NullableWitnessCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(NullablePendingWitnesses, value.NullablePendingWitnesses, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -25679,6 +25685,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         WriteOptional(writer, "memberMethodTypeParams", MemberMethodTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberSignature", MemberSignature, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberReturnType", MemberReturnType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "kotlinCollectionCopy", KotlinCollectionCopy, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "nullableWitnessCount", NullableWitnessCount, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "nullablePendingWitnesses", NullablePendingWitnesses, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -25704,6 +25711,7 @@ internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
         if (MemberMethodTypeParams.IsPresent) result["memberMethodTypeParams"] = MemberMethodTypeParams.IsNull ? null : new JsonArray(MemberMethodTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (MemberSignature.IsPresent) result["memberSignature"] = MemberSignature.IsNull ? null : new JsonArray(MemberSignature.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (MemberReturnType.IsPresent) result["memberReturnType"] = MemberReturnType.IsNull ? null : TypeNode.Write(MemberReturnType.Value);
+        if (KotlinCollectionCopy.IsPresent) result["kotlinCollectionCopy"] = KotlinCollectionCopy.IsNull ? null : JsonValue.Create(KotlinCollectionCopy.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (NullableWitnessCount.IsPresent) result["nullableWitnessCount"] = NullableWitnessCount.IsNull ? null : JsonValue.Create(NullableWitnessCount.Value);
         if (NullablePendingWitnesses.IsPresent) result["nullablePendingWitnesses"] = NullablePendingWitnesses.IsNull ? null : new JsonArray(NullablePendingWitnesses.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
@@ -29752,6 +29760,7 @@ internal sealed record BirNewClr : BirGraphNode, IBirExpression, IBirAttributeVa
     public OptionalField<IBirExpression[]> Args { get; set; }
     public OptionalField<BirMemberReference> MemberRef { get; set; }
     public OptionalField<TypeNode[]> ArgTypes { get; set; }
+    public OptionalField<bool> KotlinCollectionCopy { get; set; }
     public OptionalField<string> ConstructorNativeKey { get; set; }
     public OptionalField<bool> KotlinHashStorageSignature { get; set; }
     public OptionalField<TypeNode[]> MemberSignature { get; set; }
@@ -29947,6 +29956,7 @@ internal sealed record BirNewClr : BirGraphNode, IBirExpression, IBirAttributeVa
             && EqualField(Args, value.Args, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(ArgTypes, value.ArgTypes, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(KotlinCollectionCopy, value.KotlinCollectionCopy, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ConstructorNativeKey, value.ConstructorNativeKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(KotlinHashStorageSignature, value.KotlinHashStorageSignature, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(MemberSignature, value.MemberSignature, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -29960,6 +29970,7 @@ internal sealed record BirNewClr : BirGraphNode, IBirExpression, IBirAttributeVa
         WriteOptional(writer, "args", Args, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "argTypes", ArgTypes, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "kotlinCollectionCopy", KotlinCollectionCopy, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "constructorNativeKey", ConstructorNativeKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "kotlinHashStorageSignature", KotlinHashStorageSignature, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "memberSignature", MemberSignature, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -29975,6 +29986,7 @@ internal sealed record BirNewClr : BirGraphNode, IBirExpression, IBirAttributeVa
         if (Args.IsPresent) result["args"] = Args.IsNull ? null : new JsonArray(Args.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
         if (ArgTypes.IsPresent) result["argTypes"] = ArgTypes.IsNull ? null : new JsonArray(ArgTypes.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (KotlinCollectionCopy.IsPresent) result["kotlinCollectionCopy"] = KotlinCollectionCopy.IsNull ? null : JsonValue.Create(KotlinCollectionCopy.Value);
         if (ConstructorNativeKey.IsPresent) result["constructorNativeKey"] = ConstructorNativeKey.IsNull ? null : JsonValue.Create(ConstructorNativeKey.Value);
         if (KotlinHashStorageSignature.IsPresent) result["kotlinHashStorageSignature"] = KotlinHashStorageSignature.IsNull ? null : JsonValue.Create(KotlinHashStorageSignature.Value);
         if (MemberSignature.IsPresent) result["memberSignature"] = MemberSignature.IsNull ? null : new JsonArray(MemberSignature.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
