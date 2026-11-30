@@ -160,7 +160,6 @@ static partial class FBoundStarProjectionErasure
         field is "attrs" or "retAttrs" or "assemblyAttrs"
         || field is "ctors" or "fields" or "properties" or "methods" && facts.AttributeClass
         || field == "typeArgs" && facts.ClrBound
-        || field == "elem" && facts.Kind == "newList"
         || field is "params" or "ret" && (facts.PhysicalNativePropertyBridge
             || facts.DeclarationDescriptor && facts.NativeDescriptorOwner);
 

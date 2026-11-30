@@ -355,7 +355,7 @@ var phaseFacts = new BirFileDeclaration {
         new BirExpressionStatement { Expr = new BirCallStatic { NullableWitnessCount = 2 } },
         new BirExpressionStatement { Expr = new BirNewClr { MemberSignature = new TypeNode[] { frame } } },
         new BirExpressionStatement { Expr = new BirValueBlock { Sty = frame } },
-        new BirExpressionStatement { Expr = new BirNewList { Sty = frame } },
+        new BirExpressionStatement { Expr = new BirLocal { Name = "logical", Sty = frame } },
         new BirExpressionStatement { Expr = new BirObjectMethod { Sty = frame } },
         new BirExpressionStatement { Expr = new BirThis { Outer = true } },
         new BirExpressionStatement { Expr = new BirNewClosure { DotktDelegateSlot = frame } },

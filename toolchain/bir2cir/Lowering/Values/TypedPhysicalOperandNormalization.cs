@@ -325,7 +325,6 @@ static partial class TypedPhysicalOperandNormalization
             BirNewClosure v => new(Slots(v.Captures.OrDefault()), atEmpty),
             BirNewSam v => new(Slots(v.Captures.OrDefault()), atEmpty),
             BirNewArray v => new(Slots(v.Elems.OrDefault()), false, true),
-            BirNewList v => new(Slots(v.Elems.OrDefault()), false, true),
             BirSpreadConcat v => new(v.Parts.OrEmpty().Where(part => part.E.HasValue)
                 .Select(part => Slot(() => part.E, x => part.E = x)).ToArray(), false, true),
             BirCallStatic v => Call(v, atEmpty, null, v.Args.OrDefault(), v.ArgTypes.OrDefault() ?? v.ShapeTypes.OrDefault() ?? v.Sig.OrDefault() ?? v.MemberRef.OrDefault()?.ParameterTypes.OrDefault()),

@@ -43,7 +43,6 @@ sealed partial class TypedCirProjection
         BirNewArrayInit node => ProjectCirNewArrayInitialized(node),
         BirArrayGet node => ProjectCirArrayGet(node),
         BirArraySet node => ProjectCirArraySet(node),
-        BirNewList node => ProjectCirNewList(node),
         BirSpreadConcat node => ProjectCirSpreadConcat(node),
         BirSafeValueCast node => ProjectCirSafeCastValue(node),
         BirNullableNull node => ProjectCirNullableNull(node),
@@ -891,19 +890,6 @@ sealed partial class TypedCirProjection
             Index = ProjectExpression(Require(value.Index)),
             Value = ProjectExpression(Require(value.Value)),
             Elem = Require(value.Elem),
-        };
-    }
-
-    internal CirNewList ProjectCirNewList(BirNewList value)
-    {
-        if (value.Sty.IsPresent)
-            throw new InvalidOperationException("Unconsumed lowering fact on BirNewList");
-        return new CirNewList
-        {
-            Elem = Require(value.Elem),
-            Elems = Require(value.Elems).Select(item0 => ProjectExpression(item0)).ToArray(),
-            CtorRef = ProjectMemberReference(Require(value.CtorRef)),
-            AddRef = ProjectMemberReference(Require(value.AddRef)),
         };
     }
 

@@ -569,7 +569,7 @@ def outputs(root, definitions):
                     physical = "Owner"
                 elif field == "interfaces":
                     physical = "Interfaces"
-                elif field == "typeArgs" or field == "elem" and info.get("domain") == "birCore" and shape["properties"]["k"]["const"] == "newList":
+                elif field == "typeArgs":
                     physical = "GenericArgument"
                 elif field in physical_values or field in {"sig", "getSig", "setSig", "to"}:
                     physical = "Value"

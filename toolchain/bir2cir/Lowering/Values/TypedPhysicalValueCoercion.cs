@@ -1245,7 +1245,6 @@ static partial class TypedPhysicalValueCoercion
         BirValueBlock block => ConstructedReferenceType(Graph(block.Result.OrDefault()), fields, locals),
         BirLocal { Name.HasValue: true } local when locals.TryGetValue(local.Name.Value, out var type) => type,
         BirFieldGet field when TemporaryFieldKey(field) is { } key && fields.TryGetValue(key, out var retained) => retained,
-        BirNewList list => list.CtorRef.OrDefault()?.DeclaringType.OrDefault(),
         _ => null,
     };
 
@@ -1378,7 +1377,6 @@ static partial class TypedPhysicalValueCoercion
                 value.Value = Cross(value.Value, pointee, MayHoldArray(pointee, index) && ManagedAddress(location, scope, index) != null);
                 break;
             case BirNewArray value: CoerceArray(value.Elems.OrDefault(), value.Elem.OrDefault(), scope, index); break;
-            case BirNewList value: CoerceArray(value.Elems.OrDefault(), value.Elem.OrDefault(), scope, index); break;
             case BirConditional value:
                 value.Cond = C(value.Cond, new TypeNode.Fqn("System.Boolean"));
                 value.Then = C(value.Then, value.Type.OrDefault()); value.Else = C(value.Else, value.Type.OrDefault()); break;

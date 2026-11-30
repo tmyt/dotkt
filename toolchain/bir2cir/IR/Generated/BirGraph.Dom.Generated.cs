@@ -4515,30 +4515,6 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirNewList ReadBirNewList(JsonNode source)
-    {
-        var fields = source.AsObject();
-        foreach (var field in fields)
-            switch (field.Key)
-            {
-                case "k": if (field.Value?.GetValue<string>() != "newList") throw new FormatException(); break;
-                case "elem": break;
-                case "elems": break;
-                case "ctorRef": break;
-                case "addRef": break;
-                case "sty": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirNewList at {source.GetPath()}");
-            }
-        return new BirNewList
-        {
-            Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Elems = Field<IBirExpression[]>(fields, "elems", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
-            CtorRef = Field<BirMemberReference>(fields, "ctorRef", value => ReadBirMemberReference(value!)),
-            AddRef = Field<BirMemberReference>(fields, "addRef", value => ReadBirMemberReference(value!)),
-            Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
-        };
-    }
-
     internal static BirNewClr ReadBirNewClr(JsonNode source)
     {
         var fields = source.AsObject();
@@ -5658,7 +5634,6 @@ internal static class BirGraphDom
         "for" => ReadBirFor(source),
         "forRange" => ReadBirForRange(source),
         "conv" => ReadBirConvert(source),
-        "newList" => ReadBirNewList(source),
         "newClr" => ReadBirNewClr(source),
         "constrainedCall" => ReadBirConstrainedCall(source),
         "clrGenericStatic" => ReadBirGenericStatic(source),
