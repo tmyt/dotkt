@@ -86,7 +86,13 @@ static partial class KotlinCollectionClassifierLowering
         string temp;
         do temp = "dotkt$collectionClassifier$value$" + next++; while (!names.Add(temp));
         var local = new BirLocal { Name = temp };
-        var physical = operation.CopyWithOperand((IBirExpression)local.DeepClone());
+        IBirExpression testedValue = (IBirExpression)local.DeepClone();
+        if (!operation.IsTest)
+            testedValue = new BirCallStatic {
+                Owner = new TypeNode.Fqn(RuntimeOwner), Method = "kotlinCollectionSourceValue", Ret = nullableObject,
+                Sig = new TypeNode[] { nullableObject, integer }, Args = new[] { testedValue, CopyExpression(witness) },
+            };
+        var physical = operation.CopyWithOperand(testedValue);
         Project(physical);
         IBirExpression matches = Call(Matches, boolean, local);
         foreach (var storage in mapStorage)

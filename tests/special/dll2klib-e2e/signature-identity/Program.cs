@@ -34,3 +34,4 @@ if (Key(1, 1, "A/B", "C") == Key(1, 1, "A", "B/C")) throw new Exception("Metadat
 Console.WriteLine("Scoped TypeRef identity: PASS");
 MetadataProjectionProbe.Run(tool);
 PackageFailureProbe.Run(tool);
+ConversionProjectionProbe.Run(tool, args.Length > 1 ? args[1] : null);

@@ -37,7 +37,7 @@ need_dotnet_reference_sets
 
 dotnet build "$ROOT/toolchain/dll2klib/dll2klib.csproj" -c Release -o "$OUT/tools" -v:q --nologo
 dotnet run --project "$ROOT/tests/special/dll2klib-e2e/signature-identity/Probe.csproj" -c Release \
-	-- "$OUT/tools/dll2klib.dll"
+	-- "$OUT/tools/dll2klib.dll" "$OUT/conversion-shapes"
 dotnet build "$ROOT/tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj" \
 	-c Release -o "$OUT/tools/metadata-inspector" -v:q --nologo
 dotnet build "$ROOT/tests/special/dll2klib-e2e/pointer-inspector/PointerInspector.csproj" \
@@ -473,6 +473,24 @@ explicit_slot_actual="$(dotnet "$OUT/explicit-slot-il/ExplicitSlotProbe.dll")"
 [[ "$explicit_slot_actual" == "463" ]] \
 	|| die "explicit interface slot program returned '$explicit_slot_actual', expected '463'"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
+
+# Return modifiers can distinguish two conversions with identical Kotlin
+# source/target types. Both explicit names must bind the actual selected return.
+"$KOTC" "$ROOT/tests/special/dll2klib-e2e/conversion-shapes.kt" -no-stdlib \
+	-classpath "$FE_KLIB$KLIB_CP_SEP$OUT/conversion-shapes/ConversionShapes.klib" -d "$OUT/conversion-bir"
+dotnet "$BIR2CIR_DLL" "$OUT/conversion-cir" \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
+	"$OUT/conversion-bir/conversion-shapes.bir.json"
+dotnet "$ILEMIT_DLL" "$OUT/conversion-il" ConversionShapesConsumer \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
+	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
+	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/conversion-cir/conversion-shapes.cir.json"
+write_runtimeconfig "$OUT/conversion-il" ConversionShapesConsumer
+cp "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll" "$OUT/conversion-il/"
+[[ "$(dotnet "$OUT/conversion-il/ConversionShapesConsumer.dll")" == "CONVERSION_TARGET_SHAPES_OK" ]] \
+	|| die "return-only conversion selection changed"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/conversion-il/ConversionShapesConsumer.dll" "$OUT/conversion-il/ConversionShapes.dll"
+
 dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$compile_refs" "$OUT/bir/consumer.bir.json"
 grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"

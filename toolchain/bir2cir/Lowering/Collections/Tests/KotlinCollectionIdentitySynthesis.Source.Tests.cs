@@ -37,6 +37,57 @@ static partial class KotlinCollectionIdentitySynthesis
         ApplyAll(new[] { first, second }, refs);
         if (!first.StructurallyEquals(once))
             throw new InvalidOperationException("Typed nominal collection markers were appended more than once");
+        var nothing = new TypeNode.Fqn("kotlin.Nothing");
+        BirClassDefinition BottomOwner(string name, TypeNode element, string family = List) => new() {
+            Name = name, Kind = "class", Interfaces = new TypeNode[] { new TypeNode.Fqn(family, new[] { element }) },
+        };
+        var bottomList = BottomOwner("BottomList", nothing);
+        var bottomSet = BottomOwner("BottomSet", nothing, Set);
+        var nullableBottom = BottomOwner("NullableBottom", new TypeNode.Nullable(nothing));
+        var mutableBottom = BottomOwner("MutableBottom", nothing, MutableList);
+        var derivedBottom = new BirClassDefinition { Name = "DerivedBottom", Kind = "class", Base = new TypeNode.Fqn("BottomList") };
+        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            bottomList, bottomSet, nullableBottom, mutableBottom, derivedBottom,
+        } } }, refs);
+        if (!Names(bottomList).Contains(BottomCollectionNativeViews.BottomList)
+            || !Names(bottomSet).Contains(BottomCollectionNativeViews.BottomCollection)
+            || !Names(derivedBottom).Contains(BottomCollectionNativeViews.BottomList)
+            || Names(nullableBottom).Any(name => name is BottomCollectionNativeViews.BottomList or BottomCollectionNativeViews.BottomCollection)
+            || Names(mutableBottom).Any(name => name is BottomCollectionNativeViews.BottomList or BottomCollectionNativeViews.BottomCollection))
+            throw new InvalidOperationException("Native bottom views must be proved from nonnullable readonly declaration edges");
+        var inner = BirGraphDom.ReadBirFileDeclaration(System.Text.Json.Nodes.JsonNode.Parse("""
+        {"types":[
+          {"kind":"class","name":"Outer","typeParams":[{"name":"A"}]},
+          {"kind":"class","name":"Outer.Base","semanticOwner":"Outer","mods":{"inner":true},"outerTypeParamCount":1,
+           "typeParams":[{"name":"A"},{"name":"B"}],"interfaces":[{"t":"fqn","name":"kotlin.collections.List","args":[{"t":"tv","scope":"type","i":0}]}]},
+          {"kind":"class","name":"Outer.Child","semanticOwner":"Outer","mods":{"inner":true},"outerTypeParamCount":1,
+           "typeParams":[{"name":"A"}],"base":{"t":"fqn","name":"Outer.Base","args":[{"t":"fqn","name":"kotlin.Nothing"},{"t":"tv","scope":"type","i":0}]}}]}
+        """));
+        TypeOwnershipLowering.PrepareOwnershipFacts(new[] { inner });
+        TypeOwnershipLowering.ProjectInnerApplications(new[] { inner }, refs);
+        ApplyAll(new[] { inner }, refs);
+        if (Names(inner.Types.Value[2]).Contains(BottomCollectionNativeViews.BottomList))
+            throw new InvalidOperationException("An inner own argument was mistaken for the enclosing collection element");
+        var referenced = new BirClassDefinition { Name = "ReferencedBottom", Kind = "class",
+            Base = new TypeNode.Fqn("ReferencedList", new TypeNode[] { nothing }) };
+        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { referenced } } },
+            ReferenceMetadataIndex.BottomCollectionProofTestIndex());
+        if (!Names(referenced).Contains(BottomCollectionNativeViews.BottomList))
+            throw new InvalidOperationException("A referenced generic source base lost its bottom specialization");
         Console.WriteLine("[typed nominal collection identities] self-test OK (module BFS, independent set/mutability/iteration, edge order, source facts and idempotence)");
+    }
+}
+
+sealed partial class ReferenceMetadataIndex
+{
+    internal static ReferenceMetadataIndex BottomCollectionProofTestIndex()
+    {
+        var metadata = new ReferenceDotKtMetadata();
+        metadata.DotKtOwners.Add("ReferencedList");
+        var index = DefaultDemandTestIndex(metadata);
+        index._physicalTypeBySemanticName["ReferencedList"] = "ReferencedList`1";
+        index._referenceTypeShapesByPhysicalOwner["ReferencedList`1"] = new ReferenceTypeShape(1, "class", null,
+            new[] { new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { new TypeNode.Tv("type", 0) }) });
+        return index;
     }
 }
