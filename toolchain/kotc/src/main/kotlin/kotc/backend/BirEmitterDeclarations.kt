@@ -416,6 +416,40 @@ private fun BirEmitter.sourceInterfaceSuperTypes(klass: IrClass): List<TypeNode>
 		}
 	}
 
+internal fun IrSimpleFunction.inheritedRedeclaration(): IrSimpleFunction? =
+	if (isFakeOverride && modality == Modality.ABSTRACT && correspondingPropertySymbol == null &&
+		(parent as? IrClass)?.kind == ClassKind.INTERFACE)
+		collectRealOverrides().singleOrNull()?.takeIf { it.overriddenSymbols.isNotEmpty() }
+	else null
+
+private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolean {
+	var current: IrDeclarationWithVisibility? = declaration
+	while (current != null) {
+		if (current.visibility.delegate != Visibilities.Public) return false
+		current = current.parent as? IrDeclarationWithVisibility
+	}
+	return true
+}
+
+internal fun BirEmitter.selectInheritedPublicEdge(fn: IrSimpleFunction, edges: List<kotc.bir.BirOverride>,
+	receiver: IrType? = null): List<kotc.bir.BirOverride>? {
+	val target = fn.inheritedRedeclaration()?.takeIf(::publiclyAccessible) ?: return null
+	val id = declarationIdForPhysicalAllocation(target) ?: return null
+	val owner = target.parent as? IrClass ?: return null
+	val view = (fn.parent as IrClass).defaultType
+	fun ownerIn(type: IrType) =
+		correspondingSupertypeInstantiation(type, owner, allowCapturedArguments = true, requireUnique = true)?.let(::birType)
+	// Edges are declared in the interface's frame. A use of Child<String> has a
+	// different frame: select in the former, publish the construction in the latter.
+	val declaredOwner = ownerIn(view) ?: return null
+	val exact = edges.singleOrNull { it.declarationId == id && it.owner == declaredOwner } ?: return null
+	val appliedOwner = if (receiver == null) declaredOwner else ownerIn(receiver) ?: return null
+	return edges.map { if (it === exact) it.copy(owner = appliedOwner, selectedPublicDeclaration = true) else it }
+}
+
+private fun BirEmitter.interfaceMethodOverrides(fn: IrSimpleFunction): List<kotc.bir.BirOverride>? =
+	overrideDeclarations(fn)?.let { selectInheritedPublicEdge(fn, it) ?: it }
+
 internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceDefinition {
 	rejectClrEnumOnNonEnum(iface)
 	checkUnimplementedClrEvents(iface)
@@ -496,7 +530,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 			vis = visibility.takeUnless { it == "public" },
 			inheritedImplementation = inheritedImplementation, typeParams = typeParameterDeclarations(fn.typeParameters).takeIf { fn.typeParameters.isNotEmpty() },
 			params = params, ret = ret, retCtxFnType = returnContextFunctionCount(fn), mods = functionModifiers(fn),
-			suspendRet = if (fn.isSuspend) birType(fn.returnType) else null, body = body, attrs = memberAttrs, overrides = overrideDeclarations(fn))
+			suspendRet = if (fn.isSuspend) birType(fn.returnType) else null, body = body, attrs = memberAttrs, overrides = interfaceMethodOverrides(fn))
 	}
 	val funMethods = iface.declarations.filterIsInstance<IrSimpleFunction>()
 		// equals/hashCode/toString are inherited from Any into every Kotlin interface (fake overrides). On the CLR

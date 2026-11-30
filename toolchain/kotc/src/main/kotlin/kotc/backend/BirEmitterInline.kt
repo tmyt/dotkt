@@ -340,13 +340,14 @@ internal fun BirEmitter.correspondingSupertypeInstantiation(
 	recvType: IrType,
 	ownerClass: IrClass,
 	allowCapturedArguments: Boolean = false,
+	requireUnique: Boolean = false,
 ): IrType? {
 	val recvSimple = recvType as? IrSimpleType ?: return null
 	val builtIns = irBuiltIns ?: return null
 	val ctx = IrTypeSystemContextImpl(builtIns)
 	val state = ctx.newTypeCheckerState(errorTypesEqualToAnything = true, stubTypesEqualToAnything = true)
-	val superType = AbstractTypeChecker.findCorrespondingSupertypes(state, recvSimple, ownerClass.symbol)
-		.firstOrNull() as? IrSimpleType ?: return null
+	val candidates = AbstractTypeChecker.findCorrespondingSupertypes(state, recvSimple, ownerClass.symbol)
+	val superType = (if (requireUnique) candidates.distinct().singleOrNull() else candidates.firstOrNull()) as? IrSimpleType ?: return null
 	// findCorrespondingSupertypes CAPTURES a projected/star owner arg (`Derived<*> : Base<E>` -> `Base<captured>`,
 	// or a star-projected BOUND `S : Slot<*>` -> `Slot<captured>`). Generic-argument rendering preserves the original
 	// projection, but F2A cannot use a top-level existential argument as an invariant dispatch frame. Its callers
