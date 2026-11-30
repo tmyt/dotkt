@@ -8,8 +8,8 @@ using DotKt.Bir.Lowering;
 
 // CLR OVERRIDE ALLOCATION. kotc tags each emitted declaration/call with a pure-Kotlin `overrides` marker (the
 // transitive override closure). This pass resolves the external slot from reference metadata. Ordinary functions may
-// adopt that physical name; Kotlin property accessors retain their dedicated physical name and record the external
-// base slot separately for MethodImpl wiring. The `overrides` marker is stripped later by BirTypeLowering.
+// adopt that physical name; property accessors prefer the selected contract name and retain the exact
+// external base operand for MethodImpl wiring. The `overrides` marker is stripped later by BirTypeLowering.
 static partial class DeclarationRename
 {
     // bir2cir-internal hand-off from semantic declaration identity to physical allocation. Ordinary methods may

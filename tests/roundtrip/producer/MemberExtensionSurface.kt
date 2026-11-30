@@ -93,6 +93,11 @@ class RemappedMutableProperty : AbstractCollection<Int>() {
     override fun iterator(): Iterator<Int> = emptyList<Int>().iterator()
 }
 
+open class DisplacedSlotBase {
+    @kotlin.clr.ClrName("read") fun reserved(): Int = 1
+    open fun read(): Int = 2
+}
+
 open class CovariantPropertyValue(val text: String)
 class NarrowCovariantPropertyValue(text: String) : CovariantPropertyValue(text)
 

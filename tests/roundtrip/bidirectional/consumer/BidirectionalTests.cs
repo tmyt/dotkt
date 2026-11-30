@@ -159,6 +159,9 @@ public class BidirectionalTests
         Assert.That(throughInterface.value, Is.EqualTo(310));
 
         var baseAccessor = typeof(BidirectionalPropertyBase).GetProperty("value")!.GetMethod!;
+        BidirectionalPropertyBase propertyOnly = new KotlinPropertyOnlyOverride();
+        Assert.That(propertyOnly.value, Is.EqualTo(12));
+        Assert.That(propertyOnly.get_value(), Is.EqualTo(112));
         var interfaceAccessor = typeof(BidirectionalPropertyInterface).GetProperty("value")!.GetMethod!;
         Assert.That(baseAccessor.Name, Is.EqualTo("prop_get<value>"));
         Assert.That(interfaceAccessor.Name, Is.EqualTo("prop_get<value>"));
@@ -173,6 +176,8 @@ public class BidirectionalTests
         Assert.That(BidirectionalStaticAlpha.answer(2), Is.EqualTo(42));
         Assert.That(BidirectionalStaticBeta.answer(), Is.EqualTo(84));
         Assert.That(BidirectionalStaticAlpha.echo<string, string>("typed"), Is.EqualTo("typed"));
+        Assert.That(BidirectionalStaticAlpha.label, Is.EqualTo("alpha"));
+        Assert.That(BidirectionalStaticAlpha.get_label(), Is.EqualTo("function"));
         Assert.That(LibraryKt.bidirectionalStaticCalls(), Is.EqualTo("42:42:84:ok:7:9:11"));
 
         static MethodInfo[] Implementations(string name) => typeof(BidirectionalStaticAlpha).Assembly.GetTypes()
@@ -214,7 +219,7 @@ public class BidirectionalTests
                 type.IsDefined(typeof(ExtensionAttribute), inherit: false))
             .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static |
                 BindingFlags.DeclaredOnly))
-            .Where(method => method.Name is "genericAnswer" or "prop_get<genericCounter>" or "prop_set<genericCounter>")
+            .Where(method => method.Name is "genericAnswer" or "get_genericCounter" or "set_genericCounter")
             .ToArray();
         Assert.That(wrappers, Has.Length.EqualTo(3));
         Assert.That(wrappers.All(method => method.IsGenericMethodDefinition &&
@@ -258,11 +263,11 @@ public class BidirectionalTests
         var container = typeof(BidirectionalStaticAlpha).Assembly.GetTypes()
             .Single(type => type.DeclaringType is null && type.IsAbstract && type.IsSealed &&
                 type.IsDefined(typeof(ExtensionAttribute), inherit: false) &&
-                type.GetMethod("prop_get<label>", BindingFlags.Public | BindingFlags.Static) is not null &&
-                type.GetMethod("prop_get<counter>", BindingFlags.Public | BindingFlags.Static) is not null);
-        foreach (var name in new[] { "prop_get<label>", "prop_get<marker>", "prop_get<code>",
-                     "prop_get<counter>", "prop_set<counter>", "prop_get<later>", "prop_set<later>",
-                     "prop_get<computed>" })
+                type.GetMethod("get_label", BindingFlags.Public | BindingFlags.Static) is not null &&
+                type.GetMethod("get_counter", BindingFlags.Public | BindingFlags.Static) is not null);
+        foreach (var name in new[] { "get_label", "get_marker", "get_code",
+                     "get_counter", "set_counter", "get_later", "set_later",
+                     "get_computed" })
         {
             var accessor = container.GetMethod(name, BindingFlags.Public | BindingFlags.Static)!;
             Assert.That(accessor.IsSpecialName, Is.False,
@@ -276,9 +281,9 @@ public class BidirectionalTests
         Assert.That(storage, Has.Length.EqualTo(8));
         Assert.That(storage.All(field => field.IsPrivate), Is.True,
             "companion extension storage must remain private on its single initialization owner");
-        Assert.That(container.GetMethod("prop_set<computed>", BindingFlags.NonPublic | BindingFlags.Static)!.IsPrivate, Is.True,
+        Assert.That(container.GetMethod("set_computed", BindingFlags.NonPublic | BindingFlags.Static)!.IsPrivate, Is.True,
             "a private Kotlin setter must remain a private implementation accessor");
-        Assert.That(container.GetMethod("prop_set<restricted>", BindingFlags.NonPublic | BindingFlags.Static)!.IsPrivate, Is.True,
+        Assert.That(container.GetMethod("set_restricted", BindingFlags.NonPublic | BindingFlags.Static)!.IsPrivate, Is.True,
             "a field-backed var's private default setter must survive the C# 14 graph");
     }
 

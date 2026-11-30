@@ -11223,6 +11223,8 @@ internal sealed record BirDeclarationPosition : BirGraphValue
 internal sealed record BirFunctionDeclaration : BirGraphValue
 {
     internal object? OverrideAdapterGroup { get; set; }
+    internal string? SelectedClrAccessorName { get; set; }
+    internal string? NativeImportDefaultName { get; set; }
     internal (string Implementation, string Slot)? ProjectedTaskView { get; set; }
     internal IReadOnlyList<string>? SelectedGenericOverrides { get; set; }
     internal IReadOnlyList<(string Id, TypeNode.Fqn Owner)>? ConstructedOverrideOwners { get; set; }

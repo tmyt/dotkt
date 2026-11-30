@@ -19,8 +19,8 @@ def walk(value):
 assembly, runtime_dir, reference_dir, log = map(Path, sys.argv[1:])
 required = {
     "Result": ("kotlin.Result", ("getOrNull", "exceptionOrNull", "ToString", "GetHashCode", "Equals",
-                               "prop_get<value>", "prop_get<isSuccess>", "prop_get<isFailure>", "$star$getOrNull$0")),
-    "Continuation": ("kotlin.coroutines.Continuation", ("$star$resumeWith$0", "$star$prop_get<context>$1")),
+                               "get_value", "get_isSuccess", "get_isFailure", "$star$getOrNull$0")),
+    "Continuation": ("kotlin.coroutines.Continuation", ("$star$resumeWith$0", "$star$get_context$1")),
 }
 verified_methods = []
 for filename, (name, methods) in required.items():

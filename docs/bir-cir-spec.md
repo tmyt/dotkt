@@ -543,13 +543,14 @@ Property calls continue to use the bare Kotlin property name plus the existing `
 only layer that projects those facts to physical MethodDef/MethodRef names and exact Property links (physical name,
 method generic arity, parameter signature, and declared return type in `getRet` / `setRet`). The accessor return
 is taken from the selected MethodDef, not reconstructed from the Property row's type. ilemit consumes that descriptor
-one-to-one. For this format version
-the physical rule is `prop_get<name>` / `prop_set<name>`, but that spelling is one-way output: no pass may parse it to
+one-to-one. An unconstrained accessor prefers `get_name` / `set_name`. Override and interface slots
+use their selected CLR declarations; explicit names reserve their physical signature. A colliding
+freely named declaration can instead receive a distinct physical name. Spelling is one-way output: no pass may parse it to
 recover Kotlin meaning. External CLR properties are read through Property/MethodSemantics metadata. The four BIR-only
 identity fields (`propertyName`, `propertyAccessor`, `propertyAssociation`, `kotlinAccessors`) and `prop:get|set`
 calls are forbidden in final CIR.
 
-When that dedicated accessor implements an external CLR property, bir2cir records the exact external accessor as one
+When an accessor explicitly implements an external CLR property, bir2cir records the exact external accessor as one
 scalar member reference. An external base-class virtual carries the `requiresClrOverride:true` MethodImpl instruction
 and its exact operand in the declaration's `clrOverrideRef`; the external declaration operands required by interface
 MethodImpl descriptors are named in the owner-scoped `interfaceSlotRefs` table. A class accessor can itself be the
@@ -644,8 +645,9 @@ not the runtime type of the value occupying that slot. ilemit preserves CIR-decl
 constructor, property, and field metadata; its local declaration keys also retain them.
 Return-distinct CLR methods are retained even though C# cannot select them by return
 type alone. Nullability metadata, constraints, and declaration order do not distinguish a CLR overload. If two
-independently authored declarations occupy one such identity, bir2cir rejects them unless their explicit names make
-the identities distinct; it never appends a declaration hash. Explicit names that still collide are rejected too.
+independently authored declarations would occupy one such identity, bir2cir reserves fixed slots and explicit
+names first and disambiguates freely named declarations by stable Kotlin declaration identity. Incompatible
+fixed names are an error; declaration order does not decide which method a call reaches.
 Generic-parameter scope and index remain part of the lowered parameter vector: `!0`, `!1`, and `!!0` are distinct
 MethodDef signature elements even if a constructed owner later supplies equal concrete arguments for two slots.
 Compiler-generated physical artifacts may use documented role-based unspeakable names and deterministic suffixes,

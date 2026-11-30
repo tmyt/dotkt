@@ -83,11 +83,11 @@ static partial class DeclarationRename
             && !missingFlags.Override.IsPresent && !missingFlags.Vis.IsPresent
             && emptyOverride.Name.Value == "untouched" && wrongArity.Name.Value == "source",
             "semantic property calls, rule-3 aliases, interface scope and explicit generic/flag presence must stay distinct");
-        Check(property.Name.Value == KotlinPropertyAccessors.PhysicalName("message", "get") && property.Override.Value
+        Check(property.Name.Value == "get_Message" && property.Override.Value
             && property.Vis.Value == "protected" && propertyRow.Name.Value == "message" && !property.KotlinSourceMember.IsPresent
             && ReferenceEquals(property.PendingOverrideOwner.Value, priorOwner) && eventRead.Name.Value == "message"
             && property.PendingOverrideReturn.Value == text && property.PendingOverrideMember.Value == "get_Message",
-            "property identity must remain in its naming domain while binding the exact virtual base accessor");
+            "the override must take the native accessor name without changing the Kotlin property identity");
         Check(framed.Name.Value == "FramePhysical" && selectedCall.Method.Value == "FramePhysical" && unselectedCall.Method.Value == "source"
             && ReferenceEquals(framedOwner.KotlinSupertypesPre.Value.NullableFrame, frame)
             && framed.Params.Value[0].Type.Value == storage,

@@ -1,6 +1,31 @@
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
+private fun Collection<Int>.erasedReceiver(): Int = 1
+private fun Collection<Int>?.erasedReceiver(): Int = 2
+
+private class ExplicitNameCollision {
+    @kotlin.clr.ClrName("run") fun selected(): Int = 7
+    fun run(): Int = 8
+    fun run(value: Int): Int = value
+    val String.x: Int get() = 1
+    val String?.x: Int get() = 2
+    fun extensionValues(nullable: String?): Int = "".x * 10 + nullable.x
+}
+
+private interface BoxedAccessorSlot { val x: Any; fun get_x(): Any }
+private open class NumericAccessorBase { open val x: Int get() = 1 }
+private class NumericAccessor : NumericAccessorBase(), BoxedAccessorSlot {
+    override val x: Int get() = 17
+    override fun get_x(): Any = "method"
+}
+
+private interface NamedDefaultSlot { @kotlin.clr.ClrName("Entry") fun f(): Int = 1 }
+private class NamedDefaultImpl : NamedDefaultSlot {
+    override fun f() = 3
+    @kotlin.clr.ClrName("f") fun other() = 2
+}
+
 private var propertyAccessorTopStorage: Int = 1
 var propertyAccessorTopValue: Int
     get() = propertyAccessorTopStorage
@@ -145,6 +170,24 @@ private class SiblingDefaultInstance : SiblingIntDefault, SiblingTagged<Int> {
 }
 
 class PropertyAccessorCollisionTests {
+    @TestAttribute
+    fun identicalClrSignaturesKeepKotlinOverloadSelection() {
+        val present: Collection<Int> = listOf(7)
+        val optional: Collection<Int>? = present
+        assertEquals(1, present.erasedReceiver())
+        assertEquals(2, optional.erasedReceiver())
+        val exact = ExplicitNameCollision()
+        assertEquals(7, exact.selected())
+        assertEquals(8, exact.run())
+        assertEquals(9, exact.run(9))
+        assertEquals(12, exact.extensionValues(null))
+        val boxed: BoxedAccessorSlot = NumericAccessor()
+        assertEquals(17, boxed.x)
+        assertEquals("method", boxed.get_x())
+        val named: NamedDefaultSlot = NamedDefaultImpl()
+        assertEquals(3, named.f())
+    }
+
     @TestAttribute
     fun propertiesAndSourceShapedFunctionsKeepDistinctPhysicalBodies() {
         propertyAccessorTopValue = 6

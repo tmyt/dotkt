@@ -104,6 +104,10 @@ open class BidirectionalPropertyBase(open var value: Int) {
     open fun set_value(next: Int) { value = next + 100 }
 }
 
+class KotlinPropertyOnlyOverride : BidirectionalPropertyBase(0) {
+    override var value: Int = 12
+}
+
 interface BidirectionalPropertyInterface {
     var value: Int
     fun get_value(): Int
@@ -133,6 +137,7 @@ companion inline fun BidirectionalStaticAlpha.compute(block: () -> Int): Int = b
 internal companion fun BidirectionalStaticAlpha.internalAnswer(): Int = 9
 private companion fun BidirectionalStaticAlpha.privateAnswer(): Int = 11
 companion val BidirectionalStaticAlpha.label: String get() = "alpha"
+@kotlin.clr.ClrName("get_label") companion fun BidirectionalStaticAlpha.otherLabel(): String = "function"
 companion val BidirectionalStaticAlpha.marker: String = "m"
 companion var BidirectionalStaticAlpha.counter: Int = 0
 companion lateinit var BidirectionalStaticAlpha.later: String

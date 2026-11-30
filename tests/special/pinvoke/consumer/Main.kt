@@ -2,6 +2,7 @@ import kotlin.clr.byref
 
 fun main() {
     check(add(20, 22) == 42)
+    check(difference_i32(20, 22) == -2 && managedSum(20, 22) == 42)
     var value = 9
     increment(byref(value))
     check(value == 10)

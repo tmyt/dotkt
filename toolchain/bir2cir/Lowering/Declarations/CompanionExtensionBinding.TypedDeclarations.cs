@@ -136,7 +136,6 @@ static partial class CompanionExtensionBinding
     {
         var signature = (BirFunctionDeclaration)source.DeepClone();
         signature.Name = name; SetPhysicalOnlyIdentity(signature, source, "signature");
-        if (specialName) RemovePropertyIdentity(signature);
         signature.Static = true; signature.Override = false; signature.Virtual = false; signature.Abstract = false;
         signature.SpecialName = specialName; signature.BodyTerminates = true; signature.Mods = new BirModifiers();
         signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody();

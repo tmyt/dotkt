@@ -282,6 +282,7 @@ static partial class CovariantInterfaceReturnBridge
             Virtual = true, ClrOwnerResolved = true, _exactExistentialBridgeOwnerCall = true,
             Recv = new BirThis(), Method = implementation.Name,
             Sig = source.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            DeclarationId = implementation.DeclarationId,
             DynRet = BirGraphValue.CopyType(implementation.Ret.OrDefault()), Ret = BirGraphValue.CopyType(implementation.Ret.OrDefault()),
             Args = bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray() };
         if (SourceSuspend(implementation)) call.SuspendCall = true;

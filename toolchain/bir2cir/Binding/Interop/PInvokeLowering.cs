@@ -111,7 +111,7 @@ static partial class PInvokeLowering
         var module = StringConstant(method, import.Args.Value[0], "library name");
         if (module.Length == 0)
             throw Error(method, $"'{name}' has an empty native library name");
-        var entryPoint = name;
+        var entryPoint = method.NativeImportDefaultName ?? name;
         var callingConvention = "winapi";
         var charSet = "none";
         var exactSpelling = false;
@@ -166,6 +166,7 @@ static partial class PInvokeLowering
                     pseudoFields.Add(argumentName);
             }
 
+        if (entryPoint != name && !seen.Contains("EntryPoint")) pseudoFields.Add("EntryPoint");
         method.Pinvoke = new BirPInvoke
         {
             Module = module,

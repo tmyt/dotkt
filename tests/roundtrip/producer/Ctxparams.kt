@@ -72,7 +72,7 @@ fun evaluateRecv(f: context(Boxy) Boxy.() -> Int): Int = with(Boxy(10)) { Boxy(3
 context(s: Scale)
 val gauge: Int get() = s.factor * 3
 
-// A context parameter beside an EXTENSION receiver on a property: the accessor is `prop_get<bumped>(__self, s)`.
+// A context parameter beside an EXTENSION receiver on a property: the accessor is `get_bumped(__self, s)`.
 context(s: Scale)
 val Int.bumped: Int get() = this + s.factor
 

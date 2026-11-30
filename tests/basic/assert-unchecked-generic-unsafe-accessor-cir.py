@@ -87,7 +87,7 @@ if len(nullable_owners) != 1:
 nullable_calls = [
     node
     for node in objects(nullable_owners[0].get("methods", []))
-    if node.get("k") == "callInstance" and node.get("method") == "prop_get<stored>"
+    if node.get("k") == "callInstance" and node.get("method") == "get_stored"
     and node.get("ownerType") == {"t": "fqn", "name": "ProtectedNullableProperty", "args": [int_type]}
 ]
 nullable_int = {"t": "nullable", "of": int_type}

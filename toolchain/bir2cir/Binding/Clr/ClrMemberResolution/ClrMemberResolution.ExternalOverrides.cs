@@ -41,6 +41,8 @@ static partial class ClrMemberResolution
                 // DeclarationRename before their exact DOM base-slot binding.
                 // This owner changes only otherwise-unbound class declarations.
                 if (method.Static.OrDefault() || method.Override.OrDefault()
+                    || method.ClrBaseImpls.OrEmpty().Length == 0
+                        && (method.Mods.OrDefault()?.Override.OrDefault() != true || method.Overrides.OrEmpty().Length != 0)
                     || method.Name.OrDefault() is not string name || !method.Params.HasValue)
                     continue;
 

@@ -17,12 +17,12 @@ internal static class CallableVisibilityMetadataInspector
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
         foreach (var (owner, methods, fields) in new[] {
-            ("PublishedCallableVisibilityKt", new[] { "helper", "constrained", "prop_get<computed>",
-                "prop_get<extension>", "suspendedHelper" }, new[] { "stored", "constant" }),
-            ("Holder", new[] { ".ctor", "memberHelper", "prop_get<member>", "prop_set<member>",
-                "prop_get<computedMember>" }, Array.Empty<string>()),
-            ("GenericHolder", new[] { "memberHelper", "prop_get<member>" }, Array.Empty<string>()),
-            ("StaticHost", new[] { "staticHelper", "prop_get<staticProperty>", "prop_set<staticProperty>" },
+            ("PublishedCallableVisibilityKt", new[] { "helper", "constrained", "get_computed",
+                "get_extension", "suspendedHelper" }, new[] { "stored", "constant" }),
+            ("Holder", new[] { ".ctor", "memberHelper", "get_member", "set_member",
+                "get_computedMember" }, Array.Empty<string>()),
+            ("GenericHolder", new[] { "memberHelper", "get_member" }, Array.Empty<string>()),
+            ("StaticHost", new[] { "staticHelper", "get_staticProperty", "set_staticProperty" },
                 Array.Empty<string>()),
         })
         {
@@ -114,7 +114,7 @@ internal static class CallableVisibilityMetadataInspector
             var type = md.GetTypeDefinition(md.TypeDefinitions.Single(handle => TypeName(md, handle) == package + "." + owner));
             var methods = type.GetMethods().Select(handle => (Handle: handle, Method: md.GetMethodDefinition(handle)))
                 .Where(row => md.GetString(row.Method.Name) is "hook" or "select" or "suspended" or "operation"
-                    or "prop_get<readOnly>" or "prop_set<readOnly>" or "prop_get<mutable>" or "prop_set<mutable>")
+                    or "get_readOnly" or "set_readOnly" or "get_mutable" or "set_mutable")
                 .ToArray();
             var expectedCount = owner switch { "Base" => 8, "Derived" => 9, "Leaf" => 7, _ => 1 };
             Require(methods.Length == expectedCount, owner + ": expected override/accessor declarations missing");
@@ -122,7 +122,7 @@ internal static class CallableVisibilityMetadataInspector
             {
                 var name = md.GetString(method.Name);
                 // The String overload is not published. A setter introduced over a val has no public base setter.
-                var unpromoted = name == "prop_set<readOnly>" || name == "hook" &&
+                var unpromoted = name == "set_readOnly" || name == "hook" &&
                     md.GetBlobBytes(method.Signature).SequenceEqual(new byte[] { 0x20, 1, 8, 14 });
                 Require((method.Attributes & MethodAttributes.MemberAccessMask) ==
                     (unpromoted ? MethodAttributes.Assembly : MethodAttributes.Public),

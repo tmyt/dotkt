@@ -26,11 +26,11 @@ base = {"t": "fqn", "name": "NgProtectedArrayBase", "args": [string, string]}
 declaration = types["NgProtectedArrayBase"]
 assert len(declaration["typeParams"]) == 2
 assert declaration["typeParams"][0]["constraints"] == [{"t": "tv", "scope": "type", "i": 1}]
-getter, = [method for method in declaration["methods"] if method["name"] == "prop_get<values>"]
+getter, = [method for method in declaration["methods"] if method["name"] == "get_values"]
 assert getter["ret"] == storage and getter["params"] == []
 snapshot, = [method for method in types["NgProtectedArrayText"]["methods"] if method["name"] == "snapshot"]
 call, = [node for node in objects(snapshot["body"]) if node.get("k") == "callInstance"
-         and node.get("method") == "prop_get<values>"]
+         and node.get("method") == "get_values"]
 assert call["ownerType"] == base and call["sig"] == [] and call["calleeRet"] == storage
 assert any(node.get("k") == "cast" and node.get("type") == array and node.get("e") is call
            for node in objects(snapshot["body"]))

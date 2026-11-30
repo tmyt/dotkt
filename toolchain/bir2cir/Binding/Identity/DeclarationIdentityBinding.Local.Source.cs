@@ -30,6 +30,8 @@ static partial class DeclarationIdentityBinding
             var id = method.DeclarationId.Value;
             if (!physicalById.TryGetValue(id, out var physical))
                 throw new InvalidOperationException($"bir2cir: declaration identity '{id}' is absent from the CLR collision projection");
+            if (method.Mods.OrDefault()?.External.OrDefault() == true)
+                method.NativeImportDefaultName = method.ExplicitClrName.OrDefault() ?? method.Name.OrDefault();
             method.Name = physical;
             if (method.ExtensionCoreDeclarationId.OrDefault() is string coreId)
             {

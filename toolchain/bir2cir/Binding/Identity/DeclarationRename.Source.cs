@@ -8,7 +8,7 @@ static partial class DeclarationRename
     // Run after alias helper placement and exact referenced declaration binding,
     // before member-call substitution. Names change on the same owning records;
     // source IDs and the authored override closure remain declaration authority.
-    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs)
+    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, bool implementsReferenceSurface = false)
     {
         Walk(root, false, null);
 
@@ -49,6 +49,20 @@ static partial class DeclarationRename
                     if (!inInterface)
                     {
                         var nativeSlot = ResolveNetClassSlot(Overrides(method.Overrides.Value), Callable(method, ownerFrame), refs);
+                        if (property)
+                        {
+                            // The runtime stdlib implements its reference twin. Its published
+                            // virtual is a class slot too, even when its body implements an
+                            // aliased native interface whose accessor has another name.
+                            var declared = implementsReferenceSurface
+                                && refs.TryDeclarationSignatureSlot(method.DeclarationId.OrDefault(), out var published,
+                                    requireOverridable: true) && !published.IsInterface ? published.Name : null;
+                            var inherited = method.Overrides.Value
+                                .Select(edge => refs.TryDeclarationSignatureSlot(edge.DeclarationId.OrDefault(),
+                                    out var target, requireOverridable: true) && !target.IsInterface ? target.Name : null)
+                                .FirstOrDefault(name => name != null);
+                            method.Name = method.SelectedClrAccessorName = nativeSlot?.Accessor ?? declared ?? inherited ?? slot;
+                        }
                         if (nativeSlot == null && method.Vis.IsPresent) method.Vis = "public";
                         // A virtual class accessor needs the exact base operand
                         // for MethodImpl binding, not implicit interface naming.

@@ -1,6 +1,6 @@
 +"name":"physicalObjectCollision","static"
 +"name":"physicalObjectCollisionSuspend","static"
-+"name":"prop_get\u003CphysicalObjectProperty\u003E"
++"name":"get_physicalObjectProperty"
 +"name":"physicalObjectPropertySuspend"
 -explicitClrName
 -$dotkt$

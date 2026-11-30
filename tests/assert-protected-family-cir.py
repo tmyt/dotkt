@@ -70,7 +70,7 @@ else:
     if mode != "consumer":
         calls = [node for method in own_methods if method.get("name") == "functions"
                  for node in walk(method.get("body")) if node.get("k") == "callInstance"]
-        require({"transform", "prop_get<callback>"} <= {node.get("method") for node in calls
+        require({"transform", "get_callback"} <= {node.get("method") for node in calls
                 if node.get("ownerType", {}).get("name") == base}, "Function-signature family calls are not direct")
         across = [method for method in own_methods if method.get("name") == "across"]
         require(len(across) == 1 and across[0].get("typeParams"), "Missing compiled different-construction source control")

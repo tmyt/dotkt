@@ -2,7 +2,7 @@ using System;
 using System.Text.Json.Nodes;
 
 // Kotlin property accessor identity is an explicit BIR fact.  This is the sole forward projection from that
-// identity to the dedicated CLR accessor spelling. No caller may parse
+// identity to the preferred CLR accessor spelling. No caller may parse
 // the resulting method name to recover the property or accessor role.
 static partial class KotlinPropertyAccessors
 {
@@ -40,8 +40,8 @@ static partial class KotlinPropertyAccessors
     internal const string MetadataCarrierKey = "kotlinPropertyAccessorCarrier";
     internal static string PhysicalName(string sourceName, string kind) => kind switch
     {
-        "get" => "prop_get<" + sourceName + ">",
-        "set" => "prop_set<" + sourceName + ">",
+        "get" => "get_" + sourceName,
+        "set" => "set_" + sourceName,
         _ => throw new InvalidOperationException($"invalid Kotlin property accessor role '{kind}'"),
     };
 

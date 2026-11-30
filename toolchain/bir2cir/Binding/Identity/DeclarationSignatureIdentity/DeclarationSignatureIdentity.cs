@@ -19,6 +19,10 @@ static partial class DeclarationSignatureIdentity
     static readonly Dictionary<string, List<(BirMethodImpl Descriptor, bool IsInterface)>> PhysicalSlots = new(StringComparer.Ordinal);
     static string MarkerOwner;
 
+    internal static bool HasSelectedClassSlot(BirFunctionDeclaration method) =>
+        method.DeclarationId.OrDefault() is {} id && PhysicalSlots.TryGetValue(id, out var slots)
+        && slots.Any(slot => !slot.IsInterface);
+
     // The physical override pass has already selected a native slot. Keep its exact descriptor in memory rather
     // than inventing a Kotlin identity or sending a physical owner frame through another semantic rewrite.
     internal static void RecordSelectedPhysicalSlot(BirFunctionDeclaration implementation, BirMethodImpl descriptor, bool isInterface)

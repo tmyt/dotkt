@@ -33,8 +33,10 @@ static partial class ClrMemberResolution
             };
 
             var read = Method("Read", integer, bytes, integer, integer);
+            read.Mods = new BirModifiers { Override = true };
             read.DeclarationId = "external-read";
             var wrongRead = Method("Read", integer, new TypeNode.Fqn("System.Byte"), integer, integer);
+            wrongRead.Mods = new BirModifiers { Override = true };
             wrongRead.Override = OptionalField<bool>.Null;
             var staticRead = Method("Read", integer, bytes, integer, integer);
             staticRead.Static = true; staticRead.Virtual = false;
