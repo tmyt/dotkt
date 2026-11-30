@@ -34,6 +34,9 @@ public annotation class ClrExternal(
     val constructorKey: String = "",
     // Exact open native method when its Kotlin function parameter hides the CLR delegate declaration.
     val methodKey: String = "",
+    // The projected conversion has an additional invariant target-selector
+    // parameter. Its expression is evaluated, but is not a native operand.
+    val conversionTarget: Boolean = false,
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib owns
