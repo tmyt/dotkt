@@ -33,6 +33,9 @@ public static class NativeArrayWrites
     }
     public static bool Same(object first, object second) => ReferenceEquals(first, second);
     public static T Identity<T>(T value) => value;
+    public static object SourceViewForWitness(object value, int witness) => Assembly.Load("DotKt.Stdlib")
+        .GetType("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", throwOnError: true)!
+        .GetMethod("kotlinCollectionSourceValue", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [value, witness])!;
     public static bool SameList<T>(object first, IReadOnlyList<T> second) => ReferenceEquals(first, second);
     public static bool ReplaceListAndObserve(ref IReadOnlyList<int> slot, IReadOnlyList<int> replacement, Action callback)
     {

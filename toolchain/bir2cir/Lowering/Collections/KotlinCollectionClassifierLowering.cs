@@ -89,8 +89,8 @@ static partial class KotlinCollectionClassifierLowering
         IBirExpression testedValue = (IBirExpression)local.DeepClone();
         if (!operation.IsTest)
             testedValue = new BirCallStatic {
-                Owner = new TypeNode.Fqn(BottomCollectionNativeViews.Runtime), Method = "Source", Ret = nullableObject,
-                Sig = new TypeNode[] { nullableObject }, Args = new[] { testedValue },
+                Owner = new TypeNode.Fqn(RuntimeOwner), Method = "kotlinCollectionSourceValue", Ret = nullableObject,
+                Sig = new TypeNode[] { nullableObject, integer }, Args = new[] { testedValue, CopyExpression(witness) },
             };
         var physical = operation.CopyWithOperand(testedValue);
         Project(physical);

@@ -17,12 +17,12 @@ static partial class KotlinCollectionIdentitySynthesis
         foreach (var definition in definitions.Values)
         {
             var selected = SelectIdentities(SupertypeNames(definition, definitions, refs));
-            if (selected.Count == 0) continue;
             var interfaces = definition.Node.Interfaces.OrEmpty().ToList();
             // This proof belongs to the declaration, before Nothing and the
             // Kotlin/native collection distinction are physically erased. A
             // use-site cast or an empty runtime Count is never such evidence.
-            var edges = SupertypeGraph.Reachable(hierarchy[definition.Node.Name.Value], hierarchy, refs, sourceFrames: true)
+            var edges = SupertypeGraph.Reachable(hierarchy[definition.Node.Name.Value], hierarchy, refs,
+                    sourceFrames: true, physicalSourceApplications: true)
                 .Select(edge => edge.spec).ToArray();
             var mutable = edges.Any(edge => edge.Name is MutableCollection or MutableList or MutableSet or MutableIterable);
             var bottom = edges.Where(edge => edge.Args is { Length: 1 } && NodeType.IsNothing(edge.Args[0])).ToArray();
