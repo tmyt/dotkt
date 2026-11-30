@@ -8,7 +8,8 @@ using static ClosureSynthesis;
 
 static partial class DefaultArgSplice
 {
-    internal static Action PrepareInlineDefaults(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    internal static Action PrepareInlineDefaults(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+        Func<BirGraphValue, BirGraphValue> prepareSource = null)
     {
         var restore = new List<Action>();
         var declarations = new TypedInlineBirIndex(roots);
@@ -32,7 +33,10 @@ static partial class DefaultArgSplice
                 }
                 context = ContextFor(node, context);
                 foreach (var slot in ExpandMaterialized(node, expansion, hoist))
+                {
+                    if (prepareSource != null) slot.Replace(prepareSource(slot.Value));
                     materialized.Add(new MaterializedOccurrence(slot, context));
+                }
                 if (node is BirCallInline call && call.Args.HasValue && call.Args.Value.Any(argument => argument == null)
                     && !call.PreparedDefaults.HasValue)
                 {
@@ -52,6 +56,7 @@ static partial class DefaultArgSplice
                         expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
                         expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression, call.TypeArgs.OrEmpty(),
                             payload.TypeParams.OrEmpty().Length, call.Recvs.OrDefault()?.DispatchTypeArgs.OrDefault());
+                        if (prepareSource != null) expression = (IBirExpression)prepareSource((BirGraphValue)expression);
                         prepared[index] = expression;
                         var at = index;
                         materialized.Add(new MaterializedOccurrence(new BirGraphSlot(

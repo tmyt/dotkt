@@ -1502,6 +1502,29 @@ internal fun projectedFamilyEnumerator(receiver: Any, family: StarProjectionType
     }
 }
 
+/** A selected cursor's value contract, independent of advancement and disposal. */
+private val projectedEnumeratorNoArguments = emptyArray<Any?>()
+
+@PublishedApi
+internal class ProjectedEnumeratorCurrent internal constructor(
+    private val enumerator: Any, private val getter: StarProjectionMethod
+) {
+    fun current(): Any? {
+        // Only an actual compiler-owned adapter exposes this capability. A
+        // foreign cursor's raw Current can disagree with its selected generic slot.
+        if (enumerator is KotlinErasedEnumerator) return enumerator.dotktCurrentValue()
+        return try {
+            getter.invoke(enumerator, projectedEnumeratorNoArguments)
+        } catch (failure: StarProjectionInvocationException) {
+            throw (failure.innerException ?: failure)
+        }
+    }
+}
+
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
+internal fun projectedEnumeratorCurrent(enumerator: Any, selectedGetEnumerator: StarProjectionMethod): ProjectedEnumeratorCurrent =
+    ProjectedEnumeratorCurrent(enumerator, erasedProjectedMethod(selectedGetEnumerator.returnType, "get_Current", 0))
+
 @PublishedApi
 internal fun projectedViewEnumeratorErased(receiver: Any, preferredView: Any?, family: Int): Any? {
     if (family == 1) return projectedSetEnumeratorErased(receiver, preferredView)
