@@ -202,7 +202,11 @@ static partial class MemberCallSubstitution
                 // owns that declaration and the later binder closes its owner.
                 var authoredReference = refs.TryDeclarationIdentity(selectedId, out _, out var declaringOwner, out _, out _)
                     && !refs.TryDeclarationClrBinding(selectedId, out _)
-                    && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null;
+                    && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null
+                    // A logical stdlib reference row alone is not a physical
+                    // authored MethodDef. Its explicit native bindings still own
+                    // substitution when the shipped twin is not in this set.
+                    && refs.SelectedPhysicalMethod(selectedId) != null;
                 if (selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true || authoredReference))
                     return null;
                 var chosen = distinct[0];

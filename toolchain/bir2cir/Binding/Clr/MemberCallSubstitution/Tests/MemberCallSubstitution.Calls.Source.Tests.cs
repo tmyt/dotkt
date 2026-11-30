@@ -194,9 +194,16 @@ static partial class MemberCallSubstitution
 
 sealed partial class ReferenceMetadataIndex
 {
+    sealed class SourceCallsAuthoredReference
+    {
+        public void Clear() { }
+        public bool Contains(int value) => false;
+    }
+
     internal static ReferenceMetadataIndex SourceCallsTestIndex()
     {
-        var index = Build(new[] { typeof(object).Assembly.Location });
+        var authored = typeof(SourceCallsAuthoredReference);
+        var index = Build(new[] { typeof(object).Assembly.Location, authored.Assembly.Location });
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         var real = new TypeNode.Fqn("kotlin.Double");
@@ -214,8 +221,15 @@ sealed partial class ReferenceMetadataIndex
             index._declarationById["native-" + binding.Name] = binding;
         foreach (var (member, physical, parameters) in new[] {
             ("clear", "Clear", Array.Empty<TypeNode>()), ("contains", "Contains", new TypeNode[] { integer }),
-        }) index._declarationById["referenced-" + member] = new("Own", physical, parameters.Length, null, true, false,
-            ParamTypeNodes: parameters, ReturnTypeNode: new TypeNode.Fqn(member == "clear" ? "kotlin.Unit" : "kotlin.Boolean"));
+        })
+        {
+            var declaration = authored.GetMethod(physical);
+            index._declarationById["referenced-" + member] = new("Own", physical, parameters.Length, null, false, false,
+                ParamTypeNodes: ClrMemberReferences.RefParamsOf(index, null, declaration),
+                ReturnTypeNode: ClrMemberReferences.RefReturnOf(index, null, declaration), IsPublic: true,
+                DeclarationSemanticParams: parameters,
+                DeclarationPhysicalOwner: authored.FullName, MetadataToken: declaration.MetadataToken);
+        }
         index._companionPhysicalOwnerBySemanticType["Probe.Companion"] = "Probe.Carrier";
         index._semanticOwnerByCompanionCarrier["Probe.Carrier"] = "Probe.Math";
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
