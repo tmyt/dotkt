@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using roundtrip.inheritedabstractcollections;
 
 public class NativeEnumerationTests
 {
@@ -68,18 +69,24 @@ public class NativeEnumerationTests
     }
 
     [Test]
-    public void InheritedIteratorsWorkThroughLocalAndReferencedGenericBases()
+    public void InheritedGenericInterfacesPreserveTheirNativeFaces()
     {
+        Assert.That(typeof(RoundtripDependentNative.IMarker<string>).IsAssignableFrom(typeof(roundtrip.dependentnative.Marker<string>)), Is.True);
         AssertEnumeration(NativeEnumerationKt.localInheritedEnumerationSet(), "local");
         AssertEnumeration(NativeEnumerationKt.referencedInheritedEnumerationSet(), "referenced");
-        IList<roundtrip.inheritedabstractcollections.CursorEntry<object>> rows =
-            new roundtrip.inheritedabstractcollections.KeyEntries();
-        var first = new roundtrip.inheritedabstractcollections.CompatibleEntry();
-        rows.Insert(0, first);
-        Assert.That(rows[0], Is.SameAs(first));
-        AssertEnumeration<roundtrip.inheritedabstractcollections.CursorEntry<object>>(rows, first);
-        rows.RemoveAt(0);
-        Assert.That(rows.Count, Is.Zero);
+        foreach (IList<CursorEntry<object>> rows in new IList<CursorEntry<object>>[] { new KeyEntries(), new ReferencedEntryKeys() })
+        {
+            var first = new CompatibleEntry();
+            var next = new CompatibleEntry();
+            rows.Insert(0, first);
+            Assert.That(rows[0], Is.SameAs(first));
+            rows[0] = next;
+            if (rows is ReferencedEntryKeys imported)
+                Assert.That(ReferencedEntryKeysKt.declaredEntry(imported), Is.SameAs(next));
+            AssertEnumeration<CursorEntry<object>>(rows, next);
+            rows.RemoveAt(0);
+            Assert.That(rows.Count, Is.Zero);
+        }
     }
 
     [Test]

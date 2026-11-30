@@ -241,11 +241,11 @@ static partial class KotlinOverrideSlotBridge
         if (refs == null) return;
         var supArgs = spec.Args ?? Array.Empty<TypeNode>();
         ILookup<string, TypeNode.Fqn> reachedApplications = null;
-        TypeNode.Fqn DescriptorApplication(TypeNode.Fqn marker)
+        TypeNode.Fqn DescriptorApplication(TypeNode.Fqn marker, bool sameNativeDeclaration)
         {
             if (phase == Phase.PhysicalBridges)
             {
-                if (spec.Name == marker.Name) return spec;
+                if (sameNativeDeclaration || spec.Name == marker.Name) return spec;
                 reachedApplications ??= SupertypeGraph.Reachable(new Def { Interfaces = [spec] }, defs, refs)
                     .ToLookup(edge => edge.spec.Name, edge => edge.spec, StringComparer.Ordinal);
                 var candidates = reachedApplications[marker.Name].Take(2).ToArray();
@@ -303,6 +303,7 @@ static partial class KotlinOverrideSlotBridge
                 // The graph already contains physical companion arguments; the override marker retains
                 // source arity. Compare declarations in the recorded frame, not by mismatched arities.
                 var selectedSlotSpec = spec;
+                var sameNativeDeclaration = false;
                 if (accessorKind == null && !SupertypeGraph.ReachesDeclaration(spec,
                         (TypeNode.Fqn)sourceMapping.Slot(owner), defs, refs))
                 {
@@ -320,6 +321,7 @@ static partial class KotlinOverrideSlotBridge
                         || reached != refs.ResolveNetType(nativeDeclaration.Name, nativeDeclaration.Args?.Length ?? 0))
                         continue;
                     selectedSlotSpec = owner;
+                    sameNativeDeclaration = true;
                 }
                 var selectedSlotArgs = selectedSlotSpec.Args ?? Array.Empty<TypeNode>();
                 // For a native class the authored override and the single reached
@@ -552,7 +554,7 @@ static partial class KotlinOverrideSlotBridge
                         // reached physical application, which may use a different element representation. In particular,
                         // Comparable<Int?> selects compareTo(Int?) semantically but implements the collapsed
                         // non-generic System.IComparable.CompareTo(object) face physically.
-                        var materializedOwner = DescriptorApplication(owner);
+                        var materializedOwner = DescriptorApplication(owner, sameNativeDeclaration);
                         selectedDescriptorOwner = new TypeNode.Fqn(materializedOwner.Name, materializedOwner.Args?.Select(argument =>
                             NullableGenericErasure.EraseArgument(argument, isValue)).ToArray());
                         descriptorMember = markerBinding.Intrinsic;

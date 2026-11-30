@@ -74,11 +74,6 @@ static partial class NullableRepresentationDemand
                 foreach (var iface in owner.View.Interfaces.OfType<TypeNode.Fqn>())
                 {
                     if (policy.OwnsValueSlots(iface.Name) || !policy.HasNativeConstraint(iface)) continue;
-                    // A Kotlin interface publishes its own abstract slots as well as the native
-                    // superinterface. Their element storage and native type argument can differ.
-                    if (owner.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(owner.View.Name))
-                        foreach (var tv in (iface.Args ?? []).OfType<TypeNode.Tv>().Where(v => v.Scope == "type"))
-                            owner.Signature.Add(tv, RepresentationRole.Storage);
                     BirGraphNameFields.VisitTypeNodes(iface, node => {
                         if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } application ||
                             policy.OwnsValueSlots(application.Name) || !policy.HasNativeConstraint(application)) return;
@@ -90,6 +85,25 @@ static partial class NullableRepresentationDemand
                         }
                     });
                 }
+        // Share an ordinary argument with its native superinterface, but do not force
+        // that representation onto a Kotlin value slot. An empty marker has no such slot.
+        if (policy != null)
+            foreach (var owner in declarations.Values.Where(o => o.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(o.View.Name)))
+            {
+                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(i => !policy.OwnsValueSlots(i.Name) && policy.HasNativeConstraint(i))
+                    .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
+                if (native.Count == 0) continue;
+                var values = new Variables();
+                foreach (var method in owner.View.Methods.OrEmpty())
+                {
+                    if (method.Static.OrDefault() || policy.HasNativeMethodSignature(method)) continue;
+                    RequireRepresentation(method.RetKotlinType.OrDefault() ?? method.Ret.OrDefault(), RepresentationRole.Storage, values);
+                    foreach (var p in method.Params.OrEmpty())
+                        RequireRepresentation(p.KotlinType.OrDefault() ?? p.Type.OrDefault(), RepresentationRole.Storage, values);
+                }
+                foreach (var role in new[] { RepresentationRole.Storage, RepresentationRole.NullableStorage })
+                    owner.Signature.For("type", role).UnionWith(values.For("type", role).Where(native.Contains));
+            }
         foreach (var owner in owners)
         {
             var captured = owner.View.CaptureCount;
