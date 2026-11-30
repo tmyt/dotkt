@@ -133,7 +133,7 @@ static partial class MemberCallSubstitution
     }
 
     static BirNewList ListLiteral(BirCallStatic call, TypeNode element, IEnumerable<IBirExpression> elements) => new() {
-        Elem = FactoryType(element), Elems = elements.Select(FactoryClone).ToArray(),
+        Elem = FactoryType(NullableRepresentationTypes.FinalizeElementStorage(element)), Elems = elements.Select(FactoryClone).ToArray(),
         Sty = call.Sty.HasValue ? OptionalField<TypeNode>.Of(FactoryType(call.Sty.Value)) : default,
     };
 
