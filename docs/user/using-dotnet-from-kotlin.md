@@ -187,10 +187,52 @@ import System.Runtime.InteropServices.UnmanagedType
 external fun utf8Length(@MarshalAsAttribute(UnmanagedType.LPUTF8Str) text: String): Int
 ```
 
-The supported explicit string formats are `LPStr`, `LPWStr`, `LPTStr`, and `LPUTF8Str`. The native code
-must not write through the pointer or retain it beyond the call. String returns, `ref/out` strings, writable buffers,
-custom marshalling, booleans, and generic or instance imports are not supported. Native library packaging and runtime
-lookup follow the ordinary .NET platform rules and remain the application's responsibility.
+The supported explicit string formats are `LPStr`, `LPWStr`, `LPTStr`, and `LPUTF8Str`. A by-value `String`
+is input-only: native code must not write through or retain its pointer. `[Out]` does not turn an immutable
+managed string into a writable buffer.
+
+String outputs use the standard CLR marshaller, not a DotKt allocator or custom marshaller. A `String?`
+return or `ClrRef<String?>` parameter requires explicit encoding through `DllImportAttribute.CharSet`
+(`Ansi`, `Unicode`, or `Auto`) or `MarshalAsAttribute` on that slot. The method CharSet is the available
+Kotlin-source return encoding. Use nullable strings when the native API can produce null:
+
+```kotlin
+import System.Runtime.InteropServices.CharSet
+import System.Runtime.InteropServices.OutAttribute
+import kotlin.clr.ClrRef
+
+@DllImportAttribute("native_text", CharSet = CharSet.Unicode)
+external fun allocateText(): String?
+
+@DllImportAttribute("native_text", CharSet = CharSet.Unicode)
+external fun getText(@OutAttribute text: ClrRef<String?>)
+// Call with: var text: String? = null; getText(byref(text))
+```
+
+`ClrRef<String?>` is the CLR `ref string` contract; `[Out]` makes it output-only, and `[In]`/`[Out]`
+can explicitly request both directions. Replacement updates the caller's local, not other managed
+aliases of the old immutable string. Returned/replaced allocations transfer ownership to the CLR:
+they must use `CoTaskMemAlloc` on Windows or `malloc` on Unix, and the runtime releases them after
+copying. When replacing an incoming ref string pointer, native code is responsible for releasing the
+old marshalled allocation; an unchanged pointer must not be freed by the callee. Two output slots
+must not return the same allocation for the runtime to free twice. Never declare a borrowed/static,
+native-owned, or differently allocated pointer as a managed string output: keep `IntPtr`, copy using
+the appropriate `Marshal.PtrToString…` adapter, and explicitly apply the API's release function only
+when required. DotKt does not infer ownership from a name or native library.
+
+A by-value `System.Text.StringBuilder` with `[Out]` (and optionally `[In]`) represents a writable,
+call-scoped buffer. Its encoding must be explicit; supported overrides are `LPStr`, `LPWStr`, and
+`LPTStr` (not `LPUTF8Str`, which the CLR does not support for StringBuilder). Allocate sufficient
+`Capacity` before calling and pass the native API's own size/count arguments correctly; there is no
+special parameter-name convention. The marshaller includes a terminator beyond `Capacity`, while
+native APIs may count it in their size argument. Native code must not exceed that allocation, replace
+its pointer, free it, or retain it after the call. `ClrRef<StringBuilder>` and other writable buffer
+shapes are outside this supported subset; `IntPtr` adapters remain available for other contracts.
+
+These ownership rules follow [.NET memory management](https://learn.microsoft.com/en-us/dotnet/framework/interop/default-marshalling-behavior#memory-management-with-the-interop-marshaller)
+and [string marshalling](https://learn.microsoft.com/en-us/dotnet/framework/interop/default-marshalling-for-strings).
+Custom marshalling, booleans, and generic or instance imports remain unsupported. Native library
+packaging and runtime lookup follow ordinary .NET platform rules and remain the application's responsibility.
 
 ## 6. Nullable value types, .NET enums, operators, extension methods
 

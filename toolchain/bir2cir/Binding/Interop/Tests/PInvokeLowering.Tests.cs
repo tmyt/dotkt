@@ -69,6 +69,51 @@ static partial class PInvokeLowering
         if (FieldLegality.PosPrefix("probe/Native.kt", 7) != "Native.kt:7: "
             || FieldLegality.PosPrefix("probe/Native.kt", -1) != "Native.kt: " || FieldLegality.PosPrefix(null, 7) != "")
             throw new InvalidOperationException("Typed declaration position formatting changed");
+        StringOutputSelfTest();
         Console.WriteLine("[typed P/Invoke] self-test OK (flat/nested declarations, native refs/enums, descriptor ownership, presence)");
+    }
+
+    static void StringOutputSelfTest()
+    {
+        var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        TypeNode text = new TypeNode.Fqn("System.String"), buffer = new TypeNode.Fqn("System.Text.StringBuilder");
+        BirAttribute Attribute(Type type, params IBirAttributeValue[] values) => new() {
+            Attr = new TypeNode.Fqn(type.FullName), AttrExternal = true, Args = values,
+            MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Ctor,
+                type.Assembly.GetName().Name, new TypeNode.Fqn(type.FullName), ".ctor", 0,
+                new TypeNode.Fqn("System.Void"), MemberRefNode.Instance,
+                values.Length == 0 ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Fqn("System.Runtime.InteropServices.UnmanagedType") })),
+        };
+        var output = Attribute(typeof(System.Runtime.InteropServices.OutAttribute));
+        var utf8 = Attribute(typeof(System.Runtime.InteropServices.MarshalAsAttribute), new BirEnumValue {
+            Type = new TypeNode.Fqn("System.Runtime.InteropServices.UnmanagedType"), Entry = "LPUTF8Str", PhysicalValue = "48",
+        });
+        BirFunctionDeclaration Method(TypeNode result, params BirParameter[] parameters) => new() {
+            Name = "strings", Ret = result, Params = parameters,
+        };
+        void Validate(BirFunctionDeclaration method, bool encoding = false) =>
+            ValidateSignature(method, "strings", refs, new HashSet<string>(), encoding);
+        void Reject(BirFunctionDeclaration method, string diagnostic, bool encoding = false)
+        {
+            try { Validate(method, encoding); }
+            catch (DiagnosticException error) when (error.Message.Contains(diagnostic, StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException("P/Invoke string contract did not reject " + diagnostic);
+        }
+        var returned = Method(text);
+        Validate(returned, encoding: true);
+        Reject(returned, "requires an explicit CharSet or MarshalAs encoding");
+        returned.RetAttrs = new[] { utf8 };
+        Validate(returned);
+        var parameter = new BirParameter { Name = "value", Type = new TypeNode.ByRef(text), Attrs = new[] { output, utf8 } };
+        Validate(Method(new TypeNode.Fqn("System.Void"), parameter));
+        if (!ReferenceEquals(parameter.Attrs.Value[0], output) || !ReferenceEquals(parameter.Attrs.Value[1], utf8)
+            || !ReferenceEquals(returned.RetAttrs.Value[0], utf8))
+            throw new InvalidOperationException("P/Invoke validation replaced actual marshalling attributes");
+        Reject(Method(text, parameter with { Type = text }), "must be input-only", encoding: true);
+        Validate(Method(text, parameter with { Type = buffer, Attrs = new[] { output } }), encoding: true);
+        Reject(Method(text, parameter with { Type = buffer, Attrs = new[] { output, utf8 } }),
+            "supports only MarshalAs(LPStr, LPWStr, or LPTStr)", encoding: true);
+        Reject(Method(text, parameter with { Type = buffer, Attrs = Array.Empty<BirAttribute>() }),
+            "requires OutAttribute", encoding: true);
     }
 }
