@@ -45,3 +45,30 @@ open class SourceArrayList(private val original: Array<Int>, private val failure
         }
     }
 }
+
+abstract class AbstractSizeList : List<Int> by listOf(7, 9) {
+    abstract override val size: Int
+}
+
+open class IteratorProvider {
+    protected val items: List<Int> = listOf(7, 9)
+    open operator fun iterator(): Iterator<Int> = items.iterator()
+}
+
+open class InheritedSourceList : IteratorProvider(), List<Int> {
+    override val size: Int get() = items.size
+    override fun get(index: Int): Int = items[index]
+    override fun isEmpty(): Boolean = items.isEmpty()
+    override fun contains(element: Int): Boolean = items.contains(element)
+    override fun containsAll(elements: Collection<Int>): Boolean = items.containsAll(elements)
+    override fun indexOf(element: Int): Int = items.indexOf(element)
+    override fun lastIndexOf(element: Int): Int = items.lastIndexOf(element)
+    override fun listIterator(): ListIterator<Int> = items.listIterator()
+    override fun listIterator(index: Int): ListIterator<Int> = items.listIterator(index)
+    override fun subList(fromIndex: Int, toIndex: Int): List<Int> = items.subList(fromIndex, toIndex)
+}
+
+open class NativeCollectionOnly : System.Collections.Generic.List<Int>(), MutableCollection<Int> by mutableListOf(7, 9) {
+    init { Add(7); Add(9) }
+    override fun iterator(): MutableIterator<Int> = mutableListOf(7, 9).iterator()
+}

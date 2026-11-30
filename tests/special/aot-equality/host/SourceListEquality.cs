@@ -17,10 +17,22 @@ static class SourceListEquality
         }
         if (!EqualityKt.opaqueEquals(new List<int> { 7, 9 }, new DualNumbers()))
             throw new Exception("Source skeletal RHS");
+        var numbers = new List<int> { 7, 9 };
+        if (!EqualityKt.opaqueEquals(numbers, new CompletedSize()) || !EqualityKt.opaqueEquals(numbers, new InheritedIterator()))
+            throw new Exception("Abstract or inherited source reads");
+        if (EqualityKt.opaqueEquals(numbers, new NativeCollectionMixed()))
+            throw new Exception("A native list with only a Kotlin collection contract is not a source list");
+        foreach (var count in new[] { 1, 2 })
+        {
+            var reimplemented = new ReimplementedSourceFace(original, count);
+            if (EqualityKt.projectedSize(reimplemented) != count || EqualityKt.opaqueEquals(expected, reimplemented)
+                || reimplemented.observations().Any(value => value != 0))
+                throw new Exception("A nonambiguous native Count/enumerator reimplementation was bypassed");
+        }
         for (var mode = 0; mode <= 7; mode++)
         {
             var left = new ObservedNative(original, mode);
-            var right = new SourceArrayList(original, left.Failure, mode);
+            var right = new ExtraSourceFace(original, left.Failure, mode);
             Exception? caught = null;
             var equal = false;
             try { equal = EqualityKt.opaqueEquals(left, right); }
@@ -46,9 +58,39 @@ static class SourceListEquality
     {
         readonly int[] original;
         internal ExtraSourceFace(int[] original) : base(original) { this.original = original; }
+        internal ExtraSourceFace(int[] original, Exception failure, int mode) : base(original, failure, mode) { this.original = original; }
         int IReadOnlyCollection<Array>.Count => throw new Exception("Unrelated native Count");
         Array IReadOnlyList<Array>.this[int index] => original;
         IEnumerator<Array> IEnumerable<Array>.GetEnumerator() => throw new Exception("Unrelated native enumerator");
+    }
+    sealed class ReimplementedSourceFace : SourceArrayList, IReadOnlyList<int[]>
+    {
+        readonly int[] original;
+        readonly int count;
+        internal ReimplementedSourceFace(int[] original, int count) : base(original) { this.original = original; this.count = count; }
+        int IReadOnlyCollection<int[]>.Count => count;
+        int[] IReadOnlyList<int[]>.this[int index] => original;
+        IEnumerator<int[]> IEnumerable<int[]>.GetEnumerator() { yield return [99]; }
+    }
+    sealed class CompletedSize : AbstractSizeList, IReadOnlyList<string>
+    {
+        public override int size => 2;
+        int IReadOnlyCollection<string>.Count => throw new Exception("Unrelated Count");
+        string IReadOnlyList<string>.this[int index] => throw new Exception("Unrelated indexer");
+        IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new Exception("Unrelated iterator");
+    }
+    sealed class InheritedIterator : InheritedSourceList, IReadOnlyList<string>
+    {
+        int IReadOnlyCollection<string>.Count => throw new Exception("Unrelated Count");
+        string IReadOnlyList<string>.this[int index] => throw new Exception("Unrelated indexer");
+        IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new Exception("Unrelated iterator");
+    }
+    sealed class NativeCollectionMixed : NativeCollectionOnly, IEnumerable<int>, IReadOnlyList<string>
+    {
+        IEnumerator<int> IEnumerable<int>.GetEnumerator() { yield return 42; }
+        int IReadOnlyCollection<string>.Count => throw new Exception("Unrelated Count");
+        string IReadOnlyList<string>.this[int index] => throw new Exception("Unrelated indexer");
+        IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new Exception("Unrelated iterator");
     }
     sealed class ForeignExtraFace(int[] original) : IReadOnlyList<int[]>, IReadOnlyList<Array>
     {

@@ -240,10 +240,11 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     if (left === right) return true
     if (right === null || right.starProjectionRuntimeType().isArray) return false
     val leftView = equalityView(left, family, storage) ?: return false
-    if (family == 0 && right is KotlinListClassifier
-        && right is KotlinCollectionSizeSlot && right is KotlinIterableReadSlots)
-        return nativeListEqualsSourceList(left, leftView, right, right)
-    val rightView = equalityView(right, family, null) ?: return false
+    val rightView = equalityView(right, family, null)
+    if (rightView == null) {
+        if (family == 0 && right is KotlinListReadSlots) return nativeListEqualsSourceList(left, leftView, right)
+        return false
+    }
     if (equalityCount(left, leftView) != equalityCount(right, rightView)) return false
     if (family == 2) return mapStructuralEquals(left, leftView, right, rightView)
     val first = equalityEnumerator(left, leftView)
@@ -277,14 +278,14 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
 }
 
 private fun nativeListEqualsSourceList(left: Any, leftView: StarProjectionType,
-    size: KotlinCollectionSizeSlot, iterator: KotlinIterableReadSlots): Boolean {
-    if (equalityCount(left, leftView) != size.dotktSourceSize()) return false
+    right: KotlinListReadSlots): Boolean {
+    if (equalityCount(left, leftView) != right.dotktSourceSize()) return false
     val selected = projectedFamilyEnumeratorMethod(leftView)
     val own = (invokeEquality(selected, left, equalityNoArguments)
         ?: throw IllegalStateException("Collection GetEnumerator returned null")) as ClrRawEnumerator
     try {
         val current = projectedEnumeratorCurrent(own, selected)
-        val peer = iterator.dotktSourceIterator() as Iterator<*>
+        val peer = right.dotktSourceIterator() as Iterator<*>
         while (own.MoveNext()) if (!kotlinEquals(current.current(), peer.next())) return false
         return true
     } finally { disposeEnumerator(own) }
@@ -294,9 +295,21 @@ private fun nativeListEqualsSourceList(left: Any, leftView: StarProjectionType,
     System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerator`1", "System.Runtime")
 internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<*>): Boolean {
     val count = left.size
-    if (right is KotlinListClassifier && right is KotlinCollectionSizeSlot && right is KotlinIterableReadSlots) {
-        if (count != right.dotktSourceSize()) return false
-        val peer = right.dotktSourceIterator() as Iterator<*>
+    if (right is KotlinListClassifier) {
+        val skeletal = right as? AbstractCollection<*>
+        val source: KotlinListReadSlots? =
+            if (skeletal == null && right is KotlinListReadSlots && equalityView(right, 0, null) == null) right else null
+        val size = when {
+            skeletal != null -> skeletal.size
+            source != null -> source.dotktSourceSize()
+            else -> right.size
+        }
+        if (count != size) return false
+        val peer = when {
+            skeletal != null -> skeletal.iterator()
+            source != null -> source.dotktSourceIterator() as Iterator<*>
+            else -> right.iterator()
+        }
         val own = left.iterator()
         while (own.hasNext()) if (!kotlinEquals(own.next(), peer.next())) return false
         return true

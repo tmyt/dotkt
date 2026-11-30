@@ -153,15 +153,10 @@ internal interface KotlinListIteratorValueSlot {
     fun dotktPreviousValue(): Any?
 }
 
-/** The source iterator, independently of unrelated closed native enumerable faces. */
+/** Declared Kotlin list reads, independent of additional unrelated native list faces. */
 @PublishedApi
-internal interface KotlinIterableReadSlots {
+internal interface KotlinListReadSlots {
     fun dotktSourceIterator(): Any
-}
-
-/** The source size getter, independently of unrelated closed native collection faces. */
-@PublishedApi
-internal interface KotlinCollectionSizeSlot {
     fun dotktSourceSize(): Int
 }
 

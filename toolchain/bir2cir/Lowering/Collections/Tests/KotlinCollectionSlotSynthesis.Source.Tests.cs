@@ -114,22 +114,27 @@ static partial class KotlinCollectionSlotSynthesis
             && ((BirConditional)((BirReturn)Bridge(maps, "dotkt$slot$dotktMapGetOrDefault").Body.Value[0]).Value.Value).Else.Value
                 is BirLocal { Name.Value: "p1" }, "map query miss values lost null/default operand selection");
 
-        var sourceSize = Method(Collection, "size", "allocatedSize", "getter", integer);
+        var sourceSize = Method(List, "size", "allocatedSize", "getter", integer);
         sourceSize.PropertyName = "size"; sourceSize.PropertyAccessor = "get";
-        var sourceIterator = Method(Iterable, "iterator", "allocatedIterator", "method", T("kotlin.collections.Iterator"));
+        sourceSize.Abstract = true;
+        sourceSize.Body = default;
+        var sourceIterator = Method(List, "iterator", "allocatedIterator", "method", T("kotlin.collections.Iterator"));
         var sourceReads = new BirClassDefinition { Name = "SourceReads", Kind = "class", Methods = new[] { sourceSize, sourceIterator } };
         var sameNames = new BirClassDefinition { Name = "UnrelatedReads", Kind = "class", Methods = new[] {
             new BirFunctionDeclaration { Name = "size", Ret = integer },
             new BirFunctionDeclaration { Name = "iterator", Ret = any } } };
         ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sourceReads, sameNames,
-            Carrier("DotKt.Runtime.CompilerServices.KotlinCollectionSizeSlot", integer, "dotktSourceSize"),
-            Carrier("DotKt.Runtime.CompilerServices.KotlinIterableReadSlots", any, "dotktSourceIterator") } } }, refs, _ => false, null);
+            new BirInterfaceDefinition { Name = "DotKt.Runtime.CompilerServices.KotlinListReadSlots", Kind = "interface", Methods = new[] {
+                new BirFunctionDeclaration { Name = "dotktSourceSize", Ret = integer, Abstract = true },
+                new BirFunctionDeclaration { Name = "dotktSourceIterator", Ret = any, Abstract = true } } } } } }, refs, _ => false, null);
         var sizeCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceSize"));
         var iteratorCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceIterator"));
         Require(sizeCall.PropertyName.Value == "size" && sizeCall.Prop.Value == "get"
             && sizeCall.DeclarationId.Value == sourceSize.DeclarationId.Value && sizeCall.Virtual.Value
             && iteratorCall.DeclarationId.Value == sourceIterator.DeclarationId.Value
             && iteratorCall.Method.Value == "allocatedIterator" && iteratorCall.Virtual.Value
+            && OwnsSourceReadOverride(sourceSize.Overrides.Value[0]) && OwnsSourceReadOverride(sourceIterator.Overrides.Value[0])
+            && !OwnsSupplementalOverride(sourceSize.Overrides.Value[0]) && !OwnsSupplementalOverride(sourceIterator.Overrides.Value[0])
             && sameNames.Methods.Value.Length == 2,
             "source read slots must use selected Kotlin declarations, not native faces or matching member names");
 
