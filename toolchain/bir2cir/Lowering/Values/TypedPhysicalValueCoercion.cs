@@ -438,13 +438,23 @@ static partial class TypedPhysicalValueCoercion
             index.IsExistentialOwner, index.IsNativeReference, index.CarrierTarget)
         || index.NarrowsReference(source, target);
 
+    // A transfer of control supplies no evaluation-stack value to convert. Source
+    // points may wrap that transfer in value blocks; their effects must stay intact.
+    static bool TransfersControl(BirGraphValue expression)
+    {
+        while (expression is BirValueBlock block) expression = Graph(block.Result.OrDefault());
+        return expression is BirThrowExpression or BirReturnExpression;
+    }
+
     static BirGraphValue Coerce(BirGraphValue value, TypeNode target, Scope scope, Index index)
     {
+        if (TransfersControl(value)) return value;
         target = SignatureValueTypes.Of(target);
+        bool ArmNeedsConversion(IBirExpression arm) => arm != null && !TransfersControl(Graph(arm))
+            && NeedsConversion(ExprType(Graph(arm), scope, index), target, index);
         if (target != null && value is BirConditional { Type.HasValue: false } conditional
             && (Underlying(target) is TypeNode.Fn { Suspend: false }
-                || NeedsConversion(ExprType(Graph(conditional.Then.OrDefault()), scope, index), target, index)
-                || NeedsConversion(ExprType(Graph(conditional.Else.OrDefault()), scope, index), target, index)))
+                || ArmNeedsConversion(conditional.Then.OrDefault()) || ArmNeedsConversion(conditional.Else.OrDefault())))
         {
             if (conditional.Then.HasValue) conditional.Then = Field(CoerceExpression(conditional.Then.Value, target, scope, index));
             if (conditional.Else.HasValue) conditional.Else = Field(CoerceExpression(conditional.Else.Value, target, scope, index));
@@ -1343,6 +1353,10 @@ static partial class TypedPhysicalValueCoercion
                     value.E = Field(Expression(tested));
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
+            case BirSafeValueCast value:
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object); break;
+            case BirRuntimeClass value:
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object); break;
             case BirInstanceOrNull value:
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } safe)
                     value.E = Field(Expression(safe));
