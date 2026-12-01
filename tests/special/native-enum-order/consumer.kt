@@ -1,4 +1,6 @@
 private fun <T : Enum<T>> ordinal(value: T): Int = value.ordinal
+private class Accessed(var ordinal: Int)
+private fun setOrdinal(value: kotlin.clr.ClrRef<Int>) { value.value = 5 }
 private fun <T : Enum<T>> compare(left: T, right: T): Int = left.compareTo(right)
 inline fun <reified T : Enum<T>> valuesOf(): Array<T> = enumValues<T>()
 inline fun <reified T : Enum<T>> entriesOf(): kotlin.enums.EnumEntries<T> = kotlin.enums.enumEntries<T>()
@@ -8,6 +10,9 @@ enum class RichControl(val marker: Int) {
 }
 
 fun main() {
+    val accessed = Accessed(1)
+    setOrdinal(kotlin.clr.byref(accessed.ordinal))
+    check(accessed.ordinal == 5)
     System.AppContext.SetSwitch("System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault", false)
     val richEntries = entriesOf<RichControl>()
     check(richEntries[0] == RichControl.First && richEntries.size == 2)
