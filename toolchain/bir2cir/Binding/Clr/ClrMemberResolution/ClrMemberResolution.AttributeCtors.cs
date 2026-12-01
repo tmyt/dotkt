@@ -62,12 +62,27 @@ static partial class ClrMemberResolution
             throw new InvalidOperationException($"{attrFqn.Name} constructor not found in '{assembly}'");
     }
 
-    internal static AttributeApplication ResolveAttributeCtor(IReadOnlySet<string> bindingLocalTypes, AttributeApplication attribute, ReferenceMetadataIndex refs)
+    // Compiler-authored framework attributes declare their complete fixed signature against the
+    // target System.Runtime contract. An imported user attribute does not make that guarantee.
+    internal static AttributeApplication BindFrameworkAttribute(AttributeApplication attribute, ReferenceMetadataIndex refs)
     {
-        refs = refs ?? throw new ArgumentNullException(nameof(refs));
-        if (attribute.AttrExternal != true || attribute.MemberRef != null || attribute.Attr is not TypeNode.Fqn type)
-            return attribute;
-        return attribute with { MemberRef = ResolveAppliedAttributeCtor(bindingLocalTypes, refs, type, attribute.AttrAssembly, attribute.ArgTypes) };
+        var reference = BindFrameworkConstructor((TypeNode.Fqn)attribute.Attr, attribute.ArgTypes, attribute.AttrAssembly, refs);
+        return reference == null ? attribute : attribute with { ArgTypes = reference.ParameterTypes, MemberRef = reference };
+    }
+
+    internal static MemberRefNode BindFrameworkConstructor(TypeNode.Fqn declaration, TypeNode[] arguments,
+        string contract, ReferenceMetadataIndex refs)
+    {
+        var owner = refs?.ResolveRefTypeIn(declaration.Name, contract);
+        if (owner == null) return null;
+        var signature = arguments.Select(t => refs.ResolveRefTypeIn(((TypeNode.Fqn)t).Name, contract)).ToArray();
+        var ctor = owner.GetConstructors().Single(c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual(signature));
+        TypeNode InContract(TypeNode node) => node is TypeNode.Mod modifier
+            ? modifier with { Of = InContract(modifier.Of) }
+            : ((TypeNode.Fqn)node) with { Assembly = contract };
+        // This is the framework's MethodDef, not a Kotlin declaration with a shipped twin.
+        var reference = ClrMemberReferences.MetadataDeclaration(refs, ctor, declaration);
+        return reference with { Assembly = contract, ParameterTypes = reference.ParameterTypes.Select(InContract).ToArray() };
     }
 
     static MemberRefNode ResolveAppliedAttributeCtor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode.Fqn attrFqn, string assembly, IReadOnlyList<TypeNode> arguments, string nativeKey = null)

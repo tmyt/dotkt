@@ -64,10 +64,10 @@ static partial class KotlinCollectionSlotSynthesis
 
     static BirFunctionDeclaration DeclaresSourceConcretely(SourceDefinition owner, Slot slot)
     {
-        var matches = owner.Methods.Where(method => !method.Static.OrDefault() && !method.Abstract.OrDefault()
+        var matches = owner.Methods.Where(method => !method.Static.OrDefault() && (!method.Abstract.OrDefault() || slot.SourceRead)
             && SourceOverrides(method.Overrides.OrEmpty(), slot)).ToArray();
         if (matches.Length > 1)
-            throw new InvalidOperationException($"bir2cir: '{owner.Name}' has {matches.Length} concrete declarations overriding "
+            throw new InvalidOperationException($"bir2cir: '{owner.Name}' has {matches.Length} source declarations overriding "
                 + $"'{slot.DeclaringInterface}.{slot.Member}' — the Kotlin slot to implement is ambiguous. That is a "
                 + "frontend-fact defect, not something to resolve by picking one.");
         return matches.SingleOrDefault();
@@ -103,7 +103,8 @@ static partial class KotlinCollectionSlotSynthesis
                 SelectedMethodHeader.FromSource(own), false, own.Overrides.OrEmpty());
             return true;
         }
-        var candidates = selected?.Where(candidate => SourceOverrides(candidate.Overrides, slot)).ToArray();
+        var candidates = selected?.Where(candidate => (slot.SourceRead || candidate.Overrides.Any(OwnsSupplementalOverride))
+            && SourceOverrides(candidate.Overrides, slot)).ToArray();
         if (candidates is { Length: 1 }) { target = candidates[0]; return true; }
         // External defaults carry their own slot interfaces; only current local declarations are searched here.
         foreach (var (application, definition) in LocalSourceSupertypeClosure(owner, definitions))

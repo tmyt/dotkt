@@ -1,5 +1,6 @@
 {
   "types": [
+    { "name": "System.Runtime.CompilerServices.NullableAttribute", "kind": "class" },
     {
       "name": "Probe",
       "kind": "class",

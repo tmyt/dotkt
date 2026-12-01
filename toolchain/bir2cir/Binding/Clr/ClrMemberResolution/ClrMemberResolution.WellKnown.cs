@@ -154,16 +154,17 @@ static partial class ClrMemberResolution
         var ownerArgs = physicalOwner.Args ?? Array.Empty<TypeNode>();
         var slotComparer = new InterfaceSlotTypeComparer(refs);
         var candidates = new List<InterfaceCandidate>();
-        foreach (var edge in new[] { open }.Concat(open.GetInterfaces()))
-        foreach (var method in ClrDeclarationMatching.SafeDef(edge).GetMethods(
+        var frame = Enumerable.Range(0, ownerArgs.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+        foreach (var edge in refs.MetadataInterfaceOwners(open, frame))
+        foreach (var method in edge.Definition.GetMethods(
                      BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
             if (!IsPublicOrProtected(method) || method.Name != member
                 || method.GetGenericArguments().Length != methodArity
                 || method.GetParameters().Length != wantedParams.Length) continue;
             var reference = emittedOwnerArgs == null
-                ? ClrMemberReferences.MemberRefOf(refs, bindingLocalTypes, method, MemberRefNode.Kinds.Method, open, ownerArgs, selectedEdge: edge)
-                : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, emittedOwnerArgs, edge);
+                ? ClrMemberReferences.MemberRefOf(refs, bindingLocalTypes, method, MemberRefNode.Kinds.Method, open, ownerArgs, selectedMetadataEdge: edge.Owner)
+                : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, emittedOwnerArgs, selectedMetadataEdge: edge.Owner);
             var declaringArgs = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
             var parameters = reference.ParameterTypes
                 .Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArgs)).ToArray();
@@ -176,7 +177,7 @@ static partial class ClrMemberResolution
             var matchArgs = selectionOwnerArgs ?? (emittedOwnerArgs != null ? ownerArgs : null);
             if (matchArgs != null)
             {
-                var selectionOwner = ClrMemberReferences.DeclaringTypeRef(refs, bindingLocalTypes, method, open, matchArgs, selectedEdge: edge) as TypeNode.Fqn;
+                var selectionOwner = ClrMemberReferences.DeclaringTypeRef(refs, bindingLocalTypes, method, open, matchArgs, selectedMetadataEdge: edge.Owner) as TypeNode.Fqn;
                 selectionArgs = selectionOwner?.Args ?? Array.Empty<TypeNode>();
             }
             var selectionParameters = reference.ParameterTypes
@@ -190,11 +191,13 @@ static partial class ClrMemberResolution
                     != wantedShape)
                     continue;
             }
-            candidates.Add(new(method, reference, declaringArgs, parameters, returnType, edge));
+            // Hiding walks the compile-time interface definitions, not their emitted CLR aliases.
+            var selectedEdge = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Owner, matchArgs ?? ownerArgs);
+            candidates.Add(new(method, reference, declaringArgs, parameters, returnType, selectedEdge));
         }
         // Hide a base declaration only on the constructed edge actually inherited
         // by the more derived candidate, not on every use of its generic TypeDef.
-        var distinct = OrdinaryInterfaceWinners(candidates);
+        var distinct = ConstructedInterfaceWinners(candidates, refs);
         if (distinct.Count > 1)
             throw new InvalidOperationException(
                 $"bir2cir: aliased interface slot '{physicalOwner.Name}.{member}`{methodArity}' resolves to "

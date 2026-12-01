@@ -28,6 +28,7 @@ sealed partial class Emitter
                 identity.WriteInt32(point.EndColumn);
             }
         }
+        WriteSourceLocalIdentity(identity);
         return ContentId(identity.GetBlobs());
     }
 

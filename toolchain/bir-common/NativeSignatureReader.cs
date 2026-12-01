@@ -11,6 +11,36 @@ namespace DotKt.Bir;
 
 public sealed class NativeSignatureReader
 {
+    public static (string Scope, string Name) NominalLeaf(MetadataReader md, EntityHandle type)
+    {
+        // Assembly.GetType consumes reflection names, in which '+' separates nested
+        // names and the other special characters must be escaped when literal.
+        static string Escape(string name) => name.IndexOfAny(['\\', '+', ',', '[', ']', '*', '&']) < 0
+            ? name : string.Concat(name.Select(c => "\\+,[]*&".Contains(c) ? "\\" + c : c.ToString()));
+        string name, ns;
+        EntityHandle parent;
+        if (type.Kind == HandleKind.TypeDefinition)
+        {
+            var def = md.GetTypeDefinition((TypeDefinitionHandle)type);
+            name = Escape(md.GetString(def.Name)); ns = md.GetString(def.Namespace); parent = def.GetDeclaringType();
+        }
+        else
+        {
+            var reference = md.GetTypeReference((TypeReferenceHandle)type);
+            name = Escape(md.GetString(reference.Name)); ns = md.GetString(reference.Namespace); parent = reference.ResolutionScope;
+        }
+        if (!parent.IsNil && parent.Kind is HandleKind.TypeReference or HandleKind.TypeDefinition)
+        {
+            var (scope, enclosing) = NominalLeaf(md, parent);
+            return (scope, enclosing + "+" + name);
+        }
+        var assembly = parent.Kind == HandleKind.AssemblyReference
+            ? md.GetAssemblyReference((AssemblyReferenceHandle)parent).GetAssemblyName().FullName
+            : md.IsAssembly ? md.GetAssemblyDefinition().GetAssemblyName().FullName
+            : "module:" + md.GetString(md.GetModuleDefinition().Name);
+        return (assembly!, ns.Length == 0 ? name : Escape(ns) + "." + name);
+    }
+
     // An InterfaceImpl/base edge owns its constructed declaration frame just
     // like a native member signature. Keep both readers on the same provider.
     public static TypeNode Type(MetadataReader reader, EntityHandle handle, TypeNode[]? arguments = null)
@@ -59,6 +89,11 @@ public sealed class NativeSignatureReader
     public TypeNode? Field(FieldInfo field)
     {
         if (!ContainsPointer(field.FieldType)) return null;
+        return ExactField(field);
+    }
+
+    public TypeNode ExactField(FieldInfo field)
+    {
         var key = (field.Module.FullyQualifiedName, field.Module.ModuleVersionId, field.MetadataToken);
         if (_fields.TryGetValue(key, out var cached)) return cached;
         using var stream = File.OpenRead(key.FullyQualifiedName);
@@ -105,21 +140,10 @@ public sealed class NativeSignatureReader
             _ => throw new InvalidDataException($"Unknown native signature primitive {code}"),
         });
         public TypeNode GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte kind)
-        {
-            var type = reader.GetTypeDefinition(handle);
-            var parent = type.GetDeclaringType();
-            return new TypeNode.Fqn(parent.IsNil ? Qualify(reader.GetString(type.Namespace), reader.GetString(type.Name))
-                : ((TypeNode.Fqn)GetTypeFromDefinition(reader, parent, kind)).Name + "+" + reader.GetString(type.Name));
-        }
+            => new TypeNode.Fqn(NominalLeaf(reader, handle).Name);
         public TypeNode GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte kind)
-        {
-            var type = reader.GetTypeReference(handle);
-            return new TypeNode.Fqn(type.ResolutionScope.Kind == HandleKind.TypeReference
-                ? ((TypeNode.Fqn)GetTypeFromReference(reader, (TypeReferenceHandle)type.ResolutionScope, kind)).Name + "+" + reader.GetString(type.Name)
-                : Qualify(reader.GetString(type.Namespace), reader.GetString(type.Name)));
-        }
+            => new TypeNode.Fqn(NominalLeaf(reader, handle).Name);
         public TypeNode GetTypeFromSpecification(MetadataReader reader, MetadataReader context, TypeSpecificationHandle handle, byte kind) =>
             reader.GetTypeSpecification(handle).DecodeSignature(this, reader);
-        static string Qualify(string ns, string name) => ns.Length == 0 ? name : ns + "." + name;
     }
 }

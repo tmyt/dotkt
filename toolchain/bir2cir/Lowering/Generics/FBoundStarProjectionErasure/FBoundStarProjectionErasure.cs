@@ -736,8 +736,9 @@ static partial class FBoundStarProjectionErasure
             // its value slot, and an exact lexical declaration owner.
             var physical = application.Args.Select((argument, index) =>
             {
-                var ordinary = frame != null && frame.PhysicalSlot(index).Representation
-                    is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
+                var role = frame?.PhysicalSlot(index).Representation;
+                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
+                var element = role is NullableRepresentationFrame.Role.Element or NullableRepresentationFrame.Role.NullableElement;
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
                     || context.NativeProofs?.ExactTypeArgument(application.Name, index) == true;
                 // A native construction consumes a CLR argument, not the opaque value
@@ -746,7 +747,7 @@ static partial class FBoundStarProjectionErasure
                 var nestedNative = nativeArguments && PreservesNestedNativeWitnessHead(argument, context);
                 // A variant Kotlin value keeps its carrier even as a nested ordinary witness.
                 return RewriteType(argument, context, boundDeclaration,
-                    preserveArrayShape: nativeOwner || ordinary,
+                    preserveArrayShape: nativeOwner || ordinary || element,
                     preserveConstructedHead: nestedNative || exact && !ContainsExistentialProjection(argument)
                         || ordinary && !(StripSourceNullability(argument) is TypeNode.Fqn variant
                             && context.ProjectionCanChangeConstruction(variant)),

@@ -47,35 +47,8 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
         return leaves.Count == 0 ? shape : shape + "|" + JsonSerializer.Serialize(leaves);
     }
 
-    internal static (string Scope, string Name) NominalLeaf(MetadataReader md, EntityHandle type)
-    {
-        // Assembly.GetType consumes reflection names, in which '+' separates nested
-        // names and the other special characters must be escaped when literal.
-        static string Escape(string name) => name.IndexOfAny(['\\', '+', ',', '[', ']', '*', '&']) < 0
-            ? name : string.Concat(name.Select(c => "\\+,[]*&".Contains(c) ? "\\" + c : c.ToString()));
-        string name, ns;
-        EntityHandle parent;
-        if (type.Kind == HandleKind.TypeDefinition)
-        {
-            var def = md.GetTypeDefinition((TypeDefinitionHandle)type);
-            name = Escape(md.GetString(def.Name)); ns = md.GetString(def.Namespace); parent = def.GetDeclaringType();
-        }
-        else
-        {
-            var reference = md.GetTypeReference((TypeReferenceHandle)type);
-            name = Escape(md.GetString(reference.Name)); ns = md.GetString(reference.Namespace); parent = reference.ResolutionScope;
-        }
-        if (!parent.IsNil && parent.Kind is HandleKind.TypeReference or HandleKind.TypeDefinition)
-        {
-            var (scope, enclosing) = NominalLeaf(md, parent);
-            return (scope, enclosing + "+" + name);
-        }
-        var assembly = parent.Kind == HandleKind.AssemblyReference
-            ? md.GetAssemblyReference((AssemblyReferenceHandle)parent).GetAssemblyName().FullName
-            : md.IsAssembly ? md.GetAssemblyDefinition().GetAssemblyName().FullName
-            : "module:" + md.GetString(md.GetModuleDefinition().Name);
-        return (assembly!, ns.Length == 0 ? name : Escape(ns) + "." + name);
-    }
+    internal static (string Scope, string Name) NominalLeaf(MetadataReader md, EntityHandle type) =>
+        DotKt.Bir.NativeSignatureReader.NominalLeaf(md, type);
 
     // Exact keys are the fast path. Distinct scopes only denote the same type if the
     // consumer's reference universe can prove it (e.g. an actual CLR type forwarder).

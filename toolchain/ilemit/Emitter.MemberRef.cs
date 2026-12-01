@@ -459,11 +459,13 @@ sealed partial class Emitter
                     && TypeRefEquals(nullable.Of, actual.GetGenericArguments()[0], modified?.GetGenericArguments()[0], resolveLeaf);
             case TypeNode.Fqn named:
             {
+                bool MatchesName(Type target, Func<string, Type> unscoped = null) => named.Assembly == null
+                    ? NameEquals(named.Name, target, unscoped) : _target.ResolveType(named.Name, named.Assembly) == target;
                 if (named.Args is { Length: > 0 })
                 {
                     if (!actual.IsGenericType || actual.IsGenericTypeDefinition) return false;
                     var definition = actual.GetGenericTypeDefinition();
-                    if (!NameEquals(named.Name, definition)) return false;
+                    if (!MatchesName(definition)) return false;
                     var arguments = actual.GetGenericArguments();
                     var modifiedArguments = modified?.GetGenericArguments();
                     if (arguments.Length != named.Args.Length) return false;
@@ -471,7 +473,7 @@ sealed partial class Emitter
                         if (!TypeRefEquals(named.Args[i], arguments[i], modifiedArguments?[i], resolveLeaf)) return false;
                     return true;
                 }
-                return NameEquals(named.Name, actual, resolveLeaf);
+                return MatchesName(actual, resolveLeaf);
             }
             default:
                 throw new NotSupportedException(

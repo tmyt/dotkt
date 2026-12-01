@@ -149,6 +149,8 @@ if [[ $incr_rc1 -eq 0 && $incr_rc2 -eq 0 && "$incr1" == "12" && "$incr2" == "12"
 	echo "FAIL  ktproj-incr (build1 exit $incr_rc1, build2 exit $incr_rc2)"
 	printf -- '--- build1 (want 12) ---\n%s\n--- build2 incremental after delete (want 12) ---\n%s\n--- stderr build2 ---\n%s\n' "$incr1" "$incr2" "$(tail -20 "$incr/run2.err" 2>/dev/null)"; fail=1
 fi
+
+bash "$ROOT/tests/msbuild/klib-generator-selection.sh" "$incr/app.ktproj" "$DLL2KLIB_DLL" || fail=1
 rm -rf "$incr"
 
 # Metadata-only invalidation must preserve Kotlin output, no-op behavior and compilation-hook recovery.

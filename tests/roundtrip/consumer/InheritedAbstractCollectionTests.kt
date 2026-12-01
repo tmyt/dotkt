@@ -7,6 +7,7 @@ private class ImportedSet : LibrarySet()
 private class ImportedList<T>(elements: List<T>) : LibraryList<T>(elements)
 private class ImportedLazy<T>(value: T) : LibraryLazy<T>(value)
 private class ImportedEntries : ErasedEntries()
+private class ImportedErasedMutableEntries : ErasedMutableEntries()
 private class ImportedMutableEntries : MutableEntries()
 private class ImportedBase : LibraryBase()
 
@@ -46,7 +47,12 @@ class InheritedAbstractCollectionTests {
         check((entries[0] as Any?) === TextEntry)
         val abstractView: AbstractList<CursorEntry<Any?>?> = entries
         check((abstractView[0] as Any?) === TextEntry)
-        check(entries.reads == 4)
+        check(list[0] === TextEntry && list[1] == null)
+        check(entries.reads == 6)
+        val mutableEntries = ImportedErasedMutableEntries()
+        val erasedMutable: MutableList<*> = mutableEntries
+        check(erasedMutable[0] === TextEntry && erasedMutable[1] == null)
+        check(mutableEntries.reads == 2)
         val mutable = ImportedMutableEntries()
         val mutableView: MutableList<*> = mutable
         check((mutable[0] as Any) === TextEntry && (mutable.indexed(0) as Any) === TextEntry)
