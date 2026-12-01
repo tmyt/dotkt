@@ -184,7 +184,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
     {
         var arguments = args.Select((argument, index) => {
-            var scoped = NativeSignatureReader.ScopedType.Bind(argument, CallerDefinition);
+            var scoped = NativeSignatureReader.ScopedType.Bind(argument, CallerDefinition, type => type switch {
+                TypeNode.Nullable n => new TypeNode.Fqn("System.Nullable`1", [n.Of]),
+                TypeNode.Fn { Clr: not null } fn => BirTypeLowering.DelegateFqnOf(fn),
+                _ => null,
+            });
             return openShape ? scoped.WithShape(new TypeNode.Tv("type", index)) : scoped;
         }).ToArray();
         return new(root, NativeSignatureReader.ScopedType.Owner(root, arguments));
@@ -199,8 +203,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // These are the existing physical primitive tokens, not guessed source
         // classifier aliases. Arbitrary unresolved qualified names stay opaque.
         if (canonical.Name != type.Name) return _universe.CoreType(canonical.Name);
-        return _universe.ResolveType(type.Name,
-            HasExactOwnerPunctuation(type.Name) ? 0 : type.Args?.Length ?? 0, throwOnAmbiguity: false);
+        var name = TryExactPhysicalTypeName(type.Name, type.Args?.Length ?? 0, out var exact) && exact?.Contains('+') == true
+            ? exact : type.Name;
+        return _universe.ResolveType(name,
+            HasExactOwnerPunctuation(name) ? 0 : type.Args?.Length ?? 0, throwOnAmbiguity: false);
     }
 
     internal MetadataInterfaceOwner MetadataBaseOwner(MetadataInterfaceOwner owner)
@@ -210,16 +216,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(owner.Definition.MetadataToken));
         if (row.BaseType.IsNil) return null;
         var signature = ReadScopedOwner(owner, reader, row.BaseType);
-        return new(signature.Definitions[0]
+        return new(signature.Origins[0].Definition
             ?? throw new InvalidOperationException("bir2cir: a decoded base has no defining type"), signature);
     }
 
     NativeSignatureReader.ScopedType ReadScopedOwner(MetadataInterfaceOwner owner,
         System.Reflection.Metadata.MetadataReader reader, System.Reflection.Metadata.EntityHandle handle) =>
-        NativeSignatureReader.TypeWithIdentity(reader, handle, owner.Signature.Arguments.ToArray(), (metadata, nominal) => {
-            var leaf = NativeSignatureReader.NominalLeaf(metadata, nominal);
-            return ScopedDefinition(owner.Definition, metadata, leaf.Scope, leaf.Name);
-        }, _universe.CoreType);
+        NativeSignatureReader.TypeWithIdentity(reader, handle, owner.Signature.Arguments.ToArray(),
+            (scope, name) => ScopedDefinition(owner.Definition, reader, scope, name), _universe.CoreType);
 
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceAncestors(
         IEnumerable<MetadataInterfaceOwner> roots) =>
@@ -242,7 +246,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             var reader = _universe.ModuleMetadata(item.Definition.Module);
             edges = DeclaredMetadataInterfaceHandles(reader, item.Definition).Select(row =>
-                (ScopedDefinition(item.Definition, reader, row.Scope, row.Name), row.Edge)).ToArray();
+                (ScopedDefinition(item.Definition, reader, row.Scope, row.Name) ??
+                    throw new InvalidOperationException($"bir2cir: metadata interface type '{row.Name}' not found in '{row.Scope}'"), row.Edge)).ToArray();
             _metadataInterfaces.Add(item.Definition, edges);
         }
         foreach (var edge in edges)
@@ -262,7 +267,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // retain their existing roles; this is not a FullName-based fallback.
         if (target == null && _universe.PhysicalStdlib is { } shipped && scope == shipped.FullName)
             target = shipped.GetType(name);
-        return target ?? throw new InvalidOperationException($"bir2cir: metadata interface type '{name}' not found in '{scope}'");
+        return target;
     }
 
     internal sealed class MetadataInterfaceOwner(Type definition, NativeSignatureReader.ScopedType signature)

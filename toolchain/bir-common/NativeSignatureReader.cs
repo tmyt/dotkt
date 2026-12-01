@@ -62,38 +62,42 @@ public sealed class NativeSignatureReader
     // Shape may remain in an open declaration frame while Identity is instantiated
     // with the caller's correlated arguments; neither role is reconstructed later.
     public static ScopedType TypeWithIdentity(MetadataReader reader, EntityHandle handle, ScopedType[] arguments,
-        Func<MetadataReader, EntityHandle, Type?> nominal, Func<string, Type?> core) =>
+        Func<string, string, Type?> nominal, Func<string, Type?> core) =>
         ReadType(reader, handle, new Provider<ScopedType>(new ScopedFactory(nominal, core), arguments));
+
+    // An unresolved metadata leaf still has a declared ECMA scope; an unbound
+    // caller symbol does not. Neither is allowed to acquire a namesake TypeDef.
+    public readonly record struct NominalOrigin(Type? Definition, string? UnresolvedScope);
 
     public sealed class ScopedType : IEquatable<ScopedType>
     {
         public TypeNode Shape { get; }
         public TypeNode Identity { get; }
-        public ImmutableArray<Type?> Definitions { get; }
+        public ImmutableArray<NominalOrigin> Origins { get; }
         public ImmutableArray<ScopedType> Arguments { get; }
 
-        ScopedType(TypeNode shape, TypeNode identity, ImmutableArray<Type?> definitions,
+        ScopedType(TypeNode shape, TypeNode identity, ImmutableArray<NominalOrigin> origins,
             ImmutableArray<ScopedType> arguments = default) =>
-            (Shape, Identity, Definitions, Arguments) = (shape, identity, definitions, arguments.IsDefault ? [] : arguments);
+            (Shape, Identity, Origins, Arguments) = (shape, identity, origins, arguments.IsDefault ? [] : arguments);
 
-        public ScopedType WithShape(TypeNode shape) => new(shape, Identity, Definitions, Arguments);
+        public ScopedType WithShape(TypeNode shape) => new(shape, Identity, Origins, Arguments);
         public bool Equals(ScopedType? other) => other is not null && Identity == other.Identity
-            && Definitions.SequenceEqual(other.Definitions);
+            && Origins.SequenceEqual(other.Origins);
         public override bool Equals(object? other) => other is ScopedType value && Equals(value);
         public override int GetHashCode()
         {
             var hash = new HashCode(); hash.Add(Identity);
-            foreach (var definition in Definitions) hash.Add(definition);
+            foreach (var origin in Origins) hash.Add(origin);
             return hash.ToHashCode();
         }
 
-        internal static ScopedType Nominal(string name, Type? definition) => new(new TypeNode.Fqn(name),
-            new TypeNode.Fqn(definition?.FullName ?? name), [definition]);
+        internal static ScopedType Nominal(string name, Type? definition, string? scope = null) => new(new TypeNode.Fqn(name),
+            new TypeNode.Fqn(definition?.FullName ?? name), [new(definition, definition == null ? scope : null)]);
 
         internal static ScopedType Compose(Func<TypeNode[], TypeNode> construct, ScopedType[] children,
             ScopedType[]? arguments = null) => new(construct(children.Select(child => child.Shape).ToArray()),
                 construct(children.Select(child => child.Identity).ToArray()),
-                children.SelectMany(child => child.Definitions).ToImmutableArray(), arguments?.ToImmutableArray() ?? []);
+                children.SelectMany(child => child.Origins).ToImmutableArray(), arguments?.ToImmutableArray() ?? []);
 
         public static ScopedType Owner(Type definition, ScopedType[] arguments) => Compose(
             nodes => new TypeNode.Fqn(((TypeNode.Fqn)nodes[0]).Name, nodes.Length == 1 ? null : nodes[1..]),
@@ -102,9 +106,10 @@ public sealed class NativeSignatureReader
         // An unbound source TV stays its original symbol. Only a uniquely bound
         // caller leaf receives a definition; an ambiguous unscoped FQN stays opaque.
         // This walks an existing typed value, not a second metadata decoder.
-        public static ScopedType Bind(TypeNode type, Func<TypeNode.Fqn, Type?> definition)
+        public static ScopedType Bind(TypeNode type, Func<TypeNode.Fqn, Type?> definition,
+            Func<TypeNode, TypeNode.Fqn?> nominalRepresentation)
         {
-            ScopedType Child(TypeNode value) => Bind(value, definition);
+            ScopedType Child(TypeNode value) => Bind(value, definition, nominalRepresentation);
             ScopedType Make(Func<TypeNode[], TypeNode> build, params ScopedType[] children) =>
                 Compose(build, children).WithShape(type);
             ScopedType Named(TypeNode.Fqn named)
@@ -114,6 +119,7 @@ public sealed class NativeSignatureReader
                     nodes.Length == 1 ? null : nodes[1..]),
                     [Nominal(named.Name, definition(named)), .. arguments ?? []], arguments).WithShape(type);
             }
+            if (nominalRepresentation(type) is { } representation) return Named(representation);
             return type switch {
                 TypeNode.Fqn named => Named(named),
                 TypeNode.Tv or TypeNode.Star => new(type, type, []),
@@ -154,12 +160,15 @@ public sealed class NativeSignatureReader
         public TypeNode Primitive(string name) => new TypeNode.Fqn(name);
     }
 
-    sealed class ScopedFactory(Func<MetadataReader, EntityHandle, Type?> nominal, Func<string, Type?> core) : IFactory<ScopedType>
+    sealed class ScopedFactory(Func<string, string, Type?> nominal, Func<string, Type?> core) : IFactory<ScopedType>
     {
         public ScopedType Compose(Func<TypeNode[], TypeNode> construct, ScopedType[] children, ScopedType[]? arguments = null) =>
             ScopedType.Compose(construct, children, arguments);
-        public ScopedType Nominal(MetadataReader reader, EntityHandle handle) =>
-            ScopedType.Nominal(NominalLeaf(reader, handle).Name, nominal(reader, handle));
+        public ScopedType Nominal(MetadataReader reader, EntityHandle handle)
+        {
+            var leaf = NominalLeaf(reader, handle);
+            return ScopedType.Nominal(leaf.Name, nominal(leaf.Scope, leaf.Name), leaf.Scope);
+        }
         public ScopedType Primitive(string name) => ScopedType.Nominal(name, core(name));
     }
     public sealed record Signature(TypeNode Return, TypeNode[] Parameters);
@@ -226,7 +235,7 @@ public sealed class NativeSignatureReader
             nodes[0], nodes[1..]), [signature.ReturnType, .. signature.ParameterTypes]);
         public T GetGenericMethodParameter(MetadataReader reader, int index) => factory.Compose(_ => new TypeNode.Tv("method", index), []);
         public T GetGenericTypeParameter(MetadataReader reader, int index) =>
-            arguments is not null ? arguments[index] : factory.Compose(_ => new TypeNode.Tv("type", index), []);
+            arguments is not null && index < arguments.Length ? arguments[index] : factory.Compose(_ => new TypeNode.Tv("type", index), []);
         public T GetGenericInstantiation(T generic, ImmutableArray<T> arguments) => factory.Compose(nodes => nodes[0] is TypeNode.Fqn named
             ? new TypeNode.Fqn(named.Name, nodes[1..])
             : throw new InvalidDataException("Native generic signature has no named definition"), [generic, .. arguments], arguments.ToArray());

@@ -17,7 +17,7 @@ sealed partial class ReferenceMetadataIndex
         var cursor = _universe.CoreType("System.Collections.IEnumerator");
         var start = ClrMemberResolution.ResolveOwnerType(owner, this);
         var chain = new Stack<MetadataInterfaceOwner>();
-        for (var current = MetadataInterfaceRoot(start, owner.Args ?? []); current != null; current = MetadataBaseOwner(current))
+        for (var current = start == null ? null : MetadataInterfaceRoot(start, owner.Args ?? []); current != null; current = MetadataBaseOwner(current))
             chain.Push(current);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         MethodInfo ExplicitBody(Type type)

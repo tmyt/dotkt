@@ -194,12 +194,12 @@ static partial class ClrMemberResolution
 
     // Preserve the old physical comparison policy AND the defining identity of
     // every nominal leaf. Equal public spellings alone cannot prove coverage.
-    sealed class InterfaceCoverageKey(Type definition, TypeNode signature, IReadOnlyList<Type> leaves)
+    sealed class InterfaceCoverageKey(Type definition, TypeNode signature, IReadOnlyList<NativeSignatureReader.NominalOrigin> leaves)
         : IEquatable<InterfaceCoverageKey>
     {
         readonly Type Definition = definition;
         readonly TypeNode Signature = signature;
-        readonly IReadOnlyList<Type> Leaves = leaves;
+        readonly IReadOnlyList<NativeSignatureReader.NominalOrigin> Leaves = leaves;
         public bool Equals(InterfaceCoverageKey other) => other != null && Definition == other.Definition
             && Signature == other.Signature && Leaves.SequenceEqual(other.Leaves);
         public override bool Equals(object other) => other is InterfaceCoverageKey value && Equals(value);
@@ -226,8 +226,10 @@ static partial class ClrMemberResolution
         {
             if (external?.IsConstructedGenericType == true) external = external.GetGenericTypeDefinition();
             selected ??= external == null ? null : refs.MetadataInterfaceRoot(external, spec.Args ?? []);
-            return new(external, MethodImplComparisonType(new TypeNode.Fqn(external?.FullName ?? spec.Name, spec.Args), refs),
-                selected == null ? Array.Empty<Type>() : selected.Signature.Definitions);
+            // Coverage compares closed caller applications. The selected shape can still be open
+            // for emitting a MethodDef signature, even though its correlated identity is closed.
+            return new(external, MethodImplComparisonType(selected?.Signature.Identity ?? spec, refs),
+                selected == null ? Array.Empty<NativeSignatureReader.NominalOrigin>() : selected.Signature.Origins);
         }
         var declared = new HashSet<InterfaceCoverageKey>();
         void Include(TypeNode.Fqn face, HashSet<InterfaceCoverageKey> result, Type external = null,

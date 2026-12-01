@@ -29,7 +29,7 @@ static partial class ClrMemberResolution
             {
                 var rows = Slots(name);
                 if (rows.Length != 2 || rows[0].Owner != rows[1].Owner || rows[0].Equals(rows[1])
-                    || rows.SelectMany(row => row.Signature.Definitions).Where(type => type?.FullName == "N.Value")
+                    || rows.SelectMany(row => row.Signature.Origins).Select(leaf => leaf.Definition).Where(type => type?.FullName == "N.Value")
                         .Select(type => type.Assembly.GetName().Name).Distinct().Count() != 2)
                     throw new InvalidOperationException("Same-name nested TypeDefs collapsed before interface selection");
             }
@@ -74,13 +74,40 @@ static partial class ClrMemberResolution
             var explicitCore = refs.MetadataInterfaceOwners(comparable, [new TypeNode.Fqn("System.Object")]).First();
             if (!shorthand.Equals(explicitCore))
                 throw new InvalidOperationException("A physical caller shorthand split the same core construction");
+            var tv = new TypeNode.Tv("type", 0);
+            TypeNode.Fqn[] separate = [new("ISlot`1", [new TypeNode.Array(tv)]), new("ISlot`1", [tv])];
+            foreach (var metadata in new[] { false, true })
+            {
+                var derived = new BirClassDefinition { Name = "GenericReimplementation", Base = new TypeNode.Fqn("System.Object"),
+                    TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+                    Methods = separate.Select((face, i) => new BirFunctionDeclaration { Name = "body" + i,
+                        ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = face, Member = "Ping", Arity = 0,
+                            Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } }).ToArray() };
+                ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } }], refs, metadataBuild: metadata);
+                if (!derived.Interfaces.HasValue || !separate.All(face => derived.Interfaces.Value.Contains(face)))
+                    throw new InvalidOperationException("An open declaration frame covered a different constructed interface");
+            }
+            var valueArg = new TypeNode.Fqn("System.Int32");
+            void SameArgument(TypeNode left, TypeNode right)
+            {
+                if (!refs.MetadataInterfaceRoot(comparable, [left]).Equals(refs.MetadataInterfaceRoot(comparable, [right])))
+                    throw new InvalidOperationException($"Equivalent CLR argument spellings split one construction: {left} and {right}");
+            }
+            SameArgument(new TypeNode.Nullable(valueArg), new TypeNode.Fqn("System.Nullable`1", [valueArg]));
+            SameArgument(new TypeNode.Fn(false, valueArg, [valueArg], Clr: "System.Func`2"),
+                new TypeNode.Fqn("System.Func`2", [valueArg, valueArg]));
+            SameArgument(new TypeNode.Fqn("System.Environment.SpecialFolder"), new TypeNode.Fqn("System.Environment+SpecialFolder"));
+            var partial = refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn("IPermuted`2", "ScopedJoin"), [valueArg])
+                .Single(row => row.Definition.Name == "ISlot`1");
+            if (partial.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Tv { Scope: "type", I: 1 } }])
+                throw new InvalidOperationException("A partial caller frame lost the open declaration parameter");
             using (var local = ReferenceMetadataIndex.Build([core, a]))
             {
                 var generic = local.ResolveRefType("System.IComparable", 1);
                 var external = local.MetadataInterfaceOwners(generic, [new TypeNode.Fqn("N.Value")]).First();
                 local.SetLocalEmittedTypes(new HashSet<string> { "N.Value" });
                 var authored = local.MetadataInterfaceOwners(generic, [new TypeNode.Fqn("N.Value")]).First();
-                if (external.Equals(authored) || !authored.Signature.Definitions.Contains(null))
+                if (external.Equals(authored) || !authored.Signature.Origins.Contains(default))
                     throw new InvalidOperationException("A locally emitted caller type acquired a referenced namesake's definition");
             }
             var functions = Slots("IFunctions");
@@ -115,8 +142,16 @@ static partial class ClrMemberResolution
             if (open.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Tv { Scope: "type", I: 1 } }]
                 || open.Signature.Identity is not TypeNode.Fqn { Args: [TypeNode.Array {
                     Elem: TypeNode.Fqn { Name: "UnboundCaller", Args: [TypeNode.Tv { Scope: "type", I: 0 }] } }] }
-                || !open.Signature.Definitions.Contains(null))
+                || !open.Signature.Origins.Contains(default))
                 throw new InvalidOperationException("Caller symbols were rebound or an unknown source acquired a defining assembly");
+            using (var incomplete = ReferenceMetadataIndex.Build([core, forwarder, join]))
+            {
+                var edges = incomplete.MetadataInterfaceOwners(incomplete.ResolveRefTypeIn("IDirect", "ScopedJoin"), [])
+                    .Where(row => row.Definition.Name == "ISlot`1").ToArray();
+                if (edges.Length != 2 || edges[0].Equals(edges[1]) || edges.Any(edge =>
+                    !edge.Signature.Origins.Any(origin => origin.Definition == null && origin.UnresolvedScope != null)))
+                    throw new InvalidOperationException("Unread transitive argument definitions lost their declared assembly scopes");
+            }
             // Same exact path remains deduplicated, but a different file with the
             // same assembly name remains a compile-reference conflict.
             using var duplicatePath = ReferenceMetadataIndex.Build([core, a, a]);
