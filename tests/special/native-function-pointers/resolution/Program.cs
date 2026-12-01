@@ -81,6 +81,11 @@ object[] contextCall = { null!, index, contextOwner, "Ping", 0, Array.Empty<Type
 if (!(bool)resolve.Invoke(null, contextCall)! || (TypeNode)contextCall[7] != contextOwner)
     throw new Exception("Reference-only stdlib ancestor prevented binding an interface's own method");
 Console.WriteLine("Reference-only stdlib ancestor: PASS");
+var mark = new TypeNode.Fqn("kotlin.time.ComparableTimeMark");
+object[] compare = { null!, index, mark, "compareTo", 0, new TypeNode[] { mark }, null!,
+    null!, null!, null!, null!, null!, null!, null! };
+if (!(bool)resolve.Invoke(null, compare)! || (TypeNode)compare[7] != mark)
+    throw new Exception("The redeclared comparison was hidden by its emitted CLR alias");
 foreach (var (name, argument) in expected)
 {
     var definition = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)

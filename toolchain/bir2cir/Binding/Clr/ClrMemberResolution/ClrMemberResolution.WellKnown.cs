@@ -174,12 +174,10 @@ static partial class ClrMemberResolution
             // MethodDef in the physical storage frame. Comparing the latter to Kotlin scalar
             // parameters would lose Add(E) when the interface is ICollection<S(E)>.
             var selectionArgs = declaringArgs;
-            var selectedOwner = (TypeNode.Fqn)reference.DeclaringType;
             var matchArgs = selectionOwnerArgs ?? (emittedOwnerArgs != null ? ownerArgs : null);
             if (matchArgs != null)
             {
                 var selectionOwner = ClrMemberReferences.DeclaringTypeRef(refs, bindingLocalTypes, method, open, matchArgs, selectedMetadataEdge: edge.Owner) as TypeNode.Fqn;
-                selectedOwner = selectionOwner;
                 selectionArgs = selectionOwner?.Args ?? Array.Empty<TypeNode>();
             }
             var selectionParameters = reference.ParameterTypes
@@ -193,11 +191,13 @@ static partial class ClrMemberResolution
                     != wantedShape)
                     continue;
             }
-            candidates.Add(new(method, reference, declaringArgs, parameters, returnType, selectedOwner));
+            // Hiding walks the compile-time interface definitions, not their emitted CLR aliases.
+            var selectedEdge = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Owner, matchArgs ?? ownerArgs);
+            candidates.Add(new(method, reference, declaringArgs, parameters, returnType, selectedEdge));
         }
         // Hide a base declaration only on the constructed edge actually inherited
         // by the more derived candidate, not on every use of its generic TypeDef.
-        var distinct = OrdinaryInterfaceWinners(candidates, refs);
+        var distinct = ConstructedInterfaceWinners(candidates, refs);
         if (distinct.Count > 1)
             throw new InvalidOperationException(
                 $"bir2cir: aliased interface slot '{physicalOwner.Name}.{member}`{methodArity}' resolves to "

@@ -72,19 +72,16 @@ static partial class ClrMemberResolution
         TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return, TypeNode.Fqn SelectionOwner);
 
     static List<InterfaceCandidate> ConstructedInterfaceWinners(List<InterfaceCandidate> candidates,
-        ReferenceMetadataIndex refs, Func<InterfaceCandidate, TypeNode.Fqn> selectionOwner)
+        ReferenceMetadataIndex refs)
     {
         if (candidates.Count < 2) return candidates;
         // Hiding belongs to the constructed inheritance edge: a declaration on
         // ISlot<int> does not hide the same MethodDef reached on ISlot<string>.
         var hidden = refs.MetadataInterfaceAncestors(
-            candidates.Select(c => (c.Method.DeclaringType, selectionOwner(c))).Distinct()).ToHashSet();
-        return candidates.Where(c => !hidden.Contains((c.Method.DeclaringType, selectionOwner(c))))
-            .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, selectionOwner(c))).ToList();
+            candidates.Select(c => (c.Method.DeclaringType, c.SelectionOwner)).Distinct()).ToHashSet();
+        return candidates.Where(c => !hidden.Contains((c.Method.DeclaringType, c.SelectionOwner)))
+            .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, c.SelectionOwner)).ToList();
     }
-
-    static List<InterfaceCandidate> OrdinaryInterfaceWinners(List<InterfaceCandidate> candidates, ReferenceMetadataIndex refs) =>
-        ConstructedInterfaceWinners(candidates, refs, candidate => candidate.SelectionOwner);
 
     // A local declaration at another arity can hide the reference spelling,
     // but not the runtime interface that owns a resolved MethodImpl.
@@ -136,7 +133,8 @@ static partial class ClrMemberResolution
                         var declaringArguments = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
                         return new InterfaceCandidate(method, reference, declaringArguments,
                             reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
-                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), (TypeNode.Fqn)reference.DeclaringType);
+                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments),
+                            metadataBuild ? edge.Owner : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Owner, arguments));
                     })).ToList();
                 var candidates = named.Where(candidate => candidate.Parameters.SequenceEqual(parameters, slotComparer)
                     && slotComparer.Equals(candidate.Return, result)).ToList();
@@ -149,9 +147,7 @@ static partial class ClrMemberResolution
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments) == shape;
                     }).ToList();
                 }
-                var declarations = metadataBuild
-                    ? ConstructedInterfaceWinners(candidates, refs, c => (TypeNode.Fqn)c.Reference.DeclaringType)
-                    : OrdinaryInterfaceWinners(candidates, refs);
+                var declarations = ConstructedInterfaceWinners(candidates, refs);
                 if (declarations.Count != 1)
                 {
                     var body = methods.FirstOrDefault(method => method.ClrInterfaceImpls.OrEmpty().Any(value => ReferenceEquals(value, descriptor)));
