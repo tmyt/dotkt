@@ -43,7 +43,6 @@ sealed partial class TypedCirProjection
         BirNewArrayInit node => ProjectCirNewArrayInitialized(node),
         BirArrayGet node => ProjectCirArrayGet(node),
         BirArraySet node => ProjectCirArraySet(node),
-        BirNewList node => ProjectCirNewList(node),
         BirSpreadConcat node => ProjectCirSpreadConcat(node),
         BirSafeValueCast node => ProjectCirSafeCastValue(node),
         BirNullableNull node => ProjectCirNullableNull(node),
@@ -917,19 +916,6 @@ sealed partial class TypedCirProjection
         };
     }
 
-    internal CirNewList ProjectCirNewList(BirNewList value)
-    {
-        if (value.Sty.IsPresent)
-            throw new InvalidOperationException("Unconsumed lowering fact on BirNewList");
-        return new CirNewList
-        {
-            Elem = Require(value.Elem),
-            Elems = Require(value.Elems).Select(item0 => ProjectExpression(item0)).ToArray(),
-            CtorRef = ProjectMemberReference(Require(value.CtorRef)),
-            AddRef = ProjectMemberReference(Require(value.AddRef)),
-        };
-    }
-
     internal CirSpreadConcat ProjectCirSpreadConcat(BirSpreadConcat value)
     {
         return new CirSpreadConcat
@@ -1409,7 +1395,7 @@ sealed partial class TypedCirProjection
 
     internal CirNativeInstance ProjectCirNativeInstance(BirNativeInstance value)
     {
-        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value._resolvedMethodTypeParams.IsPresent || value.KotlinHashStorageSignature.IsPresent || value.NativeMethodKey.IsPresent || value.Prop.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SuspendCall.IsPresent)
+        if (value._capturedGenericArgument.IsPresent || value._capturedGenericResult.IsPresent || value._erasedConstraintDispatch.IsPresent || value._foreignDeclarationSignature.IsPresent || value._resolvedMethodTypeParams.IsPresent || value.NativeMethodKey.IsPresent || value.Prop.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent || value.SuspendCall.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirNativeInstance");
         CheckSourceStamp(value.Sty, value.Ret);
         return new CirNativeInstance

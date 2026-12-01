@@ -670,9 +670,6 @@ static class ReferenceMetadataReader
                         var valueMember = dotKtAuthored ? method.GetCustomAttributesData().SingleOrDefault(attribute =>
                             attribute.AttributeType.FullName == ValueRepresentationLowering.MemberAttribute) : null;
                         var countRange = CountRangeOf(method);
-                        var collectionFactoryKind = isFileClass && method.IsStatic
-                            ? AttrStringArg(method.GetCustomAttributesData(), "kotlin.clr.ClrCollectionFactory")
-                            : null;
                         var arrayFactoryKind = isFileClass && method.IsStatic
                             ? AttrStringArg(method.GetCustomAttributesData(), "kotlin.clr.ClrArrayFactory")
                             : null;
@@ -750,7 +747,6 @@ static class ReferenceMetadataReader
                             exactPhysicalOwner,
                             declarationIdentity?.SemanticParams,
                             declarationIdentity?.SemanticReturn,
-                            collectionFactoryKind,
                             arrayFactoryKind,
                             arrayFactoryElementHint,
                             countRange?.Start ?? -1,
@@ -785,10 +781,6 @@ static class ReferenceMetadataReader
                             ParameterNullableFlags = dotKtAuthored
                                 ? method.GetParameters().Select((parameter, i) => ReferenceParameterNullableFlags(parameter,
                                     nativeSignature?.Parameters[i] ?? DeclarationTypeNode(parameter.ParameterType))).ToArray() : null,
-                            VarargPositions = method.GetParameters()
-                                .Where(parameter => parameter.GetCustomAttributesData().Any(attribute =>
-                                    attribute.AttributeType.FullName == "System.ParamArrayAttribute"))
-                                .Select(parameter => parameter.Position).ToArray(),
                         });
                         // [KotlinInline] raw-BIR carrier (#71/#75 S1): decode the versioned carrier now (the codec is
                         // BirCarrier, shared) and key it owner|name|pc|ga so InlineSplice can splice this external inline
@@ -873,13 +865,6 @@ static class ReferenceMetadataReader
                             if (!metadata.TopLevelStatics.TryGetValue(method.Name, out var lst))
                                 metadata.TopLevelStatics[method.Name] = lst = new List<(string, string, TypeKey)>();
                             lst.Add((ownerFqn, rk, pk));
-                        }
-                        // Retain the collection name index for map realignment. Construction
-                        // lowering uses the selected declaration's MemberBinding instead.
-                        if (isFileClass && method.IsStatic)
-                        {
-                            if (collectionFactoryKind is string cf)
-                                metadata.CollectionFactories[method.Name] = cf;
                         }
                     }
                     // KotlinDefaultAttribute(index, codec, content) on a CONSTRUCTOR's params -> the splice source for a `new` that omits a
@@ -2479,7 +2464,7 @@ static class ReferenceMetadataReader
                 $"trusted [KotlinStaticCarrier] '{carrierType.FullName}' contains an instance declaration");
     }
 
-    // The first constructor string argument of the attribute `fullName` (e.g. @ClrCollectionFactory("list") -> "list"),
+    // The first constructor string argument of the attribute `fullName` (e.g. @ClrArrayFactory("sized") -> "sized"),
     // or null when the attribute is absent / carries no string arg. Used for the factory-kind markers.
     static string AttrStringArg(IList<CustomAttributeData> attrs, string fullName)
     {

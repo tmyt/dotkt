@@ -85,6 +85,30 @@ static partial class NullableRepresentationDemand
                         }
                     });
                 }
+        // Share an ordinary argument with its native superinterface, but do not force
+        // that representation onto a Kotlin value slot. An empty marker has no such slot.
+        if (policy != null)
+            foreach (var owner in declarations.Values.Where(o => o.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(o.View.Name)))
+            {
+                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(i => !policy.OwnsValueSlots(i.Name) && policy.HasNativeConstraint(i))
+                    .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
+                if (native.Count == 0) continue;
+                // An opaque scalar or open T? is an object slot. Only a retained T uses
+                // the interface's own physical storage argument. Inherited slots
+                // depend on their declaring interface's frame, not a new local slot.
+                void ValueSlot(TypeNode slot)
+                {
+                    if (slot is TypeNode.Tv { Scope: "type" } value && native.Contains(value.I))
+                        owner.Signature.Add(value, RepresentationRole.Storage);
+                }
+                foreach (var method in owner.View.Methods.OrEmpty())
+                {
+                    if (method.Static.OrDefault() || method.FakeOverride.OrDefault()
+                        || policy.HasNativeMethodSignature(method)) continue;
+                    ValueSlot(method.Ret.OrDefault());
+                    foreach (var p in method.Params.OrEmpty()) ValueSlot(p.Type.OrDefault());
+                }
+            }
         foreach (var owner in owners)
         {
             var captured = owner.View.CaptureCount;

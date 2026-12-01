@@ -9,7 +9,6 @@ static partial class ClrMemberResolution
     {
         switch (node)
         {
-            case BirNewList value: ResolveNativeList(bindingLocalTypes, bindingReferences, value); break;
             case BirSpreadConcat value: ResolveNativeSpread(bindingLocalTypes, bindingReferences, value); break;
             case BirForEach value: ResolveNativeEnumeration(bindingLocalTypes, bindingReferences, value); break;
             case BirEventAccessorBody value: ResolveNativeEventBody(bindingLocalTypes, bindingReferences, value); break;
@@ -62,32 +61,6 @@ static partial class ClrMemberResolution
                         ?? value.ClrType.OrDefault() ?? value.Type.OrDefault(), "type");
                 break;
         }
-    }
-
-    static void ResolveNativeList(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirNewList node)
-    {
-        if (node.CtorRef.IsPresent) return;
-        var template = CollectionTemplates.First(template => template.Kind == "newList");
-        var element = node.Elem.OrDefault() ?? throw new InvalidOperationException(
-            "bir2cir: newList states no readable elem and so names no constructed type");
-        var arguments = new[] { element };
-        var open = ResolveOwnerType(new TypeNode.Fqn(template.Owner, arguments), refs: bindingReferences)
-            ?? throw new InvalidOperationException(
-                $"bir2cir: newList constructs '{template.Owner}', which does not resolve to a .NET type");
-        var constructors = open.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
-            .Where(candidate => candidate.GetParameters().Length == 0).ToList();
-        var constructor = ClrDeclarationMatching.TryPickUniqueCtor(bindingReferences, constructors, new List<TypeNode>(), arguments)
-            ?? throw new InvalidOperationException(
-                $"bir2cir: '{template.Owner}' has no unique parameterless constructor for newList");
-        node.CtorRef = NativeReference(bindingLocalTypes, bindingReferences, constructor, MemberRefNode.Kinds.Ctor, open, arguments);
-        // Add(!0) is the declaration's own vector, not an inferred value type.
-        var signature = Enumerable.Range(0, template.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToList();
-        var candidates = open.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-            .Where(method => method.Name == template.Accumulator && method.GetParameters().Length == signature.Count).ToList();
-        var accumulator = ClrDeclarationMatching.TryPickUnique(bindingReferences, candidates, signature, arguments)
-            ?? throw new InvalidOperationException(
-                $"bir2cir: '{template.Owner}.{template.Accumulator}' does not resolve to one declaration for newList");
-        node.AddRef = NativeReference(bindingLocalTypes, bindingReferences, accumulator, MemberRefNode.Kinds.Method, open, arguments);
     }
 
     static void ResolveNativeSpread(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirSpreadConcat node)

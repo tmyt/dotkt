@@ -1,37 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 
 namespace CollectionFactoryWitness;
 
-// Invoke the retained shipping bodies, not a Kotlin marker-replacement call.
-// The arguments are the same source/storage/native-element MethodSpec carried
-// by a normal Kotlin call; E is deliberately independent of T and S.
-public static class SelectedBodies
+public static class CollectionCopyInputs
 {
     public static T NullValue<T>() => default!;
-
-    public static E First<T, S, E>(string factory, object element)
-    {
-        var values = Array.CreateInstance(typeof(S), 1);
-        values.SetValue(element, 0);
-        var declaration = Assembly.Load("DotKt.Stdlib")
-            .GetType("kotlin.collections.CollectionsKt", true)!
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Single(method => method.Name == factory && method.IsGenericMethodDefinition
-                && method.GetGenericArguments().Length == 3 && method.GetParameters().Length == 1);
-        try
-        {
-            var list = (IReadOnlyList<E>)declaration.MakeGenericMethod(typeof(T), typeof(S), typeof(E)).Invoke(null, [values])!;
-            return list[0];
-        }
-        catch (TargetInvocationException failure) when (failure.InnerException != null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure.InnerException).Throw();
-            throw;
-        }
-    }
 }
 
 // Neither CompilerGenerated nor a raw IEnumerator surface licenses Kotlin's

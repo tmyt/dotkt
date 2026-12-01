@@ -17,7 +17,7 @@ static partial class DeclarationIdentityBinding
         metadata.MemberBindings.Add(new MemberBinding("Producer", "intrinsic", 1, "System.Math.Abs", false, true,
             ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "intrinsic"));
         metadata.MemberBindings.Add(new MemberBinding("Producer", "physicalFactory", 1, null, false, true,
-            ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "factory", CollectionFactoryKind: "list"));
+            ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "factory", ArrayFactoryKind: "vararg"));
         metadata.MemberBindings.Add(new MemberBinding("kotlin.Array", "physicalMember", 0, null, false, false,
             ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: "alias"));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);

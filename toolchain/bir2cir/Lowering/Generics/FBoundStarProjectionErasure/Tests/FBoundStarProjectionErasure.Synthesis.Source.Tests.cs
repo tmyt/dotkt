@@ -32,7 +32,7 @@ static partial class FBoundStarProjectionErasure
                 Type = text, Value = new BirLiteral.TextLiteral("opaque") });
             var bytes = ((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value;
             var savedBytes = bytes.ToArray();
-            var method = new BirFunctionDeclaration { Name = "apply", DeclarationId = "apply", Ret = use,
+            var method = new BirFunctionDeclaration { Name = "apply", KotlinSourceMember = "authoredApply", DeclarationId = "apply", Ret = use,
                 Vis = "private", Params = new[] { new BirParameter { Name = "value", Type = use },
                     new BirParameter { Name = "label", Type = text, Attrs = new[] { defaultCarrier } } },
                 Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "value" }) } },
@@ -68,8 +68,15 @@ static partial class FBoundStarProjectionErasure
             Require(sourceIdentity.Attr.Value is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinSourceMethodAttribute" }
                 && sourceIdentity.Args.Value[0] is BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } }
                 && BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, ((BirOpaqueBytes)sourceIdentity.Args.Value[1]).Bytes.Value).ToJsonString()
-                    == "{\"name\":\"apply\",\"sourceDeclaration\":\"apply\"}",
+                    == "{\"name\":\"authoredApply\",\"sourceDeclaration\":\"apply\"}",
                 "renamed slot lost the shared source method identity carrier or inferred identity from its physical spelling");
+            Require(slot.DeclarationSourceName.Value == "authoredApply"
+                && slot.ExistentialSourceMember.Value == "authoredApply"
+                && MatchesSourceMember(method, "authoredApply", null)
+                && !MatchesSourceMember(method, "apply", null)
+                && FindDeclaringSourceOwner(selected, "authoredApply", null, 2, 0,
+                    row.FrozenSignature, null, context.Demand, context.Declarations)?.Slot == row,
+                "carrier selection and metadata must consume the retained Kotlin name after physical declaration renaming");
             var call = (BirCallInstance)((BirReturn)bridge.Body.Value.Single()).Value.Value;
             Require(bridge.Generated.Value && bridge.PhysicalSlotBridge.Value && bridge.Vis.Value == "private"
                 && bridge.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn("Box$star")

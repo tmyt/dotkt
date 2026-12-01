@@ -15,18 +15,14 @@ static partial class MemberCallSubstitution
                 foreach (var attribute in method.Attrs.Value)
                 {
                     var marker = (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name;
-                    if (marker is not ("kotlin.clr.ClrCollectionFactory" or "kotlin.clr.ClrArrayFactory")) continue;
+                    if (marker != "kotlin.clr.ClrArrayFactory") continue;
                     var argument = attribute.Args.OrEmpty().FirstOrDefault();
                     var literal = argument switch { BirConstant value => value.Value.OrDefault(),
                         BirAttributeLiteral value => value.Value.OrDefault(), _ => null };
                     var kind = (literal as BirLiteral.TextLiteral)?.Value;
-                    var varargs = method.Params.Value.Select((parameter, index) => (parameter, index))
-                        .Where(pair => pair.parameter.Mods.OrDefault()?.Vararg.OrDefault() == true).Select(pair => pair.index).ToArray();
-                    var isArray = marker == "kotlin.clr.ClrArrayFactory";
                     var elementHint = ArrayConstructionLowering.ArrayElementOf(method.Ret.OrDefault()) is TypeNode.Fqn element ? element.Name : null;
                     // Frames are immutable declaration-owned maps; their constructor copies and wraps all vectors.
-                    result.Add(id, new LocalFactory(isArray ? null : kind, isArray ? kind : null,
-                        elementHint, varargs, method.NullableRepresentationFrame.OrDefault()));
+                    result.Add(id, new LocalFactory(kind, elementHint, method.NullableRepresentationFrame.OrDefault()));
                 }
             }
         }

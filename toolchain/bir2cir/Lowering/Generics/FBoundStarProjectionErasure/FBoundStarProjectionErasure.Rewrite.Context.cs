@@ -160,7 +160,6 @@ static partial class FBoundStarProjectionErasure
         field is "attrs" or "retAttrs" or "assemblyAttrs"
         || field is "ctors" or "fields" or "properties" or "methods" && facts.AttributeClass
         || field == "typeArgs" && facts.ClrBound
-        || field == "elem" && facts.Kind == "newList"
         || field is "params" or "ret" && (facts.PhysicalNativePropertyBridge
             || facts.DeclarationDescriptor && facts.NativeDescriptorOwner);
 
@@ -225,9 +224,9 @@ static partial class FBoundStarProjectionErasure
             IBirTypeDeclaration value => value.Params.HasValue, _ => false,
         };
         var function = node as BirFunctionDeclaration;
-        var nativeMethod = context.Values?.HasNativeMethodSignature(physicalSignature,
-            attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }),
-            function?.Overrides.OrEmpty().Select(edge => edge.Owner.OrDefault()) ?? Enumerable.Empty<TypeNode>()) == true;
+        var nativeMethod = function != null ? context.Values?.HasNativeMethodSignature(function) == true
+            : context.Values?.HasNativeMethodSignature(physicalSignature,
+                attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }), []) == true;
         var reified = node switch { BirCast value => value.ReifiedTypeOperand.OrDefault(),
             BirInstanceOrNull value => value.ReifiedTypeOperand.OrDefault(), _ => false };
         return new() {

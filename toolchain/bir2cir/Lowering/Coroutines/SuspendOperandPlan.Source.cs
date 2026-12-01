@@ -121,7 +121,6 @@ static partial class SuspendColdLowering
                 return SourceOperandList(value.Args.OrEmpty(), true,
                     SourceOperand(() => value.Recv.OrDefault(), x => value.Recv = SourceOperandField(x), address));
             case BirNewArray value: return SourceOperandList(value.Elems.OrEmpty());
-            case BirNewList value: return SourceOperandList(value.Elems.OrEmpty());
             case BirNewArraySized value:
                 return SourceOperands(false, SourceOperand(() => value.Size.OrDefault(), x => value.Size = SourceOperandField(x)));
             case BirNewArrayInit value:
