@@ -14,8 +14,13 @@ static partial class KotlinOverrideSlotBridge
     sealed record SourceInsertBinding(BirFunctionDeclaration Native, BirMethodImpl Slot, BirFunctionDeclaration Source);
 
     static bool IsSourceInsertCandidate(SelectedSlot slot) => slot.IsInterface && slot.Implementation.Arity == 0
-        && slot.SemanticSpec.Name == "kotlin.collections.MutableList" && slot.IdentityName == "add"
-        && slot.DescriptorMember == "Insert" && slot.Parameters.Length == 2 && IsVoid(slot.Return);
+        && slot.DescriptorMember == "Insert" && slot.Parameters.Length == 2 && IsVoid(slot.Return)
+        // A referenced interface can reach IList through its physical graph.
+        // The selected override, not the reached face, owns the Kotlin operation.
+        && (slot.Referenced
+            ? slot.SelectedReferenceOverride is { Owner: TypeNode.Fqn { Name: "kotlin.collections.MutableList" },
+                Member: "add", Kind: "method", DeclarationId: not null }
+            : slot.SemanticSpec.Name == "kotlin.collections.MutableList" && slot.IdentityName == "add");
 
     static bool IsIndexedSourceInsert(BirFunctionDeclaration source) => !source.Static.OrDefault()
         && !source.FakeOverride.OrDefault() && !source.PhysicalSlotBridge.OrDefault()

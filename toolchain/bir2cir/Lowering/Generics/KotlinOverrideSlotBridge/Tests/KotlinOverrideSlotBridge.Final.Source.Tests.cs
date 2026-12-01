@@ -49,6 +49,16 @@ static partial class KotlinOverrideSlotBridge
             Require(Key(outerGeneric, obj, integer, [new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { new TypeNode.Fqn("System.IComparable") } }])
                 != Key(outerGeneric, obj, integer, [new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { new TypeNode.Fqn("System.IDisposable") } }]),
                 "slot priority collapsed method generic constraints");
+
+            var nativeList = new TypeNode.Fqn("System.Collections.Generic.IList", [obj]);
+            var kotlinList = new TypeNode.Fqn("kotlin.collections.MutableList", [obj]);
+            var voidType = new TypeNode.Fqn("void");
+            var insert = new OverrideMethod(Method("add", "body", voidType, integer, obj));
+            var slot = new SelectedSlot(nativeList, nativeList, true, true, false, "add", "Insert", null,
+                [integer, obj], voidType, insert, null);
+            Require(IsSourceInsertCandidate(slot with { SelectedReferenceOverride = new(kotlinList, "add", "method", 0, "selected", null) })
+                && !IsSourceInsertCandidate(slot with { SelectedReferenceOverride = new(nativeList, "Insert", "method", 0, "native", null) }),
+                "reached native interface overrode the selected source operation identity");
         }
 
         foreach (var isInterface in new[] { false,true })
