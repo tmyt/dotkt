@@ -43,7 +43,7 @@ static partial class InheritedMemberOwnerBinding
                 Methods = Array.Empty<BirFunctionDeclaration>() }, derived,
         } };
         var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
-        ProjectOwners(new[] { consumer, definitions }, references);
+        ProjectOwners(new[] { consumer, definitions }, references, (_, _) => false);
         if (direct.OwnerType.Value != expectedOwner || bound.OwnerType.Value != expectedOwner || bound.CalleeOwner.Value != expectedOwner
             || native.Type.Value != expectedOwner || property.Type.Value != expectedOwner || setter.Type.Value != expectedOwner
             || add.Type.Value != expectedOwner || remove.Type.Value != expectedOwner || clrDelegate.ClrType.Value != expectedOwner

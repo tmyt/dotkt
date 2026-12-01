@@ -86,8 +86,9 @@ static partial class CapturedGenericInvocation
                                 LiveResultUse.BlockProducer(b, refs, finishFixedCalls) >= 0)
                             {
                                 flat ??= new(statements[..i]);
+                                SourceScopeBinding.BeginLifted(b, flat);
                                 flat.AddRange(b.Stmts.Value);
-                                v.Init = b.Result;
+                                v.Init = OptionalField<IBirExpression>.Of(SourceScopeBinding.FinishLifted(b, b.Result.Value));
                             }
                             flat?.Add(stmt);
                         }
