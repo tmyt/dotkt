@@ -4584,8 +4584,8 @@ internal static class BirGraphDom
             }
         return new BirMethodDefinition
         {
-            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
-            FromHandleRef = Field<BirMemberReference>(fields, "fromHandleRef", value => ReadBirMemberReference(value!)),
+            MemberRef = Field<MemberRefNode>(fields, "memberRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
         };
     }
 

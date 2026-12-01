@@ -86,13 +86,15 @@ static class ListGetDispatchChecks
 
     sealed class Inherited : NativeGetList { }
     sealed class NativeEntry : CursorEntry<object> { }
-    sealed class NativeClassWithIndexerDecoy<T> : List<T>, IList<T>
+    sealed class NativeClassWithIndexerDecoy<T> : List<T>, IList<T>, IReadOnlyList<T>
     {
         T IList<T>.this[int index]
         {
             get => throw new Exception("The explicit CLR interface indexer is not the selected class method.");
             set => throw new NotSupportedException();
         }
+        T IReadOnlyList<T>.this[int index]
+            => throw new Exception("The read-only CLR interface indexer is not the selected class method.");
     }
     sealed class SameFace : ErasedEntries, IReadOnlyList<CursorEntry<object>>
     {

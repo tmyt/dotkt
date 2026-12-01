@@ -29,7 +29,8 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
         key = refkey(field)
         if key:
             if key in {"type", "tFqn"}: return value
-            if key == "memberRef": return f"ProjectMemberReference({value})"
+            if key == "memberRef":
+                return value if field.get("x-dotkt-csharp-type") == "MemberRefNode" else f"ProjectMemberReference({value})"
             if key == "cirAttributeApplication": return f"ProjectAttribute({value})"
             if key == "cirAttributeArgument": return f"ProjectAttributeArgument({value})"
             if key in {"cirExpression", "cirExpressionNode"}: return f"ProjectExpression({value})"

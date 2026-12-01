@@ -29861,8 +29861,8 @@ internal sealed record BirConvert : BirGraphNode, IBirExpression, IBirAttributeV
 internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirAttributeValue
 {
     public override string Tag => "methodDefinition";
-    public OptionalField<BirMemberReference> MemberRef { get; set; }
-    public OptionalField<BirMemberReference> FromHandleRef { get; set; }
+    public OptionalField<MemberRefNode> MemberRef { get; set; }
+    public OptionalField<MemberRefNode> FromHandleRef { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -29874,16 +29874,12 @@ internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirA
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
-        if (MemberRef.HasValue) { visit("memberRef", BirGenericFrameRole.ReferencedDeclaration, new BirGraphSlot(() => (BirGraphValue)MemberRef.Value!, replacement => MemberRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
-        if (FromHandleRef.HasValue) { visit("fromHandleRef", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)FromHandleRef.Value!, replacement => FromHandleRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
     }
     public override void RewritePhysicalFieldsInPlace(
         Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,
         Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
         Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
     {
-        if (MemberRef.HasValue) { child("memberRef", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)MemberRef.Value!, replacement => MemberRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
-        if (FromHandleRef.HasValue) { child("fromHandleRef", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)FromHandleRef.Value!, replacement => FromHandleRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
     }
     public override void VisitStringFields(Action<string> visit)
     {
@@ -29893,36 +29889,24 @@ internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirA
     }
     public override void VisitChildren(Action<BirGraphValue> visit)
     {
-        if (MemberRef.HasValue) { visit((BirGraphValue)MemberRef.Value); }
-        if (FromHandleRef.HasValue) { visit((BirGraphValue)FromHandleRef.Value); }
     }
     public override void VisitChildSlots(Action<BirGraphSlot> visit)
     {
-        if (MemberRef.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)MemberRef.Value!, replacement => MemberRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
-        if (FromHandleRef.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)FromHandleRef.Value!, replacement => FromHandleRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
     }
     public override void VisitOwnChildSlots(
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
-        if (MemberRef.HasValue) { visit("memberRef", BirGenericFrameRole.ReferencedDeclaration, new BirGraphSlot(() => (BirGraphValue)MemberRef.Value!, replacement => MemberRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
-        if (FromHandleRef.HasValue) { visit("fromHandleRef", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)FromHandleRef.Value!, replacement => FromHandleRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
     }
     public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
     {
-        MemberRef = MemberRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)rewrite((BirGraphValue)MemberRef.Value)) : MemberRef,
-        FromHandleRef = FromHandleRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)rewrite((BirGraphValue)FromHandleRef.Value)) : FromHandleRef,
     };
     public override BirGraphValue DeepClone() => this with
     {
-        MemberRef = MemberRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)((BirGraphValue)MemberRef.Value).DeepClone()) : MemberRef,
-        FromHandleRef = FromHandleRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)((BirGraphValue)FromHandleRef.Value).DeepClone()) : FromHandleRef,
     };
     public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
     {
         var result = this with
         {
-            MemberRef = MemberRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)((BirGraphValue)MemberRef.Value).DeepClone(born)) : MemberRef,
-            FromHandleRef = FromHandleRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)((BirGraphValue)FromHandleRef.Value).DeepClone(born)) : FromHandleRef,
         };
         born(this, result);
         return result;
@@ -29934,8 +29918,6 @@ internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirA
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
     {
-        MemberRef = MemberRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)MemberRef.Value)) : MemberRef,
-        FromHandleRef = FromHandleRef.HasValue ? OptionalField<BirMemberReference>.Of((BirMemberReference)child(BirGenericFrameRole.Lexical, (BirGraphValue)FromHandleRef.Value)) : FromHandleRef,
     };
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
@@ -29944,48 +29926,40 @@ internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirA
         Action<BirGenericFrameRole, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
-        if (MemberRef.HasValue) { child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)MemberRef.Value); }
-        if (FromHandleRef.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)FromHandleRef.Value); }
     }
     public override void RewriteGenericFrameInPlace(
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
-        if (MemberRef.HasValue) { child(BirGenericFrameRole.ReferencedDeclaration, (BirGraphValue)MemberRef.Value); }
-        if (FromHandleRef.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)FromHandleRef.Value); }
     }
     public override void RewriteRepresentationInPlace(
         Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
     {
-        if (MemberRef.HasValue) { child(BirGenericFrameRole.ReferencedDeclaration, BirRepresentationRole.Lexical, (BirGraphValue)MemberRef.Value); }
-        if (FromHandleRef.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)FromHandleRef.Value); }
     }
     public override void RewriteOwnershipInPlace(
         Func<BirOwnershipRole, TypeNode, TypeNode> type,
         Action<BirOwnershipRole, BirGraphValue> child)
     {
-        if (MemberRef.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)MemberRef.Value); }
-        if (FromHandleRef.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)FromHandleRef.Value); }
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirMethodDefinition value
-            && EqualField(MemberRef, value.MemberRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(FromHandleRef, value.FromHandleRef, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right));
+            && EqualField(MemberRef, value.MemberRef, (left, right) => EqualityComparer<MemberRefNode>.Default.Equals(left, right))
+            && EqualField(FromHandleRef, value.FromHandleRef, (left, right) => EqualityComparer<MemberRefNode>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         writer.WriteString("k", "methodDefinition");
-        WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "fromHandleRef", FromHandleRef, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { PhysicalMemberReferenceCodec.Write(writer, value); });
+        WriteOptional(writer, "fromHandleRef", FromHandleRef, (writer, value) => { PhysicalMemberReferenceCodec.Write(writer, value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
     {
         var result = new JsonObject();
         result["k"] = "methodDefinition";
-        if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : ((BirGraphValue)MemberRef.Value).ToDom(projected);
-        if (FromHandleRef.IsPresent) result["fromHandleRef"] = FromHandleRef.IsNull ? null : ((BirGraphValue)FromHandleRef.Value).ToDom(projected);
+        if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : PhysicalMemberReferenceCodec.ToDom(MemberRef.Value);
+        if (FromHandleRef.IsPresent) result["fromHandleRef"] = FromHandleRef.IsNull ? null : PhysicalMemberReferenceCodec.ToDom(FromHandleRef.Value);
         projected?.Invoke(this, result);
         return result;
     }

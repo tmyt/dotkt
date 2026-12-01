@@ -10641,8 +10641,8 @@ internal static partial class BirGraphJson
     {
         Require(reader, JsonTokenType.StartObject);
         ulong seen = 0;
-        OptionalField<BirMemberReference> field0 = default;
-        OptionalField<BirMemberReference> field1 = default;
+        OptionalField<MemberRefNode> field0 = default;
+        OptionalField<MemberRefNode> field1 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -10653,11 +10653,11 @@ internal static partial class BirGraphJson
                 case "k": Seen(ref seen, 1UL << 2); if (ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
                 case "memberRef":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.Read(ref reader));
                     break;
                 case "fromHandleRef":
                     Seen(ref seen, 1UL << 1);
-                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.Read(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }

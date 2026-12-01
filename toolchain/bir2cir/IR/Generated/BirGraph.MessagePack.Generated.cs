@@ -23853,8 +23853,8 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        OptionalField<BirMemberReference> field0 = default;
-        OptionalField<BirMemberReference> field1 = default;
+        OptionalField<MemberRefNode> field0 = default;
+        OptionalField<MemberRefNode> field1 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -23862,11 +23862,11 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 case "k": Seen(ref seen, 1UL << 2); if (IrMessagePack.ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
                 case "memberRef":
                     Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    field0 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
                     break;
                 case "fromHandleRef":
                     Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
+                    field1 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -23891,7 +23891,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.MemberRef.IsNull) writer.WriteNil();
             else
             {
-                WriteBirMemberReference(ref writer, value.MemberRef.Value, depth + 1);
+                PhysicalMemberReferenceCodec.WriteMessagePack(ref writer, value.MemberRef.Value, depth + 1);
             }
         }
         if (value.FromHandleRef.IsPresent)
@@ -23900,7 +23900,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.FromHandleRef.IsNull) writer.WriteNil();
             else
             {
-                WriteBirMemberReference(ref writer, value.FromHandleRef.Value, depth + 1);
+                PhysicalMemberReferenceCodec.WriteMessagePack(ref writer, value.FromHandleRef.Value, depth + 1);
             }
         }
     }

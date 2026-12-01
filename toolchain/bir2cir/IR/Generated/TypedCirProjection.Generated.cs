@@ -1020,8 +1020,8 @@ sealed partial class TypedCirProjection
     {
         return new CirMethodDefinition
         {
-            MemberRef = ProjectMemberReference(Require(value.MemberRef)),
-            FromHandleRef = ProjectMemberReference(Require(value.FromHandleRef)),
+            MemberRef = Require(value.MemberRef),
+            FromHandleRef = Require(value.FromHandleRef),
         };
     }
 

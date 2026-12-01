@@ -14,7 +14,7 @@ static partial class ExactMutableViewDispatch
             || arguments[2] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral literal }
             || literal.Value is not (4 or 5 or 6) || !IsInvariant(view, refs)
             || !refs.TryForeignStarMethod(view, "get_Count", null, 0, Array.Empty<TypeNode>(),
-                out _, out var declaring, out _, out _, out _, out _, out _, out var method)) return false;
+                out var declaring, out _, out _, out var method)) return false;
         var receiver = arguments[0];
         var declaration = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
         rewritten = Wrap(receiver, view, (int)literal.Value, call.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Int"),
@@ -47,7 +47,7 @@ static partial class ExactMutableViewDispatch
         var signature = (hasIndex ? new[] { indexType } : Array.Empty<TypeNode>())
             .Concat(hasElement ? view.Args : Array.Empty<TypeNode>()).ToArray();
         if (!refs.TryForeignStarMethod(view, nativeName, null, 0, signature,
-            out _, out var declaring, out _, out _, out _, out _, out _, out var mutation)) return false;
+            out var declaring, out _, out _, out var mutation)) return false;
         var mutationOwner = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
         var queryName = operation == "clrProjectedListAdd" ? "get_Count" : "get_Item";
         var needsQuery = operation != "clrProjectedListAddAt";
@@ -55,7 +55,7 @@ static partial class ExactMutableViewDispatch
         TypeNode queryOwner = null;
         if (needsQuery && !refs.TryForeignStarMethod(view, queryName, null, 0,
             hasIndex ? new[] { indexType } : Array.Empty<TypeNode>(),
-            out _, out queryOwner, out _, out _, out _, out _, out _, out query)) return false;
+            out queryOwner, out _, out _, out query)) return false;
         var helperArguments = call.TypeArgs.Value;
         TypeNode HelperSlot(TypeNode type) => type switch {
             TypeNode.Tv { Scope: "method" } variable => helperArguments[variable.I],

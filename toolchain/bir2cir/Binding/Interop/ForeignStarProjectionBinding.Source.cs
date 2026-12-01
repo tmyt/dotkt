@@ -128,11 +128,10 @@ static partial class ForeignStarProjectionBinding
         string kind, int methodArity, TypeNode[] signature, ReferenceMetadataIndex refs)
     {
         if (refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
-            out var open, out var view, out var token, out var name, out _,
-            out var ret, out var isVoid, out var method))
-            return new(open, view, token, name, ret, isVoid, method, false);
+            out var view, out var ret, out var isVoid, out var method))
+            return new(null, view, 0, null, ret, isVoid, method, false);
         if (kind is "clrPropGet" or "clrPropSet"
-            && refs.TryForeignStarField(owner, sourceName, out open, out view, out token, out ret))
+            && refs.TryForeignStarField(owner, sourceName, out var open, out view, out var token, out ret))
             return new(open, view, token, sourceName, ret, kind == "clrPropSet", null, true);
         throw new NotSupportedException($"bir2cir: cannot bind exact foreign star member `{owner.Name}.{sourceName}`/"
             + $"{signature.Length}<{methodArity}>");
@@ -342,7 +341,8 @@ static partial class ForeignStarProjectionBinding
         var declaring = method.DeclaringType;
         var frame = declaring.GetGenericArguments().Select(parameter => (TypeNode)new TypeNode.Tv(
             "type", parameter.GenericParameterPosition)).ToArray();
-        var selected = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method, declaring, frame);
+        var selected = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method, declaring, frame,
+            exactSignature: true);
         // Both the signature and the identity argument vector belong to the
         // definition. An ordinary call would instead carry a caller instantiation.
         var handleParameters = new TypeNode[] { new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle") };
@@ -350,9 +350,9 @@ static partial class ForeignStarProjectionBinding
                 0, true, handleParameters, null, out _, out var fromHandle, out var owner))
             throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
         return new BirMethodDefinition {
-            MemberRef = BirMemberReference.FromPhysical(selected),
-            FromHandleRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, null,
-                fromHandle, MemberRefNode.Kinds.Method, owner, null)),
+            MemberRef = selected,
+            FromHandleRef = ClrMemberReferences.MemberRefOf(refs, null,
+                fromHandle, MemberRefNode.Kinds.Method, owner, null),
         };
     }
 
