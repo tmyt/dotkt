@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Kotlin descriptions of nested and cyclic collections now agree across `toString()`, interpolation, and printing, without changing authored overrides or explicit CLR formatting (#1201).
 - Kotlin list and set factories now use their standard bodies. Read-only results no longer promise mutable CLR backing, and empty read-only factories reuse the standard singleton (#1606).
 
 - Structural list equality can read a Kotlin-authored peer with multiple CLR list views through its declared Kotlin size and iterator, without bypassing a nonambiguous native implementation (#2156).

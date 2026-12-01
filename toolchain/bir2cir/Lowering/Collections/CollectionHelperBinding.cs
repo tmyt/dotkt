@@ -66,53 +66,64 @@ static partial class CollectionHelperBinding
             FileClass = "kotlin.collections.ClrCollectionDefaultsKt",
             Methods = new[] {
                 new BirFunctionDeclaration {
-                    Name = "clrCollToString", DeclarationId = "render-collection", Static = true,
+                    Name = "clrCollIsEmpty", DeclarationId = "is-empty-collection", Static = true,
                     TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                     Params = new[] { new BirParameter { Name = "value", Type = collection } },
-                    Ret = new TypeNode.Fqn("kotlin.String"), Body = Array.Empty<IBirStatement>(),
+                    Ret = new TypeNode.Fqn("kotlin.Boolean"), Body = Array.Empty<IBirStatement>(),
                 }, caller,
             },
         };
         var aliases = new Dictionary<string, string> {
             ["kotlin.collections.Collection"] = "System.Collections.Generic.IReadOnlyCollection",
         };
-        BirCallStatic Render() => FaithfulHints.CollToString(new BirLocal { Name = "value" },
-            FaithfulHints.CollKind.Coll, new TypeNode[] { variable });
+        var anyN = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
+        var description = new BirFileDeclaration {
+            FileClass = "DotKt.Runtime.CompilerServices.ValueDescriptionRuntimeKt",
+            Methods = new[] { new BirFunctionDeclaration {
+                Name = "kotlinValueDescription", DeclarationId = "render-description", Static = true,
+                Params = new[] { new BirParameter { Name = "value", Type = anyN },
+                    new BirParameter { Name = "view", Type = anyN }, new BirParameter { Name = "family", Type = new TypeNode.Fqn("kotlin.Int") } },
+                Ret = new TypeNode.Fqn("kotlin.String"), Body = Array.Empty<IBirStatement>(),
+            } },
+        };
+        BirCallStatic Render() => FaithfulHints.ValueDescription(new BirLocal { Name = "value" }, FaithfulHints.CollKind.Coll, collection);
         BirLocal Operand() => new() { Name = "value", Sty = collection };
         BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
         var typedArguments = new IBirExpression[] { new BirLocal { Name = "value" } };
         BirCallStatic typedRender = null;
-        var captured = new SourceCollectionInputs(new[] { source }, null);
+        var captured = new SourceCollectionInputs(new[] { source, description }, null);
         var bind = captured.Helpers.Bind;
+        BirCallStatic Generic() => bind(new BirCallStatic {
+            Owner = new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt"), Method = "clrCollIsEmpty",
+            Sig = new TypeNode[] { collection }, TypeArgs = new TypeNode[] { variable }, Args = typedArguments,
+        });
         FaithfulHints.WithHelperBinding(bind, () => {
-            typedRender = bind(new BirCallStatic {
-                Owner = new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt"), Method = "clrCollToString",
-                Sig = new TypeNode[] { collection }, TypeArgs = new TypeNode[] { variable }, Args = typedArguments,
-            });
+            typedRender = Generic();
             caller.Body = new IBirStatement[] {
                 Statement(Render()),
                 Statement(new BirConcat { Parts = new IBirExpression[] { Operand() } }),
                 Statement(new BirObjectMethod { Method = "toString", Recv = Operand() }),
+                Statement(Generic()), Statement(Generic()), Statement(Generic()),
             };
             source = (BirFileDeclaration)ObjectSlotRename.Apply(source);
             source = (BirFileDeclaration)FaithfulHintRecognition.Apply(source, new HashSet<string>());
         });
         Apply(new[] { source }, null, aliases, captured);
         var body = caller.Body.Value;
-        if (typedRender.DeclarationId.Value != "render-collection"
+        if (typedRender.DeclarationId.Value != "is-empty-collection"
             || !ReferenceEquals(typedRender.Args.Value, typedArguments)
             || typedRender.TypeArgs.Value.Single() != variable
-            || ((BirExpressionStatement)body[0]).Expr.Value is not BirCallStatic { DeclarationId.Value: "render-collection" }
+            || ((BirExpressionStatement)body[0]).Expr.Value is not BirCallStatic { DeclarationId.Value: "render-description" }
             || ((BirExpressionStatement)body[1]).Expr.Value is not BirConcat {
-                Parts.Value: [BirCallStatic { DeclarationId.Value: "render-collection" }] }
-            || ((BirExpressionStatement)body[2]).Expr.Value is not BirCallStatic { DeclarationId.Value: "render-collection" }
+                Parts.Value: [BirCallStatic { DeclarationId.Value: "render-description" }] }
+            || ((BirExpressionStatement)body[2]).Expr.Value is not BirCallStatic { DeclarationId.Value: "render-description" }
             || Render().DeclarationId.IsPresent)
             throw new InvalidOperationException("Semantic helper source binding escaped its lowering scope");
-        NullableRepresentationMaterialization.Apply(new[] { source }, _ => false,
+        NullableRepresentationMaterialization.Apply(new[] { source, description }, _ => false,
             policy: new GenericRepresentationPolicy(aliases));
         var materializedCalls = new List<BirCallStatic>();
         caller.Visit(node => {
-            if (node is BirCallStatic selected && selected.DeclarationId.OrDefault() == "render-collection") materializedCalls.Add(selected);
+            if (node is BirCallStatic selected && selected.DeclarationId.OrDefault() == "is-empty-collection") materializedCalls.Add(selected);
         });
         if (materializedCalls.Count != 3 || materializedCalls.Any(selected => selected.TypeArgs.Value.Length != 1)
             || materializedCalls[0].TypeArgs.Value[0] != variable)

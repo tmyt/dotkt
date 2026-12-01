@@ -82,6 +82,10 @@ private fun declarationIdentity(value: Any): KotlinClassifierIdentity {
     return classifierIdentity(value as StarProjectionType)
 }
 
+// A classifier token and the declaration that implements it need not be the
+// same CLR type. Consumers of declaration members use the existing explicit link.
+internal fun kClassDeclarationType(value: Any): StarProjectionType = declarationIdentity(value).declaration
+
 internal fun kClassIsInterface(value: Any): Boolean {
     val identity = declarationIdentity(value)
     val collection = identity.collection

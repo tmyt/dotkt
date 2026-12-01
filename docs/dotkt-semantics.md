@@ -306,8 +306,8 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   erases to `Map<Any?,Any?>` = the generic `IDictionary<object,object>`, which a `Dictionary<int,int>` does **not**
   implement (no value-type covariance) — a naive `castclass`/`isinst` to it fails. So DotKt lowers a star-projected
   `is` and compiler-generated smart cast to the non-generic `System.Collections.IDictionary`/`ICollection`/
-  `IEnumerable` where that face is faithful; `println` of such an erased value renders via
-  the runtime-detecting `clrElemToString`. (A `<*>` value can only be used non-generically anyway.) This is the same
+  `IEnumerable` where that face is faithful. Ordinary Kotlin rendering uses the same description
+  operation for typed and erased receivers. This is the same
   invariance that requires §5c's separation of opaque `Map` values from exact dictionary constructions. #60.
   `Map<*,*>` and `MutableMap<*,*>` recognize authored map capabilities, a real generic `IDictionary<,>` face,
   or the existing non-generic `IDictionary` face (including `Hashtable`),
@@ -750,7 +750,7 @@ not atomic as a whole. (The single-threaded test gate proves functional correctn
 the cross-thread memory-visibility guarantee rests on the modreq being precisely the C# `volatile`
 encoding, which the JIT honors and which a single-threaded run cannot itself observe.)
 
-## 5. Primitive stringification is CLR-native (not Kotlin/JVM cosmetics)
+## 5. Kotlin value descriptions and CLR-native primitive spelling
 
 - Kotlin does **not specify** the string form of `Boolean`/`Double` (only the *source literals* are `true`/`false`);
   `toString()`/`println` rendering is unspecified-behavior. A DotKt program IS a .NET program, so it picks the
@@ -769,14 +769,13 @@ encoding, which the JIT honors and which a single-threaded run cannot itself obs
   `Type@hexhash` identity form.** `class Box(val n: Int)` (no `toString` override, not a `data class`)
   → `println("[$bx]")` prints `[Box]` (namespace-qualified for a packaged class, e.g. `pkg.Box`),
   where Kotlin/JVM prints `[Box@1b6d3586]` (`getClass().getName() + '@' + Integer.toHexString(hashCode())`).
-  kotc never emits a `toString` method for a class that doesn't declare one, so the call routes
-  through the `objMethod`/virtual-dispatch path straight to the inherited **`System.Object.ToString()`**
-  slot (`BirEmitterCalls.kt:1190-1214` — `declaresOwn` is `false`, so the call is NOT short-circuited
-  and falls through to the plain virtual `toString` `objMethod`, which bir2cir/ilemit resolve to the
-  .NET base slot), and `Object.ToString()`'s default body is the type name — it has no per-instance
-  hash component. Consequence: two distinct `Box` instances with no override render **identically**
-  (`[Box]` / `[Box]`), where JVM's default form would visibly differ by hash. Same class of
-  unspecified-behavior host-convention divergence as the rest of this section — accepted, document only.
+  In the absence of a collection description or authored override, the description uses the inherited
+  CLR slot. Two distinct `Box` instances with no override render identically.
+- Kotlin `toString()`, templates, and `print`/`println` share the same description for an ordinary value.
+  Null renders as `null`. A Kotlin or CLR authored virtual override wins and is called once per occurrence.
+  Default collection and map descriptions recursively render elements, keys, and values. An object already
+  on the active expansion path renders as `(this Collection)` or `(this Map)`; shared objects outside that
+  path render again. Explicit projected CLR `ToString()` and source `super.toString()` retain their selected calls.
 
 ## 5-annotation. `Annotation` admits Kotlin implementations and native CLR attributes
 

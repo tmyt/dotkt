@@ -41,7 +41,7 @@ static partial class FaithfulHintRecognition
         BirCallStatic Bind(BirCallStatic call) => call with { DeclarationId = "helper:" + call.Method.Value };
         var originalVariable = source.Body.Value[0];
         var concatInput = (BirConcat)((BirExpressionStatement)source.Body.Value[1]).Expr.Value;
-        var concatCollectionInput = ((BirCast)concatInput.Parts.Value[0]).E.Value;
+        var concatCollectionInput = concatInput.Parts.Value[0];
         var nullableInput = concatInput.Parts.Value[1];
         var mapInput = ((BirObjectMethod)((BirExpressionStatement)source.Body.Value[2]).Expr.Value).Recv.Value;
         var printInput = (BirCallStatic)((BirExpressionStatement)source.Body.Value[3]).Expr.Value;
@@ -63,24 +63,26 @@ static partial class FaithfulHintRecognition
             return call;
         }
         var concat = (BirConcat)((BirExpressionStatement)actual.Body.Value[1]).Expr.Value;
-        var collectionHelper = Helper(concat.Parts.Value[0], "kotlin.collections.ClrCollectionDefaultsKt", "clrCollToString",
-            new TypeNode[] { new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { variable }) }, new TypeNode[] { variable });
-        var nullableHelper = Helper(concat.Parts.Value[1], "kotlin.LibraryKt", "toString", new TypeNode[] { anyN });
-        var mapHelper = Helper(((BirExpressionStatement)actual.Body.Value[2]).Expr.Value, "kotlin.collections.ClrMapDefaultsKt", "clrMapToString",
-            new TypeNode[] { any, anyN }, map.Args);
+        BirCallStatic Description(IBirExpression expression) => Helper(expression,
+            "DotKt.Runtime.CompilerServices.ValueDescriptionRuntimeKt", "kotlinValueDescription",
+            new TypeNode[] { anyN, anyN, new TypeNode.Fqn("kotlin.Int") });
+        var collectionHelper = Description(concat.Parts.Value[0]);
+        var nullableHelper = Description(concat.Parts.Value[1]);
+        var mapHelper = Description(((BirExpressionStatement)actual.Body.Value[2]).Expr.Value);
         var print = (BirCallStatic)((BirExpressionStatement)actual.Body.Value[3]).Expr.Value;
-        var starHelper = Helper(print.Args.Value[0], "kotlin.collections.ClrNestedToStringKt", "clrElemToString", new TypeNode[] { anyN });
-        var printedCollection = Helper(print.Args.Value[1], "kotlin.collections.ClrCollectionDefaultsKt", "clrCollToString",
-            collectionHelper.Sig.Value, new TypeNode[] { variable });
+        var starHelper = Description(print.Args.Value[0]);
+        var printedCollection = Description(print.Args.Value[1]);
         var compareHelper = Helper(((BirExpressionStatement)actual.Body.Value[4]).Expr.Value, "kotlin.NumbersKt", "clrDoubleCompare",
             new TypeNode[] { new TypeNode.Fqn("kotlin.Double"), new TypeNode.Fqn("kotlin.Double") });
-        if (!ReferenceEquals(collectionHelper.Args.Value.Single(), concatCollectionInput)
-            || !ReferenceEquals(nullableHelper.Args.Value.Single(), nullableInput)
-            || !ReferenceEquals(mapHelper.Args.Value[0], mapInput) || mapHelper.Args.Value.Length != 2
+        if (!ReferenceEquals(collectionHelper.Args.Value[0], concatCollectionInput)
+            || !ReferenceEquals(nullableHelper.Args.Value[0], nullableInput)
+            || !ReferenceEquals(mapHelper.Args.Value[0], mapInput) || mapHelper.Args.Value.Length != 3
             || mapHelper.Args.Value[1] is not BirCallStatic { Method.Value: "clrMapViewPreference" }
             || !ReferenceEquals(print, printInput) || print.DeclarationId.IsPresent
-            || !ReferenceEquals(starHelper.Args.Value.Single(), starInput)
-            || !ReferenceEquals(printedCollection.Args.Value.Single(), printCollectionInput)
+            || !ReferenceEquals(starHelper.Args.Value[0], starInput)
+            || !ReferenceEquals(printedCollection.Args.Value[0], printCollectionInput)
+            || printedCollection.Args.Value[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
+                Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] } }
             || !ReferenceEquals(compareHelper.Args.Value[0], compareInput.Recv.Value)
             || !ReferenceEquals(compareHelper.Args.Value[1], compareInput.Args.Value[0])
             || ((BirExpressionStatement)actual.Body.Value[5]).Expr.Value is not BirCast {
@@ -88,8 +90,8 @@ static partial class FaithfulHintRecognition
             || !ReferenceEquals(bytesCast.E.Value, bytesInput))
             throw new InvalidOperationException("Owning recognition changed operand ownership, rendering or byte-array view");
         var operand = new BirCallStatic { Method = "sideEffect", Args = Array.Empty<IBirExpression>() };
-        var mapRender = FaithfulHints.CollToString((IBirExpression)operand, FaithfulHints.CollKind.Map, map.Args);
-        if (!ReferenceEquals(mapRender.Args.Value[0], operand) || mapRender.Args.Value.Length != 2
+        var mapRender = FaithfulHints.ValueDescription((IBirExpression)operand, FaithfulHints.CollKind.Map, map);
+        if (!ReferenceEquals(mapRender.Args.Value[0], operand) || mapRender.Args.Value.Length != 3
             || mapRender.Args.Value[1] is not BirCallStatic { Method.Value: "clrMapViewPreference" })
             throw new InvalidOperationException("Owning map rendering duplicated its operand or omitted the selected source view");
         foreach (var (owner, key, keyVariance, value, valueVariance) in new (TypeNode.Fqn, TypeNode, long, TypeNode, long)[] {
@@ -122,8 +124,8 @@ static partial class FaithfulHintRecognition
         };
         var renderedRegion = (BirValueBlock)Apply(resultRegion, names);
         if (renderedRegion.Result.Value is not BirConcat { Parts.HasValue: true } resultConcat
-            || resultConcat.Parts.Value.Single() is not BirCallStatic { Method.Value: "toString", Args.HasValue: true } renderer
-            || !ReferenceEquals(renderer.Args.Value.Single(), boxedNullable))
+            || resultConcat.Parts.Value.Single() is not BirCallStatic { Method.Value: "kotlinValueDescription", Args.HasValue: true } renderer
+            || !ReferenceEquals(renderer.Args.Value[0], boxedNullable))
             throw new InvalidOperationException("Result rendering lost its local's nullable type or stripped the required Any cast");
         BirCallStatic Reinterpret() => new() { Method = "toByteArray", Args = new IBirExpression[] {
             new BirLocal { Name = "bytes", Sty = new TypeNode.Fqn("kotlin.UByteArray") },

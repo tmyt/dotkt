@@ -1,7 +1,2 @@
 # Names containing Map, Set, or List do not own collection semantics, even inside kotlin.collections.
-+"name":"mapObserverToString"
-+"name":"setObserverToString"
-+"name":"listObserverToString"
-+"k":"objMethod","method":"ToString"
--clrMapToString
--clrCollToString
+?([.[].methods[] | select(.name | test("^(map|set|list)ObserverToString$")) | .body[0].value] | length == 3 and all(.[]; .method == "kotlinValueDescription" and .args[1].value.a == "null" and .args[2].value.value == -1))

@@ -1,0 +1,223 @@
+package DotKt.Runtime.CompilerServices
+
+import kotlin.clr.ClrRetainMethodMetadata
+import kotlin.collections.ClrRawCollection
+import kotlin.collections.ClrRawDictionary
+import kotlin.collections.ClrRawEnumerator
+import kotlin.collections.ClrRawEnumerable
+import kotlin.collections.ClrNativeMapAccess
+import kotlin.collections.ClrNativeMapCursor
+
+// Select the real Object virtual slot, including MethodImpl targets. A hidden
+// same-name method is not an override, and inspecting the target invokes no user code.
+private val descriptionSlot = (Any::class as System.Type).GetMethod("ToString", 0, System.Type.EmptyTypes)!!
+private val descriptionDelegateType = (System.Func1<String> { "" } as System.Object).GetType()
+private val valueDescriptionSlot = (System.ValueType::class as System.Type).GetMethod("ToString", 0, System.Type.EmptyTypes)!!
+
+private const val DESCRIPTION_NATIVE = -1
+private const val DESCRIPTION_COLLECTION = 0
+private const val DESCRIPTION_MAP = 1
+
+@kotlin.clr.ClrTypeAlias("System.Object")
+private interface NativeValueDescription {
+    // Keep the same physical virtual slot and Kotlin String signature as Any.
+    // In particular, do not coalesce or interpret a foreign formatter's result.
+    @kotlin.clr.ClrIntrinsic("ToString") fun description(): String
+}
+
+private class DefaultDescription(val owner: System.Type, val kind: Int)
+
+private fun defaultDescription(declaration: Any, kind: Int): DefaultDescription =
+    DefaultDescription(kClassDeclarationType(declaration) as System.Type, kind)
+
+// These are declared stdlib capabilities, not names inferred from a runtime
+// object. The classifier→declaration association is compiler-produced metadata.
+private val defaultDescriptions = arrayOf(
+    defaultDescription(AbstractCollection::class, DESCRIPTION_COLLECTION),
+    defaultDescription(AbstractMutableCollection::class, DESCRIPTION_COLLECTION),
+    defaultDescription(AbstractMap::class, DESCRIPTION_MAP),
+    defaultDescription(HashMap::class, DESCRIPTION_MAP),
+    defaultDescription(LinkedHashMap::class, DESCRIPTION_MAP),
+)
+
+private fun definition(type: System.Type): System.Type =
+    if (type.IsGenericType) type.GetGenericTypeDefinition() else type
+
+private class DescriptionPlan(val kind: Int, val owner: StarProjectionType?)
+private class DescriptionCell public constructor() {
+    @kotlin.concurrent.Volatile var plan: DescriptionPlan? = null
+}
+private val descriptionCache = RuntimeTypeCache<StarProjectionType, DescriptionCell>()
+
+private fun descriptionPlan(value: Any): DescriptionPlan {
+    val type = value.starProjectionRuntimeType()
+    val cell = descriptionCache.get(type)
+    cell.plan?.let { return it }
+    // Resolving the target invokes no formatter. NativeAOT may retain a callable
+    // override without its MethodInfo; that does not grant a default capability.
+    // The native call below remains outside this catch, including when user code
+    // itself throws UnsupportedOperationException.
+    val selected = try { descriptionSlot.CreateDelegate(descriptionDelegateType, value).Method }
+        catch (_: UnsupportedOperationException) {
+            val native = DescriptionPlan(DESCRIPTION_NATIVE, null)
+            cell.plan = native
+            return native
+        }
+    val declaring = selected.DeclaringType!!
+    var plan = DescriptionPlan(DESCRIPTION_NATIVE, null)
+    for (candidate in defaultDescriptions) {
+        // Generic constructions share their default body declaration, not an
+        // object or formatting result. The actual source body owns iteration.
+        if (definition(declaring) == definition(candidate.owner)) {
+            plan = DescriptionPlan(candidate.kind, declaring as StarProjectionType)
+            break
+        }
+    }
+    if (plan.kind == DESCRIPTION_NATIVE && (selected == descriptionSlot || selected == valueDescriptionSlot)
+        && !type.isArray && value !is KotlinIterableClassifier && value !is KotlinMapDefaultSlots) {
+        plan = DescriptionPlan(DESCRIPTION_COLLECTION, null)
+    }
+    // Immutable type facts may race on first use; no user description is invoked
+    // under a lock or cached, and every occurrence still invokes its own callback.
+    cell.plan = plan
+    return plan
+}
+
+@kotlin.clr.ClrTypeAlias("System.IDisposable")
+private interface DescriptionDisposable {
+    @kotlin.clr.ClrIntrinsic("Dispose") fun dispose()
+}
+
+private interface DescriptionElements {
+    fun moveNext(): Boolean
+    fun key(): Any?
+    fun value(): Any?
+    fun close()
+}
+
+private class DescriptionCursor(private val enumerator: ClrRawEnumerator,
+    private val current: ProjectedEnumeratorCurrent?, private val map: Boolean) : DescriptionElements {
+    private var element: Any? = null
+    override fun moveNext(): Boolean {
+        if (!enumerator.MoveNext()) return false
+        element = if (current == null) enumerator.current() else current.current()
+        return true
+    }
+    override fun key(): Any? {
+        val entry = element!!
+        return invokeDescription(equalityEntryAccess(entry.starProjectionRuntimeType()).key, entry)
+    }
+    override fun value(): Any? {
+        if (!map) return element
+        val entry = element!!
+        return invokeDescription(equalityEntryAccess(entry.starProjectionRuntimeType()).value, entry)
+    }
+    override fun close() { if (enumerator is DescriptionDisposable) enumerator.dispose() }
+}
+
+private class NativeMapDescriptionCursor(private val cursor: ClrNativeMapCursor) : DescriptionElements {
+    override fun moveNext(): Boolean = cursor.MoveNext()
+    override fun key(): Any? = cursor.key()
+    override fun value(): Any? = cursor.value()
+    override fun close() = cursor.close()
+}
+
+private val descriptionNoArguments = emptyArray<Any?>()
+
+private fun invokeDescription(method: StarProjectionMethod, receiver: Any): Any? = try {
+    method.invoke(receiver, descriptionNoArguments)
+} catch (failure: StarProjectionInvocationException) {
+    throw (failure.innerException ?: failure)
+}
+
+private fun descriptionCursor(value: Any, view: StarProjectionType?, map: Boolean): DescriptionElements {
+    if (view == null || !view.isGenericType)
+        return DescriptionCursor((value as ClrRawEnumerable).GetEnumerator(), null, map)
+    val get = projectedFamilyEnumeratorMethod(view)
+    val cursor = invokeDescription(get, value)!!
+    return DescriptionCursor(cursor as ClrRawEnumerator, projectedEnumeratorCurrent(cursor, get), map)
+}
+
+private class DescriptionContext {
+    private val active = System.Collections.Generic.HashSet<Any>(System.Collections.Generic.ReferenceEqualityComparer.Instance)
+
+    fun render(input: Any?, preferredView: Any? = null, family: Int = -1): String {
+        val value = invariantTextOperand(input) ?: return "null"
+        val plan = descriptionPlan(value)
+        if (plan.kind == DESCRIPTION_NATIVE) return (value as NativeValueDescription).description()
+        val owner = plan.owner
+        // The source declaration owns its default body and iteration. Calling
+        // that body once also retains native face reimplementation inside it.
+        // Its ordinary child descriptions re-enter this same dynamic extent.
+        if (owner != null) return inPath(value, plan.kind == DESCRIPTION_MAP) {
+            (value as NativeValueDescription).description()
+        }
+        // Static operation facts are a preference at this one use, not a view
+        // remembered by the object. Authored/default source slots still win.
+        if (family == 2)
+            return expand(value, true) { NativeMapDescriptionCursor(ClrNativeMapAccess(value, preferredView).GetEnumerator()) }
+        // Retain the existing erased facade contracts before opening a generic
+        // family. A separate generic face must not reinterpret that native view.
+        if (family < 0 && value is ClrRawDictionary)
+            return expand(value, true) { NativeMapDescriptionCursor(ClrNativeMapAccess(value, null).GetEnumerator()) }
+        if (family < 0 && value is ClrRawCollection)
+            return expand(value, false) { descriptionCursor(value, null, false) }
+        val map = if (family in 0..1) null else findErasedProjectedView(value,
+            "System.Collections.Generic.IDictionary`2", "System.Collections.Generic.IDictionary`2")
+        val collection = if (family == 1) projectedSetFamily(value, preferredView)
+            else if (family == 0) projectedCollectionFamily(value, preferredView as StarProjectionType?)
+            else findErasedProjectedView(value,
+            "System.Collections.Generic.IReadOnlyCollection`1", "System.Collections.Generic.ICollection`1",
+            excludeDictionaryStorage = true)
+        if (map != null && collection != null) return (value as NativeValueDescription).description()
+        val raw = map == null && collection == null && value is ClrRawCollection
+        if (map == null && collection == null && !raw) return (value as NativeValueDescription).description()
+        val isMap = map != null
+        return expand(value, isMap) { descriptionCursor(value, map ?: collection, isMap) }
+    }
+
+    private fun inPath(value: Any, isMap: Boolean, describe: () -> String): String {
+        if (!active.Add(value)) return if (isMap) "(this Map)" else "(this Collection)"
+        try { return describe() }
+        finally { active.Remove(value) }
+    }
+
+    private fun expand(value: Any, isMap: Boolean, elements: () -> DescriptionElements): String =
+        inPath(value, isMap) {
+            val text = StringBuilder(if (isMap) "{" else "[")
+            val cursor = elements()
+            try {
+                var first = true
+                while (cursor.moveNext()) {
+                    if (!first) text.append(", ")
+                    first = false
+                    if (isMap) {
+                        text.append(render(cursor.key()))
+                        text.append("=")
+                        text.append(render(cursor.value()))
+                    } else text.append(render(cursor.value()))
+                }
+            } finally { cursor.close() }
+            text.append(if (isMap) "}" else "]").toString()
+        }
+}
+
+// Only the synchronous dynamic extent of one rendering owns this reference.
+// A nested child shares the path; a later root or another thread cannot see it.
+private val descriptionContexts = System.Threading.ThreadLocal<DescriptionContext?>()
+
+/** One ordinary-value operation; no generic construction witness extracts its operand. */
+@PublishedApi
+@ClrRetainMethodMetadata("ToString()", AbstractCollection::class)
+@ClrRetainMethodMetadata("ToString()", AbstractMutableCollection::class)
+@ClrRetainMethodMetadata("ToString()", AbstractMap::class)
+@ClrRetainMethodMetadata("ToString()", HashMap::class)
+@ClrRetainMethodMetadata("ToString()", LinkedHashMap::class)
+internal fun kotlinValueDescription(value: Any?, preferredView: Any? = null, family: Int = -1): String {
+    val current = descriptionContexts.Value
+    if (current != null) return current.render(value, preferredView, family)
+    val context = DescriptionContext()
+    descriptionContexts.Value = context
+    try { return context.render(value, preferredView, family) }
+    finally { descriptionContexts.Value = null }
+}

@@ -403,22 +403,6 @@ public fun <T> clrCollContainsAll(c: Collection<T>, elements: Collection<T>): Bo
     return true
 }
 
-// Kotlin's collection toString is `[a, b, c]` (AbstractCollection.toString). The substituted BCL list (.NET List<T>)
-// uses .NET's default `System.Collections.Generic.List`1[...]` instead, so the backend routes `coll.toString()` and
-// `println(coll)` here.
-public fun <T> clrCollToString(c: Collection<T>): String {
-    val sb = StringBuilder()
-    sb.append("[")
-    var first = true
-    for (x in c) {
-        if (!first) sb.append(", ")
-        first = false
-        sb.append(clrElemToString(x))   // recurse: a nested collection/map renders Kotlin-style, not .NET's raw name (N7)
-    }
-    sb.append("]")
-    return sb.toString()
-}
-
 // `MutableList.set(i,e)` / `removeAt(i)` RETURN the previous/removed element in Kotlin, but `IList<T>.set_Item` /
 // `RemoveAt` are VOID on the BCL — binding the calls directly to the void slots underflows the stack when the return is
 // consumed (`val old = list.set(i,e)` -> InvalidProgramException). Kotlin implementers have their own value-returning

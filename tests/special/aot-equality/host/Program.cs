@@ -15,6 +15,11 @@ if (EqualityKt.opaqueEquals(overridden, overridden) || overridden.Calls != 1
     || EqualityKt.opaqueHash(new HashOnly()) != 73)
     throw new Exception("Collection override dispatch");
 Console.WriteLine("Kotlin equality and hashing passed");
+var description = new AuthoredDescription { 7 };
+if (EqualityKt.cyclicDefaultDescriptions() != "[[(this Collection)]]|{right={left=(this Map)}}"
+    || EqualityKt.opaqueDescription(new List<int> { 7 }) != "[7]"
+    || EqualityKt.opaqueDescription(description) != "authored" || description.Calls != 1)
+    throw new Exception("Kotlin description lost its default or authored target under NativeAOT");
 MapLookupMetadata.Check();
 SourceListEquality.Check();
 
@@ -96,6 +101,11 @@ class Overrides : List<int>
 }
 sealed class InheritsEquals : Overrides {}
 sealed class HashOnly : List<int> { public override int GetHashCode() => 73; }
+sealed class AuthoredDescription : List<int>
+{
+    public int Calls;
+    public override string ToString() { Calls++; return "authored"; }
+}
 sealed class ExplicitSequence : List<int>, IEnumerable<int>
 {
     IEnumerator<int> IEnumerable<int>.GetEnumerator() { yield return 42; }
