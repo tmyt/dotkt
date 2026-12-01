@@ -71,17 +71,16 @@ static partial class ClrMemberResolution
     sealed record InterfaceCandidate(MethodInfo Method, MemberRefNode Reference,
         TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return, Type Edge);
 
-    static List<InterfaceCandidate> MetadataWinners(List<InterfaceCandidate> candidates)
+    static List<InterfaceCandidate> ConstructedInterfaceWinners(List<InterfaceCandidate> candidates,
+        ReferenceMetadataIndex refs, Func<InterfaceCandidate, TypeNode.Fqn> selectionOwner)
     {
-        var mostDerived = ClrDeclarationMatching.MostDerived(candidates.Select(candidate => candidate.Method)
-            .DistinctBy(method => (method.Module, method.MetadataToken)).ToList());
-        if (mostDerived.Count == 1)
-        {
-            var winner = mostDerived[0];
-            candidates = candidates.Where(candidate => candidate.Method.Module == winner.Module
-                && candidate.Method.MetadataToken == winner.MetadataToken).ToList();
-        }
-        return candidates.DistinctBy(candidate => (candidate.Method.Module, candidate.Method.MetadataToken, candidate.Reference.DeclaringType)).ToList();
+        if (candidates.Count < 2) return candidates;
+        // Hiding belongs to the constructed inheritance edge: a declaration on
+        // ISlot<int> does not hide the same MethodDef reached on ISlot<string>.
+        var hidden = refs.MetadataInterfaceAncestors(
+            candidates.Select(c => (c.Method.DeclaringType, selectionOwner(c))).Distinct()).ToHashSet();
+        return candidates.Where(c => !hidden.Contains((c.Method.DeclaringType, selectionOwner(c))))
+            .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, selectionOwner(c))).ToList();
     }
 
     static List<InterfaceCandidate> OrdinaryInterfaceWinners(List<InterfaceCandidate> candidates) =>
@@ -154,7 +153,9 @@ static partial class ClrMemberResolution
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments) == shape;
                     }).ToList();
                 }
-                var declarations = metadataBuild ? MetadataWinners(candidates) : OrdinaryInterfaceWinners(candidates);
+                var declarations = metadataBuild
+                    ? ConstructedInterfaceWinners(candidates, refs, c => (TypeNode.Fqn)c.Reference.DeclaringType)
+                    : OrdinaryInterfaceWinners(candidates);
                 if (declarations.Count != 1)
                 {
                     var body = methods.FirstOrDefault(method => method.ClrInterfaceImpls.OrEmpty().Any(value => ReferenceEquals(value, descriptor)));

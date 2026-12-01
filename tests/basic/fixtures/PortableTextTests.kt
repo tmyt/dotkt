@@ -78,15 +78,17 @@ class PortableTextTests {
         check("Aé".repeat(3) == "AéAéAé")
     }
 
-    @TestAttribute fun firstCharacterCasingRetainsTheNativeCharPrimitivePolicy() {
-        val cases = listOf("", "hello", "HELLO", "éclair", "Éclair", "ßtail", "\u0130tail", "\u0131tail", "\u01c5tail", System.Char.ConvertFromUtf32(0x10400) + "tail")
+    @TestAttribute fun firstCharacterCasingUsesFullMappingWithoutChangingTheTail() {
+        val supplementary = System.Char.ConvertFromUtf32(0x10400) + "tail"
+        val cases = listOf("", "hello", "HELLO", "éclair", "Éclair", "ßtail", "\u0130tail", "\u0131tail", "\u01c5tail", supplementary, "\u2170tail", "\u0345tail")
+        val upper = listOf("", "Hello", "HELLO", "Éclair", "Éclair", "SStail", "\u0130tail", "Itail", "\u01c5tail", supplementary, "\u2160tail", "\u0399tail")
+        val lower = listOf("", "hello", "hELLO", "éclair", "éclair", "ßtail", "i\u0307tail", "\u0131tail", "\u01c6tail", supplementary, "\u2170tail", "\u0345tail")
         val capitalize: (String) -> String = String::capitalize
         val decapitalize: (String) -> String = String::decapitalize
-        for (value in cases) {
-            val upper = if (value.isEmpty()) "" else value[0].uppercaseChar().toString() + value.substring(1)
-            val lower = if (value.isEmpty()) "" else value[0].lowercaseChar().toString() + value.substring(1)
-            check(value.capitalize() == upper && capitalize(value) == upper)
-            check(value.decapitalize() == lower && decapitalize(value) == lower)
+        for (index in cases.indices) {
+            val value = cases[index]
+            check(value.capitalize() == upper[index] && capitalize(value) == upper[index])
+            check(value.decapitalize() == lower[index] && decapitalize(value) == lower[index])
         }
     }
 
