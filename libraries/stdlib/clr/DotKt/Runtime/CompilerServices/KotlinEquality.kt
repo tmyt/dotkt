@@ -194,11 +194,20 @@ private fun invokeEquality(method: StarProjectionMethod, receiver: Any, argument
     throw (failure.innerException ?: failure)
 }
 
+// The selected closed face supplies these methods. Retain only the declaring
+// interfaces' public methods, not every implementation's reflection metadata.
+@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+    System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IDictionary`2", "System.Runtime")
+private fun mapLookupMethod(view: StarProjectionType, name: String): StarProjectionMethod =
+    erasedProjectedMethod(view, name, 1)
+
+@System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute(
+    System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IReadOnlyDictionary`2", "System.Runtime")
 private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: Any, rightView: StarProjectionType): Boolean {
     // Common AbstractMap compares the peer's entries through this map's lookup,
     // preserving authored/native lookup semantics without a Cartesian scan.
-    val contains = erasedProjectedMethod(leftView, "ContainsKey", 1)
-    val get = erasedProjectedMethod(leftView, "get_Item", 1)
+    val contains = mapLookupMethod(leftView, "ContainsKey")
+    val get = mapLookupMethod(leftView, "get_Item")
     val keyType = contains.getParameters()[0].parameterType
     val entries = equalityEnumerator(right, rightView)
     try {
