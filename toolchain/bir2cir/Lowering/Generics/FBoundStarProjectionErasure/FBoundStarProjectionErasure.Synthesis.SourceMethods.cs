@@ -23,7 +23,8 @@ static partial class FBoundStarProjectionErasure
         if (method.DeclarationId.OrDefault() is string identity)
         {
             slot.DeclarationId = ExistentialSlotIdentity(identity, semanticOwner);
-            slot.DeclarationSourceName = method.DeclarationSourceName.HasValue ? method.DeclarationSourceName : method.Name;
+            slot.DeclarationSourceName = method.DeclarationSourceName.HasValue
+                ? method.DeclarationSourceName : SourceSemanticMemberName(method);
         }
         if (KotlinPropertyAccessors.TryIdentity(method, out var property, out var accessor))
         {
@@ -34,8 +35,8 @@ static partial class FBoundStarProjectionErasure
         }
         else if (replacement != null || method.DeclarationId.HasValue)
         {
-            slot.ExistentialSourceMember = method.Name;
-            RoundtripMetadata.AddSourceMethodIdentity(slot, method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault()
+            slot.ExistentialSourceMember = SourceSemanticMemberName(method);
+            RoundtripMetadata.AddSourceMethodIdentity(slot, method.DeclarationSourceName.OrDefault() ?? SourceSemanticMemberName(method)
                 ?? throw new InvalidOperationException("existential interface slot has no source method name"), method.DeclarationId.OrDefault());
         }
         if (method.Mods.HasValue) slot.Mods = (BirModifiers)method.Mods.Value.DeepClone();

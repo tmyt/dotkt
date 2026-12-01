@@ -245,6 +245,13 @@ sealed partial class GenericRepresentationPolicy
                 && !IsBindingAlias(owner)
                 && !OwnsValueSlots(owner));
 
+    // IR can copy an ancestor's attributes onto a fake override. They describe the
+    // original intrinsic, not the native calling convention of the Kotlin declaration.
+    internal bool HasNativeMethodSignature(BirFunctionDeclaration method) =>
+        HasNativeMethodSignature(method._physicalDeclarationSignature.OrDefault(),
+            !method.FakeOverride.OrDefault() && (method.Attrs.OrDefault() ?? []).Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }),
+            (method.Overrides.OrDefault() ?? []).Select(edge => edge.Owner.OrDefault()));
+
     public bool UsesElementArguments(string owner) => BindingAlias(owner)
         is "System.Collections.Generic.List" or "System.Collections.ObjectModel.ReadOnlyCollection";
 

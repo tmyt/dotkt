@@ -187,10 +187,14 @@ static partial class FBoundStarProjectionErasure
         return node;
     }
 
+    static string SourceSemanticMemberName(BirFunctionDeclaration declaration)
+        => declaration.ExistentialSourceMember.OrDefault() ?? declaration.KotlinSourceMember.OrDefault()
+            ?? declaration.Name.OrDefault();
+
     static bool MatchesSourceMember(BirFunctionDeclaration declaration, string member, string accessor)
         => KotlinPropertyAccessors.TryIdentity(declaration, out var property, out var kind)
             ? accessor != null && property == member && kind == accessor
-            : accessor == null && (declaration.ExistentialSourceMember.OrDefault() ?? declaration.Name.OrDefault()) == member;
+            : accessor == null && SourceSemanticMemberName(declaration) == member;
 
     static (Owner Owner, SourceSlot Slot)? FindDeclaringSourceOwner(Owner start, string member, string accessor,
         int count, int arity, IReadOnlyList<TypeNode> signature, string identity, CarrierDemandPlan context,
