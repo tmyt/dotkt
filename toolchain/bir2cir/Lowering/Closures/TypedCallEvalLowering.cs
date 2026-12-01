@@ -75,11 +75,18 @@ static class TypedCallEvalLowering
 
     static void MergeNestedResult(BirValueBlock block)
     {
-        while (block.Result.OrDefault() is BirValueBlock inner)
+        // Debug ranges must not hide a producer from its same-frame consumer.
+        // Lift the entry with the prefix, keeping its exit after the result.
+        while (block.Result.OrDefault() is BirValueBlock inner
+            && !(inner.SourceScopeContinuation.OrDefault() && inner.Stmts.OrEmpty().Length == 0))
         {
-            block.Stmts = block.Stmts.OrEmpty().Concat(inner.Stmts.OrEmpty()).ToArray();
+            var prefix = block.Stmts.OrEmpty().ToList();
+            SourceScopeBinding.BeginLifted(inner, prefix);
+            prefix.AddRange(inner.Stmts.OrEmpty());
+            block.Stmts = prefix.ToArray();
             if (!block.Type.HasValue) block.Type = inner.Type;
-            block.Result = inner.Result;
+            block.Result = inner.SourceScope.HasValue
+                ? Field(SourceScopeBinding.FinishLifted(inner, inner.Result.Value)) : inner.Result;
         }
     }
 
@@ -424,6 +431,21 @@ static class TypedCallEvalLowering
             || original.Bindings.Value[0].Id.Value != "producer"
             || ((BirBindingReference)((BirCallStatic)original.Expr.Value).Args.Value[0]).Id.Value != "producer")
             throw new InvalidOperationException("Owning call-plan application mutated its source or retained a plan wrapper");
+        var scoped = new BirValueBlock { Stmts = Array.Empty<IBirStatement>(), Result = new BirValueBlock {
+            SourceScope = "scope:test", Stmts = new IBirStatement[] { new BirVariable {
+                Name = "produced", Type = integer, Init = Effect("once") } }, Result = new BirLocal { Name = "produced" },
+        } };
+        Apply(scoped, _ => false);
+        if (scoped.Stmts.Value is not [BirSourcePoint { Scope.Value.Enter.Value: true }, BirVariable]
+            || scoped.Result.Value is not BirValueBlock { SourceScope.Value: "scope:test", SourceScopeContinuation.Value: true,
+                Stmts.Value.Length: 0, Result.Value: BirLocal { Name.Value: "produced" } }
+            || SourceScopeBinding.Value(scoped.Result.Value) is not BirLocal { Name.Value: "produced" })
+            throw new InvalidOperationException("Source scope blocked same-frame producer flattening or ended before its result");
+        var outlined = SourceScopeBinding.Outline(scoped.Stmts.Value, Effect("replacement"),
+            new IBirStatement[] { SourceScopeBinding.Boundary("scope:test", false) });
+        if (outlined.Caller is not BirValueBlock { SourceScope.Value: "scope:test", SourceScopeContinuation.Value: true }
+            || outlined.Helper is not [BirSourcePoint { Scope.Value.Enter.Value: true }, BirSourcePoint { Scope.Value.Enter.Value: false }])
+            throw new InvalidOperationException("Outlining did not split lexical ranges at its actual physical frame boundary");
         Console.WriteLine("[owning call evaluation] self-test OK (order, address pins, unread effects, independent reads, source isolation)");
     }
 }
