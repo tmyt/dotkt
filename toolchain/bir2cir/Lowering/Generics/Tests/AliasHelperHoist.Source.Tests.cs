@@ -14,6 +14,13 @@ static partial class AliasHelperHoist
         var receiver = (TypeNode.Fqn)ReceiverType("Alias", frame, policy);
         Require(receiver.Args.Cast<TypeNode.Tv>().Select(type => type.I).SequenceEqual(new[] { 0, 1, 2, 3, 4, 5 }),
             "receiver lost binding roles or physical permutation");
+        var storageAlias = new BirClassDefinition { Name = "StorageAlias", Kind = "class",
+            TypeParams = new[] { new BirTypeParameter { Name = "E" } },
+            Methods = Array.Empty<BirFunctionDeclaration>() };
+        var storagePolicy = new GenericRepresentationPolicy(new Dictionary<string, string> {
+            ["StorageAlias"] = "System.Collections.ObjectModel.ReadOnlyCollection" });
+        Require(BuildHelper(storageAlias, "StorageAlias", ReferenceMetadataIndex.Build(Array.Empty<string>()), storagePolicy) == null,
+            "an alias without any Rule3 body must not require a helper receiver frame");
         var ownerVariable = new TypeNode.Tv("type", 0);
         var methodVariable = new TypeNode.Tv("method", 0);
         var callback = new TypeNode.Fn(false, methodVariable, new TypeNode[] { new TypeNode.Tv("type", 1) });

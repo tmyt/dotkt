@@ -1,11 +1,82 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace CollectionFactoryWitness;
 
 public static class CollectionCopyInputs
 {
     public static T NullValue<T>() => default!;
+}
+
+public static class BuilderNativeContracts
+{
+    public static void ArrayElement(object original, object kotlinView, object element)
+    {
+        Require(ReferenceEquals(original, kotlinView), "exact array list view must preserve identity");
+        Require(original is IReadOnlyList<int[]> read && ReferenceEquals(read[0], element), "exact read-only array element");
+        Require(original is IList<int[]> list && list.IsReadOnly && ReferenceEquals(list[0], element), "exact array storage face");
+    }
+
+    public static void List(object original, IReadOnlyList<string> view)
+    {
+        Require(ReferenceEquals(original, view), "list view must retain the compatible original reference");
+        Require(original is IList<string>, "readonly list must retain its native list storage face");
+        var storage = (IList<string>)original;
+        Require(storage.IsReadOnly, "list storage must advertise IsReadOnly");
+        var before = view.ToArray();
+        Blocked(() => storage.Add("added"), "ICollection.Add");
+        Blocked(() => storage[0] = "changed", "IList setter");
+        Require(view.SequenceEqual(before), "list original/view changed after rejected writes");
+    }
+
+    public static void Set(object original, IReadOnlyCollection<string> view)
+    {
+        Require(ReferenceEquals(original, view), "set view must retain the compatible original reference");
+        Require(original is ICollection<string>, "readonly set must retain its native collection storage face");
+        var storage = (ICollection<string>)original;
+        Require(storage.IsReadOnly, "set storage must advertise IsReadOnly");
+        var before = view.ToArray();
+        Blocked(() => storage.Add("added"), "set ICollection.Add");
+        if (original is ISet<string> set) Blocked(() => set.Add("added"), "ISet.Add");
+        Require(view.Count == before.Length && new HashSet<string>(view).SetEquals(before), "set original/view changed after rejected writes");
+    }
+
+    public static void Map(object original, IReadOnlyDictionary<string, string> view)
+    {
+        Require(ReferenceEquals(original, view), "map view must retain the compatible original reference");
+        Require(original is IDictionary<string, string>, "readonly map must retain its native dictionary storage face");
+        var storage = (IDictionary<string, string>)original;
+        var entries = (ICollection<KeyValuePair<string, string>>)storage;
+        Require(entries.IsReadOnly, "dictionary entry storage must advertise IsReadOnly");
+        var before = view.ToArray();
+        var keys = storage.Keys;
+        var values = storage.Values;
+        Require(keys.IsReadOnly && values.IsReadOnly, "map key/value views must advertise IsReadOnly");
+        Blocked(() => storage[before[0].Key] = "changed", "IDictionary setter");
+        Blocked(() => keys.Remove(before[0].Key), "dictionary Keys.Remove");
+        Blocked(() => values.Clear(), "dictionary Values.Clear");
+        if (original is System.Collections.IDictionary raw)
+        {
+            Require(raw.IsReadOnly, "raw dictionary must advertise IsReadOnly");
+            Blocked(() => raw[before[0].Key] = "changed", "raw IDictionary setter");
+        }
+        Require(view.SequenceEqual(before)
+            && before.All(entry => storage.TryGetValue(entry.Key, out var value) && value == entry.Value),
+            "map original/view changed after rejected writes");
+        Require(keys.SequenceEqual(before.Select(entry => entry.Key))
+            && values.SequenceEqual(before.Select(entry => entry.Value)), "retained map key/value views changed after rejected writes");
+    }
+
+    static void Blocked(Action mutation, string operation)
+    {
+        try { mutation(); }
+        catch (NotSupportedException) { return; }
+        throw new InvalidOperationException("Readonly builder result accepted " + operation);
+    }
+
+    static void Require(bool condition, string message)
+    { if (!condition) throw new InvalidOperationException(message); }
 }
 
 // Neither CompilerGenerated nor a raw IEnumerator surface licenses Kotlin's

@@ -1761,6 +1761,7 @@ internal fun trySourceListInsert(receiver: Any, nativeFace: Any, index: Int, ele
     receiver is KotlinListInsertSource && receiver.dotktTrySourceInsert(nativeFace, index, element)
 
 @PublishedApi
+@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IList`1", "System.Runtime")
 internal fun mutableListInsertErased(receiver: Any, index: Int, element: Any?, sourceWitness: Any? = null) {
     val view = erasedMutableListView(receiver, sourceWitness)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) {
