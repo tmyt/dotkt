@@ -44,7 +44,9 @@ static class ConstructorAdapterCarrier
     }
 
     static void HideSourceSpans(BirGraphValue root) => root.Visit(node => {
-        if (node is BirSourcePoint point) point.Span = default;
+        if (node is BirSourcePoint point) { point.Span = default; point.Scope = default; }
+        if (node is BirVariable variable) variable.SourceLocal = default;
+        if (node is BirValueBlock block) { block.SourceScope = default; block.SourceScopeContinuation = default; }
         if (node is not BirAttribute attribute
             || attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName }) return;
         var arguments = attribute.Args.Value;

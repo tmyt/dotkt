@@ -42,6 +42,19 @@ open class ErasedEntries : AbstractList<CursorEntry<Any?>?>() {
     }
 }
 
+open class ErasedMutableEntries : AbstractMutableList<CursorEntry<Any?>?>() {
+    var reads = 0
+    override val size get() = 2
+    @Suppress("UNCHECKED_CAST")
+    override fun get(index: Int): CursorEntry<Any?>? {
+        reads++
+        return if (index == 0) TextEntry as CursorEntry<Any?> else null
+    }
+    override fun set(index: Int, element: CursorEntry<Any?>?): CursorEntry<Any?>? = throw UnsupportedOperationException()
+    override fun add(index: Int, element: CursorEntry<Any?>?) { throw UnsupportedOperationException() }
+    override fun removeAt(index: Int): CursorEntry<Any?>? = throw UnsupportedOperationException()
+}
+
 open class LibraryLazy<T>(override val value: T) : Lazy<T> {
     override fun isInitialized(): Boolean = true
 }

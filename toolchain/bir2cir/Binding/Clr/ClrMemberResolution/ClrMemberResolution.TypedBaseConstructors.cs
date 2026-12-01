@@ -43,7 +43,7 @@ static partial class ClrMemberResolution
                 {
                     var slot = SupertypeGraph.SubstOwnerTvs(metadataBuild ? reference.ParameterTypes[index]
                         : ClrDeclarationMatching.RefTypeOf(refs, localTypes, parameters[index].ParameterType), baseFqn.Args ?? []);
-                    MarkDelegateSlot((BirGraphValue)arguments[index], SubstituteMethodTypeArgs(slot, []), refs, localTypes);
+                    MarkDelegateSlot((BirGraphValue)arguments[index], SubstituteMethodTypeArgs(slot, []), refs, localTypes, metadataBuild);
                 }
                 ctor.DelegationDeclarationId = default;
                 ctor.DelegationNativeKey = default;

@@ -68,6 +68,9 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Nullable n => MapNullable(n),
         DotKt.Bir.TypeNode.Fn fn => FuncType(fn),
         DotKt.Bir.TypeNode.Tv tv => ResolveTv(tv),
+        DotKt.Bir.TypeNode.Fqn { Assembly: not null } f => f.Args is { Length: > 0 }
+            ? ConstructedType(_target.ResolveType(f.Name, f.Assembly), f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())
+            : _target.ResolveType(f.Name, f.Assembly),
         DotKt.Bir.TypeNode.Fqn { Args: null } f => MapType(f.Name),   // reuse the shorthand / bare-FQN resolver
         DotKt.Bir.TypeNode.Fqn f => ConstructGeneric(f.Name, f.Args),
         _ => throw new NotSupportedException($"unencodable CIR type node `{t.GetType().Name}`"),

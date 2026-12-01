@@ -129,7 +129,7 @@ sealed partial class InlineExpansion
 
     static void FlattenCarrierResult(List<IBirStatement> statements, ref IBirExpression result)
     {
-        while (result is BirValueBlock block)
+        while (result is BirValueBlock block && !block.SourceScope.HasValue)
         {
             statements.AddRange(block.Stmts.OrEmpty());
             result = block.Result.OrDefault();

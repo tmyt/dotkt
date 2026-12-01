@@ -7,9 +7,10 @@ using DotKt.Cir;
 
 static partial class InheritedMemberOwnerBinding
 {
-    // Only source owner applications move here. Exact declaration selection,
-    // member signatures, dispatch and result closure remain in the later owner.
-    internal static void ProjectOwners(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references)
+    // Project source owners, including the identity already selected by Kotlin.
+    // Physical member signatures, dispatch and result closure are resolved later.
+    internal static void ProjectOwners(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
+        Func<BirOverride, int, bool> isPublishedDeclaration)
     {
         var shapes = new Dictionary<string, TypeShape>(StringComparer.Ordinal);
         var declarations = new Dictionary<string, BirGraphValue>(StringComparer.Ordinal);
@@ -31,6 +32,15 @@ static partial class InheritedMemberOwnerBinding
                 var arity = shapes[name].TypeParamCount;
                 enclosing = new(name, arity == 0 ? null
                     : Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
+            }
+            if (node is BirCallInstance call && call.Overrides.HasValue
+                && call.Overrides.Value.SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault()) is { } declaredEdge
+                && isPublishedDeclaration(declaredEdge, call.ApplicationTypeArguments.OrEmpty().Length))
+            {
+                // A Kotlin declaration owns this slot. A CLR-backed family, in contrast,
+                // binds using the original static dispatch view, not its redeclaring parent.
+                call.OwnerType = BirGraphValue.CopyType(declaredEdge.Owner.Value);
+                call.DeclarationId = declaredEdge.DeclarationId;
             }
             BindSource(node, shapes, references, enclosing);
             node.VisitChildSlots(slot => Walk(slot.Value, enclosing));

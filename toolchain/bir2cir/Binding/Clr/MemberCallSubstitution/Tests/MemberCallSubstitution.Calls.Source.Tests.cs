@@ -12,6 +12,7 @@ static partial class MemberCallSubstitution
         var oldProperties = _localPropertyAccessors;
         var oldOwners = _localPropertyOwners;
         var oldFactories = _localFactories;
+        var oldIds = _localDeclarationIds;
         try
         {
             _attributeTopLevelOwner = true;
@@ -27,6 +28,49 @@ static partial class MemberCallSubstitution
             BirCallStatic Effect(string name, TypeNode result) => new() { Method = name, Ret = result, Sty = result };
             void Require(bool condition, string message)
             { if (!condition) throw new InvalidOperationException("Typed member calls: " + message); }
+
+            _localDeclarationIds = new HashSet<string> { "local-clear", "local-contains" };
+            foreach (var (member, physical, signature) in new[] {
+                ("clear", "Clear", Array.Empty<TypeNode>()),
+                ("contains", "Contains", new TypeNode[] { integer }),
+            })
+            {
+                var authoredReceiver = new BirLocal { Name = "authored", Sty = new TypeNode.Fqn("Own") };
+                BirCallInstance Authored(string identity) => new() {
+                    OwnerType = new TypeNode.Fqn("Own"), Recv = authoredReceiver, Method = physical,
+                    DeclarationId = identity == null ? default : OptionalField<string>.Of(identity), Sig = signature,
+                    Args = signature.Select(_ => (IBirExpression)new BirConstant {
+                        Type = integer, Value = new BirLiteral.IntegerLiteral(7) }).ToArray(),
+                    Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("Probe.Collection", new TypeNode[] { integer }),
+                        Member = member, Kind = "method", Arity = signature.Length } },
+                };
+                foreach (var identity in new[] { "local-" + member, "referenced-" + member })
+                {
+                    var selectedCall = Authored(identity);
+                    Require(TransformCall(selectedCall, refs, context) == null
+                        && ReferenceEquals(selectedCall.Recv.Value, authoredReceiver) && selectedCall.DeclarationId.Value == identity
+                        && selectedCall.OwnerType.Value is TypeNode.Fqn { Name: "Own" } && selectedCall.Method.Value == physical,
+                        "an exact authored declaration must retain its own slot and receiver, not the mapped ancestor");
+                }
+                var inheritedReference = Authored("referenced-" + member);
+                inheritedReference.OwnerType = new TypeNode.Fqn("Child");
+                Require(TransformCall(inheritedReference, refs, context) == null
+                    && inheritedReference.OwnerType.Value is TypeNode.Fqn { Name: "Child" },
+                    "a selected referenced base declaration must survive until its actual owner is closed");
+                foreach (var identity in new[] { null, "native-" + member })
+                    Require(TransformCall(Authored(identity), refs, context) is BirNativeInstance { Method.HasValue: true } nativeSlot
+                        && nativeSlot.Method.Value == physical,
+                        "an unselected or explicitly mapped native slot must remain available");
+            }
+
+            _localDeclarationIds = new HashSet<string> { "array-object" };
+            var arrayObject = new BirCallInstance { OwnerType = new TypeNode.Fqn("kotlin.Array"), Method = "toString",
+                DeclarationId = "array-object", AnySlot = true, Recv = new BirLocal { Name = "array" },
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
+                Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.Any"),
+                    Member = "toString", Kind = "method", Arity = 0 } } };
+            Require(TransformCall(arrayObject, refs, context) is BirObjectMethod,
+                "an unmatched native-ancestor search must not suppress independent array object lowering");
 
             var parseArguments = new IBirExpression[] { Effect("TextOnce", text), new BirLocal { Name = "result", Sty = integer } };
             var selected = new BirCallStatic { Method = "sameName", DeclarationId = "selected-parse", DeclarationReferencedIntrinsic = true,
@@ -142,6 +186,7 @@ static partial class MemberCallSubstitution
             refs.Dispose();
             _attributeTopLevelOwner = oldAttribute; _isValue = oldValue; _localPropertyAccessors = oldProperties;
             _localPropertyOwners = oldOwners; _localFactories = oldFactories;
+            _localDeclarationIds = oldIds;
         }
         Console.WriteLine("[typed member calls] self-test OK (exact IDs/byref, companion effects, ordered count adaptation, constrained frames, property ownership, scalar readers)");
     }
@@ -149,9 +194,16 @@ static partial class MemberCallSubstitution
 
 sealed partial class ReferenceMetadataIndex
 {
+    sealed class SourceCallsAuthoredReference
+    {
+        public void Clear() { }
+        public bool Contains(int value) => false;
+    }
+
     internal static ReferenceMetadataIndex SourceCallsTestIndex()
     {
-        var index = Build(new[] { typeof(object).Assembly.Location });
+        var authored = typeof(SourceCallsAuthoredReference);
+        var index = Build(new[] { typeof(object).Assembly.Location, authored.Assembly.Location });
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         var real = new TypeNode.Fqn("kotlin.Double");
@@ -160,6 +212,24 @@ sealed partial class ReferenceMetadataIndex
             ("Probe.Collection", "System.Collections.Generic.ICollection`1", "interface"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
         }) { index._ownerAlias[owner] = physical; index._ownerAliasKind[owner] = kind; }
+        index._ownerArity["Probe.Collection"] = 1;
+        index._membersByOwner["Probe.Collection"] = new() {
+            new("Probe.Collection", "clear", 0, "Clear", true, false, ParamTypeNodes: Array.Empty<TypeNode>()),
+            new("Probe.Collection", "contains", 1, "Contains", true, false, ParamTypeNodes: new TypeNode[] { integer }),
+        };
+        foreach (var binding in index._membersByOwner["Probe.Collection"])
+            index._declarationById["native-" + binding.Name] = binding;
+        foreach (var (member, physical, parameters) in new[] {
+            ("clear", "Clear", Array.Empty<TypeNode>()), ("contains", "Contains", new TypeNode[] { integer }),
+        })
+        {
+            var declaration = authored.GetMethod(physical);
+            index._declarationById["referenced-" + member] = new("Own", physical, parameters.Length, null, false, false,
+                ParamTypeNodes: ClrMemberReferences.RefParamsOf(index, null, declaration),
+                ReturnTypeNode: ClrMemberReferences.RefReturnOf(index, null, declaration), IsPublic: true,
+                DeclarationSemanticParams: parameters,
+                DeclarationPhysicalOwner: authored.FullName, MetadataToken: declaration.MetadataToken);
+        }
         index._companionPhysicalOwnerBySemanticType["Probe.Companion"] = "Probe.Carrier";
         index._semanticOwnerByCompanionCarrier["Probe.Carrier"] = "Probe.Math";
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,

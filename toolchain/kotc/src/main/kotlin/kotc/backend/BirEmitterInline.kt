@@ -340,13 +340,14 @@ internal fun BirEmitter.correspondingSupertypeInstantiation(
 	recvType: IrType,
 	ownerClass: IrClass,
 	allowCapturedArguments: Boolean = false,
+	requireUnique: Boolean = false,
 ): IrType? {
 	val recvSimple = recvType as? IrSimpleType ?: return null
 	val builtIns = irBuiltIns ?: return null
 	val ctx = IrTypeSystemContextImpl(builtIns)
 	val state = ctx.newTypeCheckerState(errorTypesEqualToAnything = true, stubTypesEqualToAnything = true)
-	val superType = AbstractTypeChecker.findCorrespondingSupertypes(state, recvSimple, ownerClass.symbol)
-		.firstOrNull() as? IrSimpleType ?: return null
+	val candidates = AbstractTypeChecker.findCorrespondingSupertypes(state, recvSimple, ownerClass.symbol)
+	val superType = (if (requireUnique) candidates.distinct().singleOrNull() else candidates.firstOrNull()) as? IrSimpleType ?: return null
 	// findCorrespondingSupertypes CAPTURES a projected/star owner arg (`Derived<*> : Base<E>` -> `Base<captured>`,
 	// or a star-projected BOUND `S : Slot<*>` -> `Slot<captured>`). Generic-argument rendering preserves the original
 	// projection, but F2A cannot use a top-level existential argument as an invariant dispatch frame. Its callers
@@ -554,7 +555,10 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 			BirInlineCapture(name, captureFieldType(d), value = value,
 				sharedCellType = sharedType, sharedCellTypeParams = sharedParameters)
 	}
-	return BirInlineLambda(parameters, captures, body.toList(), result)
+	val sourceScope = fn.body?.let { sourceLocalScopes.scope(it) }
+	return if (sourceScope == null) BirInlineLambda(parameters, captures, body.toList(), result)
+		else BirInlineLambda(parameters, captures, emptyList(),
+			sourceValueBlock(stmts = body.toList(), result = result).copy(sourceScope = sourceScope))
 }
 
 /** CROSS-MODULE inline of ANY klib stdlib inline+lambda fn taking ANY lambda arg (AXIS ①) — the scope/util fns
@@ -758,7 +762,7 @@ internal fun BirEmitter.emitStackBuffer(call: IrCall): BirExpression {
 	stackBufSubst[bufParam] = BirEmitter.StackBufInfo(ptrName, lenName, elemT)
 	val result = spliceBody(bodyStatements(fn.body), fn.returnType.isUnit() || call.type.isUnit(), pre, fn.symbol)
 	stackBufSubst.remove(bufParam)
-	return sourceValueBlock(stmts = pre.toList(), result = result)
+	return sourceValueBlock(stmts = pre.toList(), result = result).copy(sourceScope = fn.body?.let { sourceLocalScopes.scope(it) })
 }
 
 /** A `StackBuffer<T>` member access (`buf[i]` / `buf[i]=v` / `buf.size`) inside the spliced block -> a stack op. */

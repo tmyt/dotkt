@@ -84,9 +84,13 @@ static partial class SuspendColdLowering
             foreach (var (state, label) in _dispatch) invoke.Add(BrIf(BinEq(FieldOf(StateLabelField, IntTn), IntConst(state)), true, label));
             invoke.Add(new BirExpressionStatement { Expr = ThrowOnFailure() });
             invoke.AddRange(lowered);
-            AssertLocalsResolved(invoke.ToArray());
-            if (_isLambda) types.Add(SmTypeLambda(invoke.ToArray()));
-            else { types.Add(SmType(invoke.ToArray())); methods.Add(ColdEntrySm()); AddNamedWrappers(); }
+            // Resume labels are physical invocation boundaries, not new source
+            // declarations. Never publish a pre-resume slot's default value.
+            var invokeBody = invoke.ToArray();
+            invokeBody = SourceScopeBinding.SplitRangesAtLabels(invokeBody, _dispatch.Select(route => route.label).ToHashSet(), IsSourceOtherFrame);
+            AssertLocalsResolved(invokeBody);
+            if (_isLambda) types.Add(SmTypeLambda(invokeBody));
+            else { types.Add(SmType(invokeBody)); methods.Add(ColdEntrySm()); AddNamedWrappers(); }
             return Finish();
 
             void AddNamedWrappers()
@@ -253,8 +257,10 @@ static partial class SuspendColdLowering
             if (IsSuspendCoroutineCallSource(node)) return (BirGraphValue)EmitSuspendCoroutineCall(node, output);
             if (node is BirValueBlock block && (HasOwnSuspensionSource(block) || EscapesExpression(block)))
             {
+                SourceScopeBinding.BeginLifted(block, output);
                 foreach (var statement in block.Stmts.OrEmpty()) EmitStmt(statement, output);
-                return (BirGraphValue)(block.Result.HasValue ? Rewrite(block.Result.Value, output, expectedType) : MissingValuePlaceholder(expectedType));
+                var result = block.Result.HasValue ? Rewrite(block.Result.Value, output, expectedType) : MissingValuePlaceholder(expectedType);
+                return (BirGraphValue)SourceScopeBinding.FinishLifted(block, result);
             }
             if (IsAwaitMarkerSource(node)) return (BirGraphValue)EmitAwaitPoint(node, output);
             if (node is BirCallStatic or BirCallInstance or BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance
@@ -292,17 +298,20 @@ static partial class SuspendColdLowering
         void EmitCondBranch(IBirExpression branch, List<IBirStatement> output, string name, TypeNode type)
         {
             IBirExpression value;
+            var scope = branch as BirValueBlock;
             if (branch is BirValueBlock block)
             {
+                SourceScopeBinding.BeginLifted(block, output);
                 foreach (var statement in block.Stmts.OrEmpty()) EmitStmt(statement, output);
                 value = block.Result.HasValue ? Rewrite(block.Result.Value, output, type) : NullConst(type);
             }
             else value = Rewrite(branch, output, type);
             switch (value)
             {
-                case BirThrowExpression thrown: output.Add(new BirThrow { Value = thrown.Value }); return;
-                case BirReturnExpression result: output.Add(new BirReturn { Value = result.Value.HasValue ? result.Value : UnitValue() }); return;
+                case BirThrowExpression thrown: output.Add(new BirThrow { Value = OptionalField<IBirExpression>.Of(SourceScopeBinding.FinishLifted(scope, thrown.Value.Value)) }); return;
+                case BirReturnExpression result: output.Add(new BirReturn { Value = OptionalField<IBirExpression>.Of(SourceScopeBinding.FinishLifted(scope, result.Value.OrDefault() ?? UnitValue())) }); return;
             }
+            value = SourceScopeBinding.FinishLifted(scope, value);
             output.Add(_fields.Contains(name) ? SetField(name, value) : new BirSetLocal { Name = name, Value = OptionalField<IBirExpression>.Of(value) });
         }
 
