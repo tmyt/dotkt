@@ -118,22 +118,22 @@ static partial class ForeignStarProjectionBinding
         }
     }
 
-    // Selection facts do not own executable operands. Rendering consumes this
-    // exact reflection selector and its declaration-frame keys.
+    // Selection facts do not own executable operands. Rendering consumes the
+    // selected CLR declaration and its reached view, not a new runtime overload search.
     sealed record ForeignMember(string OpenType, TypeNode DeclaringView, int Token,
-        string RuntimeName, string[] RuntimeParameterKeys, TypeNode DeclarationReturn,
+        string RuntimeName, TypeNode DeclarationReturn,
         bool ReturnsVoid, MethodInfo Method, bool IsField);
 
     static ForeignMember SelectForeignMember(TypeNode.Fqn owner, string sourceName, string propertyAccess,
         string kind, int methodArity, TypeNode[] signature, ReferenceMetadataIndex refs)
     {
         if (refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
-            out var open, out var view, out var token, out var name, out var keys,
+            out var open, out var view, out var token, out var name, out _,
             out var ret, out var isVoid, out var method))
-            return new(open, view, token, name, keys, ret, isVoid, method, false);
+            return new(open, view, token, name, ret, isVoid, method, false);
         if (kind is "clrPropGet" or "clrPropSet"
             && refs.TryForeignStarField(owner, sourceName, out open, out view, out token, out ret))
-            return new(open, view, token, sourceName, null, ret, kind == "clrPropSet", null, true);
+            return new(open, view, token, sourceName, ret, kind == "clrPropSet", null, true);
         throw new NotSupportedException($"bir2cir: cannot bind exact foreign star member `{owner.Name}.{sourceName}`/"
             + $"{signature.Length}<{methodArity}>");
     }
@@ -299,14 +299,14 @@ static partial class ForeignStarProjectionBinding
         }
         ValidateForeignMethod(owner, input.Name, signature, selected.DeclarationReturn, refs);
         var arguments = input.SetValue == null ? input.Arguments : input.Arguments.Append(input.SetValue).ToArray();
+        var definition = SelectMethodDefinition(selected.Method, refs);
         IBirExpression Invoke(string method, TypeNode result, IBirExpression runtimeReceiver, IBirExpression runtimeArguments) =>
-            SourceCall(method, new TypeNode[] { Any, Type, TypeN, Int, String, Int, new TypeNode.Array(String),
-                new TypeNode.Array(Type), new TypeNode.Array(AnyN) }, result,
-                runtimeReceiver, SourceClassRef(new TypeNode.Fqn(selected.OpenType)),
-                (IBirExpression)((BirGraphValue)hint).DeepClone(), SourceInteger(selected.Token), SourceText(selected.RuntimeName),
-                SourceInteger(input.MethodArguments.Length), SourceArray(String, selected.RuntimeParameterKeys.Select(SourceText)),
+            SourceCall(method, new TypeNode[] { Any, TypeN, new TypeNode.Array(Type), new TypeNode.Array(AnyN),
+                new TypeNode.Fqn("System.Reflection.MethodInfo") }, result,
+                runtimeReceiver, (IBirExpression)((BirGraphValue)hint).DeepClone(),
                 SourceArray(Type, input.MethodArguments.Select((type, i) => SourceClassRef(
-                    ClrMemberResolution.RequiresMaterialMethodArgument(selected.Method, i) ? _materialMethodArgument(type) : type))), runtimeArguments);
+                    ClrMemberResolution.RequiresMaterialMethodArgument(selected.Method, i) ? _materialMethodArgument(type) : type))),
+                runtimeArguments, definition);
         var resultPlan = PlanForeignResult(selected.DeclarationReturn, input.Result, owner, refs, input.MethodArguments);
         var (adapterType, target, adapt, projected) = resultPlan;
         if (valueReceiver)
@@ -335,6 +335,25 @@ static partial class ForeignStarProjectionBinding
         if (selected.ReturnsVoid) return runtime;
         if (adapt) return SourceDelegateResult(runtime, adapterType, target, synthesized);
         return IsObjectish(projected) ? runtime : SourceCast(projected, runtime);
+    }
+
+    static BirMethodDefinition SelectMethodDefinition(MethodInfo method, ReferenceMetadataIndex refs)
+    {
+        var declaring = method.DeclaringType;
+        var frame = declaring.GetGenericArguments().Select(parameter => (TypeNode)new TypeNode.Tv(
+            "type", parameter.GenericParameterPosition)).ToArray();
+        var selected = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method, declaring, frame);
+        // Both the signature and the identity argument vector belong to the
+        // definition. An ordinary call would instead carry a caller instantiation.
+        var handleParameters = new TypeNode[] { new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle") };
+        if (!refs.TryResolveStaticMemberSignature("System.Reflection.MethodBase", "GetMethodFromHandle",
+                0, true, handleParameters, null, out _, out var fromHandle, out var owner))
+            throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
+        return new BirMethodDefinition {
+            MemberRef = BirMemberReference.FromPhysical(selected),
+            FromHandleRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, null,
+                fromHandle, MemberRefNode.Kinds.Method, owner, null)),
+        };
     }
 
     static IBirExpression SourceClosedViewHint(IBirExpression receiver, TypeNode.Fqn owner, TypeNode declaringView,

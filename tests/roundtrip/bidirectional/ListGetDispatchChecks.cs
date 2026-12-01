@@ -49,6 +49,24 @@ static class ListGetDispatchChecks
         Equal(3, mutable.Calls);
         Equal(1, mutable.reads);
         Equal("foreign", NativeListGetKt.listGetStar(new List<string> { "foreign" }, 0));
+
+        CheckNativeClassSlot(42);
+        var original = new object();
+        Same(original, CheckNativeClassSlot(original));
+    }
+
+    static object CheckNativeClassSlot<T>(T expected)
+    {
+        var list = new NativeClassWithIndexerDecoy<T> { expected };
+        var result = NativeListGetKt.nativeListGetStar(list, 0);
+        Equal(expected, result);
+        try
+        {
+            NativeListGetKt.nativeListGetStar(list, 1);
+            throw new Exception("Missing selected List<T> bounds exception");
+        }
+        catch (ArgumentOutOfRangeException) { }
+        return result;
     }
 
     static void Equal(object expected, object actual)
@@ -68,6 +86,14 @@ static class ListGetDispatchChecks
 
     sealed class Inherited : NativeGetList { }
     sealed class NativeEntry : CursorEntry<object> { }
+    sealed class NativeClassWithIndexerDecoy<T> : List<T>, IList<T>
+    {
+        T IList<T>.this[int index]
+        {
+            get => throw new Exception("The explicit CLR interface indexer is not the selected class method.");
+            set => throw new NotSupportedException();
+        }
+    }
     sealed class SameFace : ErasedEntries, IReadOnlyList<CursorEntry<object>>
     {
         public int Calls;

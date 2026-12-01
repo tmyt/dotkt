@@ -52,6 +52,7 @@ sealed partial class TypedCirProjection
         BirIsInstance node => ProjectCirIsInstance(node),
         BirInstanceOrNull node => ProjectCirIsInstanceReference(node),
         BirClassReference node => ProjectCirClassReference(node),
+        BirMethodDefinition node => ProjectCirMethodDefinition(node),
         BirRuntimeClass node => ProjectCirGetType(node),
         BirDefaultValue node => ProjectCirDefault(node),
         BirConditional node => ProjectCirConditional(node),
@@ -1012,6 +1013,15 @@ sealed partial class TypedCirProjection
         return new CirClassReference
         {
             Type = Require(value.Type),
+        };
+    }
+
+    internal CirMethodDefinition ProjectCirMethodDefinition(BirMethodDefinition value)
+    {
+        return new CirMethodDefinition
+        {
+            MemberRef = ProjectMemberReference(Require(value.MemberRef)),
+            FromHandleRef = ProjectMemberReference(Require(value.FromHandleRef)),
         };
     }
 

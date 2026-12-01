@@ -4571,6 +4571,24 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirMethodDefinition ReadBirMethodDefinition(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "methodDefinition") throw new FormatException(); break;
+                case "memberRef": break;
+                case "fromHandleRef": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirMethodDefinition at {source.GetPath()}");
+            }
+        return new BirMethodDefinition
+        {
+            MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            FromHandleRef = Field<BirMemberReference>(fields, "fromHandleRef", value => ReadBirMemberReference(value!)),
+        };
+    }
+
     internal static BirNewClr ReadBirNewClr(JsonNode source)
     {
         var fields = source.AsObject();
@@ -5690,6 +5708,7 @@ internal static class BirGraphDom
         "for" => ReadBirFor(source),
         "forRange" => ReadBirForRange(source),
         "conv" => ReadBirConvert(source),
+        "methodDefinition" => ReadBirMethodDefinition(source),
         "newClr" => ReadBirNewClr(source),
         "constrainedCall" => ReadBirConstrainedCall(source),
         "clrGenericStatic" => ReadBirGenericStatic(source),

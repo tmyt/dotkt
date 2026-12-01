@@ -29,6 +29,9 @@ fun listGetString(value: Any): String = (value as List<String>)[0]
 fun listGetObject(value: Any): Any? = (value as List<Any?>)[0]
 fun listGetSize(value: Any): Int = (value as List<*>).size
 
+fun nativeListGetStar(value: Any, index: Int): Any? =
+    (value as System.Collections.Generic.List<*>)[index]
+
 private open class ListGetMiddle : ErasedEntries()
 private class ListGetLeaf : ListGetMiddle() {
     override fun get(index: Int): CursorEntry<Any?>? = super.get(index)

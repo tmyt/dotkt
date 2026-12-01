@@ -42,7 +42,7 @@ TYPE_TAGS = {"fqn", "tv", "star", "projection", "fn", "nullable", "oblivious", "
 MEMBER_REF_KEYS = {"memberRef", "baseCtorRef", "clrOverrideRef", "ctorRef", "addRef", "addRangeRef", "toArrayRef",
                     "enumerableGetRef", "enumerableGetErasedRef", "currentRef", "currentErasedRef", "moveNextRef",
                     "combineRef", "removeRef", "compareExchangeRef", "hasValueRef", "valueRef", "invokeRef", "delegateCtorRef",
-                    "fieldRef", "attributeCtorRef"}
+                    "fieldRef", "attributeCtorRef", "fromHandleRef"}
 
 MEMBER_REF_KINDS = {"method", "ctor", "field", "propertyAccessor", "eventAccessor"}
 
@@ -69,6 +69,7 @@ MEMBER_REF_KIND_BY_CARRIER = {
     "delegateCtorRef": {"ctor"},
     "fieldRef": {"field"},
     "attributeCtorRef": {"ctor"},
+    "fromHandleRef": {"method"},
 }
 
 # These collection operations state the exact external members needed to emit them.
@@ -83,6 +84,7 @@ COLLECTION_TEMPLATE_REFS = {
 # Other operation-local roles whose consumer emits an external operand. These live on the operation rather than
 # on a child expression: a child can be a plain local/field value and therefore has no invocation role of its own.
 REQUIRED_OPERATION_REFS = {
+    "methodDefinition": ("memberRef", "fromHandleRef"),
     "newArrayInit": ("invokeRef",),
     "clrStaticField": ("fieldRef",),
 }
@@ -330,7 +332,7 @@ KINDS = {
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
     "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate",
     "companionValue",                           # #275 BIR-only semantic access; bir2cir resolves the nested carrier.
-    "enumValue", "enumBits", "enumName", "enumValues", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "typeOf", "typeParameterOf", "console",
+    "enumValue", "enumBits", "enumName", "enumValues", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "methodDefinition", "typeOf", "typeParameterOf", "console",
     # §2.7 CALL-EVALUATION PLAN — BIR-only. `callEval` wraps a call in its ordered bindings; `bindRef` is a pure READ
     # of one. bir2cir's CallEvalLowering lowers both (to `var`+`valueBlock`, or to a ctor's `preStmts`) before CIR.
     "callEval", "bindRef",
