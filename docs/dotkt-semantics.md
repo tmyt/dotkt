@@ -3230,8 +3230,12 @@ Current deliberate limits are:
   is not an ordinary Kotlin function or a delegate. Handles can be passed through
   projected CLR APIs and retained in native-signature fields, properties and locals;
   this feature does not add a direct Kotlin call operator for a native pointer;
-- function-pointer handles are unboxed native values, not reified Kotlin objects.
-  Ordinary boxing and checked casts are rejected rather than producing invalid CIL;
+- data and function pointers are unboxed native values, not reified Kotlin objects.
+  They can pass through slots with the same pointer value type; signature modifiers stay on the
+  declaration, not the evaluation stack. Operations requiring an object (including `as?` to an
+  interface, runtime-class lookup, and string interpolation) are rejected during lowering.
+  A native null pointer is not Kotlin's null object reference: obtain or test it through a
+  pointer-typed CLR API instead of returning `null` or comparing the pointer with `null`;
 - signature-only `Required<M,T>`, `Optional<M,T>`, `Array1<T>` through `Array32<T>`
   and `Value<T>` preserve native modifiers, non-vector array ranks and explicit
   value positions. In particular `Value<Unit>` means the Unit class, whereas a
