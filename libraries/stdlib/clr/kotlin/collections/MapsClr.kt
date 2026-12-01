@@ -23,18 +23,18 @@ public actual fun <K, V> mapOf(pair: Pair<K, V>): Map<K, V> = linkedMapOf(pair)
 @SinceKotlin("1.3")
 @kotlin.internal.InlineOnly
 internal actual inline fun <K, V> buildMapInternal(builderAction: MutableMap<K, V>.() -> Unit): Map<K, V> {
-    val map = LinkedHashMap<K, V>()
+    val map = ClrMapBuilder(LinkedHashMap<K, V>())
     builderAction(map)
-    return map
+    return map.build()
 }
 
 @PublishedApi
 @SinceKotlin("1.3")
 @kotlin.internal.InlineOnly
 internal actual inline fun <K, V> buildMapInternal(capacity: Int, builderAction: MutableMap<K, V>.() -> Unit): Map<K, V> {
-    val map = LinkedHashMap<K, V>(mapCapacity(capacity))
+    val map = ClrMapBuilder(LinkedHashMap<K, V>(mapCapacity(capacity)))
     builderAction(map)
-    return map
+    return map.build()
 }
 
 // creates a singleton copy of map, if there is specialization available in target platform, otherwise returns itself

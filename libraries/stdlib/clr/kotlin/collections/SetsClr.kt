@@ -22,16 +22,16 @@ public actual fun <T> setOf(element: T): Set<T> = linkedSetOf(element)
 @SinceKotlin("1.3")
 @kotlin.internal.InlineOnly
 internal actual inline fun <E> buildSetInternal(builderAction: MutableSet<E>.() -> Unit): Set<E> {
-    val set = LinkedHashSet<E>()
+    val set = ClrSetBuilder(LinkedHashSet<E>())
     builderAction(set)
-    return set
+    return set.build()
 }
 
 @PublishedApi
 @SinceKotlin("1.3")
 @kotlin.internal.InlineOnly
 internal actual inline fun <E> buildSetInternal(capacity: Int, builderAction: MutableSet<E>.() -> Unit): Set<E> {
-    val set = LinkedHashSet<E>(mapCapacity(capacity))
+    val set = ClrSetBuilder(LinkedHashSet<E>(mapCapacity(capacity)))
     builderAction(set)
-    return set
+    return set.build()
 }

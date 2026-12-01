@@ -252,8 +252,8 @@ sealed partial class GenericRepresentationPolicy
             !method.FakeOverride.OrDefault() && (method.Attrs.OrDefault() ?? []).Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }),
             (method.Overrides.OrDefault() ?? []).Select(edge => edge.Owner.OrDefault()));
 
-    public bool UsesElementArguments(string owner) =>
-        BindingAlias(owner) == "System.Collections.Generic.List";
+    public bool UsesElementArguments(string owner) => BindingAlias(owner)
+        is "System.Collections.Generic.List" or "System.Collections.ObjectModel.ReadOnlyCollection";
 
     public NullableRepresentationFrame.Role ApplicationRole(string owner, NullableRepresentationFrame.Role role) =>
         UsesElementArguments(owner) ? role switch {
@@ -378,11 +378,18 @@ sealed partial class GenericRepresentationPolicy
         var policy = new GenericRepresentationPolicy(new Dictionary<string, string> {
             ["kotlin.collections.Map"] = "System.Collections.Generic.IDictionary",
             ["kotlin.collections.Collection"] = "System.Collections.Generic.IReadOnlyCollection",
+            ["MutableStorage"] = "System.Collections.Generic.List",
+            ["ReadOnlyStorage"] = "System.Collections.ObjectModel.ReadOnlyCollection",
         });
         if (!policy.UsesNativeOwnerSlots("kotlin.collections.Map`2")
             || !policy.UsesNativeOwnerSlots("kotlin.collections.Collection`1")
             || policy.UsesNativeOwnerSlots("Unrelated`1"))
             throw new InvalidOperationException("Native owner roles must use the selected alias identity, including exact metadata owners");
+        if (!policy.UsesElementArguments("MutableStorage") || !policy.UsesElementArguments("ReadOnlyStorage")
+            || policy.UsesElementArguments("kotlin.collections.Collection")
+            || policy.ApplicationRole("ReadOnlyStorage", NullableRepresentationFrame.Role.Ordinary) != NullableRepresentationFrame.Role.Element
+            || policy.ApplicationRole("ReadOnlyStorage", NullableRepresentationFrame.Role.Nullable) != NullableRepresentationFrame.Role.NullableElement)
+            throw new InvalidOperationException("Mutable and readonly native list storage must share element frames, not all collection interfaces");
         var root = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
         {"fileClass":"BindingRoles","methods":[
           {"name":"choose","declarationId":"choose","typeParams":[{"name":"T"}],"params":[

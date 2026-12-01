@@ -1,6 +1,11 @@
 using EqualityInterop;
 
 object value = new();
+int[] element = [1, 2];
+var published = EqualityKt.publishedArrayList(element);
+if (published is not IList<int[]> { IsReadOnly: true } || published is not IReadOnlyList<int[]> readOnly
+    || !ReferenceEquals(readOnly[0], element))
+    throw new Exception("Completed generic list lost its native array element or read-only face");
 if (!EqualityKt.opaqueEquals(value, value) || EqualityKt.opaqueEquals(value, new object())
     || !EqualityKt.opaqueEquals(null, null) || EqualityKt.opaqueHash(value) != value.GetHashCode())
     throw new Exception("Ordinary Object slots");

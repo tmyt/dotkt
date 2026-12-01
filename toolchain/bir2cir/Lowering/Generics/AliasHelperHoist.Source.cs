@@ -75,7 +75,7 @@ static partial class AliasHelperHoist
         if (declaration.Kind.OrDefault() != "class") return null;
         var frame = NullableRepresentationViews.TypeFacts((BirGraphValue)declaration)?.NullableFrame
             ?? new NullableRepresentationFrame(declaration.TypeParams.OrEmpty().Length, Array.Empty<int>());
-        var receiver = ReceiverType(declaration.Name.Value, frame, representations);
+        TypeNode receiver = null;
         var inlineValue = declaration.Mods.OrDefault()?.Value.OrDefault() == true;
         var methods = new List<BirFunctionDeclaration>();
         foreach (var method in declaration.Methods.OrEmpty())
@@ -90,7 +90,8 @@ static partial class AliasHelperHoist
             // neither those nor native-array object slots use this helper ABI.
             if (UsesNativeArrayObjectSlot(owner, objectSlot) || inlineValue && objectSlot) continue;
             if (refs.IsRule3Member(owner, method.Name.Value))
-                methods.Add(HoistMethod(method, declaration.TypeParams.OrDefault(), receiver));
+                methods.Add(HoistMethod(method, declaration.TypeParams.OrDefault(),
+                    receiver ??= ReceiverType(declaration.Name.Value, frame, representations)));
         }
         if (methods.Count == 0) return null;
         return new BirClassDefinition { Name = ReferenceMetadataIndex.HelperTypeName(owner), Kind = "class",
