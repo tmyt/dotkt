@@ -232,6 +232,15 @@ class MutableListMutationTests {
         val genericFailure = GenericFailureList()
         checkAppendFailure(genericFailure, genericFailure.Failure, true)
         check(genericFailure.Writes == 1 && genericFailure.Count == 2)
+
+        // The same receiver has a separately implemented collection interface.
+        // Selecting the class must append to its storage and return true.
+        val classView = (genericFailure as Any) as ArrayList<Int>
+        var evaluation = ""
+        fun receiver(): ArrayList<Int> { evaluation += "r"; return classView }
+        fun element(): Int { evaluation += "e"; return 71 }
+        check(receiver().add(element()) && evaluation == "re")
+        check(classView.size == 3 && classView[2] == 71 && genericFailure.Writes == 1)
     }
 
     @TestAttribute fun nativeFailuresKeepIdentityAndEvaluateInputsOnce() {

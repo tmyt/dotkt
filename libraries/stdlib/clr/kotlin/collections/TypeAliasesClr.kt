@@ -6,8 +6,8 @@
 // CLR collection aliases and platform implementations. Null-capable map actuals live in HashMapsClr.kt.
 // Native collection aliases bind to their BCL counterparts (List / HashSet). Members with a
 // clean 1:1 BCL equivalent carry `@ClrIntrinsic("<member>")` and keep a `TODO` body (pure metadata, never emitted).
-// Members with no 1:1 equivalent (containsAll/addAll/iterator/subList/keys/entries, plus the return-the-old-element
-// `set`/`removeAt` wrappers) carry a REAL Kotlin body (Rule 3): it must use only the intrinsic siblings.
+// Members with no 1:1 equivalent (containsAll/addAll/iterator/subList/keys/entries, plus the Kotlin result wrappers
+// for `add`/`set`/`removeAt`) carry a REAL Kotlin body (Rule 3): it must use only the intrinsic siblings.
 
 @file:Suppress("ACTUAL_WITHOUT_EXPECT", "NO_ACTUAL_FOR_EXPECT", "UNCHECKED_CAST", "NOTHING_TO_INLINE", "NO_ACTUAL_CLASS_MEMBER_FOR_EXPECTED_CLASS")
 
@@ -53,15 +53,16 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
 
     // From MutableList
 
+    // List<E>.Add is void. The Kotlin class operation always changes the list on normal return.
     @kotlin.clr.ClrIntrinsic("Add")
-    actual override fun add(element: E): Boolean = TODO("clr binding should be implemented")
+    private fun nativeAdd(element: E) { TODO("clr binding should be implemented") }
+    actual override fun add(element: E): Boolean {
+        nativeAdd(element)
+        return true
+    }
+
     @kotlin.clr.ClrIntrinsic("Remove")
     actual override fun remove(element: E): Boolean = TODO("clr binding should be implemented")
-    // NOTE: `add` binds to the BCL `List<T>.Add`, which returns VOID (Kotlin's `MutableList.add` returns Boolean — always
-    // `true` for a list). So `add(element)` may only be used as a STATEMENT here (its result is absent on the CLR stack);
-    // consuming its return (`if (add(e)) …`) emits a `brfalse` over an empty stack -> InvalidProgram. Every element is
-    // always appended, so `modified` is simply whether the loop ran at all. (MutableSet.addAll below CAN consume the
-    // boolean — HashSet<T>.Add returns bool.)
     // ArrayList IS `System.Collections.Generic.List<E>` (@ClrTypeAlias), so no TypeDef is emitted for it and it can
     // never carry the compiler-authored Kotlin slot interfaces — every receiver of this class takes the BCL default.
     // Forward to that single implementation instead of restating the same algorithm here.
