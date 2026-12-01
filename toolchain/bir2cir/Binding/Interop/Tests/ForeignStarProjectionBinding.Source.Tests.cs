@@ -40,18 +40,18 @@ static partial class ForeignStarProjectionBinding
             && loweredClassifier.Result.Value is BirConditional { Then.Value: BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: true } } },
             "nullable classifier did not capture its original operand once before the null branch");
         Require(refs.TryForeignStarMethod(list, "get_Count", null, 0, Array.Empty<TypeNode>(),
-            out _, out _, out var token, out _, out _, out _, out _, out _), "actual framework Count was not selectable");
+            out _, out _, out _, out _), "actual framework Count was not selectable");
         foreach (var element in new TypeNode[] { new TypeNode.Nullable(String), new TypeNode.Nullable(Int) })
         {
             var collection = new TypeNode.Fqn("System.Collections.Generic.ICollection", new[] { element });
             foreach (var member in new[] { "Remove", "Contains" })
             {
                 Require(refs.TryForeignStarMethod(collection, member, null, 0, new[] { element },
-                    out _, out _, out _, out var selectedName, out _, out _, out _, out _)
-                    && selectedName == member, "closed nullable owner slot was peeled before substitution");
+                    out _, out _, out _, out var selected)
+                    && selected.Name == member, "closed nullable owner slot was peeled before substitution");
                 Require(!refs.TryForeignStarMethod(collection, member, null, 0,
                     new TypeNode[] { new TypeNode.Fqn("System.Guid") },
-                    out _, out _, out _, out _, out _, out _, out _, out _),
+                    out _, out _, out _, out _),
                     "nullable owner substitution admitted an unrelated parameter type");
             }
         }
@@ -59,24 +59,28 @@ static partial class ForeignStarProjectionBinding
         foreach (var argument in new TypeNode[] { new TypeNode.Star(), new TypeNode.Projection("in", String) })
             Require(refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IEqualityComparer", new[] { argument }),
                 "Equals", null, 0, new TypeNode[] { annotatedOwnerSlot, annotatedOwnerSlot },
-                out _, out _, out _, out _, out _, out _, out _, out _),
+                out _, out _, out _, out _),
                 "nullable annotation hid an already-selected owner slot's declaration identity");
         Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.IDictionary", new TypeNode[] { String, Int }),
             "ContainsKey", null, 0, new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("type", 1)) },
-            out _, out _, out _, out _, out _, out _, out _, out _),
+            out _, out _, out _, out _),
             "annotated distinct owner slots were conflated");
         Require(!refs.TryForeignStarMethod(new TypeNode.Fqn("System.Collections.Generic.ICollection", new TypeNode[] { new TypeNode.Nullable(Int) }),
-            "Remove", null, 0, new[] { Int }, out _, out _, out _, out _, out _, out _, out _, out _),
+            "Remove", null, 0, new[] { Int }, out _, out _, out _, out _),
             "nullable value construction was conflated with its nonnullable argument");
         foreach (var statement in statements.Skip(2))
         {
             var expression = ((BirExpressionStatement)statement).Expr.Value;
             var runtime = (BirCallStatic)((BirCast)expression).E.Value;
-            Require(runtime.Method.Value == "starProjectionInvoke" && runtime.Args.Value.Length == 9
-                && runtime.Args.Value[2] is BirClassReference { Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] } }
-                && runtime.Args.Value[3] is BirConstant { Value.Value: BirLiteral.IntegerLiteral number } && number.Value == token
-                && runtime.Sig.Value.Length == 9 && runtime.Sig.Value[6] is TypeNode.Array { Elem: TypeNode.Fqn { Name: "kotlin.String" } },
-                "reflection descriptor lost its selected native token, exact preferred view, or runtime signature");
+            Require(runtime.Method.Value == "starProjectionInvoke" && runtime.Sig.Value.Length == 5
+                && runtime.Args.Value is [_, BirClassReference {
+                    Type.Value: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] } }, _, _,
+                    BirMethodDefinition {
+                        MemberRef.Value: { Name: "get_Count", DeclaringType: TypeNode.Fqn {
+                            Name: "System.Collections.Generic.List`1", Args: [TypeNode.Tv { Scope: "type", I: 0 }] } },
+                        FromHandleRef.Value.Name: "GetMethodFromHandle",
+                    }],
+                "reflection descriptor lost its open MethodDef or exact preferred view");
         }
         Require(_closedViewHints["preferred"] == exactList && _bindProjectedHelpers == false,
             "typed initial capture changed the closed-view hint or enabled late-only helper binding");

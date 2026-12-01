@@ -12,9 +12,13 @@ import System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes
 @PublishedApi
 internal interface StarProjectionModule
 
+@kotlin.clr.ClrTypeAlias("System.Reflection.MemberInfo")
+@PublishedApi
+internal interface StarProjectionMember
+
 @kotlin.clr.ClrTypeAlias("System.Reflection.MethodInfo")
 @PublishedApi
-internal interface StarProjectionMethod {
+internal interface StarProjectionMethod : StarProjectionMember {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "ReturnType")
     val returnType: StarProjectionType
 
@@ -169,6 +173,9 @@ internal interface StarProjectionType {
 
     @kotlin.clr.ClrIntrinsic("GetMethods")
     fun getMethods(): Array<StarProjectionMethod>
+
+    @kotlin.clr.ClrIntrinsic("GetMemberWithSameMetadataDefinitionAs")
+    fun closeMember(definition: StarProjectionMember): StarProjectionMember
 
     @kotlin.clr.ClrIntrinsic("GetMethods")
     fun getMethods(flags: StarProjectionBindingFlags): Array<StarProjectionMethod>
@@ -456,33 +463,17 @@ private fun starProjectionCloneValueIntrinsic(value: Any): Any = TODO("clr bindi
 @PublishedApi
 internal fun starProjectionInvoke(
     receiver: Any,
-    openGenericType: StarProjectionType,
     closedViewHint: StarProjectionType?,
-    metadataToken: Int,
-    memberName: String,
-    methodArity: Int,
-    parameterTypeKeys: Array<String>,
     methodTypeArguments: Array<StarProjectionType>,
     arguments: Array<Any?>,
+    definition: StarProjectionMethod,
 ): Any? {
+    val openGenericType = checkNotNull(definition.declaringType)
     val closedOwner = starProjectionClosedView(receiver.starProjectionRuntimeType(), openGenericType, closedViewHint)
         ?: throw ClassCastException("Value is not an instance of " + openGenericType.fullName)
-    // Resolve against the runtime OPEN definition first. Its signature still contains owner type parameters, so the
-    // compile-time declaration key remains comparable even when the receiver is G<String>. The chosen open member's
-    // runtime token then maps one-to-one to its substituted MethodInfo on the closed receiver view. This also prevents
-    // a ref.dll token that happens to identify a DIFFERENT implementation member from being accepted accidentally.
-    val openMethod = starProjectionOpenMethod(openGenericType, metadataToken, memberName,
-        methodArity, parameterTypeKeys)
-    var target: StarProjectionMethod? = null
-    for (candidate in closedOwner.getMethods()) {
-        if (candidate.metadataToken == openMethod.metadataToken && candidate.module == openMethod.module) {
-            target = candidate
-            break
-        }
-    }
-    var method = target ?: throw IllegalStateException(
-        "Missing star-projection member " + openGenericType.fullName + " token " + metadataToken
-    )
+    // The reachable caller supplies the exact MethodDef. Only its enclosing
+    // view is dynamic; no names, numeric tokens, or argument types select it.
+    var method = closedOwner.closeMember(definition) as StarProjectionMethod
     if (methodTypeArguments.size != 0) method = method.makeGenericMethod(methodTypeArguments)
     try {
         return method.invoke(receiver, arguments)
@@ -504,7 +495,7 @@ internal fun starProjectionInvokeStaticHelper(
     receiverIndex: Int,
     arguments: Array<Any?>,
 ): Any? {
-    val method = starProjectionOpenMethod(declaringType, metadataToken, memberName,
+    val method = starProjectionOpenMethod(declaringType, memberName,
         authoredTypeArguments.size, parameterTypeKeys)
     val parameters = method.getParameters()
     if (!method.isStatic || parameters.size != arguments.size)
@@ -574,7 +565,7 @@ private fun starProjectionCloseIntersection(
     val flags = StarProjectionBindingFlags.DECLARED_INSTANCE_STATIC_PUBLIC_NON_PUBLIC
     val definition = if (metadataToken == 0) open.getMethods(flags).single {
         it.name == memberName && it.getGenericArguments().size == authored.size
-    } else starProjectionOpenMethod(open, metadataToken, memberName, authored.size, parameterTypeKeys, true)
+    } else starProjectionOpenMethod(open, memberName, authored.size, parameterTypeKeys, true)
     var selected = definition
     if (open != declaringType) {
         var closed: StarProjectionMethod? = null
@@ -764,7 +755,7 @@ internal fun starProjectionInvokeCapturedHelper(
     capturePlan: IntArray?,
     arguments: Array<Any?>,
 ): Any? {
-    val method = starProjectionOpenMethod(declaringType, metadataToken, memberName,
+    val method = starProjectionOpenMethod(declaringType, memberName,
         authoredTypeArguments.size, parameterTypeKeys)
     val parameters = method.getParameters()
     if (!method.isStatic || parameters.size != arguments.size)
@@ -808,18 +799,13 @@ internal class StarProjectionInvocationOutcome(
 @PublishedApi
 internal fun starProjectionInvokeCaptured(
     receiver: Any,
-    openGenericType: StarProjectionType,
     closedViewHint: StarProjectionType?,
-    metadataToken: Int,
-    memberName: String,
-    methodArity: Int,
-    parameterTypeKeys: Array<String>,
     methodTypeArguments: Array<StarProjectionType>,
     arguments: Array<Any?>,
+    definition: StarProjectionMethod,
 ): StarProjectionInvocationOutcome = try {
     StarProjectionInvocationOutcome(
-        starProjectionInvoke(receiver, openGenericType, closedViewHint, metadataToken, memberName, methodArity,
-            parameterTypeKeys, methodTypeArguments, arguments),
+        starProjectionInvoke(receiver, closedViewHint, methodTypeArguments, arguments, definition),
         null,
     )
 } catch (failure: Throwable) {
@@ -840,17 +826,12 @@ internal fun starProjectionInvocationUnit(outcome: StarProjectionInvocationOutco
 @PublishedApi
 internal fun starProjectionInvokeUnit(
     receiver: Any,
-    openGenericType: StarProjectionType,
     closedViewHint: StarProjectionType?,
-    metadataToken: Int,
-    memberName: String,
-    methodArity: Int,
-    parameterTypeKeys: Array<String>,
     methodTypeArguments: Array<StarProjectionType>,
     arguments: Array<Any?>,
+    definition: StarProjectionMethod,
 ) {
-    starProjectionInvoke(receiver, openGenericType, closedViewHint, metadataToken, memberName, methodArity,
-        parameterTypeKeys, methodTypeArguments, arguments)
+    starProjectionInvoke(receiver, closedViewHint, methodTypeArguments, arguments, definition)
 }
 
 // A member result can itself be a delegate whose closed generic signature contains the hidden owner argument.
@@ -1058,13 +1039,11 @@ internal fun starProjectionSetField(
 
 private fun starProjectionOpenMethod(
     openGenericType: StarProjectionType,
-    metadataToken: Int,
     memberName: String,
     methodArity: Int,
     parameterTypeKeys: Array<String>,
     includeNonPublic: Boolean = false,
 ): StarProjectionMethod {
-    var tokenMatch: StarProjectionMethod? = null
     var structuralMatch: StarProjectionMethod? = null
     val methods = if (includeNonPublic) openGenericType.getMethods(StarProjectionBindingFlags.DECLARED_INSTANCE_STATIC_PUBLIC_NON_PUBLIC)
         else openGenericType.getMethods()
@@ -1084,15 +1063,14 @@ private fun starProjectionOpenMethod(
             index++
         }
         if (!matches) continue
-        if (candidate.metadataToken == metadataToken && candidate.module == openGenericType.module)
-            tokenMatch = candidate
         if (structuralMatch != null) throw IllegalStateException(
             "Ambiguous star-projection member " + openGenericType.fullName + "." + memberName
         )
         structuralMatch = candidate
     }
-    return tokenMatch ?: structuralMatch ?: throw IllegalStateException(
-        "Missing star-projection member " + openGenericType.fullName + " token " + metadataToken
+    return structuralMatch ?: throw IllegalStateException(
+        "Missing star-projection method " + openGenericType.fullName + "." + memberName +
+            " with arity " + methodArity + " and parameter types " + parameterTypeKeys.joinToString(", ")
     )
 }
 

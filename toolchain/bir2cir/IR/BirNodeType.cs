@@ -57,6 +57,7 @@ static class BirNodeType
             BirSpreadConcat value => Array(value.Elem.OrDefault()),
             BirEnumValues value => Array(value.Type.OrDefault()),
             BirClassReference or BirRuntimeClass => new TypeNode.Fqn("System.Type"),
+            BirMethodDefinition => new TypeNode.Fqn("System.Reflection.MethodInfo"),
             BirStackAsSpan value => value.Elem.OrDefault() is { } element
                 ? new TypeNode.Fqn("System.Span", new[] { element }) : null,
             BirStackAllocation => new TypeNode.Fqn("dotkt$stackptr"),

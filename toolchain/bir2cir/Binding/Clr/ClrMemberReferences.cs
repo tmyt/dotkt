@@ -61,7 +61,7 @@ static class ClrMemberReferences
     }
 
     internal static MemberRefNode MemberRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member, string kind, Type openOwner, TypeNode[] ownerArgs,
-        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null)
+        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null, bool exactSignature = false)
     {
         member = OpenDeclarationOf(member);
         // The SHIPPED declaration when the member's assembly has a separate one; otherwise the member itself.
@@ -72,6 +72,7 @@ static class ClrMemberReferences
         var method = shipped as MethodInfo ?? member as MethodInfo;
         if (ctor == null && member as MethodInfo == null)
             throw new InvalidOperationException($"bir2cir: cannot reference '{member}' — neither a method nor a constructor");
+        var exact = exactSignature ? references.MetadataMethodSignature(shipped) : null;
         var node = new MemberRefNode(
             Kind: kind,
             Assembly: PhysicalAssemblyOf(references, member),
@@ -80,9 +81,9 @@ static class ClrMemberReferences
             GenericArity: member.IsGenericMethod ? member.GetGenericArguments().Length : 0,
             ReturnType: ctor != null
                 ? MemberRefNode.Void
-                : RefReturnOf(references, localTypes, method),
+                : exact?.Return ?? RefReturnOf(references, localTypes, method),
             CallingConvention: ConventionOf(member),
-            ParameterTypes: RefParamsOf(references, localTypes, shipped));
+            ParameterTypes: exact?.Parameters ?? RefParamsOf(references, localTypes, shipped));
         ValidateDeclaringArity(references, member, node.DeclaringType);
         node.Validate();
         if (node.ParameterTypes.Any(t => SignatureValueTypes.Of(t) is TypeNode.ByRef))

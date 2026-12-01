@@ -1632,22 +1632,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Resolve one exact public CLR member used through a Kotlin star-projected FOREIGN generic. There is no CLR
     // nominal type for G<*>, so ForeignStarProjectionBinding dispatches through the stdlib reflection runtime. The
-    // compiler still owns overload resolution: it supplies the declaring generic definition and exact declaration
-    // identity (token plus a structural key for ref.dll/runtime twins), and the runtime only maps that definition
-    // onto the receiver's constructed type. Runtime argument values never participate in overload selection.
+    // compiler still owns overload resolution: it supplies the exact selected declaration, which the runtime
+    // only maps onto the receiver's constructed type. Runtime values never participate in overload selection.
     // DotKt-authored generics are excluded because their compiler-generated existential metadata is the
     // authoritative, reflection-free ABI.
     public bool TryForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
         int methodArity, IReadOnlyList<TypeNode> callSignature,
-        out string openDeclaringType, out TypeNode declaringView, out int metadataToken, out string runtimeName,
-        out string[] runtimeParameterKeys, out TypeNode declarationReturn, out bool returnsVoid,
+        out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
         out MethodInfo selectedDeclaration)
     {
-        openDeclaringType = null;
         declaringView = null;
-        metadataToken = 0;
-        runtimeName = null;
-        runtimeParameterKeys = null;
         declarationReturn = null;
         returnsVoid = false;
         selectedDeclaration = null;
@@ -1727,11 +1721,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (openDeclaration == null) return false;
         selectedDeclaration = openDeclaration;
-        openDeclaringType = ExactPhysicalMetadataName(declaring);
-        metadataToken = openDeclaration.MetadataToken;
-        runtimeName = openDeclaration.Name;
-        runtimeParameterKeys = openDeclaration.GetParameters()
-            .Select(parameter => ForeignStarRuntimeTypeKey(parameter.ParameterType)).ToArray();
         declarationReturn = DeclarationTypeNode(selected.ReturnType, nominalDelegates: true);
         // `selected` belongs to MetadataLoadContext. Its System.Void Type is not reference/equality-compatible
         // with the runtime's typeof(void), even though both have the same CLR identity; compare metadata names.
@@ -1739,10 +1728,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // Metadata tokens are the fastest exact identity when compile-time and runtime modules are the same physical
-    // image. Reference assemblies are allowed to assign different tokens from their implementation twin, however.
-    // Carry this structural declaration key as the exact fallback; the runtime compares the selected declaration's
-    // name/arity/parameter TYPES and never chooses an overload from runtime argument values.
+    // Structural type identity used by reflective bindings with no direct definition operand.
     internal static string ForeignStarRuntimeTypeKey(Type type)
     {
         if (type.IsGenericParameter)

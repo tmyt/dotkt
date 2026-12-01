@@ -19,6 +19,11 @@ public sealed class RefLikeConstrainedTarget<T> where T : allows ref struct
 {
 }
 
+public sealed class StarMethodOwner<T>
+{
+    public U Echo<U>(U value) => value;
+}
+
 #pragma warning disable CS0693 // Deliberately probe legal repeated metadata names across a nested generic frame.
 public sealed class RepeatedGenericOuter<T>
 {

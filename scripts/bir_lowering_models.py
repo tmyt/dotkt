@@ -294,6 +294,7 @@ def outputs(root, definitions):
 
     def is_child(field):
         field = base(field)
+        if field.get("x-dotkt-csharp-codec"): return False
         if field.get("type") == "array": return is_child(field["items"])
         return bool(refkey(field)) and refkey(field) not in {"type", "literalValue", *source_records}
 
