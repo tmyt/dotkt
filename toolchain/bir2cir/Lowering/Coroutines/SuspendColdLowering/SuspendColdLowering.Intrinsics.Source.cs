@@ -58,10 +58,14 @@ static partial class SuspendColdLowering
                 output.Add(SetField(StateLabelField, IntConst(state)));
                 if (body != null)
                 {
+                    var scope = SourceScopeBinding.InlineBody(body);
+                    body = scope.Stmts.Value;
+                    SourceScopeBinding.BeginLifted(scope, output);
+                    var last = SourceScopeBinding.LastExecutable(body);
                     tail = Suspended();
                     for (var index = 0; index < body.Length; index++)
                     {
-                        if (index == body.Length - 1 && body[index] is BirReturn returned)
+                        if (index == last && body[index] is BirReturn returned)
                         {
                             tail = returned.Value.OrDefault() ?? NullConst(AnyTn);
                             returned.Value = default;
@@ -69,6 +73,7 @@ static partial class SuspendColdLowering
                         else EmitStmt((IBirStatement)SubstBlock((BirGraphValue)body[index], captures, parameter, StateMachineSelf, closure), output);
                     }
                     tail = (IBirExpression)SubstBlock((BirGraphValue)tail, captures, parameter, StateMachineSelf, closure);
+                    tail = SourceScopeBinding.FinishLifted(scope, tail);
                 }
                 else tail = InvokeStoredBlock(argument, blockType, StateMachineSelf());
             }

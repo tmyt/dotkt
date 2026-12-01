@@ -88,6 +88,7 @@ sealed partial class Emitter
             // MethodDebugInformation is indexed by MethodDef, including bodyless and synthetic methods.
             symbols.AddMethodDebugInformation(default, default);
         }
+        WriteSourceLocals(symbols, assembly, image);
         var builder = new PortablePdbBuilder(symbols, rows, entryPoint, _ => id);
         var pdb = new BlobBuilder();
         builder.Serialize(pdb);
