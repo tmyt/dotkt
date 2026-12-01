@@ -246,7 +246,11 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     if (left === right) return true
     if (right === null || right.starProjectionRuntimeType().isArray) return false
     val leftView = equalityView(left, family, storage) ?: return false
-    val rightView = equalityView(right, family, null) ?: return false
+    val rightView = equalityView(right, family, null)
+    if (rightView == null) {
+        if (family == 0 && right is KotlinListReadSlots) return nativeListEqualsSourceList(left, leftView, right)
+        return false
+    }
     if (equalityCount(left, leftView) != equalityCount(right, rightView)) return false
     if (family == 2) return mapStructuralEquals(left, leftView, right, rightView)
     val enumerateFirst = projectedFamilyEnumeratorMethod(leftView)
@@ -283,14 +287,37 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
     }
 }
 
+private fun nativeListEqualsSourceList(left: Any, leftView: StarProjectionType,
+    right: KotlinListReadSlots): Boolean {
+    if (equalityCount(left, leftView) != right.dotktSourceSize()) return false
+    val selected = projectedFamilyEnumeratorMethod(leftView)
+    val own = (invokeEquality(selected, left, equalityNoArguments)
+        ?: throw IllegalStateException("Collection GetEnumerator returned null")) as ClrRawEnumerator
+    try {
+        val current = projectedEnumeratorCurrent(own, selected)
+        val peer = right.dotktSourceIterator() as Iterator<*>
+        while (own.MoveNext()) if (!kotlinEquals(current.current(), peer.next())) return false
+        return true
+    } finally { disposeEnumerator(own) }
+}
+
 internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<*>): Boolean {
     val count = left.size
     if (right is KotlinListClassifier) {
-        // A CLR subclass can add unrelated interfaces to a Kotlin skeletal
-        // implementation. The Kotlin declaration still owns size and iterator.
         val skeletal = right as? AbstractCollection<*>
-        if (count != (if (skeletal != null) skeletal.size else right.size)) return false
-        val peer = if (skeletal != null) skeletal.iterator() else right.iterator()
+        val source: KotlinListReadSlots? =
+            if (skeletal == null && right is KotlinListReadSlots && equalityView(right, 0, null) == null) right else null
+        val size = when {
+            skeletal != null -> skeletal.size
+            source != null -> source.dotktSourceSize()
+            else -> right.size
+        }
+        if (count != size) return false
+        val peer = when {
+            skeletal != null -> skeletal.iterator()
+            source != null -> source.dotktSourceIterator() as Iterator<*>
+            else -> right.iterator()
+        }
         val own = left.iterator()
         while (own.hasNext()) if (!kotlinEquals(own.next(), peer.next())) return false
         return true
