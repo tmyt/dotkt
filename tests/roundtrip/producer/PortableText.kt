@@ -9,6 +9,11 @@ fun textVector(value: StringBuilder): Array<CharSequence> = arrayOf<CharSequence
 fun echoTextVector(values: Array<CharSequence>): Array<CharSequence> = values
 fun writeTextVector(values: Array<CharSequence>, value: StringBuilder) { values[0] = value }
 fun capitalizedText(value: String): String = value.capitalize()
+fun uppercaseText(value: String): String = value.uppercase()
+fun lowercaseText(value: String): String = value.lowercase()
+fun titlecaseCharacter(value: Char): String = value.titlecase()
+fun savedUppercase(): (String) -> String = String::uppercase
+inline fun inlineLowercase(value: String): String = value.lowercase()
 fun controlCharacter(value: Char): Boolean = value.isISOControl()
 fun savedReplacement(): (String, String, String, Boolean) -> String = String::replace
 class SavedText(val value: CharSequence?)

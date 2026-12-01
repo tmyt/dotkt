@@ -62,11 +62,27 @@ assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is True
 assert calls[0]["sig"] == [carrier] and calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}
 source_carrier = {"t": "fqn", "name": "NativeDefaultListSource$star"}
 exact_view = {"t": "fqn", "name": "System.IComparable`1", "args": [source_carrier]}
-hints = [node for node in objects(consumer) if node.get("k") == "classRef"
-         and node.get("type") == exact_view]
-assert len(hints) == 1
 source_interface = next(item for item in consumer["types"] if item["name"] == "NativeDefaultListSource")
 assert exact_view in source_interface["interfaces"]
+# The directly selected Kotlin declaration must retain its own operational
+# slot, not become a native comparison helper with an exact-view hint.
+source_methods = [method for method in source_interface["methods"]
+                  if any(identity.get("name") == "compareTo"
+                         for identity in carriers(method, "KotlinDeclarationIdentity"))]
+assert len(source_methods) == 1
+source_id = carriers(source_methods[0], "KotlinDeclarationIdentity")[0]["id"]
+source_contract = next(item for item in consumer["types"] if item["name"] == source_carrier["name"])
+source_slots = [method for method in source_contract["methods"]
+                if any(identity.get("sourceDeclaration") == source_id
+                       for identity in carriers(method, "KotlinSourceMethod"))]
+assert len(source_slots) == 1
+direct_calls = [node for node in objects(consumer) if node.get("k") == "callInstance"
+                and node.get("ownerType") == source_carrier]
+assert len(direct_calls) == 1 and direct_calls[0]["method"] == source_slots[0]["name"]
+assert direct_calls[0]["sig"] == [source_carrier]
+assert direct_calls[0]["calleeParams"] == [source_carrier]
+assert direct_calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}
+assert direct_calls[0].get("virtual") is True
 native_calls = [node for node in objects(consumer) if node.get("memberRef", {}).get("name") == "CompareTo"
                 and node["memberRef"].get("declaringType", {}).get("name") == "GenericValueInterop.NativeTextComparisonBase"]
 assert len(native_calls) == 1

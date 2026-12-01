@@ -37042,6 +37042,7 @@ internal static class BirGraphNameFields
                 visit(node.Name);
                 if (node.Args is not null) { foreach (var item0 in node.Args) { VisitTypeStrings(item0, visit); } }
                 if (node.Classifier is not null) { VisitSourceClassifierStrings(node.Classifier, visit); }
+                if (node.Assembly is not null) { visit(node.Assembly); }
                 break;
             case TypeNode.Tv node:
                 break;

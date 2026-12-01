@@ -225,7 +225,7 @@ static partial class RoundtripMetadata
         // The runtime checks assignability to the emitted classifier interface
         // for erased array stores. The declaration token must retain its actual
         // interface implementations even if no static cast demands them.
-        var interfaces = ClrMemberResolution.ResolveAttributeCtor(null, new AttributeApplication(
+        var interfaces = ClrMemberResolution.BindFrameworkAttribute(new AttributeApplication(
             new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"),
             [new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes")],
             [new AttributeArgument.Int32Value((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)],
@@ -312,7 +312,7 @@ static partial class RoundtripMetadata
                 new NamedAttributeArgument("property", "Inherited", new TypeNode.Fqn("System.Boolean"), new AttributeArgument.BooleanValue(false)),
             ]);
         return AttrClass(name, constructor) with {
-            Attrs = new[] { ClrMemberResolution.ResolveAttributeCtor(null, usage, refs) },
+            Attrs = new[] { ClrMemberResolution.BindFrameworkAttribute(usage, refs) },
         };
     }
 
