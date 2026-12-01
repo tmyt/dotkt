@@ -77,7 +77,10 @@ class NullableMapTests {
         }
         checkEntryQueries(HashMap())
         checkEntryQueries(LinkedHashMap())
-        buildMap<String?, String?> { checkEntryQueries(this) }
+        val built = buildMap<String?, String?> { checkEntryQueries(this) }
+        val present: Map.Entry<String?, String?> = ReadonlyMapEntry(null, null)
+        val absent: Map.Entry<String?, String?> = ReadonlyMapEntry("absent", null)
+        check(present in built.entries && absent !in built.entries)
     }
 
     @TestAttribute

@@ -17,12 +17,20 @@ class PortableSingletonFactoryTests {
 
     @TestAttribute fun completedBuilderViewsCannotChangeThePublishedStorage() {
         var actions = 0
+        lateinit var listBuilder: MutableList<String?>
         lateinit var range: MutableList<String?>
         lateinit var cursor: MutableIterator<Int>
         lateinit var entry: MutableMap.MutableEntry<String, Int>
         val list = buildList<String?> {
             actions++
+            check(this is RandomAccess)
+            listBuilder = this
+            add("discarded")
+            clear()
+            check(isEmpty())
             add(null)
+            add("filtered")
+            check(removeAll { it != null })
             range = subList(0, 1)
             range[0] = "ready"
         }
@@ -40,6 +48,7 @@ class PortableSingletonFactoryTests {
         }
         check(actions == 3)
         check(list !is MutableList<*> && set !is MutableSet<*> && map !is MutableMap<*, *>)
+        rejectsWrite { listBuilder.clear() }
         rejectsWrite { range[0] = null }
         rejectsWrite { cursor.remove() }
         rejectsWrite { entry.setValue(3) }
@@ -63,6 +72,7 @@ class PortableSingletonFactoryTests {
         check(key.hashes == atEnd && keys.size == 1)
         val keyed = buildMap { put(key, 1); atEnd = key.hashes }
         check(key.hashes == atEnd && keyed.size == 1)
+        check(keyed.entries.single() in keyed.entries && key.hashes > atEnd)
     }
 
     @TestAttribute fun buildersDoNotReplaceTheActionException() {

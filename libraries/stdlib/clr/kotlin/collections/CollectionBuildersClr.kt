@@ -1,7 +1,7 @@
 package kotlin.collections
 
 @PublishedApi
-internal class ClrListBuilder<E>(capacity: Int) : AbstractMutableList<E>() {
+internal class ClrListBuilder<E>(capacity: Int) : AbstractMutableList<E>(), RandomAccess {
     private val elements = ArrayList<E>(capacity)
     private val access = BuilderAccess()
 
@@ -29,6 +29,13 @@ internal class ClrListBuilder<E>(capacity: Int) : AbstractMutableList<E>() {
         val old = elements.removeAt(index)
         modCount++
         return old
+    }
+
+    override fun clear() {
+        access.checkMutable()
+        if (elements.isEmpty()) return
+        elements.clear()
+        modCount++
     }
 
     // Keep the backing list's snapshot-before-mutation semantics when the argument is a live view of us.
@@ -164,6 +171,7 @@ private class BuiltMap<K, V>(private val elements: LinkedHashMap<K, V>) : Abstra
     override fun containsValue(value: V): Boolean = elements.containsValue(value)
     override val entries: Set<Map.Entry<K, V>> = object : AbstractSet<Map.Entry<K, V>>() {
         override val size: Int get() = elements.size
+        override fun contains(element: Map.Entry<K, V>): Boolean = elements.entries.contains(element)
         override fun iterator(): Iterator<Map.Entry<K, V>> {
             val cursor = elements.entries.iterator()
             return object : Iterator<Map.Entry<K, V>> {
