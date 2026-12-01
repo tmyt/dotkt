@@ -94,10 +94,20 @@ sealed class NullableRepresentationTypes
         TypeNode.Nullable n => NullableElementArgument(n.Of),
         TypeNode.Oblivious o => new TypeNode.Oblivious(ElementArgument(o.Of)),
         TypeNode.Projection p => p with { Of = ElementArgument(p.Of) },
-        TypeNode.Array a when GenericArrayStorageLowering.NeedsStorage(a, hasVariableWitness: true) =>
-            new TypeNode.Fqn("System.Array"),
+        TypeNode.Array a => Argument(FinalizeElementStorage(a)),
         TypeNode.Fqn f => Named(f, NullableGenericErasure.Pos.Argument, storage: true),
         _ => Argument(type),
+    };
+
+    // An inline substitution can expose an open array after the declaration's
+    // element companion was selected. Finish that same role before fresh native
+    // storage is bound; an already concrete/native element remains unchanged.
+    internal static TypeNode FinalizeElementStorage(TypeNode type) => type switch {
+        TypeNode.Nullable n => n with { Of = FinalizeElementStorage(n.Of) },
+        TypeNode.Oblivious o => o with { Of = FinalizeElementStorage(o.Of) },
+        TypeNode.Projection p => p with { Of = FinalizeElementStorage(p.Of) },
+        TypeNode.Array a when GenericArrayStorageLowering.NeedsStorage(a, hasVariableWitness: true) => new TypeNode.Fqn("System.Array"),
+        _ => type,
     };
     TypeNode NullableElementArgument(TypeNode type) => type switch {
         TypeNode.Nullable n => NullableElementArgument(n.Of), TypeNode.Oblivious o => NullableElementArgument(o.Of),
