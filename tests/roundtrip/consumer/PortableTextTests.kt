@@ -13,6 +13,16 @@ class PortableTextTests {
         check(capitalizedText("éclair") == "Éclair")
         check(controlCharacter(0x1f.toChar()) && controlCharacter(0x9f.toChar()))
         check(!controlCharacter(0x20.toChar()) && !controlCharacter(0xd800.toChar()))
+        check(uppercaseText("straße\uFB03") == "STRASSEFFI")
+        check(lowercaseText("IİΣ") == "ii\u0307ς")
+        check(titlecaseCharacter('\u01C6') == "\u01C5" && titlecaseCharacter('ß') == "Ss")
+        check(savedUppercase()("straße") == "STRASSE")
+        check(inlineLowercase("AΣ\u0301") == "aς\u0301")
+        val upper = System.Char.ConvertFromUtf32(0x10400)
+        val lower = System.Char.ConvertFromUtf32(0x10428)
+        check(lowercaseText(upper + "Σ") == lower + "ς" && uppercaseText(lower) == upper)
+        val isolated = charArrayOf(0xd800.toChar(), 'ß', 0xdc00.toChar()).concatToString()
+        check(uppercaseText(isolated) == charArrayOf(0xd800.toChar(), 'S', 'S', 0xdc00.toChar()).concatToString())
     }
 
     @TestAttribute fun importedInlineReplacementEvaluatesCallbackOnce() {
