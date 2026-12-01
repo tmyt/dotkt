@@ -5,6 +5,9 @@ fun projectedSize(value: Any): Int = (value as List<*>).size
 fun projectedFirst(value: Any): Any? = (value as List<*>)[0]
 fun projectedMutableSize(value: Any): Int = (value as MutableList<*>).size
 
+private fun <E> publishElement(value: E): List<E> = buildList { add(value) }
+fun publishedArrayList(value: Array<Int>): Any = publishElement(value)
+
 open class SkeletalNumbers : AbstractList<Int>() {
     private var closed = 0
     fun closeCount(): Int = closed

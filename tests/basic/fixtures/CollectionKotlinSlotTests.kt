@@ -427,6 +427,13 @@ class CollectionKotlinSlotTests {
         val d: MutableList<Int> = mutableListOf(1, 2)
         assertTrue(d.addAll(1, d))
         assertEquals("[1, 1, 2, 2]", d.toString())
+
+        val built = buildList {
+            add(1); add(2)
+            check(addAll(this))
+            check(addAll(1, subList(0, 2)))
+        }
+        assertEquals("[1, 1, 2, 2, 1, 2]", built.toString())
     }
 
     @TestAttribute

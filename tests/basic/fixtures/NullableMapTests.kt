@@ -59,7 +59,7 @@ class NullableMapTests {
         val erased: Any = mutableMapOf<String?, Int>(null to 9)
         check((erased as Map<*, *>)[null] == 9)
         check(emptyMap<String?, Int>()[null] == null)
-        for (map in listOf<MutableMap<String?, String?>>(HashMap(), LinkedHashMap())) {
+        fun checkEntryQueries(map: MutableMap<String?, String?>) {
             map[null] = "null"
             map["key"] = null
             val read: Map<String?, String?> = map
@@ -75,6 +75,12 @@ class NullableMapTests {
             map[null] = "again"
             check(map.entries.single().setValue(null) == "again" && map[null] == null)
         }
+        checkEntryQueries(HashMap())
+        checkEntryQueries(LinkedHashMap())
+        val built = buildMap<String?, String?> { checkEntryQueries(this) }
+        val present: Map.Entry<String?, String?> = ReadonlyMapEntry(null, null)
+        val absent: Map.Entry<String?, String?> = ReadonlyMapEntry("absent", null)
+        check(present in built.entries && absent !in built.entries)
     }
 
     @TestAttribute

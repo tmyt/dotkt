@@ -96,6 +96,17 @@ CLR arity in a referenced owner's spelling must not hide its native enumeration 
 
 ## Member behavior
 
+`buildList`, `buildSet` and `buildMap` run their action on a mutable builder. On success,
+the result is a distinct read-only Kotlin collection over the same storage: completion does not
+copy elements or rehash keys. A mutation started through a retained builder, iterator, entry or
+sublist after publication cannot change the result. As in upstream Kotlin, the builder receiver
+is valid only during the action: if work is delegated to another thread, its use of the builder
+must finish before the action returns. Publication does not join workers or synchronize in-flight
+mutations. When the action throws, no result is published. A CLR storage
+interface that includes mutation methods reports `IsReadOnly` and rejects writes; its presence
+alone is not a Kotlin mutable classifier. Ordinary mutable collections and native bulk operations
+retain their existing behavior.
+
 When Kotlin selects a class's virtual `get`, including inside the inherited `AbstractList` iterator,
 the call uses that declaration's Kotlin return type. An explicitly selected CLR indexer has its own
 return type and can reject a value that Kotlin's erased getter can return.
