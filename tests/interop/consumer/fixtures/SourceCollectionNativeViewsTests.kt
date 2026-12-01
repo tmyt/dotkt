@@ -16,8 +16,77 @@ private inline fun <reified T> nativeViewChecked(value: Any?): T = value as T
 private inline fun <reified T> nativeViewSafe(value: Any?): T? = value as? T
 
 class SourceCollectionNativeViewsTests {
+    @TestAttribute fun bottomNullableNativeViewKeepsExactFaceIdentityAndSourceRecovery() {
+        val singleton = emptySet<Nothing>()
+        val source: Set<Int?> = singleton
+        val native = source as System.Collections.Generic.IReadOnlyCollection<Int?>
+        check(native.Count == 0)
+        check(NativeArrayWrites.EmptyNullableNativeEnumeration(native))
+        check(NativeArrayWrites.SameNullableView(native, native))
+        NativeArrayWrites.SaveNullableView(native)
+        check(NativeArrayWrites.SameSavedNullableView(native))
+        check(NativeArrayWrites.SameSavedNullableObject(native))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewChecked<Any>(native)))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewSafe<Any>(native)))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewChecked<Any?>(native)))
+        check(NativeArrayWrites.SameSavedNullableObject(nativeViewSafe<Any?>(native)))
+        val alias = native
+        check(NativeArrayWrites.SameSavedNullableView(alias))
+        val safe = native as? System.Collections.Generic.IReadOnlyCollection<Int?>
+        check(safe != null && NativeArrayWrites.SameSavedNullableView(safe))
+        check((NativeArrayWrites.EchoNullableCollection(native) as Set<Int?>) === source)
+        check((NativeArrayWrites.EchoNullableCollection(native) as? Set<Int?>) === source)
+        check((native as Set<Int?>) === source)
+        val enumerable = source as System.Collections.Generic.IEnumerable<Int?>
+        check(NativeArrayWrites.SameNullableEnumerable(enumerable, enumerable))
+        check((enumerable as Set<Int?>) === source)
+        val emptyList = emptyList<Nothing>()
+        val nullableList: List<Int?> = emptyList
+        val nativeList = nullableList as IReadOnlyList<Int?>
+        check(NativeArrayWrites.EmptyNullableNativeEnumeration(nativeList))
+        check(NativeArrayWrites.SameNullableView(nativeList, nativeList))
+        check(try { NativeArrayWrites.FirstNullable(nativeList); false }
+            catch (_: IndexOutOfBoundsException) { true })
+        check((nativeList as List<Int?>) === nullableList)
+        check(try { NativeArrayWrites.OtherNullableCollection(native) as Set<Int?>; false }
+            catch (_: System.InvalidCastException) { true })
+        check((NativeArrayWrites.OtherNullableCollection(native) as? Set<Int?>) == null)
+        NativeArrayWrites.ResetNullableReads()
+        check((NativeArrayWrites.ReadNullableCollection(native, true) as? Set<Int?>) === source)
+        check(NativeArrayWrites.NullableReads() == 1)
+        check((NativeArrayWrites.ReadNullableCollection(native, false) as? Set<Int?>) == null)
+        check(NativeArrayWrites.NullableReads() == 2)
+        check(try { NativeArrayWrites.ReadNullableCollection(native, false) as Set<Int?>; false }
+            catch (_: System.InvalidCastException) { true })
+        check(NativeArrayWrites.NullableReads() == 3)
+        check((NativeArrayWrites.ReadNullableCollection(native, true) as Set<Int?>) === source)
+        check(NativeArrayWrites.NullableReads() == 4)
+        val safeSet = NativeArrayWrites.OtherNullableSet() as? Set<Int?>
+        check(safeSet != null && safeSet.size == 1 && safeSet.contains(17) && !safeSet.contains(null) && safeSet.first() == 17)
+        val checkedSet = NativeArrayWrites.OtherNullableSet() as Set<Int?>
+        check(checkedSet.size == 1 && checkedSet.contains(17) && !checkedSet.contains(null) && checkedSet.first() == 17)
+        NativeArrayWrites.ResetNullableReads()
+        check((NativeArrayWrites.ReadMaybeNullableCollection(native, 0)!! as? Set<Int?>) === source)
+        check(NativeArrayWrites.NullableReads() == 1)
+        check((NativeArrayWrites.ReadMaybeNullableCollection(native, 1)!! as? Set<Int?>) == null)
+        check(NativeArrayWrites.NullableReads() == 2)
+        check(try { NativeArrayWrites.ReadMaybeNullableCollection(native, 2)!! as? Set<Int?>; false }
+            catch (_: NullPointerException) { true })
+        check(NativeArrayWrites.NullableReads() == 3)
+        val nonBottom = setOf<Int?>(1, null)
+        val canonical = nonBottom as System.Collections.Generic.IReadOnlyCollection<Int?>
+        check((nonBottom as Any) === (canonical as Any) && canonical.Count == 2)
+        check((nonBottom as? System.Collections.Generic.IReadOnlyCollection<Int?>) === canonical)
+        check(try { NativeArrayWrites.SaveNullableView(canonical); false }
+            catch (_: System.InvalidCastException) { true })
+        val declared: System.Collections.Generic.IReadOnlyCollection<Int?> = System.Collections.Generic.List<Int?>()
+        val unknown: Any = declared
+        check((unknown as System.Collections.Generic.IReadOnlyCollection<Int?>) === declared)
+        check((unknown as? System.Collections.Generic.IReadOnlyCollection<Int?>) === declared)
+    }
+
     @TestAttribute fun sourceValuesAndNativeViewsKeepTheirSeparateIdentityAndLiveSlot() {
-        val empty = NativeArrayWrites.SourceEmptyList() as List<Nothing>
+        val empty = emptyList<Nothing>()
         val integers: List<Int> = empty
         val holder = SourceCollectionHolder(integers)
         check(holder.value === integers)
@@ -29,7 +98,7 @@ class SourceCollectionNativeViewsTests {
         check((mutableBottom as Any) === (canonicalNullable as Any))
         check(try { NativeArrayWrites.EmptyNullableNativeEnumeration(canonicalNullable); false }
             catch (_: System.InvalidCastException) { true })
-        check((empty as Any) === NativeArrayWrites.SourceEmptyList())
+        check(empty === emptyList<String>())
         val nativeEmpty = integers as IReadOnlyList<Int>
         check(!NativeArrayWrites.Same(empty, nativeEmpty))
         check(NativeArrayWrites.Same(nativeEmpty, nativeViewChecked<Any>(nativeEmpty)))
@@ -50,8 +119,9 @@ class SourceCollectionNativeViewsTests {
         val strings: List<String> = empty
         val nativeStrings = strings as IReadOnlyList<String>
         check((NativeArrayWrites.EchoList(nativeStrings) as List<String>) === strings)
-        val emptySet = NativeArrayWrites.SourceEmptySet() as Set<Nothing>
-        val integersSet: Set<Int> = emptySet
+        val bottomSet = emptySet<Nothing>()
+        val integersSet: Set<Int> = bottomSet
+        check(bottomSet === emptySet<String>())
         val nativeSet = integersSet as System.Collections.Generic.IReadOnlyCollection<Int>
         check(nativeSet.Count == 0)
         check(NativeArrayWrites.EmptyNativeEnumeration(nativeSet))

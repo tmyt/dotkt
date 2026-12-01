@@ -4,6 +4,8 @@ using DotKt.Cir;
 
 static partial class KotlinHashStorageLowering
 {
+    internal static void RequestComparer(BirNewClr construction) => construction.KotlinHashStorageSignature = true;
+
     // Close generated native signatures at their final value-representation
     // clock. Presence, not the marker's boolean value, requests completion.
     internal static void Complete(BirGraphValue root)
@@ -26,11 +28,6 @@ static partial class KotlinHashStorageLowering
                 };
                 construction.ArgTypes = construction.ArgTypes.Value.Append(comparer).ToArray();
                 construction.Args = construction.Args.Value.Append<IBirExpression>(call).ToArray();
-            }
-            else if (node is BirNativeInstance call && call.KotlinHashStorageSignature.IsPresent)
-            {
-                call.KotlinHashStorageSignature = default;
-                call.ArgTypes = ((TypeNode.Fqn)call.Type.Value).Args.Select(BirGraphValue.CopyType).ToArray();
             }
         }
         Walk(root);

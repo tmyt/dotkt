@@ -1846,7 +1846,7 @@
         { "$ref": "#/$defs/cirConstantNode" }, { "$ref": "#/$defs/cirNewArrayNode" },
         { "$ref": "#/$defs/cirNewArraySizedNode" }, { "$ref": "#/$defs/cirNewArrayInitNode" },
         { "$ref": "#/$defs/cirArrayGetNode" }, { "$ref": "#/$defs/cirArraySetNode" },
-        { "$ref": "#/$defs/cirNewListNode" }, { "$ref": "#/$defs/cirSpreadConcatNode" },
+        { "$ref": "#/$defs/cirSpreadConcatNode" },
         { "$ref": "#/$defs/cirSafeCastValueNode" }, { "$ref": "#/$defs/cirNullableNullNode" },
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
@@ -1898,7 +1898,7 @@
         { "$ref": "#/$defs/cirConstantNode" }, { "$ref": "#/$defs/cirNewArrayNode" },
         { "$ref": "#/$defs/cirNewArraySizedNode" }, { "$ref": "#/$defs/cirNewArrayInitNode" },
         { "$ref": "#/$defs/cirArrayGetNode" }, { "$ref": "#/$defs/cirArraySetNode" },
-        { "$ref": "#/$defs/cirNewListNode" }, { "$ref": "#/$defs/cirSpreadConcatNode" },
+        { "$ref": "#/$defs/cirSpreadConcatNode" },
         { "$ref": "#/$defs/cirSafeCastValueNode" }, { "$ref": "#/$defs/cirNullableNullNode" },
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
@@ -2139,11 +2139,6 @@
       "type": "object", "x-dotkt-model": { "name": "CirArraySet", "domain": "cirExecutable", "roles": ["expression"] },
       "properties": { "k": { "const": "arraySet" }, "array": { "$ref": "#/$defs/cirExpressionNode" }, "index": { "$ref": "#/$defs/cirExpressionNode" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" } },
       "required": ["k", "array", "index", "value", "elem"], "additionalProperties": false
-    },
-    "cirNewListNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirNewList", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": { "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" } } },
-      "properties": { "k": { "const": "newList" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "elems": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }, "ctorRef": { "$ref": "#/$defs/memberRef" }, "addRef": { "$ref": "#/$defs/memberRef" } },
-      "required": ["k", "elem", "elems", "ctorRef", "addRef"], "additionalProperties": false
     },
     "cirSpreadConcatNode": {
       "type": "object", "x-dotkt-model": { "name": "CirSpreadConcat", "domain": "cirExecutable", "roles": ["expression"] },
@@ -2396,7 +2391,6 @@
     "cirNativeInstanceNode": {
       "type": "object", "x-dotkt-model": { "name": "CirNativeInstance", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": {
         "prop": { "type": "string" },
-        "kotlinHashStorageSignature": { "type": "boolean" },
         "suspendCall": { "type": "boolean" }, "_capturedGenericArgument": { "type": "array", "items": { "$ref": "#/$defs/capturedGenericArgument" } }, "_capturedGenericResult": { "$ref": "#/$defs/type" },
         "_erasedConstraintDispatch": { "type": "boolean" }, "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "_foreignDeclarationSignature": { "$ref": "#/$defs/sourceTypeVectorText" },
@@ -2993,7 +2987,7 @@
         "binOp", "unaryOp", "conv", "cast", "isInst", "isInstRef", "objEq", "concat", "cond",
         "field", "setField", "staticField", "lateinitIsInitialized",
         "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
-        "newList", "newClosure", "newDelegate", "newSam", "newSuspendLambda",
+        "newClosure", "newDelegate", "newSam", "newSuspendLambda",
         "newClrStaticDelegate", "companionValue",
         "enumValue", "enumBits", "enumName", "enumOrdinal", "enumValues", "enumParse", "default", "defaultArg", "callEval", "bindRef",
         "defaultCarrier", "defaultArgReceiver", "defaultArgParam",

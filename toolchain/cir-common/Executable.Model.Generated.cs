@@ -41,7 +41,6 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirNewArrayInitialized), "newArrayInit")]
 [JsonDerivedType(typeof(CirArrayGet), "arrayGet")]
 [JsonDerivedType(typeof(CirArraySet), "arraySet")]
-[JsonDerivedType(typeof(CirNewList), "newList")]
 [JsonDerivedType(typeof(CirSpreadConcat), "spreadConcat")]
 [JsonDerivedType(typeof(CirSafeCastValue), "safeCastValue")]
 [JsonDerivedType(typeof(CirNullableNull), "nullableNull")]
@@ -1070,34 +1069,6 @@ public sealed partial record CirArraySet : CirNode, ICirExpression
         Array = (ICirExpression)rewrite(Array),
         Index = (ICirExpression)rewrite(Index),
         Value = (ICirExpression)rewrite(Value),
-    };
-}
-
-public sealed partial record CirNewList : CirNode, ICirExpression
-{
-    [JsonIgnore] public override string Tag => "newList";
-    [JsonPropertyName("elem"), JsonRequired]
-    public required TypeNode Elem { get; init; }
-    [JsonPropertyName("elems"), JsonRequired]
-    public required ICirExpression[] Elems { get; init; }
-    [JsonPropertyName("ctorRef"), JsonRequired]
-    public required MemberRefNode CtorRef { get; init; }
-    [JsonPropertyName("addRef"), JsonRequired]
-    public required MemberRefNode AddRef { get; init; }
-    [JsonIgnore] public override IEnumerable<ICirNode> Children
-    {
-        get
-        {
-            foreach (var item0 in Elems)
-            {
-                yield return item0;
-            }
-            yield break;
-        }
-    }
-    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
-    {
-        Elems = Elems.Select(item0 => (ICirExpression)rewrite(item0)).ToArray(),
     };
 }
 

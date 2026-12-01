@@ -1,5 +1,8 @@
 import NUnit.Framework.TestAttribute
+import factoryframes.FactoryFrameBox
 import factoryframes.FactoryFrameOwner
+import factoryframes.wideListFactoryArgument
+import factoryframes.wideSetFactoryArgument
 
 class CollectionFactoryFrameTests {
     @TestAttribute fun classGenericListFactoryKeepsItsCallerFrame() {
@@ -11,11 +14,15 @@ class CollectionFactoryFrameTests {
         val values = FactoryFrameOwner(7).many.value
         check(values.size == 2 && values[0] == 7 && values[1] == 7)
         check(FactoryFrameOwner("a").many.value[1] == "a")
+        check(wideListFactoryArgument().value == listOf(7, 8))
+        check(FactoryFrameBox<List<Any>>(listOf<Int>(7, 8)).value == listOf(7, 8))
     }
 
     @TestAttribute fun setFactoryKeepsItsCallerFrame() {
         check(FactoryFrameOwner(7).set.value.contains(7))
         check(FactoryFrameOwner("a").set.value.contains("a"))
+        check(wideSetFactoryArgument().value == setOf(7, 8))
+        check(FactoryFrameBox<Set<Any>>(hashSetOf<Int>(7, 8)).value == setOf(7, 8))
     }
 
     @TestAttribute fun mapFactoryKeepsBothUseSiteArguments() {

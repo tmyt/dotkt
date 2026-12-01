@@ -64,7 +64,7 @@ static partial class MemberCallSubstitution
     static ValueTypeOracle _isValue = _ => false;
     static GenericRepresentationPolicy _representations;
 
-    internal sealed record LocalFactory(string CollectionKind, string ArrayKind, string ArrayElementHint, int[] VarargPositions,
+    internal sealed record LocalFactory(string ArrayKind, string ArrayElementHint,
         NullableRepresentationFrame Frame);
     static IReadOnlyDictionary<string, LocalFactory> _localFactories;
     static IReadOnlySet<string> _localDeclarationIds;

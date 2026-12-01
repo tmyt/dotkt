@@ -194,14 +194,13 @@ static partial class FBoundStarProjectionErasure
                         || nativeBase && IsExactNativeArrayWitness(type, state.Projection),
                     preserveArrayShape: nativeBase);
             }
-            // The component on an allocation is a physical witness at every
-            // array depth. A later carrier pass must not turn a concrete row
-            // back into the Kotlin element view used for reads and writes.
+            // Preserve a concrete row's physical shape. An open Kotlin row
+            // instead stores any compatible CLR array, including value arrays.
             if (field == "elem" && node is BirNewArray or BirNewArrayInit or BirNewArraySized or BirSpreadConcat && type is TypeNode.Array)
             {
                 TypeNode Row(TypeNode t) => t is TypeNode.Array a ? new TypeNode.Array(Row(a.Elem), a.Rank, a.SzArray)
                     : state.Projection.Rewrite(t, bound, preserveConstructedHead: true, preserveArrayShape: true);
-                return Row(type);
+                return Row(NullableRepresentationTypes.FinalizeElementStorage(type));
             }
             // The inherited row is lowered from its selected declaration after value
             // projection. Erasing it here loses the source occurrence that owns that row.
@@ -308,6 +307,10 @@ static partial class FBoundStarProjectionErasure
             throw new InvalidOperationException("Selected method arguments disagree with the declaration's representation frame");
         var role = frame?.PhysicalSlot(index).Representation;
         var elementWitness = role is NullableRepresentationFrame.Role.Element or NullableRepresentationFrame.Role.NullableElement;
+        // Inlining can introduce a projection after the element argument
+        // was selected. Finish that argument before treating it as a CLR shape.
+        if (elementWitness)
+            argument = NullableRepresentationTypes.FinalizeElementStorage(argument);
         var witness = frame == null || role
             is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
         var factory = call switch { BirCallInstance value => value._innerFactoryArguments.OrDefault(),

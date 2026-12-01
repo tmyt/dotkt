@@ -28,13 +28,13 @@ static partial class MemberCallSubstitution
             } } },
         };
         var arrayFactory = Factory("array-factory", "kotlin.clr.ClrArrayFactory", "array");
-        var collectionFactory = Factory("collection-factory", "kotlin.clr.ClrCollectionFactory", "list");
-        var nestedFactory = Factory("nested-factory", "kotlin.clr.ClrCollectionFactory", "list");
+        var memberFactory = Factory("member-factory", "kotlin.clr.ClrArrayFactory", "sized");
+        var nestedFactory = Factory("nested-factory", "kotlin.clr.ClrArrayFactory", "sized");
         nested.Methods = nested.Methods.Value.Append(nestedFactory).ToArray();
         var host = new BirFunctionDeclaration { Name = "host", Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = new BirNewSam { SynthClass = nested } },
         } };
-        owner.Methods = owner.Methods.Value.Append(collectionFactory).ToArray();
+        owner.Methods = owner.Methods.Value.Append(memberFactory).ToArray();
         var root = new BirFileDeclaration { FileClass = "Snapshots", Methods = new[] { arrayFactory, host, Accessor("top-level") },
             Types = new IBirTypeDeclaration[] { owner } };
         var properties = CollectLocalPropertyAccessors(new[] { root });
@@ -54,17 +54,16 @@ static partial class MemberCallSubstitution
             throw new InvalidOperationException("Property snapshot lost candidate order, bridge exclusion, or nested executable owners");
         var factories = CollectLocalFactories(new[] { root });
         if (factories.Count != 2 || factories.ContainsKey("nested-factory")
-            || factories["array-factory"].ArrayKind != "array" || factories["array-factory"].CollectionKind != null
-            || factories["collection-factory"].CollectionKind != "list" || factories["collection-factory"].ArrayKind != null
+            || factories["array-factory"].ArrayKind != "array"
+            || factories["member-factory"].ArrayKind != "sized"
             || factories["array-factory"].ArrayElementHint != "kotlin.String"
-            || !factories["array-factory"].VarargPositions.SequenceEqual(new[] { 1 })
             || !ReferenceEquals(factories["array-factory"].Frame, factoryFrame))
-            throw new InvalidOperationException("Factory snapshot lost exact declaration identity, varargs, frame, or declaration-only traversal");
+            throw new InvalidOperationException("Factory snapshot lost exact declaration identity, frame, or declaration-only traversal");
         sourceArguments[0] = new TypeNode.Fqn("kotlin.Int");
         first.Name = "renamed"; arrayFactory.DeclarationId = "changed"; arrayFactory.Params.Value[1].Mods.Value.Vararg = false;
         if (properties[key][0].PhysicalName != "first"
             || properties[key][0].Parameters[0] is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] }
-            || !factories.ContainsKey("array-factory") || factories["array-factory"].VarargPositions[0] != 1)
+            || !factories.ContainsKey("array-factory"))
             throw new InvalidOperationException("Declaration snapshots retain mutable declaration/type storage");
     }
 }

@@ -150,13 +150,13 @@ static partial class BirTypeLowering
         var type = new TypeNode.Fqn("Probe");
         Read(new BirAttribute { Attr = type, ArgTypes = new TypeNode[] { type } });
         Read(new BirMethodImpl { Owner = type, Params = new TypeNode[] { type }, Ret = type, DotktValueReturn = true });
-        Read(new BirNewList { Elem = type });
+        Read(new BirGenericStatic { TypeArgs = new[] { type } });
         Read(new BirNewArray { Elem = type });
         Read(new BirNewDelegate { FuncType = type });
         Read(new BirConvert { To = type });
         var expected = new[] { ("attr", BirPhysicalTypeRole.Structural), ("argTypes", BirPhysicalTypeRole.Value),
             ("owner", BirPhysicalTypeRole.Owner), ("params", BirPhysicalTypeRole.Value), ("ret", BirPhysicalTypeRole.Value),
-            ("elem", BirPhysicalTypeRole.GenericArgument), ("elem", BirPhysicalTypeRole.Value),
+            ("typeArgs", BirPhysicalTypeRole.GenericArgument), ("elem", BirPhysicalTypeRole.Value),
             ("funcType", BirPhysicalTypeRole.Delegate), ("to", BirPhysicalTypeRole.Value) };
         if (!roles.SequenceEqual(expected)) throw new InvalidOperationException("Generated physical field roles changed");
     }
