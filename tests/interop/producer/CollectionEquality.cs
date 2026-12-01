@@ -46,7 +46,7 @@ public static class NativeEqualityContract
         })
         {
             var method = owner.GetMethod(methodName, System.Reflection.BindingFlags.Static
-                | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!;
+                | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
             if (method == null) return false;
             if (!System.Linq.Enumerable.Any(method.GetCustomAttributesData(), attribute =>
                 attribute.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute"
