@@ -84,9 +84,6 @@ static partial class ClrMemberResolution
             .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, c.SelectionOwner)).ToList();
     }
 
-    static List<InterfaceCandidate> OrdinaryInterfaceWinners(List<InterfaceCandidate> candidates, ReferenceMetadataIndex refs) =>
-        ConstructedInterfaceWinners(candidates, refs);
-
     // A local declaration at another arity can hide the reference spelling,
     // but not the runtime interface that owns a resolved MethodImpl.
     static Type ExternalSlotOwner(TypeNode.Fqn face, ReferenceMetadataIndex refs) =>
@@ -149,9 +146,7 @@ static partial class ClrMemberResolution
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments) == shape;
                     }).ToList();
                 }
-                var declarations = metadataBuild
-                    ? ConstructedInterfaceWinners(candidates, refs)
-                    : OrdinaryInterfaceWinners(candidates, refs);
+                var declarations = ConstructedInterfaceWinners(candidates, refs);
                 if (declarations.Count != 1)
                 {
                     var body = methods.FirstOrDefault(method => method.ClrInterfaceImpls.OrEmpty().Any(value => ReferenceEquals(value, descriptor)));

@@ -14,7 +14,10 @@ sealed partial class Emitter
         _ctxNode = statement.Tag;
         switch (statement)
         {
-            case CirSourcePoint s: RecordSourcePoint(s); break;
+            case CirSourcePoint s:
+                if (s.Scope.HasValue) RecordSourceScope(s.Scope.Value);
+                if (s.Span.HasValue || !s.Scope.HasValue) RecordSourcePoint(s);
+                break;
             case CirEventAccessorBody s: EmitClrEventAccessorImpl(s); break;
             case CirVariable s:
             {
@@ -29,6 +32,7 @@ sealed partial class Emitter
                     EmitStoreCoerced(s.Init.Value, declared);
                     _il.Emit(OpCodes.Stloc, local);
                 }
+                if (s.SourceLocal.HasValue) RecordSourceLocal(s.SourceLocal.Value, local);
                 break;
             }
             case CirSetLocal s:

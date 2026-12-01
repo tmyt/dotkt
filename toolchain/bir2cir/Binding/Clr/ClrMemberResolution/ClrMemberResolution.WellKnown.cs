@@ -195,7 +195,7 @@ static partial class ClrMemberResolution
         }
         // Hide a base declaration only on the constructed edge actually inherited
         // by the more derived candidate, not on every use of its generic TypeDef.
-        var distinct = OrdinaryInterfaceWinners(candidates, refs);
+        var distinct = ConstructedInterfaceWinners(candidates, refs);
         if (distinct.Count > 1)
             throw new InvalidOperationException(
                 $"bir2cir: aliased interface slot '{physicalOwner.Name}.{member}`{methodArity}' resolves to "

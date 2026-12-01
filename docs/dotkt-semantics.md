@@ -903,7 +903,9 @@ largest value with `NaN == NaN` structurally and `NaN.compareTo(NaN) == 0`. On t
   equality does not bypass it to reconstruct private native storage. Map defaults use this map's lookup to compare
   the peer's entries, like common AbstractMap, preserving native/authored lookup semantics rather than scanning all
   entry pairs. Runtime type classification and entry accessors are cached without retaining collectible types.
-  A foreign peer with ambiguous collection views does not participate in structural equality. Arrays and plain
+  A foreign peer with ambiguous collection views does not participate in structural equality. A Kotlin-authored
+  List peer with no uniquely selected native view instead supplies its declared Kotlin size and iterator;
+  nonambiguous native views and explicit reimplementations remain authoritative. Arrays and plain
   objects retain reference identity, and explicit CLR `Equals` calls/nonvirtual `super.equals` retain their native
   targets. None of these operations remember an originating collection view or wrap/copy the collection.
 

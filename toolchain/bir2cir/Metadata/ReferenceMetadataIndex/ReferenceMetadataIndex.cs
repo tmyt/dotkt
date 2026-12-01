@@ -283,6 +283,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         public override int GetHashCode() => HashCode.Combine(Definition, Signature);
     }
     internal TypeNode NativeFieldSignature(FieldInfo field) => _nativeSignatures.Field(field);
+    internal TypeNode MetadataFieldSignature(FieldInfo field) => _nativeSignatures.ExactField(field);
 
     // A newly introduced class method cannot retroactively enter an interface
     // map inherited from a base. Read the selected MethodDef, not a namesake.

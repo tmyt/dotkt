@@ -61,9 +61,9 @@ PROJECTS=(
 declare -A EXPECTED_DISCOVERED=(
 	["tests/basic"]=1080
 	["tests/coroutines"]=277
-	["tests/roundtrip/consumer"]=828
+	["tests/roundtrip/consumer"]=829
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
-	["tests/roundtrip/bidirectional/consumer"]=66
+	["tests/roundtrip/bidirectional/consumer"]=67
 	["tests/interop/consumer"]=543
 )
 

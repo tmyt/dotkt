@@ -2562,6 +2562,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
                 var kotlinFlags = isClrDelegate ? 2
                     : _attrs.Int32(methodHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0;
+                if ((kotlinFlags & KotlinFacadeModality.InheritedPublicDeclaration) != 0) continue;
                 var suspendResult = (kotlinFlags & 4) != 0
                     ? _attrs.CarrierType(methodHandle,
                         MetadataAttributes.DotKtNs + "KotlinSuspendResultAttribute")

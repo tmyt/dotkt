@@ -92,7 +92,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         EnsureReferences();
         // The catalog owns explicit compile-set aliases as well as the selected
         // assembly. Loading that entry also retains normal CLR type forwarding.
-        return catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
+        return referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
             ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
 
