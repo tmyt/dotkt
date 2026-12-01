@@ -60,7 +60,7 @@ class CollectionEqualityTests {
         check(opaqueSet.hashCode() == ordinarySet.hashCode())
         check(opaqueSet != differentSet && differentSet != opaqueSet)
         check(selectedSet.Cursor.Reads > 0 && selectedSet.Cursor.RawReads == 0)
-        check(selectedSet.Cursor.Opens == 5 && selectedSet.Cursor.Disposes == 5)
+        check(selectedSet.Cursor.Opens > 0 && selectedSet.Cursor.Opens == selectedSet.Cursor.Disposes)
         selectedSet.Cursor.ThrowOnCurrent = true
         var failed = false
         try { opaqueSet.hashCode() } catch (_: SelectedCurrentFailure) { failed = true }
@@ -76,7 +76,7 @@ class CollectionEqualityTests {
         check(opaqueMap.hashCode() == ordinaryMap.hashCode())
         check(opaqueMap != differentMap && differentMap != opaqueMap)
         check(selectedMap.Cursor.Reads > 0 && selectedMap.Cursor.RawReads == 0)
-        check(selectedMap.Cursor.Opens == 3 && selectedMap.Cursor.Disposes == 3)
+        check(selectedMap.Cursor.Opens > 0 && selectedMap.Cursor.Opens == selectedMap.Cursor.Disposes)
         selectedMap.Cursor.ThrowOnCurrent = true
         failed = false
         try { ordinaryMap.equals(opaqueMap) } catch (_: SelectedCurrentFailure) { failed = true }

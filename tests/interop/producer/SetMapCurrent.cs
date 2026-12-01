@@ -8,7 +8,7 @@ namespace EqualityInterop;
 public static class CurrentPeers
 {
     public static HashSet<int> Set(int value) => new() { value };
-    public static Dictionary<int, int> Map(int value) => new() { [7] = value };
+    public static Dictionary<int, int> Map(int mapValue) => new() { [7] = mapValue };
 }
 
 public sealed class SelectedCursorState

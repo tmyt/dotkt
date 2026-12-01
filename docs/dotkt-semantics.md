@@ -3055,7 +3055,7 @@ otherwise a new array retains the destination's actual CLR component. Spare entr
 the non-JVM contract, not JVM null termination. Reified `Collection<T>.toTypedArray()` allocates its native component
 directly and enumerates once, without an intermediate boxed array.
 
-### A .NET `G<int?>` has no Kotlin counterpart, and the crossing is REFUSED
+### Ordinary .NET `G<int?>` crossings are refused; explicit bottom collection views remain checked
 
 The rule makes `object` the only argument Kotlin can put in a reified position for a nullable value type, so **no
 Kotlin expression's physical form is `List<Nullable<int32>>`**. A .NET API may still declare one — `List<int?>`,
@@ -3063,12 +3063,32 @@ Kotlin expression's physical form is `List<Nullable<int32>>`**. A .NET API may s
 restates what a CLR member declares. The two do not meet, and neither can be bent to the other: `List<object>` and
 `List<Nullable<int32>>` are unrelated invariant reified generics with no conversion between them, and adapting by
 copying would give the argument different identity and different mutation semantics than the Kotlin source says it
-has. So calling such a member is refused at compile time, naming the member and the slot, rather than silently
-mis-typed.
+has. Such crossings are refused at compile time, except for the checked readonly edges below; they are not silently
+restated as object-generic CLR signatures.
+
+An explicit read-only native view of a declaration-proven bottom collection is a narrow exception.
+For a closed nullable value element, the view implements both the canonical object-reified Kotlin
+storage face and the exact CLR nullable face on the same object. Reusing that stored view at a native
+boundary preserves its identity, including when passed as `object`; it does not copy elements or
+recreate an adapter for each call. Its compiler-owned recovery capability retains the original Kotlin
+source. An explicit cast back to a Kotlin collection checks the actual returned value and recovers that
+source when present: a native method is not assumed to return its argument. Canonical source casts
+still preserve an already compatible object-generic value and its identity; that alone does not
+prove it has the exact nullable CLR face. A selected readonly CLR parameter performs a checked export:
+it reuses a real compatible native face, or creates the readonly-bottom view; incompatible values throw
+`InvalidCastException`. Mutable bottom sources do not acquire fabricated readonly nullable faces.
+
+A collection-classifier recovery may carry the actual native return through its object ABI, including
+expression-local null-check staging, and then apply the ordinary Kotlin classifier to the actual value.
+Safe and checked casts agree on supported foreign Set values. This permission follows only the result
+delivered to recovery, not unrelated call arguments or escaping values elsewhere in its operand.
+Native nullable collections are not generally imported into typed object-generic storage, and mutable,
+ref/out and implementing-slot rules are unchanged.
 
 **Constructing the .NET type by hand is not a way round it**, and the refusal deliberately does not suggest one:
 `System.Collections.Generic.List<Int?>()` written in Kotlin erases its own argument the same way and produces a
-`List<object>`, so it reaches the identical wall. What does move is the .NET surface — an overload whose argument is
+`List<object>`, so it does not create `List<Nullable<int32>>`. The readonly export check above is not a mutable
+storage conversion. What does move is the .NET surface — an overload whose argument is
 object-typed, or whose element is not a nullable value type — or keeping the value on the .NET side of the boundary
 entirely. This is a real source break against a .NET API that declares such a member: `Api.CountPresent(NetList<Int?>())`
 compiled and ran before the erasure and is refused now, exactly as an `int?[]` parameter is.
@@ -3230,8 +3250,12 @@ Current deliberate limits are:
   is not an ordinary Kotlin function or a delegate. Handles can be passed through
   projected CLR APIs and retained in native-signature fields, properties and locals;
   this feature does not add a direct Kotlin call operator for a native pointer;
-- function-pointer handles are unboxed native values, not reified Kotlin objects.
-  Ordinary boxing and checked casts are rejected rather than producing invalid CIL;
+- data and function pointers are unboxed native values, not reified Kotlin objects.
+  They can pass through slots with the same pointer value type; signature modifiers stay on the
+  declaration, not the evaluation stack. Operations requiring an object (including `as?` to an
+  interface, runtime-class lookup, and string interpolation) are rejected during lowering.
+  A native null pointer is not Kotlin's null object reference: obtain or test it through a
+  pointer-typed CLR API instead of returning `null` or comparing the pointer with `null`;
 - signature-only `Required<M,T>`, `Optional<M,T>`, `Array1<T>` through `Array32<T>`
   and `Value<T>` preserve native modifiers, non-vector array ranks and explicit
   value positions. In particular `Value<Unit>` means the Unit class, whereas a

@@ -346,15 +346,16 @@ expect_constraint_failure() {
 
 compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$PROBE_REF" "$CONTRACTS_REF")"
 
+pointer_fixture_bir="$OUT/invalid-pointer-bir"
+mkdir -p "$pointer_fixture_bir"
+"$KOTC" "$ROOT"/tests/special/dll2klib-e2e/invalid-pointer-*.kt -no-stdlib \
+	-classpath "$consumer_classpath" -d "$pointer_fixture_bir"
 expect_pointer_shape_failure() {
 	local name="$1" expected="$2"
-	local bir="$OUT/invalid-pointer-$name-bir" cir="$OUT/invalid-pointer-$name-cir"
+	local cir="$OUT/invalid-pointer-$name-cir"
 	local log="$OUT/invalid-pointer-$name.log"
-	mkdir -p "$bir" "$cir"
-	"$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-pointer-$name.kt" \
-		-no-stdlib \
-		-classpath "$consumer_classpath" -d "$bir"
-	if dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$compile_refs" "$bir"/*.bir.json >"$log" 2>&1; then
+	mkdir -p "$cir"
+	if dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$compile_refs" "$pointer_fixture_bir/invalid-pointer-$name.bir.json" >"$log" 2>&1; then
 		die "invalid pointer $name shape unexpectedly reached CIR"
 	fi
 	grep -q "$expected" "$log" \
@@ -364,6 +365,9 @@ expect_pointer_shape_failure() {
 expect_pointer_shape_failure generic "cannot occupy a CLR generic argument"
 expect_pointer_shape_failure star "has no exact CLR pointee signature"
 expect_pointer_shape_failure function "cannot occupy a CLR generic argument"
+expect_pointer_shape_failure safe-cast "native data-pointer value requires its exact signature"
+expect_pointer_shape_failure safe-value "native data-pointer value requires its exact signature"
+expect_pointer_shape_failure runtime-class "native data-pointer value requires its exact signature"
 
 expect_constraint_failure class ReferenceConstraintBox "reference type"
 expect_constraint_failure struct StructConstraintBox "value type"
