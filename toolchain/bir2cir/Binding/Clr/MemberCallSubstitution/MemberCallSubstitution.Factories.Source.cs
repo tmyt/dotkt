@@ -132,10 +132,17 @@ static partial class MemberCallSubstitution
         }
     }
 
-    static BirNewList ListLiteral(BirCallStatic call, TypeNode element, IEnumerable<IBirExpression> elements) => new() {
+    static BirNewList BindListElement(BirNewList literal)
+    {
+        if (literal.Elem.HasValue)
+            literal.Elem = FactoryType(NullableRepresentationTypes.FinalizeElementStorage(literal.Elem.Value));
+        return literal;
+    }
+
+    static BirNewList ListLiteral(BirCallStatic call, TypeNode element, IEnumerable<IBirExpression> elements) => BindListElement(new() {
         Elem = FactoryType(element), Elems = elements.Select(FactoryClone).ToArray(),
         Sty = call.Sty.HasValue ? OptionalField<TypeNode>.Of(FactoryType(call.Sty.Value)) : default,
-    };
+    });
 
     // An unpacked list literal has no intermediate T[] allocation. Expose its
     // actual element before scalar/array coercion can narrow each operand to T.

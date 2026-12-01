@@ -85,7 +85,7 @@ static partial class CapturedGenericInvocation
                     if (name != null && value != null)
                     {
                         if (!inputs.TryGetValue(name, out var defs)) inputs.Add(name, defs = []);
-                        defs.Add((value as BirLocal)?.Name.OrDefault());
+                        defs.Add((SourceScopeBinding.Value(value) as BirLocal)?.Name.OrDefault());
                     }
                     if (node is not (IBirExecutablePayload or BirMemberReference))
                         node.VisitCurrentFrameSlots(s => Collect(s.Value));
@@ -99,10 +99,12 @@ static partial class CapturedGenericInvocation
                 } while (changed);
             }
             var suffix = body.Skip(position+1).Select(stmt => (IBirStatement)Rewrite((BirGraphValue)stmt, localConsumer, refs)).ToArray();
-            enclosing.Body = body.Take(position).Concat(Body(Replacement, IsVoid(enclosing.Ret.Value), false)).ToArray();
+            var before = body[..position];
+            var ranges = SourceScopeBinding.Outline(before, (IBirExpression)Replacement, suffix);
+            enclosing.Body = before.Concat(Body((BirGraphValue)ranges.Caller, IsVoid(enclosing.Ret.Value), false)).ToArray();
             var frame = enclosing.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone())
                 .Concat(liftedFrame).ToArray();
-            var method = Method(helper, frame, Signature(), enclosing.Ret.Value, suffix, !receiver, "internal");
+            var method = Method(helper, frame, Signature(), enclosing.Ret.Value, ranges.Helper, !receiver, "internal");
             method.Params.Value[0].Name = location.Name;
             foreach (var (p, name) in method.Params.Value.Skip(1).Zip(free.Keys)) p.Name = name;
             return method;

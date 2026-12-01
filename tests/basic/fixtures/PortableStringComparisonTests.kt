@@ -95,7 +95,7 @@ class PortableStringComparisonTests {
         val native = System.String.Concat("K", "Σ")
         check(native.equals("kς", true) && native.startsWith("K", true) && native.endsWith("σ", true))
         check(System.String.CompareOrdinal(native, "kς") != 0)
-        check("ß".uppercase() == "ß" && 'a'.uppercaseChar() == 'A')
+        check("ß".uppercase() == "SS" && System.String('ß', 1).ToUpperInvariant() == "ß" && 'a'.uppercaseChar() == 'A')
     }
 
     @TestAttribute fun referencesAndCaseInsensitiveComparatorKeepTheirContracts() {

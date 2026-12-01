@@ -60,6 +60,23 @@ sealed partial class InlineExpansion
             || store.Local.Value != address.Name.Value || shadow.Name.Value != "address")
             throw new InvalidOperationException("Local rebinding lost a capture operand, ref edge or helper parameter");
 
+        var scopedBody = SourceScopeBinding.InlineBody(new IBirStatement[] {
+            new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = true } },
+            new BirVariable { Name = "source", Type = integer, SourceLocal = new BirSourceLocal {
+                Id = "declaration", SourceName = "value", ScopeId = "lexical" } },
+            new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "source" }) },
+            new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = false } },
+        });
+        var scopedReturn = engine.RouteReturns(scopedBody.Stmts.Value, false, integer, "debug$");
+        if (scopedBody.SourceScope.OrDefault() != "lexical"
+            || scopedReturn.Body is not [BirVariable { Name.Value: "source" }]
+            || scopedReturn.Result is not BirLocal { Name.Value: "source" })
+            throw new InvalidOperationException("Source scope binding added an inline result spill or lost its declaration slot");
+        var hiddenTail = engine.RouteReturns(scopedBody.Stmts.Value.Append<IBirStatement>(new BirSourcePoint()).ToArray(),
+            false, integer, "hidden$");
+        if (hiddenTail.Body is not [BirVariable] || hiddenTail.Result is not BirLocal { Name.Value: "source" })
+            throw new InvalidOperationException("A stripped source-provenance boundary added an inline return spill");
+
         var transfer = new BirReturnExpression { Value = OptionalField<IBirExpression>.Of(new BirConstant {
             Type = integer, Value = new BirLiteral.IntegerLiteral(7),
         }) };

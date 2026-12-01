@@ -456,8 +456,12 @@ sealed class Pipeline
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
         RoundtripMetadata.FreezeSuspendResults(captured);
-        InheritedMemberOwnerBinding.ProjectOwners(captured, refs);
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
+        bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
+            edge.Kind.OrDefault() == "method" && edge.DeclarationId.OrDefault() is { } id
+            && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner.Name)
+            && (sourceIndex.DeclarationIds.Contains(id) || refs.DeclarationIdentityReturn(id, owner.Name, arity, false) != null);
+        InheritedMemberOwnerBinding.ProjectOwners(captured, refs, PublishedKotlinDeclaration);
         var scalarSlots = KotlinGenericScalarSlots.ApplyAll(captured, genericRepresentations, refs);
         KotlinCollectionSlotSynthesis.EraseGenericQueryParameters(captured, refs, sourceIndex.CollisionAliases);
         var valueSources = ValueRepresentationLowering.CaptureSource(captured, sourceIndex.DeclarationIds);
@@ -680,7 +684,7 @@ sealed class Pipeline
             // Inherited interface implementations supply an existing slot, not
             // a second abstract declaration. Preserve their selected source row
             // before retiring the exact fake override occurrence.
-            InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration);
+            InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, PublishedKotlinDeclaration);
             RoundtripMetadata.FreezeSourceDeclarations(source);
         }
         // Finish every source-use pass before representation/name allocation
@@ -862,7 +866,7 @@ sealed class Pipeline
         }
         InheritedClassInterfaceBridge.ApplyAll(captured, AdmitBridgeMethods);
         var sourceCovariantSlots = CovariantInterfaceReturnBridge.ApplyAll(captured, refs, isValueFqn,
-            genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), (file, owner, method) => {
+            genericRepresentations, pendingOverrideParameters.ReadSourceParameters(), out var listGetters, (file, owner, method) => {
                 AdmitBridgeMethods(owner, new[] { method });
                 if (referenceBuild) return;
                 var appended = StringCharSequenceBridge.ApplyMaterializedReturns(file, method);
@@ -1128,7 +1132,8 @@ sealed class Pipeline
 
         // These selections consume the complete physical declarations, after
         // collision allocation, without creating another source inventory.
-        ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured);
+        listGetters.CompletePhysical();
+        ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
         ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
             localCarriers: localExistentialOwners);
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
@@ -1307,7 +1312,7 @@ sealed class Pipeline
         // Resolve every file's operands on its continuing owning graph before
         // declaration binding or CGI can add edits.
         foreach (var root in physicalDocuments)
-            ClrMemberResolution.Apply(root, refs, emittedLocalTypes);
+            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk
         // has already bound its own call sites; it does not consume these edits.
@@ -1363,7 +1368,7 @@ sealed class Pipeline
             // All member and interface-slot resolution is complete module-wide.
             // Materialize each construction's final delegate and any required
             // adapter as owning typed declarations with exact member bindings.
-            ClrMemberResolution.MaterializeDelegateSlots(delegateDeclarations, root, refs, emittedLocalTypes, localExistentialOwners);
+            ClrMemberResolution.MaterializeDelegateSlots(delegateDeclarations, root, refs, emittedLocalTypes, localExistentialOwners, _options.RefBuild);
             ForeignStarProjectionBinding.DropDeclarationSignatures(root);
             // A saved foreign return is the resolver's declaration fact, not a
             // value to reconstruct from the caller-facing type or memberRef.
@@ -1390,7 +1395,7 @@ sealed class Pipeline
         // build retains declaration types and only consumes semantic comparisons in executable constructor remnants.
         var physicalExistentialOwners = localExistentialOwners.Values.ToHashSet(StringComparer.Ordinal);
         TypedPhysicalValueCoercion.ApplyAll(emittedLocalTypes, delegateDeclarations, localExistentialOwners, physicalDocuments,
-            () => ClrMemberResolution.UnitSingletonRead(emittedLocalTypes, refs), isValueFqn, referenceBuild: _options.RefBuild,
+            () => ClrMemberResolution.UnitSingletonRead(emittedLocalTypes, refs, _options.RefBuild), isValueFqn, referenceBuild: _options.RefBuild,
             isReferenceOwner: owner => refs.ResolveNetType(owner.Name, owner.Args?.Length ?? 0)
                 is { IsClass: true, IsValueType: false } native
                 && native.FullName is not ("System.Object" or "System.ValueType" or "System.Enum"),

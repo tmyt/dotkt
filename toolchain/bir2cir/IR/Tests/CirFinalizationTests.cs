@@ -5,6 +5,7 @@ static class CirFinalizationTests
 {
     internal static void Run()
     {
+        MetadataConstructorLiterals();
         var delegates = CanonicalDelegateSynthesis.SynthDefsFile();
         var expectedTypes = 2 * (BirTypeLowering.CanonicalDelegateMaxArity - BirTypeLowering.CanonicalDelegateMinArity + 1);
         if (delegates.Types.Length != expectedTypes || delegates.Methods.Length != 0 || delegates.Fields.Length != 0)
@@ -90,5 +91,88 @@ static class CirFinalizationTests
             || lowered.Methods[0].TypeParams.Value[0].Constraints.Value[0] != facade)
             throw new InvalidOperationException("CIR executable rewriting missed a body edge or changed signatures/opaque metadata");
         Console.WriteLine("[typed CIR finalization] self-test OK (canonical delegates, constructor/field/method bodies, frozen metadata, declaration frames)");
+    }
+
+    static void MetadataConstructorLiterals()
+    {
+        var facade = new TypeNode.Fqn("kotlin.Int");
+        var physical = new TypeNode.Fqn("System.Int32");
+        CirConstant Literal() => new() { Type = facade, Value = new AttributeArgument.Int32Value(3) };
+        MemberRefNode Constructor(TypeNode owner, TypeNode parameter) => new(MemberRefNode.Kinds.Ctor,
+            "NativeLiteralFixture", owner, ".ctor", 0, MemberRefNode.Void, MemberRefNode.Instance, [parameter]);
+        var selected = Constructor(new TypeNode.Fqn("NativeBase"), physical);
+        var generic = Constructor(new TypeNode.Fqn("NativeBox`1", [physical]), new TypeNode.Tv("type", 0));
+        var genericFacade = generic with { DeclaringType = new TypeNode.Fqn("NativeBox`1", [facade]) };
+        CirNew New(MemberRefNode reference) => new() {
+            Type = reference.DeclaringType, MemberRef = reference, Args = [Literal()],
+        };
+        var nested = new CirNewClr { Type = new TypeNode.Fqn("NativeOuter"),
+            MemberRef = Constructor(new TypeNode.Fqn("NativeOuter"), new TypeNode.Fqn("NativeBase")),
+            Args = [New(selected)] };
+        var sourceValue = new CirLocal { Name = "existing" };
+        var utf16 = new AttributeArgument.Utf16Value([0x0041, 0xd800, 0]);
+        var wide = new AttributeArgument.Int64Value(long.MaxValue);
+        var tuple = new TypeNode.Fqn("System.Tuple`3", [new TypeNode.Fqn("System.Object"),
+            new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int64")]);
+        var mixed = new CirNew { Type = tuple, MemberRef = new MemberRefNode(MemberRefNode.Kinds.Ctor,
+            "System.Runtime", tuple, ".ctor", 0, MemberRefNode.Void, MemberRefNode.Instance,
+            [new TypeNode.Tv("type", 0), new TypeNode.Tv("type", 1), new TypeNode.Tv("type", 2)]),
+            Args = [sourceValue, new CirConstant { Type = new TypeNode.Fqn("kotlin.String"), Value = utf16 },
+                new CirConstant { Type = new TypeNode.Fqn("kotlin.Long"), Value = wide }] };
+        var input = new CirFileDeclaration { FileClass = "MetadataLiteralSlots", Fields = [], Methods = [],
+            Types = [new CirTypeDeclaration { Kind = CirTypeKind.Class, Name = "Derived", Ctors = new[] {
+                new CirConstructor { Params = [], Body = [], BaseCtorRef = selected, BaseArgs = new ICirExpression[] { Literal() },
+                    PreStmts = new ICirStatement[] {
+                        new CirExpressionStatement { Expr = New(selected) },
+                        new CirExpressionStatement { Expr = New(generic) },
+                        new CirExpressionStatement { Expr = New(genericFacade) },
+                        new CirExpressionStatement { Expr = nested },
+                        new CirExpressionStatement { Expr = New(selected with { ParameterTypes = [
+                            new TypeNode.Mod(false, new TypeNode.Fqn("NativeModifier"), physical) ] }) },
+                        new CirExpressionStatement { Expr = new CirNew { Type = new TypeNode.Fqn("LocalScalar"),
+                            LocalCtorIndex = 0, ArgTypes = new[] { physical }, Args = [Literal()] } },
+                        new CirExpressionStatement { Expr = new CirNew { Type = new TypeNode.Fqn("LocalFacade"),
+                            LocalCtorIndex = 0, ArgTypes = new[] { facade }, Args = [Literal()] } },
+                        new CirExpressionStatement { Expr = mixed },
+                    } },
+                new CirConstructor { Params = [], Body = [], DelegationSig = new[] { facade },
+                    ThisArgs = new ICirExpression[] { Literal() } },
+                new CirConstructor { Params = [], Body = [], DelegationSig = new[] { physical },
+                    ThisArgs = new ICirExpression[] { Literal() } },
+            } }] };
+        var output = RefBodySquash.LowerLiteralPlaceholders(input, new BirTypeLowering.PhysicalTypeContext(refBuild: true));
+        var constructors = output.Types[0].Ctors.Value;
+        void Native(ICirExpression expression)
+        {
+            if (expression is not CirConstant { Type: TypeNode.Fqn { Name: "int" or "System.Int32" },
+                Value: AttributeArgument.Int32Value { Value: 3 } })
+                throw new InvalidOperationException("A selected native constructor lost its literal stack type/payload");
+        }
+        void Facade(ICirExpression expression)
+        {
+            if (expression is not CirConstant { Type: TypeNode.Fqn { Name: "System.Object" }, Value: AttributeArgument.NullValue })
+                throw new InvalidOperationException("A metadata facade constructor lost its null placeholder");
+        }
+        Native(constructors[0].BaseArgs.Value[0]);
+        var statements = constructors[0].PreStmts.Value.Cast<CirExpressionStatement>().ToArray();
+        Native(((CirNew)statements[0].Expr).Args[0]);
+        Native(((CirNew)statements[1].Expr).Args[0]);
+        Facade(((CirNew)statements[2].Expr).Args[0]);
+        Native(((CirNew)((CirNewClr)statements[3].Expr).Args[0]).Args[0]);
+        Native(((CirNew)statements[4].Expr).Args[0]);
+        Native(((CirNew)statements[5].Expr).Args[0]);
+        Facade(((CirNew)statements[6].Expr).Args[0]);
+        var mixedOutput = (CirNew)statements[7].Expr;
+        if (!Equals(mixedOutput.Args[0], sourceValue)
+            || mixedOutput.Args[1] is not CirConstant { Type: TypeNode.Fqn { Name: "string" or "System.String" } } text
+            || !ReferenceEquals(text.Value, utf16)
+            || mixedOutput.Args[2] is not CirConstant { Type: TypeNode.Fqn { Name: "long" or "System.Int64" } } number
+            || !ReferenceEquals(number.Value, wide))
+            throw new InvalidOperationException("Mixed constructor positions changed a nonliteral or UTF16/Int64 payload");
+        Facade(constructors[1].ThisArgs.Value[0]);
+        Native(constructors[2].ThisArgs.Value[0]);
+        if (!ReferenceEquals(((CirNew)statements[0].Expr).MemberRef.Value, selected)
+            || input.Types[0].Ctors.Value[0].BaseArgs.Value[0] is not CirConstant { Type: TypeNode.Fqn { Name: "kotlin.Int" } })
+            throw new InvalidOperationException("Literal lowering changed a selected declaration or its input");
     }
 }
