@@ -10,7 +10,7 @@ static partial class KotlinOverrideSlotBridge
         bool UnitValueReturn = false, TypeNode[] Signature = null, string ReferenceMember = null,
         TypeNode SemanticReturn = null, OverrideMethod SelectedLocal = null, string SelectedReferencedDeclarationId = null,
         System.Reflection.MethodInfo NativeInterfaceMethod = null, TypeNode[] NativeBaseParameterViews = null,
-        System.Reflection.MethodInfo NativeBaseMethod = null);
+        System.Reflection.MethodInfo NativeBaseMethod = null, OverrideEdge SelectedReferenceOverride = null);
 
     static string SelectedSlotKey(SelectedSlot slot)
     {
@@ -653,6 +653,7 @@ static partial class KotlinOverrideSlotBridge
                     SelectedReferencedDeclarationId: selectedClassDeclaration?.DeclarationId ?? o.DeclarationId,
                     NativeInterfaceMethod: selectedInterfaceMethod,
                     NativeBaseMethod: nativeSelection.Method,
+                    SelectedReferenceOverride: o,
                     NativeBaseParameterViews: !lookupArgs.SequenceEqual(selectedSlotArgs)
                         ? slotParams0.Select(type => type is TypeNode.Tv { Scope: "type" } tv
                             ? lookupArgs[tv.I] : null).ToArray() : null));

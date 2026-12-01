@@ -6,6 +6,33 @@ using roundtrip.inheritedabstractcollections;
 // Shared by the JIT test and the existing NativeAOT dispatch acceptance executable.
 static class ListGetDispatchChecks
 {
+    public static void CheckInsert()
+    {
+        var entry = NativeListInsertKt.erasedInsertEntry();
+        var same = new SameMutableFace();
+        NativeListInsertKt.listInsert(same, 0, same.Value);
+        Same(same.Value, same.Inserted);
+        Equal(1, same.Inserts);
+        Equal(0, same.sourceInserts);
+        try
+        {
+            NativeListInsertKt.listInsert(same, 0, entry);
+            throw new Exception("An erased Kotlin value crossed a native Insert slot");
+        }
+        catch (InvalidCastException) { }
+        Equal(1, same.Inserts);
+        Equal(0, same.sourceInserts);
+
+        var native = new List<CursorEntry<object>>();
+        NativeListInsertKt.listInsert(native, 0, same.Value);
+        Same(same.Value, native[0]);
+
+        var source = new InheritedInsert();
+        NativeListInsertKt.listInsert(source, 0, entry);
+        Same(entry, source.inserted);
+        Equal(1, source.sourceInserts);
+    }
+
     public static void Run()
     {
         NativeListGetKt.checkErasedListGetFaces();
@@ -85,6 +112,7 @@ static class ListGetDispatchChecks
     }
 
     sealed class Inherited : NativeGetList { }
+    sealed class InheritedInsert : SourceInsertList { }
     sealed class NativeEntry : CursorEntry<object> { }
     sealed class NativeClassWithIndexerDecoy<T> : List<T>, IList<T>, IReadOnlyList<T>
     {
@@ -120,9 +148,11 @@ static class ListGetDispatchChecks
         int IReadOnlyCollection<string>.Count => 1;
         IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new NotSupportedException();
     }
-    sealed class SameMutableFace : ErasedMutableEntries, IList<CursorEntry<object>>
+    sealed class SameMutableFace : SourceInsertList, IList<CursorEntry<object>>
     {
         public int Calls;
+        public int Inserts;
+        public CursorEntry<object> Inserted;
         public readonly CursorEntry<object> Value = new NativeEntry();
         CursorEntry<object> IList<CursorEntry<object>>.this[int index]
             { get { Calls++; return index == 0 ? Value : null; } set => throw new NotSupportedException(); }
@@ -134,7 +164,12 @@ static class ListGetDispatchChecks
         void ICollection<CursorEntry<object>>.CopyTo(CursorEntry<object>[] array, int index) => throw new NotSupportedException();
         bool ICollection<CursorEntry<object>>.Remove(CursorEntry<object> item) => throw new NotSupportedException();
         int IList<CursorEntry<object>>.IndexOf(CursorEntry<object> item) => throw new NotSupportedException();
-        void IList<CursorEntry<object>>.Insert(int index, CursorEntry<object> item) => throw new NotSupportedException();
+        void IList<CursorEntry<object>>.Insert(int index, CursorEntry<object> item)
+        {
+            Equal(0, index);
+            Inserts++;
+            Inserted = item;
+        }
         void IList<CursorEntry<object>>.RemoveAt(int index) => throw new NotSupportedException();
         IEnumerator<CursorEntry<object>> IEnumerable<CursorEntry<object>>.GetEnumerator() => throw new NotSupportedException();
     }

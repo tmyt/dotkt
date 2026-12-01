@@ -96,7 +96,22 @@ static partial class ExactMutableViewDispatch
             receiver => {
                 var native = ClrMemberResolution.ExactInstanceCall(null, refs, mutation, mutationOwner,
                     CloneRead(receiver), NativeArguments());
-                if (!needsQuery) return native;
+                if (!needsQuery)
+                {
+                    // The operands are already evaluated; the CLR branch may
+                    // coerce the value only if the selected source slot declined.
+                    var handled = new BirCallStatic {
+                        Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"),
+                        Method = "trySourceListInsert", TypeArgs = Array.Empty<TypeNode>(),
+                        Sig = new[] { Any, Any, indexType, new TypeNode.Nullable(Any) }, Ret = Bool,
+                        Args = new IBirExpression[] { CloneRead(receiver), CloneRead(arguments[1]),
+                            CloneRead(captured[2]), CloneRead(captured[3]) },
+                    };
+                    return new BirValueBlock { Stmts = new IBirStatement[] { new BirIf { Branches = new[] {
+                        new BirBranch { Cond = E(new BirUnaryOperation { Op = "!", E = E(handled) }),
+                            Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(native) } } },
+                    } } }, Result = E(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" }) };
+                }
                 var old = CallEvalLowering.FreshBindingId();
                 var isAppend = operation == "clrProjectedListAdd";
                 return new BirValueBlock { Stmts = new IBirStatement[] {

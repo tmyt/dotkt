@@ -924,6 +924,7 @@ sealed class Pipeline
         // is fixed. Ordinary value positions in a new bridge body still undergo projection.
         var selectedSlotOwners = new HashSet<BirMethodImpl>(ReferenceEqualityComparer.Instance);
         BirFileDeclaration nativeCursorHost = null;
+        Action completeSourceInsert = null;
         var iterationSlots = KotlinOverrideSlotBridge.ApplyAll(captured, isValueFqn, refs, inventory.EmittedTypeFqns,
             referenceBuild, genericRepresentations, sourceCovariantSlots, localExistentialOwners,
             valuePolicy.HasClassifier, (file, owner, method, descriptor) => {
@@ -932,7 +933,7 @@ sealed class Pipeline
                     suspendTransitions.PublishTypes(file, appended);
                 if (descriptor != null) currentDeclarations.GetSource(descriptor);
                 if (descriptor is BirMethodImpl slot) selectedSlotOwners.Add(slot);
-            }, referenceBuild ? null : file => nativeCursorHost ??= file);
+            }, referenceBuild ? null : file => nativeCursorHost ??= file, complete => completeSourceInsert = complete);
         // Project star-bearing slots copied by final bridges through the same ABI.
         var finalCarrierTypes = FBoundStarProjectionErasure.RewriteLateTypesSource(
             captured, carrierRealization, aliasTransitions, selectedSlotOwners);
@@ -1132,6 +1133,7 @@ sealed class Pipeline
         // These selections consume the complete physical declarations, after
         // collision allocation, without creating another source inventory.
         listGetters.CompletePhysical();
+        completeSourceInsert?.Invoke();
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
         ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
             localCarriers: localExistentialOwners);
