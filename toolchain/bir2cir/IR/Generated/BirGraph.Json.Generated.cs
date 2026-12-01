@@ -10637,6 +10637,39 @@ internal static partial class BirGraphJson
         };
     }
 
+    internal static BirMethodDefinition ReadBirMethodDefinition(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<MemberRefNode> field0 = default;
+        OptionalField<MemberRefNode> field1 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "k": Seen(ref seen, 1UL << 2); if (ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
+                case "memberRef":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.Read(ref reader));
+                    break;
+                case "fromHandleRef":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.Read(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirMethodDefinition
+        {
+            MemberRef = field0,
+            FromHandleRef = field1,
+        };
+    }
+
     internal static BirNewClr ReadBirNewClr(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -13287,6 +13320,7 @@ internal static partial class BirGraphJson
         "for" => ReadBirFor(ref reader),
         "forRange" => ReadBirForRange(ref reader),
         "conv" => ReadBirConvert(ref reader),
+        "methodDefinition" => ReadBirMethodDefinition(ref reader),
         "newClr" => ReadBirNewClr(ref reader),
         "constrainedCall" => ReadBirConstrainedCall(ref reader),
         "clrGenericStatic" => ReadBirGenericStatic(ref reader),

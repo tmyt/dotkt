@@ -14,8 +14,8 @@
 +"name":"clrProjectedCollAdd","genericArity":2,"returnType":{"t":"fqn","name":"System.Boolean"},"callingConvention":"static","parameterTypes":[{"t":"fqn","name":"System.Object"},{"t":"fqn","name":"System.Object"}]
 
 # A local subclass with no declaration of its own still selects the inherited external interface slot.
-# Its opaque Kotlin collection receiver goes through the exact-token runtime, with the static closure retained.
+# Its opaque Kotlin collection receiver carries the selected open CLR method and reached construction.
 +"method":"starProjectionInvokeUnit"
 +"k":"classRef","type":{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"fqn","name":"System.Int32"}]}
-?any(.[] | .. | objects; ir_matches({"k":"const","type":{"t":"fqn","name":"System.String"},"value":{"a":"text","value":"Clear"}}))
+?any(.[] | .. | objects; ir_matches({"k":"methodDefinition","memberRef":{"name":"Clear","declaringType":{"t":"fqn","name":"System.Collections.Generic.ICollection\u00601","args":[{"t":"tv","scope":"type","i":0}]}}}))
 -"method":"clrCollAdd"

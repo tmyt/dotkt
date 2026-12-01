@@ -203,6 +203,8 @@ public static class NodeType
                 // `enumValues<T>()` / `T.entries` -> `Array<T>`. `type` is the structured enum type both producers
                 // (kotc's direct `.values()`/`.entries` recognition and EnumIntrinsicLowering's re-emission) clone.
                 return TypeJson.Read(o["type"]) is TypeNode evt ? new TypeNode.Array(evt) : null;
+            case "methodDefinition":
+                return new TypeNode.Fqn("System.Reflection.MethodInfo");
             case "classRef": case "getType":
                 // `Foo::class` (`ldtoken` + `Type.GetTypeFromHandle`) and `x::class` (`object.GetType()`) both
                 // produce a `System.Type`. NOT the class they name: `classRef`'s `type` slot is the SUBJECT of the

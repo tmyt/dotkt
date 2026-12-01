@@ -1850,7 +1850,7 @@
         { "$ref": "#/$defs/cirSafeCastValueNode" }, { "$ref": "#/$defs/cirNullableNullNode" },
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
-        { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" },
+        { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -1902,7 +1902,7 @@
         { "$ref": "#/$defs/cirSafeCastValueNode" }, { "$ref": "#/$defs/cirNullableNullNode" },
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
-        { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" },
+        { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -2184,6 +2184,16 @@
       "type": "object", "x-dotkt-model": { "name": "CirClassReference", "domain": "cirExecutable", "roles": ["expression"] },
       "properties": { "k": { "const": "classRef" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" } },
       "required": ["k", "type"], "additionalProperties": false
+    },
+    "cirMethodDefinitionNode": {
+      "type": "object", "x-dotkt-model": { "name": "CirMethodDefinition", "domain": "cirExecutable", "roles": ["expression"] },
+      "description": "Read the exact open CLR method definition as a MethodInfo. memberRef.declaringType.args is the identity vector of the declaring definition's own type slots, not the caller's lexical frame. fromHandleRef states the handle conversion to emit.",
+      "properties": {
+        "k": { "const": "methodDefinition" },
+        "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+      },
+      "required": ["k", "memberRef", "fromHandleRef"], "additionalProperties": false
     },
     "cirGetTypeNode": {
       "type": "object", "x-dotkt-model": { "name": "CirGetType", "domain": "cirExecutable", "roles": ["expression"] },

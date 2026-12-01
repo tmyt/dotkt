@@ -118,22 +118,23 @@ static partial class ForeignStarProjectionBinding
         }
     }
 
-    // Selection facts do not own executable operands. Rendering consumes this
-    // exact reflection selector and its declaration-frame keys.
-    sealed record ForeignMember(string OpenType, TypeNode DeclaringView, int Token,
-        string RuntimeName, string[] RuntimeParameterKeys, TypeNode DeclarationReturn,
-        bool ReturnsVoid, MethodInfo Method, bool IsField);
+    // Selection facts do not own executable operands. Rendering consumes the
+    // selected CLR declaration and its reached view, not a new runtime overload search.
+    abstract record ForeignMember(TypeNode DeclaringView, TypeNode DeclarationReturn);
+    sealed record ForeignMethod(TypeNode DeclaringView, TypeNode DeclarationReturn, bool ReturnsVoid, MethodInfo Method)
+        : ForeignMember(DeclaringView, DeclarationReturn);
+    sealed record ForeignField(TypeNode DeclaringView, TypeNode DeclarationReturn, string OpenType, int Token, string RuntimeName)
+        : ForeignMember(DeclaringView, DeclarationReturn);
 
     static ForeignMember SelectForeignMember(TypeNode.Fqn owner, string sourceName, string propertyAccess,
         string kind, int methodArity, TypeNode[] signature, ReferenceMetadataIndex refs)
     {
         if (refs.TryForeignStarMethod(owner, sourceName, propertyAccess, methodArity, signature,
-            out var open, out var view, out var token, out var name, out var keys,
-            out var ret, out var isVoid, out var method))
-            return new(open, view, token, name, keys, ret, isVoid, method, false);
+            out var view, out var ret, out var isVoid, out var method))
+            return new ForeignMethod(view, ret, isVoid, method);
         if (kind is "clrPropGet" or "clrPropSet"
-            && refs.TryForeignStarField(owner, sourceName, out open, out view, out token, out ret))
-            return new(open, view, token, sourceName, null, ret, kind == "clrPropSet", null, true);
+            && refs.TryForeignStarField(owner, sourceName, out var open, out view, out var token, out ret))
+            return new ForeignField(view, ret, open, token, sourceName);
         throw new NotSupportedException($"bir2cir: cannot bind exact foreign star member `{owner.Name}.{sourceName}`/"
             + $"{signature.Length}<{methodArity}>");
     }
@@ -281,32 +282,33 @@ static partial class ForeignStarProjectionBinding
             ? new[] { BirNodeType.Of(input.SetValue as BirGraphNode) } : Array.Empty<TypeNode>());
         if (signature.Any(t => t == null))
             throw new NotSupportedException($"bir2cir: foreign star call `{owner.Name}.{input.Name}` has an incomplete signature");
-        var selected = SelectForeignMember(owner, input.Name, input.Property, input.Kind,
+        var member = SelectForeignMember(owner, input.Name, input.Property, input.Kind,
             input.MethodArguments.Length, signature, refs);
-        var hint = SourceClosedViewHint(receiver, owner, selected.DeclaringView, refs);
-        if (selected.IsField)
+        var hint = SourceClosedViewHint(receiver, owner, member.DeclaringView, refs);
+        if (member is ForeignField field)
         {
             if (input.Kind == "clrPropSet")
-                return valueReceiver ? SourceValueReceiverFieldSet(receiver, selected, hint, input.SetValue)
+                return valueReceiver ? SourceValueReceiverFieldSet(receiver, field, hint, input.SetValue)
                     : SourceCall("starProjectionSetField", new[] { Any, Type, TypeN, Int, String, AnyN },
-                        new TypeNode.Fqn("kotlin.Unit"), receiver, SourceClassRef(new TypeNode.Fqn(selected.OpenType)),
-                        hint, SourceInteger(selected.Token), SourceText(input.Name), input.SetValue);
+                        new TypeNode.Fqn("kotlin.Unit"), receiver, SourceClassRef(new TypeNode.Fqn(field.OpenType)),
+                        hint, SourceInteger(field.Token), SourceText(input.Name), input.SetValue);
             var call = SourceCall("starProjectionGetField", new[] { Any, Type, TypeN, Int, String }, AnyN,
-                receiver, SourceClassRef(new TypeNode.Fqn(selected.OpenType)), hint, SourceInteger(selected.Token), SourceText(input.Name));
-            var fieldResult = PlanForeignResult(selected.DeclarationReturn, input.Result, owner, refs, field: true);
+                receiver, SourceClassRef(new TypeNode.Fqn(field.OpenType)), hint, SourceInteger(field.Token), SourceText(input.Name));
+            var fieldResult = PlanForeignResult(field.DeclarationReturn, input.Result, owner, refs, field: true);
             if (fieldResult.Adapt) return SourceDelegateResult(call, fieldResult.AdapterType, fieldResult.Target, synthesized);
             return IsObjectish(fieldResult.Projected) ? call : SourceCast(fieldResult.Projected, call);
         }
+        var selected = (ForeignMethod)member;
         ValidateForeignMethod(owner, input.Name, signature, selected.DeclarationReturn, refs);
         var arguments = input.SetValue == null ? input.Arguments : input.Arguments.Append(input.SetValue).ToArray();
+        var definition = SelectMethodDefinition(selected.Method, refs);
         IBirExpression Invoke(string method, TypeNode result, IBirExpression runtimeReceiver, IBirExpression runtimeArguments) =>
-            SourceCall(method, new TypeNode[] { Any, Type, TypeN, Int, String, Int, new TypeNode.Array(String),
-                new TypeNode.Array(Type), new TypeNode.Array(AnyN) }, result,
-                runtimeReceiver, SourceClassRef(new TypeNode.Fqn(selected.OpenType)),
-                (IBirExpression)((BirGraphValue)hint).DeepClone(), SourceInteger(selected.Token), SourceText(selected.RuntimeName),
-                SourceInteger(input.MethodArguments.Length), SourceArray(String, selected.RuntimeParameterKeys.Select(SourceText)),
+            SourceCall(method, new TypeNode[] { Any, TypeN, new TypeNode.Array(Type), new TypeNode.Array(AnyN),
+                new TypeNode.Fqn("System.Reflection.MethodInfo") }, result,
+                runtimeReceiver, (IBirExpression)((BirGraphValue)hint).DeepClone(),
                 SourceArray(Type, input.MethodArguments.Select((type, i) => SourceClassRef(
-                    ClrMemberResolution.RequiresMaterialMethodArgument(selected.Method, i) ? _materialMethodArgument(type) : type))), runtimeArguments);
+                    ClrMemberResolution.RequiresMaterialMethodArgument(selected.Method, i) ? _materialMethodArgument(type) : type))),
+                runtimeArguments, definition);
         var resultPlan = PlanForeignResult(selected.DeclarationReturn, input.Result, owner, refs, input.MethodArguments);
         var (adapterType, target, adapt, projected) = resultPlan;
         if (valueReceiver)
@@ -335,6 +337,26 @@ static partial class ForeignStarProjectionBinding
         if (selected.ReturnsVoid) return runtime;
         if (adapt) return SourceDelegateResult(runtime, adapterType, target, synthesized);
         return IsObjectish(projected) ? runtime : SourceCast(projected, runtime);
+    }
+
+    static BirMethodDefinition SelectMethodDefinition(MethodInfo method, ReferenceMetadataIndex refs)
+    {
+        var declaring = method.DeclaringType;
+        var frame = declaring.GetGenericArguments().Select(parameter => (TypeNode)new TypeNode.Tv(
+            "type", parameter.GenericParameterPosition)).ToArray();
+        var selected = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method, declaring, frame,
+            exactSignature: true);
+        // Both the signature and the identity argument vector belong to the
+        // definition. An ordinary call would instead carry a caller instantiation.
+        var handleParameters = new TypeNode[] { new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle") };
+        if (!refs.TryResolveStaticMemberSignature("System.Reflection.MethodBase", "GetMethodFromHandle",
+                0, true, handleParameters, null, out _, out var fromHandle, out var owner))
+            throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
+        return new BirMethodDefinition {
+            MemberRef = selected,
+            FromHandleRef = ClrMemberReferences.MemberRefOf(refs, null,
+                fromHandle, MemberRefNode.Kinds.Method, owner, null),
+        };
     }
 
     static IBirExpression SourceClosedViewHint(IBirExpression receiver, TypeNode.Fqn owner, TypeNode declaringView,
@@ -421,7 +443,7 @@ static partial class ForeignStarProjectionBinding
         return closure;
     }
 
-    static IBirExpression SourceValueReceiverFieldSet(IBirExpression receiver, ForeignMember selected,
+    static IBirExpression SourceValueReceiverFieldSet(IBirExpression receiver, ForeignField selected,
         IBirExpression hint, IBirExpression value)
     {
         var pointer = FreshTemp();

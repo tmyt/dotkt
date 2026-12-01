@@ -50,6 +50,7 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirIsInstance), "isInst")]
 [JsonDerivedType(typeof(CirIsInstanceReference), "isInstRef")]
 [JsonDerivedType(typeof(CirClassReference), "classRef")]
+[JsonDerivedType(typeof(CirMethodDefinition), "methodDefinition")]
 [JsonDerivedType(typeof(CirGetType), "getType")]
 [JsonDerivedType(typeof(CirDefault), "default")]
 [JsonDerivedType(typeof(CirConditional), "cond")]
@@ -1269,6 +1270,25 @@ public sealed partial record CirClassReference : CirNode, ICirExpression
     [JsonIgnore] public override string Tag => "classRef";
     [JsonPropertyName("type"), JsonRequired]
     public required TypeNode Type { get; init; }
+    [JsonIgnore] public override IEnumerable<ICirNode> Children
+    {
+        get
+        {
+            yield break;
+        }
+    }
+    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
+    {
+    };
+}
+
+public sealed partial record CirMethodDefinition : CirNode, ICirExpression
+{
+    [JsonIgnore] public override string Tag => "methodDefinition";
+    [JsonPropertyName("memberRef"), JsonRequired]
+    public required MemberRefNode MemberRef { get; init; }
+    [JsonPropertyName("fromHandleRef"), JsonRequired]
+    public required MemberRefNode FromHandleRef { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
