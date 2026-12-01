@@ -7,6 +7,7 @@ if (!ReferenceEquals(key, FixedNativePairKt.readSelf(ordinary, key)) || ordinary
     throw new System.Exception("The interface default dispatch missed the ordinary Kotlin override");
 FixedNativePairKt.checkRelatedCalls();
 ListGetDispatchChecks.Run();
+ListGetDispatchChecks.CheckInsert();
 
 sealed class MoreSpecificKey : SelfKey {}
 sealed class DerivedReader : KotlinSelfReader

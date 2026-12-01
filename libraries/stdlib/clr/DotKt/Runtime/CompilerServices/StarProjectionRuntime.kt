@@ -1757,6 +1757,10 @@ internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: A
 }
 
 @PublishedApi
+internal fun trySourceListInsert(receiver: Any, nativeFace: Any, index: Int, element: Any?): Boolean =
+    receiver is KotlinListInsertSource && receiver.dotktTrySourceInsert(nativeFace, index, element)
+
+@PublishedApi
 internal fun mutableListInsertErased(receiver: Any, index: Int, element: Any?, sourceWitness: Any? = null) {
     val view = erasedMutableListView(receiver, sourceWitness)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) {
@@ -1764,6 +1768,7 @@ internal fun mutableListInsertErased(receiver: Any, index: Int, element: Any?, s
         return
     }
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
+    if (trySourceListInsert(receiver, list, index, element)) return
     try {
         erasedProjectedMethod(list, "Insert", 2).invoke(receiver, arrayOf(index, element))
     } catch (failure: StarProjectionInvocationException) {

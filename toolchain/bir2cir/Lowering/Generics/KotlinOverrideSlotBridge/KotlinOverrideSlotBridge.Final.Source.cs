@@ -26,6 +26,7 @@ static partial class KotlinOverrideSlotBridge
         readonly Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> materialized;
         internal readonly Dictionary<BirFunctionDeclaration, string> ExactSources = new(ReferenceEqualityComparer.Instance);
         internal readonly Dictionary<string, ReverseEnumeratorBridgeSynthesis.SlotReservation> IterationSlots = new(StringComparer.Ordinal);
+        internal readonly Dictionary<IBirTypeDeclaration, List<SourceInsertBinding>> SourceInserts = new(ReferenceEqualityComparer.Instance);
 
         internal FinalSourceContext(IReadOnlyList<BirFileDeclaration> roots, ValueTypeOracle isValue,
             ReferenceMetadataIndex references, IReadOnlySet<string> localNames, bool referenceBuild,
@@ -98,7 +99,7 @@ static partial class KotlinOverrideSlotBridge
         IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> covariantBridgedSlots,
         IReadOnlyDictionary<string, string> localCarriers, Func<TypeNode, bool> hasClassifier,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null,
-        Action<BirFileDeclaration> needNativeCursor = null)
+        Action<BirFileDeclaration> needNativeCursor = null, Action<Action> completeSourceInsert = null)
     {
         var context = new FinalSourceContext(roots, isValue, refs, localTypeNames, refBuild,
             representations, covariantBridgedSlots, localCarriers, hasClassifier, onMaterialized) { NeedNativeCursor = needNativeCursor };
@@ -107,6 +108,7 @@ static partial class KotlinOverrideSlotBridge
         // Allocation on every interface must finish before any class consumes an exact DIM relation.
         foreach (var definition in context.Index.Definitions.Values.Where(value => value.Kind == "class").ToArray())
             RepairFinalSourceDefaults(definition, context);
+        if (completeSourceInsert != null) completeSourceInsert(PublishSourceInserts(context));
         foreach (var declaration in context.Index.Declarations.Values)
             foreach (var method in declaration.Methods.OrEmpty()) method.SuspendTaskOnlyBridge = default;
         return context.IterationSlots;
@@ -370,6 +372,20 @@ static partial class KotlinOverrideSlotBridge
             var exact = Descriptor(slot.SelectedLocal?.DeclarationId);
             if (slot.ReferenceMember != null && slot.ReferenceMember != slot.DescriptorMember) exact.ReferenceMember = slot.ReferenceMember;
             context.Attach(declaration,bridge,exact,slot.IsInterface);
+            if (definition.Kind == "class" && !context.ReferenceBuild && IsSourceInsertCandidate(slot))
+            {
+                var erased = new TypeNode[] { InsertIndex, InsertElement };
+                var source = selectedBody == null
+                    ? BuildBridgeSource(declaration,implementation.Source,erased,slot.Return,"source-insert",isValue,refs,
+                        physicalImplementation:true)
+                    : BuildBridgeSource(declaration,selectedBody,erased,slot.Return,"source-insert",isValue,refs,
+                        physicalImplementation:true);
+                if (!context.SourceInserts.TryGetValue(declaration, out var inserts))
+                    context.SourceInserts.Add(declaration, inserts = new());
+                if (!inserts.Any(old => ReferenceEquals(old.Native, bridge) &&
+                    TypeNodeDataEquality.Equal(old.Slot.Owner.Value, exact.Owner.Value)))
+                    inserts.Add(new(bridge, exact, source));
+            }
             RetirePendingBase();
             void RetirePendingBase()
             {
