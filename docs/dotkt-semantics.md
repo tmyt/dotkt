@@ -1226,6 +1226,10 @@ Use an explicit `System.Collections.Generic.List<E>` when a native API needs tha
 no implicit list copy. An array with a known component keeps its ordinary CLR type (for example,
 `ArrayList<Array<Int>>` is a `List<int[]>`). A projected array such as `Array<*>` uses
 `System.Array`, so the same Kotlin list can hold both an `int[]` and a `string[]`.
+An ordinary Kotlin `ArrayList<E>` declaration slot carries the original list reference independently of its
+native construction. This permits different native list constructions of the same Kotlin type to cross Kotlin
+parameters and fields without copying; a Kotlin declaration can therefore expose an `object` slot to CLR tools.
+A declaration written against the actual CLR `List<E>` still has its exact native signature.
 
 `MutableCollection<E>` IS `System.Collections.Generic.ICollection<E>` and `MutableList<E>` IS `IList<E>`, and neither
 BCL interface has a slot for Kotlin's `removeAll(elements)`, `retainAll(elements)`, `addAll(elements)` or
@@ -3015,7 +3019,7 @@ What this is observable as, beyond the boxing already listed above:
   shape and Kotlin's representative upper bound (class bound, otherwise first interface bound), including nested
   array shape. It does not check every intersection bound. A concrete or reified array cast still checks its
   concrete component; exporting that `Node[]` as `Array<Item>` can therefore fail at the concrete boundary.
-  An opaque declaration-variant alias component uses its erased `Object` component as valid storage; a different
+  An opaque Kotlin alias component uses its erased `Object` component as valid storage; a different
   actual component must still provide the requested classifier. The erased component cannot identify the source
   alias or its type arguments, and it does not make an unrelated `String[]` a collection-component array.
 - **An open generic element is an erased value until a typed consumer requires extraction.** Reading `xs[0]`

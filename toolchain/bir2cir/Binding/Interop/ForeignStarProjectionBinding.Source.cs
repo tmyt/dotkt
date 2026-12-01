@@ -320,6 +320,17 @@ static partial class ForeignStarProjectionBinding
         IBirExpression Fallback(IBirExpression recv, IEnumerable<IBirExpression> args) =>
             Invoke(selected.ReturnsVoid ? "starProjectionInvokeUnit" : "starProjectionInvoke",
                 selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : AnyN, recv, SourceArray(AnyN, args));
+        if (input.MethodArguments.Length == 0 && !adapt && selected.Method.DeclaringType?.IsClass == true
+            && GenericRepresentationPolicy.IsMutableListStorage(refs.Aliases.GetValueOrDefault(owner.Name))
+            && hint is BirClassReference { Type.Value: TypeNode.Fqn { Args.Length: > 0 } nativeClass }
+            && !ContainsExistential(nativeClass))
+            return ExactMutableViewDispatch.Wrap(receiver, nativeClass, null,
+                selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : projected, arguments,
+                (recv, args) => ClrMemberResolution.ExactInstanceCall(null, refs, selected.Method, nativeClass, recv, args),
+                (recv, args) => {
+                    var fallback = Fallback(recv, args);
+                    return selected.ReturnsVoid || IsObjectish(projected) ? fallback : SourceCast(projected, fallback);
+                });
         if (input.MethodArguments.Length == 0 && !adapt
             && ExactMutableViewDispatch.TrySourceView(owner, refs, type => _projectValueType(type, false),
                 out var nativeView, out var family))

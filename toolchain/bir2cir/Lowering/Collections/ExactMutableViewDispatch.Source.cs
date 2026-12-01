@@ -7,7 +7,7 @@ static partial class ExactMutableViewDispatch
     // One guard/evaluation plan. The receiver is captured
     // before eligibility and the native test. The owning renderer can then
     // capture ordinary arguments once before the selected branch reads them.
-    static T RenderView<T>(ViewRenderer<T> render, T receiver, TypeNode.Fqn view, int family, TypeNode result,
+    static T RenderView<T>(ViewRenderer<T> render, T receiver, TypeNode.Fqn view, int? family, TypeNode result,
         Func<T, T> direct, Func<T, T> fallback, TypeNode authoredSlot)
     {
         var name = CallEvalLowering.FreshBindingId();
@@ -18,8 +18,8 @@ static partial class ExactMutableViewDispatch
             native = render.Binary("&&", Is(new TypeNode.Fqn("System.Collections.Generic.ICollection`1", view.Args)),
                 render.Binary("||", native, Is(new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinMutableSetClassifier"))));
         if (authoredSlot != null) native = render.Binary("&&", render.Not(Is(authoredSlot)), native);
-        var condition = render.Binary("&&", render.NonNull(Local()),
-            render.Binary("&&", render.Eligible(Local(), view, family), native));
+        var condition = family is int interfaceFamily ? render.Binary("&&", render.NonNull(Local()),
+            render.Binary("&&", render.Eligible(Local(), view, interfaceFamily), native)) : native;
         condition = render.CaptureCondition(condition);
         var isVoid = result is TypeNode.Fqn { Name: "kotlin.Unit" or "void" or "System.Void" };
         return render.Finish(name, receiver, condition, result, isVoid, direct(Local()), fallback(Local()));
@@ -46,7 +46,7 @@ static partial class ExactMutableViewDispatch
     // Both dispatch branches use the same actual argument initializers. Cache
     // the already-evaluated guard before boxing these ordinary value-ABI slots;
     // moving them before the guard would change failure/evaluation order.
-    internal static BirValueBlock Wrap(IBirExpression receiver, TypeNode.Fqn view, int family, TypeNode resultType,
+    internal static BirValueBlock Wrap(IBirExpression receiver, TypeNode.Fqn view, int? family, TypeNode resultType,
         IReadOnlyList<IBirExpression> arguments,
         Func<BirLocal, IReadOnlyList<IBirExpression>, IBirExpression> direct,
         Func<BirLocal, IReadOnlyList<IBirExpression>, IBirExpression> fallback, TypeNode authoredSlot = null)

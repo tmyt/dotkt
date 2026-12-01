@@ -80,6 +80,17 @@ static class ListGetDispatchChecks
         CheckNativeClassSlot(42);
         var original = new object();
         Same(original, CheckNativeClassSlot(original));
+        CheckKotlinAliasClassSlot(37);
+        CheckKotlinAliasClassSlot<object>(37);
+    }
+
+    static void CheckKotlinAliasClassSlot<T>(T value)
+    {
+        var list = new NativeClassWithIndexerDecoy<T> { value };
+        Equal(42, NativeListGetKt.checkKotlinArrayListClassDispatch(list));
+        Equal(2, list.Count);
+        Equal(42, list[0]);
+        Equal(value, list[1]);
     }
 
     static object CheckNativeClassSlot<T>(T expected)
@@ -123,6 +134,8 @@ static class ListGetDispatchChecks
         }
         T IReadOnlyList<T>.this[int index]
             => throw new Exception("The read-only CLR interface indexer is not the selected class method.");
+        void IList<T>.Insert(int index, T value)
+            => throw new Exception("The explicit CLR insert is not the selected class method.");
     }
     sealed class SameFace : ErasedEntries, IReadOnlyList<CursorEntry<object>>
     {

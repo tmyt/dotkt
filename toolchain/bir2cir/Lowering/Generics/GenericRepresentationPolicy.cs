@@ -252,8 +252,10 @@ sealed partial class GenericRepresentationPolicy
             !method.FakeOverride.OrDefault() && (method.Attrs.OrDefault() ?? []).Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }),
             (method.Overrides.OrDefault() ?? []).Select(edge => edge.Owner.OrDefault()));
 
-    public bool UsesElementArguments(string owner) => BindingAlias(owner)
-        is "System.Collections.Generic.List" or "System.Collections.ObjectModel.ReadOnlyCollection";
+    internal static bool IsMutableListStorage(string binding) => binding == "System.Collections.Generic.List";
+
+    public bool UsesElementArguments(string owner) => BindingAlias(owner) is { } binding
+        && (IsMutableListStorage(binding) || binding == "System.Collections.ObjectModel.ReadOnlyCollection");
 
     public NullableRepresentationFrame.Role ApplicationRole(string owner, NullableRepresentationFrame.Role role) =>
         UsesElementArguments(owner) ? role switch {

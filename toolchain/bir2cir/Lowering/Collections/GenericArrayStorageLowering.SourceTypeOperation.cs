@@ -12,13 +12,24 @@ static partial class GenericArrayStorageLowering
     internal static BirGraphValue LowerTypeOperation(BirGraphValue operation, TypeNode target,
         SourceTypeOperationFrame owner, SourceTypeOperationFrame method, ReferenceMetadataIndex refs,
         Func<TypeNode, TypeNode> projectBound, Func<TypeNode, bool> isInterface,
+        Func<TypeNode.Fqn, bool> isOpaqueComponent,
         BirTemporaryNames names,
         Func<TypeNode, IBirExpression, IBirExpression> componentPredicate)
     {
         var nullable = target is TypeNode.Nullable;
         while (target is TypeNode.Nullable or TypeNode.Oblivious)
             target = target is TypeNode.Nullable n ? n.Of : ((TypeNode.Oblivious)target).Of;
-        if (target is not TypeNode.Array array || !NeedsStorage(array)) return operation;
+        // A closed alias can use an opaque array component too. A raw CLR
+        // object[] test would then accept unrelated CLR array components.
+        bool HasOpaqueComponent(TypeNode type) => type switch {
+            TypeNode.Nullable n => HasOpaqueComponent(n.Of),
+            TypeNode.Oblivious o => HasOpaqueComponent(o.Of),
+            TypeNode.Array a => a.SzArray && a.Rank == 1 && HasOpaqueComponent(a.Elem),
+            TypeNode.Fqn component => isOpaqueComponent(component),
+            _ => false,
+        };
+        if (target is not TypeNode.Array { SzArray: true, Rank: 1 } array
+            || !(NeedsStorage(array) || HasOpaqueComponent(array.Elem))) return operation;
         var (kind, operand, reified) = operation switch {
             BirCast value => (value.Tag, value.E.OrDefault(), value.ReifiedTypeOperand.OrDefault()),
             BirInstanceOrNull value => (value.Tag, value.E.OrDefault(), value.ReifiedTypeOperand.OrDefault()),
@@ -107,7 +118,7 @@ static partial class GenericArrayStorageLowering
                 return ErasedComponent(projectBound(expected), actualType, semantic);
             if (expected is TypeNode.Fqn { Args: { Length: > 0 } } generic
                 && ForeignStarProjectionBinding.TypeClassifierCheck(generic, declaration, refs) is { } foreign)
-                return AliasVarianceRepresentation.RequiresErasure(generic, refs)
+                return isOpaqueComponent(generic)
                     ? ErasedComponent(projectBound(generic), actualType, foreign) : foreign;
             return SourceTypeOperationCall(refs, "System.Type", "IsAssignableFrom",
                 new BirClassReference { Type = BirGraphValue.CopyType(projectBound(expected)) },

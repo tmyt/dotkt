@@ -19,6 +19,10 @@ Status: implemented design record. This document records the collection identiti
 These are exact declaration, implementation and native interop interfaces. Ordinary Kotlin collection-interface
 values use `object`, retaining their Kotlin source types in metadata, so unchecked casts do not demand a different
 invariant CLR construction. This includes invariant mutable interfaces as well as declaration-variant aliases.
+Kotlin `ArrayList` ordinary value slots also retain an opaque reference: the same closed Kotlin list type can
+carry different native list constructions. Allocations and signatures belonging to CLR declarations remain
+exact. At a Kotlin call the selected class method uses the exact closed receiver when it matches, or the
+selected method definition on the actual receiver otherwise; an unrelated interface slot is not substituted.
 Factories return ordinary BCL implementations;
 widening passes the same reference without requiring CLR variance between value-element instantiations.
 The mapping is declared by stdlib `@ClrTypeAlias` and `@ClrIntrinsic` metadata and applied by bir2cir; kotc does not hard-code it.
