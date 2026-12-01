@@ -133,6 +133,44 @@ public sealed partial record CirSourceSpan : ICirChildren
     };
 }
 
+public sealed partial record CirSourceLocal : ICirChildren
+{
+    [JsonPropertyName("id"), JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("sourceName"), JsonRequired]
+    public required string SourceName { get; init; }
+    [JsonPropertyName("scopeId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<string> ScopeId { get; init; }
+    [JsonIgnore] public IEnumerable<ICirNode> Children
+    {
+        get
+        {
+            yield break;
+        }
+    }
+    public CirSourceLocal RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
+    {
+    };
+}
+
+public sealed partial record CirSourceScope : ICirChildren
+{
+    [JsonPropertyName("id"), JsonRequired]
+    public required string Id { get; init; }
+    [JsonPropertyName("enter"), JsonRequired]
+    public required bool Enter { get; init; }
+    [JsonIgnore] public IEnumerable<ICirNode> Children
+    {
+        get
+        {
+            yield break;
+        }
+    }
+    public CirSourceScope RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
+    {
+    };
+}
+
 public sealed partial record CirConditionalBranch : ICirChildren
 {
     [JsonPropertyName("cond"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -233,6 +271,8 @@ public sealed partial record CirSourcePoint : CirNode, ICirStatement
     [JsonIgnore] public override string Tag => "sourcePoint";
     [JsonPropertyName("span"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<CirSourceSpan> Span { get; init; }
+    [JsonPropertyName("scope"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<CirSourceScope> Scope { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -254,6 +294,8 @@ public sealed partial record CirVariable : CirNode, ICirStatement
     public required TypeNode Type { get; init; }
     [JsonPropertyName("init"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<ICirExpression> Init { get; init; }
+    [JsonPropertyName("sourceLocal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<CirSourceLocal> SourceLocal { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
@@ -839,6 +881,10 @@ public sealed partial record CirValueBlock : CirNode, ICirExpression
     public required ICirExpression Result { get; init; }
     [JsonPropertyName("type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> Type { get; init; }
+    [JsonPropertyName("sourceScope"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<string> SourceScope { get; init; }
+    [JsonPropertyName("sourceScopeContinuation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<bool> SourceScopeContinuation { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
