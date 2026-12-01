@@ -252,7 +252,8 @@ static partial class FBoundStarProjectionErasure
                     && state.Projection.TryExistentialCarrier(application.Name, out var carrier)
                     ? new TypeNode.Fqn(carrier) : state.Projection.Rewrite(type),
                 type => type is TypeNode.Fqn named && (state.Definition(named.Name) is { } definition
-                    ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)), names, state.ComponentPredicate);
+                    ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
+                state.Projection.RequiresOpaqueVariantAlias, names, state.ComponentPredicate);
         node = TypedGenericArrayStorageLowering.LowerOperation(node, state.References, names);
         if (node is BirNewArray or BirNewArrayInit or BirNewArraySized or BirSpreadConcat &&
             SourceArrayElement(node) is TypeNode.Tv variable &&

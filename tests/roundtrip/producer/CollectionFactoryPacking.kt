@@ -31,6 +31,12 @@ fun <T> packElement(value: T): ArrayList<T> = ArrayList<T>().apply { add(value) 
 fun <T> literalElement(value: T): ArrayList<T> = arrayListOf(value)
 fun <U> forwardArray(value: Array<U>): ArrayList<Array<U>> = packElement(value)
 
+class ComposedArrayRows<E>(var direct: ArrayList<Array<E>>, val forwarded: ArrayList<Array<E>>)
+class ComposedArrayPlanes<E>(val values: ArrayList<Array<Array<E>>>)
+
+fun <T> packComposedRow(value: Array<T>): ArrayList<Array<T>> = arrayListOf(value)
+fun <T> packComposedPlanes(values: ArrayList<Array<Array<T>>>): ComposedArrayPlanes<T> = ComposedArrayPlanes(values)
+
 interface ListPacker { fun <T> pack(value: T): Any }
 object VirtualListPacker : ListPacker {
     override fun <T> pack(value: T): Any = ArrayList<T>().apply { add(value) }

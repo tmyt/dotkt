@@ -21,7 +21,7 @@ static partial class GenericArrayStorageLowering
         var names = new BirTemporaryNames(file);
         bool Interface(TypeNode type) => type is TypeNode.Fqn named && refs.IsInterfaceType(named);
         var result = (BirValueBlock)LowerTypeOperation(source, source.Type.Value, null, null, refs,
-            type => type, Interface, names, (_, _) => null);
+            type => type, Interface, _ => false, names, (_, _) => null);
         Require(result.Type.Value is TypeNode.Fqn { Name: "System.Array" }
             && result.Stmts.Value is [BirVariable capture, BirIf _, BirIf _]
             && capture.Name.Value == "$arrayCast$1" && capture.Init.Value is BirCast actualCast
@@ -37,7 +37,7 @@ static partial class GenericArrayStorageLowering
         var nullableTest = new BirIsInstance { Type = new TypeNode.Nullable(new TypeNode.Array(new TypeNode.Star())),
             E = new BirLocal { Name = "nullableInput", Sty = objectType } };
         var nullableResult = (BirValueBlock)LowerTypeOperation(nullableTest, nullableTest.Type.Value, null, null, refs,
-            type => type, Interface, names, (_, _) => null);
+            type => type, Interface, _ => false, names, (_, _) => null);
         Require(nullableResult.Stmts.Value[0] is BirVariable input && ReferenceEquals(input.Init.Value, nullableTest.E.Value)
             && nullableResult.Stmts.Value[1] is BirVariable { Init.Value: BirInstanceOrNull }
             && nullableResult.Result.Value is BirConditional { Then.Value: BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: true } } },
@@ -46,14 +46,14 @@ static partial class GenericArrayStorageLowering
         var methodVariable = new TypeNode.Tv("method", 0);
         var witness = new BirIsInstance { Type = new TypeNode.Array(methodVariable), E = new BirLocal { Name = "input" } };
         Require(ReferenceEquals(witness, LowerTypeOperation(witness, witness.Type.Value, null, null, refs,
-            type => type, Interface, names, (_, _) => null)), "reified/witness-owned type variable cast was consumed early");
+            type => type, Interface, _ => false, names, (_, _) => null)), "reified/witness-owned type variable cast was consumed early");
         var exception = new TypeNode.Fqn("System.Exception");
         var disposable = new TypeNode.Fqn("System.IDisposable");
         var frame = new SourceTypeOperationFrame(new[] { new BirTypeParameter { Name = "T",
             Constraints = new TypeNode[] { disposable, exception } } }, null, null);
         var boundedCast = new BirCast { Type = new TypeNode.Array(methodVariable), E = new BirLocal { Name = "bounded" } };
         var bounded = LowerTypeOperation(boundedCast, boundedCast.Type.Value, null, frame, refs,
-            type => type, Interface, names, (_, _) => null);
+            type => type, Interface, _ => false, names, (_, _) => null);
         var classifiers = new List<TypeNode>();
         bounded.Visit(node => { if (node is BirClassReference value) classifiers.Add(value.Type.Value); });
         Require(classifiers.Contains(exception) && !classifiers.Contains(disposable),

@@ -160,6 +160,12 @@ internal interface KotlinListGetSource {
     fun dotktListGetValue(index: Int): Any?
 }
 
+/** Source insertion transports the actual Kotlin element, not the native IList parameter. */
+@PublishedApi
+internal interface KotlinListInsertSource {
+    fun dotktTrySourceInsert(nativeFace: Any, index: Int, element: Any?): Boolean
+}
+
 /** Declared Kotlin list reads, independent of additional unrelated native list faces. */
 @PublishedApi
 internal interface KotlinListReadSlots {

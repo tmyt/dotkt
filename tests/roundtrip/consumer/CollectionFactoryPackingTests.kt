@@ -38,6 +38,7 @@ class CollectionFactoryPackingTests {
     @TestAttribute
     fun importedProducerKeepsFactoryPacking() {
         verifyCollectionFactoryPacking()
+        verifyComposedArrayStorage()
     }
 
     @TestAttribute
@@ -61,4 +62,46 @@ class CollectionFactoryPackingTests {
         val native = copyForwardedArrayList(arrayOf(System.TimeSpan.FromTicks(9)))
         check(native.single().Ticks == 9L)
     }
+}
+
+private fun <T> forwardPlanes(values: ArrayList<Array<Array<T>>>): ComposedArrayPlanes<T> = packComposedPlanes(values)
+
+@Suppress("UNCHECKED_CAST")
+private fun verifyComposedArrayStorage() {
+    val leaf: Array<*> = arrayOf(7)
+    val row: Array<Array<*>> = arrayOf(leaf)
+    // The same Kotlin list type can use two different closed CLR backings.
+    val direct = arrayListOf(row)
+    val forwarded = packComposedRow(row)
+    check((direct as System.Object).GetType() != (forwarded as System.Object).GetType())
+    val rows = ComposedArrayRows<Array<*>>(direct, forwarded)
+    check(rows.direct === direct && rows.forwarded === forwarded)
+    check(rows.direct[0] === row && rows.forwarded[0][0] === leaf)
+    val empty = arrayListOf<Array<Array<*>>>()
+    rows.direct = empty
+    check(rows.direct === empty && rows.direct.isEmpty())
+    rows.direct = forwarded
+    check(rows.direct === forwarded && rows.direct[0] === row)
+
+    val plane: Array<Array<Array<*>>> = arrayOf(row)
+    val planes = arrayListOf(plane)
+    val projected = forwardPlanes(planes)
+    check(projected.values === planes && projected.values[0] === plane && projected.values[0][0] === row)
+    val broadRow = arrayOf<Any?>(leaf)
+    val broadPlane = (arrayOf<Array<*>>(broadRow) as Any) as Array<Array<Array<*>>>
+    val broadPlanes = arrayListOf(broadPlane)
+    val broad = forwardPlanes(broadPlanes)
+    check(broad.values === broadPlanes && (broad.values[0][0] as Any) === broadRow && broad.values[0][0][0] === leaf)
+
+    val exactValues = arrayListOf(arrayOf(arrayOf(42)))
+    val exact = forwardPlanes(exactValues)
+    check(exact.values === exactValues && exact.values[0][0][0] == 42)
+    check(NativeListShape.IsExact<Array<Array<Int>>>(exact.values))
+    val native = (exact.values as Any) as System.Collections.Generic.List<Array<Array<Int>>>
+    check(NativeListShape.FirstPlane(native) === exactValues[0])
+
+    val lists = arrayOf(arrayListOf(42))
+    check(((lists as Any) as? Array<ArrayList<Int>>) === lists)
+    check(((arrayOf("decoy") as Any) as? Array<ArrayList<Int>>) == null)
+    check(((arrayOf(arrayOf("decoy")) as Any) as? Array<Array<ArrayList<Int>>>) == null)
 }

@@ -22,11 +22,17 @@ static partial class MemberCallSubstitution
         while (classArguments.Count < arity) classArguments.Add(ObjType);
         var typeArguments = classArguments.Concat(methodTypeArgs ?? Array.Empty<TypeNode>()).ToArray();
         var signature = new List<TypeNode>();
+        var opaqueReceiver = false;
         if (hasInstance)
         {
             var frame = refs.NullableTypeFrames.TryGetValue(ownerName, out var recorded)
                 ? recorded : new NullableRepresentationFrame(arity, Array.Empty<int>());
-            signature.Add(RemapHoistedTypeVars(AliasHelperHoist.ReceiverType(ownerName, frame, representations), arity));
+            var receiver = AliasHelperHoist.ReceiverType(ownerName, frame, representations);
+            signature.Add(RemapHoistedTypeVars(receiver, arity));
+            var binding = representations.BindingAlias(ownerName);
+            opaqueReceiver = GenericRepresentationPolicy.IsMutableListStorage(binding)
+                && receiver is TypeNode.Fqn named
+                && AliasVarianceRepresentation.RequiresErasure(named, refs, binding: binding, sourceFrame: frame);
         }
         foreach (var parameter in declarationSignature ?? Array.Empty<TypeNode>())
             signature.Add(RemapHoistedTypeVars(parameter, arity));
@@ -59,6 +65,8 @@ static partial class MemberCallSubstitution
         return new Rule3HelperPlan(new TypeNode.Fqn(ReferenceMetadataIndex.HelperTypeName(ownerName)), member,
             identity, typeArguments.Length == 0 ? null : typeArguments,
             signature.Count >= suppliedArgumentCount + (hasInstance ? 1 : 0) ? signature.ToArray() : null,
-            calleeParameters, calleeReturn, result, projected ? 0 : null);
+            // The callee already accepts an ordinary value; only a native
+            // constructed receiver needs runtime slot inference.
+            calleeParameters, calleeReturn, result, projected && !opaqueReceiver ? 0 : null);
     }
 }
