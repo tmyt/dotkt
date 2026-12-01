@@ -11,6 +11,7 @@ if (EqualityKt.opaqueEquals(overridden, overridden) || overridden.Calls != 1
     throw new Exception("Collection override dispatch");
 Console.WriteLine("Kotlin equality and hashing passed");
 MapLookupMetadata.Check();
+SourceListEquality.Check();
 
 if (EqualityKt.projectedSize(new List<int> { 11, 12 }) != 2 ||
     !EqualityKt.opaqueEquals(new List<int> { 2, 3 }, new List<int> { 2, 3 }) ||
