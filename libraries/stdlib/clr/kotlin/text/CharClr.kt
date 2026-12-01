@@ -88,11 +88,8 @@ public actual fun Char.toUpperCase(): Char = TODO("clr binding should be impleme
 @kotlin.clr.ClrIntrinsic("System.Char.ToUpperInvariant")
 public actual fun Char.uppercaseChar(): Char = TODO("clr binding should be implemented")
 
-// Returns String (Kotlin's signature permits a one-to-many mapping) but routes through
-// String.uppercase(), which is CLR-native 1:1 ToUpperInvariant and does NOT expand — so
-// 'ß'.uppercase() == "ß" (not "SS"). Deliberate CLR-native deviation; see docs/dotkt-semantics.md §5g.
 @SinceKotlin("1.5")
-public actual fun Char.uppercase(): String = this.toString().uppercase()
+public actual fun Char.uppercase(): String = uppercaseImpl()
 
 @Deprecated("Use lowercaseChar() instead.", ReplaceWith("lowercaseChar()"))
 @DeprecatedSinceKotlin(warningSince = "1.5", errorSince = "2.1")
@@ -103,18 +100,15 @@ public actual fun Char.toLowerCase(): Char = TODO("clr binding should be impleme
 @kotlin.clr.ClrIntrinsic("System.Char.ToLowerInvariant")
 public actual fun Char.lowercaseChar(): Char = TODO("clr binding should be implemented")
 
-// Annotation-bug fix: System.Char.ToLowerInvariant returns Char, but this returns String.
-// Route through String.lowercase() (BCL ToLowerInvariant).
 @SinceKotlin("1.5")
-public actual fun Char.lowercase(): String = this.toString().lowercase()
+public actual fun Char.lowercase(): String = lowercaseImpl()
 
 // category == CharCategory.TITLECASE_LETTER (.NET UnicodeCategory.TitlecaseLetter).
 @kotlin.internal.InlineOnly
 public actual inline fun Char.isTitleCase(): Boolean = category == CharCategory.TITLECASE_LETTER
 
 @SinceKotlin("1.5")
-@kotlin.clr.ClrIntrinsic("System.Char.ToUpperInvariant")
-public actual fun Char.titlecaseChar(): Char = TODO("clr binding should be implemented")
+public actual fun Char.titlecaseChar(): Char = titlecaseCharImpl()
 
 @kotlin.clr.ClrIntrinsic("System.Char.IsHighSurrogate")
 public actual fun Char.isHighSurrogate(): Boolean = TODO("clr binding should be implemented")

@@ -1,0 +1,66 @@
+{
+  "fileClass": "MetadataConstructorPrologueKt",
+  "methods": [],
+  "types": [
+    {
+      "name": "ReferenceBase", "kind": "class", "final": false,
+      "ctors": [{
+        "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Any" } }],
+        "baseArgs": null, "thisArgs": null, "delegationSig": [], "body": [],
+        "declarationId": "dotkt-declaration-v1:f75e64e32ed962ee5601204cff5f3d8197ad0d60905d479c6fda1e25b717892d"
+      }]
+    },
+    {
+      "name": "ReferenceDerived", "kind": "class",
+      "base": { "t": "fqn", "name": "ReferenceBase" },
+      "ctors": [{
+        "params": [{ "name": "values", "type": {
+          "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }]
+        } }],
+        "baseArgs": [{
+          "k": "new",
+          "type": { "t": "fqn", "name": "kotlin.collections.ArrayList", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
+          "argTypes": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
+          "args": [{ "k": "local", "name": "values" }],
+          "constructorDeclarationId": "dotkt-declaration-v1:35fab987d732f735e29a97c0755212a3268771b9303149b8886fc73b5630eb82",
+          "memberSignature": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }]
+        }],
+        "delegationSig": [{ "t": "fqn", "name": "kotlin.Any" }], "thisArgs": null, "body": [],
+        "delegationDeclarationId": "dotkt-declaration-v1:f75e64e32ed962ee5601204cff5f3d8197ad0d60905d479c6fda1e25b717892d",
+        "declarationId": "dotkt-declaration-v1:74f2e6aa256b4ac28fd1a10dd842c1413afdcfb5060f92bca54958f0b89de6ac"
+      }]
+    },
+    {
+      "name": "PlannedBase", "kind": "class", "final": false,
+      "ctors": [{
+        "params": [
+          { "name": "value", "type": { "t": "fqn", "name": "kotlin.Any" } },
+          { "name": "echo", "type": { "t": "fqn", "name": "kotlin.Any" } }
+        ],
+        "baseArgs": null, "thisArgs": null, "delegationSig": [], "body": [], "declarationId": "planned-base"
+      }]
+    },
+    {
+      "name": "PlannedDerived", "kind": "class", "base": { "t": "fqn", "name": "PlannedBase" },
+      "ctors": [{
+        "params": [{ "name": "values", "type": {
+          "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }]
+        } }],
+        "baseArgs": [{ "k": "bindRef", "id": "copy" }, { "k": "bindRef", "id": "copy" }],
+        "delegationBindings": [{
+          "id": "copy", "phase": "arg", "kind": "value", "stable": false,
+          "type": { "t": "fqn", "name": "kotlin.Any" },
+          "expr": {
+            "k": "new", "type": { "t": "fqn", "name": "kotlin.collections.ArrayList", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
+            "argTypes": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
+            "args": [{ "k": "local", "name": "values" }],
+            "constructorDeclarationId": "dotkt-declaration-v1:35fab987d732f735e29a97c0755212a3268771b9303149b8886fc73b5630eb82",
+            "memberSignature": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }]
+          }
+        }],
+        "delegationSig": [{ "t": "fqn", "name": "kotlin.Any" }, { "t": "fqn", "name": "kotlin.Any" }],
+        "delegationDeclarationId": "planned-base", "thisArgs": null, "body": []
+      }]
+    }
+  ]
+}

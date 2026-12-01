@@ -7,10 +7,24 @@ private class ImportedSet : LibrarySet()
 private class ImportedList<T>(elements: List<T>) : LibraryList<T>(elements)
 private class ImportedLazy<T>(value: T) : LibraryLazy<T>(value)
 private class ImportedEntries : ErasedEntries()
+private class ImportedErasedMutableEntries : ErasedMutableEntries()
 private class ImportedMutableEntries : MutableEntries()
 private class ImportedBase : LibraryBase()
+private class MutationHost<U> {
+    fun pop(): (U, IndexedRows<Int, String>) -> String = { _, rows -> rows.removeAt(0) }
+    fun replace(): (U, IndexedRows<Int, String>) -> String = { _, rows -> rows.set(1, "changed") }
+}
 
 class InheritedAbstractCollectionTests {
+    @TestAttribute
+    fun importedMutableListViewPreservesIndexedMutationResults() {
+        val rows: NamedRows = LibraryRows()
+        rows.add(0, "inserted")
+        check(MutationHost<Int>().replace()(42, rows) == "start")
+        check(rows.removeAt(1) == "changed")
+        check(MutationHost<Int>().pop()(42, rows) == "inserted")
+    }
+
     @TestAttribute
     fun importedAbstractSetBaseRetainsItsSourceArityAndOverrides() {
         val original = ImportedSet()
@@ -21,6 +35,9 @@ class InheritedAbstractCollectionTests {
         check(source.contains("x"))
         check(source.iterator().next() == "x")
         check((original as CollectionTag).tag() == "set")
+        check(LibrarySet().contains("x"))
+        val keyed = KeyedLibraryList<Int, String>(listOf("keyed"))
+        check(keyed.contains("keyed") && !keyed.contains("different"))
     }
 
     @TestAttribute
@@ -32,7 +49,12 @@ class InheritedAbstractCollectionTests {
         check((entries[0] as Any?) === TextEntry)
         val abstractView: AbstractList<CursorEntry<Any?>?> = entries
         check((abstractView[0] as Any?) === TextEntry)
-        check(entries.reads == 4)
+        check(list[0] === TextEntry && list[1] == null)
+        check(entries.reads == 6)
+        val mutableEntries = ImportedErasedMutableEntries()
+        val erasedMutable: MutableList<*> = mutableEntries
+        check(erasedMutable[0] === TextEntry && erasedMutable[1] == null)
+        check(mutableEntries.reads == 2)
         val mutable = ImportedMutableEntries()
         val mutableView: MutableList<*> = mutable
         check((mutable[0] as Any) === TextEntry && (mutable.indexed(0) as Any) === TextEntry)

@@ -39,6 +39,12 @@ static partial class ForeignNullableGenericCrossing
             MemberRef = new BirMemberReference { ParameterTypes = Array.Empty<TypeNode>(), ReturnType = foreign },
         };
         Refused(() => Check(returnCrossing, "owning-boundary"), "return");
+        var readonlyNullable = new TypeNode.Fqn("System.Collections.Generic.IReadOnlyCollection`1", new TypeNode[] { nullable });
+        Refused(() => CheckParameters(new[] { readonlyNullable }, "owning-boundary", "Boundary", "Unattested"), "parameter 0");
+        Refused(() => CheckParameters(new TypeNode[] { new TypeNode.ByRef(readonlyNullable) }, "owning-boundary", "Boundary", "Ref"), "parameter 0");
+        Refused(() => Check(new BirNativeStatic { Type = new TypeNode.Fqn("Boundary"), Method = "NativeOnlyReturn",
+            Ret = new TypeNode.Fqn("object"), ResolvedMemberReturn = readonlyNullable,
+            MemberRef = new BirMemberReference { ParameterTypes = Array.Empty<TypeNode>(), ReturnType = readonlyNullable } }, "owning-boundary"), "return");
 
         var physical = NullableGenericErasure.ErasedLoweredSlot(foreign);
         var parameter = new BirParameter { Name = "value", Type = physical, NullableGeneric = foreign };

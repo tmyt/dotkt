@@ -23,7 +23,92 @@ private class IdentitySensitiveList(val peer: Any) : TwoNumbers() {
     fun inheritedEquals(other: Any) = super.equals(other)
 }
 
+private interface EqualityReader<T>
+private object TextReader : EqualityReader<String>
+@Suppress("UNCHECKED_CAST")
+private fun erasedReader() = TextReader as EqualityReader<Any?>
+
+private class ErasedReaderList : AbstractList<EqualityReader<Any?>>() {
+    override val size get() = 1
+    override fun get(index: Int) = erasedReader()
+    override fun iterator(): Iterator<EqualityReader<Any?>> = EqualityReaderCursor()
+}
+private class EqualityReaderCursor : Iterator<EqualityReader<Any?>> {
+    private var available = true
+    override fun hasNext() = available
+    override fun next(): EqualityReader<Any?> {
+        if (!available) throw NoSuchElementException()
+        available = false
+        return erasedReader()
+    }
+}
+
+private class ErasedReaderSet : AbstractSet<EqualityReader<Any?>>() {
+    override val size get() = 1
+    override fun iterator(): Iterator<EqualityReader<Any?>> = EqualityReaderCursor()
+}
+
 class CollectionEqualityTests {
+    @TestAttribute
+    fun boundSetAndMapCursorsKeepTheirSelectedCurrentAndDisposal() {
+        val selectedSet = SplitCurrentSet()
+        selectedSet.Add(7)
+        val opaqueSet: Any = selectedSet
+        val ordinarySet: Any = CurrentPeers.Set(7)
+        val differentSet: Any = CurrentPeers.Set(11)
+        check(opaqueSet == ordinarySet && ordinarySet == opaqueSet)
+        check(opaqueSet.hashCode() == ordinarySet.hashCode())
+        check(opaqueSet != differentSet && differentSet != opaqueSet)
+        check(selectedSet.Cursor.Reads > 0 && selectedSet.Cursor.RawReads == 0)
+        check(selectedSet.Cursor.Opens > 0 && selectedSet.Cursor.Opens == selectedSet.Cursor.Disposes)
+        selectedSet.Cursor.ThrowOnCurrent = true
+        var failed = false
+        try { opaqueSet.hashCode() } catch (_: SelectedCurrentFailure) { failed = true }
+        check(failed && selectedSet.Cursor.Opens == selectedSet.Cursor.Disposes)
+
+        val selectedMap = SplitCurrentMap()
+        selectedMap.Add(7, 11)
+        val opaqueMap: Any = selectedMap
+        val ordinaryMap: Any = CurrentPeers.Map(11)
+        val differentMap: Any = CurrentPeers.Map(12)
+        // The split-left direction already worked: preserve its lookup path.
+        check(opaqueMap == ordinaryMap && ordinaryMap == opaqueMap)
+        check(opaqueMap.hashCode() == ordinaryMap.hashCode())
+        check(opaqueMap != differentMap && differentMap != opaqueMap)
+        check(selectedMap.Cursor.Reads > 0 && selectedMap.Cursor.RawReads == 0)
+        check(selectedMap.Cursor.Opens > 0 && selectedMap.Cursor.Opens == selectedMap.Cursor.Disposes)
+        selectedMap.Cursor.ThrowOnCurrent = true
+        failed = false
+        try { ordinaryMap.equals(opaqueMap) } catch (_: SelectedCurrentFailure) { failed = true }
+        check(failed && selectedMap.Cursor.Opens == selectedMap.Cursor.Disposes)
+
+        val nullableSet = SplitCurrentNullableSet()
+        val nullSet: Any = nullableSet
+        val sameNullSet: Any = setOf<String?>(null, "value")
+        check(nullSet == sameNullSet && sameNullSet == nullSet && nullSet.hashCode() == sameNullSet.hashCode())
+        check(nullableSet.Cursor.RawReads == 0 && nullableSet.Cursor.Opens == nullableSet.Cursor.Disposes)
+        val nullableMap = SplitCurrentNullableMap()
+        val nullMap: Any = nullableMap
+        val sameNullMap: Any = mapOf<Int, String?>(7 to null)
+        check(nullMap == sameNullMap && sameNullMap == nullMap && nullMap.hashCode() == sameNullMap.hashCode())
+        check(nullableMap.Cursor.RawReads == 0 && nullableMap.Cursor.Opens == nullableMap.Cursor.Disposes)
+        val nullKeys = SplitCurrentNullKeyMap()
+        val withNullKey: Any = nullKeys
+        val sameNullKey: Any = mapOf<Any?, String>(null to "null-value")
+        check(withNullKey == sameNullKey && sameNullKey == withNullKey && withNullKey.hashCode() == sameNullKey.hashCode())
+        check(nullKeys.Cursor.RawReads == 0 && nullKeys.Cursor.Opens == nullKeys.Cursor.Disposes)
+
+        val erasedBound: Any = linkedSetOf<Any?>(erasedReader())
+        val erasedAuthored: Any = ErasedReaderSet()
+        check(erasedBound == erasedAuthored && erasedAuthored == erasedBound)
+        check(erasedBound.hashCode() == erasedAuthored.hashCode())
+        val emptySet = SplitCurrentSet()
+        val emptyMap = SplitCurrentMap()
+        check((emptySet as Any).hashCode() == 0 && (emptyMap as Any).hashCode() == 0)
+        check(emptySet.Cursor.Reads == 0 && emptySet.Cursor.Opens == emptySet.Cursor.Disposes)
+        check(emptyMap.Cursor.Reads == 0 && emptyMap.Cursor.Opens == emptyMap.Cursor.Disposes)
+    }
+
     @TestAttribute
     fun nullableForeignClassifierGuardsDoNotCallEquals() {
         val value = OverriddenList()
@@ -38,6 +123,14 @@ class CollectionEqualityTests {
 
     @TestAttribute
     fun realStdlibDefaultsPreserveTheNativeEqualsHashContract() {
+        val bound: Any = arrayListOf<Any?>(erasedReader())
+        val authored: Any = ErasedReaderList()
+        check(bound == authored && authored == bound && bound.hashCode() == authored.hashCode())
+        val typed = SplitCurrent()
+        typed.Add(7); typed.Add(9)
+        val split: Any = typed
+        val numbers: Any = arrayListOf(7, 9)
+        check(numbers == split && split == numbers && split.hashCode() == numbers.hashCode())
         val first = LinkedHashSet<Int>()
         first.add(23); first.add(42)
         val second = LinkedHashSet<Int>()
@@ -57,6 +150,8 @@ class CollectionEqualityTests {
 
     @TestAttribute
     fun mapEqualityUsesLookupRatherThanACartesianEntryScan() {
+        val stdlib = (HashMap<Any?, Any?>() as System.Object).GetType().Assembly
+        check(NativeEqualityContract.HasMapLookupMetadata(stdlib)) { "Missing native map lookup metadata roots" }
         var smallerCalls = 0
         for (size in arrayOf(32, 64)) {
             val left = HashMap<LookupKey, Int>()

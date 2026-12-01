@@ -1,0 +1,34 @@
+{
+  "fileClass": "MetadataDelegateConstructorKt",
+  "methods": [],
+  "types": [{
+    "name": "MetadataDelegateConstructor", "kind": "class",
+    "ctors": [{
+      "params": [], "baseArgs": null, "thisArgs": null, "delegationSig": [], "body": [],
+      "preStmts": [{ "k": "exprStmt", "expr": {
+        "k": "new",
+        "type": { "t": "fqn", "name": "System.Lazy`1", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
+        "argTypes": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
+        "memberSignature": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }],
+        "args": [{
+          "k": "newClosure", "closureType": { "t": "fqn", "name": "MetadataIntClosure" }, "method": "invoke", "captures": [],
+          "funcType": { "t": "fn", "suspend": false, "ret": { "t": "fqn", "name": "kotlin.Int" }, "params": [] },
+          "synthClass": {
+            "name": "MetadataIntClosure", "params": [], "fields": [], "ret": { "t": "fqn", "name": "kotlin.Int" },
+            "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 3 } }]
+          }
+        }]
+      } }, { "k": "exprStmt", "expr": {
+        "k": "new",
+        "type": { "t": "fqn", "name": "System.Lazy`1", "args": [{ "t": "fqn", "name": "kotlin.Unit" }] },
+        "argTypes": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "fqn", "name": "kotlin.Unit" }] }],
+        "memberSignature": [{ "t": "fqn", "name": "System.Func`1", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }],
+        "args": [{
+          "k": "newClosure", "closureType": { "t": "fqn", "name": "MetadataUnitClosure" }, "method": "invoke", "captures": [],
+          "funcType": { "t": "fn", "suspend": false, "ret": { "t": "fqn", "name": "kotlin.Unit" }, "params": [] },
+          "synthClass": { "name": "MetadataUnitClosure", "params": [], "fields": [], "ret": { "t": "fqn", "name": "kotlin.Unit" }, "body": [] }
+        }]
+      } }]
+    }]
+  }]
+}

@@ -38,7 +38,8 @@ static partial class ClrMemberResolution
         return definitions;
     }
 
-    internal static void ResolveLocalConstructors(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, IReadOnlyList<BirFileDeclaration> roots)
+    internal static void ResolveLocalConstructors(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, IReadOnlyList<BirFileDeclaration> roots,
+        bool metadataBuild = false)
     {
         var definitions = LocalConstructorDefinitions(roots);
 
@@ -96,7 +97,7 @@ static partial class ClrMemberResolution
                         // constructor declaration's thisArgs/baseArgs vectors.
                         for (var index = 0; index < arguments.Length; index++)
                             MarkDelegateSlot((BirGraphValue)arguments[index], CloseDelegateArgumentSlot(
-                                winner.Parameters[index], ownerArguments, []), bindingReferences, bindingLocalTypes);
+                                winner.Parameters[index], ownerArguments, []), bindingReferences, bindingLocalTypes, metadataBuild);
                         break;
                     case BirConstructor constructor: constructor.DelegationSig = targets; break;
                 }

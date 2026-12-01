@@ -917,13 +917,20 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 		}
 	}
 	val physicalIdentityTarget = identityTarget ?: run {
-		// An inherited abstract member has no implementation for resolveFakeOverride.
-		// A single declaring slot across the override edges is still an exact call target.
+		// Dispatch through the source view can have meaning of its own. Record which
+		// declaration was selected without replacing that view with a parent type.
 		if (rendered is BirCallInstance && selectedTarget.isFakeOverride && selectedTarget.modality == Modality.ABSTRACT &&
-			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE && selectedTarget.typeParameters.isNotEmpty() &&
+			(selectedTarget.parent as? IrClass)?.kind == ClassKind.INTERFACE &&
 			selectedTarget.correspondingPropertySymbol == null && rendered.method == selectedTarget.name.asString()) {
-			val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
-			if (id != null) return rendered.copy(declarationId = id)
+			val receiver = dispatchReceiver(call)?.type
+			if (receiver != null) {
+				val selected = selectInheritedPublicEdge(selectedTarget, rendered.overrides.orEmpty(), receiver)
+				if (selected != null) return rendered.copy(overrides = selected)
+			}
+			if (selectedTarget.typeParameters.isNotEmpty()) {
+				val id = rendered.overrides.orEmpty().map { it.declarationId }.distinct().singleOrNull()
+				if (id != null) return rendered.copy(declarationId = id)
+			}
 		}
 		return rendered
 	}
@@ -1515,6 +1522,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			// The selected operator supplies all indices, followed by the assigned value for set.
 			return BirCallInstance(virtual = ixVirtual, ownerType = mt, method = name, prop = "index-$name",
 				sig = ixSignature, typeArgs = ixTypeArgs, argTypes = ixArgTypes, ret = ixRet, recv = expr(recv), args = ixArgs,
+				overrides = inMemberDeclarationFrame(ixDeclaration) { overrideDeclarations(ixDeclaration) },
 				superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 	}
@@ -1736,6 +1744,10 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		else
 			BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = cArgTypes, ret = ret, recv = expr(recv!!), args = cArgs,
+				// The selected declaration's override edges are open in declClass.
+				// Only publish them when memberType was constructed in that same frame.
+				overrides = if (declClass != null && isExternalNetType(declClass))
+					inMemberDeclarationFrame(callee) { overrideDeclarations(callee) } else null,
 				suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
 				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 	}

@@ -2991,12 +2991,19 @@ static class ReferenceMetadataReader
     internal static IEnumerable<(string Scope, string Name, TypeNode.Fqn Edge)> DeclaredMetadataInterfaces(
         MetadataReader reader, Type definition)
     {
+        foreach (var (scope, name, edge) in DeclaredMetadataInterfaceHandles(reader, definition))
+            yield return (scope, name, (TypeNode.Fqn)NativeSignatureReader.Type(reader, edge));
+    }
+
+    internal static IEnumerable<(string Scope, string Name, EntityHandle Edge)> DeclaredMetadataInterfaceHandles(
+        MetadataReader reader, Type definition)
+    {
         var row = reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(definition.MetadataToken));
         foreach (var handle in row.GetInterfaceImplementations())
         {
             var edge = reader.GetInterfaceImplementation(handle).Interface;
             var (scope, name) = NominalMetadataOwner(reader, edge);
-            yield return (scope, name, (TypeNode.Fqn)NativeSignatureReader.Type(reader, edge));
+            yield return (scope, name, edge);
         }
     }
 

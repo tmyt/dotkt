@@ -124,5 +124,30 @@ class UnicodeDigitTests {
         check(c.code == 0x0661 && c.category == CharCategory.DECIMAL_DIGIT_NUMBER)
         check('a'.uppercaseChar() == 'A' && ' '.isWhitespace())
         check(0xd800.toChar().isHighSurrogate() && 0xdc00.toChar().isLowSurrogate())
+        // Public categories are Kotlin's numeric/code vocabulary translated
+        // from the host CLR, not the private Unicode-13 final-sigma table.
+        val categories = arrayOf(CharCategory.UPPERCASE_LETTER, CharCategory.LOWERCASE_LETTER,
+            CharCategory.TITLECASE_LETTER, CharCategory.MODIFIER_LETTER, CharCategory.OTHER_LETTER,
+            CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK,
+            CharCategory.DECIMAL_DIGIT_NUMBER, CharCategory.LETTER_NUMBER, CharCategory.OTHER_NUMBER,
+            CharCategory.SPACE_SEPARATOR, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR,
+            CharCategory.CONTROL, CharCategory.FORMAT, CharCategory.SURROGATE, CharCategory.PRIVATE_USE,
+            CharCategory.CONNECTOR_PUNCTUATION, CharCategory.DASH_PUNCTUATION, CharCategory.START_PUNCTUATION,
+            CharCategory.END_PUNCTUATION, CharCategory.INITIAL_QUOTE_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION,
+            CharCategory.OTHER_PUNCTUATION, CharCategory.MATH_SYMBOL, CharCategory.CURRENCY_SYMBOL,
+            CharCategory.MODIFIER_SYMBOL, CharCategory.OTHER_SYMBOL, CharCategory.UNASSIGNED)
+        val values = intArrayOf(1, 2, 3, 4, 5, 6, 8, 7, 9, 10, 11, 12, 13, 14, 15, 16, 19, 18, 23, 20, 21, 22, 29, 30, 24, 25, 26, 27, 28, 0)
+        val codes = arrayOf("Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Cn")
+        val seen = BooleanArray(categories.size)
+        for (code in 0..65535) {
+            val ch = code.toChar()
+            val native = System.Convert.ToInt32(System.Char.GetUnicodeCategory(ch))
+            val category = ch.category
+            check(category == categories[native] && category.value == values[native] && category.code == codes[native])
+            check(ch in category)
+            check(ch.uppercaseChar() == System.Char.ToUpperInvariant(ch) && ch.lowercaseChar() == System.Char.ToLowerInvariant(ch))
+            seen[native] = true
+        }
+        check(seen.all { it })
     }
 }

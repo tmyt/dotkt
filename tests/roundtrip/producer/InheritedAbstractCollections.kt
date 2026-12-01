@@ -17,6 +17,22 @@ open class LibraryList<T>(private val elements: List<T>) : AbstractList<T>() {
     override fun get(index: Int): T = elements[index]
 }
 
+class KeyedLibraryList<K, T>(elements: List<T>) : LibraryList<T>(elements)
+
+interface IndexedRows<K, T> : MutableList<T> {
+    override fun get(index: Int): T
+    override fun set(index: Int, element: T): T
+}
+interface NamedRows : IndexedRows<Int, String>
+class LibraryRows : AbstractMutableList<String>(), NamedRows {
+    private val backing = mutableListOf("start")
+    override val size get() = backing.size
+    override fun get(index: Int): String = backing[index]
+    override fun add(index: Int, element: String) { backing.add(index, element) }
+    override fun set(index: Int, element: String): String = backing.set(index, element)
+    override fun removeAt(index: Int): String = backing.removeAt(index)
+}
+
 interface CursorEntry<T>
 object TextEntry : CursorEntry<String>
 open class ErasedEntries : AbstractList<CursorEntry<Any?>?>() {
@@ -27,6 +43,19 @@ open class ErasedEntries : AbstractList<CursorEntry<Any?>?>() {
         reads++
         return if (index == 0) TextEntry as CursorEntry<Any?> else null
     }
+}
+
+open class ErasedMutableEntries : AbstractMutableList<CursorEntry<Any?>?>() {
+    var reads = 0
+    override val size get() = 2
+    @Suppress("UNCHECKED_CAST")
+    override fun get(index: Int): CursorEntry<Any?>? {
+        reads++
+        return if (index == 0) TextEntry as CursorEntry<Any?> else null
+    }
+    override fun set(index: Int, element: CursorEntry<Any?>?): CursorEntry<Any?>? = throw UnsupportedOperationException()
+    override fun add(index: Int, element: CursorEntry<Any?>?) { throw UnsupportedOperationException() }
+    override fun removeAt(index: Int): CursorEntry<Any?>? = throw UnsupportedOperationException()
 }
 
 open class LibraryLazy<T>(override val value: T) : Lazy<T> {

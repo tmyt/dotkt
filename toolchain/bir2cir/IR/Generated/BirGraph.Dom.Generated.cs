@@ -269,6 +269,7 @@ internal static class BirGraphDom
                 case "reifiedTypeOperand": break;
                 case "erasedTypeOperand": break;
                 case "e": break;
+                case "exactNativeCollectionTarget": break;
                 case "dotktProjectedCollection": break;
                 case "_erasedValueVariable": break;
                 case "suspendFnTypePre": break;
@@ -287,6 +288,7 @@ internal static class BirGraphDom
             ReifiedTypeOperand = Field<bool>(fields, "reifiedTypeOperand", value => value!.GetValue<bool>()),
             ErasedTypeOperand = Field<TypeNode>(fields, "erasedTypeOperand", value => TypeNode.Read(value) ?? throw new FormatException()),
             E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            ExactNativeCollectionTarget = Field<TypeNode>(fields, "exactNativeCollectionTarget", value => TypeNode.Read(value) ?? throw new FormatException()),
             DotktProjectedCollection = Field<bool>(fields, "dotktProjectedCollection", value => value!.GetValue<bool>()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -341,6 +343,7 @@ internal static class BirGraphDom
                 case "reifiedTypeOperand": break;
                 case "erasedTypeOperand": break;
                 case "e": break;
+                case "exactNativeCollectionTarget": break;
                 case "suspendFnTypePre": break;
                 case "kotlinTypeWitness": break;
                 case "kotlinRuntimeTypeWitness": break;
@@ -353,6 +356,7 @@ internal static class BirGraphDom
             ReifiedTypeOperand = Field<bool>(fields, "reifiedTypeOperand", value => value!.GetValue<bool>()),
             ErasedTypeOperand = Field<TypeNode>(fields, "erasedTypeOperand", value => TypeNode.Read(value) ?? throw new FormatException()),
             E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            ExactNativeCollectionTarget = Field<TypeNode>(fields, "exactNativeCollectionTarget", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!)),
             KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!)),
@@ -805,6 +809,7 @@ internal static class BirGraphDom
                 case "arity": break;
                 case "declarationId": break;
                 case "nativeMethodKey": break;
+                case "selectedPublicDeclaration": break;
                 case "physicalDeclarationId": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirOverride at {source.GetPath()}");
             }
@@ -816,6 +821,7 @@ internal static class BirGraphDom
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
+            SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
             PhysicalDeclarationId = Field<string>(fields, "physicalDeclarationId", value => value!.GetValue<string>()),
         };
     }
@@ -3865,6 +3871,7 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "valueBlock") throw new FormatException(); break;
                 case "joinNullBranch": break;
+                case "sourceScope": break;
                 case "transparentScope": break;
                 case "type": break;
                 case "stmts": break;
@@ -3872,11 +3879,13 @@ internal static class BirGraphDom
                 case "_erasedValueVariable": break;
                 case "suspendFnTypePre": break;
                 case "sty": break;
+                case "sourceScopeContinuation": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirValueBlock at {source.GetPath()}");
             }
         return new BirValueBlock
         {
             JoinNullBranch = Field<bool>(fields, "joinNullBranch", value => value!.GetValue<bool>()),
+            SourceScope = Field<string>(fields, "sourceScope", value => value!.GetValue<string>()),
             TransparentScope = Field<bool>(fields, "transparentScope", value => value!.GetValue<bool>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Stmts = Field<IBirStatement[]>(fields, "stmts", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
@@ -3884,6 +3893,7 @@ internal static class BirGraphDom
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
+            SourceScopeContinuation = Field<bool>(fields, "sourceScopeContinuation", value => value!.GetValue<bool>()),
         };
     }
 
@@ -4210,6 +4220,7 @@ internal static class BirGraphDom
                 case "init": break;
                 case "joinNullBranch": break;
                 case "outer": break;
+                case "sourceLocal": break;
                 case "suspendFnTypePre": break;
                 case "_callEvalTemporary": break;
                 case "role": break;
@@ -4222,6 +4233,7 @@ internal static class BirGraphDom
             Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!)),
             JoinNullBranch = Field<bool>(fields, "joinNullBranch", value => value!.GetValue<bool>()),
             Outer = Field<bool>(fields, "outer", value => value!.GetValue<bool>()),
+            SourceLocal = Field<BirSourceLocal>(fields, "sourceLocal", value => ReadBirSourceLocal(value!)),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             _callEvalTemporary = Field<bool>(fields, "_callEvalTemporary", value => value!.GetValue<bool>()),
             Role = Field<string>(fields, "role", value => value!.GetValue<string>()),
@@ -4276,11 +4288,13 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "sourcePoint") throw new FormatException(); break;
                 case "span": break;
+                case "scope": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirSourcePoint at {source.GetPath()}");
             }
         return new BirSourcePoint
         {
             Span = Field<BirSourceSpan>(fields, "span", value => ReadBirSourceSpan(value!)),
+            Scope = Field<BirSourceScope>(fields, "scope", value => ReadBirSourceScope(value!)),
         };
     }
 
@@ -4391,6 +4405,42 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Ordinal = Field<int>(fields, "ordinal", value => value!.GetValue<int>()),
             PhysicalValue = Field<string>(fields, "physicalValue", value => value!.GetValue<string>()),
+        };
+    }
+
+    internal static BirSourceLocal ReadBirSourceLocal(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "id": break;
+                case "sourceName": break;
+                case "scopeId": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirSourceLocal at {source.GetPath()}");
+            }
+        return new BirSourceLocal
+        {
+            Id = Field<string>(fields, "id", value => value!.GetValue<string>()),
+            SourceName = Field<string>(fields, "sourceName", value => value!.GetValue<string>()),
+            ScopeId = Field<string>(fields, "scopeId", value => value!.GetValue<string>()),
+        };
+    }
+
+    internal static BirSourceScope ReadBirSourceScope(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "id": break;
+                case "enter": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirSourceScope at {source.GetPath()}");
+            }
+        return new BirSourceScope
+        {
+            Id = Field<string>(fields, "id", value => value!.GetValue<string>()),
+            Enter = Field<bool>(fields, "enter", value => value!.GetValue<bool>()),
         };
     }
 

@@ -24,6 +24,11 @@ class SourceCollectionNativeViewsTests {
         holder.value = integers
         check(holder.value === integers)
         check((MutableBottomList() as? IReadOnlyList<Int>) == null)
+        val mutableBottom = MutableBottomList()
+        val canonicalNullable = mutableBottom as IReadOnlyList<Int?>
+        check((mutableBottom as Any) === (canonicalNullable as Any))
+        check(try { NativeArrayWrites.EmptyNullableNativeEnumeration(canonicalNullable); false }
+            catch (_: System.InvalidCastException) { true })
         check((empty as Any) === NativeArrayWrites.SourceEmptyList())
         val nativeEmpty = integers as IReadOnlyList<Int>
         check(!NativeArrayWrites.Same(empty, nativeEmpty))

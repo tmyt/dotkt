@@ -8,6 +8,7 @@ static partial class NullableGenericErasure
     // captured before either the loop element or a declaration slot is erased.
     internal static void Apply(BirFileDeclaration root, ValueTypeOracle isValue)
     {
+        BottomCollectionNativeViews.CaptureNullableTargets(root, isValue);
         PreserveSourceFacts(root, isValue);
         foreach (var owner in NullableRepresentationViews.Owners(new[] { root }))
             foreach (var method in owner.Methods.OrEmpty())

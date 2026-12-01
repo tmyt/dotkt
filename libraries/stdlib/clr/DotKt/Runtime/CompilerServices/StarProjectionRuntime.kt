@@ -1633,6 +1633,8 @@ internal fun projectedListViewGetErased(receiver: Any, preferredView: Any?, inde
     val view = projectedListFamily(receiver, preferred)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) return receiver.get(index)
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no CLR List surface")
+    if (receiver is KotlinListGetSource && receiver.dotktListUsesSourceGet(list))
+        return receiver.dotktListGetValue(index)
     return try {
         projectedListItem(receiver, list, index)
     } catch (failure: StarProjectionInvocationException) {
@@ -1700,6 +1702,8 @@ internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any?
     val view = erasedMutableListView(receiver, sourceWitness)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) return receiver.get(index)
     val list = view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
+    if (receiver is KotlinListGetSource && receiver.dotktListUsesSourceGet(list))
+        return receiver.dotktListGetValue(index)
     return try {
         projectedListItem(receiver, list, index)
     } catch (failure: StarProjectionInvocationException) {

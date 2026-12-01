@@ -1,3 +1,5 @@
+using EqualityInterop;
+
 object value = new();
 int[] element = [1, 2];
 var published = EqualityKt.publishedArrayList(element);
@@ -13,6 +15,8 @@ if (EqualityKt.opaqueEquals(overridden, overridden) || overridden.Calls != 1
     || EqualityKt.opaqueHash(new HashOnly()) != 73)
     throw new Exception("Collection override dispatch");
 Console.WriteLine("Kotlin equality and hashing passed");
+MapLookupMetadata.Check();
+SourceListEquality.Check();
 
 if (EqualityKt.projectedSize(new List<int> { 11, 12 }) != 2 ||
     !EqualityKt.opaqueEquals(new List<int> { 2, 3 }, new List<int> { 2, 3 }) ||
@@ -30,7 +34,37 @@ if (!EqualityKt.opaqueEquals(new ExplicitSequence { 0 }, new List<int> { 42 }))
 Console.WriteLine("Projected CLR collection slots passed");
 
 var authored = new SkeletalNumbers();
+var setCursor = new SplitCurrentSet { 7 };
+var setPeer = new HashSet<int> { 7 };
+var mapCursor = new SplitCurrentMap { [7] = 11 };
+var mapPeer = new Dictionary<int, int> { [7] = 11 };
+var selectedMapHash = EqualityKt.opaqueHash(mapCursor);
+if (!EqualityKt.opaqueEquals(setCursor, setPeer) || !EqualityKt.opaqueEquals(setPeer, setCursor)
+    || EqualityKt.opaqueHash(setCursor) != EqualityKt.opaqueHash(setPeer)
+    || selectedMapHash != 12 || selectedMapHash != EqualityKt.opaqueHash(mapPeer)
+    || mapCursor.Cursor.Opens != 1 || mapCursor.Cursor.Reads != 1 || mapCursor.Cursor.Disposes != 1
+    || setCursor.Cursor.RawReads != 0 || mapCursor.Cursor.RawReads != 0
+    || setCursor.Cursor.Opens != setCursor.Cursor.Disposes || mapCursor.Cursor.Opens != mapCursor.Cursor.Disposes)
+    throw new Exception("Set/map operations lost their selected cursor contract or disposal");
+Console.WriteLine("Selected set/map cursor values passed");
+var nullKeyCursor = new SplitCurrentNullKeyMap();
+if (EqualityKt.opaqueHash(nullKeyCursor) != "null-value".GetHashCode()
+    || nullKeyCursor.Cursor.RawReads != 0 || nullKeyCursor.Cursor.Opens != nullKeyCursor.Cursor.Disposes)
+    throw new Exception("Map null entry hash lost the selected cursor");
+setCursor.Cursor.ThrowOnCurrent = true;
+try { EqualityKt.opaqueHash(setCursor); throw new Exception("Current did not throw"); }
+catch (SelectedCurrentFailure) { }
+if (setCursor.Cursor.Opens != setCursor.Cursor.Disposes)
+    throw new Exception("Selected Current failure leaked its cursor");
+var native = new List<int> { 7, 9 };
+var typed = new SplitCurrent { 7, 9 };
+if (!EqualityKt.opaqueEquals(native, typed) || !EqualityKt.opaqueEquals(typed, native)
+    || EqualityKt.opaqueHash(typed) != EqualityKt.opaqueHash(native))
+    throw new Exception("Bound list equality and hashing must use the same selected generic Current");
 var multiple = new DualNumbers();
+var independent = new IndependentSequence();
+if (!EqualityKt.opaqueEquals(new List<int> { 11, 13 }, independent) || independent.Opens != 1)
+    throw new Exception("Equality must read the selected cursor once, not reopen the Kotlin iterator");
 if (!EqualityKt.opaqueEquals(multiple, authored) || !EqualityKt.opaqueEquals(authored, multiple)
     || !EqualityKt.opaqueEquals(authored, new SplitCurrent { 7, 9 })
     || EqualityKt.opaqueEquals(authored, new List<int> { 9, 7 })
@@ -43,16 +77,14 @@ sealed class DualNumbers : SkeletalNumbers, IReadOnlyList<string>
     string IReadOnlyList<string>.this[int i] => throw new Exception("Wrong indexer");
     IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new Exception("Wrong enumerator");
 }
-sealed class SplitCurrent : List<int>, IEnumerable<int>
+sealed class IndependentSequence : SkeletalNumbers, IEnumerable<int>
 {
-    IEnumerator<int> IEnumerable<int>.GetEnumerator() => new Cursor(base.GetEnumerator());
-    sealed class Cursor(IEnumerator<int> source) : IEnumerator<int>
+    public int Opens { get; private set; }
+    IEnumerator<int> IEnumerable<int>.GetEnumerator()
     {
-        public int Current => source.Current;
-        object System.Collections.IEnumerator.Current => throw new Exception("Wrong Current");
-        public bool MoveNext() => source.MoveNext();
-        public void Dispose() => source.Dispose();
-        public void Reset() => throw new NotSupportedException();
+        Opens++;
+        yield return 11;
+        yield return 13;
     }
 }
 

@@ -131,28 +131,19 @@ public actual fun String.replaceFirst(oldValue: String, newValue: String, ignore
     return if (index < 0) this else this.replaceRange(index, index + oldValue.length, newValue)
 }
 
-@Deprecated("Use uppercase() instead.", ReplaceWith("uppercase(Locale.getDefault())", "java.util.Locale"))
+@Deprecated("Use uppercase() instead.", ReplaceWith("uppercase()"))
 @DeprecatedSinceKotlin(warningSince = "1.5", errorSince = "2.1")
-@kotlin.clr.ClrIntrinsic("ToUpper")
-public actual fun String.toUpperCase(): String = TODO("clr binding should be implemented")
-
-// CLR-native 1:1 case mapping — see docs/dotkt-semantics.md §5g. .NET's ToUpperInvariant/ToLowerInvariant
-// do simple 1:1 code-point mapping and deliberately do NOT perform the Unicode one-to-many full-mapping
-// expansions ('ß' -> "SS", ligatures, ...) that Kotlin/JVM/Native/JS do. kotlin/clr takes the platform
-// form: there is no binary interop with other Kotlin backends, so string-value parity is unneeded, and
-// 1:1 mapping keeps Char/String case consistency + round-trip (the .NET platform choice).
-@SinceKotlin("1.5")
-@kotlin.clr.ClrIntrinsic("ToUpperInvariant")
-public actual fun String.uppercase(): String = TODO("@Clr System.String.ToUpperInvariant")
-
-@Deprecated("Use lowercase() instead.", ReplaceWith("lowercase(Locale.getDefault())", "java.util.Locale"))
-@DeprecatedSinceKotlin(warningSince = "1.5", errorSince = "2.1")
-@kotlin.clr.ClrIntrinsic("ToLower")
-public actual fun String.toLowerCase(): String = TODO("clr binding should be implemented")
+public actual fun String.toUpperCase(): String = uppercaseImpl()
 
 @SinceKotlin("1.5")
-@kotlin.clr.ClrIntrinsic("ToLowerInvariant")
-public actual fun String.lowercase(): String = TODO("@Clr System.String.ToLowerInvariant")
+public actual fun String.uppercase(): String = uppercaseImpl()
+
+@Deprecated("Use lowercase() instead.", ReplaceWith("lowercase()"))
+@DeprecatedSinceKotlin(warningSince = "1.5", errorSince = "2.1")
+public actual fun String.toLowerCase(): String = lowercaseImpl()
+
+@SinceKotlin("1.5")
+public actual fun String.lowercase(): String = lowercaseImpl()
 
 @SinceKotlin("1.4")
 public actual fun CharArray.concatToString(): String {
@@ -361,11 +352,15 @@ public actual fun String.regionMatches(thisOffset: Int, other: String, otherOffs
 
 @Deprecated("Use replaceFirstChar instead.", ReplaceWith("replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }"))
 @DeprecatedSinceKotlin(warningSince = "1.5")
-public actual fun String.capitalize(): String = replaceFirstChar(Char::uppercaseChar)
+public actual fun String.capitalize(): String {
+    return if (isNotEmpty() && this[0].isLowercaseForCaseMapping()) substring(0, 1).uppercase() + substring(1) else this
+}
 
 @Deprecated("Use replaceFirstChar instead.", ReplaceWith("replaceFirstChar { it.lowercase() }"))
 @DeprecatedSinceKotlin(warningSince = "1.5")
-public actual fun String.decapitalize(): String = replaceFirstChar(Char::lowercaseChar)
+public actual fun String.decapitalize(): String {
+    return if (isNotEmpty() && !this[0].isLowercaseForCaseMapping()) substring(0, 1).lowercase() + substring(1) else this
+}
 
 public actual fun CharSequence.repeat(n: Int): String {
     require(n >= 0) { "Count 'n' must be non-negative, but was $n." }
