@@ -248,6 +248,21 @@ class MutableListMutationTests {
             checkInvariantFailure<Any?>((erased as Any) as MutableList<Any?>, 7, erased.Failure, operation)
         }
         check(exact.Writes == 4 && erased.Writes == 4 && exact.Count == 2 && erased.Count == 2)
+
+        // The same CLR object has a class indexer and an explicit IList indexer.
+        // Selecting the Kotlin class should keep the class body, including its old value.
+        val classSource = GenericFailureList()
+        val classView = (classSource as Any) as ArrayList<Int>
+        var evaluation = ""
+        fun receiver(): ArrayList<Int> { evaluation += "r"; return classView }
+        fun index(): Int { evaluation += "i"; return 0 }
+        fun element(): Int { evaluation += "e"; return 71 }
+        check(receiver().set(index(), element()) == 7 && evaluation == "rie")
+        check(classView[0] == 71 && classSource.Writes == 0)
+        check(classView.removeAt(0) == 71 && classView[0] == 9 && classSource.Writes == 0)
+        checkInvariantFailure((classSource as Any) as MutableList<Int>, 71, classSource.Failure, 0)
+        check(classView[0] == 9 && classSource.Writes == 1)
+
         val nativeDynamic = DynamicStringList()
         val dynamic = (nativeDynamic as Any) as MutableList<Any?>
         nativeDynamic.InterfaceChecks = 0

@@ -30,7 +30,13 @@ static partial class CollectionHelperBinding
                 && MemberCallSubstitution.IsSelectedAuthoredDeclaration(
                 selectedDeclarationId, operation.TypeArgs.OrEmpty().Length,
                 references, localDeclarationIds);
-            if (!operation.Super.OrDefault() && (!aliases.ContainsKey(owner.Name) || !IsInterface(owner.Name))
+            var aliasedOwner = aliases.ContainsKey(owner.Name);
+            var interfaceOwner = aliasedOwner && IsInterface(owner.Name);
+            // A selected class body is hoisted to the class alias helper. Its
+            // override edge is not permission to substitute interface dispatch.
+            if (aliasedOwner && !interfaceOwner && erasedQuery == null
+                && references?.SelectsAliasHelperBody(selectedDeclarationId, owner.Name) == true) return operation;
+            if (!operation.Super.OrDefault() && !interfaceOwner
                 && (erasedQuery
                     ?? operation.Overrides.OrEmpty().FirstOrDefault(marker =>
                         !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)

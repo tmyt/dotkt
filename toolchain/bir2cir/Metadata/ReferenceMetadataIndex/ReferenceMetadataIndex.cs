@@ -139,6 +139,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : null;
     }
 
+    internal bool SelectsAliasHelperBody(string id, string ownerName) =>
+        id != null && _declarationById.TryGetValue(id, out var binding) && !binding.IsStatic && !binding.IsAbstract
+        && BareOwnerFqn(binding.Owner) == BareOwnerFqn(ownerName)
+        && binding.Intrinsic == null && binding.PropertyName == null && !binding.Conv;
+
     internal (string Name, TypeNode[] Parameters, TypeNode Return) AliasHelperSourceSignature(string id, string ownerName)
     {
         if (!_declarationById.TryGetValue(id, out var binding) || binding.IsStatic
