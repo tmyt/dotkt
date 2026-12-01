@@ -132,13 +132,6 @@ static partial class MemberCallSubstitution
         }
     }
 
-    static BirNewList BindListElement(BirNewList literal)
-    {
-        if (literal.Elem.HasValue)
-            literal.Elem = FactoryType(NullableRepresentationTypes.FinalizeElementStorage(literal.Elem.Value));
-        return literal;
-    }
-
     internal static IBirExpression TryFactorySubst(BirCallStatic node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context)
     {
