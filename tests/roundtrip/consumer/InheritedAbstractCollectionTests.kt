@@ -10,6 +10,10 @@ private class ImportedEntries : ErasedEntries()
 private class ImportedErasedMutableEntries : ErasedMutableEntries()
 private class ImportedMutableEntries : MutableEntries()
 private class ImportedBase : LibraryBase()
+private class MutationHost<U> {
+    fun pop(): (U, IndexedRows<Int, String>) -> String = { _, rows -> rows.removeAt(0) }
+    fun replace(): (U, IndexedRows<Int, String>) -> String = { _, rows -> rows.set(1, "changed") }
+}
 
 class InheritedAbstractCollectionTests {
     private fun checkConstructedInterfaceElementStorage() {
@@ -26,6 +30,15 @@ class InheritedAbstractCollectionTests {
     }
 
     @TestAttribute
+    fun importedMutableListViewPreservesIndexedMutationResults() {
+        val rows: NamedRows = LibraryRows()
+        rows.add(0, "inserted")
+        check(MutationHost<Int>().replace()(42, rows) == "start")
+        check(rows.removeAt(1) == "changed")
+        check(MutationHost<Int>().pop()(42, rows) == "inserted")
+    }
+
+    @TestAttribute
     fun importedAbstractSetBaseRetainsItsSourceArityAndOverrides() {
         val original = ImportedSet()
         val source: Set<Any?> = original
@@ -35,6 +48,9 @@ class InheritedAbstractCollectionTests {
         check(source.contains("x"))
         check(source.iterator().next() == "x")
         check((original as CollectionTag).tag() == "set")
+        check(LibrarySet().contains("x"))
+        val keyed = KeyedLibraryList<Int, String>(listOf("keyed"))
+        check(keyed.contains("keyed") && !keyed.contains("different"))
     }
 
     @TestAttribute

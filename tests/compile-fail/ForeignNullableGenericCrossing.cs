@@ -27,6 +27,7 @@ namespace fgn
         // DECLARES has to be stamped beside the parameter vector or this case compiles and leaves a
         // `List<Nullable<Int32>>` on a stack typed as the unrelated Kotlin form.
         public List<int?> Make() { var l = new List<int?>(); l.Add(1); l.Add(null); return l; }
+        public IReadOnlyCollection<int?> MakeReadonly() => new HashSet<int?> { 1 };
 
         // #354: an array element is the same reified-argument crossing. Kotlin's `Array<Int?>` is physically
         // `object[]`, not `Nullable<int>[]`, so neither direction has an inhabitable Kotlin value.

@@ -45,20 +45,137 @@ public sealed class NativeSignatureReader
     // like a native member signature. Keep both readers on the same provider.
     public static TypeNode Type(MetadataReader reader, EntityHandle handle, TypeNode[]? arguments = null)
     {
-        var provider = new Provider(arguments);
-        return handle.Kind switch {
+        var provider = new Provider<TypeNode>(NodeFactory.Instance, arguments);
+        return ReadType(reader, handle, provider);
+    }
+
+    static T ReadType<T>(MetadataReader reader, EntityHandle handle, Provider<T> provider) =>
+        handle.Kind switch {
             HandleKind.TypeDefinition => provider.GetTypeFromDefinition(reader, (TypeDefinitionHandle)handle, 0),
             HandleKind.TypeReference => provider.GetTypeFromReference(reader, (TypeReferenceHandle)handle, 0),
             HandleKind.TypeSpecification => provider.GetTypeFromSpecification(reader, reader, (TypeSpecificationHandle)handle, 0),
             _ => throw new InvalidDataException("Native declaration owner is not a type"),
         };
+
+    // Selection evidence never crosses the BIR/CIR boundary. The ordinary shape
+    // and the scope-sensitive identity are produced by the SAME signature decoder.
+    // Shape may remain in an open declaration frame while Identity is instantiated
+    // with the caller's correlated arguments; neither role is reconstructed later.
+    public static ScopedType TypeWithIdentity(MetadataReader reader, EntityHandle handle, ScopedType[] arguments,
+        Func<string, string, Type?> nominal, Func<string, Type?> core) =>
+        ReadType(reader, handle, new Provider<ScopedType>(new ScopedFactory(nominal, core), arguments));
+
+    // An unresolved metadata leaf still has a declared ECMA scope; an unbound
+    // caller symbol does not. Neither is allowed to acquire a namesake TypeDef.
+    public readonly record struct NominalOrigin(Type? Definition, string? UnresolvedScope);
+
+    public sealed class ScopedType : IEquatable<ScopedType>
+    {
+        public TypeNode Shape { get; }
+        public TypeNode Identity { get; }
+        public ImmutableArray<NominalOrigin> Origins { get; }
+        public ImmutableArray<ScopedType> Arguments { get; }
+
+        ScopedType(TypeNode shape, TypeNode identity, ImmutableArray<NominalOrigin> origins,
+            ImmutableArray<ScopedType> arguments = default) =>
+            (Shape, Identity, Origins, Arguments) = (shape, identity, origins, arguments.IsDefault ? [] : arguments);
+
+        public ScopedType WithShape(TypeNode shape) => new(shape, Identity, Origins, Arguments);
+        public bool Equals(ScopedType? other) => other is not null && Identity == other.Identity
+            && Origins.SequenceEqual(other.Origins);
+        public override bool Equals(object? other) => other is ScopedType value && Equals(value);
+        public override int GetHashCode()
+        {
+            var hash = new HashCode(); hash.Add(Identity);
+            foreach (var origin in Origins) hash.Add(origin);
+            return hash.ToHashCode();
+        }
+
+        internal static ScopedType Nominal(string name, Type? definition, string? scope = null) => new(new TypeNode.Fqn(name),
+            new TypeNode.Fqn(definition?.FullName ?? name), [new(definition, definition == null ? scope : null)]);
+
+        internal static ScopedType Compose(Func<TypeNode[], TypeNode> construct, ScopedType[] children,
+            ScopedType[]? arguments = null) => new(construct(children.Select(child => child.Shape).ToArray()),
+                construct(children.Select(child => child.Identity).ToArray()),
+                children.SelectMany(child => child.Origins).ToImmutableArray(), arguments?.ToImmutableArray() ?? []);
+
+        public static ScopedType Owner(Type definition, ScopedType[] arguments) => Compose(
+            nodes => new TypeNode.Fqn(((TypeNode.Fqn)nodes[0]).Name, nodes.Length == 1 ? null : nodes[1..]),
+            [Nominal(definition.FullName!, definition), .. arguments], arguments);
+
+        // An unbound source TV stays its original symbol. Only a uniquely bound
+        // caller leaf receives a definition; an ambiguous unscoped FQN stays opaque.
+        // This walks an existing typed value, not a second metadata decoder.
+        public static ScopedType Bind(TypeNode type, Func<TypeNode.Fqn, Type?> definition,
+            Func<TypeNode, TypeNode.Fqn?> nominalRepresentation)
+        {
+            ScopedType Child(TypeNode value) => Bind(value, definition, nominalRepresentation);
+            ScopedType Make(Func<TypeNode[], TypeNode> build, params ScopedType[] children) =>
+                Compose(build, children).WithShape(type);
+            ScopedType Named(TypeNode.Fqn named)
+            {
+                var arguments = named.Args?.Select(Child).ToArray();
+                return Compose(nodes => new TypeNode.Fqn(((TypeNode.Fqn)nodes[0]).Name,
+                    nodes.Length == 1 ? null : nodes[1..]),
+                    [Nominal(named.Name, definition(named)), .. arguments ?? []], arguments).WithShape(type);
+            }
+            if (nominalRepresentation(type) is { } representation) return Named(representation);
+            return type switch {
+                TypeNode.Fqn named => Named(named),
+                TypeNode.Tv or TypeNode.Star => new(type, type, []),
+                TypeNode.Array array => Make(nodes => array with { Elem = nodes[0] }, Child(array.Elem)),
+                TypeNode.ByRef reference => Make(nodes => reference with { Of = nodes[0] }, Child(reference.Of)),
+                TypeNode.Ptr pointer => Make(nodes => pointer with { Of = nodes[0] }, Child(pointer.Of)),
+                TypeNode.Nullable nullable => Make(nodes => nullable with { Of = nodes[0] }, Child(nullable.Of)),
+                TypeNode.Oblivious oblivious => Make(nodes => oblivious with { Of = nodes[0] }, Child(oblivious.Of)),
+                TypeNode.Projection projection => Make(nodes => projection with { Of = nodes[0] }, Child(projection.Of)),
+                TypeNode.Mod modifier => Make(nodes => modifier with { M = nodes[0], Of = nodes[1] },
+                    Child(modifier.M), Child(modifier.Of)),
+                TypeNode.FnPtr pointer => Make(nodes => pointer with { Ret = nodes[0], Params = nodes[1..] },
+                    [Child(pointer.Ret), .. pointer.Params.Select(Child)]),
+                TypeNode.Fn function => Make(nodes => function with {
+                    Ret = nodes[0], Params = nodes.Skip(1).Take(function.Params.Length).ToArray(),
+                    Recv = function.Recv is null ? null : nodes[1 + function.Params.Length],
+                    Ctx = function.Ctx is null ? null : nodes[(1 + function.Params.Length + (function.Recv is null ? 0 : 1))..],
+                }, [Child(function.Ret), .. function.Params.Select(Child),
+                    .. function.Recv is null ? [] : new[] { Child(function.Recv) },
+                    .. (function.Ctx ?? []).Select(Child)]),
+                _ => throw new InvalidDataException("Unknown native source type shape"),
+            };
+        }
     }
 
+    interface IFactory<T>
+    {
+        T Compose(Func<TypeNode[], TypeNode> construct, T[] children, T[]? arguments = null);
+        T Nominal(MetadataReader reader, EntityHandle handle);
+        T Primitive(string name);
+    }
+
+    sealed class NodeFactory : IFactory<TypeNode>
+    {
+        internal static readonly NodeFactory Instance = new();
+        public TypeNode Compose(Func<TypeNode[], TypeNode> construct, TypeNode[] children, TypeNode[]? arguments = null) => construct(children);
+        public TypeNode Nominal(MetadataReader reader, EntityHandle handle) => new TypeNode.Fqn(NominalLeaf(reader, handle).Name);
+        public TypeNode Primitive(string name) => new TypeNode.Fqn(name);
+    }
+
+    sealed class ScopedFactory(Func<string, string, Type?> nominal, Func<string, Type?> core) : IFactory<ScopedType>
+    {
+        public ScopedType Compose(Func<TypeNode[], TypeNode> construct, ScopedType[] children, ScopedType[]? arguments = null) =>
+            ScopedType.Compose(construct, children, arguments);
+        public ScopedType Nominal(MetadataReader reader, EntityHandle handle)
+        {
+            var leaf = NominalLeaf(reader, handle);
+            return ScopedType.Nominal(leaf.Name, nominal(leaf.Scope, leaf.Name), leaf.Scope);
+        }
+        public ScopedType Primitive(string name) => ScopedType.Nominal(name, core(name));
+    }
     public sealed record Signature(TypeNode Return, TypeNode[] Parameters);
     public static MethodSignature<TypeNode> Declaration(MetadataReader reader, EntityHandle method) =>
         method.Kind == HandleKind.MethodDefinition
-            ? reader.GetMethodDefinition((MethodDefinitionHandle)method).DecodeSignature(new Provider(), reader)
-            : reader.GetMemberReference((MemberReferenceHandle)method).DecodeMethodSignature(new Provider(), reader);
+            ? reader.GetMethodDefinition((MethodDefinitionHandle)method).DecodeSignature(new Provider<TypeNode>(NodeFactory.Instance), reader)
+            : reader.GetMemberReference((MemberReferenceHandle)method).DecodeMethodSignature(new Provider<TypeNode>(NodeFactory.Instance), reader);
     readonly Dictionary<(string Path, Guid Mvid, int Token), Signature> _methods = new();
     readonly Dictionary<(string Path, Guid Mvid, int Token), TypeNode> _fields = new();
 
@@ -100,34 +217,34 @@ public sealed class NativeSignatureReader
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
         var type = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(key.MetadataToken))
-            .DecodeSignature(new Provider(), reader);
+            .DecodeSignature(new Provider<TypeNode>(NodeFactory.Instance), reader);
         _fields.Add(key, type);
         return type;
     }
 
-    sealed class Provider(TypeNode[]? arguments = null) : ISignatureTypeProvider<TypeNode, MetadataReader>
+    sealed class Provider<T>(IFactory<T> factory, T[]? arguments = null) : ISignatureTypeProvider<T, MetadataReader>
     {
-        public TypeNode GetArrayType(TypeNode element, ArrayShape shape)
+        public T GetArrayType(T element, ArrayShape shape)
         {
             if (shape.Sizes.Length != 0 || shape.LowerBounds.Any(bound => bound != 0))
                 throw new InvalidDataException("Bounded native array signatures are not supported by the target persisted encoder");
-            return TypeNode.Array.General(element, shape.Rank);
+            return factory.Compose(nodes => TypeNode.Array.General(nodes[0], shape.Rank), [element]);
         }
-        public TypeNode GetSZArrayType(TypeNode element) => new TypeNode.Array(element);
-        public TypeNode GetByReferenceType(TypeNode element) => new TypeNode.ByRef(element);
-        public TypeNode GetPointerType(TypeNode element) => new TypeNode.Ptr(element);
-        public TypeNode GetModifiedType(TypeNode modifier, TypeNode type, bool required) => new TypeNode.Mod(required, modifier, type);
-        public TypeNode GetPinnedType(TypeNode element) => element;
-        public TypeNode GetFunctionPointerType(MethodSignature<TypeNode> signature) => new TypeNode.FnPtr(
+        public T GetSZArrayType(T element) => factory.Compose(nodes => new TypeNode.Array(nodes[0]), [element]);
+        public T GetByReferenceType(T element) => factory.Compose(nodes => new TypeNode.ByRef(nodes[0]), [element]);
+        public T GetPointerType(T element) => factory.Compose(nodes => new TypeNode.Ptr(nodes[0]), [element]);
+        public T GetModifiedType(T modifier, T type, bool required) => factory.Compose(nodes => new TypeNode.Mod(required, nodes[0], nodes[1]), [modifier, type]);
+        public T GetPinnedType(T element) => element;
+        public T GetFunctionPointerType(MethodSignature<T> signature) => factory.Compose(nodes => new TypeNode.FnPtr(
             signature.Header.RawValue, signature.GenericParameterCount, signature.RequiredParameterCount,
-            signature.ReturnType, signature.ParameterTypes.ToArray());
-        public TypeNode GetGenericMethodParameter(MetadataReader reader, int index) => new TypeNode.Tv("method", index);
-        public TypeNode GetGenericTypeParameter(MetadataReader reader, int index) =>
-            arguments is not null ? arguments[index] : new TypeNode.Tv("type", index);
-        public TypeNode GetGenericInstantiation(TypeNode generic, ImmutableArray<TypeNode> arguments) => generic is TypeNode.Fqn named
-            ? new TypeNode.Fqn(named.Name, arguments.ToArray())
-            : throw new InvalidDataException("Native generic signature has no named definition");
-        public TypeNode GetPrimitiveType(PrimitiveTypeCode code) => new TypeNode.Fqn(code switch {
+            nodes[0], nodes[1..]), [signature.ReturnType, .. signature.ParameterTypes]);
+        public T GetGenericMethodParameter(MetadataReader reader, int index) => factory.Compose(_ => new TypeNode.Tv("method", index), []);
+        public T GetGenericTypeParameter(MetadataReader reader, int index) =>
+            arguments is not null && index < arguments.Length ? arguments[index] : factory.Compose(_ => new TypeNode.Tv("type", index), []);
+        public T GetGenericInstantiation(T generic, ImmutableArray<T> arguments) => factory.Compose(nodes => nodes[0] is TypeNode.Fqn named
+            ? new TypeNode.Fqn(named.Name, nodes[1..])
+            : throw new InvalidDataException("Native generic signature has no named definition"), [generic, .. arguments], arguments.ToArray());
+        public T GetPrimitiveType(PrimitiveTypeCode code) => factory.Primitive(code switch {
             PrimitiveTypeCode.Void => "System.Void", PrimitiveTypeCode.Boolean => "System.Boolean",
             PrimitiveTypeCode.Char => "System.Char", PrimitiveTypeCode.SByte => "System.SByte",
             PrimitiveTypeCode.Byte => "System.Byte", PrimitiveTypeCode.Int16 => "System.Int16",
@@ -139,11 +256,9 @@ public sealed class NativeSignatureReader
             PrimitiveTypeCode.UIntPtr => "System.UIntPtr", PrimitiveTypeCode.TypedReference => "System.TypedReference",
             _ => throw new InvalidDataException($"Unknown native signature primitive {code}"),
         });
-        public TypeNode GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte kind)
-            => new TypeNode.Fqn(NominalLeaf(reader, handle).Name);
-        public TypeNode GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte kind)
-            => new TypeNode.Fqn(NominalLeaf(reader, handle).Name);
-        public TypeNode GetTypeFromSpecification(MetadataReader reader, MetadataReader context, TypeSpecificationHandle handle, byte kind) =>
+        public T GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte kind) => factory.Nominal(reader, handle);
+        public T GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte kind) => factory.Nominal(reader, handle);
+        public T GetTypeFromSpecification(MetadataReader reader, MetadataReader context, TypeSpecificationHandle handle, byte kind) =>
             reader.GetTypeSpecification(handle).DecodeSignature(this, reader);
     }
 }

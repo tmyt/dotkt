@@ -269,6 +269,7 @@ internal static class BirGraphDom
                 case "reifiedTypeOperand": break;
                 case "erasedTypeOperand": break;
                 case "e": break;
+                case "exactNativeCollectionTarget": break;
                 case "dotktProjectedCollection": break;
                 case "_erasedValueVariable": break;
                 case "suspendFnTypePre": break;
@@ -287,6 +288,7 @@ internal static class BirGraphDom
             ReifiedTypeOperand = Field<bool>(fields, "reifiedTypeOperand", value => value!.GetValue<bool>()),
             ErasedTypeOperand = Field<TypeNode>(fields, "erasedTypeOperand", value => TypeNode.Read(value) ?? throw new FormatException()),
             E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            ExactNativeCollectionTarget = Field<TypeNode>(fields, "exactNativeCollectionTarget", value => TypeNode.Read(value) ?? throw new FormatException()),
             DotktProjectedCollection = Field<bool>(fields, "dotktProjectedCollection", value => value!.GetValue<bool>()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -341,6 +343,7 @@ internal static class BirGraphDom
                 case "reifiedTypeOperand": break;
                 case "erasedTypeOperand": break;
                 case "e": break;
+                case "exactNativeCollectionTarget": break;
                 case "suspendFnTypePre": break;
                 case "kotlinTypeWitness": break;
                 case "kotlinRuntimeTypeWitness": break;
@@ -353,6 +356,7 @@ internal static class BirGraphDom
             ReifiedTypeOperand = Field<bool>(fields, "reifiedTypeOperand", value => value!.GetValue<bool>()),
             ErasedTypeOperand = Field<TypeNode>(fields, "erasedTypeOperand", value => TypeNode.Read(value) ?? throw new FormatException()),
             E = Field<IBirExpression>(fields, "e", value => ReadBirExpression(value!)),
+            ExactNativeCollectionTarget = Field<TypeNode>(fields, "exactNativeCollectionTarget", value => TypeNode.Read(value) ?? throw new FormatException()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             KotlinTypeWitness = Field<IBirExpression>(fields, "kotlinTypeWitness", value => ReadBirExpression(value!)),
             KotlinRuntimeTypeWitness = Field<IBirExpression>(fields, "kotlinRuntimeTypeWitness", value => ReadBirExpression(value!)),
