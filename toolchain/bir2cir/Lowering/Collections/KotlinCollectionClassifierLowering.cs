@@ -11,6 +11,15 @@ static partial class KotlinCollectionClassifierLowering
     const string Matches = "kotlinCollectionMatches";
     const string CastCandidate = "kotlinCollectionCastCandidate";
 
+    internal static bool IsSourceRecoveryCall(BirGraphValue node)
+    {
+        if (node.CollectionSourceRecovery) return true;
+        var member = ForeignDeclarationFacts.Read(node)?.MemberRef;
+        return member?.DeclaringType.OrDefault() is TypeNode.Fqn owner
+            && (owner.Name == RuntimeOwner && member.Name.OrDefault() is CastCandidate or "kotlinCollectionStorageCastCandidate" or "kotlinCollectionSourceValue"
+                || owner.Name == BottomCollectionNativeViews.Runtime && member.Name.OrDefault() == "Source");
+    }
+
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs)
     {
         var names = ClassifierNames(root);
@@ -87,11 +96,6 @@ static partial class KotlinCollectionClassifierLowering
         do temp = "dotkt$collectionClassifier$value$" + next++; while (!names.Add(temp));
         var local = new BirLocal { Name = temp };
         IBirExpression testedValue = (IBirExpression)local.DeepClone();
-        if (!operation.IsTest)
-            testedValue = new BirCallStatic {
-                Owner = new TypeNode.Fqn(RuntimeOwner), Method = "kotlinCollectionSourceValue", Ret = nullableObject,
-                Sig = new TypeNode[] { nullableObject, integer }, Args = new[] { testedValue, CopyExpression(witness) },
-            };
         var physical = operation.CopyWithOperand(testedValue);
         Project(physical);
         IBirExpression matches = Call(Matches, boolean, local);
@@ -114,7 +118,15 @@ static partial class KotlinCollectionClassifierLowering
                 : new BirConstant { Type = nullableObject, Value = new BirLiteral.NullLiteral() }),
         };
         return new BirValueBlock { Stmts = new IBirStatement[] {
-            new BirVariable { Name = temp, Type = nullableObject, Init = OptionalField<IBirExpression>.Of(CopyExpression(operand)) },
+            // Recover through the witness-conditioned object ABI before the
+            // spill. Any witnesses preserve the native view itself; collection
+            // witnesses recover its source without first erasing a native result.
+            new BirVariable { Name = temp, Type = nullableObject, Init = OptionalField<IBirExpression>.Of(operation.IsTest
+                ? CopyExpression(operand) : new BirCallStatic {
+                    Owner = new TypeNode.Fqn(RuntimeOwner), Method = "kotlinCollectionSourceValue", Ret = nullableObject,
+                    Sig = new TypeNode[] { nullableObject, integer }, Args = new[] { CopyExpression(operand), CopyExpression(witness) },
+                    CollectionSourceRecovery = true,
+                }) },
         }, Result = result };
     }
 
