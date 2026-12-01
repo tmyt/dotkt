@@ -153,6 +153,13 @@ internal interface KotlinListIteratorValueSlot {
     fun dotktPreviousValue(): Any?
 }
 
+/** The selected closed native getter must still be the compiler's source forwarder. */
+@PublishedApi
+internal interface KotlinListGetSource {
+    fun dotktListUsesSourceGet(nativeFace: Any): Boolean
+    fun dotktListGetValue(index: Int): Any?
+}
+
 /** Declared Kotlin list reads, independent of additional unrelated native list faces. */
 @PublishedApi
 internal interface KotlinListReadSlots {
