@@ -45,6 +45,19 @@ static partial class MemberCallSubstitution
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context) => TransformCall(new SourceCall(node), refs, true, context);
 
+    internal static bool IsSelectedAuthoredDeclaration(string selectedId, int methodArity,
+        ReferenceMetadataIndex refs, IReadOnlySet<string> localDeclarationIds)
+    {
+        if (selectedId == null) return false;
+        if (localDeclarationIds?.Contains(selectedId) == true) return true;
+        return refs != null && refs.TryDeclarationIdentity(selectedId, out _, out var declaringOwner, out _, out _)
+            && !refs.TryDeclarationClrBinding(selectedId, out _)
+            && refs.DeclarationIdentityReturn(selectedId, declaringOwner, methodArity, false) != null
+            // A logical stdlib reference row alone is not a physical authored
+            // MethodDef when the shipped twin is not in this compile set.
+            && refs.SelectedPhysicalMethod(selectedId) != null;
+    }
+
     static BirGraphValue TransformCall(SourceCall node, ReferenceMetadataIndex refs, bool instance,
         CollectionHelperBinding.CollectionSourceContext context)
     {
@@ -196,13 +209,13 @@ static partial class MemberCallSubstitution
                         $"{SupertypeGraph.TypeKey(candidate.Owner)}.{candidate.Member}->{candidate.Binding.Intrinsic}")));
             if (distinct.Count == 1)
             {
-                var chosen = distinct[0];
-                // An authored Kotlin list indexer has its own virtual return slot. Replacing it
-                // with the CLR interface's slot exports its element through the native ABI.
-                if ((chosen.Owner.Name is "kotlin.collections.List" or "kotlin.collections.MutableList") && chosen.Member == "get"
-                    && selectedId != null && (_localDeclarationIds?.Contains(selectedId) == true
-                        || refs.DeclarationIdentityReturn(selectedId, ownerToken, methodArity, false) != null))
+                // Protect the selected Kotlin slot from this native substitution,
+                // not from the independent lowerings below when no slot matched.
+                // A referenced implementation may belong to a base; its exact ID
+                // owns that declaration and the later binder closes its owner.
+                if (IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
                     return null;
+                var chosen = distinct[0];
                 owner = new TypeNode.Fqn(chosen.Owner.Name, chosen.Owner.Args?.Select(type => NullableGenericErasure.EraseArgument(type, _isValue)).ToArray());
                 ownerToken = memberOwner = chosen.Owner.Name;
                 node.Method = chosen.Member;
