@@ -94,8 +94,8 @@ static partial class NullableRepresentationDemand
                     .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
                 if (native.Count == 0) continue;
                 // An opaque scalar or open T? is an object slot. Only a retained T uses
-                // the interface's own physical storage argument; the inherited default
-                // lives on its declaring interface, not on this one.
+                // the interface's own physical storage argument. Inherited slots
+                // depend on their declaring interface's frame, not a new local slot.
                 void ValueSlot(TypeNode slot)
                 {
                     if (slot is TypeNode.Tv { Scope: "type" } value && native.Contains(value.I))
@@ -103,8 +103,8 @@ static partial class NullableRepresentationDemand
                 }
                 foreach (var method in owner.View.Methods.OrEmpty())
                 {
-                    if (method.Static.OrDefault() || policy.HasNativeMethodSignature(method)
-                        || InheritedDefaultFakeOverrideElision.UsesInheritedInterfaceSlot(method)) continue;
+                    if (method.Static.OrDefault() || method.FakeOverride.OrDefault()
+                        || policy.HasNativeMethodSignature(method)) continue;
                     ValueSlot(method.Ret.OrDefault());
                     foreach (var p in method.Params.OrEmpty()) ValueSlot(p.Type.OrDefault());
                 }

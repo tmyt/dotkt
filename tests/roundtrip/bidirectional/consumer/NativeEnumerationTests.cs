@@ -72,6 +72,7 @@ public class NativeEnumerationTests
     public void InheritedGenericInterfacesPreserveTheirNativeFaces()
     {
         Assert.That(typeof(RoundtripDependentNative.IMarker<string>).IsAssignableFrom(typeof(roundtrip.dependentnative.Marker<string>)), Is.True);
+        Assert.That(typeof(IList<string>).IsAssignableFrom(typeof(roundtrip.indirectcollection.ListContract<string>)), Is.True);
         AssertEnumeration(NativeEnumerationKt.localInheritedEnumerationSet(), "local");
         AssertEnumeration(NativeEnumerationKt.referencedInheritedEnumerationSet(), "referenced");
         foreach (IList<CursorEntry<object>> rows in new IList<CursorEntry<object>>[] { new KeyEntries(), new ReferencedEntryKeys() })
