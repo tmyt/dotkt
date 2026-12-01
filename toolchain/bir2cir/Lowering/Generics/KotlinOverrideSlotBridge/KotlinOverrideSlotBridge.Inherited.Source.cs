@@ -152,7 +152,8 @@ static partial class KotlinOverrideSlotBridge
         {
             var selected = SelectInheritedMethods(views.Owner(cls), index.Definitions, views, refs, isValue,
                 SourceInheritedFacts(index.Declarations[cls.Name], false).Where(fact =>
-                    fact.Header.Overrides.OrEmpty().Any(KotlinCollectionSlotSynthesis.OwnsSupplementalOverride)), false, false, true);
+                    fact.Header.Overrides.OrEmpty().Any(marker => KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker)
+                        || KotlinCollectionSlotSynthesis.OwnsSourceReadOverride(marker))), false, false, true);
             if (selected.Count != 0) result[cls.Name] = selected;
         }
         return result;

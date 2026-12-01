@@ -10,7 +10,8 @@ static partial class ClrMemberResolution
     sealed record NativeCallSelection(MethodInfo Declaration, BirMemberReference Reference,
         string Dispatch, TypeNode Return);
 
-    static void ResolveNativeCallsSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node)
+    static void ResolveNativeCallsSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node,
+        bool metadataBuild = false)
     {
         switch (node)
         {
@@ -19,12 +20,12 @@ static partial class ClrMemberResolution
                     && !bindingLocalTypes.Contains(referenced.Name) && ResolveOwnerType(referenced, refs: bindingReferences) != null)
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, referenced, construction.ArgTypes.OrDefault(),
                         construction.Args.OrDefault(), construction.MemberSignature.OrDefault(),
-                        construction.ConstructorDeclarationId.OrDefault(), construction.ConstructorNativeKey.OrDefault());
+                        construction.ConstructorDeclarationId.OrDefault(), construction.ConstructorNativeKey.OrDefault(), metadataBuild);
                 break;
             case BirNewClr construction:
                 if (construction.Type.OrDefault() is TypeNode.Fqn owner)
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, owner, construction.ArgTypes.OrDefault(),
-                        construction.Args.OrDefault(), construction.MemberSignature.OrDefault(), null, construction.ConstructorNativeKey.OrDefault());
+                        construction.Args.OrDefault(), construction.MemberSignature.OrDefault(), null, construction.ConstructorNativeKey.OrDefault(), metadataBuild);
                 break;
             case BirNativeStatic call:
                 ResolvePlainNativeCallSource(bindingLocalTypes, bindingReferences, call, call.Type.OrDefault(), call.Method.OrDefault(),
@@ -71,12 +72,13 @@ static partial class ClrMemberResolution
         => arguments?.Where(type => type != null).ToList() ?? new List<TypeNode>();
 
     static void ResolveNativeConstructorSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node, TypeNode.Fqn owner,
-        TypeNode[] argumentTypes, IBirExpression[] arguments, TypeNode[] selectedSignature, string identity, string nativeKey)
+        TypeNode[] argumentTypes, IBirExpression[] arguments, TypeNode[] selectedSignature, string identity, string nativeKey, bool metadataBuild)
     {
         var open = ResolveOwnerType(owner, refs: bindingReferences)
             ?? throw new InvalidOperationException($"bir2cir: newClr owner '{owner.Name}' does not resolve to a .NET type");
-        var signature = NativeArgumentTypes(argumentTypes).Select(BirTypeLowering.CanonicalPhysicalSlotType).ToList();
-        var ownerArguments = owner.Args?.Select(BirTypeLowering.CanonicalPhysicalSlotType).ToArray();
+        TypeNode Slot(TypeNode type) => metadataBuild ? type : BirTypeLowering.CanonicalPhysicalSlotType(type);
+        var signature = NativeArgumentTypes(argumentTypes).Select(Slot).ToList();
+        var ownerArguments = owner.Args?.Select(Slot).ToArray();
         List<ConstructorInfo> Candidates() => open.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .Where(constructor => constructor.GetParameters().Length == signature.Count).ToList();
         ConstructorInfo selected;
@@ -85,16 +87,31 @@ static partial class ClrMemberResolution
         else if (nativeKey != null) selected = bindingReferences.SelectedNativeConstructor(open, nativeKey);
         else if (selectedSignature != null)
         {
-            var declaration = selectedSignature.Select(BirTypeLowering.CanonicalPhysicalSlotType).ToList();
+            var declaration = selectedSignature.Select(Slot).ToList();
             selected = ClrDeclarationMatching.PickDeclaredConstructor(bindingReferences, Candidates(), declaration,
-                $"selected constructor declaration on '{owner.Name}' ({DescArgs(declaration)})");
+                $"selected constructor declaration on '{owner.Name}' ({DescArgs(declaration)})",
+                metadataBuild ? InterfaceSlotTypeComparer.Instance : null);
         }
         else selected = ClrDeclarationMatching.PickUnique(bindingReferences, Candidates(), constructor => constructor.GetParameters(), signature, ownerArguments,
             $"newClr owner={TypeNode.ToJson(owner)} ({DescArgs(signature)})");
 
-        CoerceNativeConstructorViews(bindingReferences, arguments, selected.GetParameters(), signature, ownerArguments);
-        var reference = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, selected, MemberRefNode.Kinds.Ctor, open, ownerArguments));
-        StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, Array.Empty<TypeNode>(), selected,
+        // Metadata emits the selected source TypeDef and its raw declaration
+        // slots, not its runtime alias (which may have a different generic arity).
+        var physicalReference = metadataBuild
+            ? ClrMemberReferences.MetadataDeclaration(bindingReferences, selected,
+                new TypeNode.Fqn(selected.DeclaringType.FullName, ownerArguments))
+            : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, selected, MemberRefNode.Kinds.Ctor, open, ownerArguments);
+        CoerceNativeConstructorViews(bindingReferences, arguments, selected.GetParameters(), signature, ownerArguments,
+            metadataBuild ? physicalReference.ParameterTypes.ToArray() : null);
+        var reference = BirMemberReference.FromPhysical(physicalReference);
+        if (metadataBuild)
+        {
+            if (arguments?.Length == physicalReference.ParameterTypes.Length)
+                for (var index = 0; index < arguments.Length; index++)
+                    MarkDelegateSlot((BirGraphValue)arguments[index], SupertypeGraph.SubstOwnerTvs(
+                        physicalReference.ParameterTypes[index], ownerArguments ?? []), bindingReferences, bindingLocalTypes, metadataBuild: true);
+        }
+        else StampNativeDelegateArgumentTargets(bindingLocalTypes, bindingReferences, arguments, Array.Empty<TypeNode>(), selected,
             ownerArguments ?? Array.Empty<TypeNode>());
         MarkFunctionParameters(node, selectedSignature);
         switch (node)
@@ -117,12 +134,13 @@ static partial class ClrMemberResolution
     // A constructor head slot may require the already-sanctioned readonly→
     // mutable view. The cast owns the SAME operand, including nested anchors.
     static void CoerceNativeConstructorViews(ReferenceMetadataIndex bindingReferences, IBirExpression[] arguments, ParameterInfo[] parameters,
-        IReadOnlyList<TypeNode> signature, TypeNode[] ownerArguments)
+        IReadOnlyList<TypeNode> signature, TypeNode[] ownerArguments, TypeNode[] metadataParameters = null)
     {
         if (arguments == null || arguments.Length != parameters.Length) return;
         for (var index = 0; index < parameters.Length; index++)
         {
-            var declared = ClrDeclarationMatching.MemberSigOf(bindingReferences, parameters[index].ParameterType);
+            var declared = metadataParameters == null ? ClrDeclarationMatching.MemberSigOf(bindingReferences, parameters[index].ParameterType)
+                : metadataParameters[index];
             var closed = ownerArguments is { Length: > 0 } ? SupertypeGraph.SubstOwnerTvs(declared, ownerArguments) : declared;
             if (CollectionViewFaces.IsViewSeam(signature[index], closed) && arguments[index] is { } actual)
                 arguments[index] = new BirCast { Type = closed, E = OptionalField<IBirExpression>.Of(actual) };

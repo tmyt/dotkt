@@ -8,16 +8,16 @@ static partial class ClrMemberResolution
     // Pending owning slots are captured before appending adapter declarations:
     // newly authored adapters are final, not additional materialization inputs.
     public static void MaterializeDelegateSlots(PhysicalDelegateDeclarations declarations, BirFileDeclaration document, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localTypes, IReadOnlyDictionary<string, string> localCarriers = null)
+        IReadOnlySet<string> localTypes, IReadOnlyDictionary<string, string> localCarriers = null, bool metadataBuild = false)
     {
         localTypes = localTypes ?? new HashSet<string>();
-        var adapters = new TypedPhysicalDelegateAdapter(localTypes, refs, () => UnitSingletonRead(localTypes, refs), declarations);
+        var adapters = new TypedPhysicalDelegateAdapter(localTypes, refs, () => UnitSingletonRead(localTypes, refs, metadataBuild), declarations);
         var pending = new List<BirGraphSlot>();
         Collect(document);
         foreach (var slot in pending)
         {
             var original = slot.Read();
-            var replacement = Materialize(localTypes, original, document, refs, adapters, localCarriers);
+            var replacement = Materialize(localTypes, original, document, refs, adapters, localCarriers, metadataBuild);
             if (!ReferenceEquals(original, replacement)) slot.Replace(replacement);
         }
 
@@ -34,7 +34,7 @@ static partial class ClrMemberResolution
     }
 
     static BirGraphValue Materialize(IReadOnlySet<string> bindingLocalTypes, BirGraphValue value, BirFileDeclaration document,
-        ReferenceMetadataIndex refs, TypedPhysicalDelegateAdapter adapters, IReadOnlyDictionary<string, string> localCarriers)
+        ReferenceMetadataIndex refs, TypedPhysicalDelegateAdapter adapters, IReadOnlyDictionary<string, string> localCarriers, bool metadataBuild)
     {
         if (value is BirSamConversion conversion)
         {
@@ -57,12 +57,24 @@ static partial class ClrMemberResolution
         if (target == null || construction.Natural is not TypeNode.Fn natural) return value;
         var naturalDelegate = BirTypeLowering.DelegateFqnOf(natural);
         if (naturalDelegate == null) return value;
-        if (value.SourceClrBoundary && PhysicalFunctionShape(refs, target, includeNominal: true) is { } callback
+        // Metadata keeps declaration arrays; native-result publication belongs
+        // to the runtime representation, just like the later value-flow pass.
+        if (!metadataBuild && value.SourceClrBoundary && PhysicalFunctionShape(refs, target, includeNominal: true) is { } callback
             && TypedPhysicalValueCoercion.MayHoldArray(callback.Ret, refs)
             && TypedPhysicalValueCoercion.MayHoldArray(natural.Ret, refs))
             return Adapt((IBirExpression)value, target,
                 BoxedDelegateAdapterPlan(natural, callback) with { PublishReturn = true }, alwaysArguments: true);
-        if (SameDelegate(naturalDelegate, target)) return value;
+        if (SameDelegate(naturalDelegate, target))
+        {
+            // Earlier natural-construction binding may have used runtime alias
+            // rules. The selected metadata parameter owns this exact final slot.
+            if (metadataBuild)
+            {
+                construction.SetType(target);
+                construction.SetConstructor(BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild: true)));
+            }
+            return value;
+        }
         if (ClrDeclarationMatching.IsVoidNode(natural.Ret) && SlotInvokeReturn(refs, target) is TypeNode result && !ClrDeclarationMatching.IsVoidNode(result))
             return Adapt((IBirExpression)value, target, VoidDelegateAdapterPlan(refs, localCarriers, natural, target, result), alwaysArguments: false);
         if (PhysicalFunctionShape(refs, target, includeNominal: true) is TypeNode.Fn signatureType
@@ -73,7 +85,7 @@ static partial class ClrMemberResolution
         // Only the constructor binding follows this retarget operation. Target
         // method/Invoke facts already selected for the natural callable stay intact.
         construction.SetType(target);
-        construction.SetConstructor(BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, target)));
+        construction.SetConstructor(BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, target, metadataBuild)));
         return value;
 
         BirNewClosure Adapt(IBirExpression captured, TypeNode.Fqn slot, DelegateAdapterPlan plan, bool alwaysArguments)
@@ -82,7 +94,7 @@ static partial class ClrMemberResolution
             var closure = new BirNewClosure {
                 ClosureType = new TypeNode.Fqn(name), Method = "invoke",
                 Captures = new[] { captured }, FuncType = slot,
-                DelegateCtorRef = BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, slot)),
+                DelegateCtorRef = BirMemberReference.FromPhysical(DelegateConstructorReference(bindingLocalTypes, refs, slot, metadataBuild)),
             };
             if (alwaysArguments || plan.Parameters != null || plan.Arguments.Length != 0)
                 closure.TypeArgs = plan.Arguments.ToArray();

@@ -516,6 +516,25 @@ sealed partial class TypedCirProjection
         };
     }
 
+    internal CirSourceLocal ProjectCirSourceLocal(BirSourceLocal value)
+    {
+        return new CirSourceLocal
+        {
+            Id = Require(value.Id),
+            SourceName = Require(value.SourceName),
+            ScopeId = ProjectOptional(value.ScopeId, item => item, allowNull: false),
+        };
+    }
+
+    internal CirSourceScope ProjectCirSourceScope(BirSourceScope value)
+    {
+        return new CirSourceScope
+        {
+            Id = Require(value.Id),
+            Enter = Require(value.Enter),
+        };
+    }
+
     internal CirConditionalBranch ProjectCirConditionalBranch(BirBranch value)
     {
         return new CirConditionalBranch
@@ -541,6 +560,7 @@ sealed partial class TypedCirProjection
         return new CirSourcePoint
         {
             Span = ProjectOptional(value.Span, item => ProjectCirSourceSpan(item), allowNull: false),
+            Scope = ProjectOptional(value.Scope, item => ProjectCirSourceScope(item), allowNull: false),
         };
     }
 
@@ -553,6 +573,7 @@ sealed partial class TypedCirProjection
             Name = Require(value.Name),
             Type = Require(value.Type),
             Init = ProjectOptional(value.Init, item => ProjectExpression(item), allowNull: true),
+            SourceLocal = ProjectOptional(value.SourceLocal, item => ProjectCirSourceLocal(item), allowNull: false),
         };
     }
 
@@ -813,6 +834,8 @@ sealed partial class TypedCirProjection
             Stmts = Require(value.Stmts).Select(item0 => ProjectStatement(item0)).ToArray(),
             Result = ProjectExpression(Require(value.Result)),
             Type = ProjectOptional(value.Type, item => item, allowNull: false),
+            SourceScope = ProjectOptional(value.SourceScope, item => item, allowNull: false),
+            SourceScopeContinuation = ProjectOptional(value.SourceScopeContinuation, item => item, allowNull: false),
         };
     }
 

@@ -3,6 +3,37 @@ using NUnit.Framework;
 
 public class VirtualIndexerRoundtripTests
 {
+    public class IndexedHandler : DispatchProxy
+    {
+        public MethodInfo Last { get; private set; }
+        protected override object Invoke(MethodInfo targetMethod, object[] args)
+        {
+            Last = targetMethod;
+            return "value";
+        }
+    }
+
+    [Test]
+    public void InheritedKotlinIndexersRetainTheirDeclarationAcrossAssemblies()
+    {
+        var keys = DispatchProxy.Create<roundtrip.indexedinterfaces.IndexedKeys, IndexedHandler>();
+        var calls = (IndexedHandler)(object)keys;
+        _ = roundtrip.indexedinterfaces.InheritedIndexedInterfaceKt.declaredIndex(keys);
+        var declared = calls.Last;
+        Assert.That(declared.DeclaringType.Assembly, Is.EqualTo(typeof(roundtrip.indexedinterfaces.IndexedKeys).Assembly));
+        _ = roundtrip.indexedinterfaces.InheritedIndexedInterfaceKt.inheritedIndex(keys);
+        Assert.That(calls.Last, Is.EqualTo(declared));
+        _ = roundtrip.indexedinterfaces.InheritedIndexedInterfaceKt.appliedIndex(keys);
+        Assert.That(calls.Last, Is.EqualTo(declared));
+        _ = VirtualIndexersKt.importedInheritedIndex(keys);
+        Assert.That(calls.Last, Is.EqualTo(declared));
+        _ = VirtualIndexersKt.nativeReadonlyIndex(keys);
+        Assert.That(calls.Last, Is.EqualTo(typeof(IReadOnlyList<string>).GetProperty("Item").GetMethod));
+        _ = VirtualIndexersKt.nativeMutableIndex(keys);
+        Assert.That(calls.Last, Is.EqualTo(typeof(IList<string>).GetProperty("Item").GetMethod));
+        Assert.That(VirtualIndexersKt.importedNarrowRead(new roundtrip.indexedinterfaces.PublicReader()), Is.EqualTo("narrow"));
+    }
+
     [Test]
     public void ExportedIndexersPreserveDispatchAndProtectedVisibility()
     {

@@ -125,7 +125,7 @@ sealed partial class InlineExpansion
         var parameters = payload.Params.OrEmpty();
         var typeArguments = call.TypeArgs.OrEmpty();
         if (typeArguments.Length < ga) Fail("fewer typeArgs than generic arity");
-        var body = new BirValueBlock { Stmts = payload.Body.Value };
+        var body = SourceScopeBinding.InlineBody(payload.Body.Value);
         if (!selected.SameModule)
         {
             if (RehoistPayloadDelegates(payload, body) is { } error) Fail(error);
@@ -290,7 +290,7 @@ sealed partial class InlineExpansion
             statements.Add(new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(Copy(result)) });
             result = new BirThrowExpression { Value = new BirConstant { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Nothing")), Value = new BirLiteral.NullLiteral() } };
         }
-        return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result) };
+        return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result), SourceScope = body.SourceScope };
     }
 
     static void RecordBound(List<IBirExpression> values, int index, IBirExpression value)

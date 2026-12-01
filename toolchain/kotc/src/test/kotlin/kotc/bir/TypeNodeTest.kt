@@ -256,6 +256,10 @@ class TypeNodeTest {
             BirThis(TypeNode.Fqn("demo.Owner")) to
                 """{"k":"this","sty":{"t":"fqn","name":"demo.Owner"}}""",
             BirSourcePoint() to """{"k":"sourcePoint"}""",
+            BirSourcePoint(scope = BirSourceScope("lexical", true)) to
+                """{"k":"sourcePoint","scope":{"id":"lexical","enter":true}}""",
+            BirVariable("physical", TypeNode.Fqn("kotlin.Int"), sourceLocal = BirSourceLocal("source", "value", "lexical")) to
+                """{"k":"var","name":"physical","type":{"t":"fqn","name":"kotlin.Int"},"sourceLocal":{"id":"source","sourceName":"value","scopeId":"lexical"}}""",
             BirSourcePoint(BirSourceSpan("src/κ.kt", 3, 4, 3, 7)) to
                 """{"k":"sourcePoint","span":{"f":"src/κ.kt","l":3,"c":4,"el":3,"ec":7}}""",
             BirBreak(null) to """{"k":"break","label":null}""",

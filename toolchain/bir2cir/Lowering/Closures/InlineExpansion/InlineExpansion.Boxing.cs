@@ -290,6 +290,7 @@ sealed partial class InlineExpansion
             var argument = Copy(variable.Init.OrDefault()) ?? new BirDefaultValue { Type = element };
             argument = (IBirExpression)BoxVarInBody((BirGraphValue)argument, name, cell, element);
             variable.Type = cell;
+            variable.SourceLocal = default;
             variable.Init = OptionalField<IBirExpression>.Of(new BirNew { Type = cell, ArgTypes = new[] { element }, Args = new[] { argument } });
             return variable;
         }
