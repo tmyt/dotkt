@@ -3,6 +3,9 @@ package factoryframes
 class FactoryFrameBox<T>(val value: T)
 class FactoryFramePair<A, B>(val first: A, val second: B)
 
+fun wideListFactoryArgument(): FactoryFrameBox<List<Any>> = FactoryFrameBox<List<Any>>(listOf<Int>(7, 8))
+fun wideSetFactoryArgument(): FactoryFrameBox<Set<Any>> = FactoryFrameBox<Set<Any>>(hashSetOf<Int>(7, 8))
+
 class FactoryFrameOwner<T>(private val seed: T) {
     val list: FactoryFrameBox<List<T>> get() = FactoryFrameBox(listOf(seed))
     val many: FactoryFrameBox<List<T>> get() = FactoryFrameBox(listOf(seed, seed))
