@@ -106,19 +106,12 @@ linker, generated-binary, or runtime result for the undefined forms.
   diagnosis, without treating it as permission to bypass required CI.
   Verify the run's head SHA and every full-gate lane, not just a green subset
   or aggregate hiding skipped jobs; follow the runbook for the lane checklist.
-- Treat CI failures and Copilot review findings as work to investigate and
-  resolve before merge. Validate a finding before changing the implementation.
-- Copilot automatically reviews the initial ready-for-review revision, but a
-  later push does not itself request another review. Request every subsequent
-  Copilot review explicitly when one is required.
-- Request another Copilot review after a push when the preceding Copilot review
-  reported anything other than no comments, or when the new work crosses a
-  semantic milestone. Do not request it for an ordinary push that satisfies
-  neither condition.
-- Allow several minutes for Copilot to arrive; absence of a review is not a
-  completed review with no comments. Report unavailable checks explicitly.
-  Service outages and quota exceptions require a current, scoped user decision;
-  do not turn a temporary exception into a permanent policy or bypass controls.
+- Investigate CI failures before merge. Do not request, re-request, or wait for
+  GitHub Copilot review; it is not a merge condition. Required independent
+  reviews and repository checks remain in force.
+- Report unavailable required checks and reviewers explicitly. A temporary
+  exception requires a current, scoped user decision and never bypasses
+  repository protections.
 - Validate findings before accepting them. For a finding not adopted, explain
   the evidence in a reply and resolve the thread when authorized.
 - When merging is in scope, complete the merge rather than leaving it implicitly
