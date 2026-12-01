@@ -21,6 +21,10 @@ fun cyclicDefaultDescriptions(): String {
     val inner = linkedMapOf<String, Any?>()
     outer["right"] = inner
     inner["left"] = outer
+    check(opaqueDescription(linkedSetOf(1, 2, 3)) == "[1, 2, 3]")
+    val view = mutableListOf<Any?>(null).subList(0, 1)
+    view[0] = view
+    check(opaqueDescription(view) == "[(this Collection)]")
     return "$left|$outer"
 }
 
