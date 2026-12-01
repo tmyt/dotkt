@@ -1869,6 +1869,7 @@ internal fun mutableListIteratorAddErased(receiver: Any, element: Any?) {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("hasNext()", MutableIterator::class)
 internal fun mutableIteratorHasNextErased(receiver: Any): Boolean = try {
     erasedMutableIteratorMethod(receiver, "hasNext").invoke(receiver, arrayOfNulls<Any?>(0)) as Boolean
 } catch (failure: StarProjectionInvocationException) {
@@ -1876,6 +1877,7 @@ internal fun mutableIteratorHasNextErased(receiver: Any): Boolean = try {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("next()", MutableIterator::class)
 internal fun mutableIteratorNextErased(receiver: Any): Any? {
     val values = receiver as? KotlinIteratorValueSlot
     if (values != null) return values.dotktNextValue()

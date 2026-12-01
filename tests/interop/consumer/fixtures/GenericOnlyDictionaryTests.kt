@@ -113,6 +113,7 @@ class GenericOnlyDictionaryTests {
         val texts = value as Map<String, String>
         val numbers = value as MutableMap<Int, Int>
         val textKeys = texts.keys
+        check((numbers.keys as Any).toString() == "[7, 8]")
         val numberEntries = (value as Map<Int, Int>).entries
         check(texts.size == 1 && texts["key"] == "text")
         check(numbers.size == 2 && numbers[7] == 42)

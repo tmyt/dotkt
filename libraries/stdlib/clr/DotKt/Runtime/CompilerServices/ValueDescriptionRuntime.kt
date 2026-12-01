@@ -116,11 +116,16 @@ private interface DescriptionElements : AutoCloseable {
 }
 
 private class DescriptionCursor(private val enumerator: ClrRawEnumerator,
-    private val current: ProjectedEnumeratorCurrent?, private val map: Boolean) : DescriptionElements {
+    private val current: ProjectedEnumeratorCurrent?, private val map: Boolean,
+    private val sourceCurrent: KotlinErasedEnumerator? = null) : DescriptionElements {
     private var element: Any? = null
     override fun moveNext(): Boolean {
         if (!enumerator.MoveNext()) return false
-        element = if (current == null) enumerator.current() else current.current()
+        element = when {
+            sourceCurrent != null -> sourceCurrent.dotktCurrentValue()
+            current != null -> current.current()
+            else -> enumerator.current()
+        }
         return true
     }
     override fun key(): Any? {
@@ -162,6 +167,17 @@ private class DescriptionContext {
     private var active: System.Collections.Generic.Dictionary<Any, Boolean>? = null
 
     private fun cycle(isMap: Boolean): String = if (isMap) "(this Map)" else "(this Collection)"
+
+    fun renderKotlinCollection(value: Any): String {
+        if (active?.ContainsKey(value) == true) return cycle(false)
+        return expand(value, false) {
+            // The generated enumerable bridge dispatches the authored iterator.
+            // Its erased slot retains the Kotlin element rather than extracting
+            // a value for a closed CLR consumer.
+            val cursor = (value as ClrRawEnumerable).GetEnumerator()
+            DescriptionCursor(cursor, null, false, cursor as? KotlinErasedEnumerator)
+        }
+    }
 
     fun render(input: Any?, preferredView: Any? = null, family: Int = -1): String {
         val value = invariantTextOperand(input) ?: return "null"
@@ -235,6 +251,20 @@ private class DescriptionContext {
 // A nested child shares the path; a later root or another thread cannot see it.
 private val descriptionContexts = System.Threading.ThreadLocal<DescriptionContext?>()
 
+private inline fun withDescriptionContext(describe: (DescriptionContext) -> String): String {
+    val current = descriptionContexts.Value
+    if (current != null) return describe(current)
+    val context = DescriptionContext()
+    descriptionContexts.Value = context
+    try { return describe(context) }
+    finally { descriptionContexts.Value = null }
+}
+
+// Kotlin-owned collection implementations which do not inherit a skeletal
+// implementation can opt into the same default through their authored slot.
+internal fun defaultKotlinCollectionDescription(value: Collection<*>): String =
+    withDescriptionContext { it.renderKotlinCollection(value) }
+
 /** One ordinary-value operation; no generic construction witness extracts its operand. */
 @PublishedApi
 @ClrRetainMethodMetadata("ToString()", AbstractCollection::class)
@@ -242,11 +272,5 @@ private val descriptionContexts = System.Threading.ThreadLocal<DescriptionContex
 @ClrRetainMethodMetadata("ToString()", AbstractMap::class)
 @ClrRetainMethodMetadata("ToString()", HashMap::class)
 @ClrRetainMethodMetadata("ToString()", LinkedHashMap::class)
-internal fun kotlinValueDescription(value: Any?, preferredView: Any? = null, family: Int = -1): String {
-    val current = descriptionContexts.Value
-    if (current != null) return current.render(value, preferredView, family)
-    val context = DescriptionContext()
-    descriptionContexts.Value = context
-    try { return context.render(value, preferredView, family) }
-    finally { descriptionContexts.Value = null }
-}
+internal fun kotlinValueDescription(value: Any?, preferredView: Any? = null, family: Int = -1): String =
+    withDescriptionContext { it.render(value, preferredView, family) }

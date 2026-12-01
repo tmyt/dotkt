@@ -750,6 +750,7 @@ private class ClrProjectedMutableSubList<T>(
 ) : MutableList<T> {
     override fun equals(other: Any?): Boolean = DotKt.Runtime.CompilerServices.structuralEquals(this, other, 0)
     override fun hashCode(): Int = DotKt.Runtime.CompilerServices.structuralHash(this, 0)
+    override fun toString(): String = DotKt.Runtime.CompilerServices.defaultKotlinCollectionDescription(this)
 
     init { clrCheckSubListBounds(projectedViewCountErased(backing, preferredView, 6), start, end) }
 

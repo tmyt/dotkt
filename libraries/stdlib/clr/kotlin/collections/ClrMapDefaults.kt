@@ -353,6 +353,7 @@ private class ClrNativeMapValueCollection<V>(private val raw: ClrNativeMapAccess
 private class ClrMutableMapKeySet<K>(private val raw: ClrNativeMapAccess) : MutableSet<K> {
     override fun equals(other: Any?): Boolean = DotKt.Runtime.CompilerServices.structuralEquals(this, other, 1)
     override fun hashCode(): Int = DotKt.Runtime.CompilerServices.structuralHash(this, 1)
+    override fun toString(): String = DotKt.Runtime.CompilerServices.defaultKotlinCollectionDescription(this)
 
     override val size: Int get() = raw.count()
     override fun isEmpty(): Boolean = size == 0

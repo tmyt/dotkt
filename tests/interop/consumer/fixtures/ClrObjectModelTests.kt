@@ -97,7 +97,9 @@ class ClrObjectModelTests {
     // il-pairtostr: set/Triple/data-class toString routing (only the assertions NOT already covered elsewhere).
     @TestAttribute
     fun setTripleDataClassToString() {
-        assertEquals("[1, 2, 3]", setOf(1, 2, 3).toString())              // [1, 2, 3]  (collection-style, C11)
+        val set = setOf(1, 2, 3)
+        assertEquals("[1, 2, 3]", set.toString())
+        assertEquals("[1, 2, 3]", (set as Any).toString())
         assertEquals("(1, 2, 3)", Triple(1, 2, 3).toString())            // (1, 2, 3)  (tuple)
         assertEquals("ClrObjectModelRec(name=k, n=9)", ClrObjectModelRec("k", 9).toString())  // Rec(name=k, n=9) with the ClrObjectModel prefix
     }
