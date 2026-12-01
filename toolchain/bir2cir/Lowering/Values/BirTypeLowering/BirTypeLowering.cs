@@ -385,6 +385,9 @@ static partial class BirTypeLowering
     {
         switch (t)
         {
+            case TypeNode.Fqn { Assembly: not null }:
+                // A selected native signature leaf already names its physical declaration.
+                return t;
             case TypeNode.Fqn f:
                 {
                     if (TryLowerNativeSignature(f, context, force, typeArg, out var native)) return native;

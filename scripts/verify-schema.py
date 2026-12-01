@@ -545,6 +545,8 @@ class V:
         for r in req:
             if r not in o:
                 self.err(f, path, f"type {t!r} missing required field {r!r}")
+        if t == "fqn" and "assembly" in o and f.endswith(".bir.json"):
+            self.err(f, path, "fqn.assembly is a CIR-only resolution scope and must not appear in kotc BIR")
         if "classifier" in o:
             classifier = o["classifier"]
             if (t != "fqn" or not isinstance(classifier, dict)
@@ -706,7 +708,7 @@ class V:
     def check_whole_assembly_member_refs(self, files):
         """Check member-reference rules that require the complete emitted-type set.
 
-        A member reference must never name a type THIS compilation emits (#15 local-over-ref, #370).
+        An unqualified call must not be rebound to an external namesake of a local type (#15, #370).
 
         A reference carries an assembly, so naming a locally-emitted type points the call at some other
         assembly's copy of it — the precedence bug #15 exists to prevent, and the shape a regression fixture in
@@ -821,7 +823,12 @@ class V:
                 ref = o[key]
                 if isinstance(ref, dict) and isinstance(ref.get("declaringType"), dict):
                     name = ref["declaringType"].get("name")
-                    if name in local:
+                    # An explicitly assembly-qualified attribute names its external constructor
+                    # even when this compilation also declares a type with the same name.
+                    external_attribute = (key == "memberRef" and o.get("attrExternal") is True
+                                          and isinstance(o.get("attr"), dict) and o["attr"].get("name") == name
+                                          and bool(o.get("attrAssembly")) and o["attrAssembly"] == ref.get("assembly"))
+                    if name in local and not external_attribute:
                         self.err(f, path + "/" + key,
                                  f"{key} names `{name}`, which this compilation emits — a reference scoped to "
                                  f"`{ref.get('assembly')}` would call another assembly's copy of it")
