@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Kotlin list and set factories now use their standard bodies. Read-only results no longer promise mutable CLR backing, and empty read-only factories reuse the standard singleton (#1606).
+
 - Structural list equality can read a Kotlin-authored peer with multiple CLR list views through its declared Kotlin size and iterator, without bypassing a nonambiguous native implementation (#2156).
 - Portable PDBs expose ordinary materialized Kotlin locals by their source names and lexical ranges, including same-build inline locals (#1950).
 - Calls through Kotlin collection subinterfaces retain nullable element types when binding inherited CLR operations (#2098).

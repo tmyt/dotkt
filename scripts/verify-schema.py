@@ -71,10 +71,8 @@ MEMBER_REF_KIND_BY_CARRIER = {
     "attributeCtorRef": {"ctor"},
 }
 
-# A collection literal says what to BUILD; these name the members it builds THROUGH. Both are required on such
-# a node, because an emitter handed one and not the other is back to filling the gap by name.
+# These collection operations state the exact external members needed to emit them.
 COLLECTION_TEMPLATE_REFS = {
-    "newList": ("ctorRef", "addRef"),
     # A spread argument accumulates into a list and hands over its array: four members, same rule.
     "spreadConcat": ("ctorRef", "addRef", "addRangeRef", "toArrayRef"),
     # An inlined `for` walks the enumerator protocol; both arms are named because which one the emitter can
@@ -329,7 +327,7 @@ KINDS = {
     "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "delegateInvoke",
     "binOp", "unaryOp", "conv", "cast", "samConvert", "isInst", "isInstRef", "objEq", "concat", "cond",
     "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
-    "newList", "newClosure", "newDelegate", "newSam", "newSuspendLambda",
+    "newClosure", "newDelegate", "newSam", "newSuspendLambda",
     "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate",
     "companionValue",                           # #275 BIR-only semantic access; bir2cir resolves the nested carrier.
     "enumValue", "enumBits", "enumName", "enumValues", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "typeOf", "typeParameterOf", "console",
@@ -1357,7 +1355,7 @@ class V:
                         self.err(f, path, "clrGenericInstance must carry call|callvirt|constrained dispatch")
                 for required_key in COLLECTION_TEMPLATE_REFS.get(o.get("k"), ()):
                     if required_key not in o:
-                        self.err(f, path, f"{o['k']} must carry {required_key}: a collection literal names the members it builds through")
+                        self.err(f, path, f"{o['k']} must carry {required_key}: the collection operation names its selected external members")
                 for required_key in REQUIRED_OPERATION_REFS.get(o.get("k"), ()):
                     if required_key not in o:
                         self.err(f, path, f"{o['k']} must carry {required_key}: the operation emits that external member operand")

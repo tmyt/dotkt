@@ -39,7 +39,6 @@ static partial class MemberCallSubstitution
         if (node is BirCallStatic call) call.DotktProjectedCollection = default;
         return node switch {
             BirNew value => TransformNew(value, refs) as BirGraphValue ?? value,
-            BirNewList value => BindListElement(value),
             BirSpreadConcat value => (BirGraphValue)TransformSpread(value),
             BirCallInstance value => TransformCall(value, refs, childContext) ?? value,
             BirCallStatic value => TransformCall(value, refs, childContext) ?? value,

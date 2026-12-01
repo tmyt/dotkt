@@ -8,10 +8,9 @@ static partial class MapVarianceRealign
         IReadOnlyDictionary<string, TypeNode[]> calleeTypeParams, ReferenceMetadataIndex refs)
     {
         var typeFrames = CollectTypeFrames(root, refs?.NullableTypeFrames);
-        ProcessMethods(root.Methods.OrEmpty(), calleeTypeParams, refs, null, typeFrames);
+        ProcessMethods(root.Methods.OrEmpty(), calleeTypeParams, typeFrames);
         foreach (var owner in root.Types.OrEmpty())
-            ProcessMethods(owner.Methods.OrEmpty(), calleeTypeParams, refs,
-                NullableRepresentationViews.TypeFacts((BirGraphValue)owner)?.NullableFrame, typeFrames);
+            ProcessMethods(owner.Methods.OrEmpty(), calleeTypeParams, typeFrames);
         return root;
     }
 
@@ -34,25 +33,11 @@ static partial class MapVarianceRealign
     }
 
     static void ProcessMethods(IEnumerable<BirFunctionDeclaration> methods,
-        IReadOnlyDictionary<string, TypeNode[]> declarations, ReferenceMetadataIndex refs,
-        NullableRepresentationFrame ownerFrame,
+        IReadOnlyDictionary<string, TypeNode[]> declarations,
         IReadOnlyDictionary<string, NullableRepresentationFrame> typeFrames)
     {
         foreach (var method in methods)
         {
-            var methodFrame = method.NullableRepresentationFrame.OrDefault();
-            TypeNode NullableArgument(TypeNode argument)
-            {
-                if (argument is TypeNode.Tv variable)
-                {
-                    var callerFrame = variable.Scope == "type" ? ownerFrame : methodFrame;
-                    if (callerFrame == null)
-                        throw new InvalidOperationException("Collection factory requires a missing caller nullable frame");
-                    var semantic = callerFrame.SemanticVariable(variable);
-                    return semantic is TypeNode.Nullable ? variable : callerFrame.NullableVariable((TypeNode.Tv)semantic);
-                }
-                return argument is TypeNode.Nullable ? argument : new TypeNode.Nullable(argument);
-            }
             var env = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
             foreach (var parameter in method.Params.OrEmpty())
                 if (parameter.Name.HasValue && parameter.Type.HasValue) env[parameter.Name.Value] = parameter.Type.Value;
@@ -102,7 +87,6 @@ static partial class MapVarianceRealign
                             if (aligned != owner) call.OwnerType = aligned;
                         }
                         break;
-                    case BirNew construction: RealignFactoryCtorArgTypes(construction, refs, NullableArgument); break;
                 }
             });
         }
@@ -115,46 +99,6 @@ static partial class MapVarianceRealign
         if (node == null || node is IBirExecutablePayload) return;
         action(node);
         node.VisitChildren(child => Walk(child, action));
-    }
-
-    // A marked fresh collection literal may infer narrower element arguments
-    // than its receiving constructor slot. Widen that allocation to the slot;
-    // never reinterpret the identity of an existing collection value.
-    static void RealignFactoryCtorArgTypes(BirNew construction, ReferenceMetadataIndex refs,
-        Func<TypeNode, TypeNode> nullableArgument)
-    {
-        if (!construction.ArgTypes.HasValue || !construction.Args.HasValue) return;
-        var count = Math.Min(construction.ArgTypes.Value.Length, construction.Args.Value.Length);
-        for (var index = 0; index < count; index++)
-        {
-            if (construction.Args.Value[index] is not BirCallStatic call) continue;
-            string kind;
-            if (call.DeclarationId.HasValue)
-            {
-                if (!refs.TryDeclarationFactory(call.DeclarationId.Value, out kind, out _, out _)) continue;
-            }
-            else kind = call.Method.HasValue ? refs.CollectionFactoryKind(call.Method.Value) : null;
-            if (kind == null || !call.TypeArgs.HasValue || call.TypeArgs.Value.Length == 0
-                || UnwrapNullableOblivious(construction.ArgTypes.Value[index]) is not TypeNode.Fqn { Args: { } target } receiver) continue;
-            // An opaque Kotlin list slot does not prescribe a CLR List<T>.
-            // Keep every witness of the selected factory instead of narrowing its fresh elements.
-            if (kind != "set" && AliasVarianceRepresentation.RequiresErasure(receiver, refs)) continue;
-            var frame = call.DeclarationId.HasValue ? refs.NullableMethodFrame(call.DeclarationId.Value) : null;
-            if (target.Length != 1 || (frame?.SourceArity ?? call.TypeArgs.Value.Length) != 1) continue;
-            if (target[0] == call.TypeArgs.Value[frame?.SourcePosition(0) ?? 0]) continue;
-            try
-            {
-                // ArgTypes already lives in the caller's frame. Never apply the
-                // constructor owner's type substitution to it a second time.
-                call.TypeArgs = frame == null ? target.Select(BirGraphValue.CopyType).ToArray()
-                    : frame.Close(target, argument => argument, nullableArgument, argument => argument, nullableArgument,
-                        argument => argument, nullableArgument);
-            }
-            catch (ArgumentException error)
-            {
-                throw new InvalidOperationException($"Collection factory {call.Method.OrDefault()} frame closure failed: {error.Message}", error);
-            }
-        }
     }
 
     static void Realign(TypeNode[] arguments, string identity, IBirExpression[] values,
