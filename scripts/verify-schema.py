@@ -182,6 +182,7 @@ STR_OK = {
     "name",                                     # decl/local/var/field names AND fqn.name (the type identity string)
     "localClassifierName",                      # BIR local class's source name (empty for an anonymous object).
     "scope",                                    # tv.scope enum
+    "scopeId", "sourceScope",                    # Opaque debug-range identities, not value-type slots.
     "op", "cmp", "clrFlagsOperation",           # operator / compiler-carried CLR [Flags] semantic role
     "value", "constant",                       # expression literal / attribute-arg scalar; CIR field Constant value
     "entry",                                    # enumValue's Kotlin entry-name identity

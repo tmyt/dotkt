@@ -4035,6 +4035,7 @@ data class BirValueBlock(
     val stmts: List<BirStatement>,
     val result: BirExpression,
     val joinNullBranch: Boolean? = null,
+    val sourceScope: String? = null,
     val transparentScope: Boolean? = null,
     val type: TypeNode? = null
 ) : BirExpression() {
@@ -4043,6 +4044,10 @@ data class BirValueBlock(
         joinNullBranch?.let { value ->
             output.append(",\"joinNullBranch\":")
             output.append(value)
+        }
+        sourceScope?.let { value ->
+            output.append(",\"sourceScope\":")
+            TypeNodeJson.writeString(value, output)
         }
         transparentScope?.let { value ->
             output.append(",\"transparentScope\":")
@@ -4455,7 +4460,8 @@ data class BirVariable(
     val type: TypeNode,
     val init: BirField<BirExpression> = BirField.Absent,
     val joinNullBranch: Boolean? = null,
-    val outer: Boolean? = null
+    val outer: Boolean? = null,
+    val sourceLocal: BirSourceLocal? = null
 ) : BirStatement() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"var\"")
@@ -4481,6 +4487,10 @@ data class BirVariable(
         outer?.let { value ->
             output.append(",\"outer\":")
             output.append(value)
+        }
+        sourceLocal?.let { value ->
+            output.append(",\"sourceLocal\":")
+            value.writeJson(output)
         }
         output.append('}')
     }
@@ -4521,12 +4531,17 @@ data class BirThis(
 }
 
 data class BirSourcePoint(
-    val span: BirSourceSpan? = null
+    val span: BirSourceSpan? = null,
+    val scope: BirSourceScope? = null
 ) : BirStatement() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"sourcePoint\"")
         span?.let { value ->
             output.append(",\"span\":")
+            value.writeJson(output)
+        }
+        scope?.let { value ->
+            output.append(",\"scope\":")
             value.writeJson(output)
         }
         output.append('}')
@@ -4579,6 +4594,41 @@ data class BirLabel(
         output.append("{\"k\":\"label\"")
         output.append(",\"id\":")
         output.append(id)
+        output.append('}')
+    }
+}
+
+data class BirSourceLocal(
+    val id: String,
+    val sourceName: String,
+    val scopeId: String? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"id\":")
+        TypeNodeJson.writeString(id, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"sourceName\":")
+        TypeNodeJson.writeString(sourceName, output)
+        scopeId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"scopeId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        output.append('}')
+    }
+}
+
+data class BirSourceScope(
+    val id: String,
+    val enter: Boolean
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"id\":")
+        TypeNodeJson.writeString(id, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"enter\":")
+        output.append(enter)
         output.append('}')
     }
 }

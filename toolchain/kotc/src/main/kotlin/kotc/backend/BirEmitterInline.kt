@@ -555,7 +555,10 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 			BirInlineCapture(name, captureFieldType(d), value = value,
 				sharedCellType = sharedType, sharedCellTypeParams = sharedParameters)
 	}
-	return BirInlineLambda(parameters, captures, body.toList(), result)
+	val sourceScope = fn.body?.let { sourceLocalScopes.scope(it) }
+	return if (sourceScope == null) BirInlineLambda(parameters, captures, body.toList(), result)
+		else BirInlineLambda(parameters, captures, emptyList(),
+			sourceValueBlock(stmts = body.toList(), result = result).copy(sourceScope = sourceScope))
 }
 
 /** CROSS-MODULE inline of ANY klib stdlib inline+lambda fn taking ANY lambda arg (AXIS ①) — the scope/util fns
@@ -759,7 +762,7 @@ internal fun BirEmitter.emitStackBuffer(call: IrCall): BirExpression {
 	stackBufSubst[bufParam] = BirEmitter.StackBufInfo(ptrName, lenName, elemT)
 	val result = spliceBody(bodyStatements(fn.body), fn.returnType.isUnit() || call.type.isUnit(), pre, fn.symbol)
 	stackBufSubst.remove(bufParam)
-	return sourceValueBlock(stmts = pre.toList(), result = result)
+	return sourceValueBlock(stmts = pre.toList(), result = result).copy(sourceScope = fn.body?.let { sourceLocalScopes.scope(it) })
 }
 
 /** A `StackBuffer<T>` member access (`buf[i]` / `buf[i]=v` / `buf.size`) inside the spliced block -> a stack op. */

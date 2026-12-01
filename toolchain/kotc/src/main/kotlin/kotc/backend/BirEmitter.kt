@@ -321,6 +321,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 
 	// Statement provenance is independent of declaration diagnostics and survives moving the BIR body.
 	internal var suppressSourcePoints = false
+	internal val sourceLocalScopes = SourceLocalScopes()
 
 	internal inline fun <T> withoutSourcePoints(render: () -> T): T {
 		val saved = suppressSourcePoints
@@ -809,7 +810,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		private set
 
 	/** Compute the module-wide heap ref-cell set (see [refCellVars]). Called ONCE, before any file is emitted. */
-	internal fun initRefCells(module: IrElement) { refCellVars = computeRefCells(module) }
+	internal fun initRefCells(module: IrElement) {
+		refCellVars = computeRefCells(module)
+		sourceLocalScopes.index(module)
+	}
 
 	internal data class RefTypeFact(
 		val name: String,
