@@ -39,7 +39,8 @@ static partial class PhysicalValueCoercion
         if (source == null || target == null || IsVoid(target)) return;
         var kind = source is TypeNode.FnPtr || target is TypeNode.FnPtr ? "function-pointer"
             : source is TypeNode.Ptr || target is TypeNode.Ptr ? "data-pointer" : null;
-        if (kind != null && BirTypeLowering.CanonicalPhysicalSlotType(source) != BirTypeLowering.CanonicalPhysicalSlotType(target))
+        if (kind != null && BirTypeLowering.CanonicalPhysicalSlotType(SignatureValueTypes.Of(source)) !=
+            BirTypeLowering.CanonicalPhysicalSlotType(SignatureValueTypes.Of(target)))
             throw new InvalidOperationException($"bir2cir: a native {kind} value requires its exact signature; boxing and checked casts are not supported"
                 + $" (source={TypeNode.ToJson(source)}, target={TypeNode.ToJson(target)})");
     }

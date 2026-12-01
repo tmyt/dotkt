@@ -1784,6 +1784,11 @@ static partial class TypedPhysicalValueCoercion
             throw new InvalidOperationException("A native collection helper hid an inadmissible function-pointer operand");
         }
         var integer = new TypeNode.Fqn("System.Int32");
+        // Local values do not carry the declaration's pointee modifier on the evaluation stack.
+        var stackPointer = new TypeNode.Ptr(integer);
+        var declaredPointer = new TypeNode.Ptr(new TypeNode.Mod(true,
+            new TypeNode.Fqn("System.Runtime.CompilerServices.IsVolatile"), integer));
+        ValidateNativePointerConversion(stackPointer, declaredPointer);
         var text = new TypeNode.Fqn("System.String");
         var target = new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList", new TypeNode[] { text });
         var source = new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { text });
