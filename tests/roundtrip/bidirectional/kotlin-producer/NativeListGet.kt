@@ -32,6 +32,25 @@ fun listGetSize(value: Any): Int = (value as List<*>).size
 fun nativeListGetStar(value: Any, index: Int): Any? =
     (value as System.Collections.Generic.List<*>)[index]
 
+@Suppress("UNCHECKED_CAST")
+fun checkKotlinArrayListClassDispatch(raw: Any): Int {
+    var order = ""
+    fun receiver(): ArrayList<Int> { order += "r"; return raw as ArrayList<Int> }
+    fun index(value: Int): Int { order += "i"; return value }
+    fun element(): Int { order += "e"; return 42 }
+    receiver().add(index(0), element())
+    check(order == "rie")
+    order = ""
+    try {
+        receiver().add(index(10), element())
+        error("expected native bounds check")
+    } catch (_: System.ArgumentOutOfRangeException) { check(order == "rie") }
+    order = ""
+    val first = receiver()[index(0)]
+    check(order == "ri")
+    return first
+}
+
 private open class ListGetMiddle : ErasedEntries()
 private class ListGetLeaf : ListGetMiddle() {
     override fun get(index: Int): CursorEntry<Any?>? = super.get(index)

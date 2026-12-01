@@ -51,13 +51,14 @@ static partial class GenericArrayStorageLowering
         // Exercise the actual source renderer, not a test-only DOM helper.
         // Exact opaque storage succeeds directly; all other allocations retain
         // the selected source classifier over their actual runtime component.
-        var component = new TypeNode.Fqn("OpaqueComponent", new TypeNode[] { new TypeNode.Star() });
+        var component = new TypeNode.Fqn("OpaqueComponent", new TypeNode[] { new TypeNode.Fqn("kotlin.Int") });
         var classifier = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(false) };
         var operation = new BirCast { Type = new TypeNode.Array(component),
             E = new BirLocal { Name = "array", Sty = new TypeNode.Fqn("System.Object") } };
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var check = LowerTypeOperation(operation, operation.Type.Value, null, null, refs,
             _ => new TypeNode.Fqn("System.Object"), _ => false,
+            expected => expected == component,
             new BirTemporaryNames(operation), (expected, _) => expected == component ? classifier : null);
         var exact = false;
         check.Visit(node => {

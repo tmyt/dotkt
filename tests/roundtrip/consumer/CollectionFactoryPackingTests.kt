@@ -72,7 +72,8 @@ private fun verifyComposedArrayStorage() {
     val row: Array<Array<*>> = arrayOf(leaf)
     // The same Kotlin list type can use two different closed CLR backings.
     val direct = arrayListOf(row)
-    val forwarded = forwardArray(row)
+    val forwarded = packComposedRow(row)
+    check((direct as System.Object).GetType() != (forwarded as System.Object).GetType())
     val rows = ComposedArrayRows<Array<*>>(direct, forwarded)
     check(rows.direct === direct && rows.forwarded === forwarded)
     check(rows.direct[0] === row && rows.forwarded[0][0] === leaf)
@@ -96,4 +97,11 @@ private fun verifyComposedArrayStorage() {
     val exact = forwardPlanes(exactValues)
     check(exact.values === exactValues && exact.values[0][0][0] == 42)
     check(NativeListShape.IsExact<Array<Array<Int>>>(exact.values))
+    val native = (exact.values as Any) as System.Collections.Generic.List<Array<Array<Int>>>
+    check(NativeListShape.FirstPlane(native) === exactValues[0])
+
+    val lists = arrayOf(arrayListOf(42))
+    check(((lists as Any) as? Array<ArrayList<Int>>) === lists)
+    check(((arrayOf("decoy") as Any) as? Array<ArrayList<Int>>) == null)
+    check(((arrayOf(arrayOf("decoy")) as Any) as? Array<Array<ArrayList<Int>>>) == null)
 }
