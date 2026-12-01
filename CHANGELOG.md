@@ -13,6 +13,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - A Kotlin collection builder can inherit the implementations of `add` and `remove` from a mutable list base without failing CLR type loading (#2095).
 - Projected list indexing keeps the selected read-only or mutable CLR indexer when publishing with NativeAOT (#2108).
 - An inherited `AbstractList` iterator now returns the Kotlin getter's value even when that value cannot cross the closed CLR indexer boundary (#2111).
+- Compiler diagnostics from Kotlin IR now use one-based line and column numbers, matching the source location shown by editors (#2027).
 
 ## 0.9.36 (2026-11-28)
 
