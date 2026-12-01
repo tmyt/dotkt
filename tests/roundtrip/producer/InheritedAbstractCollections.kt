@@ -17,10 +17,13 @@ open class LibraryList<T>(private val elements: List<T>) : AbstractList<T>() {
     override fun get(index: Int): T = elements[index]
 }
 
-interface IndexedRows<T> : MutableList<T> {
+class KeyedLibraryList<K, T>(elements: List<T>) : LibraryList<T>(elements)
+
+interface IndexedRows<K, T> : MutableList<T> {
     override fun get(index: Int): T
+    override fun set(index: Int, element: T): T
 }
-interface NamedRows : IndexedRows<String>
+interface NamedRows : IndexedRows<Int, String>
 class LibraryRows : AbstractMutableList<String>(), NamedRows {
     private val backing = mutableListOf("start")
     override val size get() = backing.size

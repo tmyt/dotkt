@@ -1744,7 +1744,10 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		else
 			BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = cArgTypes, ret = ret, recv = expr(recv!!), args = cArgs,
-				overrides = inMemberDeclarationFrame(callee) { overrideDeclarations(callee) },
+				// The selected declaration's override edges are open in declClass.
+				// Only publish them when memberType was constructed in that same frame.
+				overrides = if (declClass != null && isExternalNetType(declClass))
+					inMemberDeclarationFrame(callee) { overrideDeclarations(callee) } else null,
 				suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
 				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 	}

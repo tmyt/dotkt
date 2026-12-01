@@ -371,10 +371,12 @@ for proj in "${PROJECTS[@]}"; do
 	# standard KLIB companion_object_name + nested class graph. Inspect both artifacts so a mutually-compatible
 	# producer/consumer bug cannot make the behavioral test pass while either interchange boundary is malformed.
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
-		# The lifted caller's !!0 must not capture the imported list declaration's !0.
-		jq -e '[.. | objects | select(.method? == "removeAt" and .ownerType.classifier.name? == "IndexedRows")
-			| .overrides[] | select(.owner.name == "kotlin.collections.MutableList") | .owner.args]
-			== [[{"t":"tv","scope":"type","i":0}]]' \
+		# Both call forms must keep the imported list declaration's second type slot.
+		jq -e '[.. | objects | select(.ownerType.classifier.name? == "IndexedRows"
+			and (.method? == "removeAt" or (.method? == "set" and .prop? == "index-set")))
+			| .method as $method | .overrides[] | select(.owner.name == "kotlin.collections.MutableList")
+			| [$method, .owner.args]] | sort_by(.[0])
+			| . == [["removeAt", [{"t":"tv","scope":"type","i":1}]], ["set", [{"t":"tv","scope":"type","i":1}]]]' \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedAbstractCollectionTests.bir.json" >/dev/null || {
 			echo "  IMPORTED MUTATION FAIL — expected the element in the selected list's declaration frame"; rc=1; }
 		if jq -e --slurpfile cir "$dir/obj/$CONFIGURATION/net10.0/cir/PortableMutableRenderingTests.cir.json" '
