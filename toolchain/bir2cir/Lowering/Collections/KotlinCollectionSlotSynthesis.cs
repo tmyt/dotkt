@@ -16,6 +16,8 @@ using SelectedParameterHeader = KotlinOverrideSlotBridge.SelectedParameterHeader
 // (`removeAll`, `retainAll`, `addAll`) or a differently-shaped one. Without a slot there is nothing for a projected
 // call to dispatch on, so a Kotlin class that OVERRIDES one of them could not be reached: the call site can only see
 // an erased BCL face.
+// Source-read slots additionally retain a Kotlin List's declared size/iterator for structural equality when
+// native view selection is ambiguous; they do not replace a nonambiguous native implementation.
 //
 // Give every emitted class whose Kotlin supertypes reach such a member a real compiler-owned CLR interface slot and
 // one private `dotkt$slot$…` bridge per member, wired by an exact `clrInterfaceImpls` MethodImpl descriptor. Each
@@ -83,11 +85,18 @@ static partial class KotlinCollectionSlotSynthesis
         public string Bridge;               // the synthesized forwarding method's name
         public bool EraseReturn;             // the non-generic carrier returns Any, while the target stays exact
         public bool NullableReturn;
+        public bool SourceRead;              // an abstract source member is callable through a virtual forwarding body
         public ParameterCarrier[] Parameters = Array.Empty<ParameterCarrier>();
     }
 
     static readonly Slot[] Slots = new Slot[]
     {
+        new() { DeclaringInterface = List, Member = "iterator", Arity = 0,
+                SlotInterface = "DotKt.Runtime.CompilerServices.KotlinListReadSlots",
+                SlotMember = "dotktSourceIterator", Bridge = "dotkt$slot$sourceIterator", EraseReturn = true, SourceRead = true },
+        new() { DeclaringInterface = List, Member = "size", Arity = 0, Kind = "getter",
+                SlotInterface = "DotKt.Runtime.CompilerServices.KotlinListReadSlots",
+                SlotMember = "dotktSourceSize", Bridge = "dotkt$slot$sourceSize", SourceRead = true },
         new() { DeclaringInterface = MutableIterable, Member = "iterator", Arity = 0,
                 SlotInterface = IteratorSlots, SlotMember = "dotktIterator", Bridge = "dotkt$slot$iterator",
                 EraseReturn = true },
@@ -214,6 +223,10 @@ static partial class KotlinCollectionSlotSynthesis
             marker.Arity.HasValue ? marker.Arity.Value : null, slot)
             && (slot.DeclaringInterface == MutableList && slot.EraseReturn
                 || slot.DeclaringInterface == MutableCollection && slot.Member == "add"));
+
+    internal static bool OwnsSourceReadOverride(BirOverride marker) => Slots.Any(slot => slot.SourceRead
+        && MatchesOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
+            marker.Arity.HasValue ? marker.Arity.Value : null, slot));
 
     /// <summary>The exact slot members a LOCAL base class already provides, plus inherited carrier interfaces.</summary>
     ///
