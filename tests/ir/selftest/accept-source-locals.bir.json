@@ -1,0 +1,24 @@
+{
+  "fileClass": "SourceLocalFacts",
+  "methods": [{
+    "name": "read", "static": true, "params": [],
+    "ret": { "t": "fqn", "name": "kotlin.Int" },
+    "body": [
+      { "k": "sourcePoint", "scope": { "id": "body", "enter": true } },
+      { "k": "var", "name": "physical", "type": { "t": "fqn", "name": "kotlin.Int" },
+        "init": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 42 },
+        "sourceLocal": { "id": "declaration", "sourceName": "value", "scopeId": "body" } },
+      { "k": "return", "value": {
+        "k": "valueBlock", "sourceScope": "expression",
+        "stmts": [{
+          "k": "var", "name": "expressionValue", "type": { "t": "fqn", "name": "kotlin.Int" },
+          "init": { "k": "local", "name": "physical" },
+          "sourceLocal": { "id": "other", "sourceName": "answer", "scopeId": "expression" }
+        }],
+        "result": { "k": "local", "name": "expressionValue" }
+      }},
+      { "k": "sourcePoint", "scope": { "id": "body", "enter": false } }
+    ]
+  }],
+  "fields": [], "types": []
+}

@@ -59,6 +59,11 @@ public sealed class NativeSignatureReader
     public TypeNode? Field(FieldInfo field)
     {
         if (!ContainsPointer(field.FieldType)) return null;
+        return ExactField(field);
+    }
+
+    public TypeNode ExactField(FieldInfo field)
+    {
         var key = (field.Module.FullyQualifiedName, field.Module.ModuleVersionId, field.MetadataToken);
         if (_fields.TryGetValue(key, out var cached)) return cached;
         using var stream = File.OpenRead(key.FullyQualifiedName);

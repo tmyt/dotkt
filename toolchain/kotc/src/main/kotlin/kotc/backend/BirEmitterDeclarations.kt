@@ -416,6 +416,40 @@ private fun BirEmitter.sourceInterfaceSuperTypes(klass: IrClass): List<TypeNode>
 		}
 	}
 
+internal fun IrSimpleFunction.inheritedRedeclaration(): IrSimpleFunction? =
+	if (isFakeOverride && modality == Modality.ABSTRACT && correspondingPropertySymbol == null &&
+		(parent as? IrClass)?.kind == ClassKind.INTERFACE)
+		collectRealOverrides().singleOrNull()?.takeIf { it.overriddenSymbols.isNotEmpty() }
+	else null
+
+private fun publiclyAccessible(declaration: IrDeclarationWithVisibility): Boolean {
+	var current: IrDeclarationWithVisibility? = declaration
+	while (current != null) {
+		if (current.visibility.delegate != Visibilities.Public) return false
+		current = current.parent as? IrDeclarationWithVisibility
+	}
+	return true
+}
+
+internal fun BirEmitter.selectInheritedPublicEdge(fn: IrSimpleFunction, edges: List<kotc.bir.BirOverride>,
+	receiver: IrType? = null): List<kotc.bir.BirOverride>? {
+	val target = fn.inheritedRedeclaration()?.takeIf(::publiclyAccessible) ?: return null
+	val id = declarationIdForPhysicalAllocation(target) ?: return null
+	val owner = target.parent as? IrClass ?: return null
+	val view = (fn.parent as IrClass).defaultType
+	fun ownerIn(type: IrType) =
+		correspondingSupertypeInstantiation(type, owner, allowCapturedArguments = true, requireUnique = true)?.let(::birType)
+	// Edges are declared in the interface's frame. A use of Child<String> has a
+	// different frame: select in the former, publish the construction in the latter.
+	val declaredOwner = ownerIn(view) ?: return null
+	val exact = edges.singleOrNull { it.declarationId == id && it.owner == declaredOwner } ?: return null
+	val appliedOwner = if (receiver == null) declaredOwner else ownerIn(receiver) ?: return null
+	return edges.map { if (it === exact) it.copy(owner = appliedOwner, selectedPublicDeclaration = true) else it }
+}
+
+private fun BirEmitter.interfaceMethodOverrides(fn: IrSimpleFunction): List<kotc.bir.BirOverride>? =
+	overrideDeclarations(fn)?.let { selectInheritedPublicEdge(fn, it) ?: it }
+
 internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceDefinition {
 	rejectClrEnumOnNonEnum(iface)
 	checkUnimplementedClrEvents(iface)
@@ -452,7 +486,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		// #6 non-null parameter PRECONDITIONS + return POSTCONDITION for a default interface method body (an abstract slot
 		// has no body to guard).
 		val body = if (hasDefault) {
-			val stmts = withReturnPostcondition(fn) { (fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) } }
+			val stmts = withReturnPostcondition(fn) { sourceBodyStatements(fn.body) }
 			preconditionChecks(fn) + stmts
 		} else emptyList()
 		activeSemanticOwner = savedSemanticOwner
@@ -496,7 +530,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 			vis = visibility.takeUnless { it == "public" },
 			inheritedImplementation = inheritedImplementation, typeParams = typeParameterDeclarations(fn.typeParameters).takeIf { fn.typeParameters.isNotEmpty() },
 			params = params, ret = ret, retCtxFnType = returnContextFunctionCount(fn), mods = functionModifiers(fn),
-			suspendRet = if (fn.isSuspend) birType(fn.returnType) else null, body = body, attrs = memberAttrs, overrides = overrideDeclarations(fn))
+			suspendRet = if (fn.isSuspend) birType(fn.returnType) else null, body = body, attrs = memberAttrs, overrides = interfaceMethodOverrides(fn))
 	}
 	val funMethods = iface.declarations.filterIsInstance<IrSimpleFunction>()
 		// equals/hashCode/toString are inherited from Any into every Kotlin interface (fake overrides). On the CLR
@@ -845,7 +879,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 				else -> stmt(statement)
 			}
 		}
-		val emittedBody = preconditionChecks(c) + ownStatements
+		val emittedBody = preconditionChecks(c) + sourceScopeStatements(ownStatements, sourceLocalScopes.scope(body))
 		val bindings = plan.bindingFacts().takeIf { !plan.isEmpty }
 		val targetIdentity = declarationIdForPhysicalAllocation(delegating.symbol.owner)
 		return BirConstructor(params, null, emittedBody, declarationId = declarationIdForPhysicalAllocation(c),
@@ -1069,7 +1103,7 @@ internal fun BirEmitter.instanceInitializerStatements(klass: IrClass): List<BirS
 				})
 			}
 			is IrAnonymousInitializer -> withClonedLocalFunctionIds(d) {
-				(d.body as? IrBlockBody)?.statements?.forEach { statements.addAll(stmt(it)) }
+				statements.addAll(sourceBodyStatements(d.body))
 			}
 			else -> {}
 		}
@@ -1540,7 +1574,7 @@ private fun BirEmitter.accessorBodyStmts(acc: IrSimpleFunction): List<BirStateme
 		return listOf(BirReturn(read))
 	}
 	val render = {
-		withReturnPostcondition(acc) { (acc.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) } }
+		withReturnPostcondition(acc) { sourceBodyStatements(acc.body) }
 	}
 	return if (acc.origin == IrDeclarationOrigin.DEFAULT_PROPERTY_ACCESSOR) withoutSourcePoints(render) else render()
 }
@@ -2206,7 +2240,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	// #6 non-null parameter PRECONDITIONS at entry. They land AFTER the base/`this` ctor delegation (baseArgs/thisArgs
 	// ride a separate field), so a null user param dereferenced by a base-ctor arg NREs before this friendly NPE — an
 	// accepted ordering deviation from JVM's before-super() insertion (docs/dotkt-semantics.md).
-	val ctorBody = preconditionChecks(ctor) + stmts
+	val ctorBody = preconditionChecks(ctor) + sourceScopeStatements(stmts, body?.let { sourceLocalScopes.scope(it) })
 	activeSemanticOwner = savedSemanticOwner
 	activeSemanticOwnerDeclaration = savedSemanticDeclaration
 	// Constructor annotations are declaration metadata just like method annotations. In particular, trusted CLR
@@ -2276,7 +2310,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 			else -> false
 		}
 		try {
-			withReturnPostcondition(fn) { (fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) } }
+			withReturnPostcondition(fn) { sourceBodyStatements(fn.body) }
 		} finally {
 			activeGeneratedEqualsFieldRead = savedGeneratedEqualsFieldRead
 		}
