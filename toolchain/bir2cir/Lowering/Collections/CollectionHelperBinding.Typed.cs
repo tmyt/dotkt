@@ -8,7 +8,8 @@ using DotKt.Cir;
 static partial class CollectionHelperBinding
 {
     internal static void Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
-        IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured)
+        IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured,
+        IReadOnlySet<string> localDeclarationIds = null)
     {
         bool IsInterface(string owner) => captured.Kinds.TryGetValue(owner, out var kind) ? kind == "interface"
             : references != null && references.TryResolveClrOwner(owner, out _, out var referenceKind) && referenceKind == "interface";
@@ -21,8 +22,16 @@ static partial class CollectionHelperBinding
             if (node is not BirCallInstance operation || operation.ClrOwnerResolved.OrDefault()
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             bool rebindOverride = false;
+            var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation);
+            var selectedDeclarationId = operation.DeclarationId.OrDefault()
+                ?? operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault())
+                    ?.DeclarationId.OrDefault();
+            bool PreserveAuthored() => rebindOverride && erasedQuery == null
+                && MemberCallSubstitution.IsSelectedAuthoredDeclaration(
+                selectedDeclarationId, operation.TypeArgs.OrEmpty().Length,
+                references, localDeclarationIds);
             if (!operation.Super.OrDefault() && (!aliases.ContainsKey(owner.Name) || !IsInterface(owner.Name))
-                && (KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation)
+                && (erasedQuery
                     ?? operation.Overrides.OrEmpty().FirstOrDefault(marker =>
                         !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
                         && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))) is { } selected)
@@ -126,6 +135,10 @@ static partial class CollectionHelperBinding
                     return new BirCast { Type = expected, E = call };
                 }
             }
+            // Erased queries and incompatible platform-result adaptation own
+            // independent boundaries. Protect the authored slot only after
+            // those decisions, not instead of their checked value contracts.
+            if (PreserveAuthored()) return node;
             call.Ret = result;
             call.Sty = result;
             return call;

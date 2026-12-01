@@ -69,25 +69,20 @@ static partial class ClrMemberResolution
     }
 
     sealed record InterfaceCandidate(MethodInfo Method, MemberRefNode Reference,
-        TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return, Type Edge);
+        TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return,
+        ReferenceMetadataIndex.MetadataInterfaceOwner SelectionOwner);
 
-    static List<InterfaceCandidate> MetadataWinners(List<InterfaceCandidate> candidates)
+    static List<InterfaceCandidate> ConstructedInterfaceWinners(List<InterfaceCandidate> candidates,
+        ReferenceMetadataIndex refs)
     {
-        var mostDerived = ClrDeclarationMatching.MostDerived(candidates.Select(candidate => candidate.Method)
-            .DistinctBy(method => (method.Module, method.MetadataToken)).ToList());
-        if (mostDerived.Count == 1)
-        {
-            var winner = mostDerived[0];
-            candidates = candidates.Where(candidate => candidate.Method.Module == winner.Module
-                && candidate.Method.MetadataToken == winner.MetadataToken).ToList();
-        }
-        return candidates.DistinctBy(candidate => (candidate.Method.Module, candidate.Method.MetadataToken, candidate.Reference.DeclaringType)).ToList();
+        if (candidates.Count < 2) return candidates;
+        // Hiding belongs to the constructed inheritance edge: a declaration on
+        // ISlot<int> does not hide the same MethodDef reached on ISlot<string>.
+        var hidden = refs.MetadataInterfaceAncestors(
+            candidates.Select(c => c.SelectionOwner).Distinct()).ToHashSet();
+        return candidates.Where(c => !hidden.Contains(c.SelectionOwner))
+            .DistinctBy(c => (c.Method.Module, c.Method.MetadataToken, c.SelectionOwner)).ToList();
     }
-
-    static List<InterfaceCandidate> OrdinaryInterfaceWinners(List<InterfaceCandidate> candidates) =>
-        candidates.Where(candidate => !candidates.Any(other => other.Edge != candidate.Edge
-                && other.Edge.GetInterfaces().Contains(candidate.Edge)))
-            .DistinctBy(candidate => (candidate.Method.Module, candidate.Method.MetadataToken, candidate.Edge)).ToList();
 
     // A local declaration at another arity can hide the reference spelling,
     // but not the runtime interface that owns a resolved MethodImpl.
@@ -105,7 +100,7 @@ static partial class ClrMemberResolution
             .Select(descriptor => (Owner: (TypeNode.Fqn)descriptor.Owner.Value, Descriptor: descriptor)).ToArray();
         if (descriptors.Length == 0) return;
         var slotSets = new Dictionary<string, BirInterfaceSlotSet>(StringComparer.Ordinal);
-        var owners = new List<(TypeNode.Fqn Spec, Type External)>();
+        var owners = new List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)>();
         var slotComparer = metadataBuild ? InterfaceSlotTypeComparer.Instance : new InterfaceSlotTypeComparer(refs);
         foreach (var group in descriptors.GroupBy(entry => SupertypeGraph.TypeKey(entry.Owner), StringComparer.Ordinal))
         {
@@ -117,16 +112,13 @@ static partial class ClrMemberResolution
                     || refs.PhysicalTypeNamed(iface.Name, TypeParameterFrame.Count(local)) == null))
             {
                 ResolveLocalInterfaceDescriptors(iface, local, group.Select(entry => entry.Descriptor));
-                owners.Add((iface, null));
+                owners.Add((iface, null, null));
                 continue;
             }
             var open = ExternalSlotOwner(iface, refs)
                 ?? throw new InvalidOperationException($"bir2cir: interface MethodImpl owner '{iface.Name}' does not resolve in the reference set");
             var arguments = iface.Args ?? Array.Empty<TypeNode>();
-            var declarationOwners = metadataBuild ? refs.MetadataInterfaceOwners(open, arguments)
-                    .Select(edge => (edge.Definition, edge.Owner, Edge: (Type)null)).ToArray()
-                : new[] { open }.Concat(open.GetInterfaces())
-                    .Select(edge => (Definition: ClrDeclarationMatching.SafeDef(edge), Owner: (TypeNode.Fqn)null, Edge: edge)).ToArray();
+            var declarationOwners = refs.MetadataInterfaceOwners(open, arguments, openShape: !metadataBuild).ToArray();
             foreach (var entry in group)
             {
                 var descriptor = entry.Descriptor;
@@ -137,11 +129,11 @@ static partial class ClrMemberResolution
                         && method.GetParameters().Length == parameters.Length)
                     .Select(method => {
                         var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, method, edge.Owner)
-                            : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, edge.Edge);
+                            : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, selectedMetadataEdge: edge.Owner);
                         var declaringArguments = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
                         return new InterfaceCandidate(method, reference, declaringArguments,
                             reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
-                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), edge.Edge);
+                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), edge);
                     })).ToList();
                 var candidates = named.Where(candidate => candidate.Parameters.SequenceEqual(parameters, slotComparer)
                     && slotComparer.Equals(candidate.Return, result)).ToList();
@@ -154,7 +146,7 @@ static partial class ClrMemberResolution
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments) == shape;
                     }).ToList();
                 }
-                var declarations = metadataBuild ? MetadataWinners(candidates) : OrdinaryInterfaceWinners(candidates);
+                var declarations = ConstructedInterfaceWinners(candidates, refs);
                 if (declarations.Count != 1)
                 {
                     var body = methods.FirstOrDefault(method => method.ClrInterfaceImpls.OrEmpty().Any(value => ReferenceEquals(value, descriptor)));
@@ -169,7 +161,7 @@ static partial class ClrMemberResolution
                 if (selected.Reference.DeclaringType is not TypeNode.Fqn declaringOwner)
                     throw new InvalidOperationException($"bir2cir: interface MethodImpl '{iface.Name}.{member}`{arity}' resolved without a declaring type");
                 descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
-                owners.Add((declaringOwner, selected.Method.DeclaringType));
+                owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
                 descriptor.Member = selected.Reference.Name;
                 descriptor.Params = selected.Parameters.Select(BirGraphValue.CopyType).ToArray();
                 descriptor.Ret = BirGraphValue.CopyType(selected.Return);
@@ -195,10 +187,29 @@ static partial class ClrMemberResolution
         if (slotSets.Count != 0) SetInterfaceSlotSets(type, slotSets.Values.ToArray());
     }
 
+    // Preserve the old physical comparison policy AND the defining identity of
+    // every nominal leaf. Equal public spellings alone cannot prove coverage.
+    sealed class InterfaceCoverageKey(Type definition, TypeNode signature, IReadOnlyList<NativeSignatureReader.NominalOrigin> leaves)
+        : IEquatable<InterfaceCoverageKey>
+    {
+        readonly Type Definition = definition;
+        readonly TypeNode Signature = signature;
+        readonly IReadOnlyList<NativeSignatureReader.NominalOrigin> Leaves = leaves;
+        public bool Equals(InterfaceCoverageKey other) => other != null && Definition == other.Definition
+            && Signature == other.Signature && Leaves.SequenceEqual(other.Leaves);
+        public override bool Equals(object other) => other is InterfaceCoverageKey value && Equals(value);
+        public override int GetHashCode()
+        {
+            var hash = new HashCode(); hash.Add(Definition); hash.Add(Signature);
+            foreach (var leaf in Leaves) hash.Add(leaf);
+            return hash.ToHashCode();
+        }
+    }
+
     // A MethodImpl identifies an exact constructed interface slot. The CLI requires its
     // declaring interface to be implemented here, not solely through the base class.
     static void DeclareReimplementedInterfaces(IBirTypeDeclaration type,
-        List<(TypeNode.Fqn Spec, Type External)> owners,
+        List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)> owners,
         IReadOnlyDictionary<(string Name, int Arity), IBirTypeDeclaration> definitions, ReferenceMetadataIndex refs,
         Func<IBirTypeDeclaration, TypeNode[], TypeNode> makeInheritedEdge)
     {
@@ -206,13 +217,18 @@ static partial class ClrMemberResolution
         var direct = type.Interfaces.OrEmpty();
         // Keep the selected TypeDef across imported edges: a nested arity or the
         // defining assembly can distinguish two otherwise identical owner spellings.
-        (Type, TypeNode) Key(Type external, TypeNode.Fqn spec)
+        InterfaceCoverageKey Key(Type external, TypeNode.Fqn spec, ReferenceMetadataIndex.MetadataInterfaceOwner selected = null)
         {
             if (external?.IsConstructedGenericType == true) external = external.GetGenericTypeDefinition();
-            return (external, MethodImplComparisonType(new TypeNode.Fqn(external?.FullName ?? spec.Name, spec.Args), refs));
+            selected ??= external == null ? null : refs.MetadataInterfaceRoot(external, spec.Args ?? []);
+            // Coverage compares closed caller applications. The selected shape can still be open
+            // for emitting a MethodDef signature, even though its correlated identity is closed.
+            return new(external, MethodImplComparisonType(selected?.Signature.Identity ?? spec, refs),
+                selected == null ? Array.Empty<NativeSignatureReader.NominalOrigin>() : selected.Signature.Origins);
         }
-        var declared = new HashSet<(Type, TypeNode)>();
-        void Include(TypeNode.Fqn face, HashSet<(Type, TypeNode)> result, Type external = null, HashSet<(Type, TypeNode)> required = null)
+        var declared = new HashSet<InterfaceCoverageKey>();
+        void Include(TypeNode.Fqn face, HashSet<InterfaceCoverageKey> result, Type external = null,
+            HashSet<InterfaceCoverageKey> required = null, ReferenceMetadataIndex.MetadataInterfaceOwner selected = null)
         {
             var args = face.Args ?? [];
             if (external == null && definitions.TryGetValue((face.Name, args.Length), out var local)
@@ -227,32 +243,33 @@ static partial class ClrMemberResolution
                 return;
             }
             external ??= ExternalSlotOwner(face, refs);
-            if (external == null || !result.Add(Key(external, face))) return;
+            if (external == null) return;
             if (external.IsConstructedGenericType) external = external.GetGenericTypeDefinition();
-            foreach (var (definition, spec) in refs.MetadataInterfaceOwners(external, args))
-                result.Add(Key(definition, spec));
-            if (required != null && !required.IsSubsetOf(result) && external.BaseType is { } parentType)
-                Include((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(ReferenceMetadataReader.NativeDeclarationType(parentType), args),
-                    result, ClrDeclarationMatching.SafeDef(parentType), required);
+            selected ??= refs.MetadataInterfaceRoot(external, args);
+            if (!result.Add(Key(external, face, selected))) return;
+            foreach (var edge in refs.MetadataInterfaceOwners(selected))
+                result.Add(Key(edge.Definition, edge.Owner, edge));
+            if (required != null && !required.IsSubsetOf(result) && refs.MetadataBaseOwner(selected) is { } baseOwner)
+                Include(baseOwner.Owner, result, baseOwner.Definition, required, baseOwner);
         }
         foreach (var face in direct.OfType<TypeNode.Fqn>()) Include(face, declared);
         // A required child already covers every ancestor it declares. Compute
         // coverage before adding rows so MethodDef order cannot affect the result.
-        var pending = owners.DistinctBy(x => Key(x.External, x.Spec))
-            .Where(x => !declared.Contains(Key(x.External, x.Spec))).ToArray();
-        foreach (var (face, external) in pending)
+        var pending = owners.DistinctBy(x => Key(x.External, x.Spec, x.Selected))
+            .Where(x => !declared.Contains(Key(x.External, x.Spec, x.Selected))).ToArray();
+        foreach (var (face, external, selected) in pending)
         {
-            var closure = new HashSet<(Type, TypeNode)>();
-            Include(face, closure, external);
-            closure.Remove(Key(external, face));
+            var closure = new HashSet<InterfaceCoverageKey>();
+            Include(face, closure, external, selected: selected);
+            closure.Remove(Key(external, face, selected));
             declared.UnionWith(closure);
         }
-        var missing = pending.Where(x => !declared.Contains(Key(x.External, x.Spec))).ToArray();
+        var missing = pending.Where(x => !declared.Contains(Key(x.External, x.Spec, x.Selected))).ToArray();
         if (missing.Length == 0) return;
-        var inherited = new HashSet<(Type, TypeNode)>();
-        Include(baseType, inherited, required: missing.Select(x => Key(x.External, x.Spec)).ToHashSet());
-        var added = missing.Where(x => !inherited.Contains(Key(x.External, x.Spec))).Select(x => (TypeNode)x.Spec).ToList();
-        var mapped = missing.Where(x => inherited.Contains(Key(x.External, x.Spec))).Select(x => (TypeNode)x.Spec).ToArray();
+        var inherited = new HashSet<InterfaceCoverageKey>();
+        Include(baseType, inherited, required: missing.Select(x => Key(x.External, x.Spec, x.Selected)).ToHashSet());
+        var added = missing.Where(x => !inherited.Contains(Key(x.External, x.Spec, x.Selected))).Select(x => (TypeNode)x.Spec).ToList();
+        var mapped = missing.Where(x => inherited.Contains(Key(x.External, x.Spec, x.Selected))).Select(x => (TypeNode)x.Spec).ToArray();
         // A direct reintroduction lets CLR implicitly rebind sibling slots, even those
         // mapped to private base bodies. A derived face makes the exact MethodImpl legal
         // without asking CLR to rebuild the inherited interface map.

@@ -68,8 +68,9 @@ class ExternalDefaultCarrierSubclass : ExternalDefaultCarrier()
 
 class ExplicitDefaultCarrierSubclass : ExplicitDefaultCarrier()
 
-class PointerOverride : PointerBase() {
-    override fun Echo(value: ClrPointer<Unit>): ClrPointer<Unit> = value
+class PointerOverride(private val keep: Boolean) : PointerBase() {
+    override fun Echo(value: ClrPointer<Unit>): ClrPointer<Unit> =
+        if (keep) value else throw IllegalStateException("pointer rejected")
 }
 
 fun consumePointers(): Int {
@@ -77,12 +78,16 @@ fun consumePointers(): Int {
     val pointer = pointerProbe.Null()
     pointerProbe.Value = pointerProbe.Echo(pointer)
     val nullablePointer = pointerProbe.EchoNullable(pointerProbe.NullNullable())
+    try {
+        pointerProbe.OverrideWorks(PointerOverride(false))
+        error("expected the pointer override to throw")
+    } catch (e: IllegalStateException) { check(e.message == "pointer rejected") }
     return (if (pointerProbe.IsNull(pointerProbe.Value)) 1 else 0) +
         (if (pointerProbe.IsNullVoid(pointerProbe.NullVoid())) 1 else 0) +
         (if (pointerProbe.IsNullNested(pointerProbe.NullNested())) 1 else 0) +
         (if (pointerProbe.IsNullNullable(nullablePointer)) 1 else 0) +
         (if (pointerProbe.IsNullStruct(pointerProbe.NullStruct())) 1 else 0) +
-        (if (pointerProbe.OverrideWorks(PointerOverride())) 1 else 0)
+        (if (pointerProbe.OverrideWorks(PointerOverride(true))) 1 else 0)
 }
 
 fun consume(): Int {

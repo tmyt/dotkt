@@ -65,6 +65,11 @@ public abstract partial record TypeNode
                     writer.WritePropertyName("classifier");
                     WriteSourceClassifierJson(writer, value_classifier);
                 }
+                if ((node.Assembly) is { } value_assembly)
+                {
+                    writer.WritePropertyName("assembly");
+                    writer.WriteStringValue(value_assembly);
+                }
                 writer.WriteEndObject();
                 break;
             }
@@ -247,6 +252,7 @@ public abstract partial record TypeNode
         string? value_name = null;
         TypeNode[]? value_args = null;
         SourceClassifier? value_classifier = null;
+        string? value_assembly = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             RequireToken(reader, JsonTokenType.PropertyName);
@@ -263,11 +269,14 @@ public abstract partial record TypeNode
                 case "classifier":
                     value_classifier = ReadSourceClassifierJson(ref reader);
                     break;
+                case "assembly":
+                    value_assembly = reader.GetString();
+                    break;
                 default: reader.Skip(); break;
             }
         }
         RequireToken(reader, JsonTokenType.EndObject);
-        return new Fqn(value_name ?? throw new FormatException(), value_args) { Classifier = value_classifier };
+        return new Fqn(value_name ?? throw new FormatException(), value_args) { Classifier = value_classifier, Assembly = value_assembly };
     }
 
     private static Tv ReadTvJson(ref Utf8JsonReader reader)

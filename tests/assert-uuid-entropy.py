@@ -97,7 +97,11 @@ allowed_kinds = {"var", "setLocal", "local", "cast", "valueBlock", "cond", "thro
 for node in nodes:
     # Debugger metadata is not an entropy operation; still reject any attached executable payload.
     if node.get("k") == "sourcePoint":
-        assert node.keys() <= {"k", "span"}, "unexpected source point payload"
+        assert node.keys() <= {"k", "span", "scope"}, "unexpected source point payload"
+        if "scope" in node:
+            scope = node["scope"]
+            assert scope.keys() == {"id", "enter"} and isinstance(scope["id"], str) \
+                and isinstance(scope["enter"], bool), "source scope must contain only non-executable boundary facts"
         continue
     assert "k" not in node or node["k"] in allowed_kinds, "unexpected entropy operation"
     if node.get("k") in ("callStatic", "clrStatic", "clrInstance"):

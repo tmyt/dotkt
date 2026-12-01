@@ -65,7 +65,7 @@ PHYSICAL_ALIASES = {
         "cirExpression": "birExpressionNode",
         "cirConditionalBranch": "birBranch", "birConditionalBranch": "birBranch",
         "birElseBranch": "birBranch", "cirCatchClause": "birCatch",
-        "cirSourceSpan": "sourceSpan", "cirSpreadPart": "birSpreadPart",
+        "cirSourceSpan": "sourceSpan", "cirSourceLocal": "sourceLocal", "cirSourceScope": "sourceScope", "cirSpreadPart": "birSpreadPart",
         # The enclosing bir2cir passes still use source literals; physical scalar
         # allocation remains the final CIR projection's responsibility.
         "cirScalarValue": "literalValue",

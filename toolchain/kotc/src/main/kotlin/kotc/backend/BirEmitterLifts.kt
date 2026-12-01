@@ -319,7 +319,7 @@ private fun BirEmitter.suspendLambda(node: IrFunctionExpression): BirNewSuspendL
 	if (extensionReceiver != null)
 		selfSubst[extensionReceiver] = BirLocal(extensionReceiver.name.asString())
 	val body = withFreshLambdaLocalFunctionIds(fn) {
-		(fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) }
+		sourceBodyStatements(fn.body)
 	}
 	if (extensionReceiver != null) {
 		if (hadExtensionReceiver) selfSubst[extensionReceiver] = savedExtensionReceiver!!
@@ -362,7 +362,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 			val recvName = lambdaRecvName(fn)
 			val body = withFreshLambdaLocalFunctionIds(fn) {
 				withLambdaSelf(fn, recvName) {
-					(fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) }
+					sourceBodyStatements(fn.body)
 				}
 			}
 			// The frontend may represent a non-capturing lambda as a file-level helper, but its declaration still belongs
@@ -391,7 +391,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 	val recvName = lambdaRecvName(fn)
 	val body = withFreshLambdaLocalFunctionIds(fn) {
 		withLambdaSelf(fn, recvName) {
-			(fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) }
+			sourceBodyStatements(fn.body)
 		}
 	}
 	capPairs.forEach { (decl, _) -> val prev = savedSubst[decl]; if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
@@ -471,7 +471,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	}
 	val samParams = lambdaParameters(fn.parameters).map { BirParameter(it.name, it.type) }
 	val body = withFreshLambdaLocalFunctionIds(fn) {
-		(fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) }
+		sourceBodyStatements(fn.body)
 	}
 	// A `suspend fun interface` (e.g. FlowCollector { emit(...) }) — the SAM method carries the pure suspend FACT via
 	// `mods.suspend`, the discriminator bir2cir's SuspendColdLowering.IsMemberShapeEligible gates on. Without it a
@@ -1304,7 +1304,7 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
 				BirParameter(parameter.name.asString(), type)
 			}
 			val body = withFreshLambdaLocalFunctionIds(fn) {
-				(fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) }
+				sourceBodyStatements(fn.body)
 			}
 			liftedFunction(lname, freeTps, liftedParams, liftedFnType.ret, body)
 		}
@@ -1320,7 +1320,7 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
 		captureSubst[decl] = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname)
 	}
 	val body = withFreshLambdaLocalFunctionIds(fn) {
-		(fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) }
+		sourceBodyStatements(fn.body)
 	}
 	capPairs.forEach { (decl, _) -> val prev = savedSubst[decl]; if (prev != null) captureSubst[decl] = prev else captureSubst.remove(decl) }
 	val fields = capPairs.map { (decl, fname) -> BirCaptureDescriptor(fname, captureFieldType(decl)) }
@@ -2135,7 +2135,7 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 		}
 		ownParams = ownValueParams.map { pj(ownParamName(it), it.type) }
 		body = withLambdaSelf(fn, recvName) {
-			(fn.body as? IrBlockBody)?.statements.orEmpty().flatMap { stmt(it) }
+			sourceBodyStatements(fn.body)
 		}
 		ret = birType(fn.returnType)
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }

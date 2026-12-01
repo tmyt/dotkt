@@ -58,5 +58,21 @@ sealed partial class ReferenceMetadataIndex
         var emptySnapshot = empty.PhysicalTypeNames;
         if (emptySnapshot.Count != 0 || !ReferenceEquals(emptySnapshot, empty.PhysicalTypeNames))
             throw new InvalidOperationException("Empty reference catalog was rebuilt on each lookup");
+
+        // A Kotlin classifier can legally have the arity-free name of a physical framework enum.
+        var enumType = typeof(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes);
+        var contract = enumType.Assembly.GetName().Name;
+        var namesake = new ReferenceDotKtMetadata();
+        namesake.PhysicalTypeBySemanticName[enumType.FullName] = enumType.FullName + "`1";
+        using var scoped = new ReferenceMetadataIndex([new("kotlin.dll", "kotlin", "1", namesake)],
+            ManagedReferenceCatalog.Create([enumType.Assembly.Location], "bir2cir"));
+        var arg = new DotKt.Bir.TypeNode.Fqn(enumType.FullName);
+        var attr = new DotKt.Cir.AttributeApplication(
+            new DotKt.Bir.TypeNode.Fqn(typeof(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute).FullName),
+            [arg], [], AttrExternal: true, AttrAssembly: contract);
+        var bound = ClrMemberResolution.BindFrameworkAttribute(attr, scoped);
+        var expected = arg with { Assembly = contract };
+        if (bound.ArgTypes.Single() != expected || bound.MemberRef?.ParameterTypes.Single() != expected)
+            throw new InvalidOperationException("Kotlin classifier remapped a selected framework constructor parameter");
     }
 }

@@ -225,7 +225,7 @@ sealed partial class Emitter
     // Does this statement list ALWAYS return/throw (no fall-through)? Used to decide if a `try`'s fall-through path
     // is reachable (and thus whether to emit a `br` over the trailing ret).
     static bool StmtsAlwaysReturn(ICirStatement[] statements) =>
-        statements.Length != 0 && StmtAlwaysReturns(statements[^1]);
+        statements.LastOrDefault(statement => statement is not CirSourcePoint) is { } last && StmtAlwaysReturns(last);
 
     static bool StmtAlwaysReturns(ICirStatement statement)
     {

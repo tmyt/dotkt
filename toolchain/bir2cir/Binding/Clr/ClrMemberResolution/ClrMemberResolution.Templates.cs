@@ -10,7 +10,8 @@ static partial class ClrMemberResolution
         new($"bir2cir: '{owner}.{member}' does not resolve to one declaration for spreadConcat");
 
     // Shared by final native storage binding and already-authored Unit reads.
-    static MemberRefNode StaticFieldReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode.Fqn owner, string name)
+    static MemberRefNode StaticFieldReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode.Fqn owner, string name,
+        bool metadataBuild = false)
     {
         // A type this compilation emits keeps the local axis (#395) and must not be given an external identity,
         // even though the reference surface can answer for it: the stdlib runtime build compiles against a
@@ -21,7 +22,9 @@ static partial class ClrMemberResolution
         if (open == null) return null;
         var field = open.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
         if (field != null && !(field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly)) field = null;
-        return field == null ? null : ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, field, open, owner.Args ?? Array.Empty<TypeNode>());
+        return field == null ? null : metadataBuild
+            ? ClrMemberReferences.MetadataDeclaration(bindingReferences, field, new TypeNode.Fqn(field.DeclaringType.FullName, owner.Args))
+            : ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, field, open, owner.Args ?? Array.Empty<TypeNode>());
     }
 
     static bool IsFunctionShape(TypeNode type) => type switch

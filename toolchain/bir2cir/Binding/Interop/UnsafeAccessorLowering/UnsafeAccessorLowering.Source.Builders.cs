@@ -23,7 +23,7 @@ static partial class UnsafeAccessorLowering
             : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(expression) } };
 
     static BirFunctionDeclaration SourceAccessorDeclaration(string name, TypeNode result,
-        BirParameter[] parameters, int kind, string target)
+        BirParameter[] parameters, int kind, string target, ReferenceMetadataIndex refs)
     {
         var attribute = new BirAttribute {
             Attr = new TypeNode.Fqn(AttributeFqn), AttrExternal = true, AttrAssembly = "System.Runtime",
@@ -31,6 +31,12 @@ static partial class UnsafeAccessorLowering
             Args = new IBirAttributeValue[] { new BirAttributeLiteral { Type = new TypeNode.Fqn(KindFqn),
                 Value = new BirLiteral.IntegerLiteral(kind) } },
         };
+        if (ClrMemberResolution.BindFrameworkConstructor((TypeNode.Fqn)attribute.Attr.Value, attribute.ArgTypes.Value,
+            attribute.AttrAssembly.Value, refs) is { } ctor)
+        {
+            attribute.MemberRef = BirMemberReference.FromPhysical(ctor);
+            attribute.ArgTypes = ctor.ParameterTypes;
+        }
         if (target != null) attribute.NamedArgs = new[] { new BirAttributeNamedArgument {
             Kind = "property", Name = "Name", Type = new TypeNode.Fqn("System.String"),
             Value = OptionalField<IBirAttributeValue>.Of(new BirAttributeLiteral {
@@ -62,7 +68,7 @@ static partial class UnsafeAccessorLowering
         var methodFrame = CopySourceParameters(methodParameters, "__method");
         var accessorName = AccessorName(targetName);
         var identity = DeclarationIdentityBinding.PhysicalOnlyId(caller.Name, "unsafe-accessor:" + accessorName);
-        var accessor = SourceAccessorDeclaration(accessorName, result, parameters.ToArray(), kind, targetName);
+        var accessor = SourceAccessorDeclaration(accessorName, result, parameters.ToArray(), kind, targetName, context.References);
         accessor.DeclarationId = identity;
         if (kind is 1 or 2 && methodFrame is { Length: > 0 } && targetDeclarationId != null)
             accessor.ProjectedAccessBinding = (identity, targetDeclarationId);

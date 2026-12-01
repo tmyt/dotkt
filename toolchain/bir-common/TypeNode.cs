@@ -30,8 +30,8 @@ public abstract partial record TypeNode
     /// <summary>`fqn`: a named type — a PURE Kotlin/CLR FQN identity; <c>Args</c> = generic application.</summary>
     public sealed partial record Fqn
     {
-        public bool Equals(Fqn? o) => o is not null && Name == o.Name && SeqEq(Args, o.Args);
-        public override int GetHashCode() => System.HashCode.Combine(Name, Args?.Length ?? -1);
+        public bool Equals(Fqn? o) => o is not null && Name == o.Name && Assembly == o.Assembly && SeqEq(Args, o.Args);
+        public override int GetHashCode() => System.HashCode.Combine(Name, Assembly, Args?.Length ?? -1);
     }
 
     /// <summary>
@@ -126,6 +126,7 @@ public abstract partial record TypeNode
                     e.GetProperty("name").GetString() ?? throw new FormatException("fqn missing name"),
                     e.TryGetProperty("args", out var args) ? ReadArray(args) : null)
                 {
+                    Assembly = e.TryGetProperty("assembly", out var asm) ? asm.GetString() : null,
                     Classifier = e.TryGetProperty("classifier", out var source)
                         ? new SourceClassifier(source.GetProperty("packageName").GetString()!,
                             source.GetProperty("ownerPath").EnumerateArray().Select(p => p.GetString()!).ToArray(),
@@ -209,6 +210,7 @@ public abstract partial record TypeNode
                     ReadString(Required(e, "name")) ?? throw new FormatException("fqn missing name"),
                     TryProperty(e, "args", out var args) ? ReadArray(args) : null)
                 {
+                    Assembly = TryProperty(e, "assembly", out var asm) ? ReadString(asm) : null,
                     Classifier = TryProperty(e, "classifier", out var source)
                         ? ReadClassifier(source) : null,
                 };
@@ -360,6 +362,7 @@ public abstract partial record TypeNode
                         ["ownerPath"] = new JsonArray(source.OwnerPath.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray()),
                         ["name"] = source.Name,
                     };
+                if (f.Assembly != null) o["assembly"] = f.Assembly;
                 return o;
             }
             case Tv v:
@@ -548,6 +551,8 @@ public static class TypeNodeSelfTest
         // cross-language fixture above: only bir2cir authors them and only ilemit reads them.
         var cirOnly = new (TypeNode node, string json)[]
         {
+            (new TypeNode.Fqn("Example.E") { Assembly = "Lib" },
+                """{"t":"fqn","name":"Example.E","assembly":"Lib"}"""),
             (new TypeNode.FnPtr(0, 0, 1, new TypeNode.Tv("method", 0), [new TypeNode.Tv("type", 0)]),
                 """{"t":"fnPtr","cc":0,"genericArity":0,"requiredParams":1,"ret":{"t":"tv","scope":"method","i":0},"params":[{"t":"tv","scope":"type","i":0}]}"""),
             (new TypeNode.Ptr(new TypeNode.Fqn("System.Int32")),

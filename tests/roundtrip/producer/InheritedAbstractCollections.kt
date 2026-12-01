@@ -29,8 +29,33 @@ open class ErasedEntries : AbstractList<CursorEntry<Any?>?>() {
     }
 }
 
+open class ErasedMutableEntries : AbstractMutableList<CursorEntry<Any?>?>() {
+    var reads = 0
+    override val size get() = 2
+    @Suppress("UNCHECKED_CAST")
+    override fun get(index: Int): CursorEntry<Any?>? {
+        reads++
+        return if (index == 0) TextEntry as CursorEntry<Any?> else null
+    }
+    override fun set(index: Int, element: CursorEntry<Any?>?): CursorEntry<Any?>? = throw UnsupportedOperationException()
+    override fun add(index: Int, element: CursorEntry<Any?>?) { throw UnsupportedOperationException() }
+    override fun removeAt(index: Int): CursorEntry<Any?>? = throw UnsupportedOperationException()
+}
+
 open class LibraryLazy<T>(override val value: T) : Lazy<T> {
     override fun isInitialized(): Boolean = true
+}
+
+abstract class MutableCursorBase<T> : AbstractMutableList<T>() {
+    fun indexed(index: Int): T = get(index)
+}
+open class MutableEntries : MutableCursorBase<CursorEntry<Any?>>() {
+    override val size get() = 1
+    @Suppress("UNCHECKED_CAST")
+    override fun get(index: Int): CursorEntry<Any?> = TextEntry as CursorEntry<Any?>
+    override fun add(index: Int, element: CursorEntry<Any?>): Unit = error("unused")
+    override fun set(index: Int, element: CursorEntry<Any?>): CursorEntry<Any?> = error("unused")
+    override fun removeAt(index: Int): CursorEntry<Any?> = error("unused")
 }
 
 open class OrdinaryBase<T>(val value: T)

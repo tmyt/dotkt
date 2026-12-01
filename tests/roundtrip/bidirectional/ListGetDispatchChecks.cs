@@ -1,0 +1,113 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using roundtrip.inheritedabstractcollections;
+
+// Shared by the JIT test and the existing NativeAOT dispatch acceptance executable.
+static class ListGetDispatchChecks
+{
+    public static void Run()
+    {
+        NativeListGetKt.checkErasedListGetFaces();
+        var inherited = new Inherited();
+        Equal("source", NativeListGetKt.listGetStar(inherited, 0));
+        Equal(1, inherited.getCalls());
+        try { NativeListGetKt.listGetStar(inherited, 1); throw new Exception("Missing source exception"); }
+        catch (ArgumentException failure) { Equal("source index", failure.Message); }
+        Equal(2, inherited.getCalls());
+
+        var same = new SameFace();
+        Same(same.Value, NativeListGetKt.listGetStar(same, 0));
+        Same(same.Value, NativeListGetKt.listGetStar(same, 0)); // Cached negative dispatch proof.
+        Equal(null, NativeListGetKt.listGetStar(same, 1));
+        Equal(3, same.Calls);
+        Equal(0, same.reads);
+        try { NativeListGetKt.listGetStar(same, 2); throw new Exception("Missing native exception"); }
+        catch (ArgumentException failure) { if (!ReferenceEquals(failure, same.Failure)) throw; }
+        Equal(4, same.Calls);
+        Equal(0, same.reads);
+
+        var mixed = new DifferentFace();
+        Equal("native object", NativeListGetKt.listGetObject(mixed));
+        Equal("source", NativeListGetKt.listGetString(mixed));
+        Ambiguous(() => NativeListGetKt.listGetStar(mixed, 0));
+        Ambiguous(() => NativeListGetKt.listGetSize(mixed));
+        Equal(1, mixed.Calls);
+        Equal(1, mixed.getCalls());
+
+        var grouped = new ReadOnlyOverrideOnMutable();
+        Equal("native readonly", NativeListGetKt.listGetStar(grouped, 0));
+        Equal("mutable source", NativeListGetKt.mutableListGetStar(grouped, 0));
+        Equal(1, grouped.Calls);
+        Equal(1, grouped.getCalls());
+
+        var mutable = new SameMutableFace();
+        Same(mutable.Value, NativeListGetKt.mutableListGetStar(mutable, 0));
+        Same(mutable.Value, NativeListGetKt.mutableListGetStar(mutable, 0));
+        Equal(null, NativeListGetKt.mutableListGetStar(mutable, 1));
+        Same(NativeListGetKt.listGetStar(new ErasedEntries(), 0), NativeListGetKt.listGetStar(mutable, 0));
+        Equal(3, mutable.Calls);
+        Equal(1, mutable.reads);
+        Equal("foreign", NativeListGetKt.listGetStar(new List<string> { "foreign" }, 0));
+    }
+
+    static void Equal(object expected, object actual)
+    {
+        if (!Equals(expected, actual)) throw new Exception($"Expected {expected}, got {actual}");
+    }
+    static void Same(object expected, object actual)
+    {
+        if (!ReferenceEquals(expected, actual)) throw new Exception("The selected getter changed value identity");
+    }
+    static void Ambiguous(Func<object> action)
+    {
+        try { action(); }
+        catch (InvalidOperationException) { return; }
+        throw new Exception("An unqualified mixed CLR face was not ambiguous");
+    }
+
+    sealed class Inherited : NativeGetList { }
+    sealed class NativeEntry : CursorEntry<object> { }
+    sealed class SameFace : ErasedEntries, IReadOnlyList<CursorEntry<object>>
+    {
+        public int Calls;
+        public readonly CursorEntry<object> Value = new NativeEntry();
+        public readonly ArgumentException Failure = new("native index");
+        CursorEntry<object> IReadOnlyList<CursorEntry<object>>.this[int index]
+            { get { Calls++; if (index == 1) return null; if (index != 0) throw Failure; return Value; } }
+        int IReadOnlyCollection<CursorEntry<object>>.Count => 2;
+        IEnumerator<CursorEntry<object>> IEnumerable<CursorEntry<object>>.GetEnumerator() => throw new NotSupportedException();
+    }
+    sealed class DifferentFace : NativeGetList, IReadOnlyList<object>
+    {
+        public int Calls;
+        object IReadOnlyList<object>.this[int index] { get { Calls++; return "native object"; } }
+        int IReadOnlyCollection<object>.Count => 1;
+        IEnumerator<object> IEnumerable<object>.GetEnumerator() => throw new NotSupportedException();
+    }
+    sealed class ReadOnlyOverrideOnMutable : NativeGetMutableList, IReadOnlyList<string>
+    {
+        public int Calls;
+        string IReadOnlyList<string>.this[int index] { get { Calls++; return "native readonly"; } }
+        int IReadOnlyCollection<string>.Count => 1;
+        IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new NotSupportedException();
+    }
+    sealed class SameMutableFace : ErasedMutableEntries, IList<CursorEntry<object>>
+    {
+        public int Calls;
+        public readonly CursorEntry<object> Value = new NativeEntry();
+        CursorEntry<object> IList<CursorEntry<object>>.this[int index]
+            { get { Calls++; return index == 0 ? Value : null; } set => throw new NotSupportedException(); }
+        int ICollection<CursorEntry<object>>.Count => 2;
+        bool ICollection<CursorEntry<object>>.IsReadOnly => true;
+        void ICollection<CursorEntry<object>>.Add(CursorEntry<object> item) => throw new NotSupportedException();
+        void ICollection<CursorEntry<object>>.Clear() => throw new NotSupportedException();
+        bool ICollection<CursorEntry<object>>.Contains(CursorEntry<object> item) => throw new NotSupportedException();
+        void ICollection<CursorEntry<object>>.CopyTo(CursorEntry<object>[] array, int index) => throw new NotSupportedException();
+        bool ICollection<CursorEntry<object>>.Remove(CursorEntry<object> item) => throw new NotSupportedException();
+        int IList<CursorEntry<object>>.IndexOf(CursorEntry<object> item) => throw new NotSupportedException();
+        void IList<CursorEntry<object>>.Insert(int index, CursorEntry<object> item) => throw new NotSupportedException();
+        void IList<CursorEntry<object>>.RemoveAt(int index) => throw new NotSupportedException();
+        IEnumerator<CursorEntry<object>> IEnumerable<CursorEntry<object>>.GetEnumerator() => throw new NotSupportedException();
+    }
+}
