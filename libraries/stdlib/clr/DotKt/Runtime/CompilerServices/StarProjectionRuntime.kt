@@ -495,7 +495,7 @@ internal fun starProjectionInvokeStaticHelper(
     receiverIndex: Int,
     arguments: Array<Any?>,
 ): Any? {
-    val method = starProjectionOpenMethod(declaringType, metadataToken, memberName,
+    val method = starProjectionOpenMethod(declaringType, memberName,
         authoredTypeArguments.size, parameterTypeKeys)
     val parameters = method.getParameters()
     if (!method.isStatic || parameters.size != arguments.size)
@@ -565,7 +565,7 @@ private fun starProjectionCloseIntersection(
     val flags = StarProjectionBindingFlags.DECLARED_INSTANCE_STATIC_PUBLIC_NON_PUBLIC
     val definition = if (metadataToken == 0) open.getMethods(flags).single {
         it.name == memberName && it.getGenericArguments().size == authored.size
-    } else starProjectionOpenMethod(open, metadataToken, memberName, authored.size, parameterTypeKeys, true)
+    } else starProjectionOpenMethod(open, memberName, authored.size, parameterTypeKeys, true)
     var selected = definition
     if (open != declaringType) {
         var closed: StarProjectionMethod? = null
@@ -755,7 +755,7 @@ internal fun starProjectionInvokeCapturedHelper(
     capturePlan: IntArray?,
     arguments: Array<Any?>,
 ): Any? {
-    val method = starProjectionOpenMethod(declaringType, metadataToken, memberName,
+    val method = starProjectionOpenMethod(declaringType, memberName,
         authoredTypeArguments.size, parameterTypeKeys)
     val parameters = method.getParameters()
     if (!method.isStatic || parameters.size != arguments.size)
@@ -1039,7 +1039,6 @@ internal fun starProjectionSetField(
 
 private fun starProjectionOpenMethod(
     openGenericType: StarProjectionType,
-    metadataToken: Int,
     memberName: String,
     methodArity: Int,
     parameterTypeKeys: Array<String>,
@@ -1070,7 +1069,8 @@ private fun starProjectionOpenMethod(
         structuralMatch = candidate
     }
     return structuralMatch ?: throw IllegalStateException(
-        "Missing star-projection member " + openGenericType.fullName + " token " + metadataToken
+        "Missing star-projection method " + openGenericType.fullName + "." + memberName +
+            " with arity " + methodArity + " and parameter types " + parameterTypeKeys.joinToString(", ")
     )
 }
 

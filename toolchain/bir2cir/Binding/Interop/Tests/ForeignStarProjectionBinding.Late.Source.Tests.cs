@@ -28,7 +28,7 @@ static partial class ForeignStarProjectionBinding
             Need(input.Property == access && ReferenceEquals(input.Receiver, propertyReceiver)
                 && ReferenceEquals(input.Signature, signature), "constrained property lost its accessor role or original operands");
             var selectedAccessor = SelectForeignMember(projectedList, input.Name, input.Property, input.Kind, 0, signature, refs);
-            Need(selectedAccessor.Method.IsSpecialName && selectedAccessor.Method.Name == access + "_Item",
+            Need(selectedAccessor is ForeignMethod { Method.IsSpecialName: true } accessor && accessor.Method.Name == access + "_Item",
                 "constrained property did not select the actual CLR accessor");
         }
         RequireRuntimeFallback();
