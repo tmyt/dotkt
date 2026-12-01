@@ -187,6 +187,11 @@ class GenericOnlyDictionaryTests {
     @TestAttribute fun mapExtensionsAndBoundedCopiesRetainSelectedContracts() {
         val value: Any = DualDictionary()
         val map = value as Map<Int, Int>
+        val render = map::toString
+        check(map.toString() == "{7=42, 8=43}" && render() == "{7=42, 8=43}")
+        check((value as Map<Int, Int>).toString() == "{7=42, 8=43}")
+        check(value.toString() == "DictionaryContracts.DualDictionary")
+        check((map as Any).toString() == "DictionaryContracts.DualDictionary")
         check(map.toMutableMap()[7] == 42)
         check(boundedDictionaryCopy(map)[8] == 43)
         val copy = HashMap<Int, Int>()

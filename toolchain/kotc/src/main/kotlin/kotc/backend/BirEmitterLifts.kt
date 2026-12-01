@@ -861,7 +861,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				result = delegate,
 			)
 		}
-		val selfT = birType(boundRecv.type)
+		val sourceReceiver = if (isAnySlotMethod(fn)) anySlotSourceReceiver(boundRecv) else boundRecv
+		val selfT = birType(sourceReceiver.type)
 		// State the capture slot explicitly. The receiver expression may carry a broader physical representation than
 		// its FIR result type (notably `nullableStruct!!`: the check expression still contains Nullable<V> internally,
 		// while the captured receiver is V). bir2cir owns whether that stated write requires Nullable.Value, unboxing,
@@ -869,7 +870,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val captureName = "__recvCapture${scopeCounter++}"
 		val captureValue = sourceValueBlock(
 			type = selfT,
-			stmts = listOf(kotc.bir.BirVariable(name = captureName, type = selfT, init = kotc.bir.BirField.Value(expr(boundRecv)))),
+			stmts = listOf(kotc.bir.BirVariable(name = captureName, type = selfT, init = kotc.bir.BirField.Value(expr(sourceReceiver)))),
 			result = kotc.bir.BirLocal(captureName),
 		)
 		val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
@@ -877,7 +878,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			BirLambdaParameter(parameter.name.asString(), type)
 		}
 		val arguments = regs.map { BirLocal(it.name.asString()) }
-		val recv = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = "__recv")
+		val recv = kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = "__recv", sty = selfT)
 		val declaration = selectedDeclaration ?: if (fn.isFakeOverride) fn.resolveFakeOverride() ?: fn else fn
 		val declarationOwner = declaration.parent as? IrClass
 		val externalDeclaration = declarationOwner?.let { isExternalNetType(it) } == true
@@ -910,7 +911,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val body = if (resolvedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 		val nodeTypeArgs = (node.type as? IrSimpleType)?.arguments
 			?.mapNotNull { (it as? IrTypeProjection)?.type }.orEmpty()
-		val freeTps = freeTypeParams(listOf(boundRecv.type) + nodeTypeArgs)
+		val freeTps = freeTypeParams(listOf(sourceReceiver.type) + nodeTypeArgs)
 		val typeArgs = liftedTypeArguments(freeTps)
 		val synthClass = BirClosureDefinition(cname, listOf(BirCaptureDescriptor("__recv", selfT)), invokeParams,
 			resolvedFuncType.ret, listOf(body), typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() },

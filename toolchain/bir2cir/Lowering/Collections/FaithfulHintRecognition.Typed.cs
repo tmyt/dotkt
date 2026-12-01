@@ -46,9 +46,12 @@ static partial class FaithfulHintRecognition
         // Convert each template operand before evaluating the next. Deferring a
         // concrete object's ToString to CLR Concat would reorder it past a generic operand.
         if (surface is TypeNode.Fqn { Name: "kotlin.String" or "System.String" or "string" }) return default;
-        if (!(site == RenderSite.Print && FaithfulHints.IsStarProjectedColl(surface))
-            && FaithfulHints.ClassifyColl(value) is { } collection)
-            return new(Renderer.Description, collection.kind, FaithfulHints.Unwrap(value) as TypeNode.Fqn);
+        if (!(site == RenderSite.Print && FaithfulHints.IsStarProjectedColl(surface)))
+        {
+            foreach (var view in new[] { surface, site == RenderSite.Object ? null : value })
+                if (FaithfulHints.ClassifyColl(view) is { } collection)
+                    return new(Renderer.Description, collection.kind, FaithfulHints.Unwrap(view) as TypeNode.Fqn);
+        }
         return new(Renderer.Description);
     }
 
@@ -75,13 +78,14 @@ static partial class FaithfulHintRecognition
             "kotlin.Double" => "clrDoubleCompare", "kotlin.Float" => "clrFloatCompare", _ => null,
         } : null;
 
-    internal static BirGraphValue Apply(BirGraphValue root, IReadOnlySet<string> localTopLevelFns, NumericTextOperands numericText = null)
+    internal static BirGraphValue Apply(BirGraphValue root, IReadOnlySet<string> localTopLevelFns,
+        NumericTextOperands numericText = null, Func<BirCallStatic, bool> selectsConsolePrint = null)
         => SourceGraphRewrite.Rewrite(root, (node, scope) => node switch {
             BirObjectMethod value => Transform(value, scope, numericText),
             BirCallInstance value when AnySlotRebind.IsVirtualToString(value)
                 && value.Recv.HasValue && value.Args.OrEmpty().Length == 0 =>
                 Transform(new BirObjectMethod { Method = "ToString", Recv = value.Recv, Sty = value.Sty }, scope, numericText),
-            BirCallStatic value => Transform(value, scope, localTopLevelFns),
+            BirCallStatic value => Transform(value, scope, localTopLevelFns, selectsConsolePrint),
             BirConcat value => Transform(value, scope),
             BirCallInstance value when CompareHelper(value.Method.OrDefault(), value.OwnerType.OrDefault()) is { } method
                 && value.Recv.HasValue && value.Args.HasValue && value.Args.Value.Length == 1 =>
@@ -92,18 +96,19 @@ static partial class FaithfulHintRecognition
     static BirGraphValue Transform(BirObjectMethod call, IReadOnlyDictionary<string, TypeNode> scope, NumericTextOperands numericText)
     {
         if (call.Method.OrDefault() != "ToString" || !call.Recv.HasValue) return call;
-        var rendering = SelectRendering(RenderSite.Object, BirGraphStaticType.Surface(call.Recv.Value, scope), BirGraphStaticType.Value(call.Recv.Value, scope));
+        var rendering = SelectRendering(RenderSite.Object, BirGraphStaticType.Surface(call.Recv.Value, scope), null);
         if (rendering.Kind != Renderer.None) return (BirGraphValue)Render(call.Recv.Value, rendering);
         if (numericText != null) call.Recv = OptionalField<IBirExpression>.Of(numericText.Select(call.Recv.Value, scope));
         return call;
     }
 
-    static BirGraphValue Transform(BirCallStatic call, IReadOnlyDictionary<string, TypeNode> scope, IReadOnlySet<string> localTopLevelFns)
+    static BirGraphValue Transform(BirCallStatic call, IReadOnlyDictionary<string, TypeNode> scope,
+        IReadOnlySet<string> localTopLevelFns, Func<BirCallStatic, bool> selectsConsolePrint)
     {
         if (call.Owner.OrDefault() == null && call.OwnerType.OrDefault() == null && call.Args.HasValue && call.Args.Value.Length == 1
             && ReinterpretElement(call.Method.OrDefault(), BirGraphStaticType.Surface(call.Args.Value[0], scope), localTopLevelFns) is { } element)
             return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(element)), E = OptionalField<IBirExpression>.Of(call.Args.Value[0]) };
-        if (call.Owner.OrDefault() != null || call.Method.OrDefault() is not ("println" or "print") || !call.Args.HasValue) return call;
+        if (selectsConsolePrint?.Invoke(call) != true || !call.Args.HasValue) return call;
         for (var index = 0; index < call.Args.Value.Length; index++)
         {
             var argument = call.Args.Value[index];

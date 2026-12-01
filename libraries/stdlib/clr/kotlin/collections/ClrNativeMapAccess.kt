@@ -38,7 +38,7 @@ internal fun clrMapViewPreference(key: Any?, keyVariance: Int, value: Any?, valu
 // A view is a preference, not an invariant cast. Preserve partial source constraints and
 // choose an exact or uniquely compatible implemented face; a sole actual face remains usable
 // through Kotlin's erased views. Argument values and reflection order never choose a face.
-private fun nativeMapView(source: Any, preferred: ClrNativeMapViewPreference?): StarProjectionType? {
+private fun nativeMapView(source: Any, preferred: ClrNativeMapViewPreference?, failOnAmbiguity: Boolean = true): StarProjectionType? {
     var match: StarProjectionType? = null
     var ambiguous = false
     var compatible: StarProjectionType? = null
@@ -54,11 +54,20 @@ private fun nativeMapView(source: Any, preferred: ClrNativeMapViewPreference?): 
             compatible = face
         }
     }
-    if (compatibleAmbiguous) throw IllegalStateException("Ambiguous projected dictionary view")
+    if (compatibleAmbiguous) {
+        if (failOnAmbiguity) throw IllegalStateException("Ambiguous projected dictionary view")
+        return null
+    }
     if (compatible != null) return compatible
-    if (ambiguous) throw IllegalStateException("Ambiguous projected dictionary view")
+    if (ambiguous) {
+        if (failOnAmbiguity) throw IllegalStateException("Ambiguous projected dictionary view")
+        return null
+    }
     return match
 }
+
+internal fun nativeMapDescriptionView(source: Any, preferred: Any?): StarProjectionType? =
+    nativeMapView(source, preferred as ClrNativeMapViewPreference?, failOnAmbiguity = false)
 
 private fun invokeMap(method: StarProjectionMethod, source: Any, arguments: Array<Any?>): Any? =
     try { method.invoke(source, arguments) }

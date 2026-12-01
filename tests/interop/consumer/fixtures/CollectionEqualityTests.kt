@@ -77,6 +77,10 @@ class CollectionEqualityTests {
         check(opaqueMap != differentMap && differentMap != opaqueMap)
         check(selectedMap.Cursor.Reads > 0 && selectedMap.Cursor.RawReads == 0)
         check(selectedMap.Cursor.Opens > 0 && selectedMap.Cursor.Opens == selectedMap.Cursor.Disposes)
+        val before = selectedMap.Cursor.Reads
+        check((opaqueMap as Map<Int, Int>).toString() == "{7=11}")
+        check(selectedMap.Cursor.Reads == before + 1 && selectedMap.Cursor.RawReads == 0)
+        check(selectedMap.Cursor.Opens == selectedMap.Cursor.Disposes)
         selectedMap.Cursor.ThrowOnCurrent = true
         failed = false
         try { ordinaryMap.equals(opaqueMap) } catch (_: SelectedCurrentFailure) { failed = true }
