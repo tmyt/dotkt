@@ -8,4 +8,5 @@
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../kotlin/Equality.ktproj" /></ItemGroup>
   <ItemGroup><Compile Include="../../../interop/producer/SplitCurrent.cs" Link="SplitCurrent.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../../interop/producer/SetMapCurrent.cs" Link="SetMapCurrent.cs" /></ItemGroup>
 </Project>

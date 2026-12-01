@@ -1520,6 +1520,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			// The selected operator supplies all indices, followed by the assigned value for set.
 			return BirCallInstance(virtual = ixVirtual, ownerType = mt, method = name, prop = "index-$name",
 				sig = ixSignature, typeArgs = ixTypeArgs, argTypes = ixArgTypes, ret = ixRet, recv = expr(recv), args = ixArgs,
+				overrides = inMemberDeclarationFrame(ixDeclaration) { overrideDeclarations(ixDeclaration) },
 				superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 	}
@@ -1741,6 +1742,10 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		else
 			BirCallInstance(virtual = clrCallVirtual, ownerType = memberType, method = member,
 				sig = overloadSignature(callee), argTypes = cArgTypes, ret = ret, recv = expr(recv!!), args = cArgs,
+				// The selected declaration's override edges are open in declClass.
+				// Only publish them when memberType was constructed in that same frame.
+				overrides = if (declClass != null && isExternalNetType(declClass))
+					inMemberDeclarationFrame(callee) { overrideDeclarations(callee) } else null,
 				suspendCall = suspension.suspendCall, clrAwaitBridge = suspension.clrAwaitBridge, awaitResult = suspension.awaitResult,
 				anySlot = anySlot, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 	}

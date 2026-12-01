@@ -61,9 +61,9 @@ internal fun structuralHash(value: Any, family: Int, storage: StarProjectionType
     val elements = openEqualityEnumerator(value, enumerate)
     var hash = if (family == 0) 1 else 0
     try {
-        val current = if (family == 0) projectedEnumeratorCurrent(elements, enumerate) else null
+        val current = projectedEnumeratorCurrent(elements, enumerate)
         while (elements.MoveNext()) {
-            val element = if (current == null) elements.current() else current.current()
+            val element = current.current()
             if (family == 2) {
                 val entry = element!!
                 val access = equalityEntryAccess(entry.starProjectionRuntimeType())
@@ -179,9 +179,6 @@ private fun equalityCount(value: Any, view: StarProjectionType): Int {
             "System.Collections.Generic.IReadOnlyCollection`1" else "System.Collections.Generic.ICollection`1")
 }
 
-private fun equalityEnumerator(value: Any, view: StarProjectionType): ClrRawEnumerator =
-    openEqualityEnumerator(value, projectedFamilyEnumeratorMethod(view))
-
 private fun openEqualityEnumerator(value: Any, enumerate: StarProjectionMethod): ClrRawEnumerator =
     (invokeEquality(enumerate, value, equalityNoArguments)
         ?: throw IllegalStateException("Collection GetEnumerator returned null")) as ClrRawEnumerator
@@ -209,10 +206,12 @@ private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: 
     val contains = mapLookupMethod(leftView, "ContainsKey")
     val get = mapLookupMethod(leftView, "get_Item")
     val keyType = contains.getParameters()[0].parameterType
-    val entries = equalityEnumerator(right, rightView)
+    val enumerateEntries = projectedFamilyEnumeratorMethod(rightView)
+    val entries = openEqualityEnumerator(right, enumerateEntries)
     try {
+        val currentEntry = projectedEnumeratorCurrent(entries, enumerateEntries)
         while (entries.MoveNext()) {
-            val entry = entries.current()!!
+            val entry = currentEntry.current()!!
             val access = equalityEntryAccess(entry.starProjectionRuntimeType())
             val key = invokeEquality(access.key, entry, equalityNoArguments)
             if (key === null) {
@@ -221,11 +220,13 @@ private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: 
                 // Inspect the selected public entry contract for this one value;
                 // authored Kotlin maps keep their own lookup/override semantics.
                 if (left !is KotlinMapDefaultSlots) {
-                    val own = equalityEnumerator(left, leftView)
+                    val enumerateOwn = projectedFamilyEnumeratorMethod(leftView)
+                    val own = openEqualityEnumerator(left, enumerateOwn)
                     var found = false
                     try {
+                        val currentOwn = projectedEnumeratorCurrent(own, enumerateOwn)
                         while (own.MoveNext()) {
-                            val candidate = own.current()!!
+                            val candidate = currentOwn.current()!!
                             val candidateAccess = equalityEntryAccess(candidate.starProjectionRuntimeType())
                             if (invokeEquality(candidateAccess.key, candidate, equalityNoArguments) === null) {
                                 if (!kotlinEquals(invokeEquality(candidateAccess.value, candidate, equalityNoArguments),
@@ -277,14 +278,16 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
                 return !second.MoveNext()
             } finally { disposeEnumerator(second) }
         }
+        val leftCurrent = projectedEnumeratorCurrent(first, enumerateFirst)
         val enumerateSecond = projectedFamilyEnumeratorMethod(rightView)
         while (first.MoveNext()) {
-            val element = first.current()
-            val second = invokeEquality(enumerateSecond, right, equalityNoArguments) as ClrRawEnumerator
+            val element = leftCurrent.current()
+            val second = openEqualityEnumerator(right, enumerateSecond)
             var found = false
             try {
+                val rightCurrent = projectedEnumeratorCurrent(second, enumerateSecond)
                 while (second.MoveNext()) {
-                    val candidate = second.current()
+                    val candidate = rightCurrent.current()
                     if (kotlinEquals(element, candidate)) { found = true; break }
                 }
             } finally { disposeEnumerator(second) }

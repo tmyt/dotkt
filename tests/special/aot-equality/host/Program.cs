@@ -29,6 +29,28 @@ if (!EqualityKt.opaqueEquals(new ExplicitSequence { 0 }, new List<int> { 42 }))
 Console.WriteLine("Projected CLR collection slots passed");
 
 var authored = new SkeletalNumbers();
+var setCursor = new SplitCurrentSet { 7 };
+var setPeer = new HashSet<int> { 7 };
+var mapCursor = new SplitCurrentMap { [7] = 11 };
+var mapPeer = new Dictionary<int, int> { [7] = 11 };
+var selectedMapHash = EqualityKt.opaqueHash(mapCursor);
+if (!EqualityKt.opaqueEquals(setCursor, setPeer) || !EqualityKt.opaqueEquals(setPeer, setCursor)
+    || EqualityKt.opaqueHash(setCursor) != EqualityKt.opaqueHash(setPeer)
+    || selectedMapHash != 12 || selectedMapHash != EqualityKt.opaqueHash(mapPeer)
+    || mapCursor.Cursor.Opens != 1 || mapCursor.Cursor.Reads != 1 || mapCursor.Cursor.Disposes != 1
+    || setCursor.Cursor.RawReads != 0 || mapCursor.Cursor.RawReads != 0
+    || setCursor.Cursor.Opens != setCursor.Cursor.Disposes || mapCursor.Cursor.Opens != mapCursor.Cursor.Disposes)
+    throw new Exception("Set/map operations lost their selected cursor contract or disposal");
+Console.WriteLine("Selected set/map cursor values passed");
+var nullKeyCursor = new SplitCurrentNullKeyMap();
+if (EqualityKt.opaqueHash(nullKeyCursor) != "null-value".GetHashCode()
+    || nullKeyCursor.Cursor.RawReads != 0 || nullKeyCursor.Cursor.Opens != nullKeyCursor.Cursor.Disposes)
+    throw new Exception("Map null entry hash lost the selected cursor");
+setCursor.Cursor.ThrowOnCurrent = true;
+try { EqualityKt.opaqueHash(setCursor); throw new Exception("Current did not throw"); }
+catch (SelectedCurrentFailure) { }
+if (setCursor.Cursor.Opens != setCursor.Cursor.Disposes)
+    throw new Exception("Selected Current failure leaked its cursor");
 var native = new List<int> { 7, 9 };
 var typed = new SplitCurrent { 7, 9 };
 if (!EqualityKt.opaqueEquals(native, typed) || !EqualityKt.opaqueEquals(typed, native)

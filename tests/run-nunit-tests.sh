@@ -61,10 +61,10 @@ PROJECTS=(
 declare -A EXPECTED_DISCOVERED=(
 	["tests/basic"]=1080
 	["tests/coroutines"]=277
-	["tests/roundtrip/consumer"]=829
+	["tests/roundtrip/consumer"]=830
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=69
-	["tests/interop/consumer"]=544
+	["tests/interop/consumer"]=545
 )
 
 # Validate the baseline map before doing any expensive work. A new/renamed suite without a reviewed count is a
@@ -371,6 +371,14 @@ for proj in "${PROJECTS[@]}"; do
 	# standard KLIB companion_object_name + nested class graph. Inspect both artifacts so a mutually-compatible
 	# producer/consumer bug cannot make the behavioral test pass while either interchange boundary is malformed.
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
+		# Both call forms must keep the imported list declaration's second type slot.
+		jq -e '[.. | objects | select(.ownerType.classifier.name? == "IndexedRows"
+			and (.method? == "removeAt" or (.method? == "set" and .prop? == "index-set")))
+			| .method as $method | .overrides[] | select(.owner.name == "kotlin.collections.MutableList")
+			| [$method, .owner.args]] | sort_by(.[0])
+			| . == [["removeAt", [{"t":"tv","scope":"type","i":1}]], ["set", [{"t":"tv","scope":"type","i":1}]]]' \
+			"$dir/obj/$CONFIGURATION/net10.0/bir/InheritedAbstractCollectionTests.bir.json" >/dev/null || {
+			echo "  IMPORTED MUTATION FAIL — expected the element in the selected list's declaration frame"; rc=1; }
 		if jq -e --slurpfile cir "$dir/obj/$CONFIGURATION/net10.0/cir/PortableMutableRenderingTests.cir.json" '
 			([.. | objects | select(.k? == "callInline" and
 				.callee.name? == "roundtrip.mutablepolicy.renderMutableInline")] | length >= 2) and
