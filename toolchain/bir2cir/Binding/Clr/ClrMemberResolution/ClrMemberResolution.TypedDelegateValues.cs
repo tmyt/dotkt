@@ -4,12 +4,13 @@ using DotKt.Bir.Lowering;
 
 static partial class ClrMemberResolution
 {
-    internal static BirStaticFieldGet UnitSingletonRead(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references)
+    internal static BirStaticFieldGet UnitSingletonRead(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references,
+        bool metadataBuild = false)
     {
         references = references ?? throw new ArgumentNullException(nameof(references));
         var owner = new TypeNode.Fqn(UnitFqn);
         var result = new BirStaticFieldGet { OwnerType = owner, Name = UnitInstance };
-        if (StaticFieldReference(bindingLocalTypes, references, owner, UnitInstance) is { } reference)
+        if (StaticFieldReference(bindingLocalTypes, references, owner, UnitInstance, metadataBuild) is { } reference)
             result.FieldRef = BirMemberReference.FromPhysical(reference);
         return result;
     }
@@ -211,10 +212,11 @@ static partial class ClrMemberResolution
             ownerArgumentsAreMethodSlots: IsFunctionShape(stated));
     }
 
-    internal static MemberRefNode DelegateConstructorReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated)
+    internal static MemberRefNode DelegateConstructorReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex references, TypeNode stated,
+        bool metadataBuild = false)
     {
         references = references ?? throw new ArgumentNullException(nameof(references));
-        var context = DelegatePhysicalContext(bindingLocalTypes, references);
+        var context = DelegatePhysicalContext(bindingLocalTypes, references, metadataBuild);
         var physical = BirTypeLowering.LowerSlot(stated, context, BirTypeLowering.PhysicalSlotRole.Value);
         if (physical is TypeNode.Fn fnNode)
             physical = BirTypeLowering.DelegateFqnOf(
@@ -233,14 +235,17 @@ static partial class ClrMemberResolution
             ?? throw new InvalidOperationException(
                 $"bir2cir: '{delegateFqn.Name}' has no unique (object, native int) constructor — "
                 + $"{ctors.Count} two-argument candidate(s)");
-        return ClrMemberReferences.MemberRefOf(references, bindingLocalTypes, win, MemberRefNode.Kinds.Ctor, open,
-            delegateFqn.Args ?? Array.Empty<TypeNode>(), ownerArgumentsAreMethodSlots: IsFunctionShape(stated));
+        return metadataBuild ? ClrMemberReferences.MetadataDeclaration(references, win,
+                new TypeNode.Fqn(win.DeclaringType.FullName, delegateFqn.Args))
+            : ClrMemberReferences.MemberRefOf(references, bindingLocalTypes, win, MemberRefNode.Kinds.Ctor, open,
+                delegateFqn.Args ?? Array.Empty<TypeNode>(), ownerArgumentsAreMethodSlots: IsFunctionShape(stated));
     }
 
     // These leaf bindings already have the resolver's reference universe and
     // local/external boundary. They must not inherit a last lowered file/shadow.
-    static BirTypeLowering.PhysicalTypeContext DelegatePhysicalContext(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences) => new(
-        refBuild: false, aliases: bindingReferences.Aliases, isValue: bindingReferences.IsValueType,
+    static BirTypeLowering.PhysicalTypeContext DelegatePhysicalContext(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
+        bool metadataBuild = false) => new(
+        refBuild: metadataBuild, aliases: bindingReferences.Aliases, isValue: bindingReferences.IsValueType,
         physicalNames: bindingReferences.PhysicalTypeNames, localTypes: bindingLocalTypes,
         nullableFrames: bindingReferences.NullableTypeFrames);
 }

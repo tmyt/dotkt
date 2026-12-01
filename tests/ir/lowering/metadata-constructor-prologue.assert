@@ -1,0 +1,11 @@
+# Actual source constructor selection from ReferenceBase(ArrayList(values)). The source
+# Collection<E> slot is erased to kotlin.Any in the metadata image. Preserve that exact
+# MethodDef and all three current physical owner arguments, not native List's single T.
+?any(.[] | .types[]? | select(.name == "ReferenceDerived") | .ctors[]?; ir_matches({"params":[{"name":"values","type":{"t":"fqn","name":"kotlin.Any"}}],"baseArgs":[{"k":"new","type":{"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"}]},"args":[{"k":"local","name":"values"}],"memberRef":{"kind":"ctor","assembly":"DotKt.Private.Stdlib","declaringType":{"t":"fqn","name":"kotlin.collections.ArrayList`3","args":[{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"},{"t":"fqn","name":"kotlin.Int"}]},"name":".ctor","genericArity":0,"returnType":{"t":"fqn","name":"void"},"callingConvention":"instance","parameterTypes":[{"t":"fqn","name":"kotlin.Any"}]}}]}))
+-"constructorDeclarationId"
+-"delegationDeclarationId"
+-"memberSignature"
+-"name":"System.Collections.Generic.List"
+# A delegation evaluation plan also survives as one actual initialization, with
+# both default/supplied readers reusing that value rather than duplicating it.
+?any(.[] | .types[]? | select(.name == "PlannedDerived") | .ctors[]?; (.baseArgs | length) == 2 and .baseArgs[0].k == "local" and .baseArgs[1].k == "local" and .baseArgs[0].name == .baseArgs[1].name and ([.. | objects | select(.k? == "new" and .memberRef.declaringType.name? == "kotlin.collections.ArrayList`3")] | length) == 1)
