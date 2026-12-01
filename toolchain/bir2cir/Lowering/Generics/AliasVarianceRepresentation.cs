@@ -28,7 +28,10 @@ static class AliasVarianceRepresentation
         var ordinary = OrdinaryParameters(sourceVariances, sourceFrame);
         var physical = refs.ResolveNetType(binding, ordinary.Count);
         if (physical == null || !physical.IsGenericType || physical.IsValueType) return false;
-        return NeedsOpaqueValue(application, ordinary, physical);
+        // A Kotlin List alias admits multiple backing constructions for its
+        // ordinary value. A genuine CLR List<T> has no Kotlin alias here.
+        return NeedsOpaqueValue(application, ordinary, physical)
+            || GenericRepresentationPolicy.IsMutableListStorage(binding);
     }
 
     static bool NeedsOpaqueValue(TypeNode.Fqn application, IReadOnlyList<string> parameters, Type physical) =>
