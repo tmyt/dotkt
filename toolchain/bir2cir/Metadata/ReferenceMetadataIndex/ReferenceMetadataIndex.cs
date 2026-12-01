@@ -218,6 +218,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             yield return (edge.Definition, (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Edge, item.Owner.Args ?? []));
     }
     internal TypeNode NativeFieldSignature(FieldInfo field) => _nativeSignatures.Field(field);
+    internal TypeNode MetadataFieldSignature(FieldInfo field) => _nativeSignatures.ExactField(field);
 
     // A newly introduced class method cannot retroactively enter an interface
     // map inherited from a base. Read the selected MethodDef, not a namesake.
