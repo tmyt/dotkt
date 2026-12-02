@@ -237,6 +237,10 @@ class CollectionKotlinSlotTests {
         assertEquals("[20, 30, 40]", view.toString())
         assertEquals("[1, 20, 30, 40, 4]", backing.toString())
 
+        val cycle = mutableListOf<Any?>(null).subList(0, 1)
+        cycle[0] = cycle
+        assertEquals("[(this Collection)]", (cycle as Any).toString())
+
         val implementer = CollectionKotlinSlotCountingList()
         implementer.add(10); implementer.add(20); implementer.add(30)
         val interfaceView: MutableList<Int> = implementer

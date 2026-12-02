@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Kotlin descriptions of nested and cyclic collections now agree across `toString()`, interpolation, and printing, without changing authored overrides or explicit CLR formatting (#1201).
 - Kotlin-owned declarations preserve the original list and array references when generic jagged array elements admit different CLR backing types (#2154).
 - Calls on star-projected CLR receivers retain the exact selected method through NativeAOT trimming (#2159).
 

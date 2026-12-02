@@ -254,6 +254,7 @@ private class LinkedHashSetKey(val value: Any?) {
 public actual class LinkedHashSet<E> : MutableSet<E> {
     override fun equals(other: Any?): Boolean = DotKt.Runtime.CompilerServices.structuralEquals(this, other, 1)
     override fun hashCode(): Int = DotKt.Runtime.CompilerServices.structuralHash(this, 1)
+    override fun toString(): String = DotKt.Runtime.CompilerServices.defaultKotlinCollectionDescription(this)
 
     // Values retain the original elements in insertion order; these private keys use
     // the same Kotlin equality/hash semantics as set operations.

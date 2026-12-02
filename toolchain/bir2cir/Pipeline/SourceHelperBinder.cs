@@ -47,6 +47,16 @@ sealed class SourceHelperBinder
         _ => argument,
     };
 
+    internal bool SelectsKotlinConsolePrint(BirCallStatic call)
+    {
+        const string owner = "kotlin.io.ConsoleKt";
+        if (call.Method.OrDefault() is not ("print" or "println") || call.Args.OrEmpty().Length != 1
+            || call.DeclarationId.OrDefault() is not { } id) return false;
+        return declarations.Any(method => method.Identity == id && method.Owner == owner
+                && method.Static && method.Name == call.Method.Value)
+            || references?.DeclarationIdentityReturn(id, owner, 0, isStatic: true) != null;
+    }
+
     internal BirCallStatic Bind(BirCallStatic call) => call with {
         DeclarationId = Select(((TypeNode.Fqn)call.Owner.Value).Name, call.Method.Value,
             call.TypeArgs.HasValue ? call.TypeArgs.Value.Length : 0, call.Sig.Value).Identity,

@@ -15,7 +15,7 @@ package kotlin.collections
 @SinceKotlin("1.1")
 public actual abstract class AbstractMutableCollection<E> protected actual constructor() : MutableCollection<E>, AbstractCollection<E>() {
     override fun toString(): String = joinToString(", ", "[", "]") {
-        if (it === this) "(this Collection)" else clrElemToString(it)
+        if (it === this) "(this Collection)" else it.toString()
     }
 
     actual override fun addAll(elements: Collection<E>): Boolean {

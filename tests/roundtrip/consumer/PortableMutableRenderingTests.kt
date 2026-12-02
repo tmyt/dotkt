@@ -14,6 +14,9 @@ import roundtrip.mutablepolicy.portableMutableBase
 import roundtrip.mutablepolicy.PortableSelected
 import roundtrip.mutablepolicy.PortableNarrowValue
 import roundtrip.mutablepolicy.PortableInheritedSelection
+import roundtrip.mutablepolicy.print as foreignPrint
+
+private fun print(value: Any?): Any? = value
 
 private class ConsumerSelected<T>(private val value: PortableNarrowValue<T>) : PortableInheritedSelection<T>() {
     override fun selected(): PortableNarrowValue<T> = value
@@ -75,7 +78,7 @@ class CrossModulePortableMutableRenderingTests {
         check(renderMutableDefault(inherited) == "super:[1, 2]")
     }
 
-    @TestAttribute fun directSelfReferencesUseIdentityWithoutRecursion() {
+    @TestAttribute fun recursiveDefaultsUseActivePathIdentity() {
         val listValues = mutableListOf<Any?>()
         val list = PortableMutableList(listValues)
         listValues.add(list)
@@ -88,6 +91,16 @@ class CrossModulePortableMutableRenderingTests {
         val set = PortableMutableSet(setValues)
         setValues.add(set)
         checkPortableMutableRendering(set, "[(this Collection)]")
+
+        val childValues = mutableListOf<Any?>()
+        val child = PortableMutableList(childValues)
+        listValues.clear()
+        listValues.add(child)
+        childValues.add(list)
+        checkPortableMutableRendering(list, "[[(this Collection)]]")
+        childValues.clear()
+        childValues.add(42)
+        check(renderMutableGeneric(listOf(child, child)) == "[[42], [42]]")
     }
 
     @TestAttribute fun authoredIterationAndItsFailureArePreserved() {
@@ -123,6 +136,7 @@ class CrossModulePortableMutableRenderingTests {
     }
 
     @TestAttribute fun callableAndProducerGenericCallsUseDefaultPolicy() {
+        check(print(7) == 7 && foreignPrint(7) == 7)
         val value: Any = PortableMutableList(mutableListOf<Int?>(1, null, 2))
         val render: () -> String = value::toString
         check(render() == "[1, null, 2]")

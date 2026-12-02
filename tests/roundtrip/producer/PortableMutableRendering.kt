@@ -1,5 +1,7 @@
 package roundtrip.mutablepolicy
 
+fun print(value: Any?): Any? = value
+
 class PortableMutableCollection<T>(private val values: MutableList<T>) : AbstractMutableCollection<T>() {
     var iterations: Int = 0
     var failIteration: Boolean = false

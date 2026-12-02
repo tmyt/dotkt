@@ -1984,11 +1984,9 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		if (!fallThrough) when (name) {
 			"hashCode" -> return kotc.bir.BirObjectMethod(method = "hashCode", recv = expr(dispatchReceiver(call)!!))
 			"toString" -> if (regularArgs(call).isEmpty()) {
-				// Emit the FAITHFUL objMethod toString. bir2cir recovers the receiver's static type via StaticType (no
-				// kotc hint) and, for a collection/Map receiver, routes to the Kotlin-style clrCollToString /
-				// clrMapToString helper (`[a, b]` / `{a=1, b=2}`); else it renames to the .NET ToString slot.
-				val recvE = dispatchReceiver(call)!!
-				return kotc.bir.BirObjectMethod(method = "toString", recv = expr(recvE))
+				val recvE = anySlotSourceReceiver(dispatchReceiver(call)!!)
+				val cast = kotc.frontend.SelectedCallDeclarations.explicitReceiverCastAt(sourcePathOf(call), call.endOffset, name)
+				return kotc.bir.BirObjectMethod(method = "toString", recv = cast?.let { restoredReceiverCast(recvE, it) } ?: expr(recvE))
 			}
 			"equals" -> {
 				val recvE = dispatchReceiver(call)!!; val argE = regularArgs(call).first()

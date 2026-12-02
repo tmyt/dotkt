@@ -134,9 +134,9 @@ private fun clrMapString(map: Any, core: ClrMapCore): String {
     var node = core.first
     while (node != null) {
         if (node !== core.first) result.append(", ")
-        result.append(if (node.key === map) "(this Map)" else clrElemToString(node.key))
+        result.append(if (node.key === map) "(this Map)" else node.key.toString())
         result.append("=")
-        result.append(if (node.value === map) "(this Map)" else clrElemToString(node.value))
+        result.append(if (node.value === map) "(this Map)" else node.value.toString())
         node = node.next
     }
     return result.append("}").toString()

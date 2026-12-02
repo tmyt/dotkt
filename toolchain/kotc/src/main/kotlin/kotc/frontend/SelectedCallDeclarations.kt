@@ -10,12 +10,15 @@ import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.backend.Fir2IrComponents
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
+import org.jetbrains.kotlin.fir.expressions.FirOperation
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirTypeOperatorCall
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.fir.unwrapFakeOverrides
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
+import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
@@ -42,8 +45,13 @@ object SelectedCallDeclarations {
 	private val adapterCalls = java.util.IdentityHashMap<IrCall, IrSimpleFunction>()
 	private val referenceOwners = mutableMapOf<Key, ConeKotlinType>()
 	private val irReferenceOwners = mutableMapOf<Key, IrType>()
+	private val explicitReceiverCasts = mutableMapOf<Key, ConeKotlinType>()
+	private val irExplicitReceiverCasts = mutableMapOf<Key, IrType>()
 
-	fun reset() { source.clear(); ir.clear(); adapterCalls.clear(); referenceOwners.clear(); irReferenceOwners.clear() }
+	fun reset() {
+		source.clear(); ir.clear(); adapterCalls.clear(); referenceOwners.clear(); irReferenceOwners.clear()
+		explicitReceiverCasts.clear(); irExplicitReceiverCasts.clear()
+	}
 	internal fun sites() = (source.keys + referenceOwners.keys).map { it.file to it.end }
 
 	/** A lookup-only relation can select an owner absent from the receiver's declaration inheritance.
@@ -57,6 +65,9 @@ object SelectedCallDeclarations {
 	fun referenceOwnerAt(file: String?, end: Int, name: String): IrType? =
 		file?.let { irReferenceOwners[Key(it, end, name, reference = true)] }
 
+	fun explicitReceiverCastAt(file: String?, end: Int, name: String): IrType? =
+		file?.let { irExplicitReceiverCasts[Key(it, end, name, reference = false)] }
+
 	fun capture(files: List<FirFile>) {
 		for (file in files) {
 			val path = file.sourceFile?.path ?: continue
@@ -67,11 +78,17 @@ object SelectedCallDeclarations {
 					val symbol = (access.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol
 						as? FirNamedFunctionSymbol ?: return
 					val original = symbol.unwrapFakeOverrides()
+					val location = access.source ?: return
+					val key = Key(path, location.endOffset, symbol.name.asString(), access is FirCallableReferenceAccess)
+					// FIR2IR can omit an explicit cast on a fake override of Any.toString.
+					// Keep its selected Kotlin view, not the fake owner's open parameters.
+					val cast = access.explicitReceiver as? FirTypeOperatorCall
+					if (!key.reference && key.name == "toString" && original.callableId.classId?.asSingleFqName()?.asString() == "kotlin.Any"
+						&& cast?.operation == FirOperation.AS)
+						explicitReceiverCasts[key] = cast.resolvedType
 					// Global references can acquire a use-site owner without type substitution. Local functions
 					// retain their emitted symbol; their Fir2Ir registration scope has ended by conversion time.
 					if (original === symbol && (access !is FirCallableReferenceAccess || symbol.fir.status.visibility == Visibilities.Local)) return
-					val location = access.source ?: return
-					val key = Key(path, location.endOffset, symbol.name.asString(), access is FirCallableReferenceAccess)
 					val previous = source.putIfAbsent(key, original)
 					check(previous == null || previous === original) { "Conflicting selected declarations at $key" }
 				}
@@ -80,6 +97,8 @@ object SelectedCallDeclarations {
 	}
 
 	fun convertDeclarations(components: Fir2IrComponents, module: IrModuleFragment) {
+		for ((key, type) in explicitReceiverCasts)
+			irExplicitReceiverCasts[key] = with(components.typeConverter) { type.toIrType() }
 		for ((key, owner) in referenceOwners)
 			irReferenceOwners[key] = with(components.typeConverter) { owner.toIrType() }
 		for ((key, symbol) in source)

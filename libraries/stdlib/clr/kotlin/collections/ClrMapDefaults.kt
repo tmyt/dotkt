@@ -36,25 +36,6 @@ internal fun <K> ClrNativeMapAccess.clrMapNativeKeys(): Iterable<K> {
 
 // ---- Map reads ------------------------------------------------------------
 
-public fun <K, V> clrMapToString(m: Any, preferredView: Any? = null): String {
-    if (m is KotlinMapDefaultSlots) return m.toString()
-    val e = ClrNativeMapAccess(m, preferredView).GetEnumerator()
-    val sb = StringBuilder()
-    sb.append("{")
-    var first = true
-    try {
-        while (e.MoveNext()) {
-            if (!first) sb.append(", ")
-            first = false
-            sb.append(clrElemToString(e.key()))
-            sb.append("=")
-            sb.append(clrElemToString(e.value()))
-        }
-    } finally { e.close() }
-    sb.append("}")
-    return sb.toString()
-}
-
 public fun <K, V> clrMapGet(m: Any, key: Any?, preferredView: Any? = null): V? {
     if (m is KotlinMapDefaultSlots) return m.dotktMapGet(key) as V?
     val d = ClrNativeMapAccess(m, preferredView)
@@ -328,8 +309,7 @@ private class ClrMapNativeValueIterator<V>(private val raw: ClrNativeMapAccess) 
     }
 }
 
-private class ClrNativeMapValueCollection<V>(private val raw: ClrNativeMapAccess) : MutableCollection<V> {
-    override fun toString(): String = clrCollToString(this)
+private class ClrNativeMapValueCollection<V>(private val raw: ClrNativeMapAccess) : AbstractMutableCollection<V>() {
     override val size: Int get() = raw.count()
     override fun isEmpty(): Boolean = size == 0
     override fun iterator(): MutableIterator<V> = ClrMapNativeValueIterator(raw)
@@ -373,6 +353,7 @@ private class ClrNativeMapValueCollection<V>(private val raw: ClrNativeMapAccess
 private class ClrMutableMapKeySet<K>(private val raw: ClrNativeMapAccess) : MutableSet<K> {
     override fun equals(other: Any?): Boolean = DotKt.Runtime.CompilerServices.structuralEquals(this, other, 1)
     override fun hashCode(): Int = DotKt.Runtime.CompilerServices.structuralHash(this, 1)
+    override fun toString(): String = DotKt.Runtime.CompilerServices.defaultKotlinCollectionDescription(this)
 
     override val size: Int get() = raw.count()
     override fun isEmpty(): Boolean = size == 0

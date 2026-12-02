@@ -350,6 +350,27 @@ private fun BirEmitter.castExpression(node: IrTypeOperatorCall, requireNonNullIn
 	} ?: kotc.bir.BirCast(type = birType(node.typeOperand), reifiedTypeOperand = node.operator == IrTypeOperator.CAST && node.typeOperand.hasReifiedRuntimeOperand(), erasedTypeOperand = erasedTypeOperand(node.typeOperand), e = operand)
 }
 
+// Use the explicit source type only if Fir2Ir erased this cast. The receiver
+// remains one evaluation, including Kotlin's ordinary null check on `as T`.
+internal fun BirEmitter.restoredReceiverCast(receiver: IrExpression, target: IrType): BirExpression {
+	val value = expr(receiver)
+	if (receiver.type == target) return value
+	val operand = if (needsNonNullCheck(target) && !needsNonNullCheck(receiver.type))
+		wrapNonNullValue(value, receiver.type, "null cannot be cast to a non-null type") else value
+	return kotc.bir.BirCast(type = birType(target), reifiedTypeOperand = target.hasReifiedRuntimeOperand(),
+		erasedTypeOperand = erasedTypeOperand(target), e = operand)
+}
+
+// Any's virtual slot does not replace the receiver's Kotlin source view.
+// Remove only FIR2IR's upcast, not an explicit cast or a staged evaluation.
+internal fun BirEmitter.anySlotSourceReceiver(receiver: IrExpression): IrExpression {
+	var source = receiver
+	while (source is IrTypeOperatorCall && source.operator == IrTypeOperator.IMPLICIT_CAST
+		&& source.type.classFqName?.asString() == "kotlin.Any" && planReads[source] == null)
+		source = source.argument
+	return source
+}
+
 private fun BirEmitter.readValue(node: IrGetValue, readType: IrType): BirExpression {
 	val owner = node.symbol.owner
 	val name = owner.name.asString()

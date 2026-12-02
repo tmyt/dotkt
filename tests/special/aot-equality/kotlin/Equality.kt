@@ -5,6 +5,29 @@ fun projectedSize(value: Any): Int = (value as List<*>).size
 fun projectedFirst(value: Any): Any? = (value as List<*>)[0]
 fun projectedMutableSize(value: Any): Int = (value as MutableList<*>).size
 
+fun opaqueDescription(value: Any?): String = value.toString()
+
+private class DescriptionCycle(val values: MutableList<Any?>) : AbstractList<Any?>() {
+    override val size: Int get() = values.size
+    override fun get(index: Int): Any? = values[index]
+}
+
+fun cyclicDefaultDescriptions(): String {
+    val left = DescriptionCycle(mutableListOf())
+    val right = DescriptionCycle(mutableListOf())
+    left.values.add(right)
+    right.values.add(left)
+    val outer = linkedMapOf<String, Any?>()
+    val inner = linkedMapOf<String, Any?>()
+    outer["right"] = inner
+    inner["left"] = outer
+    check(opaqueDescription(linkedSetOf(1, 2, 3)) == "[1, 2, 3]")
+    val view = mutableListOf<Any?>(null).subList(0, 1)
+    view[0] = view
+    check(opaqueDescription(view) == "[(this Collection)]")
+    return "$left|$outer"
+}
+
 private fun <E> publishElement(value: E): List<E> = buildList { add(value) }
 fun publishedArrayList(value: Array<Int>): Any = publishElement(value)
 

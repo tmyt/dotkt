@@ -23,11 +23,7 @@ static partial class FaithfulHints
         finally { _bindHelper = previous; }
     }
     // Owner FQNs of the (unchanged) stdlib helpers.
-    const string CollDefaults = "kotlin.collections.ClrCollectionDefaultsKt";
-    const string MapDefaults = "kotlin.collections.ClrMapDefaultsKt";
-    const string NestedToString = "kotlin.collections.ClrNestedToStringKt";
     const string Numbers = "kotlin.NumbersKt";
-    const string Library = "kotlin.LibraryKt";
 
     public enum CollKind { Map, Set, Coll }
 
@@ -76,7 +72,7 @@ static partial class FaithfulHints
 
     // True for a star-projected / `Any(?)`-erased collection SURFACE type (`Map<*,*>` / `List<*>` / an explicit
     // `as Map<Any?,Any?>`): a known collection alias whose every type-arg is `object`/`Any` (possibly nullable-wrapped).
-    // Such a value can only be rendered non-generically — route it to clrElemToString(Any?), not the generic helpers.
+    // An erased surface cannot supply a closed generic operation preference.
     public static bool IsStarProjectedColl(TypeNode t)
     {
         if (Unwrap(t) is not TypeNode.Fqn f || f.Args is not { } args || args.Length == 0) return false;
@@ -115,24 +111,16 @@ static partial class FaithfulHints
 
     static bool IsAnyCastType(TypeNode type) => type is TypeNode.Fqn { Name: "kotlin.Any" or "System.Object" or "object" };
 
-    sealed record HelperSpecification(string Owner, string Method, TypeNode[] Signature, TypeNode[] TypeArguments = null,
-        bool MapPreference = false);
+    sealed record HelperSpecification(string Owner, string Method, TypeNode[] Signature, TypeNode[] TypeArguments = null);
     static TypeNode Any() => new TypeNode.Fqn("kotlin.Any");
     static TypeNode AnyNullable() => new TypeNode.Nullable(Any());
-    static TypeNode TypeArgOr(TypeNode[] args, int index) => index < args.Length ? args[index] : Any();
-    static HelperSpecification CollectionRenderer(CollKind kind, TypeNode[] args) => kind == CollKind.Map
-        ? new(MapDefaults, "clrMapToString", new[] { Any(), AnyNullable() },
-            new[] { TypeArgOr(args, 0), TypeArgOr(args, 1) }, MapPreference: true)
-        : new(CollDefaults, "clrCollToString",
-            new TypeNode[] { new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { new TypeNode.Tv("method", 0) }) },
-            new[] { TypeArgOr(args, 0) });
     static HelperSpecification FloatHelper(string method)
     {
         TypeNode floating = new TypeNode.Fqn(method.Contains("Float", StringComparison.Ordinal) ? "kotlin.Float" : "kotlin.Double");
         return new(Numbers, method, new[] { floating, floating });
     }
-    static HelperSpecification NullableRenderer() => new(Library, "toString", new[] { AnyNullable() });
-    static HelperSpecification ElementRenderer() => new(NestedToString, "clrElemToString", new[] { AnyNullable() });
+    static HelperSpecification DescriptionRenderer() => new("DotKt.Runtime.CompilerServices.ValueDescriptionRuntimeKt",
+        "kotlinValueDescription", new[] { AnyNullable(), AnyNullable(), new TypeNode.Fqn("kotlin.Int") });
 
     // Double/Float total-order helpers on kotlin.NumbersKt (NO type-args). `method` = clrDoubleCompare/clrFloatCompare
     // (compareTo) or clrDoubleEquals/clrFloatEquals (boxed `==` / explicit `.equals`).

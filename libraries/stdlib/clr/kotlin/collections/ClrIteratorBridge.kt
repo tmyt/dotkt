@@ -73,7 +73,7 @@ internal class KotlinIteratorOverRawEnumerator(private val e: ClrRawEnumerator) 
  *  `.iterator()` target (#74b(ii)). Every substituted collection implements the non-generic `System.Collections
  *  .IEnumerable` facade regardless of its erased element type; `self` is typed `Any` (not the `internal
  *  ClrRawEnumerable` alias directly — a PUBLIC function may not expose an internal parameter type, the same
- *  reason `clrElemToString`/`clrMapGet` cast internally instead of taking the raw facade as their param). */
+ *  reason erased collection operations take an ordinary object and select their native facade internally). */
 public fun iteratorOverRawEnumerable(self: Any): Iterator<Any?> =
     KotlinIteratorOverRawEnumerator((self as ClrRawEnumerable).GetEnumerator())
 

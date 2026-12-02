@@ -396,7 +396,11 @@ sealed class Pipeline
             }
         }
         var captured = DeclarationSignatureIdentity.Capture(TakeSources());
-        for (var index = 0; index < captured.Length; index++) captured[index] = SourceOwnerClosure.Apply(captured[index]);
+        for (var index = 0; index < captured.Length; index++)
+        {
+            captured[index] = SourceOwnerClosure.Apply(captured[index]);
+            TypedAttributeBinding.PreserveDeclaredMethodMetadata(captured[index]);
+        }
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs.Aliases);
@@ -450,7 +454,8 @@ sealed class Pipeline
                 // the body frozen for local splicing and DLL consumers.
                 captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
                     PreconditionLowering.FailureIntrinsic(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], sourceTopLevelFns);
+                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], sourceTopLevelFns,
+                    selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
             }
         });
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds);
@@ -604,7 +609,8 @@ sealed class Pipeline
         {
             // This late recognition deliberately runs outside helper binding:
             // its calls retain the existing subsequent exact-resolution path.
-            FaithfulHintRecognition.Apply(source, inventory.LocalTopLevelFunctions, numericText);
+            FaithfulHintRecognition.Apply(source, inventory.LocalTopLevelFunctions, numericText,
+                collectionInputs.Helpers.SelectsKotlinConsolePrint);
             CharCodeInvokeLowering.Apply(source);
         }
         // Native binding consumes the same owning operations. Reference builds
