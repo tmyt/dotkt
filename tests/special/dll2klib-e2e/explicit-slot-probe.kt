@@ -124,6 +124,17 @@ private fun checkPropertyDispatch(base: PropertySlots.Base, face: PropertySlots.
 }
 
 fun main() {
+    val indexed = PropertySlots.Indexed()
+    indexed[1, 2] = 34
+    check(indexed.LastWrite == 46 && indexed[5, 6] == 56)
+    indexed[7] = 8
+    check(indexed.LastWrite == 15 && indexed[9] == 9)
+    indexed.set_Item(2, 3, 45)
+    check(indexed.LastWrite == 1068 && indexed.get_Item(6, 7) == 1067)
+    val derivedIndexed = PropertySlots.DerivedIndexed()
+    derivedIndexed[3, 4] = 56
+    check(derivedIndexed.LastWrite == 90 && derivedIndexed[7, 8] == 78)
+
     val derived = DerivedProperty()
     checkPropertyDispatch(derived, derived)
     val carrier = ExplicitCollisionCarrier()

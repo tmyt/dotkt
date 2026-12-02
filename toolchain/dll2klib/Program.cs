@@ -2689,6 +2689,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         // set would erase the receiverless property during DLL -> KLIB projection.
         var propertyNames = new HashSet<string>(StringComparer.Ordinal);
         var fieldNames = new HashSet<string>(StringComparer.Ordinal);
+        var defaultMember = new Lazy<string?>(() => _attrs.OwnsKotlinAbi(handle) ? null : DefaultIndexedMember(handle));
         foreach (var propertyHandle in def.GetProperties())
         {
             var property = _md.GetPropertyDefinition(propertyHandle);
@@ -2728,7 +2729,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             var isStatic = (representative.Attributes & MethodAttributes.Static) != 0;
             if (signature.ParameterTypes.Length != 0)
             {
-                AddIndexer(result, accessors, canWrite, names, signatures, context, ReconcileOverride);
+                AddIndexedProperty(result, accessors, canWrite,
+                    defaultMember.Value is not { } declaredDefault || metadataPropertyName == declaredDefault,
+                    names, signatures, context, ReconcileOverride);
                 continue;
             }
             var propertyType = getter is not null
@@ -6972,10 +6975,40 @@ internal sealed partial class AssemblyScanner : IDisposable
     private static Annotation ClrFieldAnnotation(NameTable names) =>
         new() { Id = names.Class("kotlin.clr.ClrField") };
 
-    private void AddIndexer(
+    private string? DefaultIndexedMember(TypeDefinitionHandle owner)
+    {
+        const string AttributeName = "System.Reflection.DefaultMemberAttribute";
+        var current = new ResolvedTypeDefinition(_md, owner, _definitionPath);
+        var seen = new HashSet<(MetadataReader, TypeDefinitionHandle)>();
+        while (seen.Add((current.Reader, current.Handle)))
+        {
+            var reader = current.Reader;
+            var attributes = reader == _md ? _attrs : SignatureDecoderSeeds.Attributes(reader);
+            foreach (var attribute in attributes.Applications(current.Handle, AttributeName))
+            {
+                if (!_publicTypeCatalog.TryResolveDefinition(reader, attribute.Type, out var definition, current.DefinitionPath) ||
+                    !IsInOwnerCoreLibrary(definition, definition))
+                    continue;
+                var blob = reader.GetBlobReader(attribute.Value);
+                if (blob.ReadUInt16() != 1)
+                    throw new BadImageFormatException("Invalid DefaultMemberAttribute prolog");
+                var name = blob.ReadSerializedString();
+                if (blob.ReadUInt16() != 0 || blob.RemainingBytes != 0)
+                    throw new BadImageFormatException("Invalid DefaultMemberAttribute arguments");
+                return name;
+            }
+            var baseType = reader.GetTypeDefinition(current.Handle).BaseType;
+            if (baseType.IsNil || !_publicTypeCatalog.TryResolveDefinition(reader, baseType, out current, current.DefinitionPath))
+                break;
+        }
+        return null;
+    }
+
+    private void AddIndexedProperty(
         Class owner,
         PropertyAccessors accessors,
         bool canWrite,
+        bool isOperator,
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
@@ -6989,8 +7022,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var sig = getter.DecodeProjectedSignature(signatures, context with { Method = accessors.Getter });
                 var function = new Function
                 {
-                    Name = names.String("get"),
-                    Flags = Flags.Callable(getter.Attributes, CallableModality(getter.Attributes), kotlinFlags: 2),
+                    Name = names.String(isOperator ? "get" : _md.GetString(getter.Name)),
+                    Flags = Flags.Callable(getter.Attributes, CallableModality(getter.Attributes), kotlinFlags: isOperator ? 2 : 0),
                     ReturnType = ProjectReturn(
                         accessors.Getter,
                         getter,
@@ -7001,6 +7034,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     ValueParameter = { Parameters(accessors.Getter, getter, sig.ParameterTypes, names, signatures, context) },
                 };
                 reconcileOverride(function, accessors.Getter, context with { Method = accessors.Getter });
+                if (!isOperator) AttachMethodKey(function, names, context.Type, accessors.Getter);
                 ApplySourceFunctionPriority(function,
                     _attrs.Int32(accessors.Getter, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0, names);
                 owner.Function.Add(function);
@@ -7013,12 +7047,13 @@ internal sealed partial class AssemblyScanner : IDisposable
             var sig = setter.DecodeProjectedSignature(signatures, setterContext);
             var function = new Function
             {
-                Name = names.String("set"),
-                Flags = Flags.Callable(setter.Attributes, CallableModality(setter.Attributes), kotlinFlags: 2),
+                Name = names.String(isOperator ? "set" : _md.GetString(setter.Name)),
+                Flags = Flags.Callable(setter.Attributes, CallableModality(setter.Attributes), kotlinFlags: isOperator ? 2 : 0),
                 ReturnType = signatures.NamedType("kotlin.Unit"),
                 ValueParameter = { Parameters(accessors.Setter, setter, sig.ParameterTypes, names, signatures, setterContext) },
             };
             reconcileOverride(function, accessors.Setter, setterContext);
+            if (!isOperator) AttachMethodKey(function, names, context.Type, accessors.Setter);
             ApplySourceFunctionPriority(function,
                 _attrs.Int32(accessors.Setter, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0, names);
             owner.Function.Add(function);

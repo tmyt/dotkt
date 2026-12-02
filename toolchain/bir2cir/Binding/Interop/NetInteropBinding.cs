@@ -93,8 +93,8 @@ static partial class NetInteropBinding
 
     // The .NET DEFAULT INDEXED PROPERTY's `get_`/`set_` accessor slot name (A2 step 4). kotc's old hardcode was always
     // `get_Item`/`set_Item`; reflecting the type's `DefaultMemberAttribute` (which `[IndexerName("X")]` sets) honors a
-    // custom-named indexer (e.g. `get_Chars`). Walks the type + bases + interfaces; prefers the indexed property whose
-    // name matches the DefaultMember, else any indexed property. Returns the accessor MethodInfo.Name, or null if none.
+    // custom-named indexer (e.g. `get_Chars`). A declared (possibly inherited) default restricts this lookup to
+    // that property's overloads, just as it restricts DLL -> KLIB operator projection.
     internal static string DefaultIndexerAccessor(Type type, bool isSet)
     {
         const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
@@ -106,29 +106,14 @@ static partial class NetInteropBinding
         {
             var cur = stack.Pop();
             if (cur == null || !seen.Add(cur)) continue;
-            string defaultMember = null;
             try
             {
-                var dm = cur.GetCustomAttributesData()
-                    .FirstOrDefault(a => a.AttributeType.FullName == "System.Reflection.DefaultMemberAttribute");
-                if (dm != null && dm.ConstructorArguments.Count > 0) defaultMember = dm.ConstructorArguments[0].Value as string;
-            }
-            catch { }
-            try
-            {
-                PropertyInfo chosen = null;
+                var defaultMember = DeclaredDefaultMember(cur);
                 foreach (var p in cur.GetProperties(Flags))
                 {
-                    if (p.GetIndexParameters().Length == 0) continue;   // not an indexer
+                    if (p.GetIndexParameters().Length == 0 || defaultMember != null && p.Name != defaultMember) continue;
                     // Overloaded indexers need not expose both accessors on every overload.
-                    if ((isSet ? p.SetMethod : p.GetMethod) == null) continue;
-                    if (defaultMember != null && p.Name == defaultMember) { chosen = p; break; }
-                    chosen ??= p;
-                }
-                if (chosen != null)
-                {
-                    var acc = isSet ? chosen.SetMethod : chosen.GetMethod;
-                    if (acc != null) return acc.Name;
+                    if ((isSet ? p.SetMethod : p.GetMethod) is { } acc) return acc.Name;
                 }
             }
             catch { /* metadata-load edge on a malformed member table — keep walking */ }
@@ -137,6 +122,20 @@ static partial class NetInteropBinding
             try { foreach (var i in cur.GetInterfaces()) stack.Push(i); } catch { }
         }
         return null;
+
+        static string DeclaredDefaultMember(Type current)
+        {
+            for (; current != null; current = current.BaseType)
+            {
+                var marker = current.GetCustomAttributesData().FirstOrDefault(a =>
+                    a.AttributeType.FullName == "System.Reflection.DefaultMemberAttribute" &&
+                    a.AttributeType.Assembly.GetType("System.Object") is { } root && root.Assembly == a.AttributeType.Assembly &&
+                    a.AttributeType.IsSubclassOf(root));
+                if (marker?.ConstructorArguments.Count == 1)
+                    return marker.ConstructorArguments[0].Value as string;
+            }
+            return null;
+        }
     }
 
     // True iff the .NET type (or a base/interface) declares a NON-indexed property OR a field of this name — the two

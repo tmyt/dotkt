@@ -178,7 +178,66 @@ static void WritePropertySlots(string path, string refPack)
     owner.DefineProperty("Value", PropertyAttributes.None, integer, Type.EmptyTypes).SetGetMethod(getter);
     owner.DefineMethodOverride(getter, read);
     owner.CreateType();
+
+    var defaultMember = context.CoreAssembly.GetType("System.Reflection.DefaultMemberAttribute", throwOnError: true)!;
+    var text = context.CoreAssembly.GetType("System.String", throwOnError: true)!;
+    var voidType = context.CoreAssembly.GetType("System.Void", throwOnError: true)!;
+    var indexed = mod.DefineType("PropertySlots.Indexed", TypeAttributes.Public);
+    indexed.DefineDefaultConstructor(MethodAttributes.Public);
+    indexed.SetCustomAttribute(defaultMember.GetConstructor([text])!, [1, 0, 10, .. "ByPosition"u8, 0, 0]);
+    var lastWrite = indexed.DefineField("LastWrite", integer, FieldAttributes.Public);
+    AddIndexers(indexed, twoIndices: true);
+    AddIndexers(indexed, twoIndices: false);
+    var indexedType = indexed.CreateType();
+
+    // No local DefaultMemberAttribute: the derived owner inherits it, even though a named property occurs first.
+    var derived = mod.DefineType("PropertySlots.DerivedIndexed", TypeAttributes.Public, indexedType);
+    derived.DefineDefaultConstructor(MethodAttributes.Public);
+    AddIndexers(derived, twoIndices: true);
+    derived.CreateType();
     asm.Save(path);
+
+    void AddIndexers(TypeBuilder type, bool twoIndices)
+    {
+        var indices = twoIndices ? new[] { integer, integer } : [integer];
+        if (twoIndices)
+            AddIndexer("Item", 1000);
+        AddIndexer("ByPosition", 0);
+
+        void AddIndexer(string name, int offset)
+        {
+            var property = type.DefineProperty(name, PropertyAttributes.None, integer, indices);
+            var flags = MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig | MethodAttributes.Virtual;
+            var read = type.DefineMethod("get_" + name, flags, integer, indices);
+            var getIl = read.GetILGenerator();
+            EmitIndices(getIl, offset);
+            getIl.Emit(OpCodes.Ret);
+            property.SetGetMethod(read);
+            var write = type.DefineMethod("set_" + name, flags, voidType, [.. indices, integer]);
+            var setIl = write.GetILGenerator();
+            setIl.Emit(OpCodes.Ldarg_0);
+            EmitIndices(setIl, offset);
+            setIl.Emit(twoIndices ? OpCodes.Ldarg_3 : OpCodes.Ldarg_2);
+            setIl.Emit(OpCodes.Add);
+            setIl.Emit(OpCodes.Stfld, lastWrite);
+            setIl.Emit(OpCodes.Ret);
+            property.SetSetMethod(write);
+        }
+
+        void EmitIndices(ILGenerator il, int offset)
+        {
+            il.Emit(OpCodes.Ldarg_1);
+            if (twoIndices)
+            {
+                il.Emit(OpCodes.Ldc_I4_S, (sbyte)10);
+                il.Emit(OpCodes.Mul);
+                il.Emit(OpCodes.Ldarg_2);
+                il.Emit(OpCodes.Add);
+            }
+            il.Emit(OpCodes.Ldc_I4, offset);
+            il.Emit(OpCodes.Add);
+        }
+    }
 }
 
 var loaded = Assembly.LoadFile(output);

@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- CLR types with a declared default indexed property use that property for Kotlin bracket access; other indexed properties retain their named CLR accessors (#2178).
+
 ## 0.9.37 (2026-12-02)
 
 - `kotlin.clr.expr { … }` quotes supported Kotlin lambda literals as ordinary CLR expression trees for APIs such as LINQ (#1949).

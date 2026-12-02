@@ -114,11 +114,13 @@ internal sealed partial class AssemblyScanner
         }
     }
 
-    private bool IsInOwnerCoreLibrary(TypeDefinitionHandle owner, ResolvedTypeDefinition target)
+    private bool IsInOwnerCoreLibrary(TypeDefinitionHandle owner, ResolvedTypeDefinition target) =>
+        IsInOwnerCoreLibrary(new ResolvedTypeDefinition(_md, owner, _definitionPath), target);
+
+    private bool IsInOwnerCoreLibrary(ResolvedTypeDefinition root, ResolvedTypeDefinition target)
     {
         // Resolve this assembly's Object root through the actual reference
         // universe; a same-named user interface is not the core contract.
-        var root = new ResolvedTypeDefinition(_md, owner, _definitionPath);
         var seen = new HashSet<(MetadataReader, TypeDefinitionHandle)>();
         while (seen.Add((root.Reader, root.Handle)))
         {
