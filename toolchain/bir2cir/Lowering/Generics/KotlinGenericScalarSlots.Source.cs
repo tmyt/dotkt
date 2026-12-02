@@ -55,7 +55,7 @@ static partial class KotlinGenericScalarSlots
             }
             foreach (var inherited in owner.InheritedMethods) projection.ProjectMethod(inherited, owner.Facts?.NullableFrame);
             foreach (var property in owner.Properties)
-                if (!policy.HasNativeMethodSignature(false, Intrinsic(property.Attrs.OrEmpty()),
+                if (!policy.HasNativeMethodSignature(policy.UsesLocalNativeSlots(owner.Name), Intrinsic(property.Attrs.OrEmpty()),
                         property.Overrides.OrEmpty().Select(edge => edge.Owner.OrDefault()))
                     && property.Type.OrDefault() is TypeNode.Tv variable)
                 {

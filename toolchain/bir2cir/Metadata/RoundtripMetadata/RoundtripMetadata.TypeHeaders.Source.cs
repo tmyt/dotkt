@@ -8,6 +8,15 @@ using MessagePack;
 
 static partial class RoundtripMetadata
 {
+    internal static void StampImplementationTypes(BirFileDeclaration file)
+    {
+        // Generated is a compiler-owned fact on the actual declaration. A
+        // source-authored CLR CompilerGenerated attribute alone says nothing
+        // about which owner/frame rules may be applied to the definition.
+        foreach (var type in file.Types.OrEmpty().Where(type => type.Generated.OrDefault()))
+            AppendHeader(type, HeaderMarker(KotlinImplementationTypeAttribute));
+    }
+
     // PrepareMetadata grants this capability at the declaration metadata phase.
     // In particular, types synthesized by CapturedGenericInvocation afterwards
     // must not acquire a source header from their mere presence at this seam.
@@ -20,6 +29,8 @@ static partial class RoundtripMetadata
             ClearHeaderPending(type);
             if (runtimeMode) StripRuntimeTypeHeader(type);
             else StampTypeHeader(type);
+            if (!type.Generated.OrDefault())
+                AppendHeader(type, HeaderMarker(KotlinTypeAbiAttribute));
             // Source data identity survives both DLL views; physical members do
             // not establish that a declaration was authored as data.
             var modifiers = type.Mods.OrDefault();

@@ -43,7 +43,7 @@ static partial class FBoundStarProjectionErasure
                     }
                 }
                 ProjectMaterializedTypesSource(types, context);
-            });
+            }, context.Values?.HasLocalNativeSlots == true ? context.Values.UsesLocalNativeSlots : null);
         foreach (var report in foreign) materializedTypes(report.File, report.AppendedTypes);
 
         // Snapshot this classification after factory/foreign materialization,

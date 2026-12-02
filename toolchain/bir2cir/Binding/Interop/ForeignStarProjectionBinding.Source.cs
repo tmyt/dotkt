@@ -25,25 +25,27 @@ static partial class ForeignStarProjectionBinding
     internal static IReadOnlyList<SourceMaterialization> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> localExistentialOwners, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, string> localClrAliases, Func<TypeNode, bool, TypeNode> projectValueType,
-        Func<TypeNode,TypeNode> materialMethodArgument, Action<IReadOnlyList<BirClassDefinition>> projectMaterialized)
+        Func<TypeNode,TypeNode> materialMethodArgument, Action<IReadOnlyList<BirClassDefinition>> projectMaterialized,
+        Func<string, bool> localNativeOwner = null)
     {
         _localClrAliases = localClrAliases ?? new Dictionary<string, string>(StringComparer.Ordinal);
         ContinueWithProjection(projectValueType, materialMethodArgument);
         return BindSourceRoots(roots, localExistentialOwners, refs, resetUsage: true,
-            admitMaterialized: null, projectMaterialized);
+            admitMaterialized: null, projectMaterialized, localNativeOwner);
     }
 
     internal static IReadOnlyList<SourceMaterialization> ApplyLate(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> localExistentialOwners, ReferenceMetadataIndex refs,
         Action<BirFileDeclaration, IReadOnlyList<BirClassDefinition>> admitMaterialized,
-        Action<IReadOnlyList<BirClassDefinition>> projectMaterialized)
+        Action<IReadOnlyList<BirClassDefinition>> projectMaterialized,
+        Func<string, bool> localNativeOwner = null)
         => BindSourceRoots(roots, localExistentialOwners, refs, resetUsage: false,
-            admitMaterialized ?? throw new ArgumentNullException(nameof(admitMaterialized)), projectMaterialized);
+            admitMaterialized ?? throw new ArgumentNullException(nameof(admitMaterialized)), projectMaterialized, localNativeOwner);
 
     static IReadOnlyList<SourceMaterialization> BindSourceRoots(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> localExistentialOwners, ReferenceMetadataIndex refs, bool resetUsage,
         Action<BirFileDeclaration, IReadOnlyList<BirClassDefinition>> admitMaterialized,
-        Action<IReadOnlyList<BirClassDefinition>> projectMaterialized)
+        Action<IReadOnlyList<BirClassDefinition>> projectMaterialized, Func<string, bool> localNativeOwner)
     {
         BeginBinding(localExistentialOwners, CollectClosedViewHints(roots, refs), resetUsage);
         void Names(BirGraphValue node)
@@ -75,8 +77,12 @@ static partial class ForeignStarProjectionBinding
                     variable.Type = BirGraphValue.CopyType(initial);
                     _dependentLocalTypes[variable.Name.Value] = initial;
                 }
+                if (localNativeOwner != null && ReadSourceCall(node) is { Receiver: not null } access
+                    && TryLocalNativeStarOwner(access.Owner, localNativeOwner, out _, out _))
+                    throw new NotSupportedException(
+                        $"bir2cir: a member on projected local CLR owner '{TypeNode.ToJson(access.Owner)}' requires a concrete construction");
                 var replacement = (_bindProjectedHelpers ? RewriteSourceStaticHelper(node, refs) : null)
-                    ?? RewriteSourceClassifier(node, refs)
+                    ?? RewriteSourceClassifier(node, refs, localNativeOwner)
                     ?? RewriteSourceCall(node, refs, synthesized);
                 if (replacement == null) return;
                 UsedRuntimeFallback = true;
@@ -192,20 +198,35 @@ static partial class ForeignStarProjectionBinding
         return new(adapter, target, adapt, projected);
     }
 
-    sealed record ForeignClassifier(TypeNode.Fqn Owner, bool Nullable, string OpenType, string Method, TypeNode Result);
-    static ForeignClassifier PlanForeignClassifier(string kind, TypeNode target, ReferenceMetadataIndex refs)
+    internal static bool TryLocalNativeStarOwner(TypeNode target, Func<string, bool> localNativeOwner,
+        out TypeNode.Fqn owner, out bool nullable)
     {
-        if (!TryForeignStarOwner(target, refs, out var owner, out var nullable)) return null;
+        nullable = false;
+        while (target is TypeNode.Nullable or TypeNode.Oblivious)
+            if (target is TypeNode.Nullable n) { nullable = true; target = n.Of; }
+            else target = ((TypeNode.Oblivious)target).Of;
+        owner = target as TypeNode.Fqn;
+        return owner?.Args is { Length: > 0 } args && localNativeOwner?.Invoke(owner.Name) == true
+            && args.Any(ContainsExistential);
+    }
+
+    sealed record ForeignClassifier(TypeNode.Fqn Owner, bool Nullable, string OpenType, string Method, TypeNode Result, bool Local);
+    static ForeignClassifier PlanForeignClassifier(string kind, TypeNode target, ReferenceMetadataIndex refs,
+        Func<string, bool> localNativeOwner)
+    {
+        var local = TryLocalNativeStarOwner(target, localNativeOwner, out var owner, out var nullable);
+        if (!local && !TryForeignStarOwner(target, refs, out owner, out nullable)) return null;
         if (refs.IsByRefLikeFqn(owner))
             throw new NotSupportedException($"bir2cir: foreign byref-like generic star projection `{owner.Name}<*>` has no boxable CLR existential representation");
-        var open = OpenType(owner, refs)
+        var open = (local ? owner.Name : OpenType(owner, refs))
             ?? throw new NotSupportedException($"bir2cir: cannot resolve foreign star classifier `{owner.Name}`/{owner.Args.Length}");
         return new(owner, nullable, open,
             kind switch { "isInst" => "starProjectionIsInstance", "isInstRef" => "starProjectionSafeCast", _ => "starProjectionCast" },
-            kind == "isInst" ? Bool : kind == "cast" ? Any : AnyN);
+            kind == "isInst" ? Bool : kind == "cast" ? Any : AnyN, local);
     }
 
-    static IBirExpression RewriteSourceClassifier(BirGraphValue node, ReferenceMetadataIndex refs)
+    static IBirExpression RewriteSourceClassifier(BirGraphValue node, ReferenceMetadataIndex refs,
+        Func<string, bool> localNativeOwner = null)
     {
         var (kind, target, operand) = node switch {
             BirIsInstance value => ("isInst", value.Type.OrDefault(), value.E.OrDefault()),
@@ -213,9 +234,10 @@ static partial class ForeignStarProjectionBinding
             BirCast value => ("cast", value.Type.OrDefault(), value.E.OrDefault()),
             _ => (null, (TypeNode)null, (IBirExpression)null),
         };
-        if (operand == null || PlanForeignClassifier(kind, target, refs) is not { } plan) return null;
-        var (owner, nullable, open, method, result) = plan;
-        var hint = SourceClosedViewHint(operand, owner, new TypeNode.Fqn(open), refs, preferExplicit: true);
+        if (operand == null || PlanForeignClassifier(kind, target, refs, localNativeOwner) is not { } plan) return null;
+        var (owner, nullable, open, method, result, local) = plan;
+        var hint = local ? SourceConstant(TypeN, new BirLiteral.NullLiteral())
+            : SourceClosedViewHint(operand, owner, new TypeNode.Fqn(open), refs, preferExplicit: true);
         IBirExpression Invoke(IBirExpression value) => SourceCall(method, new[] { AnyN, Type, TypeN }, result,
             value, SourceClassRef(new TypeNode.Fqn(open)), hint);
         if (!nullable || kind == "isInstRef") return Invoke(operand);

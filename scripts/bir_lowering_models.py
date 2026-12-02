@@ -162,6 +162,7 @@ def compose_shapes(definitions):
     shapes["cirPhysicalEnumValue"]["x-dotkt-model"]["name"] = "BirPhysicalEnumValue"
     for key, name in [("typeParam", "BirTypeParameter"), ("memberRef", "BirMemberReference")]:
         shapes[key] = normalize(copy.deepcopy(definitions[key]))
+        shapes[key]["properties"].update(shapes[key].get("x-dotkt-model", {}).get("loweringProperties", {}))
         shapes[key]["x-dotkt-model"] = {"name": name, "domain": "birCoreValues"}
 
     # A frozen carrier argument is opaque, not an executable child. The phase

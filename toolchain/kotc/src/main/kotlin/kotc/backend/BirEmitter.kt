@@ -1007,6 +1007,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	fun emitFile(file: IrFile, typeAliases: List<kotc.bir.SourceTypeAlias> = emptyList()): kotc.bir.BirFileDeclaration? {
 		fileEntry = file.fileEntry
 		validateLateinitAnnotations(file)
+		validateClrClassDeclarations(file)
 		// Per-FILE lifted state. One BirEmitter instance processes every file in turn, so these MUST be reset here —
 		// otherwise each file's BIR accumulates the previous files' lifted lambdas/types, duplicating them into every
 		// file class (e.g. App.kt's `dotkt:lambda:<n>` reappearing in ControlsKt/DslKt/…). The `dotkt$*` types are

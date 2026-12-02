@@ -2167,7 +2167,8 @@ data class BirPropertyDeclaration(
     val kotlinAccessors: List<String>,
     val propertyAssociation: String,
     val kotlinStatic: Boolean? = null,
-    val overrides: List<BirOverride>? = null
+    val overrides: List<BirOverride>? = null,
+    val attrs: List<BirAttribute>? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2191,6 +2192,15 @@ data class BirPropertyDeclaration(
         }
         overrides?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"overrides\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output)
+            }
+            output.append(']')
+        }
+        attrs?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"attrs\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
@@ -2405,7 +2415,8 @@ data class BirClassDefinition(
     val clrEvents: List<BirClrEventBacking>? = null,
     val clrEventForwarders: List<BirClrEventForwarder>? = null,
     val enumRich: Boolean? = null,
-    val richEnum: BirRichEnumDeclaration? = null
+    val richEnum: BirRichEnumDeclaration? = null,
+    val clrClassAbi: Boolean? = null
 ) : BirTypeDeclaration {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2574,6 +2585,10 @@ data class BirClassDefinition(
         richEnum?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"richEnum\":")
             value.writeJson(output)
+        }
+        clrClassAbi?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"clrClassAbi\":")
+            output.append(value)
         }
         output.append('}')
     }

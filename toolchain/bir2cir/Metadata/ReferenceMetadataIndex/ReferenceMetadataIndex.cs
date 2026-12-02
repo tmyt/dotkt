@@ -791,6 +791,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         "int", "long", "short", "sbyte", "double", "float", "bool", "char", "uint", "ulong", "ushort", "byte",
     };
 
+    internal static bool IsFoundationalValuePrimitive(string name) => ValueTypePrimitiveFqns.Contains(name);
+
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
         NativeSignatureReader nativeSignatures = null)
     {
@@ -2582,7 +2584,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool IsValueType(TypeNode.Fqn type)
     {
         if (type == null) return false;
-        if (ValueTypePrimitiveFqns.Contains(type.Name)) return true;
+        if (IsFoundationalValuePrimitive(type.Name)) return true;
         var identity = OwnerIdentity(type.Name, type.Args?.Length ?? 0);
         string kind;
         if (HasExactOwnerPunctuation(type.Name))

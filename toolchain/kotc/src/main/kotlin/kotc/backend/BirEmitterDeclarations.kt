@@ -199,7 +199,8 @@ internal fun BirEmitter.sourcePropertyDeclaration(property: IrProperty, hasSette
 	kotlinStatic: Boolean? = null, overrides: List<BirOverride>? = null): BirPropertyDeclaration =
 	BirPropertyDeclaration(property.name.asString(), birType(property.getter!!.returnType),
 		if (hasSetter) listOf("get", "set") else listOf("get"), propertyAssociation(property),
-		kotlinStatic = kotlinStatic, overrides = overrides)
+		kotlinStatic = kotlinStatic, overrides = overrides,
+		attrs = if ((property.parent as? IrClass)?.declaresClrClassAbi() == true) sourceAttributes(property.annotations) else null)
 
 /** Whether FIR2IR explicitly materialized [fn] as an inherited declaration rather than a source declaration. */
 internal fun isInheritedSynthetic(fn: IrSimpleFunction): Boolean {
@@ -1061,7 +1062,8 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		val routed = p.getter != null && !p.isConst && !isClrField(p)
 		val visibility = if (routed) "private" else visOf(p)
 		val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
-		val attrs = if (routed) null else sourceAttributes(p.annotations)
+		val attrs = if (klass.declaresClrClassAbi()) sourceAttributes(bf.annotations)
+			else if (routed) null else sourceAttributes(p.annotations)
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs)
@@ -1618,6 +1620,7 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	activeSemanticOwnerDeclaration = acc
 	activeSemanticOwner = semanticOwnerName(acc)
 	val kind = if (isGetter) "get" else "set"
+	val clrClass = (acc.parent as? IrClass)?.declaresClrClassAbi() == true
 	// A MEMBER extension property (`class C { val T.p get() }`) has BOTH a dispatch and an extension receiver -> the
 	// extension receiver rides a leading `__self` param (mirrors a member extension function); body refs to it
 	// resolve via selfSubst (by identity, so it isn't confused with the dispatch `<this>`).
@@ -1639,7 +1642,8 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 			// A setter's `value` slot can itself BE a context function type (`var p: context(A) () -> Unit`); its arity
 			// rides here exactly as it does on an ordinary parameter, via the property fallback in [ctxFnCountFor].
 			val ctxFn = ctxFnCountFor(it).takeIf { count -> count > 0 }
-			BirParameter(it.name.asString(), birType(it.type), ctxFnType = ctxFn, mods = ctxMod)
+			BirParameter(it.name.asString(), birType(it.type), ctxFnType = ctxFn, mods = ctxMod,
+				attrs = if (clrClass) sourceAttributes(it.annotations) else null)
 		})
 	val isAbstract = acc.modality == Modality.ABSTRACT && acc.body == null
 	// #6 non-null parameter PRECONDITIONS (a setter's `value` param) at entry + a getter's non-null return POSTCONDITION
@@ -1676,7 +1680,7 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 	// DeclarationRename) to lower a `.length` read to clrPropGet Length. In a stdlib build the ref.dll carries the
 	// binding; the rt build strips ALL metadata downstream (ilemit under `--build-stdlib=runtime`) so the rt.dll
 	// never carries it. In an app build these attrs simply ride the accessor as ordinary metadata.
-	val propAnns = (acc.correspondingPropertySymbol?.owner ?: acc).annotations
+	val propAnns = if (clrClass) acc.annotations else (acc.correspondingPropertySymbol?.owner ?: acc).annotations
 	val accAttrs = sourceAttributes(propAnns)
 	val kotlinStatic = true.takeIf { isStatic && acc.correspondingPropertySymbol?.owner?.let { isKotlinStaticProperty(it) } == true }
 	val property = acc.correspondingPropertySymbol?.owner
@@ -2066,7 +2070,8 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		inheritedDefaultMethods = inheritedDefaultMethods.takeIf { it.isNotEmpty() },
 		inheritedClassMethods = sourceInheritedClassMethods(klass).takeIf { it.isNotEmpty() },
 		clrEvents = clrEventBackings.takeIf { it.isNotEmpty() }, clrEventForwarders = clrEventForwarders.takeIf { it.isNotEmpty() },
-		attrs = sourceAttributes(klass.annotations), pos = sourcePosition(klass))
+		attrs = sourceAttributes(klass.annotations.filterNot { it.isClrClassAnnotation() }), pos = sourcePosition(klass),
+		clrClassAbi = true.takeIf { klass.declaresClrClassAbi() })
 	// Restore the captured-param remap installed at the top.
 	savedCaptureSubst.forEach { (tp, prev) -> if (prev != null) typeArgSubst[tp] = prev else typeArgSubst.remove(tp) }
 	return result

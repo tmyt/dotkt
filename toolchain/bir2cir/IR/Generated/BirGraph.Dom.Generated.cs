@@ -2107,6 +2107,7 @@ internal static class BirGraphDom
                 case "propertyAssociation": break;
                 case "kotlinStatic": break;
                 case "overrides": break;
+                case "attrs": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
                 case "collIdentity": break;
@@ -2120,7 +2121,6 @@ internal static class BirGraphDom
                 case "setSig": break;
                 case "setRet": break;
                 case "setMethodArity": break;
-                case "attrs": break;
                 case "nullableFlags": break;
                 case "suspendFnType": break;
                 case "mods": break;
@@ -2137,6 +2137,7 @@ internal static class BirGraphDom
             PropertyAssociation = Field<string>(fields, "propertyAssociation", value => value!.GetValue<string>()),
             KotlinStatic = Field<bool>(fields, "kotlinStatic", value => value!.GetValue<bool>()),
             Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             CollIdentity = Field<TypeNode>(fields, "collIdentity", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -2150,7 +2151,6 @@ internal static class BirGraphDom
             SetSig = Field<TypeNode[]>(fields, "setSig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             SetRet = Field<TypeNode>(fields, "setRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             SetMethodArity = Field<int>(fields, "setMethodArity", value => value!.GetValue<int>()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
@@ -2424,6 +2424,7 @@ internal static class BirGraphDom
                 case "clrEventForwarders": break;
                 case "enumRich": break;
                 case "richEnum": break;
+                case "clrClassAbi": break;
                 case "kotlinSupertypesPre": break;
                 case "_ownerConstraintDispatchBounds": break;
                 case "_syntheticFrameBound": break;
@@ -2476,6 +2477,7 @@ internal static class BirGraphDom
             ClrEventForwarders = Field<BirClrEventForwarder[]>(fields, "clrEventForwarders", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventForwarder(item0!)).ToArray()),
             EnumRich = Field<bool>(fields, "enumRich", value => value!.GetValue<bool>()),
             RichEnum = Field<BirRichEnumDeclaration>(fields, "richEnum", value => ReadBirRichEnumDeclaration(value!)),
+            ClrClassAbi = Field<bool>(fields, "clrClassAbi", value => value!.GetValue<bool>()),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
             _syntheticFrameBound = Field<bool>(fields, "_syntheticFrameBound", value => value!.GetValue<bool>()),
@@ -5568,6 +5570,7 @@ internal static class BirGraphDom
                 case "constraints": break;
                 case "erasedInnerConstraints": break;
                 case "specialConstraints": break;
+                case "attrs": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirTypeParameter at {source.GetPath()}");
             }
         return new BirTypeParameter
@@ -5578,6 +5581,7 @@ internal static class BirGraphDom
             Constraints = Field<TypeNode[]>(fields, "constraints", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ErasedInnerConstraints = Field<TypeNode[]>(fields, "erasedInnerConstraints", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             SpecialConstraints = Field<string[]>(fields, "specialConstraints", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
         };
     }
 
