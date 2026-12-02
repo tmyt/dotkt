@@ -32,6 +32,8 @@ static partial class RoundtripMetadata
     const string AKFunction     = Ns + "KotlinFunctionAttribute";
     const string SourceLowPriority = "kotlin.internal.LowPriorityInOverloadResolution";
     const string AKFileClass    = Ns + "KotlinFileClassAttribute";
+    internal const string KotlinTypeAbiAttribute = Ns + "KotlinTypeAbiAttribute";
+    internal const string KotlinImplementationTypeAttribute = Ns + "KotlinImplementationTypeAttribute";
     const string AKInline       = Ns + "KotlinInlineAttribute";
     const string AKReadOnly     = Ns + "KotlinReadOnlyAttribute";
     const string AKLateinit     = Ns + "KotlinLateinitAttribute";
@@ -239,6 +241,8 @@ static partial class RoundtripMetadata
             AssemblySourceAttribute(AKDslScope),
             AttrClass(AKFunction, Ctor(Param("System.Int32"))),
             AttrClass(AKFileClass, Ctor()),
+            AttrClass(KotlinTypeAbiAttribute, Ctor()),
+            AttrClass(KotlinImplementationTypeAttribute, Ctor()),
             classifier,
             AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
             AttrClass(AKInline, Ctor(Param("System.String"), Param(ByteArrayType()))),
@@ -290,6 +294,7 @@ static partial class RoundtripMetadata
             classifier,
             AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
             AssemblySourceAttribute(AKSourceCallable),
+            AttrClass(KotlinTypeAbiAttribute, Ctor()),
             AttrClass(AKData, Ctor()),
             AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))),

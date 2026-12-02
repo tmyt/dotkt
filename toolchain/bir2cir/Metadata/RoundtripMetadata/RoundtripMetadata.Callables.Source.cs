@@ -22,6 +22,11 @@ static partial class RoundtripMetadata
         Properties(file.Properties.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
+            if (type is BirClassDefinition native && native.ClrClassAbi.OrDefault())
+            {
+                CompleteClrClass(native);
+                continue;
+            }
             Methods(type.Methods.OrEmpty());
             Fields(type.Fields.OrEmpty(), topLevel: false);
             Properties(type.Properties.OrEmpty());

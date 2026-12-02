@@ -2219,6 +2219,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         int? semanticKind = null,
         Package? operatorPackage = null)
     {
+        var kotlinAbi = _attrs.OwnsKotlinAbi(handle);
+        signatures = signatures.ForDeclaration(handle);
         if (operatorPackage != null && !CanPublishNamespaceOperators(handle)) operatorPackage = null;
         var metadataName = _md.GetString(def.Name);
         var metadataNamespace = _md.GetString(def.Namespace);
@@ -2316,7 +2318,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         void ReconcileOverride(Function function, MethodDefinitionHandle body, GenericContext methodContext)
         {
             var method = _md.GetMethodDefinition(body);
-            if (_attrs.IsDotKtAssembly || (method.Attributes & MethodAttributes.Virtual) == 0 ||
+            if (kotlinAbi || (method.Attributes & MethodAttributes.Virtual) == 0 ||
                 ((method.Attributes & MethodAttributes.NewSlot) != 0 && def.GetMethodImplementations().Count == 0))
                 return;
             ReconcileOverrideNullability(function, body, methodContext, names, signatures,
@@ -2641,7 +2643,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
             }
         }
-        if (!_attrs.IsDotKtAssembly)
+        if (!kotlinAbi)
         {
             AddNrtParamsOverloadBridges(projectedConstructors, result.Constructor, names, isAnnotation);
             AddNrtParamsOverloadBridges(projectedFunctions, result.Function, names);
@@ -3434,7 +3436,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 .Select(argument => argument.Type!.Clone())
                 .ToImmutableArray();
             var inheritedSignatures = DecoderFor(
-                resolved.Reader, names, signatures, resolved.DefinitionPath);
+                resolved.Reader, names, signatures, resolved.DefinitionPath).ForDeclaration(resolved.Handle);
             // Flatten a hidden interface's accessible parents using its own Kotlin declaration.
             // A replacement on the child must never suppress a different application inherited
             // through that parent. MethodImpl matching still sees the physical CLR interfaces.
@@ -3521,7 +3523,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var reader = instance.Definition.Reader;
             var definition = reader.GetTypeDefinition(instance.Definition.Handle);
             var instanceSignatures = DecoderFor(
-                reader, names, signatures, instance.Definition.DefinitionPath);
+                reader, names, signatures, instance.Definition.DefinitionPath).ForDeclaration(instance.Definition.Handle);
             var typeParameters = definition.GetGenericParameters()
                 .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index);
             var hiddenContext = new GenericContext(instance.Definition.Handle, default, typeParameters);
@@ -3689,7 +3691,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             .ToImmutableArray();
         declarationReader = resolvedOwner.Reader;
         declarationSignatures = DecoderFor(
-            declarationReader, names, currentSignatures, resolvedOwner.DefinitionPath);
+            declarationReader, names, currentSignatures, resolvedOwner.DefinitionPath).ForDeclaration(resolvedOwner.Handle);
 
         if (declarationEntity.Kind == HandleKind.MethodDefinition &&
             reader.GetGuid(reader.GetModuleDefinition().Mvid) ==
@@ -3769,7 +3771,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (!visited.Add(key)) return null;
             reader = resolved.Reader;
             definitionPath = resolved.DefinitionPath;
-            decoder = DecoderFor(reader, names, signatures, definitionPath);
+            decoder = DecoderFor(reader, names, signatures, definitionPath).ForDeclaration(resolved.Handle);
             arguments = decoder.DeclarationArguments(resolved.Handle, constructed);
             definition = reader.GetTypeDefinition(resolved.Handle);
             context = new GenericContext(resolved.Handle, default,
@@ -4094,7 +4096,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             result = signatures.AsContextFunction(result, contextCount);
         var bytes = attrs.Nullability(slot);
         var contextByte = NullableContext(reader, attrs, contextOwner);
-        if (attrs.IsDotKtAssembly && contextByte == 0) contextByte = 1;
+        if (signatures.ProjectsKotlinAbi && contextByte == 0) contextByte = 1;
         result = carrierName switch
         {
             "KotlinTypeAttribute" => result,
@@ -6739,7 +6741,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             (flags & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual;
         // Both ends of an inherited implementation edge need the exact declaration:
         // the interface requiring admission and the native base capable of providing it.
-        if (!_attrs.IsDotKtAssembly && (overridableClassMethod || NeedsInheritedGenericKey(_md, method) || function.ReceiverType is { } receiver && ContainsFunction(receiver, names)
+        if (!_attrs.OwnsKotlinAbi(owner) && (overridableClassMethod || NeedsInheritedGenericKey(_md, method) || function.ReceiverType is { } receiver && ContainsFunction(receiver, names)
             || function.ValueParameter.Any(p => ContainsFunction(p.Type, names))))
             AddStringAnnotationArgument(ExternalMethodBinding(function, names, owner), names,
                 "methodKey", RawSignatureTypeProvider.MethodKey(_md, method));
@@ -7220,11 +7222,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             result = signatures.AsContextFunction(result, contextCount);
         var bytes = _attrs.Nullability(slot);
         var contextByte = NullableContext(contextOwner);
-        // DotKt signatures are non-null by Kotlin default. Unlike Roslyn,
-        // ilemit need not emit a NullableContext(1) row for every declaration;
-        // absence therefore means non-null for a trusted DotKt assembly, while
-        // it remains oblivious/platform for an ordinary CLR assembly.
-        if (_attrs.IsDotKtAssembly && contextByte == 0)
+        // A Kotlin slot defaults to non-null; a native signature is read as
+        // CLR metadata even when a neighboring TypeDef has Kotlin ABI.
+        if (signatures.ProjectsKotlinAbi && contextByte == 0)
             contextByte = 1;
         result = carrierName switch
         {
@@ -8173,6 +8173,8 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     private readonly IReadOnlyDictionary<TypeDefinitionHandle, int> _semanticTypeNames;
     private readonly IReadOnlyDictionary<string, int> _semanticCompanionClassifiers;
     private readonly bool _restoreKotlinCollections;
+    private readonly SignatureDecoderSeeds _seeds;
+    private SignatureDecoder? _alternateProjection;
     private readonly IReadOnlyDictionary<string, TypeDefinitionHandle> _delegateDefinitions;
     private readonly Dictionary<KType, DelegateCatalogEntry> _externalDelegateTypes =
         new(ReferenceEqualityComparer.Instance);
@@ -8205,7 +8207,8 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         SignatureDecoderSeeds seeds,
         ExternalSignatureDecoderCache externalSignatureDecoders,
         PublicTypeCatalog publicTypeCatalog,
-        IReadOnlyDictionary<TypeDefinitionHandle, int>? semanticTypeNames = null)
+        IReadOnlyDictionary<TypeDefinitionHandle, int>? semanticTypeNames = null,
+        bool? kotlinAbi = null)
     {
         _md = md;
         _names = names;
@@ -8216,16 +8219,31 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         _innerCatalog = innerCatalog;
         _externalSignatureDecoders = externalSignatureDecoders;
         _publicTypeCatalog = publicTypeCatalog;
+        _seeds = seeds;
         _delegateDefinitions = seeds.DelegateDefinitions;
         _seedValueTypeNames = seeds.ValueTypeNames;
         _semanticTypeNames = semanticTypeNames ?? new Dictionary<TypeDefinitionHandle, int>();
         _semanticCompanionClassifiers = _semanticTypeNames.ToDictionary(
             association => DefinitionKotlinName(md, association.Key), association => association.Value,
             StringComparer.Ordinal);
-        _restoreKotlinCollections = attrs.IsDotKtAssembly;
+        _restoreKotlinCollections = kotlinAbi ?? attrs.IsDotKtAssembly;
     }
 
     internal MetadataAttributes Attributes => _attrs;
+    internal bool ProjectsKotlinAbi => _restoreKotlinCollections;
+
+    // The signature provider callbacks lack an owner argument for TypeRefs.
+    // Give each projection purpose its own decoder state and share the package
+    // name table and immutable assembly indexes.
+    internal SignatureDecoder ForDeclaration(TypeDefinitionHandle owner)
+    {
+        var kotlinAbi = _attrs.OwnsKotlinAbi(owner);
+        if (kotlinAbi == ProjectsKotlinAbi) return this;
+        return _alternateProjection ??= new SignatureDecoder(
+            _md, _names, _attrs, _arityNames, _delegateCatalog, _companionCatalog, _innerCatalog,
+            _seeds, _externalSignatureDecoders, _publicTypeCatalog, _semanticTypeNames, kotlinAbi)
+        { _alternateProjection = this };
+    }
 
     // Record `type`'s projected name as a value type when — and only when — the signature occurrence STATES
     // `ELEMENT_TYPE_VALUETYPE`. Never on "not Class": SRM passes `SignatureTypeKind.Unknown` for a CUSTOM MODIFIER's
@@ -8375,7 +8393,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         MetadataReader reader, TypeReferenceHandle handle)
     {
         if (_publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition)
-            && SignatureDecoderSeeds.Attributes(definition.Reader).IsDotKtAssembly)
+            && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
             return DefinitionKotlinPath(definition.Reader, definition.Handle);
         var metadataNames = new Stack<string>();
         var current = handle;
@@ -8832,7 +8850,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             return ExternalCompanion(companion, platform: false);
         var physical = SignatureDecoderSeeds.PhysicalType(_md, name);
         if (!physical.IsNil && _publicTypeCatalog.TryResolveDefinition(_md, physical, out var definition)
-            && SignatureDecoderSeeds.Attributes(definition.Reader).IsDotKtAssembly)
+            && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
         {
             var source = DefinitionKotlinPath(definition.Reader, definition.Handle);
             return Named(_names.Class(source.Package, source.Names));

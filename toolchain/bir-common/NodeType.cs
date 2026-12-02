@@ -123,7 +123,7 @@ public static class NodeType
         if (Stamp(o) is TypeNode stamped) return stamped;
         switch (Str(o["k"]))
         {
-            case "const": case "cast": case "samConvert": case "new": case "newClr": case "var": case "enumValue": case "enumBits": case "enumParse": case "default":
+            case "const": case "cast": case "samConvert": case "new": case "newClr": case "var": case "enumValue": case "enumBits": case "enumParse": case "default": case "expressionQuote":
                 // A structural kind carries its own type in `type` — including a `cast`, whose TARGET is what the
                 // node produces (the boxing/narrowing conversion is the point of the node).
                 return TypeJson.Read(o["type"]);
@@ -203,8 +203,10 @@ public static class NodeType
                 // `enumValues<T>()` / `T.entries` -> `Array<T>`. `type` is the structured enum type both producers
                 // (kotc's direct `.values()`/`.entries` recognition and EnumIntrinsicLowering's re-emission) clone.
                 return TypeJson.Read(o["type"]) is TypeNode evt ? new TypeNode.Array(evt) : null;
-            case "methodDefinition":
+            case "methodDefinition": case "constructedMethodInfo":
                 return new TypeNode.Fqn("System.Reflection.MethodInfo");
+            case "fieldInfo":
+                return new TypeNode.Fqn("System.Reflection.FieldInfo");
             case "classRef": case "getType":
                 // `Foo::class` (`ldtoken` + `Type.GetTypeFromHandle`) and `x::class` (`object.GetType()`) both
                 // produce a `System.Type`. NOT the class they name: `classRef`'s `type` slot is the SUBJECT of the

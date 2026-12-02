@@ -993,7 +993,7 @@ sealed class Pipeline
                         carrierRealization, finalCarrierTypes, aliasTransitions);
                     FBoundStarProjectionErasure.ProjectMaterializedTypesSource(
                         appended, carrierRealization, finalCarrierTypes, lateProjection);
-                });
+                }, genericRepresentations.HasLocalNativeSlots ? genericRepresentations.UsesLocalNativeSlots : null);
             foreach (var source in captured) ReferenceExistentialAbiBinding.Apply(source, refs);
         }
 
@@ -1434,6 +1434,8 @@ sealed class Pipeline
         // do not defer a generated/user collision to ilemit and do not invent a late name after calls are bound.
         DeclarationIdentityBinding.ValidateFinalPhysicalNames(physicalDocuments);
         foreach (var (root, _) in physicalRoots) TypedProtectedRegions.Apply(root, refs);
+        if (!_options.SubstituteStdlibBuild)
+            foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampImplementationTypes(root);
 
         // Canonical runtime synthetics were useful as module-wide representation templates, but an application does
         // not emit their TypeDefs. Remove those declarations from CIR so its local/external ownership is literal:

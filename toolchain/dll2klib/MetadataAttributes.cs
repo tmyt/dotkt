@@ -45,6 +45,15 @@ internal sealed class MetadataAttributes
 
     public bool IsStandardLibrary => _standardLibrary;
 
+    public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
+        && (ExactBareMarkerCount(owner, DotKtNs + "KotlinTypeAbiAttribute") == 1
+            || ExactBareMarkerCount(owner, DotKtNs + "KotlinImplementationTypeAttribute") == 1
+            || Has(owner, DotKtNs + "KotlinFileClassAttribute")
+            || Has(owner, DotKtNs + "KotlinCompanionAttribute")
+            || Has(owner, DotKtNs + "KotlinStaticCarrierAttribute")
+            || Has(owner, DotKtNs + "KotlinTypeAttribute")
+            || ExactBareMarkerCount(owner, DotKtNs + "KotlinConstructedDispatchAttribute") == 1);
+
     public bool DefinesTrustedCarrier(string name) => _dotKtAssembly && _trustedCarriers.Contains(name);
 
     public string? SourceTypeVisibility(TypeDefinitionHandle handle)

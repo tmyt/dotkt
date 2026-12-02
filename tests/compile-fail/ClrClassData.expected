@@ -1,0 +1,2 @@
+malformed @ClrClass declaration
+requires a public top-level final class without data or value modifiers

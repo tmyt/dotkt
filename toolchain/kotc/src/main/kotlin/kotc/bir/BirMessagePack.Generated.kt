@@ -1959,7 +1959,7 @@ internal object BirMessagePack {
 
     private fun writeBirPropertyDeclaration(value: BirPropertyDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.kotlinStatic == null) 0 else 1) + (if (value.overrides == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.kotlinStatic == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.attrs == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("type")
@@ -1982,6 +1982,14 @@ internal object BirMessagePack {
             packer.packArrayHeader(child.size)
             for (item0 in child) {
                 writeBirOverride(item0, packer, depth + 1 + 1)
+            }
+        }
+        value.attrs?.let { child ->
+            packer.packString("attrs")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeBirAttribute(item0, packer, depth + 1 + 1)
             }
         }
     }
@@ -2115,7 +2123,7 @@ internal object BirMessagePack {
 
     private fun writeBirClassDefinition(value: BirClassDefinition, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1) + (if (value.clrClassAbi == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("kind")
@@ -2268,6 +2276,10 @@ internal object BirMessagePack {
         value.richEnum?.let { child ->
             packer.packString("richEnum")
             writeBirRichEnumDeclaration(child, packer, depth + 1)
+        }
+        value.clrClassAbi?.let { child ->
+            packer.packString("clrClassAbi")
+            packer.packBoolean(child)
         }
     }
 

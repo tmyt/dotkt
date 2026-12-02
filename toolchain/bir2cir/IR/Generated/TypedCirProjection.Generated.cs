@@ -202,7 +202,7 @@ sealed partial class TypedCirProjection
 
     internal CirTypeDeclaration ProjectCirTypeDeclaration(BirClassDefinition value)
     {
-        if (value._ownerConstraintDispatchBounds.IsPresent || value._syntheticFrameBound.IsPresent || value.ClrEventForwarders.IsPresent || value.CompanionCaptureOwner.IsPresent || value.CompanionCarrier.IsPresent || value.DotktKotlinMutableCollectionContract.IsPresent || value.EnumRich.IsPresent || value.InheritedClassMethods.IsPresent || value.InheritedDefaultAccessors.IsPresent || value.InheritedDefaultMethods.IsPresent || value.KotlinCompanion.IsPresent || value.KotlinSupertypesPre.IsPresent || value.LocalClassifierName.IsPresent || value.OuterTypeParamCount.IsPresent || value.OuterTypeParamOffset.IsPresent || value.RichEnum.IsPresent || value.RoundtripSupertypesPre.IsPresent || value.RoundtripTypeHeaderPending.IsPresent || value.SemanticOwner.IsPresent || value.StaticCarrier.IsPresent || value.StaticSemanticOwner.IsPresent)
+        if (value._ownerConstraintDispatchBounds.IsPresent || value._syntheticFrameBound.IsPresent || value.ClrClassAbi.IsPresent || value.ClrEventForwarders.IsPresent || value.CompanionCaptureOwner.IsPresent || value.CompanionCarrier.IsPresent || value.DotktKotlinMutableCollectionContract.IsPresent || value.EnumRich.IsPresent || value.InheritedClassMethods.IsPresent || value.InheritedDefaultAccessors.IsPresent || value.InheritedDefaultMethods.IsPresent || value.KotlinCompanion.IsPresent || value.KotlinSupertypesPre.IsPresent || value.LocalClassifierName.IsPresent || value.OuterTypeParamCount.IsPresent || value.OuterTypeParamOffset.IsPresent || value.RichEnum.IsPresent || value.RoundtripSupertypesPre.IsPresent || value.RoundtripTypeHeaderPending.IsPresent || value.SemanticOwner.IsPresent || value.StaticCarrier.IsPresent || value.StaticSemanticOwner.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirClassDefinition");
         return new CirTypeDeclaration
         {
@@ -318,6 +318,7 @@ sealed partial class TypedCirProjection
             Variance = ProjectOptional(value.Variance, item => item, allowNull: false),
             Constraints = ProjectOptional(value.Constraints, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             SpecialConstraints = ProjectOptional(value.SpecialConstraints, item => item.Select(item0 => item0).ToArray(), allowNull: false),
+            Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 

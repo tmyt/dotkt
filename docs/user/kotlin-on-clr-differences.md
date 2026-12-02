@@ -82,6 +82,33 @@ invariant. Exact native declarations and invariant mutable collection slots, suc
   `MutableMap.values` is a live Kotlin collection; removals, including iterator removals, update
   the backing map. These views do not replace the native dictionary's directly imported properties.
 
+## Ordinary CLR classes for data exchange
+
+```kotlin
+import kotlin.clr.ClrClass
+
+@ClrClass
+class Box<T>(val value: T)
+```
+
+`@ClrClass` emits a sealed CLR class with a public constructor, private
+storage, and CLR properties. `T` is a single unconstrained CLR type
+parameter, so C# and .NET serializers can use `Box<string>` directly.
+Use `@property:` for attributes intended for the CLR property. A Kotlin
+consumer in a different assembly sees the same projection as an equivalent
+C# class.
+
+The annotation is for public top-level classes made only of primary
+constructor `val`/`var` properties with default accessors. It does not
+support a data class, custom members, generic bounds or variance. Property
+types can be non-null scalar primitives, ordinary CLR reference types
+(including `System.Collections.Generic.IList<T>`), or a bare `T`. Arrays,
+other CLR value types (including `Int?`), Kotlin collections, and explicit
+`T?` are not supported. Within the defining assembly, a type check such as
+`value is Box<*>` recognizes any construction of `Box`; reading or writing
+its properties requires a concrete construction. Other Kotlin types in the
+same assembly keep their existing Kotlin ABI.
+
 ## `value class` is a real class
 
 No inline-class erasure, no mangled names: `value class Money(val amount: Int)` emits

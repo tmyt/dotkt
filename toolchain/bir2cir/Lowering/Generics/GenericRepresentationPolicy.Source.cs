@@ -21,12 +21,23 @@ sealed partial class GenericRepresentationPolicy
                 policy._localOwners.Add(name);
                 policy._sourceVisibility[name] = (PublishedApiTypeVisibilityLowering.ResolveVisibility(declaration),
                     declaration.SemanticOwner.OrDefault() ?? declaration.NestedIn.OrDefault());
-                if (FBoundStarProjectionErasure.IsSourceGeneric(declaration))
+                if (declaration is BirClassDefinition native && native.ClrClassAbi.OrDefault())
+                {
+                    policy._localNativeSlotOwners.Add(name);
+                    native.Final = true;
+                    foreach (var accessor in native.Methods.OrEmpty())
+                    {
+                        accessor._physicalDeclarationSignature = true;
+                        if (accessor.PropertyAccessor.HasValue) accessor.SpecialName = true;
+                    }
+                }
+                else if (FBoundStarProjectionErasure.IsSourceGeneric(declaration))
                     policy._existentialOwners.Add(name);
             }
             foreach (var cell in root.RefTypes.OrEmpty())
                 if (cell.Name.HasValue) policy._localOwners.Add(cell.Name.Value);
         }
+        if (policy._localNativeSlotOwners.Count != 0) policy.ValidateClrClassSlots(roots);
         policy.RecordSourceNativeFields(roots);
         return policy;
     }
@@ -41,7 +52,8 @@ sealed partial class GenericRepresentationPolicy
                 if (owner == null || !field.Name.HasValue || !field.Type.HasValue) continue;
                 var key = FieldKey(owner, field.Name.Value, field.Static.OrDefault(), field.CompanionReceiver.OrDefault());
                 fields.Add(key, field);
-                if (field.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrField" }))
+                if (UsesLocalNativeSlots(owner)
+                    || field.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrField" }))
                 {
                     field._nativeLocation = true;
                     _nativeFieldNames.Add(key);

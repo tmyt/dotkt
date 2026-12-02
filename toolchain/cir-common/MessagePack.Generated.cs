@@ -2480,6 +2480,7 @@ public static class CirMessagePack
         OptionalField<string> field_variance = default!;
         OptionalField<TypeNode[]> field_constraints = default!;
         OptionalField<string[]> field_specialConstraints = default!;
+        OptionalField<AttributeApplication[]> field_attrs = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -2500,19 +2501,23 @@ public static class CirMessagePack
                     Seen(ref seen, 8UL);
                     field_specialConstraints = OptionalField<string[]>.Of(Read_value105(ref reader));
                     break;
+                case "attrs":
+                    Seen(ref seen, 16UL);
+                    field_attrs = OptionalField<AttributeApplication[]>.Of(Read_value6(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 1UL) != 1UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirTypeParameter { Name = field_name, Variance = field_variance, Constraints = field_constraints, SpecialConstraints = field_specialConstraints };
+        var value = new CirTypeParameter { Name = field_name, Variance = field_variance, Constraints = field_constraints, SpecialConstraints = field_specialConstraints, Attrs = field_attrs };
         return value;
     }
 
     private static void Write_cirTypeParameter(ref MessagePackWriter writer, CirTypeParameter node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (node.Variance.IsPresent ? 1 : 0) + (node.Constraints.IsPresent ? 1 : 0) + (node.SpecialConstraints.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (node.Variance.IsPresent ? 1 : 0) + (node.Constraints.IsPresent ? 1 : 0) + (node.SpecialConstraints.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0));
         writer.Write("name");
         Write_value1(ref writer, node.Name, depth + 1);
         if (node.Variance.IsPresent)
@@ -2529,6 +2534,11 @@ public static class CirMessagePack
         {
             writer.Write("specialConstraints");
             Write_value105(ref writer, node.SpecialConstraints.Value, depth + 1);
+        }
+        if (node.Attrs.IsPresent)
+        {
+            writer.Write("attrs");
+            Write_value6(ref writer, node.Attrs.Value, depth + 1);
         }
     }
 

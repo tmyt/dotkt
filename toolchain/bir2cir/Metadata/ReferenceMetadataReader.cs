@@ -303,10 +303,15 @@ static class ReferenceMetadataReader
             // classifier. A third-party C# assembly may legally define a full-name lookalike and must remain on the
             // ordinary CLR metadata path (including custom awaitables and BCL collection signatures).
             var dotKtAuthored = IsDotKtEmittedAssembly(asm);
-            if (dotKtAuthored)
-                foreach (var authoredType in types)
-                    metadata.DotKtOwners.Add(
-                        StripGenericArity(DottedFqn(authoredType.FullName ?? authoredType.Name)));
+            var kotlinAbiOwners = dotKtAuthored ? types.Where(type => OwnsKotlinAbi(type, asm)).ToHashSet() : [];
+            var implementationTypes = dotKtAuthored ? types.Where(type =>
+                HasTrustedMarker(type, asm, RoundtripMetadata.KotlinImplementationTypeAttribute)).ToHashSet() : [];
+            // Compiler-generated implementation TypeDefs remain on the
+            // compiler ABI path, but do not give them a source declaration
+            // mapping. The current compilation may create its own TypeDef
+            // from an inline payload with the same private identity.
+            foreach (var kotlinOwner in kotlinAbiOwners.Concat(implementationTypes))
+                metadata.DotKtOwners.Add(StripGenericArity(DottedFqn(kotlinOwner.FullName ?? kotlinOwner.Name)));
 
             var singletonCompanionCarriers = new Dictionary<string, string>(StringComparer.Ordinal);
             var companionSourcePaths = new Dictionary<Type, string>();
@@ -441,7 +446,7 @@ static class ReferenceMetadataReader
                     // dll2klib never exposes compiler-generated implementation classifiers to Kotlin. Do not let a
                     // same-named inline-materialized closure in the current compilation be rebound to a stale helper
                     // TypeDef from a reference assembly merely because both deterministic names coincide.
-                    if (dotKtAuthored && !HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
+                    if (kotlinAbiOwners.Contains(type) && !implementationTypes.Contains(type))
                     {
                         var physicalName = ExactPhysicalMetadataName(type);
                         // KLIB classifiers use dotted nesting, while a reconstructed external classifier can
@@ -510,7 +515,7 @@ static class ReferenceMetadataReader
                         TypeKind(type),
                         HierarchyView(type.BaseType),
                         type.GetInterfaces().Select(HierarchyView).OfType<TypeNode.Fqn>().ToArray(), sourceFacts,
-                        NativeDeclaration: dotKtAuthored ? null : type);
+                        NativeDeclaration: kotlinAbiOwners.Contains(type) || implementationTypes.Contains(type) ? null : type);
                     metadata.TypeShapes[typeDeclarationIdentity] = semanticTypeShape;
                     // Inheritance edges are declaration identities just like member owners. The exact index retains
                     // the reflected TypeDef spelling so current-format override markers traverse a physical graph
@@ -878,7 +883,7 @@ static class ReferenceMetadataReader
                     // the same ParamKey space, so same-arity ctor overloads resolve rather than collide.
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
-                        if (dotKtAuthored)
+                        if (kotlinAbiOwners.Contains(type))
                         {
                             // Constructor signatures imported from Kotlin retain source vocabulary even when the
                             // owning class has no companions (or no type parameters at all).
@@ -1408,6 +1413,14 @@ static class ReferenceMetadataReader
         type.GetCustomAttributesData().Any(c => c.AttributeType.FullName == marker &&
             c.AttributeType.Assembly == assembly &&
             HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr));
+
+    static bool OwnsKotlinAbi(Type type, Assembly assembly) =>
+        HasTrustedMarker(type, assembly, RoundtripMetadata.KotlinTypeAbiAttribute)
+        || HasTrustedMarker(type, assembly, KotlinFileClassAttr)
+        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute")
+        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute")
+        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinTypeAttribute")
+        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinConstructedDispatchAttribute");
 
     static bool IsPubliclyVisible(Type type) => type.IsNested
         ? (type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamORAssem) &&
