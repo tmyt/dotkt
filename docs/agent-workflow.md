@@ -118,7 +118,7 @@ Respond to non-adopted findings with evidence. Put validated out-of-scope work
 in the issue tracker. If a CLI or service cannot complete its budgeted review,
 record it as not performed and report the blocker; do not imply approval.
 
-## 4. Final gate, ready, CI, and Copilot
+## 4. Final gate, ready, and CI
 
 After material fixes, rerun focused checks. Push the stable final diff and use
 the complete CI full gate on that immutable PR head as the final validation.
@@ -156,25 +156,19 @@ gh pr checks NUMBER
 gh pr view NUMBER --json headRefOid,isDraft,mergeStateStatus,reviews,url
 ```
 
-The initial ready-for-review revision normally triggers Copilot. Allow several
-minutes, inspecting reviews and review threads while CI runs. No response yet
-does not mean "no comments". After later pushes, request Copilot explicitly if
-its preceding review had anything other than no comments, or the push crosses
-a semantic milestone. Ordinary pushes satisfying neither condition need no
-new request. Verify that a required re-review actually arrived for the revision.
-Use the PR's reviewer-request/re-request control (or the corresponding GitHub
-API); pushing again or merely mentioning Copilot is not a review request.
+GitHub Copilot review is not part of the merge workflow. Do not request or
+re-request it and do not wait for it after Ready. Required independent reviews
+and repository checks still apply.
 
-Investigate CI failures and validate Copilot findings before making changes.
-Explain justified non-adoption in the thread and resolve it when authorized.
-Apply the same focused/final-gate invalidation rules to review-driven fixes;
-do not restart local reviewers for mechanical corrections.
+Investigate CI failures and validate any findings already present before making
+changes. Explain justified non-adoption in the thread and resolve it when
+authorized. Apply the same focused/final-gate rules to review-driven fixes; do
+not restart local reviewers for mechanical corrections.
 
-For an outage or quota limit, report the unavailable check accurately and seek
-a current, scoped user decision if the task cannot proceed without it. An
-explicit exception is not "no comments", must not spread to other checks, and
-does not authorize changing protections, models, or administrator bypasses.
-Do not bake a temporary monthly quota exception into this runbook.
+When a required check or independent reviewer is unavailable, report it
+accurately and seek a current, scoped user decision if work cannot proceed. An
+exception does not imply approval, extend to other checks, or authorize changes
+to protections, reviewer models, or administrator bypasses.
 
 ## 5. Merge, preserve evidence, and clean up
 
