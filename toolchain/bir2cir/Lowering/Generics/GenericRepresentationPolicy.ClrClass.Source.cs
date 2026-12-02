@@ -18,7 +18,7 @@ sealed partial class GenericRepresentationPolicy
                     var prefix = pos?.F.OrDefault() is string path
                         ? $"{path}:{pos.L.OrDefault()}:{pos.C.OrDefault()}: " : "";
                     throw new InvalidOperationException(prefix
-                        + $"@ClrClass property '{property.Name.OrDefault()}' must have an ordinary CLR type");
+                        + $"@ClrClass property '{property.Name.OrDefault()}' must have a supported CLR slot type");
                 }
         }
 
@@ -28,7 +28,8 @@ sealed partial class GenericRepresentationPolicy
             if (slot is TypeNode.Oblivious flexible) return OrdinarySlot(flexible.Of, frame, nullable);
             if (slot is TypeNode.Tv parameter)
                 return !nullable && parameter.Scope == "type" && parameter.I >= 0 && parameter.I < frame;
-            if (slot is not TypeNode.Fqn named || named.Name == "kotlin.Unit" || named.Name == "kotlin.Nothing")
+            if (slot is not TypeNode.Fqn named || named.Name is "kotlin.Unit" or "kotlin.Nothing"
+                || BirTypeLowering.PrimArrayElem.ContainsKey(named.Name))
                 return false;
             var args = named.Args ?? [];
             if (args.Any(arg => !OrdinarySlot(arg, frame, nullable: false))) return false;

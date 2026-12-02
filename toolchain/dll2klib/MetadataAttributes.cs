@@ -47,6 +47,7 @@ internal sealed class MetadataAttributes
 
     public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
         && (ExactBareMarkerCount(owner, DotKtNs + "KotlinTypeAbiAttribute") == 1
+            || ExactBareMarkerCount(owner, DotKtNs + "KotlinImplementationTypeAttribute") == 1
             || Has(owner, DotKtNs + "KotlinFileClassAttribute")
             || Has(owner, DotKtNs + "KotlinCompanionAttribute")
             || Has(owner, DotKtNs + "KotlinStaticCarrierAttribute")

@@ -305,7 +305,7 @@ static class ReferenceMetadataReader
             var dotKtAuthored = IsDotKtEmittedAssembly(asm);
             var kotlinAbiOwners = dotKtAuthored ? types.Where(type => OwnsKotlinAbi(type, asm)).ToHashSet() : [];
             var implementationTypes = dotKtAuthored ? types.Where(type =>
-                HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)).ToHashSet() : [];
+                HasTrustedMarker(type, asm, RoundtripMetadata.KotlinImplementationTypeAttribute)).ToHashSet() : [];
             // Compiler-generated implementation TypeDefs remain on the
             // compiler ABI path, but do not give them a source declaration
             // mapping. The current compilation may create its own TypeDef
@@ -883,7 +883,7 @@ static class ReferenceMetadataReader
                     // the same ParamKey space, so same-arity ctor overloads resolve rather than collide.
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
-                        if (dotKtAuthored)
+                        if (kotlinAbiOwners.Contains(type))
                         {
                             // Constructor signatures imported from Kotlin retain source vocabulary even when the
                             // owning class has no companions (or no type parameters at all).

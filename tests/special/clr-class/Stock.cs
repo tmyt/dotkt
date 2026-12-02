@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
 namespace clrclassfixture;
 
+[CompilerGenerated]
 public sealed class Box<T>(T value)
 {
     [JsonPropertyName("wire_value")]

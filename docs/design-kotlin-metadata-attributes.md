@@ -82,8 +82,10 @@ classification.
 
 Provenance says which carriers may be trusted, not which signatures use the
 Kotlin ABI. A normal Kotlin TypeDef carries the positive `KotlinTypeAbi`
-marker in both the reference and implementation DLL. Compiler-owned
-representations and file facades retain their specific identity facts.
+marker in both the reference and implementation DLL. Generated implementation
+TypeDefs carry a separate `KotlinImplementationType` marker so their internal
+ABI is not inferred from an ordinary user-visible CLR attribute.
+Representations and file facades retain their specific identity facts.
 `@ClrClass` declarations publish only ordinary CLR metadata. Both readers use
 the declaration that owns a signature to choose its projection, so a CLR
 property of type `IList<T>` is not restored as a Kotlin collection merely

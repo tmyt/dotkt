@@ -1,9 +1,11 @@
 package clrclassfixture
 
 import System.Text.Json.Serialization.JsonPropertyNameAttribute
+import System.Runtime.CompilerServices.CompilerGeneratedAttribute
 import kotlin.clr.ClrClass
 
 @ClrClass
+@CompilerGeneratedAttribute
 class Box<T>(@property:JsonPropertyNameAttribute("wire_value") val value: T)
 
 @ClrClass

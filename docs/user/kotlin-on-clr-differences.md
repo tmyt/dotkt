@@ -101,9 +101,12 @@ C# class.
 The annotation is for public top-level classes made only of primary
 constructor `val`/`var` properties with default accessors. It does not
 support a data class, custom members, generic bounds or variance. Property
-types must have an ordinary CLR representation; for example,
-`System.Collections.Generic.IList<T>` is supported, whereas Kotlin
-`MutableList<T>` and an explicit `T?` are not. Other Kotlin types in the
+types can be non-null scalar primitives, ordinary CLR reference types
+(including `System.Collections.Generic.IList<T>`), or a bare `T`. Arrays,
+other CLR value types (including `Int?`), Kotlin collections, and explicit
+`T?` are not supported. Within the defining assembly, a type check such as
+`value is Box<*>` recognizes any construction of `Box`; reading or writing
+its properties requires a concrete construction. Other Kotlin types in the
 same assembly keep their existing Kotlin ABI.
 
 ## `value class` is a real class

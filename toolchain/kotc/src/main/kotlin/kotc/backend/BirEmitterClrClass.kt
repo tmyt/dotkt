@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
+import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.types.IrSimpleType
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.IrTypeProjection
@@ -72,7 +73,9 @@ private fun BirEmitter.validateClrClassDeclaration(type: IrClass) {
 	if (extra != null) reject(extra, "additional declarations and initializers are not allowed")
 
 	val propertyParameters = properties.associateWith {
-		(it.backingField?.initializer?.expression as? IrGetValue)?.symbol?.owner
+		(it.backingField?.initializer?.expression as? IrGetValue)
+			?.takeIf { read -> read.origin == IrStatementOrigin.INITIALIZE_PROPERTY_FROM_PARAMETER }
+			?.symbol?.owner
 	}
 	if (propertyParameters.values.toSet() != primary.parameters.toSet() || properties.size != primary.parameters.size) {
 		reject(primary, "every primary-constructor parameter must declare a property")

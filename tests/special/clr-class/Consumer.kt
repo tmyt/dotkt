@@ -1,9 +1,16 @@
 import clrclassfixture.Box
 import clrclassfixture.MutableBox
 import clrclassfixture.NativeItems
+import kotlin.clr.ClrClass
+
+@ClrClass
+class Envelope<T>(val payload: Box<T>)
+
+private fun isBox(value: Any): Boolean = value is Box<*>
 
 fun main() {
-    check(Box(42).value == 42)
+    val box = Envelope(Box(42)).payload
+    check(box.value == 42 && isBox(box) && !isBox("not a box"))
     val text = MutableBox("before")
     text.value = "after"
     check(text.value == "after")

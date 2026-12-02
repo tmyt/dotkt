@@ -806,6 +806,8 @@ static partial class FBoundStarProjectionErasure
                 if (local != null && local.Needed) return new TypeNode.Fqn(erased);
                 if (refs.TryExistentialPhysicalOwner(f.Name, out var referenced))
                     return new TypeNode.Fqn(referenced);
+                if (context.Values?.UsesLocalNativeSlots(f.Name) == true)
+                    return new TypeNode.Fqn("kotlin.Any");
                 // A foreign CLR generic cannot be retrofitted to implement DotKt's nominal existential. Its value
                 // slot is object; classifier checks/casts/member dispatch were already authored explicitly by
                 // ForeignStarProjectionBinding above. Never manufacture the invariant fiction G<object>.

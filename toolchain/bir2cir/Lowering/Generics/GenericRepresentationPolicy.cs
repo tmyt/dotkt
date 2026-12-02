@@ -95,6 +95,7 @@ sealed partial class GenericRepresentationPolicy
         && BindingAlias(owner) != null;
 
     internal bool UsesLocalNativeSlots(string owner) => owner != null && _localNativeSlotOwners.Contains(owner);
+    internal bool HasLocalNativeSlots => _localNativeSlotOwners.Count != 0;
 
     internal bool UsesNativeOwnerSlots(string owner) => owner != null
         && (UsesLocalNativeSlots(owner) || IsBindingAlias(owner)

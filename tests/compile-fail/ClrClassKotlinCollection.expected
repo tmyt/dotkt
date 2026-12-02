@@ -1,1 +1,1 @@
-@ClrClass property 'value' must have an ordinary CLR type
+@ClrClass property 'value' must have a supported CLR slot type
