@@ -12,6 +12,8 @@
 
 package kotlin
 
+import DotKt.Runtime.CompilerServices.kotlinValueDescription
+
 // --- @Clr BCL primitives ----------------------------------------------------------------------
 // The standard error stream is System.Console.Error (a static TextWriter property getter).
 
@@ -36,26 +38,6 @@ public actual fun Throwable.printStackTrace(): Unit = printStackTraceImpl(this)
 
 private class ExceptionTraceTask(val exception: Throwable, val caption: String, val depth: Int)
 
-// The native default ToString recursively formats InnerException. Do not invoke
-// every suffix of that chain. Preserve independent overrides, selected by the CLR
-// virtual slot (not a matching name or a Kotlin/exception classifier).
-private val nativeExceptionFormatter = (Throwable::class as System.Type)
-    .GetMethod("ToString", 0, System.Type.EmptyTypes)!!
-private val nativeExceptionFormatterType = (System.Func1<String> { "" } as System.Object).GetType()
-
-private fun Throwable.exceptionDescription(): String {
-    val native = this as System.Exception
-    // Binding a closed delegate resolves the actual virtual target, including a
-    // MethodImpl whose body has a different name. Hidden/new-slot methods do not
-    // replace the selected Exception.ToString slot.
-    val formatter = nativeExceptionFormatter.CreateDelegate(nativeExceptionFormatterType, native)
-    if (formatter.Method != nativeExceptionFormatter) return native.ToString()
-    val runtimeType = native.GetType()
-    val name = runtimeType.FullName ?: runtimeType.Name
-    val message = native.Message
-    return if (message == null || message.isEmpty()) name else "$name: $message"
-}
-
 // Custom descriptions are opaque. The explicit traversal still supplies available
 // stacks and the logical cause rather than interpreting text as a graph.
 @SinceKotlin("1.4")
@@ -72,7 +54,7 @@ public actual fun Throwable.stackTraceToString(): String {
         val cause = if (expand) task.exception.cause else null
         if (text.length != 0) text.append('\n')
         if (task.depth != 0) text.append(task.caption).append(" (depth ").append(task.depth).append("): ")
-        text.append(if (expand) task.exception.exceptionDescription() else "[circular/shared reference]")
+        text.append(if (expand) kotlinValueDescription(task.exception) else "[circular/shared reference]")
         if (!expand) continue
         val stack = (task.exception as System.Exception).StackTrace
         if (stack != null) text.append('\n').append(stack)

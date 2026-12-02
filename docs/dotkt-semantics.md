@@ -591,9 +591,14 @@ duplicate-preserving entries by reference identity; self-suppression is ignored.
 `suppressedExceptions` returns a detached snapshot, including across DLL calls.
 `use` retains the primary body exception when closing also fails.
 
-`stackTraceToString()` and both `printStackTrace()` paths use a short type/message
-heading for the default CLR `Exception.ToString` slot, preserve custom virtual
-descriptions, explicitly append each available CLR stack, and describe
+An ordinary Kotlin description of a throwable with the default CLR
+`Exception.ToString` implementation is its CLR type name, followed by `": "`
+and its message if non-null (including an empty message). Cause-only Kotlin
+constructors use the cause's Kotlin description. Custom virtual formatters
+remain opaque, and explicit CLR `System.Exception.ToString()` is unchanged.
+
+`stackTraceToString()` and both `printStackTrace()` paths use that same
+description as the heading, explicitly append each available CLR stack, and describe
 the Kotlin logical cause and stored suppression graph, including nested and
 cause-side suppression. Each object is expanded and described once by reference
 identity. Repeated references have a shared/cycle marker; fixed labels with depth
