@@ -13,9 +13,9 @@ public static class SourceMetadataMessagePack
     public static SourceCallable ReadCallable(ref MessagePackReader reader) => ReadSourceCallable(ref reader);
     public static void Write(ref MessagePackWriter writer, SourceCallable value) => WriteSourceCallable(ref writer, value, 0);
     public static void Write(ref MessagePackWriter writer, SourceCallable value, int depth) => WriteSourceCallable(ref writer, value, depth);
-    public static SourceDslScope ReadDslScope(ref MessagePackReader reader) => ReadSourceDslScope(ref reader);
-    public static void Write(ref MessagePackWriter writer, SourceDslScope value) => WriteSourceDslScope(ref writer, value, 0);
-    public static void Write(ref MessagePackWriter writer, SourceDslScope value, int depth) => WriteSourceDslScope(ref writer, value, depth);
+    public static SourceDeclarationAnnotations ReadDeclarationAnnotations(ref MessagePackReader reader) => ReadSourceDeclarationAnnotations(ref reader);
+    public static void Write(ref MessagePackWriter writer, SourceDeclarationAnnotations value) => WriteSourceDeclarationAnnotations(ref writer, value, 0);
+    public static void Write(ref MessagePackWriter writer, SourceDeclarationAnnotations value, int depth) => WriteSourceDeclarationAnnotations(ref writer, value, depth);
 
     private static SourceTypeAlias ReadSourceTypeAlias(ref MessagePackReader reader)
     {
@@ -110,12 +110,14 @@ public static class SourceMetadataMessagePack
         }
     }
 
-    private static SourceDslScope ReadSourceDslScope(ref MessagePackReader reader)
+    private static SourceDeclarationAnnotations ReadSourceDeclarationAnnotations(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
+        SourceAnnotationSite[]? sites = default;
         SourceClassifier? classifier = default;
-        SourceAnnotation[]? annotations = default;
+        string? declarationId = default;
+        SourceClassifier? fieldProperty = default;
         string? markerDependencyVisibility = default;
         for (var i = 0; i < count; i++)
         {
@@ -125,39 +127,121 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 1UL);
                     classifier = ReadSourceClassifier(ref reader);
                     break;
-                case "annotations":
+                case "declarationId":
                     Seen(ref seen, 2UL);
-                    annotations = ReadArray(ref reader, ReadSourceAnnotation);
+                    declarationId = ReadText(ref reader);
+                    break;
+                case "fieldProperty":
+                    Seen(ref seen, 4UL);
+                    fieldProperty = ReadSourceClassifier(ref reader);
+                    break;
+                case "sites":
+                    Seen(ref seen, 8UL);
+                    sites = ReadArray(ref reader, ReadSourceAnnotationSite);
                     break;
                 case "markerDependencyVisibility":
-                    Seen(ref seen, 4UL);
+                    Seen(ref seen, 16UL);
                     markerDependencyVisibility = ReadText(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 3UL) != 3UL) throw new FormatException();
+        if ((seen & 8UL) != 8UL) throw new FormatException();
         reader.Depth--;
-        return new SourceDslScope(classifier!, annotations!, markerDependencyVisibility);
+        return new SourceDeclarationAnnotations(sites!, classifier, declarationId, fieldProperty, markerDependencyVisibility);
     }
 
-    private static void WriteSourceDslScope(ref MessagePackWriter writer, SourceDslScope value, int depth)
+    private static void WriteSourceDeclarationAnnotations(ref MessagePackWriter writer, SourceDeclarationAnnotations value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(2 + (value.MarkerDependencyVisibility is null ? 0 : 1));
-        writer.Write("classifier");
-        WriteSourceClassifier(ref writer, value.Classifier, depth + 1);
+        writer.WriteMapHeader(1 + (value.Classifier is null ? 0 : 1) + (value.DeclarationId is null ? 0 : 1) + (value.FieldProperty is null ? 0 : 1) + (value.MarkerDependencyVisibility is null ? 0 : 1));
+        if (value.Classifier is { } classifier)
+        {
+            writer.Write("classifier");
+            WriteSourceClassifier(ref writer, classifier, depth + 1);
+        }
+        if (value.DeclarationId is { } declarationId)
+        {
+            writer.Write("declarationId");
+            IrMessagePack.WriteString(ref writer, declarationId);
+        }
+        if (value.FieldProperty is { } fieldProperty)
+        {
+            writer.Write("fieldProperty");
+            WriteSourceClassifier(ref writer, fieldProperty, depth + 1);
+        }
+        writer.Write("sites");
+        if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
+        writer.WriteArrayHeader(value.Sites.Length);
+        foreach (var item in value.Sites)
+        {
+            WriteSourceAnnotationSite(ref writer, item, depth + 2);
+        }
+        if (value.MarkerDependencyVisibility is { } markerDependencyVisibility)
+        {
+            writer.Write("markerDependencyVisibility");
+            IrMessagePack.WriteString(ref writer, markerDependencyVisibility);
+        }
+    }
+
+    private static SourceAnnotationSite ReadSourceAnnotationSite(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        string? site = default;
+        SourceAnnotation[]? annotations = default;
+        int? index = default;
+        string? name = default;
+        for (var i = 0; i < count; i++)
+        {
+            switch (ReadText(ref reader))
+            {
+                case "site":
+                    Seen(ref seen, 1UL);
+                    site = ReadText(ref reader);
+                    break;
+                case "index":
+                    Seen(ref seen, 2UL);
+                    index = reader.ReadInt32();
+                    break;
+                case "name":
+                    Seen(ref seen, 4UL);
+                    name = ReadText(ref reader);
+                    break;
+                case "annotations":
+                    Seen(ref seen, 8UL);
+                    annotations = ReadArray(ref reader, ReadSourceAnnotation);
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        if ((seen & 9UL) != 9UL) throw new FormatException();
+        reader.Depth--;
+        return new SourceAnnotationSite(site!, annotations!, index, name);
+    }
+
+    private static void WriteSourceAnnotationSite(ref MessagePackWriter writer, SourceAnnotationSite value, int depth)
+    {
+        if (depth >= BirJson.MaxDepth) throw new FormatException();
+        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1));
+        writer.Write("site");
+        IrMessagePack.WriteString(ref writer, value.Site);
+        if (value.Index is { } index)
+        {
+            writer.Write("index");
+            writer.Write(index);
+        }
+        if (value.Name is { } name)
+        {
+            writer.Write("name");
+            IrMessagePack.WriteString(ref writer, name);
+        }
         writer.Write("annotations");
         if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
         writer.WriteArrayHeader(value.Annotations.Length);
         foreach (var item in value.Annotations)
         {
             WriteSourceAnnotation(ref writer, item, depth + 2);
-        }
-        if (value.MarkerDependencyVisibility is { } markerDependencyVisibility)
-        {
-            writer.Write("markerDependencyVisibility");
-            IrMessagePack.WriteString(ref writer, markerDependencyVisibility);
         }
     }
 

@@ -757,6 +757,14 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  DEFAULT WITNESS CONTRACT FAIL — see build/nunit-$name.default-witness-contract.log"
 			tail -25 "$ROOT/build/nunit-$name.default-witness-contract.log"; rc=1
 		fi
+		if dotnet "$METADATA_INSPECTOR_DLL" --declaration-annotations "$producer_dll" \
+			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/ref/RoundtripProducer.dll" "$producer_klib" \
+			>"$ROOT/build/nunit-$name.declaration-annotations.log" 2>&1; then
+			echo "  declaration annotations retain their exact CLR and Kotlin targets across assemblies"
+		else
+			echo "  DECLARATION ANNOTATIONS FAIL"
+			tail -25 "$ROOT/build/nunit-$name.declaration-annotations.log"; rc=1
+		fi
 		if dotnet "$METADATA_INSPECTOR_DLL" --dsl-marker-values "$producer_klib" && \
 			bash "$ROOT/tests/roundtrip/run-import-negative.sh" "$producer_klib" \
 			>"$ROOT/build/nunit-$name.import-negative.log" 2>&1; then

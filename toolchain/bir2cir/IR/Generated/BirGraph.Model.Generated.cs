@@ -1117,7 +1117,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public OptionalField<BirRefTypeDeclaration[]> RefTypes { get; set; }
     public OptionalField<SourceTypeAlias[]> TypeAliases { get; set; }
     public OptionalField<SourceCallable[]> SourceCallables { get; set; }
-    public OptionalField<SourceDslScope[]> DslScopes { get; set; }
+    public OptionalField<SourceDeclarationAnnotations[]> DeclarationAnnotations { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<BirAttribute[]> AssemblyAttrs { get; set; }
     public OptionalField<BirAttribute[]> Attrs { get; set; }
@@ -1218,7 +1218,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         RefTypes = RefTypes.HasValue ? OptionalField<BirRefTypeDeclaration[]>.Of(RefTypes.Value.Select(item0 => (BirRefTypeDeclaration)((BirGraphValue)item0).DeepClone()).ToArray()) : RefTypes,
         TypeAliases = TypeAliases.HasValue ? OptionalField<SourceTypeAlias[]>.Of(TypeAliases.Value.Select(item0 => item0).ToArray()) : TypeAliases,
         SourceCallables = SourceCallables.HasValue ? OptionalField<SourceCallable[]>.Of(SourceCallables.Value.Select(item0 => item0).ToArray()) : SourceCallables,
-        DslScopes = DslScopes.HasValue ? OptionalField<SourceDslScope[]>.Of(DslScopes.Value.Select(item0 => item0).ToArray()) : DslScopes,
+        DeclarationAnnotations = DeclarationAnnotations.HasValue ? OptionalField<SourceDeclarationAnnotations[]>.Of(DeclarationAnnotations.Value.Select(item0 => item0).ToArray()) : DeclarationAnnotations,
         AssemblyAttrs = AssemblyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(AssemblyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : AssemblyAttrs,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         Pos = Pos.HasValue ? OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)((BirGraphValue)Pos.Value).DeepClone()) : Pos,
@@ -1234,7 +1234,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
             RefTypes = RefTypes.HasValue ? OptionalField<BirRefTypeDeclaration[]>.Of(RefTypes.Value.Select(item0 => (BirRefTypeDeclaration)((BirGraphValue)item0).DeepClone(born)).ToArray()) : RefTypes,
             TypeAliases = TypeAliases.HasValue ? OptionalField<SourceTypeAlias[]>.Of(TypeAliases.Value.Select(item0 => item0).ToArray()) : TypeAliases,
             SourceCallables = SourceCallables.HasValue ? OptionalField<SourceCallable[]>.Of(SourceCallables.Value.Select(item0 => item0).ToArray()) : SourceCallables,
-            DslScopes = DslScopes.HasValue ? OptionalField<SourceDslScope[]>.Of(DslScopes.Value.Select(item0 => item0).ToArray()) : DslScopes,
+            DeclarationAnnotations = DeclarationAnnotations.HasValue ? OptionalField<SourceDeclarationAnnotations[]>.Of(DeclarationAnnotations.Value.Select(item0 => item0).ToArray()) : DeclarationAnnotations,
             AssemblyAttrs = AssemblyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(AssemblyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : AssemblyAttrs,
             Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             Pos = Pos.HasValue ? OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)((BirGraphValue)Pos.Value).DeepClone(born)) : Pos,
@@ -1323,7 +1323,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
             && EqualField(RefTypes, value.RefTypes, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(TypeAliases, value.TypeAliases, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(SourceCallables, value.SourceCallables, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
-            && EqualField(DslScopes, value.DslScopes, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
+            && EqualField(DeclarationAnnotations, value.DeclarationAnnotations, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AssemblyAttrs, value.AssemblyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -1340,7 +1340,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         WriteOptional(writer, "refTypes", RefTypes, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "typeAliases", TypeAliases, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "sourceCallables", SourceCallables, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "dslScopes", DslScopes, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "declarationAnnotations", DeclarationAnnotations, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "assemblyAttrs", AssemblyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -1359,7 +1359,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (RefTypes.IsPresent) result["refTypes"] = RefTypes.IsNull ? null : new JsonArray(RefTypes.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (TypeAliases.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (SourceCallables.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
-        if (DslScopes.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
+        if (DeclarationAnnotations.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (AssemblyAttrs.IsPresent) result["assemblyAttrs"] = AssemblyAttrs.IsNull ? null : new JsonArray(AssemblyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
@@ -14964,9 +14964,9 @@ internal sealed record BirEnumEntryDeclaration : BirGraphValue
     public OptionalField<string> Name { get; set; }
     public OptionalField<int> Ordinal { get; set; }
     public OptionalField<string> Value { get; set; }
+    public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<string> Underlying { get; set; }
     public OptionalField<string> PhysicalValue { get; set; }
-    public OptionalField<BirAttribute[]> Attrs { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -15069,18 +15069,18 @@ internal sealed record BirEnumEntryDeclaration : BirGraphValue
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Ordinal, value.Ordinal, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(Value, value.Value, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Underlying, value.Underlying, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(PhysicalValue, value.PhysicalValue, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)));
+            && EqualField(PhysicalValue, value.PhysicalValue, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "ordinal", Ordinal, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "value", Value, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "underlying", Underlying, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "physicalValue", PhysicalValue, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -15089,9 +15089,9 @@ internal sealed record BirEnumEntryDeclaration : BirGraphValue
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (Ordinal.IsPresent) result["ordinal"] = Ordinal.IsNull ? null : JsonValue.Create(Ordinal.Value);
         if (Value.IsPresent) result["value"] = Value.IsNull ? null : JsonValue.Create(Value.Value);
+        if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Underlying.IsPresent) result["underlying"] = Underlying.IsNull ? null : JsonValue.Create(Underlying.Value);
         if (PhysicalValue.IsPresent) result["physicalValue"] = PhysicalValue.IsNull ? null : JsonValue.Create(PhysicalValue.Value);
-        if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         projected?.Invoke(this, result);
         return result;
     }
@@ -37787,10 +37787,10 @@ internal sealed record BirTypeParameter : BirGraphValue
     public OptionalField<string> Name { get; set; }
     public OptionalField<bool> Reified { get; set; }
     public OptionalField<string> Variance { get; set; }
+    public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<TypeNode[]> Constraints { get; set; }
     public OptionalField<TypeNode[]> ErasedInnerConstraints { get; set; }
     public OptionalField<string[]> SpecialConstraints { get; set; }
-    public OptionalField<BirAttribute[]> Attrs { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
         if (Constraints.HasValue) { foreach (var item0 in Constraints.Value) { visit("constraints", (TypeNode)item0); } }
@@ -37806,18 +37806,18 @@ internal sealed record BirTypeParameter : BirGraphValue
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
     {
+        if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
         if (Constraints.HasValue) Constraints = OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => rewrite("constraints", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (ErasedInnerConstraints.HasValue) ErasedInnerConstraints = OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => rewrite("erasedInnerConstraints", BirGenericFrameRole.Lexical, item0)).ToArray());
-        if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
     }
     public override void RewritePhysicalFieldsInPlace(
         Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,
         Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
         Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
     {
+        if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; child("attrs", BirPhysicalTypeRole.Attributes, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
         if (Constraints.HasValue) Constraints = OptionalField<TypeNode[]>.Of(vector("constraints", BirPhysicalTypeRole.Value, Constraints.Value));
         if (ErasedInnerConstraints.HasValue) ErasedInnerConstraints = OptionalField<TypeNode[]>.Of(vector("erasedInnerConstraints", BirPhysicalTypeRole.Structural, ErasedInnerConstraints.Value));
-        if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; child("attrs", BirPhysicalTypeRole.Attributes, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
     }
     public override void VisitStringFields(Action<string> visit)
     {
@@ -37852,19 +37852,19 @@ internal sealed record BirTypeParameter : BirGraphValue
     };
     public override BirGraphValue DeepClone() => this with
     {
+        Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         Constraints = Constraints.HasValue ? OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => CopyType(item0)).ToArray()) : Constraints,
         ErasedInnerConstraints = ErasedInnerConstraints.HasValue ? OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => CopyType(item0)).ToArray()) : ErasedInnerConstraints,
         SpecialConstraints = SpecialConstraints.HasValue ? OptionalField<string[]>.Of(SpecialConstraints.Value.Select(item0 => item0).ToArray()) : SpecialConstraints,
-        Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
     };
     public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
     {
         var result = this with
         {
+            Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             Constraints = Constraints.HasValue ? OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => CopyType(item0)).ToArray()) : Constraints,
             ErasedInnerConstraints = ErasedInnerConstraints.HasValue ? OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => CopyType(item0)).ToArray()) : ErasedInnerConstraints,
             SpecialConstraints = SpecialConstraints.HasValue ? OptionalField<string[]>.Of(SpecialConstraints.Value.Select(item0 => item0).ToArray()) : SpecialConstraints,
-            Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
         };
         born(this, result);
         return result;
@@ -37878,9 +37878,9 @@ internal sealed record BirTypeParameter : BirGraphValue
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
     {
+        Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Attrs,
         Constraints = Constraints.HasValue ? OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : Constraints,
         ErasedInnerConstraints = ErasedInnerConstraints.HasValue ? OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : ErasedInnerConstraints,
-        Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Attrs,
     };
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
@@ -37891,53 +37891,53 @@ internal sealed record BirTypeParameter : BirGraphValue
         Action<BirGenericFrameRole, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
+        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Constraints.HasValue) { foreach (var item0 in Constraints.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
         if (ErasedInnerConstraints.HasValue) { foreach (var item0 in ErasedInnerConstraints.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
-        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
     }
     public override void RewriteGenericFrameInPlace(
         Func<BirGenericFrameRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirGraphValue> child)
     {
+        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Constraints.HasValue) { Constraints = OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
         if (ErasedInnerConstraints.HasValue) { ErasedInnerConstraints = OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
-        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
     }
     public override void RewriteRepresentationInPlace(
         Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
         Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
     {
+        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Attributes, (BirGraphValue)item0); } }
         if (Constraints.HasValue) { Constraints = OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Constraint, item0)).ToArray()); }
         if (ErasedInnerConstraints.HasValue) { ErasedInnerConstraints = OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
-        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Attributes, (BirGraphValue)item0); } }
     }
     public override void RewriteOwnershipInPlace(
         Func<BirOwnershipRole, TypeNode, TypeNode> type,
         Action<BirOwnershipRole, BirGraphValue> child)
     {
+        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (Constraints.HasValue) { Constraints = OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
         if (ErasedInnerConstraints.HasValue) { ErasedInnerConstraints = OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
-        if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirTypeParameter value
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Reified, value.Reified, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Variance, value.Variance, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Constraints, value.Constraints, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(ErasedInnerConstraints, value.ErasedInnerConstraints, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
-            && EqualField(SpecialConstraints, value.SpecialConstraints, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<string>.Default.Equals(left0, right0)))
-            && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)));
+            && EqualField(SpecialConstraints, value.SpecialConstraints, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<string>.Default.Equals(left0, right0)));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "reified", Reified, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "variance", Variance, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "constraints", Constraints, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "erasedInnerConstraints", ErasedInnerConstraints, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "specialConstraints", SpecialConstraints, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteStringValue(item0); } writer.WriteEndArray(); });
-        WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -37946,10 +37946,10 @@ internal sealed record BirTypeParameter : BirGraphValue
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (Reified.IsPresent) result["reified"] = Reified.IsNull ? null : JsonValue.Create(Reified.Value);
         if (Variance.IsPresent) result["variance"] = Variance.IsNull ? null : JsonValue.Create(Variance.Value);
+        if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Constraints.IsPresent) result["constraints"] = Constraints.IsNull ? null : new JsonArray(Constraints.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (ErasedInnerConstraints.IsPresent) result["erasedInnerConstraints"] = ErasedInnerConstraints.IsNull ? null : new JsonArray(ErasedInnerConstraints.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (SpecialConstraints.IsPresent) result["specialConstraints"] = SpecialConstraints.IsNull ? null : new JsonArray(SpecialConstraints.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
-        if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         projected?.Invoke(this, result);
         return result;
     }

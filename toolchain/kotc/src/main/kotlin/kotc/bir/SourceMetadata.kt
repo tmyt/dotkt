@@ -14,13 +14,22 @@ data class SourceTypeAlias(
     override fun writeJson(output: StringBuilder) = SourceMetadataJson.write(this, output)
 }
 
-data class SourceDslScope(
-    val classifier: SourceClassifier,
-    val annotations: List<SourceAnnotation>,
+data class SourceDeclarationAnnotations(
+    val classifier: SourceClassifier? = null,
+    val declarationId: String? = null,
+    val fieldProperty: SourceClassifier? = null,
+    val sites: List<SourceAnnotationSite>,
     val markerDependencyVisibility: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = SourceMetadataJson.write(this, output)
 }
+
+data class SourceAnnotationSite(
+    val site: String,
+    val index: Int? = null,
+    val name: String? = null,
+    val annotations: List<SourceAnnotation>
+)
 
 data class SourceCallable(
     val declarationId: String,

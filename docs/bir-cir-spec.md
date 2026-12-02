@@ -112,13 +112,15 @@ definition is internal, sealed, compiler-generated, and has assembly-only `Attri
 map of the structured declaration, not protobuf or a serialized KLIB. ilemit applies assembly attributes literally after their constructors
 are defined. Declaration metadata survives reference-body stripping.
 
-BIR roots may carry `dslScopes`: each record identifies a Kotlin classifier and its direct
-DSL marker annotations, with the arguments retained by the Kotlin frontend. Marker declarations
-retain their Kotlin retention policy. A marker and its containing classifiers carry their source
-visibility so import can resolve even a private marker without exposing it to user code. bir2cir publishes
-each record as a repeatable `KotlinDslScopeAttribute` on the assembly using the normal
-MessagePack and Release compression policy. The record survives reference assembly emission;
-it does not depend on whether the CLI can encode the original annotation as a custom attribute.
+BIR roots may carry `declarationAnnotations`: IR-independent Kotlin annotation applications
+with the arguments and semantic targets retained by the frontend. A Kotlin classifier, callable
+declaration ID, or receiverless field-backed property identifies the source declaration.
+Annotation sites distinguish properties, accessors, parameters and enum entries. A DSL marker and
+its containing classifiers also carry source visibility so import can resolve even a private
+marker without exposing it to user code. bir2cir publishes each record as a repeatable
+`KotlinSourceAnnotationsAttribute` on the assembly using the normal MessagePack and Release
+compression policy. The record survives reference assembly emission independently of whether
+the CLI can encode the original annotation as a custom attribute.
 
 BIR roots may also carry `sourceCallables`. In a compilation with IR plugins, importable,
 source-authored named functions retain their Kotlin parameters, result, type parameters and

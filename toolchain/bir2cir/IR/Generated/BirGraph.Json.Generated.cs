@@ -417,7 +417,7 @@ internal static partial class BirGraphJson
         OptionalField<BirRefTypeDeclaration[]> field5 = default;
         OptionalField<SourceTypeAlias[]> field6 = default;
         OptionalField<SourceCallable[]> field7 = default;
-        OptionalField<SourceDslScope[]> field8 = default;
+        OptionalField<SourceDeclarationAnnotations[]> field8 = default;
         OptionalField<bool> field9 = default;
         OptionalField<BirAttribute[]> field10 = default;
         OptionalField<BirAttribute[]> field11 = default;
@@ -462,9 +462,9 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 7);
                     field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceCallable[]>.Null : OptionalField<SourceCallable[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => SourceMetadataJson.ReadCallable(ref reader)));
                     break;
-                case "dslScopes":
+                case "declarationAnnotations":
                     Seen(ref seen, 1UL << 8);
-                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDslScope[]>.Null : OptionalField<SourceDslScope[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => SourceMetadataJson.ReadDslScope(ref reader)));
+                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDeclarationAnnotations[]>.Null : OptionalField<SourceDeclarationAnnotations[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => SourceMetadataJson.ReadDeclarationAnnotations(ref reader)));
                     break;
                 case "roundtripMetadataPending":
                     Seen(ref seen, 1UL << 9);
@@ -500,7 +500,7 @@ internal static partial class BirGraphJson
             RefTypes = field5,
             TypeAliases = field6,
             SourceCallables = field7,
-            DslScopes = field8,
+            DeclarationAnnotations = field8,
             RoundtripMetadataPending = field9,
             AssemblyAttrs = field10,
             Attrs = field11,
@@ -5770,9 +5770,9 @@ internal static partial class BirGraphJson
         OptionalField<string> field0 = default;
         OptionalField<int> field1 = default;
         OptionalField<string> field2 = default;
-        OptionalField<string> field3 = default;
+        OptionalField<BirAttribute[]> field3 = default;
         OptionalField<string> field4 = default;
-        OptionalField<BirAttribute[]> field5 = default;
+        OptionalField<string> field5 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -5792,17 +5792,17 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "underlying":
+                case "attrs":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
                     break;
-                case "physicalValue":
+                case "underlying":
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "attrs":
+                case "physicalValue":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -5813,9 +5813,9 @@ internal static partial class BirGraphJson
             Name = field0,
             Ordinal = field1,
             Value = field2,
-            Underlying = field3,
-            PhysicalValue = field4,
-            Attrs = field5,
+            Attrs = field3,
+            Underlying = field4,
+            PhysicalValue = field5,
         };
     }
 
@@ -13488,10 +13488,10 @@ internal static partial class BirGraphJson
         OptionalField<string> field0 = default;
         OptionalField<bool> field1 = default;
         OptionalField<string> field2 = default;
-        OptionalField<TypeNode[]> field3 = default;
+        OptionalField<BirAttribute[]> field3 = default;
         OptionalField<TypeNode[]> field4 = default;
-        OptionalField<string[]> field5 = default;
-        OptionalField<BirAttribute[]> field6 = default;
+        OptionalField<TypeNode[]> field5 = default;
+        OptionalField<string[]> field6 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -13511,21 +13511,21 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "constraints":
+                case "attrs":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
                     break;
-                case "erasedInnerConstraints":
+                case "constraints":
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
                     break;
-                case "specialConstraints":
+                case "erasedInnerConstraints":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadString(ref reader)));
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
                     break;
-                case "attrs":
+                case "specialConstraints":
                     Seen(ref seen, 1UL << 6);
-                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
+                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadString(ref reader)));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -13536,10 +13536,10 @@ internal static partial class BirGraphJson
             Name = field0,
             Reified = field1,
             Variance = field2,
-            Constraints = field3,
-            ErasedInnerConstraints = field4,
-            SpecialConstraints = field5,
-            Attrs = field6,
+            Attrs = field3,
+            Constraints = field4,
+            ErasedInnerConstraints = field5,
+            SpecialConstraints = field6,
         };
     }
 

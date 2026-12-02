@@ -1,8 +1,9 @@
-@file:OptIn(org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess::class)
+@file:OptIn(org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess::class, org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
 
 package kotc.backend
 
-import kotc.bir.SourceDslScope
+import kotc.bir.SourceAnnotationSite
+import kotc.bir.SourceDeclarationAnnotations
 import kotc.bir.SourceAnnotation
 import kotc.bir.SourceAnnotationArgument
 import kotc.bir.SourceAnnotationValue
@@ -18,10 +19,9 @@ import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataFrontendPipelineArtifa
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.fir.pipeline.Fir2KlibMetadataSerializer
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
-import org.jetbrains.kotlin.fir.declarations.toAnnotationClassId
-import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
@@ -38,7 +38,7 @@ import java.io.File
  * No protobuf or KLIB is transported. */
 internal object TypeAliasDeclarations {
     data class Headers(val aliases: Map<String, List<SourceTypeAlias>> = emptyMap(),
-                       val scopes: Map<String, List<SourceDslScope>> = emptyMap())
+                       val annotations: Map<String, List<SourceDeclarationAnnotations>> = emptyMap())
 
     fun collect(frontend: MetadataFrontendPipelineArtifact, result: Fir2IrActualizedResult): Headers {
 
@@ -50,38 +50,34 @@ internal object TypeAliasDeclarations {
             frontend.configuration, frontend.frontendOutput.outputs, result, produceHeaderKlib = false,
         )
         val declarations = linkedMapOf<String, List<SourceTypeAlias>>()
-        val scopes = linkedMapOf<String, List<SourceDslScope>>()
+        val annotations = linkedMapOf<String, List<SourceDeclarationAnnotations>>()
         val dslMarker = ClassId.topLevel(FqName("kotlin.DslMarker"))
-        val retention = ClassId.topLevel(FqName("kotlin.annotation.Retention"))
         serializer.forEachFile { _, source, firFile, _, packageName ->
             val path = source.canonicalPath
             if (path !in sources) return@forEachFile
             val session = firFile.moduleData.session
-            val marked = mutableMapOf<ClassId, Set<ClassId>>()
             val markerDependencies = mutableSetOf<ClassId>()
             var hasAliases = false
+            var hasClassifierAnnotations = false
             fun visit(declarations: List<FirDeclaration>) {
                 for (klass in declarations) {
                     if (klass is FirTypeAlias) hasAliases = true
                     if (klass !is FirRegularClass) continue
-                    val markers = klass.annotations.mapNotNull { it.toAnnotationClassId(session) }.filter { id ->
-                        id == dslMarker || session.symbolProvider.getClassLikeSymbolByClassId(id)?.hasAnnotation(dslMarker, session) == true
-                    }
-                    val id = klass.symbol.classId
-                    if (dslMarker in markers) {
+                    if (klass.annotations.isNotEmpty() || klass.typeParameters.any { it.symbol.fir.annotations.isNotEmpty() } ||
+                        klass.declarations.any { it is FirEnumEntry && it.annotations.isNotEmpty() }) hasClassifierAnnotations = true
+                    if (klass.hasAnnotation(dslMarker, session)) {
                         // K2 resolves the annotation class, even if it and its owners are source-private.
-                        generateSequence(id) { it.outerClassId }.forEach(markerDependencies::add)
-                        marked[id] = markers.toSet() + retention
-                    } else if (markers.isNotEmpty()) marked[id] = markers.toSet()
+                        generateSequence(klass.symbol.classId) { it.outerClassId }.forEach(markerDependencies::add)
+                    }
                     visit(klass.declarations)
                 }
             }
             visit(firFile.declarations)
-            if (marked.isNotEmpty() || hasAliases) {
+            if (hasClassifierAnnotations || hasAliases) {
                 val fragment = serializer.serializeSingleFileMetadata(firFile)
                 val resolver = NameResolverImpl(fragment.strings, fragment.qualifiedNames)
                 val projection = Projection(resolver)
-                val fileScopes = mutableListOf<SourceDslScope>()
+                val fileAnnotations = mutableListOf<SourceDeclarationAnnotations>()
                 val aliases = mutableListOf<SourceTypeAlias>()
                 val packageTypes = TypeTable(fragment.`package`.typeTable)
                 for (alias in fragment.`package`.typeAliasList)
@@ -89,27 +85,75 @@ internal object TypeAliasDeclarations {
                 for (owner in fragment.class_List) {
                     val identity = projection.classifier(owner.fqName)
                     val classId = ClassId.fromString(resolver.getQualifiedClassName(owner.fqName))
-                    val markers = marked[classId].orEmpty()
                     val dependency = classId in markerDependencies
-                    if (markers.isNotEmpty() || dependency) {
-                        val annotations = owner.annotationList.ifEmpty { owner.getExtension(KlibMetadataProtoBuf.classAnnotation) }
-                            .filter { ClassId.fromString(resolver.getQualifiedClassName(it.id)) in markers }.map(projection::annotation)
-                        if (annotations.isNotEmpty() || dependency) fileScopes += SourceDslScope(identity, annotations,
-                            if (dependency) Flags.VISIBILITY.get(owner.flags).name.lowercase() else null)
-                    }
+                    val sites = projection.classSites(owner)
+                    if (sites.isNotEmpty() || dependency) fileAnnotations += SourceDeclarationAnnotations(
+                        classifier = identity, sites = sites,
+                        markerDependencyVisibility = if (dependency) Flags.VISIBILITY.get(owner.flags).name.lowercase() else null)
                     val ownerPath = identity.ownerPath + identity.name
                     val types = TypeTable(owner.typeTable)
                     for (alias in owner.typeAliasList)
                         aliases += projection.declaration(packageName.asString(), ownerPath, alias, types)
                 }
                 if (aliases.isNotEmpty()) declarations[path] = aliases
-                if (fileScopes.isNotEmpty()) scopes[path] = fileScopes
+                if (fileAnnotations.isNotEmpty()) annotations[path] = fileAnnotations
             }
         }
-        return Headers(declarations, scopes)
+        return Headers(declarations, annotations)
     }
 
     internal class Projection(private val names: NameResolverImpl) {
+        private fun MutableList<SourceAnnotationSite>.addSite(site: String, annotations: List<ProtoBuf.Annotation>,
+            index: Int? = null, name: String? = null) {
+            if (annotations.isNotEmpty()) add(SourceAnnotationSite(site, index, name, annotations.map(::annotation)))
+        }
+
+        private fun MutableList<SourceAnnotationSite>.parameters(site: String, parameters: List<ProtoBuf.ValueParameter>) {
+            parameters.forEachIndexed { index, parameter ->
+                addSite(site, parameter.annotationList.ifEmpty { parameter.getExtension(KlibMetadataProtoBuf.parameterAnnotation) }, index)
+            }
+        }
+
+        private fun MutableList<SourceAnnotationSite>.typeParameters(parameters: List<ProtoBuf.TypeParameter>) {
+            parameters.forEachIndexed { index, parameter ->
+                addSite("typeParameter", parameter.annotationList.ifEmpty { parameter.getExtension(KlibMetadataProtoBuf.typeParameterAnnotation) }, index)
+            }
+        }
+
+        fun classSites(source: ProtoBuf.Class): List<SourceAnnotationSite> = buildList {
+            addSite("declaration", source.annotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.classAnnotation) })
+            typeParameters(source.typeParameterList)
+            for (entry in source.enumEntryList)
+                addSite("enumEntry", entry.getExtension(KlibMetadataProtoBuf.enumEntryAnnotation), name = names.getString(entry.name))
+        }
+
+        fun functionSites(source: ProtoBuf.Function): List<SourceAnnotationSite> = buildList {
+            addSite("declaration", source.annotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.functionAnnotation) })
+            addSite("receiver", source.extensionReceiverAnnotationList.ifEmpty {
+                source.getExtension(KlibMetadataProtoBuf.functionExtensionReceiverAnnotation)
+            })
+            parameters("valueParameter", source.valueParameterList)
+            parameters("contextParameter", source.contextParameterList)
+            typeParameters(source.typeParameterList)
+        }
+
+        fun propertySites(source: ProtoBuf.Property): List<SourceAnnotationSite> = buildList {
+            addSite("declaration", source.annotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.propertyAnnotation) })
+            addSite("receiver", source.extensionReceiverAnnotationList.ifEmpty {
+                source.getExtension(KlibMetadataProtoBuf.propertyExtensionReceiverAnnotation)
+            })
+            addSite("getter", source.getterAnnotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.propertyGetterAnnotation) })
+            addSite("setter", source.setterAnnotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.propertySetterAnnotation) })
+            addSite("field", source.getExtension(KlibMetadataProtoBuf.propertyBackingFieldAnnotation))
+            addSite("delegate", source.getExtension(KlibMetadataProtoBuf.propertyDelegatedFieldAnnotation))
+            if (source.hasSetterValueParameter()) {
+                val setter = source.setterValueParameter
+                addSite("setterParameter", setter.annotationList.ifEmpty { setter.getExtension(KlibMetadataProtoBuf.parameterAnnotation) })
+            }
+            parameters("contextParameter", source.contextParameterList)
+            typeParameters(source.typeParameterList)
+        }
+
         private var parameterIds: Map<String, Int> = emptyMap()
         fun classifier(index: Int): SourceClassifier {
             check(!names.isLocalClassName(index)) { "local classifier in typealias declaration metadata" }

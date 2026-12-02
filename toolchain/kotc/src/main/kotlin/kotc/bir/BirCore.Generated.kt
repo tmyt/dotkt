@@ -10,7 +10,7 @@ data class BirFileDeclaration(
     val refTypes: List<BirRefTypeDeclaration>,
     val typeAliases: List<SourceTypeAlias>,
     val sourceCallables: List<SourceCallable>? = null,
-    val dslScopes: List<SourceDslScope>? = null
+    val declarationAnnotations: List<SourceDeclarationAnnotations>? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -68,8 +68,8 @@ data class BirFileDeclaration(
             }
             output.append(']')
         }
-        dslScopes?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"dslScopes\":")
+        declarationAnnotations?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationAnnotations\":")
             output.append('[')
             value.forEachIndexed { index0, item0 ->
                 if (index0 > 0) output.append(',')
@@ -2486,7 +2486,8 @@ data class BirInterfaceDefinition(
 data class BirEnumEntryDeclaration(
     val name: String,
     val ordinal: Int,
-    val value: String? = null
+    val value: String? = null,
+    val attrs: List<BirAttribute>? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2498,6 +2499,15 @@ data class BirEnumEntryDeclaration(
         value?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"value\":")
             TypeNodeJson.writeString(value, output)
+        }
+        attrs?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"attrs\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output)
+            }
+            output.append(']')
         }
         output.append('}')
     }

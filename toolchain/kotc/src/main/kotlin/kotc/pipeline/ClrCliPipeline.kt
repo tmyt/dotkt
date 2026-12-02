@@ -148,11 +148,12 @@ object ClrCommonFir2IrPipelinePhase : PipelinePhase<MetadataFrontendPipelineArti
 ) {
 	override fun executePhase(input: MetadataFrontendPipelineArtifact): ClrFir2IrPipelineArtifact {
 		val extensions = input.configuration.getCompilerExtensions(IrGenerationExtension)
-		val sourceCapture = if (extensions.isEmpty()) null else kotc.backend.PluginCallableSources(input)
+		val sourceCapture = kotc.backend.PluginCallableSources(input)
 		val fir2IrResult = input.frontendOutput.convertToIrAndActualize(
 			Fir2IrExtensions.Default,
 			Fir2IrConfiguration.forKlibCompilation(input.configuration, input.configuration.diagnosticsCollector),
-			irGeneratorExtensions = listOfNotNull(sourceCapture) + kotc.frontend.PluginCallSites.guard(extensions),
+			irGeneratorExtensions = if (extensions.isEmpty()) emptyList()
+				else listOf(sourceCapture) + kotc.frontend.PluginCallSites.guard(extensions),
 			irMangler = JsManglerIr,
 			visibilityConverter = ClrFir2IrVisibilityConverter,
 			kotlinBuiltIns = DefaultBuiltIns.Instance,

@@ -1108,7 +1108,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				// An accessor-owned top-level surface keeps its field as private implementation storage. Calls on both
 				// accessor roles are routed through the complete method surface emitted below.
 				val v = if (p.isDelegated || accessorRoutedTopLevelProperty(p)) "private" else visOf(p)
-			val attrs = if (v == "private" && accessorRoutedTopLevelProperty(p)) null else sourceAttributes(p.annotations)
+				val attrs = sourceAttributes(if (accessorRoutedTopLevelProperty(p)) bf.annotations else bf.annotations + p.annotations)
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				init = init?.let { BirField.Value(it) } ?: BirField.Null, isConst = true.takeIf { p.isConst },
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly,

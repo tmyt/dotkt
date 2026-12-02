@@ -24,6 +24,46 @@ annotation class PreviewMarker
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)
 annotation class PreviewWarning
 
+@Deprecated("Old library API", level = DeprecationLevel.ERROR)
+fun oldApi() {}
+
+@PreviewMarker
+fun riskyApi() {}
+
+@Retention(AnnotationRetention.BINARY)
+@Target(AnnotationTarget.ANNOTATION_CLASS)
+annotation class SerializationContract(val name: String)
+
+@SerializationContract("from declaration")
+@Target(AnnotationTarget.PROPERTY)
+annotation class ImportedSerialTag
+
+@Retention(AnnotationRetention.BINARY)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.CONSTRUCTOR, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY,
+    AnnotationTarget.FIELD, AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER,
+    AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.TYPE_PARAMETER)
+annotation class DeclarationSite(val value: String)
+
+@DeclarationSite("class")
+class AnnotatedDeclaration<@DeclarationSite("class type parameter") T>
+    @DeclarationSite("constructor") constructor(
+        @param:DeclarationSite("constructor parameter")
+        @property:DeclarationSite("property")
+        @field:DeclarationSite("field")
+        @get:DeclarationSite("getter")
+        @set:DeclarationSite("setter")
+        @setparam:DeclarationSite("setter parameter")
+        var value: String
+    ) {
+    @DeclarationSite("function")
+    fun <@DeclarationSite("function type parameter") U> get(@DeclarationSite("function parameter") x: U): U = x
+}
+
+@DeclarationSite("field-backed property")
+const val FIELD_BACKED = 7
+
+enum class AnnotatedEntry { @DeclarationSite("enum entry") MARKED, UNMARKED }
+
 @SubclassOptInRequired(PreviewMarker::class)
 interface PreviewApi { fun name(): String }
 

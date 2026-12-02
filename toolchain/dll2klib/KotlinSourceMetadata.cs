@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using Google.Protobuf.Collections;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
 using KType = DotKt.Klib.Metadata.Type;
@@ -12,19 +13,26 @@ internal sealed class KotlinSourceMetadata
     readonly IReadOnlyList<SourceTypeAlias> _declarations;
     const string CallableAttribute = MetadataAttributes.DotKtNs + "KotlinSourceCallableAttribute";
     readonly IReadOnlyDictionary<string, SourceCallable> _callables;
-    const string DslScopeAttribute = MetadataAttributes.DotKtNs + "KotlinDslScopeAttribute";
-    readonly ILookup<string, SourceDslScope> _dslScopes;
+    const string SourceAnnotationsAttribute = MetadataAttributes.DotKtNs + "KotlinSourceAnnotationsAttribute";
+    readonly ILookup<string, SourceDeclarationAnnotations> _classAnnotations;
+    readonly ILookup<string, SourceDeclarationAnnotations> _fieldAnnotations;
+    readonly IReadOnlyDictionary<string, SourceDeclarationAnnotations> _callableAnnotations;
 
     public KotlinSourceMetadata(MetadataReader reader, MetadataAttributes attributes)
     {
         attributes.ValidateCarrierTargets(AliasAttribute, HandleKind.AssemblyDefinition);
         attributes.ValidateCarrierTargets(CallableAttribute, HandleKind.AssemblyDefinition);
-        attributes.ValidateCarrierTargets(DslScopeAttribute, HandleKind.AssemblyDefinition);
-        _dslScopes = (reader.IsAssembly
-            ? attributes.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001), DslScopeAttribute)
+        attributes.ValidateCarrierTargets(SourceAnnotationsAttribute, HandleKind.AssemblyDefinition);
+        var annotations = (reader.IsAssembly
+            ? attributes.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001), SourceAnnotationsAttribute)
                 .Select(payload => BirCarrier.DecodeBody(payload.Codec, payload.Content,
-                    SourceMetadataJson.ReadDslScope, SourceMetadataMessagePack.ReadDslScope)) : [])
-            .ToLookup(scope => scope.Classifier.PackageName, StringComparer.Ordinal);
+                    SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations)) : []).ToArray();
+        _classAnnotations = annotations.Where(source => source.Classifier != null)
+            .ToLookup(source => source.Classifier!.PackageName, StringComparer.Ordinal);
+        _fieldAnnotations = annotations.Where(source => source.FieldProperty != null)
+            .ToLookup(source => source.FieldProperty!.PackageName, StringComparer.Ordinal);
+        _callableAnnotations = annotations.Where(source => source.DeclarationId != null)
+            .ToDictionary(source => source.DeclarationId!, StringComparer.Ordinal);
         _callables = (reader.IsAssembly
             ? attributes.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001), CallableAttribute)
                 .Select(payload => BirCarrier.DecodeBody(payload.Codec, payload.Content,
@@ -49,8 +57,8 @@ internal sealed class KotlinSourceMetadata
         Func<TypeDefinitionHandle, (string Package, IReadOnlyList<string> Chain)> classifier)
     {
         var hidden = new Dictionary<TypeDefinitionHandle, string>();
-        var required = _dslScopes.SelectMany(group => group).Where(scope => scope.MarkerDependencyVisibility != null)
-            .ToDictionary(scope => (scope.Classifier.PackageName, string.Join('.', scope.Classifier.OwnerPath.Append(scope.Classifier.Name))),
+        var required = _classAnnotations.SelectMany(group => group).Where(scope => scope.MarkerDependencyVisibility != null)
+            .ToDictionary(scope => (scope.Classifier!.PackageName, string.Join('.', scope.Classifier.OwnerPath.Append(scope.Classifier.Name))),
                 scope => scope.MarkerDependencyVisibility!);
         if (!required.Values.Any(visibility => visibility != "public")) return hidden;
         foreach (var handle in reader.TypeDefinitions)
@@ -65,17 +73,7 @@ internal sealed class KotlinSourceMetadata
 
     public void Project(string packageName, PackageFragment fragment, NameTable names)
     {
-        var scopes = _dslScopes[packageName];
-        if (scopes.Any())
-        {
-            var targets = fragment.Class.ToDictionary(klass => klass.FqName);
-            foreach (var scope in scopes)
-                if (scope.Annotations.Length != 0 && targets.TryGetValue(Classifier(scope.Classifier, names), out var klass))
-                {
-                    klass.ClassAnnotation.Add(scope.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
-                    klass.Flags |= 1;
-                }
-        }
+        ProjectAnnotations(packageName, fragment, names);
         var owners = fragment.Class.ToDictionary(klass => names.ClassName(klass.FqName)!, StringComparer.Ordinal);
         foreach (var declaration in _declarations.Where(declaration => declaration.PackageName == packageName))
         {
@@ -96,6 +94,126 @@ internal sealed class KotlinSourceMetadata
                 owner.TypeAlias.Add(alias);
             // A source-invisible containing class is absent from the reference KLIB, including its aliases.
         }
+    }
+
+    private void ProjectAnnotations(string packageName, PackageFragment fragment, NameTable names)
+    {
+        if (!_classAnnotations.Contains(packageName) && !_fieldAnnotations.Contains(packageName) && _callableAnnotations.Count == 0)
+            return;
+        var targets = fragment.Class.ToDictionary(klass => klass.FqName);
+        foreach (var record in _classAnnotations[packageName])
+        {
+            if (!targets.TryGetValue(Classifier(record.Classifier!, names), out var klass)) continue;
+            foreach (var site in record.Sites)
+                switch (site.Site)
+                {
+                    case "declaration":
+                        Add(klass.ClassAnnotation, site, names);
+                        klass.Flags |= 1;
+                        break;
+                    case "typeParameter":
+                        if (klass.TypeParameter.ElementAtOrDefault(site.Index!.Value) is { } parameter)
+                            Add(parameter.TypeParameterAnnotation, site, names);
+                        break;
+                    case "enumEntry":
+                        var entry = klass.EnumEntry.SingleOrDefault(entry => names.StringValue(entry.Name) == site.Name);
+                        if (entry != null) Add(entry.EnumEntryAnnotation, site, names);
+                        break;
+                }
+        }
+        foreach (var record in _fieldAnnotations[packageName])
+        {
+            var field = record.FieldProperty!;
+            var properties = field.OwnerPath.Length == 0 ? fragment.Package.Property
+                : targets.GetValueOrDefault(names.Class(packageName, field.OwnerPath))?.Property;
+            // A field-backed declaration has no callable identity. Its Kotlin owner and receiverless property
+            // name identify it independently of any receiver-bearing property with that name.
+            var target = properties?.SingleOrDefault(property => property.ReceiverType == null &&
+                property.ContextParameter.Count == 0 && names.StringValue(property.Name) == field.Name &&
+                property.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrField")));
+            if (target != null) ProjectPropertyAnnotations(target, record, names);
+        }
+        if (_callableAnnotations.Count == 0) return;
+        var identityClass = names.Class("kotlin.clr.KotlinDeclarationIdentity");
+        SourceDeclarationAnnotations? For(RepeatedField<Annotation> annotations) =>
+            annotations.FirstOrDefault(annotation => annotation.Id == identityClass) is { } identity
+                ? _callableAnnotations.GetValueOrDefault(names.StringValue(identity.Argument[0].Value.StringValue))
+                : null;
+        foreach (var function in fragment.Package.Function.Concat(fragment.Class.SelectMany(klass => klass.Function)))
+            if (For(function.FunctionAnnotation) is { } record)
+                foreach (var site in record.Sites)
+                    switch (site.Site)
+                    {
+                        case "declaration": Add(function.FunctionAnnotation, site, names); function.Flags |= 1; break;
+                        case "receiver": Add(function.FunctionExtensionReceiverAnnotation, site, names); break;
+                        case "valueParameter": AddParameter(function.ValueParameter.ElementAtOrDefault(site.Index!.Value), site, names); break;
+                        case "contextParameter": AddParameter(function.ContextParameter.ElementAtOrDefault(site.Index!.Value), site, names); break;
+                        case "typeParameter":
+                            if (function.TypeParameter.ElementAtOrDefault(site.Index!.Value) is { } parameter)
+                                Add(parameter.TypeParameterAnnotation, site, names);
+                            break;
+                    }
+        foreach (var constructor in fragment.Class.SelectMany(klass => klass.Constructor))
+            if (For(constructor.ConstructorAnnotation) is { } record)
+                foreach (var site in record.Sites)
+                    switch (site.Site)
+                    {
+                        case "declaration": Add(constructor.ConstructorAnnotation, site, names); constructor.Flags |= 1; break;
+                        case "valueParameter": AddParameter(constructor.ValueParameter.ElementAtOrDefault(site.Index!.Value), site, names); break;
+                    }
+        foreach (var property in fragment.Package.Property.Concat(fragment.Class.SelectMany(klass => klass.Property)))
+            if (For(property.PropertyAnnotation) is { } record)
+                ProjectPropertyAnnotations(property, record, names);
+    }
+
+    private static void ProjectPropertyAnnotations(Property property, SourceDeclarationAnnotations record, NameTable names)
+    {
+        foreach (var site in record.Sites)
+            switch (site.Site)
+            {
+                case "declaration": Add(property.PropertyAnnotation, site, names); property.Flags |= 1; break;
+                case "receiver": Add(property.PropertyExtensionReceiverAnnotation, site, names); break;
+                case "getter":
+                    Add(property.PropertyGetterAnnotation, site, names);
+                    property.GetterFlags = (property.HasGetterFlags ? property.GetterFlags : property.Flags & 0x3e) | 1;
+                    break;
+                case "setter":
+                    if (property.HasSetterFlags)
+                    {
+                        Add(property.PropertySetterAnnotation, site, names);
+                        property.SetterFlags |= 1;
+                    }
+                    break;
+                case "field": Add(property.PropertyBackingFieldAnnotation, site, names); break;
+                case "delegate": Add(property.PropertyDelegatedFieldAnnotation, site, names); break;
+                case "setterParameter": AddParameter(property.SetterValueParameter, site, names); break;
+                case "contextParameter": AddParameter(property.ContextParameter.ElementAtOrDefault(site.Index!.Value), site, names); break;
+                case "typeParameter":
+                    if (property.TypeParameter.ElementAtOrDefault(site.Index!.Value) is { } parameter)
+                        Add(parameter.TypeParameterAnnotation, site, names);
+                    break;
+            }
+    }
+
+    private static void Add(RepeatedField<Annotation> target, SourceAnnotationSite site, NameTable names)
+    {
+        // The source record is authoritative for its annotations, including repeatable applications.
+        // Preserve unrelated compiler bindings already projected onto this declaration.
+        var declared = site.Annotations.Select(annotation => ReadAnnotation(annotation, names)).ToArray();
+        if (target.Count != 0)
+        {
+            var classifiers = declared.Select(annotation => annotation.Id).ToHashSet();
+            for (var index = target.Count - 1; index >= 0; --index)
+                if (classifiers.Contains(target[index].Id)) target.RemoveAt(index);
+        }
+        target.Add(declared);
+    }
+
+    private static void AddParameter(ValueParameter? parameter, SourceAnnotationSite site, NameTable names)
+    {
+        if (parameter == null) return;
+        Add(parameter.ParameterAnnotation, site, names);
+        parameter.Flags |= 1;
     }
 
     public Function? Callable(string? id, NameTable names)
