@@ -49,7 +49,7 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourceDeclarationAnnotations(value: SourceDeclarationAnnotations, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.classifier == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.fieldProperty == null) 0 else 1) + (if (value.markerDependencyVisibility == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.classifier == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.fieldProperty == null) 0 else 1) + (if (value.annotationDependencyVisibility == null) 0 else 1))
         value.classifier?.let { child ->
             packer.packString("classifier")
             writeSourceClassifier(child, packer, depth + 1)
@@ -68,8 +68,8 @@ internal object SourceMetadataMessagePack {
         value.sites.forEach { item ->
             writeSourceAnnotationSite(item, packer, depth + 2)
         }
-        value.markerDependencyVisibility?.let { child ->
-            packer.packString("markerDependencyVisibility")
+        value.annotationDependencyVisibility?.let { child ->
+            packer.packString("annotationDependencyVisibility")
             MessagePackText.write(packer, child)
         }
     }
@@ -154,7 +154,7 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourcePropertyAccessors(value: SourcePropertyAccessors, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.getterFlags == null) 0 else 1) + (if (value.setterFlags == null) 0 else 1) + (if (value.setterParameter == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.getterFlags == null) 0 else 1) + (if (value.setterFlags == null) 0 else 1) + (if (value.fieldAnnotations == null) 0 else 1) + (if (value.delegateAnnotations == null) 0 else 1) + (if (value.setterParameter == null) 0 else 1))
         value.getterFlags?.let { child ->
             packer.packString("getterFlags")
             packer.packInt(child)
@@ -174,6 +174,22 @@ internal object SourceMetadataMessagePack {
         packer.packArrayHeader(value.setterAnnotations.size)
         value.setterAnnotations.forEach { item ->
             writeSourceAnnotation(item, packer, depth + 2)
+        }
+        value.fieldAnnotations?.let { child ->
+            packer.packString("fieldAnnotations")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            child.forEach { item ->
+                writeSourceAnnotation(item, packer, depth + 2)
+            }
+        }
+        value.delegateAnnotations?.let { child ->
+            packer.packString("delegateAnnotations")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            child.forEach { item ->
+                writeSourceAnnotation(item, packer, depth + 2)
+            }
         }
         value.setterParameter?.let { child ->
             packer.packString("setterParameter")

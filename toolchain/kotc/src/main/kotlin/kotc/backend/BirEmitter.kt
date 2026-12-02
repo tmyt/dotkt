@@ -1097,8 +1097,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 			// annotations and identities as separate facts for bir2cir's synthesized accessors.
 			val getterExplicitName = if (companionReceiver != null) p.getter?.let { explicitClrNameValue(it) } else null
 			val setterExplicitName = if (companionReceiver != null) p.setter?.let { explicitClrNameValue(it) } else null
-			val getterId = getterExplicitName?.let { p.getter }?.let { declarationIdForPhysicalAllocation(it) }
-			val setterId = setterExplicitName?.let { p.setter }?.let { declarationIdForPhysicalAllocation(it) }
+			val getterId = if (companionReceiver != null) p.getter?.let { declarationIdForPhysicalAllocation(it) } else null
+			val setterId = if (companionReceiver != null) p.setter?.let { declarationIdForPhysicalAllocation(it) } else null
 			// A val, or a var whose setter is more restricted than the property, has a read-only projected field
 			// surface. An internal property's ordinary internal setter does not change its source mutability.
 			val readOnly = true.takeIf { !p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p)) }
@@ -1108,7 +1108,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				// An accessor-owned top-level surface keeps its field as private implementation storage. Calls on both
 				// accessor roles are routed through the complete method surface emitted below.
 				val v = if (p.isDelegated || accessorRoutedTopLevelProperty(p)) "private" else visOf(p)
-				val attrs = sourceAttributes(if (accessorRoutedTopLevelProperty(p)) bf.annotations else bf.annotations + p.annotations)
+				val attrs = sourceAttributes(if (accessorRoutedTopLevelProperty(p)) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				init = init?.let { BirField.Value(it) } ?: BirField.Null, isConst = true.takeIf { p.isConst },
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly,
@@ -1120,7 +1120,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				companionStorageReadOnly = companionReceiver?.let { !p.isVar || p.isDelegated },
 				companionSetterVisibility = if (companionReceiver != null && p.isVar) p.setter?.let { visOf(it) } ?: visOf(p) else null,
 				companionGetterExplicitClrName = getterExplicitName, companionSetterExplicitClrName = setterExplicitName,
-				companionGetterDeclarationId = getterId, companionSetterDeclarationId = setterId)
+				companionGetterDeclarationId = getterId, companionSetterDeclarationId = setterId,
+				companionPropertyAttrs = if (companionReceiver != null) sourceAttributes(p.annotations).takeIf { it.isNotEmpty() } else null)
 		}
 		// Preserve every companion as a separate semantic declaration. Must run BEFORE body emission so every value/type
 		// use resolves to the same representation-neutral identity.

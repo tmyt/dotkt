@@ -25,7 +25,7 @@
         "declarationId": {"type": "string", "minLength": 1},
         "fieldProperty": {"$ref": "#/$defs/classifier"},
         "sites": {"type": "array", "items": {"$ref": "#/$defs/annotationSite"}},
-        "markerDependencyVisibility": {"enum": ["public", "protected", "internal", "private", "private_to_this", "local"]}}
+        "annotationDependencyVisibility": {"enum": ["public", "protected", "internal", "private", "private_to_this", "local"]}}
     },
     "annotationSite": {
       "x-dotkt-model": {"name": "SourceAnnotationSite"},
@@ -60,6 +60,7 @@
       "properties": {
         "getterFlags": {"type": "integer"}, "setterFlags": {"type": "integer"},
         "getterAnnotations": {"$ref": "#/$defs/annotations"}, "setterAnnotations": {"$ref": "#/$defs/annotations"},
+        "fieldAnnotations": {"$ref": "#/$defs/annotations"}, "delegateAnnotations": {"$ref": "#/$defs/annotations"},
         "setterParameter": {"$ref": "#/$defs/valueParameter"}
       }
     },

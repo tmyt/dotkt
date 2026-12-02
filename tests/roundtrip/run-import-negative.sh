@@ -33,6 +33,10 @@ grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fq "Old li
 	|| die "expected imported @Deprecated on the function: $(cat "$work/compiler.log")"
 grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fiq "preview API" \
 	|| die "expected imported opt-in enforcement on the function: $(cat "$work/compiler.log")"
+grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fiq "Private opt-in required" \
+	|| die "expected imported opt-in enforced by the private marker: $(cat "$work/compiler.log")"
+grep -F "LostDeclarationAnnotations.kt:" "$work/compiler.log" | grep -Fq "Old field-backed companion property" \
+	|| die "expected imported @Deprecated on the companion extension property: $(cat "$work/compiler.log")"
 
 grep -F "LeakedLayoutScope.kt:" "$work/compiler.log" | grep -Fq "cannot be called in this context with an implicit receiver" \
 	|| die "expected imported DSL scopes to hide the outer implicit receiver: $(cat "$work/compiler.log")"

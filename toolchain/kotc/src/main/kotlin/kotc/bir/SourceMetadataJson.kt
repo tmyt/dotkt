@@ -64,8 +64,8 @@ internal object SourceMetadataJson {
             sb.append(",\"fieldProperty\":")
             writeSourceClassifier(child, sb)
         }
-        value.markerDependencyVisibility?.let { child ->
-            sb.append(",\"markerDependencyVisibility\":")
+        value.annotationDependencyVisibility?.let { child ->
+            sb.append(",\"annotationDependencyVisibility\":")
             TypeNodeJson.writeString(child, sb)
         }
         sb.append('}')
@@ -179,6 +179,24 @@ internal object SourceMetadataJson {
         value.setterFlags?.let { child ->
             sb.append(",\"setterFlags\":")
             sb.append(child)
+        }
+        value.fieldAnnotations?.let { child ->
+            sb.append(",\"fieldAnnotations\":")
+            sb.append('[')
+            child.forEachIndexed { index, item ->
+                if (index > 0) sb.append(',')
+                writeSourceAnnotation(item, sb)
+            }
+            sb.append(']')
+        }
+        value.delegateAnnotations?.let { child ->
+            sb.append(",\"delegateAnnotations\":")
+            sb.append('[')
+            child.forEachIndexed { index, item ->
+                if (index > 0) sb.append(',')
+                writeSourceAnnotation(item, sb)
+            }
+            sb.append(']')
         }
         value.setterParameter?.let { child ->
             sb.append(",\"setterParameter\":")

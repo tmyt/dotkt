@@ -51,16 +51,15 @@ internal sealed class KotlinSourceMetadata
 
     public IEnumerable<string> Packages => _declarations.Select(declaration => declaration.PackageName);
 
-    // A public scope's marker can be private. K2 needs its actual declaration (and containing
-    // classifiers) for symbol lookup, without making it an accessible Kotlin API.
-    public Dictionary<TypeDefinitionHandle, string> HiddenMarkerDependencies(MetadataReader reader,
+    // K2 needs to resolve the annotation type and any containing classifiers without making them accessible APIs.
+    public Dictionary<TypeDefinitionHandle, string> HiddenAnnotationDependencies(MetadataReader reader,
         Func<TypeDefinitionHandle, (string Package, IReadOnlyList<string> Chain)> classifier)
     {
         var hidden = new Dictionary<TypeDefinitionHandle, string>();
-        var required = _classAnnotations.SelectMany(group => group).Where(scope => scope.MarkerDependencyVisibility != null)
+        var required = _classAnnotations.SelectMany(group => group).Where(scope => scope.AnnotationDependencyVisibility != null)
             .ToDictionary(scope => (scope.Classifier!.PackageName, string.Join('.', scope.Classifier.OwnerPath.Append(scope.Classifier.Name))),
-                scope => scope.MarkerDependencyVisibility!);
-        if (!required.Values.Any(visibility => visibility != "public")) return hidden;
+                scope => scope.AnnotationDependencyVisibility!);
+        if (required.Count == 0) return hidden;
         foreach (var handle in reader.TypeDefinitions)
         {
             if (PublicTypeCatalog.HasProjectedVisibility(reader, handle)) continue;
@@ -258,6 +257,10 @@ internal sealed class KotlinSourceMetadata
         property.PropertyAnnotation.Add(source.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
         property.PropertyGetterAnnotation.Add(accessors.GetterAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
         property.PropertySetterAnnotation.Add(accessors.SetterAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
+        if (accessors.FieldAnnotations is { } fields)
+            property.PropertyBackingFieldAnnotation.Add(fields.Select(annotation => ReadAnnotation(annotation, names)));
+        if (accessors.DelegateAnnotations is { } delegates)
+            property.PropertyDelegatedFieldAnnotation.Add(delegates.Select(annotation => ReadAnnotation(annotation, names)));
         property.PropertyExtensionReceiverAnnotation.Add(source.ReceiverAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
         return property;
     }

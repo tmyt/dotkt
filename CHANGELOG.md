@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve retained Kotlin declaration annotations across DLL imports, including deprecation, opt-in, DSL markers, and annotations used by compiler plugins; emit representable CLR attributes at their actual sites (#2176).
+
 ## 0.9.37 (2026-12-02)
 
 - `kotlin.clr.expr { … }` quotes supported Kotlin lambda literals as ordinary CLR expression trees for APIs such as LINQ (#1949).

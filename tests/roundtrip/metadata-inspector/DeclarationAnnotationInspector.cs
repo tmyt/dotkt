@@ -60,6 +60,7 @@ internal static class DeclarationAnnotationInspector
         var (fieldFragment, field) = fragments.SelectMany(f => f.Package.Property.Select(p => (f, p)))
             .Single(item => Name(item.f, item.p.Name) == "FIELD_BACKED");
         RequireSite(fieldFragment, field.PropertyAnnotation, "field-backed property");
+        RequireSite(fieldFragment, field.PropertyBackingFieldAnnotation, "static backing field");
     }
 
     private static void VerifyPhysical(string path)
@@ -116,6 +117,9 @@ internal static class DeclarationAnnotationInspector
         RequireSite(accessors.Setter, "setter");
         RequireSite(md.GetMethodDefinition(accessors.Setter).GetParameters().Single(h => md.GetParameter(h).SequenceNumber == 1), "setter parameter");
         RequireSite(Find("ImportedSerialTag"), "from declaration", "SerializationContract");
+        var staticField = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetFields()
+            .Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "FIELD_BACKED");
+        RequireSite(staticField, "static backing field");
         var enumEntry = md.GetTypeDefinition(Find("AnnotatedEntry")).GetFields()
             .Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "MARKED");
         RequireSite(enumEntry, "enum entry");

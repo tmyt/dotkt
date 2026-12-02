@@ -97,7 +97,7 @@ def validate_source_declarations(kind, value, path, report):
 
     def declaration(node, where):
         if kind == "declarationAnnotations":
-            if not shape(node, where, ("sites",), ("classifier", "declarationId", "fieldProperty", "markerDependencyVisibility")):
+            if not shape(node, where, ("sites",), ("classifier", "declarationId", "fieldProperty", "annotationDependencyVisibility")):
                 return
             keys = [key for key in ("classifier", "declarationId", "fieldProperty") if key in node]
             if len(keys) != 1:
@@ -108,9 +108,9 @@ def validate_source_declarations(kind, value, path, report):
                 text(node[key], where + "/" + key, True)
             else:
                 classifier(node[key], where + "/" + key)
-            if "markerDependencyVisibility" in node and (key != "classifier" or node["markerDependencyVisibility"] not in (
+            if "annotationDependencyVisibility" in node and (key != "classifier" or node["annotationDependencyVisibility"] not in (
                     "public", "protected", "internal", "private", "private_to_this", "local")):
-                error(where + "/markerDependencyVisibility", "invalid marker dependency visibility")
+                error(where + "/annotationDependencyVisibility", "invalid annotation dependency visibility")
 
             def site(child, p):
                 if not shape(child, p, ("site", "annotations"), ("index", "name")):

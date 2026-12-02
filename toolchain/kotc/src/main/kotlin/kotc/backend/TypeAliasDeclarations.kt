@@ -16,14 +16,13 @@ import kotc.bir.SourceTypeAlias
 import kotc.bir.SourceTypeArgument
 import kotc.bir.SourceTypeParameter
 import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataFrontendPipelineArtifact
+import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.fir.pipeline.Fir2KlibMetadataSerializer
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
-import org.jetbrains.kotlin.fir.declarations.hasAnnotation
 import org.jetbrains.kotlin.name.ClassId
-import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
 import org.jetbrains.kotlin.library.metadata.KlibMetadataProtoBuf
 import org.jetbrains.kotlin.metadata.ProtoBuf
@@ -40,7 +39,7 @@ internal object TypeAliasDeclarations {
     data class Headers(val aliases: Map<String, List<SourceTypeAlias>> = emptyMap(),
                        val annotations: Map<String, List<SourceDeclarationAnnotations>> = emptyMap())
 
-    fun collect(frontend: MetadataFrontendPipelineArtifact, result: Fir2IrActualizedResult): Headers {
+    fun collect(frontend: MetadataFrontendPipelineArtifact, result: Fir2IrActualizedResult, captureAnnotations: Boolean): Headers {
 
         // Nested aliases need not survive Fir2Ir as IrTypeAlias children. Their resolved FIR declaration, rather
         // than executable IR containment, is the authority for whether a file owns declaration metadata.
@@ -51,29 +50,31 @@ internal object TypeAliasDeclarations {
         )
         val declarations = linkedMapOf<String, List<SourceTypeAlias>>()
         val annotations = linkedMapOf<String, List<SourceDeclarationAnnotations>>()
-        val dslMarker = ClassId.topLevel(FqName("kotlin.DslMarker"))
+        val additional = if (captureAnnotations) result.components.annotationsFromPluginRegistrar.createAdditionalMetadataProvider() else null
         serializer.forEachFile { _, source, firFile, _, packageName ->
             val path = source.canonicalPath
             if (path !in sources) return@forEachFile
-            val session = firFile.moduleData.session
-            val markerDependencies = mutableSetOf<ClassId>()
+            val annotationDependencies = mutableSetOf<ClassId>()
             var hasAliases = false
             var hasClassifierAnnotations = false
             fun visit(declarations: List<FirDeclaration>) {
                 for (klass in declarations) {
                     if (klass is FirTypeAlias) hasAliases = true
                     if (klass !is FirRegularClass) continue
-                    if (klass.annotations.isNotEmpty() || klass.typeParameters.any { it.symbol.fir.annotations.isNotEmpty() } ||
-                        klass.declarations.any { it is FirEnumEntry && it.annotations.isNotEmpty() }) hasClassifierAnnotations = true
-                    if (klass.hasAnnotation(dslMarker, session)) {
-                        // K2 resolves the annotation class, even if it and its owners are source-private.
-                        generateSequence(klass.symbol.classId) { it.outerClassId }.forEach(markerDependencies::add)
+                    if (captureAnnotations) {
+                        if (klass.annotations.isNotEmpty() || additional?.hasGeneratedAnnotationsFor(klass) == true ||
+                            klass.typeParameters.any { it.symbol.fir.annotations.isNotEmpty() } ||
+                            klass.declarations.any { it is FirEnumEntry && it.annotations.isNotEmpty() }) hasClassifierAnnotations = true
+                        if (klass.classKind == ClassKind.ANNOTATION_CLASS) {
+                            // An annotation's type and its enclosing classifiers must resolve even when non-public.
+                            generateSequence(klass.symbol.classId) { it.outerClassId }.forEach(annotationDependencies::add)
+                        }
                     }
                     visit(klass.declarations)
                 }
             }
             visit(firFile.declarations)
-            if (hasClassifierAnnotations || hasAliases) {
+            if (hasClassifierAnnotations || annotationDependencies.isNotEmpty() || hasAliases) {
                 val fragment = serializer.serializeSingleFileMetadata(firFile)
                 val resolver = NameResolverImpl(fragment.strings, fragment.qualifiedNames)
                 val projection = Projection(resolver)
@@ -85,11 +86,11 @@ internal object TypeAliasDeclarations {
                 for (owner in fragment.class_List) {
                     val identity = projection.classifier(owner.fqName)
                     val classId = ClassId.fromString(resolver.getQualifiedClassName(owner.fqName))
-                    val dependency = classId in markerDependencies
-                    val sites = projection.classSites(owner)
+                    val dependency = classId in annotationDependencies && Flags.VISIBILITY.get(owner.flags) != ProtoBuf.Visibility.PUBLIC
+                    val sites = if (captureAnnotations) projection.classSites(owner) else emptyList()
                     if (sites.isNotEmpty() || dependency) fileAnnotations += SourceDeclarationAnnotations(
                         classifier = identity, sites = sites,
-                        markerDependencyVisibility = if (dependency) Flags.VISIBILITY.get(owner.flags).name.lowercase() else null)
+                        annotationDependencyVisibility = if (dependency) Flags.VISIBILITY.get(owner.flags).name.lowercase() else null)
                     val ownerPath = identity.ownerPath + identity.name
                     val types = TypeTable(owner.typeTable)
                     for (alias in owner.typeAliasList)
@@ -254,6 +255,10 @@ internal object TypeAliasDeclarations {
                     setterAnnotations = source.setterAnnotationList.ifEmpty {
                         source.getExtension(KlibMetadataProtoBuf.propertySetterAnnotation)
                     }.map(::annotation),
+                    fieldAnnotations = source.getExtension(KlibMetadataProtoBuf.propertyBackingFieldAnnotation)
+                        .takeIf { it.isNotEmpty() }?.map(::annotation),
+                    delegateAnnotations = source.getExtension(KlibMetadataProtoBuf.propertyDelegatedFieldAnnotation)
+                        .takeIf { it.isNotEmpty() }?.map(::annotation),
                     setterParameter = source.setterValueParameter.takeIf { source.hasSetterValueParameter() }?.let { value(it, types) },
                 ),
             )

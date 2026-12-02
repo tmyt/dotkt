@@ -1517,7 +1517,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private readonly string _definitionPath;
     private readonly MetadataAttributes _attrs;
     private readonly KotlinSourceMetadata _sourceMetadata;
-    private readonly Dictionary<TypeDefinitionHandle, string> _hiddenDslMarkerDependencies;
+    private readonly Dictionary<TypeDefinitionHandle, string> _hiddenAnnotationDependencies;
     private readonly SourceInterfaceViews _sourceViews;
     private readonly ArityNames _arityNames;
     private readonly DelegateReferenceCatalog _delegateCatalog;
@@ -1611,7 +1611,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             HandleKind.Parameter);
         ValidateKotlinExtensionReceiverCarriers();
         _arityNames = arityNames;
-        _hiddenDslMarkerDependencies = _sourceMetadata.HiddenMarkerDependencies(md, KotlinDefinitionPath);
+        _hiddenAnnotationDependencies = _sourceMetadata.HiddenAnnotationDependencies(md, KotlinDefinitionPath);
         _externalSignatureDecoders = new ExternalSignatureDecoderCache(inheritedArityClashes);
         _delegateCatalog = delegateCatalog;
         _companionCatalog = companionCatalog;
@@ -1768,7 +1768,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var visible = _md.TypeDefinitions
             .Select(h => (Handle: h, Definition: _md.GetTypeDefinition(h)))
             .Where(x => x.Definition.GetDeclaringType().IsNil &&
-                (_hiddenDslMarkerDependencies.ContainsKey(x.Handle) || PublicTypeCatalog.HasProjectedVisibility(_md, x.Handle)))
+                (_hiddenAnnotationDependencies.ContainsKey(x.Handle) || PublicTypeCatalog.HasProjectedVisibility(_md, x.Handle)))
             .Where(x => !_physicalCompanionCarriers.Contains(x.Handle))
             .Where(x => !_existentialCarriers.Contains(x.Handle))
             .Where(x => !_genericStaticCarriers.ContainsKey(x.Handle))
@@ -1876,7 +1876,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ReadNestedClasses(handle, klass, fragment, names, signatures);
                 if (_genericStaticCarrierByOwner.TryGetValue(handle, out var staticCarrier))
                     ReadNestedClasses(staticCarrier, klass, fragment, names, signatures);
-                if (!_hiddenDslMarkerDependencies.ContainsKey(handle))
+                if (!_hiddenAnnotationDependencies.ContainsKey(handle))
                 {
                     ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
                     ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
@@ -2276,7 +2276,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (clrVisibility is TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem
             || _protectedStaticNested.Contains(handle))
             result.Flags = Flags.AsProtected(result.Flags);
-        if ((_hiddenDslMarkerDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
+        if ((_hiddenAnnotationDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
         result.ClassAnnotation.Add(ClrExternalAnnotation(names, handle));
         if (isAnnotation)
@@ -5488,7 +5488,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // declaration may itself have a user-authored CompilerGenerated attribute.
             var generated = _attrs.IsDotKtAssembly && _attrs.Has(childHandle,
                 "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false);
-            if (!_hiddenDslMarkerDependencies.ContainsKey(childHandle) &&
+            if (!_hiddenAnnotationDependencies.ContainsKey(childHandle) &&
                 (!PublicTypeCatalog.HasProjectedVisibility(_md, childHandle) ||
                 (generated && _attrs.SourceTypeVisibility(childHandle) != "internal")))
                 continue;

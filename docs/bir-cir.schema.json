@@ -767,7 +767,8 @@
         "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "companionMemberKind": { "type": "string" }, "companionSourceName": { "type": "string" },
         "companionPropertyMutable": { "type": "boolean" }, "companionStorageReadOnly": { "type": "boolean" }, "companionSetterVisibility": { "type": "string" },
         "companionGetterExplicitClrName": { "type": "string" }, "companionSetterExplicitClrName": { "type": "string" },
-        "companionGetterDeclarationId": { "type": "string" }, "companionSetterDeclarationId": { "type": "string" }
+        "companionGetterDeclarationId": { "type": "string" }, "companionSetterDeclarationId": { "type": "string" },
+        "companionPropertyAttrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }
       },
       "required": ["name", "type"], "additionalProperties": false
     },

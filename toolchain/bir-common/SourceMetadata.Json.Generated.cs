@@ -118,7 +118,7 @@ public static class SourceMetadataJson
         SourceClassifier? classifier = default;
         string? declarationId = default;
         SourceClassifier? fieldProperty = default;
-        string? markerDependencyVisibility = default;
+        string? annotationDependencyVisibility = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -142,16 +142,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 8UL);
                     sites = ReadArray(ref reader, ReadSourceAnnotationSite);
                     break;
-                case "markerDependencyVisibility":
+                case "annotationDependencyVisibility":
                     Seen(ref seen, 16UL);
-                    markerDependencyVisibility = ReadString(ref reader);
+                    annotationDependencyVisibility = ReadString(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 8UL) != 8UL) throw new FormatException();
-        return new SourceDeclarationAnnotations(sites!, classifier, declarationId, fieldProperty, markerDependencyVisibility);
+        return new SourceDeclarationAnnotations(sites!, classifier, declarationId, fieldProperty, annotationDependencyVisibility);
     }
 
     private static void WriteSourceDeclarationAnnotations(Utf8JsonWriter writer, SourceDeclarationAnnotations value)
@@ -179,10 +179,10 @@ public static class SourceMetadataJson
             WriteSourceAnnotationSite(writer, item);
         }
         writer.WriteEndArray();
-        if (value.MarkerDependencyVisibility is { } markerDependencyVisibility)
+        if (value.AnnotationDependencyVisibility is { } annotationDependencyVisibility)
         {
-            writer.WritePropertyName("markerDependencyVisibility");
-            writer.WriteStringValue(markerDependencyVisibility);
+            writer.WritePropertyName("annotationDependencyVisibility");
+            writer.WriteStringValue(annotationDependencyVisibility);
         }
         writer.WriteEndObject();
     }
@@ -404,6 +404,8 @@ public static class SourceMetadataJson
         SourceAnnotation[]? setterAnnotations = default;
         int? getterFlags = default;
         int? setterFlags = default;
+        SourceAnnotation[]? fieldAnnotations = default;
+        SourceAnnotation[]? delegateAnnotations = default;
         SourceValueParameter? setterParameter = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
@@ -428,8 +430,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 8UL);
                     setterAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
                     break;
-                case "setterParameter":
+                case "fieldAnnotations":
                     Seen(ref seen, 16UL);
+                    fieldAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
+                    break;
+                case "delegateAnnotations":
+                    Seen(ref seen, 32UL);
+                    delegateAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
+                    break;
+                case "setterParameter":
+                    Seen(ref seen, 64UL);
                     setterParameter = ReadSourceValueParameter(ref reader);
                     break;
                 default: throw new FormatException();
@@ -437,7 +447,7 @@ public static class SourceMetadataJson
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 12UL) != 12UL) throw new FormatException();
-        return new SourcePropertyAccessors(getterAnnotations!, setterAnnotations!, getterFlags, setterFlags, setterParameter);
+        return new SourcePropertyAccessors(getterAnnotations!, setterAnnotations!, getterFlags, setterFlags, fieldAnnotations, delegateAnnotations, setterParameter);
     }
 
     private static void WriteSourcePropertyAccessors(Utf8JsonWriter writer, SourcePropertyAccessors value)
@@ -467,6 +477,26 @@ public static class SourceMetadataJson
             WriteSourceAnnotation(writer, item);
         }
         writer.WriteEndArray();
+        if (value.FieldAnnotations is { } fieldAnnotations)
+        {
+            writer.WritePropertyName("fieldAnnotations");
+            writer.WriteStartArray();
+            foreach (var item in fieldAnnotations)
+            {
+                WriteSourceAnnotation(writer, item);
+            }
+            writer.WriteEndArray();
+        }
+        if (value.DelegateAnnotations is { } delegateAnnotations)
+        {
+            writer.WritePropertyName("delegateAnnotations");
+            writer.WriteStartArray();
+            foreach (var item in delegateAnnotations)
+            {
+                WriteSourceAnnotation(writer, item);
+            }
+            writer.WriteEndArray();
+        }
         if (value.SetterParameter is { } setterParameter)
         {
             writer.WritePropertyName("setterParameter");

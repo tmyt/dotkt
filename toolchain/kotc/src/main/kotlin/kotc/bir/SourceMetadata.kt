@@ -19,7 +19,7 @@ data class SourceDeclarationAnnotations(
     val declarationId: String? = null,
     val fieldProperty: SourceClassifier? = null,
     val sites: List<SourceAnnotationSite>,
-    val markerDependencyVisibility: String? = null
+    val annotationDependencyVisibility: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = SourceMetadataJson.write(this, output)
 }
@@ -53,6 +53,8 @@ data class SourcePropertyAccessors(
     val setterFlags: Int? = null,
     val getterAnnotations: List<SourceAnnotation>,
     val setterAnnotations: List<SourceAnnotation>,
+    val fieldAnnotations: List<SourceAnnotation>? = null,
+    val delegateAnnotations: List<SourceAnnotation>? = null,
     val setterParameter: SourceValueParameter? = null
 )
 

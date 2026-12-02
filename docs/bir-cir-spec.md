@@ -115,9 +115,9 @@ are defined. Declaration metadata survives reference-body stripping.
 BIR roots may carry `declarationAnnotations`: IR-independent Kotlin annotation applications
 with the arguments and semantic targets retained by the frontend. A Kotlin classifier, callable
 declaration ID, or receiverless field-backed property identifies the source declaration.
-Annotation sites distinguish properties, accessors, parameters and enum entries. A DSL marker and
-its containing classifiers also carry source visibility so import can resolve even a private
-marker without exposing it to user code. bir2cir publishes each record as a repeatable
+Annotation sites distinguish properties, accessors, parameters and enum entries. A non-public
+annotation type and its enclosing classifiers carry source visibility so import can resolve the
+type without exposing it to user code. bir2cir publishes each record as a repeatable
 `KotlinSourceAnnotationsAttribute` on the assembly using the normal MessagePack and Release
 compression policy. The record survives reference assembly emission independently of whether
 the CLI can encode the original annotation as a custom attribute.

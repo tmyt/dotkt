@@ -30,6 +30,17 @@ fun oldApi() {}
 @PreviewMarker
 fun riskyApi() {}
 
+@RequiresOptIn(message = "Private opt-in required")
+private annotation class PrivatePreview
+
+@PrivatePreview
+fun privatePreviewApi() {}
+
+class AnnotationHost
+
+@Deprecated("Old field-backed companion property", level = DeprecationLevel.ERROR)
+companion val AnnotationHost.legacy: Int = 1
+
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.ANNOTATION_CLASS)
 annotation class SerializationContract(val name: String)
@@ -59,7 +70,8 @@ class AnnotatedDeclaration<@DeclarationSite("class type parameter") T>
     fun <@DeclarationSite("function type parameter") U> get(@DeclarationSite("function parameter") x: U): U = x
 }
 
-@DeclarationSite("field-backed property")
+@property:DeclarationSite("field-backed property")
+@field:DeclarationSite("static backing field")
 const val FIELD_BACKED = 7
 
 enum class AnnotatedEntry { @DeclarationSite("enum entry") MARKED, UNMARKED }

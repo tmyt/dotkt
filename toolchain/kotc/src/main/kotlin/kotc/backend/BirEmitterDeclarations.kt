@@ -161,7 +161,7 @@ internal fun BirEmitter.sourceStaticPropertyFields(klass: IrClass): List<BirFiel
 			val routed = p.getter != null && !p.isConst && !isClrField(p)
 			val v = if (routed) "private" else visOf(p)
 			val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
-			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + p.annotations)
+			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				kotlinStatic = true.takeIf { isKotlinStaticProperty(p) }, init = init?.let { BirField.Value(it) } ?: BirField.Null,
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly, isConst = true.takeIf { p.isConst },
@@ -1067,7 +1067,8 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		val routed = p.getter != null && !p.isConst && !isClrField(p)
 		val visibility = if (routed) "private" else visOf(p)
 		val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
-		val attrs = sourceAttributes(if (routed || klass.declaresClrClassAbi()) bf.annotations else bf.annotations + p.annotations)
+		val attrs = sourceAttributes(if (routed || klass.declaresClrClassAbi()) bf.annotations
+			else bf.annotations + propertyBindingAnnotations(p))
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs)
@@ -1727,7 +1728,7 @@ internal fun IrConstructorCall.isClrAttributeNamedArgument(): Boolean =
 
 // Compiler binding and visibility directives govern the accessor MethodDef even when written on the
 // Kotlin property. Ordinary property annotations belong to the property, never to its getter or setter.
-private fun propertyBindingAnnotations(property: IrProperty): List<IrConstructorCall> = property.annotations.filter {
+internal fun propertyBindingAnnotations(property: IrProperty): List<IrConstructorCall> = property.annotations.filter {
 	val name = it.type.classFqName?.asString()
 	name == "kotlin.PublishedApi" || name?.startsWith("kotlin.clr.") == true
 }
