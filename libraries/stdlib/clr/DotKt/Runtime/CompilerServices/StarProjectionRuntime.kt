@@ -1642,6 +1642,8 @@ internal fun mutableCollectionCountErased(receiver: Any): Int = try {
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
+@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
     val slots = receiver as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)
@@ -1756,6 +1758,7 @@ internal fun mutableListInsertErased(receiver: Any, index: Int, element: Any?, s
 }
 
 @PublishedApi
+@kotlin.clr.ClrRetainMethodMetadata("RemoveAt(System.Int32)", System.Collections.Generic.IList::class)
 internal fun mutableListRemoveAtErased(receiver: Any, index: Int, sourceWitness: Any? = null) {
     val view = erasedMutableListView(receiver, sourceWitness)
     if (view == null && receiver is StarProjectionRawList && !rawListIsMapStorage(receiver)) {
