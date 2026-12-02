@@ -2610,8 +2610,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                         (MethodAttributes.Static | MethodAttributes.SpecialName) &&
                         (def.GetGenericParameters().Count != 0 || clrMethodName is "op_Equality" or "op_Inequality"))
                         ProjectStaticOwnerParameters(handle, methodHandle, function, names, signatures, context);
-                    ApplyPInvokeProjection(method, function, names);
                 }
+                ApplyPInvokeProjection(method, function, names);
                 // Function projection can erase the distinction between a delegate
                 // returning a Unit value and one returning void. Keep the declaration
                 // identity independent of the Kotlin signature used for adaptation.
@@ -5662,8 +5662,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 RestoreErasedMethodBounds(methodHandle, function.TypeParameter, signatures);
                 ApplySourceFunctionPriority(function, kotlinFlags, names);
-                ApplyPInvokeProjection(method, function, names);
             }
+            ApplyPInvokeProjection(method, function, names);
             function.FunctionAnnotation.Add(ClrExternalAnnotation(names, handle));
             if (declarationIdentity is { } identity)
                 function.FunctionAnnotation.Add(
@@ -6607,6 +6607,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         return annotation;
     }
 
+    internal const string PInvokeAnnotationName = "System.Runtime.InteropServices.DllImportAttribute";
+
     private void ApplyPInvokeProjection(MethodDefinition method, Function function, NameTable names)
     {
         var import = method.GetImport();
@@ -6620,7 +6622,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         function.Flags |= (1 << 0) | (1 << 12); // HAS_ANNOTATIONS + IS_EXTERNAL
         var annotation = new Annotation
         {
-            Id = names.Class("System.Runtime.InteropServices.DllImportAttribute"),
+            Id = names.Class(PInvokeAnnotationName),
         };
         AddStringAnnotationArgument(
             annotation,
@@ -6703,6 +6705,10 @@ internal sealed partial class AssemblyScanner : IDisposable
             MethodImportAttributes.ThrowOnUnmappableCharEnable,
             MethodImportAttributes.ThrowOnUnmappableCharDisable,
             methodName);
+        // The MethodDef and ImplMap own this directive, including defaults that the producer lowered.
+        // A pre-plugin source signature may already contain its unexpanded annotation application.
+        for (var index = function.FunctionAnnotation.Count - 1; index >= 0; --index)
+            if (function.FunctionAnnotation[index].Id == annotation.Id) function.FunctionAnnotation.RemoveAt(index);
         function.FunctionAnnotation.Add(annotation);
     }
 

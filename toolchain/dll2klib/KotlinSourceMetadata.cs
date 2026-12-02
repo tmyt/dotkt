@@ -138,12 +138,19 @@ internal sealed class KotlinSourceMetadata
             annotations.FirstOrDefault(annotation => annotation.Id == identityClass) is { } identity
                 ? _callableAnnotations.GetValueOrDefault(names.StringValue(identity.Argument[0].Value.StringValue))
                 : null;
+        var pinvokeClass = names.Class(AssemblyScanner.PInvokeAnnotationName);
         foreach (var function in fragment.Package.Function.Concat(fragment.Class.SelectMany(klass => klass.Function)))
             if (For(function.FunctionAnnotation) is { } record)
                 foreach (var site in record.Sites)
                     switch (site.Site)
                     {
-                        case "declaration": Add(function.FunctionAnnotation, site, names); function.Flags |= 1; break;
+                        case "declaration":
+                            // An external function's projected import directive is already normalized from ImplMap.
+                            var nativeImport = (function.Flags & (1 << 12)) != 0 &&
+                                function.FunctionAnnotation.Any(annotation => annotation.Id == pinvokeClass);
+                            Add(function.FunctionAnnotation, site, names, nativeImport ? pinvokeClass : null);
+                            function.Flags |= 1;
+                            break;
                         case "receiver": Add(function.FunctionExtensionReceiverAnnotation, site, names); break;
                         case "valueParameter": AddParameter(function.ValueParameter.ElementAtOrDefault(site.Index!.Value), site, names); break;
                         case "contextParameter": AddParameter(function.ContextParameter.ElementAtOrDefault(site.Index!.Value), site, names); break;
@@ -194,11 +201,13 @@ internal sealed class KotlinSourceMetadata
             }
     }
 
-    private static void Add(RepeatedField<Annotation> target, SourceAnnotationSite site, NameTable names)
+    private static void Add(RepeatedField<Annotation> target, SourceAnnotationSite site, NameTable names,
+        int? bindingOwnedClassifier = null)
     {
         // The source record is authoritative for its annotations, including repeatable applications.
         // Preserve unrelated compiler bindings already projected onto this declaration.
-        var declared = site.Annotations.Select(annotation => ReadAnnotation(annotation, names)).ToArray();
+        var declared = site.Annotations.Select(annotation => ReadAnnotation(annotation, names))
+            .Where(annotation => annotation.Id != bindingOwnedClassifier).ToArray();
         if (target.Count != 0)
         {
             var classifiers = declared.Select(annotation => annotation.Id).ToHashSet();
