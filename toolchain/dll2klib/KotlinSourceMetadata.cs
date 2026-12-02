@@ -59,7 +59,7 @@ internal sealed class KotlinSourceMetadata
         var required = _classAnnotations.SelectMany(group => group).Where(scope => scope.AnnotationDependencyVisibility != null)
             .ToDictionary(scope => (scope.Classifier!.PackageName, string.Join('.', scope.Classifier.OwnerPath.Append(scope.Classifier.Name))),
                 scope => scope.AnnotationDependencyVisibility!);
-        if (required.Count == 0) return hidden;
+        if (!required.Values.Any(visibility => visibility != "public")) return hidden;
         foreach (var handle in reader.TypeDefinitions)
         {
             if (PublicTypeCatalog.HasProjectedVisibility(reader, handle)) continue;

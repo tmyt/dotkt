@@ -86,7 +86,8 @@ internal object TypeAliasDeclarations {
                 for (owner in fragment.class_List) {
                     val identity = projection.classifier(owner.fqName)
                     val classId = ClassId.fromString(resolver.getQualifiedClassName(owner.fqName))
-                    val dependency = classId in annotationDependencies && Flags.VISIBILITY.get(owner.flags) != ProtoBuf.Visibility.PUBLIC
+                    // A public nested annotation is not effectively public under a hidden enclosing classifier.
+                    val dependency = classId in annotationDependencies
                     val sites = if (captureAnnotations) projection.classSites(owner) else emptyList()
                     if (sites.isNotEmpty() || dependency) fileAnnotations += SourceDeclarationAnnotations(
                         classifier = identity, sites = sites,
