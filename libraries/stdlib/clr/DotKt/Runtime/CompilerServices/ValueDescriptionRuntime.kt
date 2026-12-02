@@ -15,10 +15,12 @@ import kotlin.collections.nativeMapDescriptionView
 private val descriptionSlot = (Any::class as System.Type).GetMethod("ToString", 0, System.Type.EmptyTypes)!!
 private val descriptionDelegateType = (System.Func1<String> { "" } as System.Object).GetType()
 private val valueDescriptionSlot = (System.ValueType::class as System.Type).GetMethod("ToString", 0, System.Type.EmptyTypes)!!
+private val exceptionDescriptionSlot = (Throwable::class as System.Type).GetMethod("ToString", 0, System.Type.EmptyTypes)!!
 
 private const val DESCRIPTION_NATIVE = -1
 private const val DESCRIPTION_COLLECTION = 0
 private const val DESCRIPTION_MAP = 1
+private const val DESCRIPTION_EXCEPTION = 2
 
 @kotlin.clr.ClrTypeAlias("System.Object")
 private interface NativeValueDescription {
@@ -85,7 +87,7 @@ private fun descriptionPlan(value: Any): DescriptionPlan {
             return native
         }
     val declaring = selected.DeclaringType!!
-    var plan = DescriptionPlan(DESCRIPTION_NATIVE)
+    var plan = DescriptionPlan(if (selected == exceptionDescriptionSlot) DESCRIPTION_EXCEPTION else DESCRIPTION_NATIVE)
     for (candidate in defaultDescriptions) {
         // Generic constructions share their default body declaration, not an
         // object or formatting result. The actual source body owns iteration.
@@ -163,6 +165,14 @@ private fun descriptionCursor(value: Any, view: StarProjectionType?, map: Boolea
     return DescriptionCursor(cursor as ClrRawEnumerator, projectedEnumeratorCurrent(cursor, get), map)
 }
 
+// CLR's default formatter also walks the stack and inner exceptions. Kotlin's
+// value description is only the runtime type and the nullable message.
+private fun defaultExceptionDescription(value: System.Exception): String {
+    val name = value.GetType().ToString()
+    val message = value.Message
+    return if (message == null) name else "$name: $message"
+}
+
 private class DescriptionContext {
     private var active: System.Collections.Generic.Dictionary<Any, Boolean>? = null
 
@@ -186,6 +196,7 @@ private class DescriptionContext {
         if (active?.TryGetValue(value, byref(activeMap)) == true) return cycle(activeMap)
         val plan = descriptionPlan(value)
         if (plan.kind == DESCRIPTION_NATIVE) return (value as NativeValueDescription).description()
+        if (plan.kind == DESCRIPTION_EXCEPTION) return defaultExceptionDescription(value as System.Exception)
         // The source declaration owns its default body and iteration. Calling
         // that body once also retains native face reimplementation inside it.
         // Its ordinary child descriptions re-enter this same dynamic extent.
