@@ -53,6 +53,8 @@ sealed partial class TypedCirProjection
         BirInstanceOrNull node => ProjectCirIsInstanceReference(node),
         BirClassReference node => ProjectCirClassReference(node),
         BirMethodDefinition node => ProjectCirMethodDefinition(node),
+        BirConstructedMethodInfo node => ProjectCirConstructedMethodInfo(node),
+        BirLocalFieldInfo node => ProjectCirLocalFieldInfo(node),
         BirRuntimeClass node => ProjectCirGetType(node),
         BirDefaultValue node => ProjectCirDefault(node),
         BirConditional node => ProjectCirConditional(node),
@@ -1021,6 +1023,27 @@ sealed partial class TypedCirProjection
         return new CirMethodDefinition
         {
             MemberRef = Require(value.MemberRef),
+            FromHandleRef = Require(value.FromHandleRef),
+        };
+    }
+
+    internal CirConstructedMethodInfo ProjectCirConstructedMethodInfo(BirConstructedMethodInfo value)
+    {
+        return new CirConstructedMethodInfo
+        {
+            MemberRef = Require(value.MemberRef),
+            TypeArgs = Require(value.TypeArgs).Select(item0 => item0).ToArray(),
+            FromHandleRef = Require(value.FromHandleRef),
+        };
+    }
+
+    internal CirLocalFieldInfo ProjectCirLocalFieldInfo(BirLocalFieldInfo value)
+    {
+        return new CirLocalFieldInfo
+        {
+            Owner = Require(value.Owner),
+            Name = Require(value.Name),
+            FieldType = Require(value.FieldType),
             FromHandleRef = Require(value.FromHandleRef),
         };
     }

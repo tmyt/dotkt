@@ -1014,6 +1014,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// named `stackBuffer` is not mistaken for the intrinsic.
 	if (callee.fqNameWhenAvailable?.asString() == "kotlin.clr.stackBuffer")
 		return emitStackBuffer(call)
+	if (callee.isExpressionQuoteIntrinsic())
+		return emitExpressionQuote(call)
 	fun eventOwnerType(p: IrProperty, recv: IrExpression?): TypeNode {
 		val declaration = if (p.isFakeOverride)
 			p.getter?.resolveFakeOverride()?.correspondingPropertySymbol?.owner ?: p

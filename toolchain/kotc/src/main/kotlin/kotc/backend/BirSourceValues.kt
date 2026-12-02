@@ -34,7 +34,7 @@ internal fun BirExpression.yieldsNullAtJoin(): Boolean = when (this) {
     is BirUnsupportedExpression, is BirInlineLambda, is BirStackAllocation,
     is BirStackGet, is BirStackSet, is BirStackAsSpan, is BirEventGet, is BirEventRaise,
     is BirNewClosure, is BirNewDelegate, is BirNewSuspendLambda, is BirSamConversion, is BirNewSam,
-    is BirDefaultCarrier -> false
+    is BirDefaultCarrier, is BirExpressionQuote -> false
 }
 
 /** The result is the only pass-through value; statements contribute only effects. */

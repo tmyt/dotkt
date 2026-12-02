@@ -155,6 +155,7 @@ verify-integration: toolchain stdlib ## independent MSBuild/target/ABI/policy ga
 	+$(MAKE) verify-msbuild
 	+$(MAKE) verify-target-universe
 	+$(MAKE) verify-csharp14-extension-abi
+	bash tests/special/expression-quote/run.sh
 	+$(MAKE) verify-pinvoke
 	+$(MAKE) dll2klib-e2e
 	+$(MAKE) verify-gate-selection

@@ -135,6 +135,33 @@ sealed partial class Emitter
         return result;
     }
 
+    Type EmitConstructedMethodInfo(CirConstructedMethodInfo e)
+    {
+        var method = RequiredRef<MethodInfo>(e.MemberRef, "constructed method token");
+        if (method.GetGenericArguments().Length != e.TypeArgs.Length || method.DeclaringType.IsGenericTypeDefinition)
+            throw new InvalidOperationException("ilemit: constructed method token has an incomplete declaring or method frame");
+        if (e.TypeArgs.Length != 0)
+            method = ConstructedMethod(method, e.TypeArgs.Select(MapType).ToArray());
+        EmitMethod(_il, OpCodes.Ldtoken, method);
+        _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
+        EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructed method handle conversion"));
+        var result = Bcl("System.Reflection.MethodInfo");
+        _il.Emit(OpCodes.Castclass, result);
+        return result;
+    }
+
+    Type EmitLocalFieldInfo(CirLocalFieldInfo e)
+    {
+        var field = ResolveLocalField(ParseOwnerSlot(e.Owner), e.Name, out var physical, "local field token");
+        if (!SameEmittedType(physical, MapType(e.FieldType)) || field.DeclaringType.IsGenericTypeDefinition)
+            throw new InvalidOperationException("ilemit: local field token does not match its physical field type");
+        EmitField(_il, OpCodes.Ldtoken, field);
+        _il.Emit(OpCodes.Ldtoken, field.DeclaringType);
+        var conversion = RequiredRef<MethodInfo>(e.FromHandleRef, "local field handle conversion");
+        EmitMethod(_il, OpCodes.Call, conversion);
+        return conversion.ReturnType;
+    }
+
     Type EmitNativeClrEnumValue(CirEnumValue e)
     {
         if (e.PhysicalValue.IsPresent && e.Underlying.IsPresent)

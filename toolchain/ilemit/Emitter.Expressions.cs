@@ -576,6 +576,10 @@ sealed partial class Emitter
             {
                 return EmitClrMethodDefinition(e);
             }
+            case CirConstructedMethodInfo e:
+                return EmitConstructedMethodInfo(e);
+            case CirLocalFieldInfo e:
+                return EmitLocalFieldInfo(e);
             case CirGetType e:
             {
                 return EmitNativeClrGetType(e);

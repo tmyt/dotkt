@@ -216,8 +216,75 @@
         { "$ref": "#/$defs/birEventRaise" }, { "$ref": "#/$defs/birNewDelegate" },
         { "$ref": "#/$defs/birNewClosure" }, { "$ref": "#/$defs/birNewSuspendLambda" },
         { "$ref": "#/$defs/birSamConversion" }, { "$ref": "#/$defs/birNewSam" },
-        { "$ref": "#/$defs/birDefaultCarrier" }
+        { "$ref": "#/$defs/birDefaultCarrier" }, { "$ref": "#/$defs/birExpressionQuote" }
       ]
+    },
+    "birExpressionQuote": {
+      "type": "object", "x-dotkt-model": { "name": "BirExpressionQuote", "domain": "birCore", "role": "expression" },
+      "description": "A source expression quotation. Only the capture operands execute at this site.",
+      "properties": {
+        "k": { "const": "expressionQuote" },
+        "type": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical", "x-dotkt-representation-role": "ResultStamp" },
+        "input": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" },
+        "result": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" },
+        "parameterName": { "type": "string" },
+        "tree": { "$ref": "#/$defs/birQuotedOperation" },
+        "captures": { "type": "array", "items": { "$ref": "#/$defs/birQuoteCapture" } },
+        "span": { "$ref": "#/$defs/sourceSpan" }
+      },
+      "required": ["k", "type", "input", "result", "parameterName", "tree", "captures"], "additionalProperties": false
+    },
+    "birQuoteCapture": {
+      "type": "object", "x-dotkt-model": { "name": "BirQuoteCapture", "domain": "birCoreValues" },
+      "properties": {
+        "value": { "$ref": "#/$defs/birExpressionNode" },
+        "type": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" },
+        "cell": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }
+      },
+      "required": ["value", "type"], "additionalProperties": false
+    },
+    "birQuotedOperation": {
+      "type": "object", "x-dotkt-model": { "name": "BirQuotedOperation", "domain": "birCoreValues" },
+      "description": "Quoted source data, not an executable BIR expression. Exactly one operation is present.",
+      "properties": {
+        "type": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" },
+        "span": { "$ref": "#/$defs/sourceSpan" },
+        "parameter": { "const": true },
+        "constant": { "$ref": "#/$defs/literalValue" },
+        "capture": { "type": "integer", "minimum": 0 },
+        "call": { "$ref": "#/$defs/birQuotedCall" },
+        "binary": { "$ref": "#/$defs/birQuotedBinary" },
+        "upcast": { "$ref": "#/$defs/birQuotedOperation" }
+      },
+      "oneOf": [
+        { "required": ["parameter"] }, { "required": ["constant"] }, { "required": ["capture"] },
+        { "required": ["call"] }, { "required": ["binary"] }, { "required": ["upcast"] }
+      ],
+      "required": ["type"], "additionalProperties": false
+    },
+    "birQuotedCall": {
+      "type": "object", "x-dotkt-model": { "name": "BirQuotedCall", "domain": "birCoreValues" },
+      "properties": {
+        "owner": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" },
+        "name": { "type": "string" },
+        "property": { "const": true },
+        "methodKey": { "type": "string" },
+        "parameters": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-frame-role": "FrozenSourceFact" },
+        "returnType": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "methodTypeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-frame-role": "Lexical" },
+        "receiver": { "$ref": "#/$defs/birQuotedOperation" },
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/birQuotedOperation" } }
+      },
+      "required": ["owner", "name", "parameters", "returnType", "methodTypeArgs", "arguments"], "additionalProperties": false
+    },
+    "birQuotedBinary": {
+      "type": "object", "x-dotkt-model": { "name": "BirQuotedBinary", "domain": "birCoreValues" },
+      "properties": {
+        "operator": { "enum": ["+", "-", "*", "<", "<=", ">", ">=", "&&", "||"] },
+        "left": { "$ref": "#/$defs/birQuotedOperation" },
+        "right": { "$ref": "#/$defs/birQuotedOperation" }
+      },
+      "required": ["operator", "left", "right"], "additionalProperties": false
     },
     "birBinaryOperation": {
       "type": "object", "x-dotkt-model": { "name": "BirBinaryOperation", "domain": "birCore", "role": "expression" },
@@ -1851,6 +1918,7 @@
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
         { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
+        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirLocalFieldInfo" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -1903,6 +1971,7 @@
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
         { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
+        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirLocalFieldInfo" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -2194,6 +2263,29 @@
         "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
       },
       "required": ["k", "memberRef", "fromHandleRef"], "additionalProperties": false
+    },
+    "cirConstructedMethodInfo": {
+      "type": "object", "x-dotkt-model": { "name": "CirConstructedMethodInfo", "domain": "cirExecutable", "roles": ["expression"] },
+      "description": "Read a selected MethodInfo on its exact declaring construction, optionally instantiating its independent method frame.",
+      "properties": {
+        "k": { "const": "constructedMethodInfo" },
+        "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "typeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-physical-role": "GenericArgument" },
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+      },
+      "required": ["k", "memberRef", "typeArgs", "fromHandleRef"], "additionalProperties": false
+    },
+    "cirLocalFieldInfo": {
+      "type": "object", "x-dotkt-model": { "name": "CirLocalFieldInfo", "domain": "cirExecutable", "roles": ["expression"] },
+      "description": "Read the FieldInfo of a selected field in a constructed local TypeDef.",
+      "properties": {
+        "k": { "const": "localFieldInfo" },
+        "owner": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Structural" },
+        "name": { "type": "string" },
+        "fieldType": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Value" },
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+      },
+      "required": ["k", "owner", "name", "fieldType", "fromHandleRef"], "additionalProperties": false
     },
     "cirGetTypeNode": {
       "type": "object", "x-dotkt-model": { "name": "CirGetType", "domain": "cirExecutable", "roles": ["expression"] },

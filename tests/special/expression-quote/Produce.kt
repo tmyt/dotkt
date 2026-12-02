@@ -1,0 +1,40 @@
+package expressionquote
+
+import kotlin.clr.expr
+import expressionquote.inlinefixture.throughInline
+
+fun predicate() = expr { user: User -> user.Age >= 18 }
+fun selector() = expr { user: User -> user.Age * 2 }
+fun guarded(minimum: Int) = expr { user: User -> user.Age >= minimum && user.Accept<String>(user.Age, "selected") }
+fun smallerThanZero() = expr { x: Double -> x < 0.0 }
+fun uncheckedAddition() = expr { x: Int -> x + 1 }
+fun absolute() = expr { x: Int -> System.Math.Abs(x) }
+fun nullString() = expr<Int, String?> { null }
+fun crossAssemblyInline(): Int = throughInline { tree -> tree.Compile()(39) }
+
+fun countAdults(source: System.Collections.Generic.IEnumerable<User>): Int {
+    val query = System.Linq.Queryable.AsQueryable(source)
+    return System.Linq.Queryable.Count(System.Linq.Queryable.Where(query, predicate()))
+}
+
+fun ordinaryFunctionAlsoNamedExpr(): Int {
+    fun expr(argument: Int): Int = argument + 1
+    return expr(41)
+}
+
+fun capturesOnlyQuoted(newMinimum: Int): System.Linq.Expressions.Expression1<System.Func2<User, Boolean>> {
+    var minimum = 18
+    val tree = expr { user: User -> user.Age >= minimum }
+    minimum = newMinimum
+    return tree
+}
+
+fun capturesSharedWithWriter(user: User): Boolean {
+    var minimum = 18
+    val first = expr { candidate: User -> candidate.Age >= minimum }.Compile()
+    val second = expr { candidate: User -> candidate.Age < minimum }.Compile()
+    val update = { value: Int -> minimum = value }
+    check(first(user) && !second(user))
+    update(21)
+    return !first(user) && second(user)
+}
