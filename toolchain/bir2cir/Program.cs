@@ -1235,7 +1235,7 @@ sealed class Pipeline
         return new LoadedBirModule(files, sourceIndex,
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
-                carrierContinuation, physicalPreparation, capturedInvocations));
+                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1320,6 +1320,7 @@ sealed class Pipeline
         // declaration binding or CGI can add edits.
         foreach (var root in physicalDocuments)
             ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild);
+        ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk
         // has already bound its own call sites; it does not consume these edits.
@@ -1654,7 +1655,8 @@ sealed record LoadedBirModule(IReadOnlyList<BirFile> Files,
 sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation Enums,
     FBoundStarProjectionErasure.CarrierRealizationContinuation Carriers,
     PhysicalAbiPreparation PhysicalAbi,
-    CapturedGenericInvocation.PendingDeclarations CapturedInvocations);
+    CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
+    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,

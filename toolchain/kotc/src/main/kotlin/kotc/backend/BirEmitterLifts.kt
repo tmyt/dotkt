@@ -532,6 +532,8 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
  * [suspendFunctionRef] uniformly adapts top-level/member/extension references to `newSuspendLambda`.
  */
 internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
+	if (node.symbol.owner.isExpressionQuoteIntrinsic())
+		return unsupported(node, "a callable reference to expr", "call expr with a literal lambda")
 	// `::Ctor` (constructor reference) -> a lifted static factory `__ctorref_N(args) = new T(args)`, bound as a
 	// delegate (delegates can't bind a ctor directly). `Func<…,UserType>` now resolves via DelegateCtor.
 	(node.symbol.owner as? IrConstructor)?.let { ctor ->

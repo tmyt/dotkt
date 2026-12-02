@@ -113,6 +113,7 @@ import java.security.MessageDigest
 // so a bare `BirEmitter()` still constructs; the F2A supertype path no-ops (falls back to the status-quo omit) when null.
 private val CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS = setOf(
 	"kotlin.clr.byref",
+	"kotlin.clr.expr",
 	"kotlin.clr.stackBuffer",
 )
 

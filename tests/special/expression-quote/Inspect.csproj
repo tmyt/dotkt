@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Inspect.cs" />
+    <Reference Include="Native" HintPath="$(QuoteArtifacts)/native/Native.dll" />
+    <Reference Include="Quoted" HintPath="$(QuoteArtifacts)/producer/Quoted.dll" />
+    <Reference Include="InlineQuoted" HintPath="$(QuoteArtifacts)/inline/InlineQuoted.dll" />
+    <Reference Include="DotKt.Stdlib" HintPath="$(QuoteStdlib)" />
+  </ItemGroup>
+</Project>

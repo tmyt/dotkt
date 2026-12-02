@@ -41,6 +41,10 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 # first (which const-folds the whole actualized module as a side effect) and wire that real
 # ConstValueProviderImpl into the serializer instead.
 collect_stdlib_sources
+# Compile-time declarations need to resolve for consumers but have no
+# declaration in the stdlib implementation or its CLR reference assembly.
+mapfile -t frontend_declarations < <(find "$ROOT/libraries/stdlib/frontend" -name '*.kt' | LC_ALL=C sort)
+STDLIB_CLR+=("${frontend_declarations[@]}")
 stdlib_fragment_args
 stdlib_reference_args
 

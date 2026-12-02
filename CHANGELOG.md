@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- `kotlin.clr.expr { … }` quotes supported Kotlin lambda literals as ordinary CLR expression trees for APIs such as LINQ (#1949).
 - `@ClrClass` publishes constructor-property classes through ordinary CLR signatures and metadata without changing neighboring Kotlin declarations (#1871).
 - Kotlin's default exception description now contains only the type and message, including for cause-only constructors. Custom formatters and explicit CLR formatting are unchanged (#1418).
 - Kotlin descriptions of nested and cyclic collections now agree across `toString()`, interpolation, and printing, without changing authored overrides or explicit CLR formatting (#1201).

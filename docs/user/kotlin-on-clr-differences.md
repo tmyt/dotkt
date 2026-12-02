@@ -149,6 +149,31 @@ current language version 2.4.` Functions, properties, members, extensions,
 `suspend`, `inline`, defaults that read a context parameter, and context function types
 (`context(A) (B) -> C`) all work.
 
+## Quote Kotlin expressions for CLR APIs
+
+```kotlin
+import kotlin.clr.expr
+
+val adults = expr { person: Person -> person.Age >= 18 }
+```
+
+This creates an ordinary CLR `Expression<Func<Person, bool>>`. It does not
+run the lambda or call a getter during construction. Pass the result to APIs
+that take expression trees, such as LINQ. Ordinary Kotlin lambdas are not
+implicitly converted to expression trees.
+
+The lambda must be a literal with one parameter and one expression.
+Supported forms include constants, local captures, public CLR calls and
+non-indexed property reads, same-type numeric addition, subtraction,
+multiplication and comparisons, and Boolean `&&` and `||`. Captured `var`
+locals remain live: changes are visible when the returned tree runs. Slots
+need concrete CLR reference or primitive types. Structs such as
+`DateTime` and `decimal`, enums, nullable value types, star projections,
+boxing conversions, custom operators, casts other than ordinary implicit
+reference upcasts, default arguments, and arbitrary control flow are not
+supported. LINQ providers still decide which valid tree nodes they
+can translate.
+
 ## Not supported (current, honest list)
 
 - **Kotlinx libraries without a CLR port** require separate porting and validation. The

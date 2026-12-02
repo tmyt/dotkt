@@ -17,6 +17,11 @@ internal object BirMessagePack {
             is SourceDslScope -> SourceMetadataMessagePack.write(value, packer, depth)
             is TypeParameterDeclaration -> writeTypeParameterDeclaration(value, packer, depth)
             is BirFileDeclaration -> writeBirFileDeclaration(value, packer, depth)
+            is BirExpressionQuote -> writeBirExpressionQuote(value, packer, depth)
+            is BirQuoteCapture -> writeBirQuoteCapture(value, packer, depth)
+            is BirQuotedOperation -> writeBirQuotedOperation(value, packer, depth)
+            is BirQuotedCall -> writeBirQuotedCall(value, packer, depth)
+            is BirQuotedBinary -> writeBirQuotedBinary(value, packer, depth)
             is BirBinaryOperation -> writeBirBinaryOperation(value, packer, depth)
             is BirCast -> writeBirCast(value, packer, depth)
             is BirIsInstance -> writeBirIsInstance(value, packer, depth)
@@ -211,6 +216,133 @@ internal object BirMessagePack {
                 SourceMetadataMessagePack.write(item0, packer, depth + 1 + 1)
             }
         }
+    }
+
+    private fun writeBirExpressionQuote(value: BirExpressionQuote, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(7 + (if (value.span == null) 0 else 1))
+        packer.packString("k")
+        packer.packString("expressionQuote")
+        packer.packString("type")
+        writeType(value.type, packer, depth + 1)
+        packer.packString("input")
+        writeType(value.input, packer, depth + 1)
+        packer.packString("result")
+        writeType(value.result, packer, depth + 1)
+        packer.packString("parameterName")
+        MessagePackText.write(packer, value.parameterName)
+        packer.packString("tree")
+        writeBirQuotedOperation(value.tree, packer, depth + 1)
+        packer.packString("captures")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.captures.size)
+        for (item0 in value.captures) {
+            writeBirQuoteCapture(item0, packer, depth + 1 + 1)
+        }
+        value.span?.let { child ->
+            packer.packString("span")
+            writeBirSourceSpan(child, packer, depth + 1)
+        }
+    }
+
+    private fun writeBirQuoteCapture(value: BirQuoteCapture, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2 + (if (value.cell == null) 0 else 1))
+        packer.packString("value")
+        write(value.value, packer, depth + 1)
+        packer.packString("type")
+        writeType(value.type, packer, depth + 1)
+        value.cell?.let { child ->
+            packer.packString("cell")
+            packer.packBoolean(child)
+        }
+    }
+
+    private fun writeBirQuotedOperation(value: BirQuotedOperation, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(1 + (if (value.span == null) 0 else 1) + (if (value.parameter == null) 0 else 1) + (if (value.constant == null) 0 else 1) + (if (value.capture == null) 0 else 1) + (if (value.call == null) 0 else 1) + (if (value.binary == null) 0 else 1) + (if (value.upcast == null) 0 else 1))
+        packer.packString("type")
+        writeType(value.type, packer, depth + 1)
+        value.span?.let { child ->
+            packer.packString("span")
+            writeBirSourceSpan(child, packer, depth + 1)
+        }
+        value.parameter?.let { child ->
+            packer.packString("parameter")
+            packer.packBoolean(child)
+        }
+        value.constant?.let { child ->
+            packer.packString("constant")
+            writeLiteral(child, packer, depth + 1)
+        }
+        value.capture?.let { child ->
+            packer.packString("capture")
+            packer.packInt(child)
+        }
+        value.call?.let { child ->
+            packer.packString("call")
+            writeBirQuotedCall(child, packer, depth + 1)
+        }
+        value.binary?.let { child ->
+            packer.packString("binary")
+            writeBirQuotedBinary(child, packer, depth + 1)
+        }
+        value.upcast?.let { child ->
+            packer.packString("upcast")
+            writeBirQuotedOperation(child, packer, depth + 1)
+        }
+    }
+
+    private fun writeBirQuotedCall(value: BirQuotedCall, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(6 + (if (value.property == null) 0 else 1) + (if (value.methodKey == null) 0 else 1) + (if (value.receiver == null) 0 else 1))
+        packer.packString("owner")
+        writeType(value.owner, packer, depth + 1)
+        packer.packString("name")
+        MessagePackText.write(packer, value.name)
+        value.property?.let { child ->
+            packer.packString("property")
+            packer.packBoolean(child)
+        }
+        value.methodKey?.let { child ->
+            packer.packString("methodKey")
+            MessagePackText.write(packer, child)
+        }
+        packer.packString("memberSignature")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.memberSignature.size)
+        for (item0 in value.memberSignature) {
+            writeType(item0, packer, depth + 1 + 1)
+        }
+        packer.packString("memberReturnType")
+        writeType(value.memberReturnType, packer, depth + 1)
+        packer.packString("methodTypeArgs")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.methodTypeArgs.size)
+        for (item0 in value.methodTypeArgs) {
+            writeType(item0, packer, depth + 1 + 1)
+        }
+        value.receiver?.let { child ->
+            packer.packString("receiver")
+            writeBirQuotedOperation(child, packer, depth + 1)
+        }
+        packer.packString("arguments")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.arguments.size)
+        for (item0 in value.arguments) {
+            writeBirQuotedOperation(item0, packer, depth + 1 + 1)
+        }
+    }
+
+    private fun writeBirQuotedBinary(value: BirQuotedBinary, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(3)
+        packer.packString("operator")
+        MessagePackText.write(packer, value.operator)
+        packer.packString("left")
+        writeBirQuotedOperation(value.left, packer, depth + 1)
+        packer.packString("right")
+        writeBirQuotedOperation(value.right, packer, depth + 1)
     }
 
     private fun writeBirBinaryOperation(value: BirBinaryOperation, packer: MessagePacker, depth: Int) {

@@ -51,6 +51,8 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirIsInstanceReference), "isInstRef")]
 [JsonDerivedType(typeof(CirClassReference), "classRef")]
 [JsonDerivedType(typeof(CirMethodDefinition), "methodDefinition")]
+[JsonDerivedType(typeof(CirConstructedMethodInfo), "constructedMethodInfo")]
+[JsonDerivedType(typeof(CirFieldInfo), "fieldInfo")]
 [JsonDerivedType(typeof(CirGetType), "getType")]
 [JsonDerivedType(typeof(CirDefault), "default")]
 [JsonDerivedType(typeof(CirConditional), "cond")]
@@ -1287,6 +1289,52 @@ public sealed partial record CirMethodDefinition : CirNode, ICirExpression
     [JsonIgnore] public override string Tag => "methodDefinition";
     [JsonPropertyName("memberRef"), JsonRequired]
     public required MemberRefNode MemberRef { get; init; }
+    [JsonPropertyName("fromHandleRef"), JsonRequired]
+    public required MemberRefNode FromHandleRef { get; init; }
+    [JsonIgnore] public override IEnumerable<ICirNode> Children
+    {
+        get
+        {
+            yield break;
+        }
+    }
+    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
+    {
+    };
+}
+
+public sealed partial record CirConstructedMethodInfo : CirNode, ICirExpression
+{
+    [JsonIgnore] public override string Tag => "constructedMethodInfo";
+    [JsonPropertyName("memberRef"), JsonRequired]
+    public required MemberRefNode MemberRef { get; init; }
+    [JsonPropertyName("typeArgs"), JsonRequired]
+    public required TypeNode[] TypeArgs { get; init; }
+    [JsonPropertyName("fromHandleRef"), JsonRequired]
+    public required MemberRefNode FromHandleRef { get; init; }
+    [JsonIgnore] public override IEnumerable<ICirNode> Children
+    {
+        get
+        {
+            yield break;
+        }
+    }
+    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
+    {
+    };
+}
+
+public sealed partial record CirFieldInfo : CirNode, ICirExpression
+{
+    [JsonIgnore] public override string Tag => "fieldInfo";
+    [JsonPropertyName("owner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<TypeNode> Owner { get; init; }
+    [JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<string> Name { get; init; }
+    [JsonPropertyName("fieldType"), JsonRequired]
+    public required TypeNode FieldType { get; init; }
+    [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("fromHandleRef"), JsonRequired]
     public required MemberRefNode FromHandleRef { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children

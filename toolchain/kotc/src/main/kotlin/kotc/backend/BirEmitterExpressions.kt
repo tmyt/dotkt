@@ -371,6 +371,9 @@ internal fun BirEmitter.anySlotSourceReceiver(receiver: IrExpression): IrExpress
 	return source
 }
 
+internal fun BirEmitter.readRefCellStorage(owner: IrValueDeclaration): kotc.bir.BirFieldGet =
+	kotc.bir.BirFieldGet(ownerType = refType(owner), recv = refBase(owner), name = "v")
+
 private fun BirEmitter.readValue(node: IrGetValue, readType: IrType): BirExpression {
 	val owner = node.symbol.owner
 	val name = owner.name.asString()
@@ -382,7 +385,7 @@ private fun BirEmitter.readValue(node: IrGetValue, readType: IrType): BirExpress
 		// keyed on the cell element type `owner.type` (NOT the smart-cast-narrowed `node.type`, which alone would defeat
 		// the leaf coerceValue). Consumed as `Nullable<T>` (no narrowing) -> the raw field. (#36)
 		isRefCell(owner) -> {
-			val raw = kotc.bir.BirFieldGet(ownerType = refType(owner), recv = refBase(owner), name = "v")
+			val raw = readRefCellStorage(owner)
 			val vElem = nullableValueUnwrapElem(owner.type, readType)
 			if (vElem != null) kotc.bir.BirNullableValue(elem = vElem, e = raw) else raw
 		}

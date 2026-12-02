@@ -81,6 +81,184 @@ data class BirFileDeclaration(
     }
 }
 
+data class BirExpressionQuote(
+    val type: TypeNode,
+    val input: TypeNode,
+    val result: TypeNode,
+    val parameterName: String,
+    val tree: BirQuotedOperation,
+    val captures: List<BirQuoteCapture>,
+    val span: BirSourceSpan? = null
+) : BirExpression() {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{\"k\":\"expressionQuote\"")
+        output.append(",\"type\":")
+        type.writeJson(output)
+        output.append(",\"input\":")
+        input.writeJson(output)
+        output.append(",\"result\":")
+        result.writeJson(output)
+        output.append(",\"parameterName\":")
+        TypeNodeJson.writeString(parameterName, output)
+        output.append(",\"tree\":")
+        tree.writeJson(output)
+        output.append(",\"captures\":")
+        output.append('[')
+        captures.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        span?.let { value ->
+            output.append(",\"span\":")
+            value.writeJson(output)
+        }
+        output.append('}')
+    }
+}
+
+data class BirQuoteCapture(
+    val value: BirExpression,
+    val type: TypeNode,
+    val cell: Boolean? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"value\":")
+        value.writeJson(output)
+        if (hasField) output.append(','); hasField = true; output.append("\"type\":")
+        type.writeJson(output)
+        cell?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"cell\":")
+            output.append(value)
+        }
+        output.append('}')
+    }
+}
+
+data class BirQuotedOperation(
+    val type: TypeNode,
+    val span: BirSourceSpan? = null,
+    val parameter: Boolean? = null,
+    val constant: BirLiteral? = null,
+    val capture: Int? = null,
+    val call: BirQuotedCall? = null,
+    val binary: BirQuotedBinary? = null,
+    val upcast: BirQuotedOperation? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"type\":")
+        type.writeJson(output)
+        span?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"span\":")
+            value.writeJson(output)
+        }
+        parameter?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"parameter\":")
+            output.append(value)
+        }
+        constant?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"constant\":")
+            value.writeJson(output)
+        }
+        capture?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"capture\":")
+            output.append(value)
+        }
+        call?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"call\":")
+            value.writeJson(output)
+        }
+        binary?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"binary\":")
+            value.writeJson(output)
+        }
+        upcast?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"upcast\":")
+            value.writeJson(output)
+        }
+        output.append('}')
+    }
+}
+
+data class BirQuotedCall(
+    val owner: TypeNode,
+    val name: String,
+    val memberSignature: List<TypeNode>,
+    val memberReturnType: TypeNode,
+    val methodTypeArgs: List<TypeNode>,
+    val arguments: List<BirQuotedOperation>,
+    val property: Boolean? = null,
+    val methodKey: String? = null,
+    val receiver: BirQuotedOperation? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
+        owner.writeJson(output)
+        if (hasField) output.append(','); hasField = true; output.append("\"name\":")
+        TypeNodeJson.writeString(name, output)
+        property?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"property\":")
+            output.append(value)
+        }
+        methodKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"methodKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        if (hasField) output.append(','); hasField = true; output.append("\"memberSignature\":")
+        output.append('[')
+        memberSignature.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        if (hasField) output.append(','); hasField = true; output.append("\"memberReturnType\":")
+        memberReturnType.writeJson(output)
+        if (hasField) output.append(','); hasField = true; output.append("\"methodTypeArgs\":")
+        output.append('[')
+        methodTypeArgs.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        receiver?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"receiver\":")
+            value.writeJson(output)
+        }
+        if (hasField) output.append(','); hasField = true; output.append("\"arguments\":")
+        output.append('[')
+        arguments.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        output.append('}')
+    }
+}
+
+data class BirQuotedBinary(
+    val operator: String,
+    val left: BirQuotedOperation,
+    val right: BirQuotedOperation
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"operator\":")
+        TypeNodeJson.writeString(operator, output)
+        if (hasField) output.append(','); hasField = true; output.append("\"left\":")
+        left.writeJson(output)
+        if (hasField) output.append(','); hasField = true; output.append("\"right\":")
+        right.writeJson(output)
+        output.append('}')
+    }
+}
+
 data class BirBinaryOperation(
     val op: String,
     val lhs: BirExpression,
