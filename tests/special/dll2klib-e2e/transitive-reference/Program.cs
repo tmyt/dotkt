@@ -184,7 +184,9 @@ static void WritePropertySlots(string path, string refPack)
     var voidType = context.CoreAssembly.GetType("System.Void", throwOnError: true)!;
     var indexed = mod.DefineType("PropertySlots.Indexed", TypeAttributes.Public);
     indexed.DefineDefaultConstructor(MethodAttributes.Public);
-    indexed.SetCustomAttribute(defaultMember.GetConstructor([text])!, [1, 0, 10, .. "ByPosition"u8, 0, 0]);
+    var defaultByPosition = defaultMember.GetConstructor([text])!;
+    byte[] defaultByPositionBlob = [1, 0, 10, .. "ByPosition"u8, 0, 0];
+    indexed.SetCustomAttribute(defaultByPosition, defaultByPositionBlob);
     var lastWrite = indexed.DefineField("LastWrite", integer, FieldAttributes.Public);
     AddIndexers(indexed, twoIndices: true);
     AddIndexers(indexed, twoIndices: false);
@@ -195,7 +197,37 @@ static void WritePropertySlots(string path, string refPack)
     derived.DefineDefaultConstructor(MethodAttributes.Public);
     AddIndexers(derived, twoIndices: true);
     derived.CreateType();
+
+    var indexedInterface = mod.DefineType("PropertySlots.IIndexed",
+        TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+    indexedInterface.SetCustomAttribute(defaultByPosition, defaultByPositionBlob);
+    var defaultSlot = DeclareIndexer("ByPosition", [integer, integer]);
+    var namedSlot = DeclareIndexer("Alternate", [integer]);
+    var explicitIndexed = mod.DefineType("PropertySlots.ExplicitIndexed", TypeAttributes.Public);
+    explicitIndexed.AddInterfaceImplementation(indexedInterface.CreateType());
+    explicitIndexed.DefineDefaultConstructor(MethodAttributes.Public);
+    ImplementIndexer(defaultSlot, [integer, integer], 111);
+    ImplementIndexer(namedSlot, [integer], 222);
+    explicitIndexed.CreateType();
     asm.Save(path);
+
+    MethodBuilder DeclareIndexer(string name, Type[] indices)
+    {
+        var method = indexedInterface.DefineMethod("get_" + name, slot | MethodAttributes.Abstract, integer, indices);
+        indexedInterface.DefineProperty(name, PropertyAttributes.None, integer, indices).SetGetMethod(method);
+        return method;
+    }
+
+    void ImplementIndexer(MethodBuilder declaration, Type[] indices, int value)
+    {
+        var body = explicitIndexed.DefineMethod("PropertySlots.IIndexed." + declaration.Name,
+            MethodAttributes.Private | MethodAttributes.Virtual | MethodAttributes.Final | MethodAttributes.NewSlot,
+            integer, indices);
+        var il = body.GetILGenerator();
+        il.Emit(OpCodes.Ldc_I4, value);
+        il.Emit(OpCodes.Ret);
+        explicitIndexed.DefineMethodOverride(body, declaration);
+    }
 
     void AddIndexers(TypeBuilder type, bool twoIndices)
     {
@@ -209,14 +241,22 @@ static void WritePropertySlots(string path, string refPack)
             var property = type.DefineProperty(name, PropertyAttributes.None, integer, indices);
             var flags = MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig | MethodAttributes.Virtual;
             var read = type.DefineMethod("get_" + name, flags, integer, indices);
+            var write = type.DefineMethod("set_" + name, flags, voidType, [.. indices, integer]);
+            foreach (var accessor in new[] { read, write })
+            {
+                accessor.DefineParameter(1, ParameterAttributes.None, "first");
+                if (twoIndices) accessor.DefineParameter(2, ParameterAttributes.None, "second");
+            }
+            write.DefineParameter(indices.Length + 1, ParameterAttributes.None, "value");
             var getIl = read.GetILGenerator();
             EmitIndices(getIl, offset);
             getIl.Emit(OpCodes.Ret);
             property.SetGetMethod(read);
-            var write = type.DefineMethod("set_" + name, flags, voidType, [.. indices, integer]);
             var setIl = write.GetILGenerator();
             setIl.Emit(OpCodes.Ldarg_0);
             EmitIndices(setIl, offset);
+            setIl.Emit(OpCodes.Ldc_I4_S, (sbyte)100);
+            setIl.Emit(OpCodes.Mul);
             setIl.Emit(twoIndices ? OpCodes.Ldarg_3 : OpCodes.Ldarg_2);
             setIl.Emit(OpCodes.Add);
             setIl.Emit(OpCodes.Stfld, lastWrite);

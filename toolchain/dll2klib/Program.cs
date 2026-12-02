@@ -1489,7 +1489,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         int Depth);
 
     private sealed record InheritedDefaultImplementation(
-        MetadataReader Reader,
+        ResolvedTypeDefinition Interface,
         MethodDefinitionHandle Declaration,
         string Name,
         ImmutableArray<KType> InterfaceArguments,
@@ -1500,7 +1500,10 @@ internal sealed partial class AssemblyScanner : IDisposable
         string SlotKey,
         bool IsAbstract,
         int Depth,
-        bool IsExplicit);
+        bool IsExplicit)
+    {
+        public MetadataReader Reader => Interface.Reader;
+    }
 
     readonly ConcurrentDictionary<TypeDefinitionHandle, IReadOnlySet<int>> _valueOwnerParameters = new();
 
@@ -2689,7 +2692,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         // set would erase the receiverless property during DLL -> KLIB projection.
         var propertyNames = new HashSet<string>(StringComparer.Ordinal);
         var fieldNames = new HashSet<string>(StringComparer.Ordinal);
-        var defaultMember = new Lazy<string?>(() => _attrs.OwnsKotlinAbi(handle) ? null : DefaultIndexedMember(handle));
+        var defaultMember = new Lazy<string?>(() => DefaultIndexedMember(new(_md, handle, _definitionPath)));
         foreach (var propertyHandle in def.GetProperties())
         {
             var property = _md.GetPropertyDefinition(propertyHandle);
@@ -2877,11 +2880,12 @@ internal sealed partial class AssemblyScanner : IDisposable
                     sourceDefinitionPath: null,
                     names,
                     signatures,
-                    out var declarationReader,
+                    out var declarationOwner,
                     out var declarationHandle,
                     out var declarationArguments,
                     out var declarationSignatures))
             {
+                var declarationReader = declarationOwner.Reader;
                 var declaration = declarationReader.GetMethodDefinition(declarationHandle);
                 var declarationAttrs = declarationSignatures.Attributes;
                 // A compiler-generated interface MethodDef is a physical slot (for example a suspend cold entry), not
@@ -2915,7 +2919,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         SimpleMethodName(declarationReader.GetString(declaration.Name))
                     : SimpleMethodName(declarationReader.GetString(declaration.Name));
                 explicitImplementations.Add(new InheritedDefaultImplementation(
-                    declarationReader,
+                    declarationOwner,
                     declarationHandle,
                     sourceName,
                     declarationArguments,
@@ -2990,9 +2994,12 @@ internal sealed partial class AssemblyScanner : IDisposable
                     .ParameterTypes.Length;
             if (getterParameterCount > 0 || setterParameterCount > 1)
             {
+                var defaultName = DefaultIndexedMember((pair.Getter ?? pair.Setter)!.Interface);
+                var isOperator = defaultName is null || propertyName == defaultName;
                 if (pair.Getter is { } indexerGetter)
                 {
-                    var function = InheritedFunction(indexerGetter, "get", kotlinFlags: 2, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+                    var function = InheritedFunction(indexerGetter, isOperator ? "get" : indexerGetter.Name,
+                        kotlinFlags: isOperator ? 2 : 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
                     if (indexerGetter.IsExplicit)
                     {
                         var shape = FunctionShapeKey(function, names);
@@ -3006,7 +3013,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 if (pair.Setter is { } indexerSetter)
                 {
-                    var function = InheritedFunction(indexerSetter, "set", kotlinFlags: 2, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
+                    var function = InheritedFunction(indexerSetter, isOperator ? "set" : indexerSetter.Name,
+                        kotlinFlags: isOperator ? 2 : 0, names: names, valueOwnerParameters: ValueOwnerParameters(typeContext));
                     if (indexerSetter.IsExplicit)
                     {
                         var shape = FunctionShapeKey(function, names);
@@ -3550,11 +3558,12 @@ internal sealed partial class AssemblyScanner : IDisposable
                         instance.Definition.DefinitionPath,
                         names,
                         signatures,
-                        out var declarationReader,
+                        out var declarationOwner,
                         out var declarationHandle,
                         out var declarationArguments,
                         out var declarationSignatures))
                     continue;
+                var declarationReader = declarationOwner.Reader;
                 var declaration = declarationReader.GetMethodDefinition(declarationHandle);
                 var body = reader.GetMethodDefinition(bodyHandle);
                 if ((body.Attributes & MethodAttributes.Static) != 0 ||
@@ -3568,7 +3577,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     MetadataTokens.GetRowNumber(declarationHandle) + ":" +
                     string.Join(",", declarationArguments.Select(TypeKey));
                 candidates.Add(new InheritedDefaultImplementation(
-                    declarationReader,
+                    declarationOwner,
                     declarationHandle,
                     SimpleMethodName(declarationReader.GetString(declaration.Name)),
                     declarationArguments,
@@ -3646,12 +3655,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         string? sourceDefinitionPath,
         NameTable names,
         SignatureDecoder currentSignatures,
-        out MetadataReader declarationReader,
+        out ResolvedTypeDefinition declarationOwner,
         out MethodDefinitionHandle declarationHandle,
         out ImmutableArray<KType> declarationArguments,
         out SignatureDecoder declarationSignatures)
     {
-        declarationReader = null!;
+        declarationOwner = null!;
         declarationHandle = default;
         declarationArguments = [];
         declarationSignatures = null!;
@@ -3692,7 +3701,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             .Where(argument => argument.Type is not null)
             .Select(argument => argument.Type!.Clone())
             .ToImmutableArray();
-        declarationReader = resolvedOwner.Reader;
+        declarationOwner = resolvedOwner;
+        var declarationReader = resolvedOwner.Reader;
         declarationSignatures = DecoderFor(
             declarationReader, names, currentSignatures, resolvedOwner.DefinitionPath).ForDeclaration(resolvedOwner.Handle);
 
@@ -6975,10 +6985,11 @@ internal sealed partial class AssemblyScanner : IDisposable
     private static Annotation ClrFieldAnnotation(NameTable names) =>
         new() { Id = names.Class("kotlin.clr.ClrField") };
 
-    private string? DefaultIndexedMember(TypeDefinitionHandle owner)
+    private string? DefaultIndexedMember(ResolvedTypeDefinition current)
     {
         const string AttributeName = "System.Reflection.DefaultMemberAttribute";
-        var current = new ResolvedTypeDefinition(_md, owner, _definitionPath);
+        if (SignatureDecoderSeeds.Attributes(current.Reader).OwnsKotlinAbi(current.Handle))
+            return null;
         var seen = new HashSet<(MetadataReader, TypeDefinitionHandle)>();
         while (seen.Add((current.Reader, current.Handle)))
         {

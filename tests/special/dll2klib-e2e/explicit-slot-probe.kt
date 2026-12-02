@@ -123,17 +123,32 @@ private fun checkPropertyDispatch(base: PropertySlots.Base, face: PropertySlots.
     check(base.Value == 2 && face.Value == 2)
 }
 
+class KotlinIndexedImplementation : PropertySlots.ExplicitIndexed()
+
+class KotlinIndexedOverride : PropertySlots.Indexed() {
+    override operator fun get(first: Int, second: Int): Int = super.get(first, second) + 7
+    override operator fun set(first: Int, second: Int, value: Int) {
+        super.set(first, second, value + 2)
+    }
+}
+
 fun main() {
     val indexed = PropertySlots.Indexed()
     indexed[1, 2] = 34
-    check(indexed.LastWrite == 46 && indexed[5, 6] == 56)
+    check(indexed.LastWrite == 1234 && indexed[5, 6] == 56)
     indexed[7] = 8
-    check(indexed.LastWrite == 15 && indexed[9] == 9)
+    check(indexed.LastWrite == 708 && indexed[9] == 9)
     indexed.set_Item(2, 3, 45)
-    check(indexed.LastWrite == 1068 && indexed.get_Item(6, 7) == 1067)
+    check(indexed.LastWrite == 102345 && indexed.get_Item(6, 7) == 1067)
     val derivedIndexed = PropertySlots.DerivedIndexed()
     derivedIndexed[3, 4] = 56
-    check(derivedIndexed.LastWrite == 90 && derivedIndexed[7, 8] == 78)
+    check(derivedIndexed.LastWrite == 3456 && derivedIndexed[7, 8] == 78)
+    val explicitIndexed: PropertySlots.IIndexed = KotlinIndexedImplementation()
+    check(explicitIndexed[1, 2] == 111 && explicitIndexed.get_Alternate(1) == 222)
+    val overriddenIndexed: PropertySlots.Indexed = KotlinIndexedOverride()
+    overriddenIndexed[4, 5] = 67
+    check(overriddenIndexed.LastWrite == 4569 && overriddenIndexed[3, 4] == 41)
+    check(overriddenIndexed.get_Item(3, 4) == 1034)
 
     val derived = DerivedProperty()
     checkPropertyDispatch(derived, derived)

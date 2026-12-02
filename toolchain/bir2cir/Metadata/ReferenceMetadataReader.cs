@@ -623,22 +623,24 @@ static class ReferenceMetadataReader
                     // MethodSemantics is an association table. Index it once per Type instead of rescanning every
                     // PropertyInfo for every MethodInfo below. A malformed/ambiguous method associated with more than
                     // one property states no source identity; never select whichever reflection happens to return first.
-                    var propertyAccessors = new Dictionary<int, (string Name, string Kind, bool IsIndexer)?>();
-                    void IndexPropertyAccessor(MethodInfo accessor, string propertyName, string kind, bool isIndexer)
+                    var propertyAccessors = new Dictionary<int, (string Name, string Kind, bool IsOperator)?>();
+                    void IndexPropertyAccessor(MethodInfo accessor, string propertyName, string kind, bool isOperator)
                     {
                         if (accessor == null) return;
-                        var association = (propertyName, kind, isIndexer);
+                        var association = (propertyName, kind, isOperator);
                         if (propertyAccessors.TryGetValue(accessor.MetadataToken, out var existing)
                             && existing != association)
                             propertyAccessors[accessor.MetadataToken] = null;
                         else
                             propertyAccessors[accessor.MetadataToken] = association;
                     }
+                    var defaultMember = new Lazy<string>(() => dotKtAuthored ? null : MetadataDeclaredMembers.DefaultMemberName(type));
                     foreach (var property in MetadataDeclaredMembers.Properties(type))
                     {
-                        var isIndexer = property.GetIndexParameters().Length > 0;
-                        IndexPropertyAccessor(property.GetGetMethod(true), property.Name, "get", isIndexer);
-                        IndexPropertyAccessor(property.GetSetMethod(true), property.Name, "set", isIndexer);
+                        var isOperator = property.GetIndexParameters().Length > 0 &&
+                            (defaultMember.Value is not { } name || property.Name == name);
+                        IndexPropertyAccessor(property.GetGetMethod(true), property.Name, "get", isOperator);
+                        IndexPropertyAccessor(property.GetSetMethod(true), property.Name, "set", isOperator);
                     }
 
                     foreach (var method in MetadataDeclaredMembers.Methods(type))
@@ -656,10 +658,11 @@ static class ReferenceMetadataReader
                             ? KotlinInnerConstructorFactoryPayload(
                                 method.GetCustomAttributesData(), method.DeclaringType?.Assembly)
                             : null;
-                        // dll2klib projects a parameterized CLR Property as Kotlin operator `get`/`set` functions.
+                        // Match the indexed-property projection in dll2klib: only the default participates when
+                        // one is declared. Named accessors keep their MethodDef name as their Kotlin name.
                         // Preserve that source identity while retaining the associated MethodDef's exact physical name
                         // (`get_Item`, a custom indexer accessor, etc.) for MethodImpl allocation.
-                        if (sourceMethodName == null && carriedProperty is null && owningProperty?.IsIndexer == true)
+                        if (sourceMethodName == null && carriedProperty is null && owningProperty?.IsOperator == true)
                             sourceMethodName = owningProperty.Value.Kind;
                         // Declaration identity is also required for a non-public target embedded in a public default
                         // argument/inline carrier. The consumer must retarget the generated UnsafeAccessor to the

@@ -71,7 +71,7 @@ internal sealed partial class AssemblyScanner
                     });
                     // Operator lookup first excludes non-operators. Standard
                     // low priority therefore preserves an existing named API.
-                    var view = InheritedFunction(new InheritedDefaultImplementation(target.Reader, declaration,
+                    var view = InheritedFunction(new InheritedDefaultImplementation(target, declaration,
                         "CompareTo", sourceType.Argument.Select(argument => argument.Type).ToImmutableArray(),
                         targetDecoder, null, 0, null, "", false, 0, false), "compareTo", 2 | 8, names,
                         argumentSignatures: edgeDecoders);

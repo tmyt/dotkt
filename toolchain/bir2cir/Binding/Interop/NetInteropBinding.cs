@@ -108,7 +108,7 @@ static partial class NetInteropBinding
             if (cur == null || !seen.Add(cur)) continue;
             try
             {
-                var defaultMember = DeclaredDefaultMember(cur);
+                var defaultMember = MetadataDeclaredMembers.DefaultMemberName(cur);
                 foreach (var p in cur.GetProperties(Flags))
                 {
                     if (p.GetIndexParameters().Length == 0 || defaultMember != null && p.Name != defaultMember) continue;
@@ -122,20 +122,6 @@ static partial class NetInteropBinding
             try { foreach (var i in cur.GetInterfaces()) stack.Push(i); } catch { }
         }
         return null;
-
-        static string DeclaredDefaultMember(Type current)
-        {
-            for (; current != null; current = current.BaseType)
-            {
-                var marker = current.GetCustomAttributesData().FirstOrDefault(a =>
-                    a.AttributeType.FullName == "System.Reflection.DefaultMemberAttribute" &&
-                    a.AttributeType.Assembly.GetType("System.Object") is { } root && root.Assembly == a.AttributeType.Assembly &&
-                    a.AttributeType.IsSubclassOf(root));
-                if (marker?.ConstructorArguments.Count == 1)
-                    return marker.ConstructorArguments[0].Value as string;
-            }
-            return null;
-        }
     }
 
     // True iff the .NET type (or a base/interface) declares a NON-indexed property OR a field of this name — the two
