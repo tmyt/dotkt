@@ -6,8 +6,7 @@ using DotKt.Cir;
 static partial class ClrMemberResolution
 {
     internal static void ResolveExpressionQuotes(IReadOnlyList<BirFileDeclaration> roots,
-        IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs,
-        IReadOnlyList<SharedSyntheticSynthesis.CellStorage> sharedCells)
+        IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs)
     {
         var sites = new List<(BirGraphSlot Slot, BirExpressionQuote Quote)>();
         void Discover(BirGraphValue node)
@@ -31,7 +30,7 @@ static partial class ClrMemberResolution
                     case BirLocal local: names.Add(local.Name.OrDefault()); break;
                 }
             });
-        var binder = new ExpressionQuoteBinder(refs, localTypes, roots, sharedCells, names);
+        var binder = new ExpressionQuoteBinder(refs, localTypes, roots, names);
         foreach (var (slot, quote) in sites) slot.Replace(binder.Lower(quote));
     }
 
@@ -60,13 +59,11 @@ static partial class ClrMemberResolution
         readonly ReferenceMetadataIndex refs;
         readonly IReadOnlySet<string> localTypes;
         readonly IReadOnlyDictionary<string, IBirTypeDeclaration> declarations;
-        readonly IReadOnlyDictionary<string, string> cellFields;
         readonly HashSet<string> localNames;
         readonly Dictionary<(string Owner, string Name, int Arity, string Signature), MemberRefNode> fixedMembers = new();
 
         internal ExpressionQuoteBinder(ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes,
-            IReadOnlyList<BirFileDeclaration> roots, IReadOnlyList<SharedSyntheticSynthesis.CellStorage> cells,
-            HashSet<string> localNames)
+            IReadOnlyList<BirFileDeclaration> roots, HashSet<string> localNames)
         {
             this.refs = refs;
             this.localTypes = localTypes;
@@ -74,7 +71,6 @@ static partial class ClrMemberResolution
             declarations = roots.SelectMany(root => root.Types.OrEmpty())
                 .GroupBy(type => type.Name.OrDefault(), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-            cellFields = cells.Distinct().ToDictionary(cell => cell.Owner, cell => cell.Field, StringComparer.Ordinal);
         }
 
         internal BirValueBlock Lower(BirExpressionQuote quote)
@@ -98,10 +94,15 @@ static partial class ClrMemberResolution
 
             var captures = quote.Captures.OrEmpty().Select(capture => {
                 var type = RequireType(capture.Type.OrDefault(), span);
-                var cell = capture.Cell.HasValue ? RequireType(capture.Cell.Value, span) as TypeNode.Fqn : null;
-                if (capture.Cell.HasValue && cell == null)
-                    throw Error(span, "mutable capture has no concrete local cell type");
-                return (Type: type, Cell: cell, Value: Store(cell ?? type, capture.Value.Value));
+                if (!capture.Cell.OrDefault())
+                    return (Type: type, Read: (BirFieldGet)null, Owner: (TypeNode.Fqn)null,
+                        Value: Store(type, capture.Value.Value));
+                if (capture.Value.Value is not BirFieldGet { Recv.HasValue: true } read
+                    || RequireType(read.OwnerType.OrDefault(), span) is not TypeNode.Fqn owner)
+                    throw Error(span, "mutable capture has no selected cell storage");
+                // Only the cell receiver is evaluated. The selected field read
+                // contributes linkage, whether locally owned or imported.
+                return (Type: type, Read: read, Owner: owner, Value: Store(owner, read.Recv.Value));
             }).ToArray();
             var parameter = Store(ParameterExpression,
                 Factory("Parameter", ParameterExpression, [RuntimeType, Text], Class(input),
@@ -133,20 +134,33 @@ static partial class ClrMemberResolution
                     if (index < 0 || index >= captures.Length || !SameType(type, captures[index].Type))
                         throw Error(site, "quoted capture has an inconsistent CLR slot");
                     var capture = captures[index];
-                    if (capture.Cell is not { } owner) value = Constant(type, capture.Value with { });
+                    if (capture.Read is not { } read) value = Constant(type, capture.Value with { });
                     else
                     {
-                        if (!cellFields.TryGetValue(owner.Name, out var fieldName)
-                            || !declarations.TryGetValue(owner.Name, out var declaration)
-                            || declaration.Fields.OrEmpty().SingleOrDefault(field => field.Name.OrDefault() == fieldName) is not { } field
-                            || field.Static.OrDefault())
-                            throw Error(site, "mutable capture has no selected local instance field");
-                        var storage = RequireType(SupertypeGraph.SubstOwnerTvs(field.Type.Value, owner.Args ?? []), site);
-                        var token = new BirLocalFieldInfo {
-                            Owner = owner, Name = fieldName, FieldType = storage,
+                        var owner = capture.Owner;
+                        var fieldName = read.Name.OrDefault();
+                        TypeNode storage;
+                        var token = new BirFieldInfo {
                             FromHandleRef = Fixed(FieldInfo, "GetFieldFromHandle", FieldInfo,
                                 [new TypeNode.Fqn("System.RuntimeFieldHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]),
                         };
+                        if (read.MemberRef.OrDefault() is { } reference)
+                        {
+                            token.MemberRef = TypedCirProjection.ProjectMemberReference(reference);
+                            storage = RequireType(SupertypeGraph.SubstOwnerTvs(
+                                reference.ReturnType.Value, ((TypeNode.Fqn)reference.DeclaringType.Value).Args ?? []), site);
+                        }
+                        else
+                        {
+                            if (!declarations.TryGetValue(owner.Name, out var declaration)
+                                || declaration.Fields.OrEmpty().SingleOrDefault(field => field.Name.OrDefault() == fieldName) is not { } field
+                                || field.Static.OrDefault())
+                                throw Error(site, "mutable capture has no selected instance field");
+                            token.Owner = owner;
+                            token.Name = fieldName;
+                            storage = RequireType(SupertypeGraph.SubstOwnerTvs(field.Type.Value, owner.Args ?? []), site);
+                        }
+                        token.FieldType = storage;
                         var access = Factory("Field", MemberExpression, [Expression, FieldInfo],
                             Constant(owner, capture.Value with { }), token);
                         value = Convert(access, storage, type, site);
@@ -180,7 +194,7 @@ static partial class ClrMemberResolution
                     if (owner == null || ResolveOwnerType(owner, refs) is not { } open)
                         throw Error(site, "the quoted call does not name a CLR reference declaration");
                     var methodArguments = call.MethodTypeArgs.OrEmpty().Select(argument => RequireType(argument, site)).ToArray();
-                    var signature = call.Parameters.OrEmpty().Select(Physical).ToList();
+                    var signature = call.MemberSignature.OrEmpty().Select(Physical).ToList();
                     var property = call.Property.OrDefault();
                     var flags = BindingFlags.Public | BindingFlags.DeclaredOnly |
                         (instance ? BindingFlags.Instance : BindingFlags.Static);
@@ -194,7 +208,7 @@ static partial class ClrMemberResolution
                                 ? ClrDeclarationMatching.MethodForNativeKey(refs, open, name, methodArguments.Length, instance, key)
                                 : ClrDeclarationMatching.TryPickDeclared(refs, localTypes, open.GetMethods(flags)
                                     .Where(method => method.Name == name && method.GetGenericArguments().Length == methodArguments.Length
-                                        && ClrDeclarationMatching.DeclaredSlotMatches(refs, Physical(call.ReturnType.Value), method.ReturnType))
+                                        && ClrDeclarationMatching.DeclaredSlotMatches(refs, Physical(call.MemberReturnType.Value), method.ReturnType))
                                     .ToList(), signature, open);
                     }
                     catch (InvalidOperationException ex) { throw Error(site, ex.Message); }
@@ -225,6 +239,7 @@ static partial class ClrMemberResolution
                     }).ToArray();
                     var token = new BirConstructedMethodInfo {
                         MemberRef = reference, TypeArgs = methodArguments,
+                        _resolvedMethodTypeParams = NativeResolvedMethodTypeParameters(selected, methodArguments.Length),
                         FromHandleRef = Fixed(new TypeNode.Fqn("System.Reflection.MethodBase"),
                             "GetMethodFromHandle", new TypeNode.Fqn("System.Reflection.MethodBase"),
                             [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]),
@@ -277,11 +292,18 @@ static partial class ClrMemberResolution
                     var formed = owner with { Args = args.Length == 0 ? null : args };
                     if (declarations.TryGetValue(owner.Name, out var declaration)
                         && declaration.TypeParams.OrEmpty().Length == args.Length
-                        && !refs.IsValueType(owner))
+                        && declaration.Kind.OrDefault() is "class" or "interface" or "delegate")
                         return formed;
                     if (ClrDeclarationMatching.MapMlc(refs, formed) is { ContainsGenericParameters: false, IsByRefLike: false } metadata
                         && (metadata.IsPrimitive || !metadata.IsValueType)
                         && metadata.FullName != "System.Void" && !metadata.IsByRef && !metadata.IsPointer)
+                        return formed;
+                    // A metadata-only load context cannot instantiate a
+                    // TypeSpec containing one of our not-yet-emitted types.
+                    // Its exact open definition, checked construction, and
+                    // recursively validated physical arguments still suffice.
+                    if (args.Length != 0 && args.Any(UsesLocalDeclaration)
+                        && ReferencedGenericDefinition(formed) != null)
                         return formed;
                     break;
                 }
@@ -289,13 +311,33 @@ static partial class ClrMemberResolution
             throw Error(span, $"quoted slot has no supported concrete CLR type: {source}");
         }
 
-        bool SameType(TypeNode left, TypeNode right) => left == right
-            || left != null && right != null && ClrDeclarationMatching.MapMlc(refs, left) is { } from
-                && from == ClrDeclarationMatching.MapMlc(refs, right);
+        bool UsesLocalDeclaration(TypeNode type) => type switch {
+            TypeNode.Array array => UsesLocalDeclaration(array.Elem),
+            TypeNode.Fqn owner => declarations.ContainsKey(owner.Name)
+                || (owner.Args ?? []).Any(UsesLocalDeclaration),
+            _ => false,
+        };
+
+        Type ReferencedGenericDefinition(TypeNode.Fqn owner) =>
+            ResolveOwnerType(owner, refs) is { IsGenericTypeDefinition: true, IsValueType: false, IsByRefLike: false } definition
+                && definition.GetGenericArguments().Length == (owner.Args?.Length ?? 0) ? definition : null;
+
+        bool SameType(TypeNode left, TypeNode right)
+        {
+            if (left == right) return true;
+            if (left == null || right == null) return false;
+            if (ClrDeclarationMatching.MapMlc(refs, left) is { } from
+                && from == ClrDeclarationMatching.MapMlc(refs, right)) return true;
+            return left is TypeNode.Fqn a && right is TypeNode.Fqn b
+                && ReferencedGenericDefinition(a) is { } open && open == ReferencedGenericDefinition(b)
+                && (a.Args ?? []).Zip(b.Args ?? [], SameType).All(equal => equal);
+        }
 
         bool IsReference(TypeNode type) => type is TypeNode.Array
-            || type is TypeNode.Fqn named && (declarations.ContainsKey(named.Name)
-                || ClrDeclarationMatching.MapMlc(refs, type) is { IsValueType: false });
+            || type is TypeNode.Fqn named && ((declarations.TryGetValue(named.Name, out var declaration)
+                && declaration.Kind.OrDefault() is "class" or "interface" or "delegate")
+                || ClrDeclarationMatching.MapMlc(refs, type) is { IsValueType: false }
+                || (named.Args ?? []).Any(UsesLocalDeclaration) && ReferencedGenericDefinition(named) != null);
 
         bool CanUpcast(TypeNode from, TypeNode to)
         {

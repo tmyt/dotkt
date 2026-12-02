@@ -140,9 +140,11 @@ Supported forms include constants, local captures, public CLR calls and
 non-indexed property reads, same-type numeric addition, subtraction,
 multiplication and comparisons, and Boolean `&&` and `||`. Captured `var`
 locals remain live: changes are visible when the returned tree runs. Slots
-need concrete CLR types; custom operators, casts other than ordinary
-implicit reference upcasts, default arguments, and arbitrary control flow
-are not supported. LINQ providers still decide which valid tree nodes they
+need concrete CLR reference or primitive types. Structs such as
+`DateTime` and `decimal`, enums, nullable value types, star projections,
+boxing conversions, custom operators, casts other than ordinary implicit
+reference upcasts, default arguments, and arbitrary control flow are not
+supported. LINQ providers still decide which valid tree nodes they
 can translate.
 
 ## Not supported (current, honest list)

@@ -2721,7 +2721,7 @@ public static class CirMessagePack
             "classRef" => Read_cirClassReferenceNode(ref reader),
             "methodDefinition" => Read_cirMethodDefinitionNode(ref reader),
             "constructedMethodInfo" => Read_cirConstructedMethodInfo(ref reader),
-            "localFieldInfo" => Read_cirLocalFieldInfo(ref reader),
+            "fieldInfo" => Read_cirFieldInfo(ref reader),
             "getType" => Read_cirGetTypeNode(ref reader),
             "default" => Read_cirDefaultNode(ref reader),
             "cond" => Read_cirConditionalNode(ref reader),
@@ -2803,7 +2803,7 @@ public static class CirMessagePack
             case CirClassReference value: Write_cirClassReferenceNode(ref writer, value, depth); break;
             case CirMethodDefinition value: Write_cirMethodDefinitionNode(ref writer, value, depth); break;
             case CirConstructedMethodInfo value: Write_cirConstructedMethodInfo(ref writer, value, depth); break;
-            case CirLocalFieldInfo value: Write_cirLocalFieldInfo(ref writer, value, depth); break;
+            case CirFieldInfo value: Write_cirFieldInfo(ref writer, value, depth); break;
             case CirGetType value: Write_cirGetTypeNode(ref writer, value, depth); break;
             case CirDefault value: Write_cirDefaultNode(ref writer, value, depth); break;
             case CirConditional value: Write_cirConditionalNode(ref writer, value, depth); break;
@@ -6564,13 +6564,14 @@ public static class CirMessagePack
         Write_memberRef(ref writer, node.FromHandleRef, depth + 1);
     }
 
-    private static CirLocalFieldInfo Read_cirLocalFieldInfo(ref MessagePackReader reader)
+    private static CirFieldInfo Read_cirFieldInfo(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        TypeNode field_owner = default!;
-        string field_name = default!;
+        OptionalField<TypeNode> field_owner = default!;
+        OptionalField<string> field_name = default!;
         TypeNode field_fieldType = default!;
+        OptionalField<MemberRefNode> field_memberRef = default!;
         MemberRefNode field_fromHandleRef = default!;
         for (var i = 0; i < count; i++)
         {
@@ -6578,45 +6579,60 @@ public static class CirMessagePack
             {
                 case "k":
                     Seen(ref seen, 1UL);
-                    if (IrMessagePack.ReadString(ref reader) != "localFieldInfo") throw new FormatException();
+                    if (IrMessagePack.ReadString(ref reader) != "fieldInfo") throw new FormatException();
                     break;
                 case "owner":
                     Seen(ref seen, 2UL);
-                    field_owner = Read_type(ref reader);
+                    field_owner = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "name":
                     Seen(ref seen, 4UL);
-                    field_name = Read_value1(ref reader);
+                    field_name = OptionalField<string>.Of(Read_value1(ref reader));
                     break;
                 case "fieldType":
                     Seen(ref seen, 8UL);
                     field_fieldType = Read_type(ref reader);
                     break;
-                case "fromHandleRef":
+                case "memberRef":
                     Seen(ref seen, 16UL);
+                    field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
+                    break;
+                case "fromHandleRef":
+                    Seen(ref seen, 32UL);
                     field_fromHandleRef = Read_memberRef(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 31UL) != 31UL) throw new FormatException();
+        if ((seen & 41UL) != 41UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirLocalFieldInfo { Owner = field_owner, Name = field_name, FieldType = field_fieldType, FromHandleRef = field_fromHandleRef };
+        var value = new CirFieldInfo { Owner = field_owner, Name = field_name, FieldType = field_fieldType, MemberRef = field_memberRef, FromHandleRef = field_fromHandleRef };
         return value;
     }
 
-    private static void Write_cirLocalFieldInfo(ref MessagePackWriter writer, CirLocalFieldInfo node, int depth)
+    private static void Write_cirFieldInfo(ref MessagePackWriter writer, CirFieldInfo node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5);
+        writer.WriteMapHeader(3 + (node.Owner.IsPresent ? 1 : 0) + (node.Name.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0));
         writer.Write("k");
-        writer.Write("localFieldInfo");
-        writer.Write("owner");
-        Write_type(ref writer, node.Owner, depth + 1);
-        writer.Write("name");
-        Write_value1(ref writer, node.Name, depth + 1);
+        writer.Write("fieldInfo");
+        if (node.Owner.IsPresent)
+        {
+            writer.Write("owner");
+            Write_type(ref writer, node.Owner.Value, depth + 1);
+        }
+        if (node.Name.IsPresent)
+        {
+            writer.Write("name");
+            Write_value1(ref writer, node.Name.Value, depth + 1);
+        }
         writer.Write("fieldType");
         Write_type(ref writer, node.FieldType, depth + 1);
+        if (node.MemberRef.IsPresent)
+        {
+            writer.Write("memberRef");
+            Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
+        }
         writer.Write("fromHandleRef");
         Write_memberRef(ref writer, node.FromHandleRef, depth + 1);
     }

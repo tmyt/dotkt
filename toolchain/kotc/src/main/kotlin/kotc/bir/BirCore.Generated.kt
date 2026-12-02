@@ -120,7 +120,7 @@ data class BirExpressionQuote(
 data class BirQuoteCapture(
     val value: BirExpression,
     val type: TypeNode,
-    val cell: TypeNode? = null
+    val cell: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -131,7 +131,7 @@ data class BirQuoteCapture(
         type.writeJson(output)
         cell?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"cell\":")
-            value.writeJson(output)
+            output.append(value)
         }
         output.append('}')
     }
@@ -187,8 +187,8 @@ data class BirQuotedOperation(
 data class BirQuotedCall(
     val owner: TypeNode,
     val name: String,
-    val parameters: List<TypeNode>,
-    val returnType: TypeNode,
+    val memberSignature: List<TypeNode>,
+    val memberReturnType: TypeNode,
     val methodTypeArgs: List<TypeNode>,
     val arguments: List<BirQuotedOperation>,
     val property: Boolean? = null,
@@ -210,15 +210,15 @@ data class BirQuotedCall(
             if (hasField) output.append(','); hasField = true; output.append("\"methodKey\":")
             TypeNodeJson.writeString(value, output)
         }
-        if (hasField) output.append(','); hasField = true; output.append("\"parameters\":")
+        if (hasField) output.append(','); hasField = true; output.append("\"memberSignature\":")
         output.append('[')
-        parameters.forEachIndexed { index0, item0 ->
+        memberSignature.forEachIndexed { index0, item0 ->
             if (index0 > 0) output.append(',')
             item0.writeJson(output)
         }
         output.append(']')
-        if (hasField) output.append(','); hasField = true; output.append("\"returnType\":")
-        returnType.writeJson(output)
+        if (hasField) output.append(','); hasField = true; output.append("\"memberReturnType\":")
+        memberReturnType.writeJson(output)
         if (hasField) output.append(','); hasField = true; output.append("\"methodTypeArgs\":")
         output.append('[')
         methodTypeArgs.forEachIndexed { index0, item0 ->

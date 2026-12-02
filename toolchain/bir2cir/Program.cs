@@ -1320,7 +1320,7 @@ sealed class Pipeline
         // declaration binding or CGI can add edits.
         foreach (var root in physicalDocuments)
             ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild);
-        ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs, module.Preparation.SharedCells);
+        ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk
         // has already bound its own call sites; it does not consume these edits.

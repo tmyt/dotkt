@@ -30,6 +30,9 @@ import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.types.IrType
+import org.jetbrains.kotlin.ir.types.IrSimpleType
+import org.jetbrains.kotlin.ir.types.IrStarProjection
+import org.jetbrains.kotlin.ir.types.IrTypeProjection
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
@@ -44,6 +47,7 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
     fun fail(node: IrElement, detail: String): Nothing = throw InvalidQuote(node, detail)
     val lambda = regularArgs(call).singleOrNull() as? IrFunctionExpression
         ?: fail(call, "expr requires a literal lambda")
+    if (lambda.origin != IrStatementOrigin.LAMBDA) fail(lambda, "expr requires a literal lambda")
     val fn = lambda.function
     val parameter = fn.parameters.singleOrNull()?.takeIf { it.kind == IrParameterKind.Regular }
         ?: fail(lambda, "expr requires one ordinary lambda parameter")
@@ -56,11 +60,13 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
     } ?: fail(lambda, "expr requires one result expression without statements")
     val resultType = call.typeArguments.getOrNull(1) ?: fail(call, "expr has no result type")
     val inputType = call.typeArguments.getOrNull(0) ?: fail(call, "expr has no input type")
+    if (hasQuoteStar(inputType) || hasQuoteStar(resultType)) fail(call, "star projections are not supported in expr")
     val captures = ArrayList<BirQuoteCapture>()
     val captureIndices = IdentityHashMap<IrValueDeclaration, Int>()
 
     fun quoted(node: IrExpression, expected: IrType? = null): BirQuotedOperation {
         val actual = if (node is IrConst && node.value == null) expected ?: node.type else node.type
+        if (hasQuoteStar(actual)) fail(node, "star projections are not supported in expr")
         val type = birType(actual)
         val span = sourcePoint(node)?.span
         fun binary(op: String, left: IrExpression, right: IrExpression) =
@@ -84,12 +90,10 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                     if (declaration !is IrValueParameter && variable == null)
                         fail(node, "expr can only capture ordinary locals and parameters")
                     val index = captureIndices.getOrPut(declaration) {
-                        val cell = if (variable?.isVar == true) {
-                            if (!isRefCell(declaration)) fail(node, "mutable expr capture has no shared cell")
-                            refType(declaration)
-                        } else null
+                        val cell = variable?.isVar == true
+                        if (cell && !isRefCell(declaration)) fail(node, "mutable expr capture has no shared cell")
                         captures.add(BirQuoteCapture(
-                            if (cell == null) expr(node) else refBase(declaration), type, cell))
+                            if (cell) readRefCellStorage(declaration) else expr(node), type, true.takeIf { cell }))
                         captures.lastIndex
                     }
                     BirQuotedOperation(type, span, capture = index)
@@ -153,11 +157,17 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 val methodTypes = typeArguments(node).orEmpty()
                 if (methodTypes.size != selected.typeParameters.size)
                     fail(node, "expr requires all CLR method type arguments")
+                if (node.typeArguments.filterNotNull().any(::hasQuoteStar))
+                    fail(node, "star projections are not supported in expr")
+                val applied = callSiteSubstitutor(node, target)
                 BirQuotedOperation(type, span, call = BirQuotedCall(
                     declaring, name, overloadSignature(selected),
                     inMemberDeclarationFrame(selected) { birType(selected.returnType) },
                     methodTypes,
-                    args.mapIndexed { index, arg -> quoted(arg, regularParams(target)[index].type) },
+                    args.mapIndexed { index, arg ->
+                        val formal = regularParams(target)[index].type
+                        quoted(arg, applied?.substitute(formal) ?: formal)
+                    },
                     property = true.takeIf { property != null },
                     methodKey = nativeDeclarationKey(selected, "methodKey"),
                     receiver = recv?.let { quoted(it) }))
@@ -173,6 +183,10 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
 } catch (failure: InvalidQuote) {
     unsupported(failure.node, "this expression tree", failure.message!!)
 }
+
+private fun hasQuoteStar(type: IrType): Boolean = (type as? IrSimpleType)?.arguments?.any {
+    it is IrStarProjection || it is IrTypeProjection && hasQuoteStar(it.type)
+} == true
 
 private val quoteNumericTypes = setOf("kotlin.Int", "kotlin.Long", "kotlin.Float", "kotlin.Double")
 private val quoteLiteralTypes = quoteNumericTypes + setOf("kotlin.Boolean", "kotlin.Char", "kotlin.String")

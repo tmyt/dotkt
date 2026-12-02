@@ -281,7 +281,7 @@ internal static class BirGraphDom
         {
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!)),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Cell = Field<TypeNode>(fields, "cell", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Cell = Field<bool>(fields, "cell", value => value!.GetValue<bool>()),
         };
     }
 
@@ -324,8 +324,8 @@ internal static class BirGraphDom
                 case "name": break;
                 case "property": break;
                 case "methodKey": break;
-                case "parameters": break;
-                case "returnType": break;
+                case "memberSignature": break;
+                case "memberReturnType": break;
                 case "methodTypeArgs": break;
                 case "receiver": break;
                 case "arguments": break;
@@ -337,8 +337,8 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Property = Field<bool>(fields, "property", value => value!.GetValue<bool>()),
             MethodKey = Field<string>(fields, "methodKey", value => value!.GetValue<string>()),
-            Parameters = Field<TypeNode[]>(fields, "parameters", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            ReturnType = Field<TypeNode>(fields, "returnType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             MethodTypeArgs = Field<TypeNode[]>(fields, "methodTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Receiver = Field<BirQuotedOperation>(fields, "receiver", value => ReadBirQuotedOperation(value!)),
             Arguments = Field<BirQuotedOperation[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirQuotedOperation(item0!)).ToArray()),
@@ -4725,6 +4725,7 @@ internal static class BirGraphDom
                 case "memberRef": break;
                 case "typeArgs": break;
                 case "fromHandleRef": break;
+                case "_resolvedMethodTypeParams": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirConstructedMethodInfo at {source.GetPath()}");
             }
         return new BirConstructedMethodInfo
@@ -4732,27 +4733,30 @@ internal static class BirGraphDom
             MemberRef = Field<MemberRefNode>(fields, "memberRef", value => PhysicalMemberReferenceCodec.Read(value!)),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
         };
     }
 
-    internal static BirLocalFieldInfo ReadBirLocalFieldInfo(JsonNode source)
+    internal static BirFieldInfo ReadBirFieldInfo(JsonNode source)
     {
         var fields = source.AsObject();
         foreach (var field in fields)
             switch (field.Key)
             {
-                case "k": if (field.Value?.GetValue<string>() != "localFieldInfo") throw new FormatException(); break;
+                case "k": if (field.Value?.GetValue<string>() != "fieldInfo") throw new FormatException(); break;
                 case "owner": break;
                 case "name": break;
                 case "fieldType": break;
+                case "memberRef": break;
                 case "fromHandleRef": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirLocalFieldInfo at {source.GetPath()}");
+                default: throw new FormatException($"Unprojected {field.Key} on BirFieldInfo at {source.GetPath()}");
             }
-        return new BirLocalFieldInfo
+        return new BirFieldInfo
         {
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             FieldType = Field<TypeNode>(fields, "fieldType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            MemberRef = Field<MemberRefNode>(fields, "memberRef", value => PhysicalMemberReferenceCodec.Read(value!)),
             FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
         };
     }
@@ -5879,7 +5883,7 @@ internal static class BirGraphDom
         "conv" => ReadBirConvert(source),
         "methodDefinition" => ReadBirMethodDefinition(source),
         "constructedMethodInfo" => ReadBirConstructedMethodInfo(source),
-        "localFieldInfo" => ReadBirLocalFieldInfo(source),
+        "fieldInfo" => ReadBirFieldInfo(source),
         "newClr" => ReadBirNewClr(source),
         "constrainedCall" => ReadBirConstrainedCall(source),
         "clrGenericStatic" => ReadBirGenericStatic(source),

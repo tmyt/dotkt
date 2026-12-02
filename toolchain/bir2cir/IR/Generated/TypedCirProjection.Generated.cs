@@ -54,7 +54,7 @@ sealed partial class TypedCirProjection
         BirClassReference node => ProjectCirClassReference(node),
         BirMethodDefinition node => ProjectCirMethodDefinition(node),
         BirConstructedMethodInfo node => ProjectCirConstructedMethodInfo(node),
-        BirLocalFieldInfo node => ProjectCirLocalFieldInfo(node),
+        BirFieldInfo node => ProjectCirFieldInfo(node),
         BirRuntimeClass node => ProjectCirGetType(node),
         BirDefaultValue node => ProjectCirDefault(node),
         BirConditional node => ProjectCirConditional(node),
@@ -1029,6 +1029,8 @@ sealed partial class TypedCirProjection
 
     internal CirConstructedMethodInfo ProjectCirConstructedMethodInfo(BirConstructedMethodInfo value)
     {
+        if (value._resolvedMethodTypeParams.IsPresent)
+            throw new InvalidOperationException("Unconsumed lowering fact on BirConstructedMethodInfo");
         return new CirConstructedMethodInfo
         {
             MemberRef = Require(value.MemberRef),
@@ -1037,13 +1039,14 @@ sealed partial class TypedCirProjection
         };
     }
 
-    internal CirLocalFieldInfo ProjectCirLocalFieldInfo(BirLocalFieldInfo value)
+    internal CirFieldInfo ProjectCirFieldInfo(BirFieldInfo value)
     {
-        return new CirLocalFieldInfo
+        return new CirFieldInfo
         {
-            Owner = Require(value.Owner),
-            Name = Require(value.Name),
+            Owner = ProjectOptional(value.Owner, item => item, allowNull: false),
+            Name = ProjectOptional(value.Name, item => item, allowNull: false),
             FieldType = Require(value.FieldType),
+            MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
             FromHandleRef = Require(value.FromHandleRef),
         };
     }

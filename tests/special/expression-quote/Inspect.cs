@@ -20,6 +20,13 @@ Require(ProduceKt.ordinaryFunctionAlsoNamedExpr() == 42 && ProduceKt.absolute().
 Require(ProduceKt.crossAssemblyInline() == 42
     && ProduceKt.nullString().Body is ConstantExpression { Type: var stringType, Value: null }
     && stringType == typeof(string), "cross-assembly quoted inline body and typed null");
+var payload = new LocalPayload();
+Require(ReferenceEquals(ProduceKt.localConstructedOwner().Compile()(new Owner<LocalPayload>(payload)), payload)
+    && ProduceKt.constrainedCall().Compile()(new NeedsDefault<LocalPayload>()) == 42,
+    "selected constructed receiver and constrained MethodSpec with a local type argument");
+var echo = (MethodCallExpression)ProduceKt.nullGenericArgument().Body;
+Require(echo.Arguments.Single() is ConstantExpression { Type: var argumentType, Value: null }
+    && argumentType == typeof(string), "typed null uses the applied CLR parameter");
 
 Owner<int>.Calls = 0;
 var guarded = ProduceKt.guarded(18);

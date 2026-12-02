@@ -73,6 +73,8 @@ static partial class ExternalGenericConstraintValidation
     // The selected MethodDef owns the carrier. None is reconstructed from the
     // receiver, a matching name, a method body or the physical member signature.
     static ResolvedUse ResolvedUseOf(BirGraphValue node) => node switch {
+        BirConstructedMethodInfo value when value._resolvedMethodTypeParams.HasValue => new(value._resolvedMethodTypeParams.Value,
+            value.TypeArgs, BirMemberReference.FromPhysical(value.MemberRef.Value), null, () => value._resolvedMethodTypeParams = default),
         BirCallStatic value when value._resolvedMethodTypeParams.HasValue => new(value._resolvedMethodTypeParams.Value,
             value.TypeArgs, value.MemberRef.OrDefault(), value.Method.OrDefault(), () => value._resolvedMethodTypeParams = default),
         BirCallInstance value when value._resolvedMethodTypeParams.HasValue => new(value._resolvedMethodTypeParams.Value,

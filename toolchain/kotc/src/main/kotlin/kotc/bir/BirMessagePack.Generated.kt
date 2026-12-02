@@ -254,7 +254,7 @@ internal object BirMessagePack {
         writeType(value.type, packer, depth + 1)
         value.cell?.let { child ->
             packer.packString("cell")
-            writeType(child, packer, depth + 1)
+            packer.packBoolean(child)
         }
     }
 
@@ -308,14 +308,14 @@ internal object BirMessagePack {
             packer.packString("methodKey")
             MessagePackText.write(packer, child)
         }
-        packer.packString("parameters")
+        packer.packString("memberSignature")
         checkDepth(depth + 1)
-        packer.packArrayHeader(value.parameters.size)
-        for (item0 in value.parameters) {
+        packer.packArrayHeader(value.memberSignature.size)
+        for (item0 in value.memberSignature) {
             writeType(item0, packer, depth + 1 + 1)
         }
-        packer.packString("returnType")
-        writeType(value.returnType, packer, depth + 1)
+        packer.packString("memberReturnType")
+        writeType(value.memberReturnType, packer, depth + 1)
         packer.packString("methodTypeArgs")
         checkDepth(depth + 1)
         packer.packArrayHeader(value.methodTypeArgs.size)

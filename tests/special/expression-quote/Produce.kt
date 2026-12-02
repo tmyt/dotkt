@@ -11,6 +11,10 @@ fun uncheckedAddition() = expr { x: Int -> x + 1 }
 fun absolute() = expr { x: Int -> System.Math.Abs(x) }
 fun nullString() = expr<Int, String?> { null }
 fun crossAssemblyInline(): Int = throughInline { tree -> tree.Compile()(39) }
+class LocalPayload
+fun localConstructedOwner() = expr { owner: Owner<LocalPayload> -> owner.Age }
+fun constrainedCall() = expr { owner: NeedsDefault<LocalPayload> -> QuotedCalls.Read<LocalPayload>(owner) }
+fun nullGenericArgument() = expr<Int, String?> { QuotedCalls.Echo<String>(null) }
 
 fun countAdults(source: System.Collections.Generic.IEnumerable<User>): Int {
     val query = System.Linq.Queryable.AsQueryable(source)

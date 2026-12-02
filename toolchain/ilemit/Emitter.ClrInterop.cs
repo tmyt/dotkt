@@ -150,14 +150,22 @@ sealed partial class Emitter
         return result;
     }
 
-    Type EmitLocalFieldInfo(CirLocalFieldInfo e)
+    Type EmitFieldInfo(CirFieldInfo e)
     {
-        var field = ResolveLocalField(ParseOwnerSlot(e.Owner), e.Name, out var physical, "local field token");
+        FieldInfo field;
+        Type physical;
+        if (e.MemberRef.HasValue)
+        {
+            field = RequiredRef<FieldInfo>(e.MemberRef.Value, "constructed field token");
+            physical = field.FieldType;
+        }
+        else
+            field = ResolveLocalField(ParseOwnerSlot(e.Owner.Value), e.Name.Value, out physical, "local field token");
         if (!SameEmittedType(physical, MapType(e.FieldType)) || field.DeclaringType.IsGenericTypeDefinition)
-            throw new InvalidOperationException("ilemit: local field token does not match its physical field type");
+            throw new InvalidOperationException("ilemit: field token does not match its physical field type");
         EmitField(_il, OpCodes.Ldtoken, field);
         _il.Emit(OpCodes.Ldtoken, field.DeclaringType);
-        var conversion = RequiredRef<MethodInfo>(e.FromHandleRef, "local field handle conversion");
+        var conversion = RequiredRef<MethodInfo>(e.FromHandleRef, "field handle conversion");
         EmitMethod(_il, OpCodes.Call, conversion);
         return conversion.ReturnType;
     }

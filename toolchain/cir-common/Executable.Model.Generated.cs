@@ -52,7 +52,7 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirClassReference), "classRef")]
 [JsonDerivedType(typeof(CirMethodDefinition), "methodDefinition")]
 [JsonDerivedType(typeof(CirConstructedMethodInfo), "constructedMethodInfo")]
-[JsonDerivedType(typeof(CirLocalFieldInfo), "localFieldInfo")]
+[JsonDerivedType(typeof(CirFieldInfo), "fieldInfo")]
 [JsonDerivedType(typeof(CirGetType), "getType")]
 [JsonDerivedType(typeof(CirDefault), "default")]
 [JsonDerivedType(typeof(CirConditional), "cond")]
@@ -1324,15 +1324,17 @@ public sealed partial record CirConstructedMethodInfo : CirNode, ICirExpression
     };
 }
 
-public sealed partial record CirLocalFieldInfo : CirNode, ICirExpression
+public sealed partial record CirFieldInfo : CirNode, ICirExpression
 {
-    [JsonIgnore] public override string Tag => "localFieldInfo";
-    [JsonPropertyName("owner"), JsonRequired]
-    public required TypeNode Owner { get; init; }
-    [JsonPropertyName("name"), JsonRequired]
-    public required string Name { get; init; }
+    [JsonIgnore] public override string Tag => "fieldInfo";
+    [JsonPropertyName("owner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<TypeNode> Owner { get; init; }
+    [JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<string> Name { get; init; }
     [JsonPropertyName("fieldType"), JsonRequired]
     public required TypeNode FieldType { get; init; }
+    [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("fromHandleRef"), JsonRequired]
     public required MemberRefNode FromHandleRef { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
