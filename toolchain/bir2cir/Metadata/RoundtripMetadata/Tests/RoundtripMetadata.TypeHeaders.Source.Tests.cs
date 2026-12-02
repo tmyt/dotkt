@@ -42,7 +42,7 @@ static partial class RoundtripMetadata
             Owner = "Probe.Source", Declaration = OptionalField<string>.Null, Invoke = "$ref$invoke", Slots = new[] { 1 },
         };
         var contract = new BirInterfaceDefinition {
-            Name = "Probe.Contract", Kind = "interface", RoundtripTypeHeaderPending = true,
+            Name = "Probe.Contract", Kind = "interface", RoundtripTypeHeaderPending = true, Generated = true,
             Mods = new BirModifiers { Fun = true }, ManagedReferenceContract = contractFact,
             KotlinType = new TypeNode.Fqn("Probe.Source", new TypeNode[] { new TypeNode.Star() }),
         };
@@ -75,12 +75,12 @@ static partial class RoundtripMetadata
             || companion.CompanionCarrier.IsPresent || rich.RichEnum.IsPresent || rich.EnumRich.IsPresent
             || enumeration.BasicEnum.IsPresent || owner.StaticCarrier.IsPresent)
             throw new InvalidOperationException("Typed type headers changed owning declarations, eligibility or consumed facts");
-        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", AKSealed, AKInner, AKStaticCarrier, AKSupertypes);
-        ExpectNames(companion.Attrs.Value, ANullableCtx, AKObject, AKCompanion);
+        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", AKSealed, AKInner, AKStaticCarrier, AKSupertypes, KotlinTypeAbiAttribute);
+        ExpectNames(companion.Attrs.Value, ANullableCtx, AKObject, AKCompanion, KotlinTypeAbiAttribute);
         ExpectNames(contract.Attrs.Value, ANullableCtx, AKManagedReferenceContract, AKFunInterface, AKType);
-        ExpectNames(rich.Attrs.Value, ANullableCtx, AKRichEnum, AKEnumRuntimeApi);
-        ExpectNames(value.Attrs.Value, ANullableCtx, AKValue);
-        ExpectNames(enumeration.Attrs.Value, AKBasicEnum);
+        ExpectNames(rich.Attrs.Value, ANullableCtx, AKRichEnum, AKEnumRuntimeApi, KotlinTypeAbiAttribute);
+        ExpectNames(value.Attrs.Value, ANullableCtx, AKValue, KotlinTypeAbiAttribute);
+        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, KotlinTypeAbiAttribute);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
         var context = owner.Attrs.Value[0];
         if (!context.AttrExternal.OrDefault() || context.AttrAssembly.Value != "System.Runtime"
@@ -113,7 +113,7 @@ static partial class RoundtripMetadata
     static void RuntimeTypeHeaderSelfTest(BirAttribute user, BirRichEnumDeclaration richFact)
     {
         var representation = new BirInterfaceDefinition {
-            Name = "Probe.Physical", Kind = "interface", RoundtripTypeHeaderPending = true,
+            Name = "Probe.Physical", Kind = "interface", RoundtripTypeHeaderPending = true, Generated = true,
             KotlinType = new TypeNode.Fqn("Probe.Source"), Attrs = new[] { HeaderMarker(AKValue), user },
         };
         var rich = new BirClassDefinition { Name = "Probe.Rich", Kind = "class", RoundtripTypeHeaderPending = true,
@@ -129,14 +129,15 @@ static partial class RoundtripMetadata
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { representation, rich, empty, late, enumeration } };
         StampTypeHeaders(file, runtimeMode: true);
         ExpectNames(representation.Attrs.Value, "Probe.UserAttribute", AKType);
-        ExpectNames(rich.Attrs.Value, AKRichEnum, AKEnumRuntimeApi);
+        ExpectNames(rich.Attrs.Value, AKRichEnum, AKEnumRuntimeApi, KotlinTypeAbiAttribute);
         ExpectNames(late.Attrs.Value, AKValue);
-        ExpectNames(enumeration.Attrs.Value, AKBasicEnum);
+        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, KotlinTypeAbiAttribute);
+        ExpectNames(empty.Attrs.Value, KotlinTypeAbiAttribute);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
         ExpectPayload(enumeration, AKBasicEnum, """{"underlying":"System.Int32","entries":[{"name":"A","ordinal":0,"physicalValue":"7"}]}""");
         ExpectPayload(representation, AKType, TypeNode.ToJson(new TypeNode.Fqn("Probe.Source")));
         if (!ReferenceEquals(representation.Attrs.Value[0], user) || !HasRepresentationTypeAssociations(file)
-            || empty.Attrs.IsPresent || representation.KotlinType.IsPresent || rich.RichEnum.IsPresent
+            || representation.KotlinType.IsPresent || rich.RichEnum.IsPresent
             || rich.EnumRich.IsPresent || rich.KotlinCompanion.IsPresent || rich.StaticCarrier.IsPresent
             || enumeration.BasicEnum.IsPresent || enumeration.RoundtripTypeHeaderPending.IsPresent
             || entry.Attrs.Value[1].Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } })

@@ -153,6 +153,7 @@ static partial class FBoundStarProjectionErasure
 
     static bool IsSourceGeneric(AliasDeclarationTransitions.LogicalHeaderFacts type) =>
         type.TypeParams.OrEmpty().Length > 0
+        && !type.ClrClassAbi
         && (!type.Generated.OrDefault() || type.NamedLocal)
         && !BirTypeLowering.ErasesGenericApplicationToNonGenericClassifier(type.Name.OrDefault())
         && !type.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" });

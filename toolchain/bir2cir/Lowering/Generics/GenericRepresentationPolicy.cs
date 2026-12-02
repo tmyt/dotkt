@@ -15,6 +15,7 @@ sealed partial class GenericRepresentationPolicy
     readonly Dictionary<string, string> _aliases;
     readonly ReferenceMetadataIndex _references;
     readonly HashSet<string> _localOwners = new(StringComparer.Ordinal);
+    readonly HashSet<string> _localNativeSlotOwners = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Visibility, string Enclosing)> _sourceVisibility = new(StringComparer.Ordinal);
     IReadOnlyDictionary<string, SupertypeGraph.Def> _sourceHierarchy = new Dictionary<string, SupertypeGraph.Def>();
     readonly HashSet<string> _existentialOwners = new(StringComparer.Ordinal);
@@ -93,8 +94,10 @@ sealed partial class GenericRepresentationPolicy
     internal bool IsBindingAlias(string owner) => owner != null
         && BindingAlias(owner) != null;
 
+    internal bool UsesLocalNativeSlots(string owner) => owner != null && _localNativeSlotOwners.Contains(owner);
+
     internal bool UsesNativeOwnerSlots(string owner) => owner != null
-        && (IsBindingAlias(owner)
+        && (UsesLocalNativeSlots(owner) || IsBindingAlias(owner)
             || _references?.TryResolveClrOwner(owner, out _, out _) == true);
 
     internal bool HasNativeConstraint(TypeNode.Fqn bound) => UsesNativeOwnerSlots(bound.Name)

@@ -33,7 +33,7 @@ public static class DeclarationSelfTest
         };
         var generic = new CirTypeParameter { Name = "T", Variance = "out",
             Constraints = new TypeNode[] { new TypeNode.Fqn("System.IDisposable"), new TypeNode.Tv("type", 1) },
-            SpecialConstraints = new[] { "class", "new" } };
+            SpecialConstraints = new[] { "class", "new" }, Attrs = attributes };
         var parameter = new CirParameter { Name = "value", Type = integer, Mods = modifiers,
             Default = new AttributeArgument.Int32Value(-19), Attrs = attributes,
             NullableFlags = new[] { 1, 2 }, SuspendFnType = owner, CtxFnType = 2 };

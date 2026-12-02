@@ -1037,6 +1037,7 @@ sealed partial class Emitter
             }
             if (parameterAttributes != GenericParameterAttributes.None)
                 gp.SetGenericParameterAttributes(parameterAttributes);
+            StampMemberAttrs(gp.SetCustomAttribute, x.Attrs);
             if (x.Constraints.HasValue)
             {
                 var types = x.Constraints.Value.Select(MapType).ToList();

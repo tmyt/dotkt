@@ -67,6 +67,9 @@ static class CallableVisibilityLowering
         static OptionalField<T[]> Map<T>(OptionalField<T[]> values, Func<T, T> rewrite) =>
             values.HasValue ? values.Value.Select(rewrite).ToArray() : values;
         IBirTypeDeclaration Owner(IBirTypeDeclaration declaration) => declaration switch {
+            // A native declaration publishes its actual accessibility; it
+            // has no distinct Kotlin visibility to preserve or promote.
+            BirClassDefinition owner when owner.ClrClassAbi.OrDefault() => owner,
             BirClassDefinition owner => owner with { Methods = Map(owner.Methods, method), Ctors = Map(owner.Ctors, constructor), Fields = Map(owner.Fields, field) },
             BirInterfaceDefinition owner => owner with { Methods = Map(owner.Methods, method), Ctors = Map(owner.Ctors, constructor), Fields = Map(owner.Fields, field) },
             BirEnumDefinition owner => owner with { Methods = Map(owner.Methods, method), Ctors = Map(owner.Ctors, constructor), Fields = Map(owner.Fields, field) },

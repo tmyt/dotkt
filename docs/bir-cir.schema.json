@@ -719,7 +719,8 @@
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
         "kotlinAccessors": { "type": "array", "items": { "type": "string" } }, "propertyAssociation": { "type": "string" },
-        "kotlinStatic": { "type": "boolean" }, "overrides": { "x-dotkt-frame-role": "OverrideDeclaration", "type": "array", "items": { "$ref": "#/$defs/birOverride" } }
+        "kotlinStatic": { "type": "boolean" }, "overrides": { "x-dotkt-frame-role": "OverrideDeclaration", "type": "array", "items": { "$ref": "#/$defs/birOverride" } },
+        "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }
       },
       "required": ["name", "type", "kotlinAccessors", "propertyAssociation"], "additionalProperties": false
     },
@@ -782,7 +783,8 @@
         "inheritedClassMethods": { "type": "array", "items": { "$ref": "#/$defs/birInheritedClassMethod" } },
         "clrEvents": { "type": "array", "items": { "$ref": "#/$defs/birClrEventBacking" } },
         "clrEventForwarders": { "type": "array", "items": { "$ref": "#/$defs/birClrEventForwarder" } },
-        "enumRich": { "type": "boolean" }, "richEnum": { "$ref": "#/$defs/birRichEnumDeclaration" }
+        "enumRich": { "type": "boolean" }, "richEnum": { "$ref": "#/$defs/birRichEnumDeclaration" },
+        "clrClassAbi": { "const": true, "description": "Source opt-in to an ordinary CLR declaration contract; not an emitted attribute." }
       },
       "required": ["name", "kind", "base", "interfaces", "fields", "ctors", "methods"], "additionalProperties": false
     },
@@ -1729,7 +1731,8 @@
       "properties": {
         "name": { "type": "string" }, "variance": { "type": "string" },
         "constraints": { "x-dotkt-representation-role": "Constraint", "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "specialConstraints": { "type": "array", "items": { "type": "string" } }
+        "specialConstraints": { "type": "array", "items": { "type": "string" } },
+        "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } }
       }, "required": ["name"], "additionalProperties": false
     },
     "cirParameter": {
@@ -2538,7 +2541,9 @@
     "//== DECLARATIONS ==//": null,
     "typeParam": {
           "type": "object",
-          "x-dotkt-model": { "name": "TypeParameterDeclaration", "domain": "birTypeParameter" },
+          "x-dotkt-model": { "name": "TypeParameterDeclaration", "domain": "birTypeParameter", "loweringProperties": {
+            "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }
+          } },
           "properties": {
             "name":     { "type": "string", "$comment": "the tv NAME is retained on the DECLARATION; references use positional tv{scope,i}" },
             "reified":  { "const": true, "$comment": "BIR-only Kotlin reified type-parameter fact. bir2cir preserves it in trusted round-trip metadata but derives the separate CLR nullable-witness ABI structurally; it never reaches CIR." },

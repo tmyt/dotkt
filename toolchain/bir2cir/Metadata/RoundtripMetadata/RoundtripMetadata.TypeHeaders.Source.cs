@@ -20,6 +20,8 @@ static partial class RoundtripMetadata
             ClearHeaderPending(type);
             if (runtimeMode) StripRuntimeTypeHeader(type);
             else StampTypeHeader(type);
+            if (!type.Generated.OrDefault())
+                AppendHeader(type, HeaderMarker(KotlinTypeAbiAttribute));
             // Source data identity survives both DLL views; physical members do
             // not establish that a declaration was authored as data.
             var modifiers = type.Mods.OrDefault();
