@@ -168,8 +168,7 @@ private fun descriptionCursor(value: Any, view: StarProjectionType?, map: Boolea
 // CLR's default formatter also walks the stack and inner exceptions. Kotlin's
 // value description is only the runtime type and the nullable message.
 private fun defaultExceptionDescription(value: System.Exception): String {
-    val type = value.GetType()
-    val name = type.FullName ?: type.Name
+    val name = value.GetType().ToString()
     val message = value.Message
     return if (message == null) name else "$name: $message"
 }

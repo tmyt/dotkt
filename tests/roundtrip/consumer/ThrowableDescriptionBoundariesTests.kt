@@ -33,12 +33,17 @@ class ThrowableDescriptionBoundariesTests {
             "DotKt.Tests.Suppression.NativeMessageDescription", "DotKt.Tests.Suppression.NativeMessageDescription: ")) {
             actual.joinToString("\n---\n")
         }
+        val genericException = ThrowableDescriptionBoundaryFactory.Generic() as Throwable
+        check(sourceThrowableDescription(genericException) ==
+            "DotKt.Tests.Suppression.NativeGenericDescription`1[System.String]: generic")
+        check(sourceThrowableDescription(ProducerDefaultDescription()) ==
+            "roundtrip.throwabledescription.ProducerDefaultDescription: producer-default")
 
         var child: Throwable = RuntimeException("chain-leaf")
         var expectedMessage = "chain-leaf"
         repeat(8) {
-            val runtimeType = (child as System.Exception).GetType()
-            expectedMessage = "${runtimeType.FullName ?: runtimeType.Name}: $expectedMessage"
+            val runtimeName = (child as System.Exception).GetType().ToString()
+            expectedMessage = "$runtimeName: $expectedMessage"
             val parent = wrapCauseOnly(child)
             check(parent.cause === child && parent.message == expectedMessage)
             child = parent
@@ -88,9 +93,10 @@ class ThrowableDescriptionBoundariesTests {
         source.addSuppressed(RuntimeException("logical-suppressed"))
         check(nativeThrowableDescription(source) == nativeBefore)
         val detailed = detailedThrowableDescription(source)
-        check(detailed.startsWith("System.Exception: native-root"))
+        check(detailed.substringBefore('\n') == "System.Exception: native-root")
         check(detailed.contains("   at ") && detailed.contains("Caused by (depth 1): "))
         check(detailed.contains("native-cause") && detailed.contains("Suppressed (depth 1): "))
+        check(detailed.indexOf("native-cause") == detailed.lastIndexOf("native-cause"))
         check(detailed.contains("logical-suppressed"))
         val authored = ProducerObservableDescription(opaqueDescription, null)
         authored.addSuppressed(RuntimeException("authored-suppressed"))

@@ -1,5 +1,7 @@
 package roundtrip.throwabledescription
 
+class ProducerDefaultDescription : IllegalStateException("producer-default")
+
 class ProducerObservableDescription(private val text: String, private val failure: Throwable?) :
     RuntimeException("kotlin-message", RuntimeException("kotlin-cause")) {
     var calls = 0

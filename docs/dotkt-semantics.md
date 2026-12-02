@@ -592,7 +592,7 @@ duplicate-preserving entries by reference identity; self-suppression is ignored.
 `use` retains the primary body exception when closing also fails.
 
 An ordinary Kotlin description of a throwable with the default CLR
-`Exception.ToString` implementation is its CLR type name, followed by `": "`
+`Exception.ToString` implementation is its CLR type display name, followed by `": "`
 and its message if non-null (including an empty message). Cause-only Kotlin
 constructors use the cause's Kotlin description. Custom virtual formatters
 remain opaque, and explicit CLR `System.Exception.ToString()` is unchanged.
