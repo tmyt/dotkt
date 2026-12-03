@@ -69,10 +69,6 @@ class AnnotationPropertyRoundtripTests {
         val unsupported = UnencodableLabels::class as System.Type
         assertEquals(0, unsupported.GetCustomAttributes(NestedLabel::class as System.Type, false).size)
         assertEquals(0, unsupported.GetCustomAttributes(LabelArray::class as System.Type, false).size)
-    }
-
-    @TestAttribute
-    fun nativeAndExpressionDefaultsSurviveDllImport() {
         assertEquals("receiver:tag:1.25:absent:SECOND:tag!", "receiver".defaultMetadata())
         assertEquals("receiver:custom:1.25:absent:SECOND:custom!", "receiver".defaultMetadata(tag = "custom"))
     }

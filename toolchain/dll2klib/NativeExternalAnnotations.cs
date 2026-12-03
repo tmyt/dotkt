@@ -73,7 +73,7 @@ internal sealed partial class AssemblyScanner
             return null;
         var slot = NativeAnnotationValues.ReadSlot(ref blob,
             handle => NativeSignatureReader.NominalLeaf(memberSlot.Reader, handle).Name == encodedType
-                ? ExternalAnnotationEnum(memberSlot.Reader, handle) : null, static _ => false);
+                ? ExternalAnnotationEnum(memberSlot.Reader, handle) : null, static _ => false, namedValue: true);
         return slot.Array == vector && blob.RemainingBytes == 0 ? slot.Enum : null;
 
         static bool IsNamedProperty(BlobReader signature) =>

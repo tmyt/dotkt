@@ -260,8 +260,7 @@ internal sealed partial class AssemblyScanner
         if (!type.IsSimple) return null;
         SourceClassifier? classifier = null;
         if (assembly == null || _md.IsAssembly &&
-            (assembly.FullName == _md.GetAssemblyDefinition().GetAssemblyName().FullName ||
-             assembly.Version == null && assembly.PublicKeyOrToken.IsDefaultOrEmpty && assembly.Name == AssemblySimpleName(_md)))
+            MatchesLocalTypeTokenAssembly(assembly, _md.GetAssemblyDefinition().GetAssemblyName()))
         {
             var types = _nativeAnnotationLiteralTypes ??= _md.TypeDefinitions.ToLookup(ExactMetadataTypeName, StringComparer.Ordinal);
             if (types[type.FullName].Take(2).ToArray() is [var local])
@@ -271,6 +270,20 @@ internal sealed partial class AssemblyScanner
             return NativeAnnotationValues.PrimitiveClassToken(type.FullName, dimensions);
         return classifier != null && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
             ? new(false, classifier, dimensions) : null;
+    }
+
+    private static bool MatchesLocalTypeTokenAssembly(AssemblyNameInfo token, AssemblyName owner)
+    {
+        // PersistedAssemblyBuilder can put only name and version on a local
+        // array Type token. The AssemblyDef display name spells out the
+        // neutral culture and null token; those are not different identities.
+        if (!StringComparer.OrdinalIgnoreCase.Equals(token.Name, owner.Name) ||
+            token.Version != null && token.Version != owner.Version ||
+            !StringComparer.OrdinalIgnoreCase.Equals(token.CultureName ?? "", owner.CultureName ?? ""))
+            return false;
+        var expectedKey = (token.Flags & AssemblyNameFlags.PublicKey) != 0
+            ? owner.GetPublicKey() : owner.GetPublicKeyToken();
+        return token.PublicKeyOrToken.AsSpan().SequenceEqual(expectedKey.AsSpan());
     }
 
     private NativeAnnotationValues.EnumDefinition? NativeAnnotationEnum(EntityHandle type)

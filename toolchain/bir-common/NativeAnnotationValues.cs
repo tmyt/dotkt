@@ -55,18 +55,31 @@ internal static class NativeAnnotationValues
     }
 
     internal static Slot ReadSlot(ref BlobReader signature, Func<EntityHandle, EnumDefinition?> enumeration,
-        Func<EntityHandle, bool> isTypeToken)
+        Func<EntityHandle, bool> isTypeToken, bool namedValue = false)
     {
         var vector = false;
-        var code = signature.ReadSignatureTypeCode();
+        var code = ReadCode(ref signature, namedValue);
         if (code == SignatureTypeCode.SZArray)
         {
             vector = true;
-            code = signature.ReadSignatureTypeCode();
+            code = ReadCode(ref signature, namedValue);
         }
         if (code != SignatureTypeCode.TypeHandle) return new(code, vector);
         var handle = signature.ReadTypeHandle();
         return isTypeToken(handle) ? new(ClassToken, vector) : new(SignatureTypeCode.Invalid, vector, enumeration(handle));
+
+        static SignatureTypeCode ReadCode(ref BlobReader blob, bool namedValue)
+        {
+            var code = blob.ReadSignatureTypeCode();
+            // A named argument describes a value on an already selected
+            // member. Modifiers (e.g. IsVolatile) are not part of that value.
+            while (namedValue && code is SignatureTypeCode.RequiredModifier or SignatureTypeCode.OptionalModifier)
+            {
+                if (blob.ReadTypeHandle().IsNil) return SignatureTypeCode.Invalid;
+                code = blob.ReadSignatureTypeCode();
+            }
+            return code;
+        }
     }
 
     internal static SignatureTypeCode EnumStorage(string name) =>
