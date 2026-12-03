@@ -38,8 +38,8 @@ static void Same(string json, BirGraphValue graph, string? context = null)
         var root = source.AsObject();
         root.Remove("typeAliases");
         root.Remove("sourceCallables");
-        root.Remove("dslScopes");
-        graph = file with { TypeAliases = default, SourceCallables = default, DslScopes = default };
+        root.Remove("declarationAnnotations");
+        graph = file with { TypeAliases = default, SourceCallables = default, DeclarationAnnotations = default };
     }
     var dom = graph.ToDom();
     if (!LogicalBirValue.Equal(source, dom))

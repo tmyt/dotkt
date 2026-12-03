@@ -1520,7 +1520,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private readonly string _definitionPath;
     private readonly MetadataAttributes _attrs;
     private readonly KotlinSourceMetadata _sourceMetadata;
-    private readonly Dictionary<TypeDefinitionHandle, string> _hiddenDslMarkerDependencies;
+    private readonly Dictionary<TypeDefinitionHandle, string> _hiddenAnnotationDependencies;
     private readonly SourceInterfaceViews _sourceViews;
     private readonly ArityNames _arityNames;
     private readonly DelegateReferenceCatalog _delegateCatalog;
@@ -1614,7 +1614,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             HandleKind.Parameter);
         ValidateKotlinExtensionReceiverCarriers();
         _arityNames = arityNames;
-        _hiddenDslMarkerDependencies = _sourceMetadata.HiddenMarkerDependencies(md, KotlinDefinitionPath);
+        _hiddenAnnotationDependencies = _sourceMetadata.HiddenAnnotationDependencies(md, KotlinDefinitionPath);
         _externalSignatureDecoders = new ExternalSignatureDecoderCache(inheritedArityClashes);
         _delegateCatalog = delegateCatalog;
         _companionCatalog = companionCatalog;
@@ -1771,7 +1771,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var visible = _md.TypeDefinitions
             .Select(h => (Handle: h, Definition: _md.GetTypeDefinition(h)))
             .Where(x => x.Definition.GetDeclaringType().IsNil &&
-                (_hiddenDslMarkerDependencies.ContainsKey(x.Handle) || PublicTypeCatalog.HasProjectedVisibility(_md, x.Handle)))
+                (_hiddenAnnotationDependencies.ContainsKey(x.Handle) || PublicTypeCatalog.HasProjectedVisibility(_md, x.Handle)))
             .Where(x => !_physicalCompanionCarriers.Contains(x.Handle))
             .Where(x => !_existentialCarriers.Contains(x.Handle))
             .Where(x => !_genericStaticCarriers.ContainsKey(x.Handle))
@@ -1879,7 +1879,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ReadNestedClasses(handle, klass, fragment, names, signatures);
                 if (_genericStaticCarrierByOwner.TryGetValue(handle, out var staticCarrier))
                     ReadNestedClasses(staticCarrier, klass, fragment, names, signatures);
-                if (!_hiddenDslMarkerDependencies.ContainsKey(handle))
+                if (!_hiddenAnnotationDependencies.ContainsKey(handle))
                 {
                     ReadCSharpExtensions(handle, def, fragment.Package, names, signatures);
                     ReadCSharp14StaticExtensions(handle, fragment.Package, names, signatures);
@@ -2279,7 +2279,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (clrVisibility is TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem
             || _protectedStaticNested.Contains(handle))
             result.Flags = Flags.AsProtected(result.Flags);
-        if ((_hiddenDslMarkerDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
+        if ((_hiddenAnnotationDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
         result.ClassAnnotation.Add(ClrExternalAnnotation(names, handle));
         if (isAnnotation)
@@ -2613,8 +2613,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                         (MethodAttributes.Static | MethodAttributes.SpecialName) &&
                         (def.GetGenericParameters().Count != 0 || clrMethodName is "op_Equality" or "op_Inequality"))
                         ProjectStaticOwnerParameters(handle, methodHandle, function, names, signatures, context);
-                    ApplyPInvokeProjection(method, function, names);
                 }
+                ApplyPInvokeProjection(method, function, names);
                 // Function projection can erase the distinction between a delegate
                 // returning a Unit value and one returning void. Keep the declaration
                 // identity independent of the Kotlin signature used for adaptation.
@@ -5501,7 +5501,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // declaration may itself have a user-authored CompilerGenerated attribute.
             var generated = _attrs.IsDotKtAssembly && _attrs.Has(childHandle,
                 "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false);
-            if (!_hiddenDslMarkerDependencies.ContainsKey(childHandle) &&
+            if (!_hiddenAnnotationDependencies.ContainsKey(childHandle) &&
                 (!PublicTypeCatalog.HasProjectedVisibility(_md, childHandle) ||
                 (generated && _attrs.SourceTypeVisibility(childHandle) != "internal")))
                 continue;
@@ -5675,8 +5675,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 RestoreErasedMethodBounds(methodHandle, function.TypeParameter, signatures);
                 ApplySourceFunctionPriority(function, kotlinFlags, names);
-                ApplyPInvokeProjection(method, function, names);
             }
+            ApplyPInvokeProjection(method, function, names);
             function.FunctionAnnotation.Add(ClrExternalAnnotation(names, handle));
             if (declarationIdentity is { } identity)
                 function.FunctionAnnotation.Add(
@@ -6620,6 +6620,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         return annotation;
     }
 
+    internal const string PInvokeAnnotationName = "System.Runtime.InteropServices.DllImportAttribute";
+
     private void ApplyPInvokeProjection(MethodDefinition method, Function function, NameTable names)
     {
         var import = method.GetImport();
@@ -6633,7 +6635,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         function.Flags |= (1 << 0) | (1 << 12); // HAS_ANNOTATIONS + IS_EXTERNAL
         var annotation = new Annotation
         {
-            Id = names.Class("System.Runtime.InteropServices.DllImportAttribute"),
+            Id = names.Class(PInvokeAnnotationName),
         };
         AddStringAnnotationArgument(
             annotation,
@@ -6716,6 +6718,10 @@ internal sealed partial class AssemblyScanner : IDisposable
             MethodImportAttributes.ThrowOnUnmappableCharEnable,
             MethodImportAttributes.ThrowOnUnmappableCharDisable,
             methodName);
+        // The MethodDef and ImplMap own this directive, including defaults that the producer lowered.
+        // A pre-plugin source signature may already contain its unexpanded annotation application.
+        for (var index = function.FunctionAnnotation.Count - 1; index >= 0; --index)
+            if (function.FunctionAnnotation[index].Id == annotation.Id) function.FunctionAnnotation.RemoveAt(index);
         function.FunctionAnnotation.Add(annotation);
     }
 

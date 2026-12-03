@@ -81,11 +81,15 @@ static partial class CompanionExtensionBinding
         ExtensionGroup declarations, Dictionary<string, Binding> bindings,
         IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs)
     {
+        var movedProperties = new Dictionary<string, BirPropertyDeclaration>(StringComparer.Ordinal);
         if (declarations.Accessors.Count != 0)
         {
             var moved = declarations.Accessors.Select(accessor => accessor.PropertyAssociation.OrDefault()
                 ?? throw new InvalidOperationException("companion-extension accessor has no property association")).ToHashSet(StringComparer.Ordinal);
             if (!root.Properties.HasValue) throw new InvalidOperationException("BIR file has no property declarations");
+            foreach (var property in root.Properties.Value)
+                if (property.PropertyAssociation.HasValue && moved.Contains(property.PropertyAssociation.Value))
+                    movedProperties.Add(property.PropertyAssociation.Value, property);
             root.Properties = root.Properties.Value.Where(property => !property.PropertyAssociation.HasValue
                 || !moved.Contains(property.PropertyAssociation.Value)).ToArray();
         }
@@ -183,6 +187,9 @@ static partial class CompanionExtensionBinding
             if (setterSignature != null) setterSignature.PropertyAssociation = association;
             signatures.Add(getterSignature);
             if (setterSignature != null) signatures.Add(setterSignature);
+            var sourceAttributes = parts.Field?.CompanionPropertyAttrs.OrEmpty()
+                ?? movedProperties.GetValueOrDefault(association)?.Attrs.OrEmpty() ?? [];
+            if (parts.Field != null) parts.Field.CompanionPropertyAttrs = default;
             var property = new BirPropertyDeclaration {
                 Name = parts.SourceName, PropertyAssociation = association,
                 KotlinAccessors = setterSignature == null ? new[] { "get" } : new[] { "get", "set" },
@@ -190,7 +197,7 @@ static partial class CompanionExtensionBinding
                 GetSig = AccessorSignature(getterSignature), GetRet = BirGraphValue.CopyType(getterSignature.Ret.Value),
                 GetMethodArity = getterSignature.TypeParams.OrEmpty().Length,
                 Set = setterSignature == null ? OptionalField<string>.Null : setterName,
-                Attrs = new[] { ExtensionMarker(markerSimple) },
+                Attrs = sourceAttributes.Append(ExtensionMarker(markerSimple)).ToArray(),
             };
             if (setterSignature != null) {
                 property.SetSig = AccessorSignature(setterSignature); property.SetRet = BirGraphValue.CopyType(setterSignature.Ret.Value);

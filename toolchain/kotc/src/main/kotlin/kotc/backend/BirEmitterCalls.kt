@@ -2594,6 +2594,12 @@ internal fun BirEmitter.accessorRoutedTopLevelProperty(prop: IrProperty): Boolea
 			prop.getter?.parameters?.any { it.kind == IrParameterKind.Regular } == true ||
 			prop.getter?.let { !hasDefaultGetter(prop) } == true ||
 			prop.setter?.let { !hasDefaultSetter(prop) } == true ||
+			// An explicit getter/setter annotation needs the corresponding accessor, not the storage field.
+			(companionReceiverType(prop) == null && listOfNotNull(prop.getter, prop.setter).any { accessor ->
+				accessor.annotations.any { !it.isSourceOnlyAnnotation() } || accessor.parameters.any { parameter ->
+					parameter.kind == IrParameterKind.Regular && parameter.annotations.any { !it.isSourceOnlyAnnotation() }
+				}
+			}) ||
 			// A physical method name requires a MethodDef even when the Kotlin accessor body is default. A
 			// field-backed companion extension is different: bir2cir owns that representation and receives the two
 			// accessor-name facts on its field declaration instead.

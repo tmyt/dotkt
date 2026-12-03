@@ -797,6 +797,13 @@ constructor's parameters. Assign a writable field or property by name: if the se
 is parameterless, `@A(Name = "x")` is valid but `@A("x")` is not. Ordinary expressions such as
 `A("x")` call a real CLR constructor and do not assign annotation members.
 
+Kotlin declaration annotations with binary or runtime retention remain visible to the Kotlin compiler when
+importing a DotKt assembly, independently of the producer's compiler plugins. Representable applications
+also appear as CLR custom attributes on the corresponding declaration: a property, its field, its accessors
+and its setter parameter are different sites. If the Kotlin declaration has no corresponding CLR row
+(for example, the property of a field-only declaration), its annotation remains in Kotlin metadata.
+Source-retained applications are not shipped as CLR custom attributes or imported Kotlin annotations.
+
 String arguments serialized into CLR custom-attribute metadata use native SerString (UTF-8).
 An unpaired UTF-16 surrogate is observed as U+FFFD, matching a same-target C# attribute application.
 This metadata limitation does not apply to ordinary runtime strings, UTF-16 literal field constants,

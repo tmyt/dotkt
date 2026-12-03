@@ -81,7 +81,7 @@ static partial class RoundtripMetadata
     const string AKTypeVisibility = Ns + "KotlinTypeVisibilityAttribute";
     const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";
     const string AKSourceCallable = Ns + "KotlinSourceCallableAttribute";
-    const string AKDslScope = Ns + "KotlinDslScopeAttribute";
+    const string AKSourceAnnotations = Ns + "KotlinSourceAnnotationsAttribute";
     const string AKSupertypes   = Ns + "KotlinSupertypesAttribute";
     const string AKTypeParameterBounds = Ns + "KotlinTypeParameterBoundsAttribute";
     const string ANullable      = ClrNs + "NullableAttribute";
@@ -111,11 +111,8 @@ static partial class RoundtripMetadata
     }
 
     // A compile-time-only carrier (round-trip surface / @Clr* binding / NRT) — dropped from the shipping runtime dll.
-    // Everything else survives: the user's own annotations (kotlin.Deprecated/SinceKotlin/PublishedApi/Volatile), and —
-    // matching the app/ref builds, which keep them too (kotc serializes every annotation verbatim, no retention filter)
-    // — the compiler-internal resolution hints (kotlin.Suppress, kotlin.internal.*). Those hints are inert on the rt.dll
-    // (not projected as Kotlin source), so keeping them keeps rt consistent with app/ref; a retention-aware filter
-    // (SOURCE-retention annotations should ship on NO binary) is a broader downstream policy, deliberately NOT folded here.
+    // A retained Kotlin annotation is not a compile-time-only CLR binding. The same frontend retention
+    // policy applies in app, ref and runtime builds.
     static bool IsRuntimeStrippable(string fqn) =>
         (fqn.StartsWith(Ns, StringComparison.Ordinal) && fqn is not (RuntimeClassifierAttribute or RuntimeCompanionAttribute or RuntimeAliasedCompanionAttribute))
         || fqn.StartsWith("kotlin.clr.", StringComparison.Ordinal)  // @Clr* binding surface (ref-side only)
@@ -238,7 +235,7 @@ static partial class RoundtripMetadata
         {
             AssemblySourceAttribute(AKTypeAlias),
             AssemblySourceAttribute(AKSourceCallable),
-            AssemblySourceAttribute(AKDslScope),
+            AssemblySourceAttribute(AKSourceAnnotations),
             AttrClass(AKFunction, Ctor(Param("System.Int32"))),
             AttrClass(AKFileClass, Ctor()),
             AttrClass(KotlinTypeAbiAttribute, Ctor()),
@@ -289,7 +286,7 @@ static partial class RoundtripMetadata
             AttrClass(AKSupertypes, Ctor(Param("System.String"), Param(ByteArrayType()))),   // #86 — pre-erasure supertype edges + type-parameter bounds
             AttrClass(AKTypeParameterBounds, Ctor(Param("System.String"), Param(ByteArrayType()))), // pre-erasure MethodDef type-parameter bounds
         };
-        if (runtimeOnly) types = new[] { AssemblySourceAttribute(AKTypeAlias), AssemblySourceAttribute(AKDslScope),
+        if (runtimeOnly) types = new[] { AssemblySourceAttribute(AKTypeAlias), AssemblySourceAttribute(AKSourceAnnotations),
             SourceAttributeDefinition(RuntimeAliasedCompanionAttribute, refs, Ctor(Param("System.Type"), Param("System.Type"))),
             classifier,
             AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),

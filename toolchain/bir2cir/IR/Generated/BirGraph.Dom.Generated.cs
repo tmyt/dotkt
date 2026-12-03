@@ -211,7 +211,7 @@ internal static class BirGraphDom
                 case "refTypes": break;
                 case "typeAliases": break;
                 case "sourceCallables": break;
-                case "dslScopes": break;
+                case "declarationAnnotations": break;
                 case "roundtripMetadataPending": break;
                 case "assemblyAttrs": break;
                 case "attrs": break;
@@ -229,7 +229,7 @@ internal static class BirGraphDom
             RefTypes = Field<BirRefTypeDeclaration[]>(fields, "refTypes", value => ((JsonArray)value!).Select(item0 => ReadBirRefTypeDeclaration(item0!)).ToArray()),
             TypeAliases = fields.ContainsKey("typeAliases") ? throw new FormatException() : default,
             SourceCallables = fields.ContainsKey("sourceCallables") ? throw new FormatException() : default,
-            DslScopes = fields.ContainsKey("dslScopes") ? throw new FormatException() : default,
+            DeclarationAnnotations = fields.ContainsKey("declarationAnnotations") ? throw new FormatException() : default,
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
@@ -2145,6 +2145,7 @@ internal static class BirGraphDom
                 case "companionSetterExplicitClrName": break;
                 case "companionGetterDeclarationId": break;
                 case "companionSetterDeclarationId": break;
+                case "companionPropertyAttrs": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
                 case "collIdentity": break;
@@ -2183,6 +2184,7 @@ internal static class BirGraphDom
             CompanionSetterExplicitClrName = Field<string>(fields, "companionSetterExplicitClrName", value => value!.GetValue<string>()),
             CompanionGetterDeclarationId = Field<string>(fields, "companionGetterDeclarationId", value => value!.GetValue<string>()),
             CompanionSetterDeclarationId = Field<string>(fields, "companionSetterDeclarationId", value => value!.GetValue<string>()),
+            CompanionPropertyAttrs = Field<BirAttribute[]>(fields, "companionPropertyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             CollIdentity = Field<TypeNode>(fields, "collIdentity", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -2382,9 +2384,9 @@ internal static class BirGraphDom
                 case "name": break;
                 case "ordinal": break;
                 case "value": break;
+                case "attrs": break;
                 case "underlying": break;
                 case "physicalValue": break;
-                case "attrs": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirEnumEntryDeclaration at {source.GetPath()}");
             }
         return new BirEnumEntryDeclaration
@@ -2392,9 +2394,9 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Ordinal = Field<int>(fields, "ordinal", value => value!.GetValue<int>()),
             Value = Field<string>(fields, "value", value => value!.GetValue<string>()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Underlying = Field<string>(fields, "underlying", value => value!.GetValue<string>()),
             PhysicalValue = Field<string>(fields, "physicalValue", value => value!.GetValue<string>()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
         };
     }
 
@@ -5739,10 +5741,10 @@ internal static class BirGraphDom
                 case "name": break;
                 case "reified": break;
                 case "variance": break;
+                case "attrs": break;
                 case "constraints": break;
                 case "erasedInnerConstraints": break;
                 case "specialConstraints": break;
-                case "attrs": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirTypeParameter at {source.GetPath()}");
             }
         return new BirTypeParameter
@@ -5750,10 +5752,10 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Reified = Field<bool>(fields, "reified", value => value!.GetValue<bool>()),
             Variance = Field<string>(fields, "variance", value => value!.GetValue<string>()),
+            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Constraints = Field<TypeNode[]>(fields, "constraints", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             ErasedInnerConstraints = Field<TypeNode[]>(fields, "erasedInnerConstraints", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             SpecialConstraints = Field<string[]>(fields, "specialConstraints", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
-            Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
         };
     }
 

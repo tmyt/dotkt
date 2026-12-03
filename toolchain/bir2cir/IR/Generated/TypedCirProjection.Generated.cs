@@ -165,7 +165,7 @@ sealed partial class TypedCirProjection
 
     internal CirFileDeclaration ProjectCirFileDeclaration(BirFileDeclaration value)
     {
-        if (value.DslScopes.IsPresent || value.RefTypes.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SourceCallables.IsPresent || value.TypeAliases.IsPresent)
+        if (value.DeclarationAnnotations.IsPresent || value.RefTypes.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SourceCallables.IsPresent || value.TypeAliases.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFileDeclaration");
         return new CirFileDeclaration
         {
@@ -407,7 +407,7 @@ sealed partial class TypedCirProjection
 
     internal CirField ProjectCirField(BirFieldDeclaration value)
     {
-        if (value._nativeLocation.IsPresent || value.CollIdentity.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.Outer.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value._nativeLocation.IsPresent || value.CollIdentity.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.Outer.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldDeclaration");
         return new CirField
         {
