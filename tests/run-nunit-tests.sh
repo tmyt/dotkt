@@ -484,6 +484,12 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		producer_dll="$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll"
 		producer_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"
+		if ! dotnet "$METADATA_INSPECTOR_DLL" --klib-function-roles "$producer_dll" "$producer_klib" \
+			"$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducerMpp.klib" \
+			>"$ROOT/build/nunit-$name.function-roles.log" 2>&1; then
+			echo "  FUNCTION TYPE ROLES FAIL"
+			tail -25 "$ROOT/build/nunit-$name.function-roles.log"; rc=1
+		fi
 		if ! python3 "$ROOT/tests/roundtrip/assert-fragment-constant.py" \
 			"$ROOT/toolchain/kotc/build/install/kotc/bin/kotc" \
 			"$ROOT/build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib" "$producer_klib" \

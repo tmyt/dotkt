@@ -155,6 +155,24 @@ static partial class RoundtripMetadata
                 JsonNode.Parse("""{"name":"value","kind":"get","association":"property","sourceAssociation":"source","event":"native-event","inherited":true}""")))
             throw new InvalidOperationException("Typed accessor metadata changed selected field presence or values");
         PreparationClockSelfTest(sourceType);
+        StructuralFunctionRolesSelfTest();
+    }
+
+    static void StructuralFunctionRolesSelfTest()
+    {
+        var value = new TypeNode.Fqn("kotlin.String");
+        var function = new TypeNode.Fn(false, value, Array.Empty<TypeNode>(), Recv: value, Ctx: new[] { value });
+        var receiver = HeaderMarker(AKExtFn);
+        var context = HeaderMarker(AKCtxFnType, "System.Int32", 1);
+        var exact = TypeCarrier(AKType, new TypeNode.Nullable(function));
+        ExpectNames(PreferStructuralFunctionRoles(new[] { exact, receiver, context }), AKType);
+
+        // A role on an inner function (or an unselected slot view) cannot
+        // supply the role on the selected outer function.
+        var flattened = TypeCarrier(AKType, new TypeNode.Fn(false, value, new TypeNode[] { function, value }));
+        var secondary = TypeCarrier(AKNullableGen, function);
+        ExpectNames(PreferStructuralFunctionRoles(new[] { flattened, receiver, context, secondary }),
+            AKType, AKExtFn, AKCtxFnType, AKNullableGen);
     }
 
     static void PreparationClockSelfTest(TypeNode type)

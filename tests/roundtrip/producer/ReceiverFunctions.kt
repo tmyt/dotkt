@@ -29,6 +29,16 @@ class PanelBuilder(private val base: Int) {
 
 val defaultPanel: Panel.() -> Unit = { margin = 9 }
 
+fun echoReceiver(block: Panel.() -> Int): Panel.() -> Int = block
+
+@kotlin.clr.ClrField
+val fieldReceiver: Panel.() -> Int = { margin }
+
+interface ReceiverDefault {
+    fun bounceReceiver(block: context(roundtrip.ctxparams.Scale) Panel.() -> Int):
+        context(roundtrip.ctxparams.Scale) Panel.() -> Int
+}
+
 fun overloadedReceiver(
     label: String,
     configure: Panel.() -> Unit = {},
