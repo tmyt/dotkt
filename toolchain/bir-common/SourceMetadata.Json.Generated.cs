@@ -198,6 +198,7 @@ public static class SourceMetadataJson
         int[]? nativeOrder = default;
         string? nativeField = default;
         SourceExternalAnnotationRow[]? nativeExternal = default;
+        SourceAnnotationArgumentOrder[]? nativeArgumentOrders = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -233,12 +234,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 64UL);
                     nativeExternal = ReadArray(ref reader, ReadSourceExternalAnnotationRow);
                     break;
+                case "nativeArgumentOrders":
+                    Seen(ref seen, 128UL);
+                    nativeArgumentOrders = ReadArray(ref reader, ReadSourceAnnotationArgumentOrder);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 9UL) != 9UL) throw new FormatException();
-        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField, nativeExternal);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField, nativeExternal, nativeArgumentOrders);
     }
 
     private static void WriteSourceAnnotationSite(Utf8JsonWriter writer, SourceAnnotationSite value)
@@ -288,6 +293,60 @@ public static class SourceMetadataJson
             }
             writer.WriteEndArray();
         }
+        if (value.NativeArgumentOrders is { } nativeArgumentOrders)
+        {
+            writer.WritePropertyName("nativeArgumentOrders");
+            writer.WriteStartArray();
+            foreach (var item in nativeArgumentOrders)
+            {
+                WriteSourceAnnotationArgumentOrder(writer, item);
+            }
+            writer.WriteEndArray();
+        }
+        writer.WriteEndObject();
+    }
+
+    private static SourceAnnotationArgumentOrder ReadSourceAnnotationArgumentOrder(ref Utf8JsonReader reader)
+    {
+        Require(ref reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        int position = default;
+        int[]? indices = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(ref reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "position":
+                    Seen(ref seen, 1UL);
+                    position = ReadInt32(ref reader);
+                    break;
+                case "indices":
+                    Seen(ref seen, 2UL);
+                    indices = ReadArray(ref reader, ReadInt32);
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        Require(ref reader, JsonTokenType.EndObject);
+        if ((seen & 3UL) != 3UL) throw new FormatException();
+        return new SourceAnnotationArgumentOrder(position, indices!);
+    }
+
+    private static void WriteSourceAnnotationArgumentOrder(Utf8JsonWriter writer, SourceAnnotationArgumentOrder value)
+    {
+        writer.WriteStartObject();
+        writer.WritePropertyName("position");
+        writer.WriteNumberValue(value.Position);
+        writer.WritePropertyName("indices");
+        writer.WriteStartArray();
+        foreach (var item in value.Indices)
+        {
+            writer.WriteNumberValue(item);
+        }
+        writer.WriteEndArray();
         writer.WriteEndObject();
     }
 

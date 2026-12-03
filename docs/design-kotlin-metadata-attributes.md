@@ -81,6 +81,8 @@ declaration's slot correspondence, not an assumption that every physical row is 
 External applications select scoped CustomAttribute occurrences explicitly; unrelated external
 MemberRefs are not projected as Kotlin annotations. Fixed argument names come from the selected
 constructor's Param rows, and supported named arguments come from the attribute blob.
+When an ordinary application differs only by the source argument order, its source site stores
+just a permutation of those native arguments, not a second copy of their values.
 For pseudo-attributes an explicit source selection instead reads the CLR flag, FieldLayout,
 or FieldMarshal data. Source choices that the physical row cannot identify, such as an
 omitted constructor argument or an offset that was not emitted, must not be inferred from

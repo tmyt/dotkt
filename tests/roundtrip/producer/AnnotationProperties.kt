@@ -125,6 +125,20 @@ class NativeNamedEmptyArrayAnnotationSite
 @RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute(RoundtripPropertyInterop.AnnotationChoice.Unique, Bytes = [7u])
 class NativeNamedSingleByteAnnotationSite
 
+@OptIn(ExperimentalUnsignedTypes::class)
+@RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute(Bytes = [7u], choice = RoundtripPropertyInterop.AnnotationChoice.Unique)
+class ReversedNativeNamedAnnotationSite
+
+@Repeatable
+annotation class OrderedOperands(val first: Int, val second: Int)
+
+@OrderedOperands(10, 20)
+class OrderedLocalAnnotationSite
+
+@OrderedOperands(second = 20, first = 10)
+@OrderedOperands(30, 40)
+class ReversedLocalAnnotationSite
+
 @System.Diagnostics.Tracing.EventAttribute(17, Level = System.Diagnostics.Tracing.EventLevel.Warning)
 fun namedEnumAnnotation() {}
 

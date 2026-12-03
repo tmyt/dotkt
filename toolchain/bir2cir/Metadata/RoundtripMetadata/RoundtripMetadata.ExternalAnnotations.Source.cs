@@ -9,13 +9,13 @@ using Kind = DotKt.Bir.NativePseudoAnnotation.Kind;
 
 static partial class RoundtripMetadata
 {
-    static (SourceExternalAnnotationRow Row, SourceAnnotation Annotation)[] ExternalApplications(
+    static (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute)[] ExternalApplications(
         BirAttribute[] attributes, HandleKind owner, ReferenceMetadataIndex references,
         Func<TypeNode, NativeAnnotationValues.Slot> slot, Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken,
         BirFunctionDeclaration method = null, bool explicitLayout = false)
     {
         if (references == null) return [];
-        var result = new List<(SourceExternalAnnotationRow, SourceAnnotation)>();
+        var result = new List<(SourceExternalAnnotationRow, SourceAnnotation, bool)>();
         foreach (var group in attributes.Where(attribute => attribute.AttrExternal.OrDefault() &&
             attribute.MemberRef.OrDefault()?.DeclaringType.OrDefault() is TypeNode.Fqn)
             .GroupBy(attribute => (attribute.MemberRef.Value.Assembly.Value,
@@ -23,7 +23,7 @@ static partial class RoundtripMetadata
         {
             var pseudo = NativePseudoAnnotation.Of(owner, group.Key.Item2);
             if (pseudo.Storage != Kind.CustomAttribute && group.Skip(1).Any()) continue;
-            var proven = new List<(SourceExternalAnnotationRow, SourceAnnotation)>();
+            var proven = new List<(SourceExternalAnnotationRow, SourceAnnotation, bool)>();
             foreach (var attribute in group)
             {
                 var constructor = references.BoundAttributeConstructor(attribute);
@@ -48,7 +48,7 @@ static partial class RoundtripMetadata
                     PseudoParameterless: pseudo.Storage == Kind.MethodImpl && arguments.Length == 0 ? true : null,
                     PseudoArgumentOrder: pseudo.Storage != Kind.CustomAttribute && attribute.NamedArgs.OrEmpty().Length != 0
                         ? arguments.Select(argument => argument.Name).ToArray() : null);
-                proven.Add((row, new(ExternalClassifier(declaring), arguments)));
+                proven.Add((row, new(ExternalClassifier(declaring), arguments), pseudo.Storage == Kind.CustomAttribute));
             }
             result.AddRange(proven);
         }
