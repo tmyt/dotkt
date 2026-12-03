@@ -6,9 +6,9 @@ import subprocess
 
 
 def slot_payloads(sites, inspector, role="exact"):
-    """Read one semantic role from the selected CIR slots, preserving occurrence identity."""
+    """Read one role (or all roles with None) from selected CIR slots, preserving occurrence identity."""
     attributes = []
-    for owner, key, target in sites:
+    for owner, key, target, *_ in sites:
         matches = [attribute for attribute in owner.get(key, [])
                    if attribute.get("attr", {}).get("name") ==
                    "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"]
@@ -23,8 +23,8 @@ def slot_payloads(sites, inspector, role="exact"):
         "dotnet", inspector, "--decode-slot-carriers",
     ], input=json.dumps(requests), text=True))
     assert len(result) == len(attributes), "typed slot inspection lost a requested occurrence"
-    return {id(attribute): payload[role] for (attribute, _), payload in zip(attributes, result)
-            if role in payload}
+    return {id(attribute): payload if role is None else payload[role]
+            for (attribute, _), payload in zip(attributes, result) if role is None or role in payload}
 
 
 def type_payloads(attributes, inspector):

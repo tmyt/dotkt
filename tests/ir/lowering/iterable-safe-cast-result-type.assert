@@ -8,7 +8,7 @@
 ?any(.[] | .. | objects; ir_matches({"k":"cond","then":{"k":"isInstRef","type":{"t":"fqn","name":"System.Object"},"e":{"k":"local","name":"dotkt$collectionClassifier$value$0"}},"else":{"k":"const","type":{"t":"fqn","name":"System.Object"},"value":{"a":"null"}}}))
 ?([.[] | .. | objects | select(.method? == "kotlinCollectionSourceValue" and .owner?.name? == "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt")] | length) == 1
 +"retNullableFlags":[2]
-+"bytes":"gqF0qG51bGxhYmxlom9mg6F0o2ZxbqRuYW1lu2tvdGxpbi5jb2xsZWN0aW9ucy5JdGVyYWJsZaRhcmdzkYKhdKNmcW6kbmFtZa1rb3RsaW4uU3RyaW5n"
+~any(.[]; ir_matches({"owner":"IterableSafeCastResultTypeKt","method":"safeIterable","parameter":null,"exact":{"t":"nullable","of":{"t":"fqn","name":"kotlin.collections.Iterable","args":[{"t":"fqn","name":"kotlin.String"}]}}}))
 -"method":"starProjectionSafeCast"
 -"name":"System.Collections.Generic.IEnumerable\u00601","args"
 -"name":"dotkt$collectionClassifier$value$1"

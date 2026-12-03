@@ -72,6 +72,7 @@
 #     +<substring>   the emitted CIR MUST contain it
 #     -<substring>   the emitted CIR must NOT contain it
 #     ?<jq predicate> structural predicate over emitted files; ir_matches checks object subsets and ordered arrays
+#     ~<jq predicate> structural predicate over declaration slots decoded by the compiler's carrier codec
 # Blank lines and `#` comments are ignored. The CIR is matched as its emitted JSON text with whitespace stripped.
 #
 # REJECT case — `reject-<name>.bir.json` plus a `reject-<name>.expected` file holding ONE substring per line: bir2cir
@@ -100,6 +101,11 @@ if ! dotnet build tests/ir/reference-fixtures/exact-intrinsic-overloads/ExactInt
 	-p:MSBuildProjectExtensionsPath="$work/exact-intrinsic-obj/" \
 	-p:DotKtStdlibRef="$STDLIB_REF_DLL" >/dev/null; then
 	echo "LOWERING GATE: RED — failed to build exact-intrinsic compiler metadata fixture"
+	exit 1
+fi
+if ! dotnet build tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj \
+	--nologo -v:q -o "$work/metadata-inspector"; then
+	echo "LOWERING GATE: RED — failed to build the slot metadata inspector"
 	exit 1
 fi
 
@@ -161,7 +167,7 @@ run_fixture() {
 	fi
 
 	expected="$stem.assert"
-	if [[ ! -f "$expected" ]] || ! grep -qE '^[+?-].' "$expected"; then
+	if [[ ! -f "$expected" ]] || ! grep -qE '^[+?~-].' "$expected"; then
 		echo "  LOWERING FAIL  $name: no effective .assert file"
 		return 1
 	fi
@@ -177,6 +183,12 @@ run_fixture() {
 		echo "  LOWERING FAIL  $name: bir2cir did not emit CIR"
 		return 1
 	fi
+	if grep -q '^~' "$expected" &&
+		! "${PYTHON:-python3}" tests/ir/lowering-slot-facts.py \
+			"$work/metadata-inspector/CompanionMetadataInspector.dll" "$out"/*.cir.json > "$out/slots.json"; then
+		echo "  LOWERING FAIL  $name: cannot read declaration slot facts"
+		return 1
+	fi
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		case "$line" in
 			''|'#'*) continue ;;
@@ -188,6 +200,9 @@ run_fixture() {
 			fi ;;
 			'?'*) if ! jq -L "$ROOT/tests/ir" -s -e 'include "lowering-pattern"; '"${line:1}" "$out"/*.cir.json >/dev/null; then
 				echo "  LOWERING FAIL  $name: CIR predicate failed: ${line:1}"; bad=1
+			fi ;;
+			'~'*) if ! jq -L "$ROOT/tests/ir" -e 'include "lowering-pattern"; '"${line:1}" "$out/slots.json" >/dev/null; then
+				echo "  LOWERING FAIL  $name: slot predicate failed: ${line:1}"; bad=1
 			fi ;;
 			*) echo "  LOWERING FAIL  $name: malformed assertion line: $line"; bad=1 ;;
 		esac
