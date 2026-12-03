@@ -63,6 +63,11 @@ class NativeAnnotationSite
 @ImportedArrays(["native array"], intArrayOf(7, 9))
 class NativeArrayAnnotationSite
 
+@DeclarationSite("before source-only")
+@ImportedTypes(ImportedLabel("mixed nested"), DeprecationLevel.WARNING)
+@DeclarationSite("after source-only")
+class MixedAnnotationSite
+
 @DeclarationSite("class")
 class AnnotatedDeclaration<@DeclarationSite("class type parameter") T>
     @DeclarationSite("constructor") constructor(

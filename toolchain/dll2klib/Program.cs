@@ -1894,7 +1894,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             RemoveShadowedComparisonViews(fragment.Package, names);
             MarkLowPriorityDelegateOverloads(fragment.Package.Function, names);
-            _sourceMetadata.Project(packageName, fragment, names);
+            _sourceMetadata.Project(packageName, fragment, names, NativeKotlinSiteAnnotations);
             fragment.Strings = names.Strings;
             fragment.QualifiedNames = names.QualifiedNames;
             if (fragment.Class.Count != 0 ||

@@ -1,4 +1,5 @@
 using System.Reflection.Metadata;
+using System.Reflection;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
@@ -6,10 +7,97 @@ internal sealed partial class AssemblyScanner
 {
     private IEnumerable<Annotation> NativeKotlinTypeAnnotations(TypeDefinitionHandle handle, NameTable names)
     {
-        if (NativeAnnotationClassifier(handle) is not { } owner || _sourceMetadata.HasClassDeclarationAnnotations(owner))
-            yield break;
+        if (NativeAnnotationClassifier(handle) is not { } owner) yield break;
+        var site = _sourceMetadata.ClassDeclarationSite(owner);
+        if (site is { NativeOrder: null }) yield break;
+        var native = ReadNativeAnnotationRows(handle);
+        var source = site == null ? native : KotlinSourceMetadata.RestoreNativeOrder(site, native.ToArray());
+        foreach (var annotation in source) yield return KotlinSourceMetadata.ReadAnnotation(annotation, names);
+    }
 
-        foreach (var application in _md.GetCustomAttributes(handle))
+    private Dictionary<string, MethodDefinitionHandle>? _nativeAnnotationMethods;
+    private ILookup<(string Package, string Name), TypeDefinitionHandle>? _nativeAnnotationTypes;
+
+    private SourceAnnotation[] NativeKotlinSiteAnnotations(SourceDeclarationAnnotations record, SourceAnnotationSite site, bool property)
+    {
+        if (record.Classifier is { } classifier)
+        {
+            var types = _nativeAnnotationTypes ??= _md.TypeDefinitions
+                .Select(handle => (handle, classifier: NativeAnnotationClassifier(handle)))
+                .Where(item => item.classifier != null)
+                .ToLookup(item => (item.classifier!.PackageName, item.classifier.Name), item => item.handle);
+            var handle = types[(classifier.PackageName, classifier.Name)].Single();
+            var type = _md.GetTypeDefinition(handle);
+            EntityHandle owner = site.Site switch
+            {
+                "typeParameter" => type.GetGenericParameters().Single(parameter => _md.GetGenericParameter(parameter).Index ==
+                    (NullableFrameMetadata.TypeFrame(_md, _attrs, handle)?.SourcePosition(site.Index!.Value) ?? site.Index)),
+                "enumEntry" when site.Name is { } name => type.GetFields().Single(handle =>
+                {
+                    var field = _md.GetFieldDefinition(handle);
+                    return (field.Attributes & FieldAttributes.Literal) != 0 && _md.StringComparer.Equals(field.Name, name);
+                }),
+                _ => throw new InvalidDataException("no CLR row for this Kotlin type annotation site"),
+            };
+            return ReadNativeAnnotationRows(owner).ToArray();
+        }
+        return NativeKotlinCallableAnnotations(record.DeclarationId!, site, property);
+    }
+
+    private SourceAnnotation[] NativeKotlinCallableAnnotations(string id, SourceAnnotationSite site, bool property)
+    {
+        var methods = _nativeAnnotationMethods ??= IndexNativeAnnotationMethods();
+        if (!methods.TryGetValue(id, out var method) || method.IsNil)
+            throw new InvalidDataException($"no unambiguous CLR MethodDef for annotation site '{id}'");
+        EntityHandle owner = method;
+        if (property && site.Site is "declaration" or "setter" or "setterParameter")
+        {
+            var definition = _md.GetTypeDefinition(_md.GetMethodDefinition(method).GetDeclaringType());
+            var rows = definition.GetProperties().Where(row => _md.GetPropertyDefinition(row).GetAccessors().Getter == method)
+                .Take(2).ToArray();
+            if (rows.Length != 1) throw new InvalidDataException($"no unambiguous CLR Property row for annotation site '{id}'");
+            owner = site.Site == "declaration" ? rows[0] : _md.GetPropertyDefinition(rows[0]).GetAccessors().Setter;
+        }
+        if (site.Site == "typeParameter")
+            owner = SourceMethodParameters(method).Single(handle => _md.GetGenericParameter(handle).Index == site.Index);
+        else if (site.Site is "valueParameter" or "contextParameter" or "receiver" or "setterParameter")
+        {
+            var parameterMethod = (MethodDefinitionHandle)owner;
+            var definition = _md.GetMethodDefinition(parameterMethod);
+            var parameters = SemanticPhysicalParameters(parameterMethod, definition).AsEnumerable();
+            if (_md.StringComparer.Equals(definition.Name, ".ctor") &&
+                _attrs.Int32(definition.GetDeclaringType(), MetadataAttributes.DotKtNs + "KotlinInnerAttribute") != null)
+                parameters = parameters.Skip(1);
+            if (site.Site == "setterParameter")
+                owner = parameters.Last().Handle;
+            else
+                owner = parameters.Where(parameter => site.Site switch {
+                    "receiver" => _attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinExtensionReceiverAttribute"),
+                    "contextParameter" => _attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinContextParameterAttribute"),
+                    _ => !_attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinContextParameterAttribute") &&
+                        !_attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinExtensionReceiverAttribute"),
+                }).ElementAt(site.Index ?? 0).Handle;
+        }
+        if (owner.IsNil) throw new InvalidDataException($"missing CLR owner for annotation site '{id}'");
+        return ReadNativeAnnotationRows(owner).ToArray();
+    }
+
+    private Dictionary<string, MethodDefinitionHandle> IndexNativeAnnotationMethods()
+    {
+        var wanted = _sourceMetadata.NativeCallableIds.ToHashSet(StringComparer.Ordinal);
+        var result = new Dictionary<string, MethodDefinitionHandle>(StringComparer.Ordinal);
+        foreach (var method in _md.MethodDefinitions)
+        {
+            var identity = KotlinDeclarationIdentityCarrier(method);
+            if (identity == null || !wanted.Contains(identity.Id)) continue;
+            if (!result.TryAdd(identity.Id, method)) result[identity.Id] = default;
+        }
+        return result;
+    }
+
+    private IEnumerable<SourceAnnotation> ReadNativeAnnotationRows(EntityHandle owner)
+    {
+        foreach (var application in _md.GetCustomAttributes(owner))
         {
             var attribute = _md.GetCustomAttribute(application);
             // Its constructor handle, not the attribute's name, identifies the
@@ -20,12 +108,14 @@ internal sealed partial class AssemblyScanner
             var annotationType = _md.GetTypeDefinition(definition);
             if (NativeAnnotationClassifier(definition) is not { } classifier ||
                 annotationType.GetGenericParameters().Count != 0 ||
+                !NativeAnnotationValues.HasCustomAttributeRow(owner.Kind,
+                    classifier.PackageName.Length == 0 ? classifier.Name : classifier.PackageName + "." + classifier.Name) ||
                 !IsSystemType(annotationType.BaseType, "System", "Attribute") ||
                 !_md.StringComparer.Equals(ctor.Name, ".ctor") ||
                 annotationType.GetMethods().Count(method =>
                     _md.StringComparer.Equals(_md.GetMethodDefinition(method).Name, ".ctor")) != 1) continue;
             if (ReadNativeAnnotation(attribute, ctor, classifier) is { } annotation)
-                yield return KotlinSourceMetadata.ReadAnnotation(annotation, names);
+                yield return annotation;
         }
     }
 

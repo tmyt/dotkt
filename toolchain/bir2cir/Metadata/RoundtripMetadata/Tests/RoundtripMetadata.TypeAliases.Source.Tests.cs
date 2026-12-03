@@ -109,9 +109,30 @@ static partial class RoundtripMetadata
             Types = new IBirTypeDeclaration[] { label, Owner("Same"), Owner("Changed"), Owner("Injected") },
             DeclarationAnnotations = new[] { Recorded("Same", "emitted"), updated },
         };
-        PreferNativeTypeAnnotations(new[] { file });
+        PreferNativeAnnotations(new[] { file });
         if (file.DeclarationAnnotations.Value is not [var kept, { Classifier.Name: "Injected", Sites: [{ Site: "declaration", Annotations.Length: 0 }] }]
-            || !ReferenceEquals(kept, updated))
+            || !SourceMetadataDataEquality.Equal(kept, updated))
             throw new InvalidOperationException("Native annotation elision changed pre-plugin source semantics");
+
+        var frame = new NullableRepresentationFrame(2, [0], [0, 2, 1]);
+        var facts = SourceTypeFacts.Empty.MergeNullableFrame(frame);
+        var carrier = PlacementCarrier(AKSupertypes, BirCarrier.EncodeMetadata(facts, SourceTypeFacts.WriteMetadata));
+        var shuffled = new BirClassDefinition {
+            Name = "sample.Shuffled", Attrs = new[] { marker, carrier },
+            TypeParams = new[] {
+                new BirTypeParameter { Name = "T" },
+                new BirTypeParameter { Name = "Auxiliary" },
+                new BirTypeParameter { Name = "U", Attrs = new[] { Owner("Template").Attrs.Value[1] } },
+            },
+        };
+        var source = Recorded("Shuffled", "emitted");
+        file.Types = new IBirTypeDeclaration[] { label, shuffled };
+        file.DeclarationAnnotations = new[] { source with {
+            Sites = new[] { new SourceAnnotationSite("typeParameter", source.Sites[0].Annotations, Index: 1) },
+        } };
+        PreferNativeAnnotations(new[] { file }, frames: new Dictionary<object, NullableRepresentationFrame>(
+            ReferenceEqualityComparer.Instance) { [shuffled] = frame });
+        if (file.DeclarationAnnotations.Value[0].Sites is not [{ NativeOrder: [0], Annotations.Length: 0 }])
+            throw new InvalidOperationException("Native generic parameter annotation must follow the declared physical frame");
     }
 }

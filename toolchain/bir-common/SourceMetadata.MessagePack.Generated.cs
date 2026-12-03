@@ -192,6 +192,7 @@ public static class SourceMetadataMessagePack
         SourceAnnotation[]? annotations = default;
         int? index = default;
         string? name = default;
+        int[]? nativeOrder = default;
         for (var i = 0; i < count; i++)
         {
             switch (ReadText(ref reader))
@@ -212,18 +213,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 8UL);
                     annotations = ReadArray(ref reader, ReadSourceAnnotation);
                     break;
+                case "nativeOrder":
+                    Seen(ref seen, 16UL);
+                    nativeOrder = ReadArray(ref reader, static (ref MessagePackReader item) => item.ReadInt32());
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 9UL) != 9UL) throw new FormatException();
         reader.Depth--;
-        return new SourceAnnotationSite(site!, annotations!, index, name);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder);
     }
 
     private static void WriteSourceAnnotationSite(ref MessagePackWriter writer, SourceAnnotationSite value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1));
+        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1) + (value.NativeOrder is null ? 0 : 1));
         writer.Write("site");
         IrMessagePack.WriteString(ref writer, value.Site);
         if (value.Index is { } index)
@@ -242,6 +247,16 @@ public static class SourceMetadataMessagePack
         foreach (var item in value.Annotations)
         {
             WriteSourceAnnotation(ref writer, item, depth + 2);
+        }
+        if (value.NativeOrder is { } nativeOrder)
+        {
+            writer.Write("nativeOrder");
+            if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
+            writer.WriteArrayHeader(nativeOrder.Length);
+            foreach (var item in nativeOrder)
+            {
+                writer.Write(item);
+            }
         }
     }
 

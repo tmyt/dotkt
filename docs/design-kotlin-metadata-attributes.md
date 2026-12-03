@@ -67,12 +67,15 @@ uses a different spelling. It is not inferred from a mangled name.
   field/property association, a changed callable signature, a generic storage substitution, or a
   different source visibility is not evidence that a carrier can be removed.
 
-For a top-level Kotlin type, ordinary same-module annotations with scalar or vector arguments
-can be recovered from the CLR constructor and custom-attribute rows. bir2cir omits the
-declaration site only when the complete Kotlin annotation sequence matches what those rows
-represent. Otherwise that source site remains authoritative, including an empty site when
-a plugin only adds physical applications. Other Kotlin sites and nonrepresentable arguments
-continue to use source metadata. `SOURCE`-retained applications belong in neither representation.
+Ordinary same-module annotations with scalar or vector arguments can be recovered from
+CLR constructor and CustomAttribute rows. A matching top-level type declaration site has
+no sideband; member sites use their declaration ID and native row associations. The sparse
+source record refers to the native applications it can recover and stores only residual
+applications in their original Kotlin order. Generic and value parameters use the owning
+declaration's slot correspondence, not an assumption that every physical row is a Kotlin slot.
+An explicit source site remains authoritative, including an empty site when a plugin only
+adds physical applications. Unmapped sites and unrepresentable arguments retain source
+metadata. `SOURCE`-retained applications belong in neither representation.
 
 The attributes are **compiler-EMBEDDED per-assembly** as internal `DotKt.Runtime.CompilerServices.*` types (like csc's
 own `NullableAttribute`/`IsReadOnlyAttribute`) — there is **no referenced `DotKt.Runtime` DLL** (that runtime is

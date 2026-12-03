@@ -90,6 +90,15 @@ internal object SourceMetadataJson {
             sb.append(",\"name\":")
             TypeNodeJson.writeString(child, sb)
         }
+        value.nativeOrder?.let { child ->
+            sb.append(",\"nativeOrder\":")
+            sb.append('[')
+            child.forEachIndexed { index, item ->
+                if (index > 0) sb.append(',')
+                sb.append(item)
+            }
+            sb.append(']')
+        }
         sb.append('}')
     }
 

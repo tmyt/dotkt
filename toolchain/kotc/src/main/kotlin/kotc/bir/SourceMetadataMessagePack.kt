@@ -76,7 +76,7 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourceAnnotationSite(value: SourceAnnotationSite, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.index == null) 0 else 1) + (if (value.name == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.index == null) 0 else 1) + (if (value.name == null) 0 else 1) + (if (value.nativeOrder == null) 0 else 1))
         packer.packString("site")
         MessagePackText.write(packer, value.site)
         value.index?.let { child ->
@@ -92,6 +92,14 @@ internal object SourceMetadataMessagePack {
         packer.packArrayHeader(value.annotations.size)
         value.annotations.forEach { item ->
             writeSourceAnnotation(item, packer, depth + 2)
+        }
+        value.nativeOrder?.let { child ->
+            packer.packString("nativeOrder")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            child.forEach { item ->
+                packer.packInt(item)
+            }
         }
     }
 

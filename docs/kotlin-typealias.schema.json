@@ -34,7 +34,11 @@
         "site": {"enum": ["declaration", "receiver", "getter", "setter", "setterParameter", "field", "delegate", "valueParameter", "contextParameter", "typeParameter", "enumEntry"]},
         "index": {"type": "integer", "minimum": 0},
         "name": {"type": "string", "minLength": 1},
-        "annotations": {"$ref": "#/$defs/annotations"}
+        "annotations": {"$ref": "#/$defs/annotations"},
+        "nativeOrder": {
+          "description": "Output order: a nonnegative index selects a decoded CLR application; -1 consumes the next source-only application.",
+          "type": "array", "minItems": 1, "items": {"type": "integer", "minimum": -1}
+        }
       }
     },
     "callable": {

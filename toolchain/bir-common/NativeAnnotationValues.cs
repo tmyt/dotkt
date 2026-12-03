@@ -7,6 +7,35 @@ namespace DotKt.Bir;
 // value identify the same Kotlin constant without any other declaration facts.
 internal static class NativeAnnotationValues
 {
+    // PersistedAssemblyBuilder translates these into flags/layout data rather
+    // than CustomAttribute rows. Apply the same row selection on both sides.
+    internal static bool HasCustomAttributeRow(HandleKind owner, string name) => owner switch
+    {
+        HandleKind.TypeDefinition => name is not (
+            "System.Runtime.InteropServices.StructLayoutAttribute" or
+            "System.Runtime.CompilerServices.SpecialNameAttribute" or
+            "System.SerializableAttribute" or
+            "System.Runtime.InteropServices.ComImportAttribute" or
+            "System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeImportAttribute"),
+        HandleKind.MethodDefinition => name is not (
+            "System.Runtime.CompilerServices.MethodImplAttribute" or
+            "System.Runtime.InteropServices.DllImportAttribute" or
+            "System.Runtime.InteropServices.PreserveSigAttribute" or
+            "System.Runtime.CompilerServices.SpecialNameAttribute"),
+        HandleKind.PropertyDefinition => name != "System.Runtime.CompilerServices.SpecialNameAttribute",
+        HandleKind.FieldDefinition => name is not (
+            "System.Runtime.InteropServices.FieldOffsetAttribute" or
+            "System.NonSerializedAttribute" or
+            "System.Runtime.CompilerServices.SpecialNameAttribute" or
+            "System.Runtime.InteropServices.MarshalAsAttribute"),
+        HandleKind.Parameter => name is not (
+            "System.Runtime.InteropServices.InAttribute" or
+            "System.Runtime.InteropServices.OutAttribute" or
+            "System.Runtime.InteropServices.OptionalAttribute" or
+            "System.Runtime.InteropServices.MarshalAsAttribute"),
+        _ => true
+    };
+
     internal readonly record struct Slot(SignatureTypeCode Element, bool Array = false)
     {
         internal bool Supported => Element is >= SignatureTypeCode.Boolean and <= SignatureTypeCode.String;

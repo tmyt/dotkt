@@ -195,6 +195,7 @@ public static class SourceMetadataJson
         SourceAnnotation[]? annotations = default;
         int? index = default;
         string? name = default;
+        int[]? nativeOrder = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -218,12 +219,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 8UL);
                     annotations = ReadArray(ref reader, ReadSourceAnnotation);
                     break;
+                case "nativeOrder":
+                    Seen(ref seen, 16UL);
+                    nativeOrder = ReadArray(ref reader, ReadInt32);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 9UL) != 9UL) throw new FormatException();
-        return new SourceAnnotationSite(site!, annotations!, index, name);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder);
     }
 
     private static void WriteSourceAnnotationSite(Utf8JsonWriter writer, SourceAnnotationSite value)
@@ -248,6 +253,16 @@ public static class SourceMetadataJson
             WriteSourceAnnotation(writer, item);
         }
         writer.WriteEndArray();
+        if (value.NativeOrder is { } nativeOrder)
+        {
+            writer.WritePropertyName("nativeOrder");
+            writer.WriteStartArray();
+            foreach (var item in nativeOrder)
+            {
+                writer.WriteNumberValue(item);
+            }
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 

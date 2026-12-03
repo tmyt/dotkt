@@ -1,11 +1,37 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using MessagePack;
+using System.Reflection.Metadata;
 using A = DotKt.Cir.AttributeArgument;
 
 static partial class RoundtripMetadata
 {
-    internal static void PreferNativeTypeAnnotations(IReadOnlyList<BirFileDeclaration> files)
+    internal static Dictionary<object, NullableRepresentationFrame> CaptureAnnotationFrames(IReadOnlyList<BirFileDeclaration> files)
+    {
+        var frames = new Dictionary<object, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
+        foreach (var file in files)
+        {
+            Methods(file.Methods.OrEmpty());
+            foreach (var type in file.Types.OrEmpty())
+            {
+                if (HeaderSupertypes(type)?.NullableFrame is { } frame) frames.Add(type, frame);
+                Methods(type.Methods.OrEmpty());
+            }
+        }
+        return frames;
+
+        void Methods(BirFunctionDeclaration[] methods)
+        {
+            foreach (var method in methods)
+                if (method.RoundtripDeclarationIdentity.OrDefault()?.NullableRepresentationFrame.OrDefault() is { } frame)
+                    frames.Add(method, frame);
+        }
+    }
+
+    internal static void PreferNativeAnnotations(IReadOnlyList<BirFileDeclaration> files,
+        IReadOnlySet<string> nativeImports = null,
+        IReadOnlyDictionary<object, NullableRepresentationFrame> frames = null)
     {
         // Use the final emitted declarations, not a source-only annotation class
         // that might have no encodable constructor in this DLL view.
@@ -13,12 +39,13 @@ static partial class RoundtripMetadata
             .Where(type => NativeTypeSite(type) != null
                 && type.Base.OrDefault() is TypeNode.Fqn { Name: "System.Attribute" }
                 && type.TypeParams.OrEmpty().Length == 0
-                && HasTypeDefAttributeRow(type.Name.Value)
                 && type.Ctors.OrEmpty().Length == 1
                 && type.Ctors.Value[0].Params.OrEmpty().All(parameter =>
                     NativeAnnotationValues.PhysicalSlot(parameter.Type.OrDefault()).Supported))
             .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
-        if (annotations.Count == 0) return;
+        var callableIds = annotations.Count == 0 ? [] : files.SelectMany(file => file.DeclarationAnnotations.OrEmpty())
+            .Select(record => record.DeclarationId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var callables = callableIds.Count == 0 ? [] : NativeCallableSites(files, callableIds, frames);
 
         foreach (var file in files)
         {
@@ -26,52 +53,38 @@ static partial class RoundtripMetadata
             foreach (var type in file.Types.OrEmpty())
             {
                 if (NativeTypeSite(type) is not { } owner) continue;
-                var native = new List<SourceAnnotation>();
-                var candidate = false;
-                var complete = true;
-                foreach (var attribute in type.Attrs.OrEmpty())
-                {
-                    if (attribute.AttrExternal.OrDefault() || attribute.NamedArgs.OrEmpty().Length != 0
-                        || attribute.Attr.OrDefault() is not TypeNode.Fqn annotation
-                        || !annotations.TryGetValue(annotation.Name, out var definition)) continue;
-                    var parameters = definition.Ctors.Value[0].Params.OrEmpty();
-                    var typesInApplication = attribute.ArgTypes.OrEmpty();
-                    candidate = true;
-                    if (!parameters.Select(parameter => NativeAnnotationValues.PhysicalSlot(parameter.Type.Value))
-                        .SequenceEqual(typesInApplication.Select(NativeAnnotationValues.PhysicalSlot)))
-                    { complete = false; continue; }
-                    var arguments = attribute.Args.OrEmpty();
-                    if (arguments.Length != parameters.Length) { complete = false; continue; }
-                    var values = new SourceAnnotationArgument[parameters.Length];
-                    var applicationComplete = true;
-                    for (var index = 0; index < parameters.Length; index++)
-                    {
-                        var parameter = parameters[index];
-                        var value = NativeAnnotationValue(NativeAnnotationValues.PhysicalSlot(parameter.Type.Value),
-                            TypedCirProjection.ProjectAttributeArgument(arguments[index]));
-                        if (value == null || parameter.Name.OrDefault() is not { Length: > 0 } name)
-                        {
-                            applicationComplete = false;
-                            break;
-                        }
-                        values[index] = new(name, value);
-                    }
-                    if (applicationComplete) native.Add(new(NativeTypeSite(definition), values));
-                    else complete = false;
-                }
-                if (!candidate) continue;
-
+                var native = NativeApplications(type.Attrs.OrEmpty(), annotations, HandleKind.TypeDefinition, out var candidate);
                 var recordIndex = records.FindIndex(record => SourceMetadataDataEquality.Equal(record.Classifier, owner));
                 var existing = recordIndex < 0 ? null : records[recordIndex];
+                if (existing != null)
+                {
+                    existing = existing with {
+                        Sites = existing.Sites.Select(site => TypeRow(type, site, frames) is { } row
+                            ? MinimizeSite(site, NativeApplications(row.Attributes, annotations, row.Kind, out _)) : site).ToArray(),
+                        // Only hidden dependency visibility is needed in addition
+                        // to the public top-level TypeDef's own visibility.
+                        AnnotationDependencyVisibility = existing.AnnotationDependencyVisibility == "public" &&
+                            type.Vis.OrDefault("public") == "public" ? null : existing.AnnotationDependencyVisibility,
+                    };
+                    records[recordIndex] = existing;
+                }
+                if (!candidate) continue;
                 var source = existing?.Sites.SingleOrDefault(site => site.Site == "declaration");
-                if (complete && source != null &&
-                    SourceMetadataDataEquality.Equal(source, new SourceAnnotationSite("declaration", native.ToArray())))
+                if (native != null && source != null &&
+                    SourceMetadataDataEquality.Equal(source, new SourceAnnotationSite("declaration", native)))
                 {
                     var remaining = existing.Sites.Where(site => site.Site != "declaration").ToArray();
                     if (remaining.Length == 0 && existing.AnnotationDependencyVisibility == null)
                         records.RemoveAt(recordIndex);
                     else
                         records[recordIndex] = existing with { Sites = remaining };
+                }
+                else if (source != null)
+                {
+                    var delta = MinimizeSite(source, native);
+                    if (!ReferenceEquals(delta, source))
+                        records[recordIndex] = existing with { Sites = existing.Sites.Select(site =>
+                            ReferenceEquals(site, source) ? delta : site).ToArray() };
                 }
                 else if (source == null)
                 {
@@ -84,19 +97,233 @@ static partial class RoundtripMetadata
                         records.Add(new([suppressed], Classifier: owner));
                 }
             }
+            for (var i = 0; i < records.Count; ++i)
+            {
+                var record = records[i];
+                if (record.DeclarationId is not { } id || nativeImports?.Contains(id) == true ||
+                    !callables.TryGetValue(id, out var owner)) continue;
+                records[i] = record with { Sites = record.Sites.Select(site => {
+                    return owner.Row(site) is { } row ? MinimizeSite(site,
+                        NativeApplications(row.Attributes, annotations, row.Kind, out _)) : site;
+                }).ToArray() };
+            }
+            records.RemoveAll(record => record.Classifier != null && record.Sites.Length == 0 && record.AnnotationDependencyVisibility == null);
             if (records.Count != 0 || file.DeclarationAnnotations.HasValue)
                 file.DeclarationAnnotations = records.ToArray();
         }
     }
 
-    // Reflection.Emit consumes these TypeDef pseudo-attributes by full name,
-    // even if a same-name constructor belongs to this module.
-    static bool HasTypeDefAttributeRow(string name) => name is not (
-        "System.Runtime.InteropServices.StructLayoutAttribute" or
-        "System.Runtime.CompilerServices.SpecialNameAttribute" or
-        "System.SerializableAttribute" or
-        "System.Runtime.InteropServices.ComImportAttribute" or
-        "System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeImportAttribute");
+    static (BirAttribute[] Attributes, HandleKind Kind)? TypeRow(IBirTypeDeclaration type, SourceAnnotationSite site,
+        IReadOnlyDictionary<object, NullableRepresentationFrame> frames)
+    {
+        switch (site.Site)
+        {
+            case "typeParameter":
+                var index = site.Index.Value;
+                if (HasFrame(type.Attrs.OrEmpty(), AKSupertypes))
+                {
+                    if (frames == null || !frames.TryGetValue(type, out var frame) || (uint)index >= (uint)frame.SourceArity)
+                        return null;
+                    index = frame.SourcePosition(index);
+                }
+                return type.TypeParams.OrEmpty().ElementAtOrDefault(index) is { } parameter
+                    ? (parameter.Attrs.OrEmpty(), HandleKind.GenericParameter) : null;
+            case "enumEntry" when type is BirEnumDefinition enumeration:
+                var entry = enumeration.Entries.OrEmpty().SingleOrDefault(value => value.Name.OrDefault() == site.Name);
+                return entry == null ? null : (entry.Attrs.OrEmpty(), HandleKind.FieldDefinition);
+            default: return null;
+        }
+    }
+
+    static SourceAnnotationSite MinimizeSite(SourceAnnotationSite source, SourceAnnotation[] native)
+    {
+        if (native == null || native.Length == 0 || source.Annotations.Length == 0) return source;
+        var used = new bool[native.Length];
+        var order = new int[source.Annotations.Length];
+        var remainder = new List<SourceAnnotation>();
+        for (var i = 0; i < order.Length; ++i)
+        {
+            var application = source.Annotations[i];
+            var index = 0;
+            while (index < native.Length && (used[index] || !SourceMetadataDataEquality.Equal(application, native[index]))) ++index;
+            if (index == native.Length) { order[i] = -1; remainder.Add(application); }
+            else { order[i] = index; used[index] = true; }
+        }
+        return remainder.Count == order.Length ? source : source with { Annotations = remainder.ToArray(), NativeOrder = order };
+    }
+
+    static SourceAnnotation[] NativeApplications(BirAttribute[] attributes,
+        IReadOnlyDictionary<string, BirClassDefinition> annotations, HandleKind owner, out bool candidate)
+    {
+        candidate = false;
+        if (annotations.Count == 0 || attributes.Length == 0) return [];
+        var native = new List<SourceAnnotation>();
+        var complete = true;
+        foreach (var attribute in attributes)
+        {
+            if (attribute.AttrExternal.OrDefault() || attribute.NamedArgs.OrEmpty().Length != 0 ||
+                attribute.Attr.OrDefault() is not TypeNode.Fqn annotation ||
+                !NativeAnnotationValues.HasCustomAttributeRow(owner, annotation.Name) ||
+                !annotations.TryGetValue(annotation.Name, out var definition)) continue;
+            candidate = true;
+            var parameters = definition.Ctors.Value[0].Params.OrEmpty();
+            var arguments = attribute.Args.OrEmpty();
+            if (arguments.Length != parameters.Length ||
+                !parameters.Select(parameter => NativeAnnotationValues.PhysicalSlot(parameter.Type.Value))
+                    .SequenceEqual(attribute.ArgTypes.OrEmpty().Select(NativeAnnotationValues.PhysicalSlot)))
+            { complete = false; continue; }
+            var values = new SourceAnnotationArgument[parameters.Length];
+            var index = 0;
+            for (; index < parameters.Length; ++index)
+            {
+                var parameter = parameters[index];
+                var value = NativeAnnotationValue(NativeAnnotationValues.PhysicalSlot(parameter.Type.Value),
+                    TypedCirProjection.ProjectAttributeArgument(arguments[index]));
+                if (value == null || parameter.Name.OrDefault() is not { Length: > 0 } name) break;
+                values[index] = new(name, value);
+            }
+            if (index == parameters.Length) native.Add(new(NativeTypeSite(definition), values));
+            else complete = false;
+        }
+        return complete ? native.ToArray() : null;
+    }
+
+    sealed record NativeCallableSite(BirAttribute[] Method, BirParameter[] Parameters, BirTypeParameter[] TypeParameters,
+        BirPropertyDeclaration Property = null, BirFunctionDeclaration Setter = null, bool Accessor = false, bool Inner = false,
+        NullableRepresentationFrame Frame = null)
+    {
+        internal (BirAttribute[] Attributes, HandleKind Kind)? Row(SourceAnnotationSite site)
+        {
+            switch (site.Site)
+            {
+                case "declaration" when Property != null: return (Property.Attrs.OrEmpty(), HandleKind.PropertyDefinition);
+                case "declaration" when !Accessor:
+                case "getter" when Accessor: return (Method, HandleKind.MethodDefinition);
+                case "setter" when Setter != null: return (Setter.Attrs.OrEmpty(), HandleKind.MethodDefinition);
+                case "typeParameter" when !Accessor && (!HasFrame(Method, AKDeclarationIdentity) ||
+                    Frame != null && site.Index is int index && (uint)index < (uint)Frame.SourceArity &&
+                    Frame.SourcePosition(index) == index):
+                    return TypeParameters.ElementAtOrDefault(site.Index.Value) is { } type
+                        ? (type.Attrs.OrEmpty(), HandleKind.GenericParameter) : null;
+                case "valueParameter" when !Accessor:
+                case "contextParameter" when !Accessor:
+                case "receiver" when !Accessor:
+                    return Parameter(site, Parameters, Method, Inner);
+                case "setterParameter" when Setter != null:
+                    var parameters = SemanticAnnotationParameters(Setter.Params.OrEmpty(), Setter.Attrs.OrEmpty(), false);
+                    return parameters.LastOrDefault() is { } value ? (value.Attrs.OrEmpty(), HandleKind.Parameter) : null;
+                default: return null;
+            }
+        }
+    }
+
+    static (BirAttribute[] Attributes, HandleKind Kind)? Parameter(SourceAnnotationSite site, BirParameter[] parameters,
+        BirAttribute[] method, bool inner)
+    {
+        var selected = SemanticAnnotationParameters(parameters, method, inner).Where(parameter => site.Site switch {
+            "receiver" => HasMarker(parameter.Attrs.OrEmpty(), AKExtReceiver),
+            "contextParameter" => HasMarker(parameter.Attrs.OrEmpty(), AKCtxParam),
+            _ => !HasMarker(parameter.Attrs.OrEmpty(), AKExtReceiver) && !HasMarker(parameter.Attrs.OrEmpty(), AKCtxParam),
+        }).ElementAtOrDefault(site.Index ?? 0);
+        return selected == null ? null : (selected.Attrs.OrEmpty(), HandleKind.Parameter);
+    }
+
+    static IEnumerable<BirParameter> SemanticAnnotationParameters(BirParameter[] parameters, BirAttribute[] method, bool inner)
+    {
+        var start = inner ? 1 : 0;
+        var witnesses = ReadCarrierItem(method, AKDeclarationIdentity, "nullableWitness",
+            static (ref MessagePackReader reader) => reader.ReadArrayHeader());
+        return parameters.Skip(start).Take(parameters.Length - start - witnesses);
+    }
+
+    static Dictionary<string, NativeCallableSite> NativeCallableSites(IReadOnlyList<BirFileDeclaration> files,
+        IReadOnlySet<string> wanted, IReadOnlyDictionary<object, NullableRepresentationFrame> frames)
+    {
+        var result = new Dictionary<string, NativeCallableSite>(StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            Collect(file.Methods.OrEmpty(), file.Properties.OrEmpty(), [], false);
+            foreach (var type in file.Types.OrEmpty())
+                Collect(type.Methods.OrEmpty(), type.Properties.OrEmpty(), type.Ctors.OrEmpty(), HasMarker(type.Attrs.OrEmpty(), AKInner));
+        }
+        return result;
+
+        string WantedIdentity(BirAttribute[] attributes) =>
+            ReadCarrierItem(attributes, AKDeclarationIdentity, "id", IrMessagePack.ReadString) is { } id &&
+            wanted.Contains(id) && !ambiguous.Contains(id) ? id : null;
+
+        void Add(string id, NativeCallableSite site)
+        {
+            if (result.TryAdd(id, site)) return;
+            ambiguous.Add(id);
+            result.Remove(id);
+        }
+
+        void Collect(BirFunctionDeclaration[] methods, BirPropertyDeclaration[] properties, BirConstructor[] constructors, bool inner)
+        {
+            foreach (var method in methods)
+            {
+                var attributes = method.Attrs.OrEmpty();
+                if (WantedIdentity(attributes) is not { } id) continue;
+                var matches = properties.Where(property => property.Get.OrDefault() == method.Name.OrDefault() &&
+                    ReferenceEquals(AccessorFor(methods, property, true), method)).Take(2).ToArray();
+                var property = matches.Length == 1 ? matches[0] : null;
+                var accessor = matches.Length != 0 || method.PropertyAccessor.HasValue || method.EventProperty.HasValue ||
+                    attributes.Any(attr => attr.Attr.OrDefault() is TypeNode.Fqn { Name: AKPropertyAccessor });
+                Add(id, new(attributes, method.Params.OrEmpty(), method.TypeParams.OrEmpty(),
+                    property, property == null ? null : AccessorFor(methods, property, false), accessor,
+                    Frame: frames?.GetValueOrDefault(method)));
+            }
+            foreach (var constructor in constructors)
+                if (WantedIdentity(constructor.Attrs.OrEmpty()) is { } id)
+                    Add(id, new(constructor.Attrs.OrEmpty(), constructor.Params.OrEmpty(), [], Inner: inner));
+        }
+    }
+
+    static BirFunctionDeclaration AccessorFor(BirFunctionDeclaration[] methods, BirPropertyDeclaration property, bool get)
+    {
+        var name = (get ? property.Get : property.Set).OrDefault();
+        var signature = (get ? property.GetSig : property.SetSig).OrDefault();
+        if (name == null || signature == null) return null;
+        var arity = (get ? property.GetMethodArity : property.SetMethodArity).OrDefault();
+        var result = (get ? property.GetRet : property.SetRet).OrDefault();
+        // Compare the resolved CLR accessor descriptor, not the Kotlin name
+        // or an inferred get_/set_ convention.
+        var candidates = methods.Where(method => method.Name.OrDefault() == name &&
+            method.TypeParams.OrEmpty().Length == arity && TypeNodeDataEquality.Equal(method.Ret.OrDefault(), result) &&
+            method.Params.OrEmpty().Length == signature.Length &&
+            method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType)
+                .Zip(signature, (left, right) => TypeNodeDataEquality.Equal(left, right)).All(equal => equal)).Take(2).ToArray();
+        return candidates.Length == 1 ? candidates[0] : null;
+    }
+
+    static bool HasMarker(IEnumerable<BirAttribute> attrs, string name) =>
+        attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn type && type.Name == name);
+
+    static bool HasFrame(IEnumerable<BirAttribute> attrs, string carrier) =>
+        ReadCarrierItem(attrs, carrier, NullableRepresentationFrame.MetadataKey, static (ref MessagePackReader _) => true);
+
+    delegate T CarrierItemReader<T>(ref MessagePackReader reader);
+
+    static T ReadCarrierItem<T>(IEnumerable<BirAttribute> attributes, string carrier, string key, CarrierItemReader<T> read)
+    {
+        // StampIdentity has already attached the semantic identity to the
+        // final MethodDef. Read that fact rather than matching source names.
+        foreach (var attribute in attributes)
+        {
+            if (attribute.Attr.OrDefault() is not TypeNode.Fqn type || type.Name != carrier ||
+                attribute.Args.OrEmpty() is not [_, BirOpaqueBytes { Bytes.HasValue: true } body]) continue;
+            var reader = new MessagePackReader(body.Bytes.Value);
+            var count = reader.ReadMapHeader();
+            for (var i = 0; i < count; ++i)
+            {
+                if (reader.ReadString() == key) return read(ref reader);
+                reader.Skip();
+            }
+        }
+        return default;
+    }
 
     static SourceAnnotationValue NativeAnnotationValue(NativeAnnotationValues.Slot slot, A argument)
     {

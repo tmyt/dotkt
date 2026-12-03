@@ -54,6 +54,16 @@ internal static class DeclarationAnnotationInspector
             .Value.ArrayElement.Single().StringValue) == "native array", "KLIB lost a native string-array argument");
         Check(array.Argument.Single(arg => Name(arrayFragment, arg.NameId) == "counts").Value.ArrayElement
             .Select(element => element.IntValue).SequenceEqual(new long[] { 7, 9 }), "KLIB lost native int-array arguments");
+        var (mixedFragment, mixedClass) = ClassInKlib("MixedAnnotationSite");
+        var mixed = mixedClass.ClassAnnotation.Where(annotation => Classifier(mixedFragment, annotation.Id) is
+            Package + ".DeclarationSite" or Package + ".ImportedTypes").ToArray();
+        Check(mixed is [var before, var residual, var after] &&
+            Name(mixedFragment, before.Argument.Single().Value.StringValue) == "before source-only" &&
+            Classifier(mixedFragment, residual.Id) == Package + ".ImportedTypes" &&
+            Name(mixedFragment, residual.Argument.Single(arg => Name(mixedFragment, arg.NameId) == "nested")
+                .Value.Annotation.Argument.Single(arg => Name(mixedFragment, arg.NameId) == "value").Value.StringValue) == "mixed nested" &&
+            Name(mixedFragment, after.Argument.Single().Value.StringValue) == "after source-only",
+            "KLIB lost the original order or the source-only value of a mixed annotation site");
         RequireSite(fragment, klass.ClassAnnotation, "class");
         RequireSite(fragment, klass.TypeParameter.Single().TypeParameterAnnotation, "class type parameter");
         var constructor = klass.Constructor.Single();
@@ -142,8 +152,20 @@ internal static class DeclarationAnnotationInspector
             }).ToArray();
         Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package, Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" }),
             "native class annotation was duplicated in the Kotlin carrier");
+        Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package, OwnerPath.Length: 0 } &&
+            record.AnnotationDependencyVisibility == "public"), "public TypeDef visibility was duplicated in the Kotlin carrier");
         var annotatedSites = sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "AnnotatedDeclaration" }).Sites;
-        Check(annotatedSites is [{ Site: "typeParameter" }], "generic class annotation must not be stored beside the type-parameter site");
+        Check(annotatedSites is [{ Site: "typeParameter", NativeOrder: [0], Annotations.Length: 0 }],
+            "generic class site must refer to the GenericParam row without retaining the values");
+        var mixedSite = sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "MixedAnnotationSite" }).Sites.Single();
+        Check(mixedSite is { NativeOrder: [0, -1, 1], Annotations: [{ Classifier.Name: "ImportedTypes" }] },
+            "mixed annotation site must store only the source-only application");
+        var duplicateValues = sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations)
+            .Where(value => value.Classifier is { PackageName: Package, Name: "DeclarationSite" })
+            .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
+        var unexpected = duplicateValues.Intersect(new[] { "constructor", "constructor parameter", "function", "function parameter",
+            "function type parameter", "property", "getter", "setter", "setter parameter", "enum entry" }).ToArray();
+        Check(unexpected.Length == 0, $"CLR annotations duplicated in the Kotlin carrier: {string.Join(", ", unexpected)}");
         RequireSite(annotated, "class");
         RequireSite(definition.GetGenericParameters().First(), "class type parameter");
         var ctor = definition.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == ".ctor");

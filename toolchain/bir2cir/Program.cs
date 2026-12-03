@@ -1360,6 +1360,7 @@ sealed class Pipeline
         // obligation. Later synthesized types do not acquire source metadata;
         // pending source facts are opaque to the intervening physical binders.
         var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
+        var annotationFrames = RoundtripMetadata.CaptureAnnotationFrames(physicalDocuments);
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild);
@@ -1447,7 +1448,7 @@ sealed class Pipeline
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
         // Compare against the attributes and declarations that will actually be emitted.
-        RoundtripMetadata.PreferNativeTypeAnnotations(physicalDocuments);
+        RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames);
         foreach (var root in physicalDocuments)
             RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
