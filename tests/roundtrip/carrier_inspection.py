@@ -8,23 +8,34 @@ import subprocess
 def slot_payloads(sites, inspector, role="exact"):
     """Read one role (or all roles with None) from selected CIR slots, preserving occurrence identity."""
     attributes = []
-    for owner, key, target, *_ in sites:
+    for owner, key, target, *declaring in sites:
         matches = [attribute for attribute in owner.get(key, [])
                    if attribute.get("attr", {}).get("name") ==
                    "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"]
         assert len(matches) <= 1, f"duplicate slot metadata on {target} {owner.get('name')!r}"
-        attributes.extend((attribute, target) for attribute in matches)
+        method = owner if target == "Return" else declaring[0] if declaring else None
+        attributes.extend((attribute, target, method) for attribute in matches)
     if not attributes:
         return {}
-    assert all(len(attribute["args"]) == 2 for attribute, _ in attributes), "invalid slot carrier envelope"
-    requests = [[attribute["args"][0]["value"], attribute["args"][1]["bytes"], target]
-                for attribute, target in attributes]
+    requests = []
+    for attribute, target, method in attributes:
+        assert len(attribute["args"]) == 2, "invalid slot carrier envelope"
+        request = [attribute["args"][0]["value"], attribute["args"][1]["bytes"], target]
+        if method is not None:
+            records = [value for value in method.get("attrs", [])
+                       if value.get("attr", {}).get("name") ==
+                       "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute"]
+            assert len(records) <= 1, "duplicate declaring identity"
+            if records:
+                codec, content = records[0]["args"]
+                request.append([codec["value"], content["bytes"], len(method.get("typeParams", []))])
+        requests.append(request)
     result = json.loads(subprocess.check_output([
         "dotnet", inspector, "--decode-slot-carriers",
     ], input=json.dumps(requests), text=True))
     assert len(result) == len(attributes), "typed slot inspection lost a requested occurrence"
     return {id(attribute): payload if role is None else payload[role]
-            for (attribute, _), payload in zip(attributes, result) if role is None or role in payload}
+            for (attribute, _, _), payload in zip(attributes, result) if role is None or role in payload}
 
 
 def type_payloads(attributes, inspector):

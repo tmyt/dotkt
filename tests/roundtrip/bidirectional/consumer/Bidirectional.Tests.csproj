@@ -13,6 +13,9 @@
     <Compile Include="../../../../toolchain/bir-common/TypeNode.MessagePack.Generated.cs" Link="TypeNode.MessagePack.Generated.cs" />
     <Compile Include="../../../../toolchain/bir-common/TypeNodeCarrier.cs" Link="TypeNodeCarrier.cs" />
     <Compile Include="../../../../toolchain/bir-common/SlotMetadata.cs" Link="SlotMetadata.cs" />
+    <Compile Include="../../../../toolchain/bir-common/DeclarationIdentityMetadata.cs" Link="DeclarationIdentityMetadata.cs" />
+    <Compile Include="../../../../toolchain/bir-common/NullableRepresentationFrame.cs" Link="NullableRepresentationFrame.cs" />
+    <Compile Include="../../../../toolchain/dll2klib/MetadataAttributes.cs" Link="MetadataAttributes.cs" />
     <Compile Include="../../../../toolchain/bir-common/BirCarrier.MessagePack.cs" Link="BirCarrier.MessagePack.cs" />
     <Compile Include="../../../../toolchain/bir-common/IrMessagePack.cs" Link="IrMessagePack.cs" />
     <Compile Include="../../../../toolchain/bir-common/LiteralText.cs" Link="LiteralText.cs" />

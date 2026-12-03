@@ -207,39 +207,49 @@ static partial class RoundtripMetadata
         method.RetAttrs = Add(method.RetAttrs, NullableAttribute(method.RetNullableFlags));
     }
 
-    internal static void FinalizeDeclarationIdentities(BirFileDeclaration file, bool runtimeMode)
+    internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode) =>
+        FinalizeDeclarationIdentities(file, runtimeMode, finalizeSlots: true);
+
+    internal static void FinalizeDeclarationIdentities(BirFileDeclaration file, bool runtimeMode, bool finalizeSlots = false)
     {
-        Methods(file.Methods.OrEmpty());
+        Methods(file.Methods.OrEmpty(), []);
         foreach (var type in file.Types.OrEmpty())
         {
-            Methods(type.Methods.OrEmpty());
+            Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())
             {
-                constructor.Attrs = StampIdentity(constructor.Attrs, constructor.RoundtripDeclarationIdentity.OrDefault(),
+                var record = BuildIdentity(constructor.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
+                constructor.Attrs = Add(constructor.Attrs, IdentityAttribute(record));
                 constructor.RoundtripDeclarationIdentity = default;
             }
         }
+        if (finalizeSlots) FinalizeNonMethodSlotMetadata(file);
 
-        void Methods(BirFunctionDeclaration[] methods)
+        void Methods(BirFunctionDeclaration[] methods, BirTypeParameter[] ownerFrame)
         {
             foreach (var method in methods)
             {
-                method.Attrs = StampIdentity(method.Attrs, method.RoundtripDeclarationIdentity.OrDefault(),
+                var record = BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
+                method.Attrs = Add(method.Attrs, IdentityAttribute(record));
+                if (finalizeSlots) FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
             }
         }
     }
 
-    static OptionalField<BirAttribute[]> StampIdentity(OptionalField<BirAttribute[]> attributes,
+    static BirAttribute IdentityAttribute(DeclarationIdentityMetadata record) =>
+        record == null ? null : PlacementCarrier(AKDeclarationIdentity, DeclarationIdentityCodec.Encode(record));
+
+    static DeclarationIdentityMetadata BuildIdentity(
         BirRoundtripDeclarationIdentity identity, bool runtimeMode, bool constructor, int physicalArity, string physicalName)
     {
         if (identity?.DeclarationId.HasValue != true)
         {
             if (!runtimeMode && identity?.NullableRepresentationFrame.HasValue == true)
                 throw new InvalidOperationException("Nullable representation frame requires declaration identity metadata");
-            return attributes;
+            return null;
         }
         if (!runtimeMode && !constructor && identity.NullableRepresentationFrame.HasValue)
         {
@@ -250,7 +260,7 @@ static partial class RoundtripMetadata
         var source = !runtimeMode && !constructor;
         var name = !runtimeMode && constructor ? ".ctor" : identity.DeclarationSourceName.Value;
         var signature = source ? identity.DeclarationSemanticSignature.OrDefault() : null;
-        var record = new DeclarationIdentityMetadata(identity.DeclarationId.Value, name != physicalName ? name : null,
+        return new DeclarationIdentityMetadata(identity.DeclarationId.Value, name != physicalName ? name : null,
             identity.DeclarationSignatureAllocation.OrDefault(),
             constructor && identity.ConstructorPrimary.HasValue ? identity.ConstructorPrimary.Value : null,
             signature is null ? null : new(signature.Parameters.ToArray(), signature.Return),
@@ -258,7 +268,6 @@ static partial class RoundtripMetadata
             source ? identity.NullableWitnessIndices.OrDefault() : null,
             source ? identity.ReflectedWitnessIndices.OrDefault() : null,
             source ? identity.NullableRepresentationFrame.OrDefault() : null);
-        return Add(attributes, PlacementCarrier(AKDeclarationIdentity, DeclarationIdentityCodec.Encode(record)));
     }
 
     static OptionalField<BirAttribute[]> Add(OptionalField<BirAttribute[]> attributes, BirAttribute attribute, bool prepend = false)

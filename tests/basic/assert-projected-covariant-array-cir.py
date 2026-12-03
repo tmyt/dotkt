@@ -309,7 +309,7 @@ if len(getters) != 1 or getters[0].get("ret") not in (fqn("object"), fqn("System
 if not any(node.get("k") == "cast" and node.get("type") == fqn("System.String")
            and node.get("e") is getters[0] for node in invariant_nodes):
     raise SystemExit("the invariant element's declared String result was not checked at use")
-logical_parameters = list(slot_payloads([(parameters[0], "attrs", "Parameter")], sys.argv[2]).values())
+logical_parameters = list(slot_payloads([(parameters[0], "attrs", "Parameter", invariant)], sys.argv[2]).values())
 if logical_parameters != [array({"t": "projection", "variance": "out",
                                  "of": fqn("InvariantValue", fqn("kotlin.String"))})]:
     raise SystemExit(f"projected invariant element lost its complete Kotlin type: {logical_parameters!r}")

@@ -10,6 +10,19 @@ namespace DotKt.Bir;
 internal enum DeclarationSlotRole { Ordinary = 0, ExtensionReceiver = 1, ContextParameter = 2 }
 internal enum SlotMetadataTarget { Parameter, Return, Field, Property }
 
+// Source index, never a CLI sequence number. Null denotes the source return.
+internal readonly record struct SlotSourceOccurrence(int? ParameterIndex)
+{
+    internal static SlotSourceOccurrence Return => new(null);
+
+    internal TypeNode Select(IReadOnlyList<TypeNode> parameters, TypeNode result) => ParameterIndex is not int index
+        ? result : (uint)index < (uint)parameters.Count ? parameters[index] : throw new FormatException("invalid source parameter index");
+}
+
+// The writer can offer this only after proving that the signature occurrence
+// and the physical slot are the same declaration fact in the same frame.
+internal sealed record SlotSignatureNode(SlotSourceOccurrence Occurrence, TypeNode Type);
+
 // Different consumers may ask different questions about the same slot.
 // Sharing a node must not erase the fact that a particular role is present.
 internal sealed record SlotMetadata(
@@ -32,6 +45,8 @@ internal static class SlotMetadataCodec
     internal const int CodecArgument = 0;
     private const int Role = 0, Nodes = 1, Exact = 2, SuspendFunction = 3, Erased = 4,
         ContextCount = 5, Bottom = 6, ReceiverFunction = 7;
+    private enum ReferenceKind { Local, Parameter, Return }
+    private readonly record struct Reference(ReferenceKind Kind, int Index = 0);
 
     internal static bool IsSlot(HandleKind kind) => kind is HandleKind.Parameter
         or HandleKind.FieldDefinition or HandleKind.PropertyDefinition;
@@ -44,15 +59,18 @@ internal static class SlotMetadataCodec
         _ => throw new InvalidDataException("[KotlinSlotMetadata] is not applied to a declaration slot"),
     };
 
-    internal static byte[] Encode(SlotMetadata value, SlotMetadataTarget target)
+    internal static byte[] Encode(SlotMetadata value, SlotMetadataTarget target, SlotSignatureNode? source = null)
     {
         Validate(value, target);
-        return BirCarrier.EncodeMetadata(value, Write);
+        if (source is not null) ValidateOccurrence(source.Occurrence, target);
+        return BirCarrier.EncodeMetadata((value, source), Write);
     }
 
-    private static void Write(ref MessagePackWriter writer, SlotMetadata value)
+    private static void Write(ref MessagePackWriter writer, (SlotMetadata Value, SlotSignatureNode? Source) input)
     {
+        var (value, source) = input;
         List<(TypeNode Type, byte[] Data)>? nodes = null;
+        byte[]? sourceData = null;
         // First use is exact, suspend function, then erased. Compare the
         // full canonical encoding, not equality of CLR signature keys.
         var exact = Intern(value.Exact);
@@ -69,28 +87,68 @@ internal static class SlotMetadataCodec
             writer.WriteArrayHeader(nodes.Count);
             foreach (var node in nodes) writer.WriteRaw(node.Data);
         }
-        if (exact.HasValue) { writer.Write(Exact); writer.Write(exact.Value); }
-        if (suspend.HasValue) { writer.Write(SuspendFunction); writer.Write(suspend.Value); }
-        if (erased.HasValue) { writer.Write(Erased); writer.Write(erased.Value); }
+        if (exact.HasValue) { writer.Write(Exact); WriteReference(ref writer, exact.Value); }
+        if (suspend.HasValue) { writer.Write(SuspendFunction); WriteReference(ref writer, suspend.Value); }
+        if (erased.HasValue) { writer.Write(Erased); WriteReference(ref writer, erased.Value); }
         if (value.ContextCount != 0) { writer.Write(ContextCount); writer.Write(value.ContextCount); }
         if (value.Bottom) { writer.Write(Bottom); writer.Write(true); }
         if (value.ReceiverFunction) { writer.Write(ReceiverFunction); writer.Write(true); }
 
-        int? Intern(TypeNode? type)
+        Reference? Intern(TypeNode? type)
         {
             if (type is null) return null;
+            if (source is not null && TypeNodeDataEquality.Equal(source.Type, type))
+                return SourceReference(source.Occurrence);
+            if (nodes is not null)
+                for (var i = 0; i < nodes.Count; i++)
+                    if (TypeNodeDataEquality.Equal(nodes[i].Type, type)) return new(ReferenceKind.Local, i);
+            var data = TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, type);
+            if (source is not null && data.AsSpan().SequenceEqual(sourceData ??=
+                    TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, source.Type)))
+                return SourceReference(source.Occurrence);
             nodes ??= new(3);
             for (var i = 0; i < nodes.Count; i++)
-                if (TypeNodeDataEquality.Equal(nodes[i].Type, type)) return i;
-            var data = TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, type);
-            for (var i = 0; i < nodes.Count; i++)
-                if (data.AsSpan().SequenceEqual(nodes[i].Data)) return i;
+                if (data.AsSpan().SequenceEqual(nodes[i].Data)) return new(ReferenceKind.Local, i);
             nodes.Add((type, data));
-            return nodes.Count - 1;
+            return new(ReferenceKind.Local, nodes.Count - 1);
         }
     }
 
-    internal static SlotMetadata Decode(string codec, byte[] content, SlotMetadataTarget target)
+    private static Reference SourceReference(SlotSourceOccurrence occurrence) => occurrence.ParameterIndex is int index
+        ? new(ReferenceKind.Parameter, index) : new(ReferenceKind.Return);
+
+    private static void WriteReference(ref MessagePackWriter writer, Reference reference)
+    {
+        if (reference.Kind == ReferenceKind.Local) { writer.Write(reference.Index); return; }
+        if (reference.Kind == ReferenceKind.Parameter)
+        {
+            writer.WriteArrayHeader(2);
+            writer.Write("param");
+            writer.Write(reference.Index);
+        }
+        else
+        {
+            writer.WriteArrayHeader(1);
+            writer.Write("return");
+        }
+    }
+
+    private static Reference ReadReference(ref MessagePackReader reader)
+    {
+        if (reader.NextMessagePackType == MessagePackType.Integer)
+            return new(ReferenceKind.Local, reader.ReadInt32());
+        var length = reader.ReadArrayHeader();
+        if (length is < 1 or > 2) throw new FormatException("invalid signature reference size");
+        return IrMessagePack.ReadString(ref reader) switch
+        {
+            "param" when length == 2 => new(ReferenceKind.Parameter, reader.ReadInt32()),
+            "return" when length == 1 => new(ReferenceKind.Return),
+            _ => throw new FormatException("invalid signature reference"),
+        };
+    }
+
+    internal static SlotMetadata Decode(string codec, byte[] content, SlotMetadataTarget target,
+        Func<SlotSourceOccurrence, TypeNode>? resolveSignature = null)
     {
         try
         {
@@ -98,7 +156,7 @@ internal static class SlotMetadataCodec
             var count = reader.ReadMapHeader();
             if (count is < 1 or > 8) throw new FormatException("invalid field count");
             TypeNode[]? nodes = null;
-            int? exact = null, suspend = null, erased = null;
+            Reference? exact = null, suspend = null, erased = null;
             var role = DeclarationSlotRole.Ordinary;
             var contextCount = 0;
             var bottom = false;
@@ -126,9 +184,9 @@ internal static class SlotMetadataCodec
                         nodes = new TypeNode[size];
                         for (var j = 0; j < size; j++) nodes[j] = TypeNodeMessagePack.Read(ref reader);
                         break;
-                    case Exact: exact = reader.ReadInt32(); break;
-                    case SuspendFunction: suspend = reader.ReadInt32(); break;
-                    case Erased: erased = reader.ReadInt32(); break;
+                    case Exact: exact = ReadReference(ref reader); break;
+                    case SuspendFunction: suspend = ReadReference(ref reader); break;
+                    case Erased: erased = ReadReference(ref reader); break;
                     case ContextCount: contextCount = Positive(ref reader); break;
                     case Bottom: bottom = True(ref reader); break;
                     case ReceiverFunction: receiver = True(ref reader); break;
@@ -136,6 +194,7 @@ internal static class SlotMetadataCodec
             }
             if (!reader.End) throw new FormatException("trailing data");
             var used = 0;
+            SlotSignatureNode? source = null;
             var result = new SlotMetadata(Resolve(exact), Resolve(suspend), Resolve(erased), role, contextCount, bottom, receiver);
             if (nodes is not null)
             {
@@ -154,13 +213,22 @@ internal static class SlotMetadataCodec
             Validate(result, target);
             return result;
 
-            TypeNode? Resolve(int? index)
+            TypeNode? Resolve(Reference? reference)
             {
-                if (!index.HasValue) return null;
-                if (nodes is null || (uint)index.Value >= (uint)nodes.Length)
-                    throw new FormatException("invalid local node reference");
-                used |= 1 << index.Value;
-                return nodes[index.Value];
+                if (reference is not { } selected) return null;
+                if (selected.Kind == ReferenceKind.Local)
+                {
+                    if (nodes is null || (uint)selected.Index >= (uint)nodes.Length)
+                        throw new FormatException("invalid local node reference");
+                    used |= 1 << selected.Index;
+                    return nodes[selected.Index];
+                }
+                var occurrence = new SlotSourceOccurrence(selected.Kind == ReferenceKind.Parameter ? selected.Index : null);
+                ValidateOccurrence(occurrence, target);
+                if (source is not null && source.Occurrence != occurrence)
+                    throw new FormatException("one slot references different source occurrences");
+                return (source ??= new(occurrence, resolveSignature?.Invoke(occurrence)
+                    ?? throw new FormatException("missing declaring signature reference"))).Type;
             }
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
@@ -175,6 +243,14 @@ internal static class SlotMetadataCodec
 
     private static bool True(ref MessagePackReader reader) =>
         reader.ReadBoolean() ? true : throw new FormatException("present flag must be true");
+
+    private static void ValidateOccurrence(SlotSourceOccurrence occurrence, SlotMetadataTarget target)
+    {
+        if (occurrence.ParameterIndex is int index
+            ? target != SlotMetadataTarget.Parameter || index < 0
+            : target != SlotMetadataTarget.Return)
+            throw new FormatException("signature reference does not describe this slot target");
+    }
 
     private static void Validate(SlotMetadata value, SlotMetadataTarget target)
     {

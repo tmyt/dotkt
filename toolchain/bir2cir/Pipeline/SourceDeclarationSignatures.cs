@@ -164,7 +164,13 @@ sealed class SourceDeclarationSignatures
 
     internal BirFileDeclaration[] Capture(IReadOnlyList<BirFileDeclaration> roots)
     {
-        OptionalField<BirFunctionDeclaration[]> Methods(OptionalField<BirFunctionDeclaration[]> methods) =>
+        static OptionalField<BirTypeParameter[]> MarkFrame(OptionalField<BirTypeParameter[]> frame) =>
+            frame.HasValue ? frame.Value.Select(parameter => parameter with { SlotBinderOrigin = new() }).ToArray() : frame;
+        static SlotBinderOrigin[] Origins(OptionalField<BirTypeParameter[]> frame) =>
+            frame.OrEmpty().Select(parameter => parameter.SlotBinderOrigin).ToArray();
+
+        OptionalField<BirFunctionDeclaration[]> Methods(OptionalField<BirFunctionDeclaration[]> methods,
+            SlotBinderOrigin[] ownerFrame) =>
             !methods.HasValue ? methods : methods.Value.Select(method => {
                 if (method.DeclarationId.OrDefault() is not string id) return method;
                 if (!method.Params.HasValue || !method.Ret.HasValue)
@@ -176,19 +182,32 @@ sealed class SourceDeclarationSignatures
                 if (signatures.TryGetValue(id, out var prior) && !prior.SameContent(signature))
                     throw new InvalidOperationException($"declaration identity '{id}' has conflicting semantic signatures");
                 signatures[id] = signature;
-                return method with { DeclarationSourceName = method.Name };
+                var methodFrame = MarkFrame(method.TypeParams);
+                var origin = new SlotDeclarationOrigin(id, ownerFrame, Origins(methodFrame));
+                return method with {
+                    DeclarationSourceName = method.Name,
+                    TypeParams = methodFrame,
+                    Params = method.Params.Value.Select((parameter, index) =>
+                        parameter with { SlotSourceOrigin = new(origin, new(index)) }).ToArray(),
+                    SlotSourceOrigin = new(origin, SlotSourceOccurrence.Return),
+                };
             }).ToArray();
 
         // Source type declarations are flat; nested ownership is a later phase
         // fact. Do not capture functions inside bodies or inherited descriptors.
-        IBirTypeDeclaration Owner(IBirTypeDeclaration type) => type switch {
-            BirClassDefinition owner => owner with { Methods = Methods(owner.Methods) },
-            BirInterfaceDefinition owner => owner with { Methods = Methods(owner.Methods) },
-            BirEnumDefinition owner => owner with { Methods = Methods(owner.Methods) },
-            _ => throw new InvalidOperationException("Unaccounted source owner: " + type.GetType().Name),
-        };
+        IBirTypeDeclaration Owner(IBirTypeDeclaration type)
+        {
+            var frame = MarkFrame(type.TypeParams);
+            var origins = Origins(frame);
+            return type switch {
+                BirClassDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins) },
+                BirInterfaceDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins) },
+                BirEnumDefinition owner => owner with { TypeParams = frame, Methods = Methods(owner.Methods, origins) },
+                _ => throw new InvalidOperationException("Unaccounted source owner: " + type.GetType().Name),
+            };
+        }
         return roots.Select(root => root with {
-            Methods = Methods(root.Methods),
+            Methods = Methods(root.Methods, []),
             Types = root.Types.HasValue ? root.Types.Value.Select(Owner).ToArray() : root.Types,
         }).ToArray();
     }

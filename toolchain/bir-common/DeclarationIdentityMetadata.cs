@@ -102,8 +102,8 @@ internal static class DeclarationIdentityCodec
                 throw new FormatException("reflected type witness has no method argument");
             if (signature is { } semantic)
             {
-                CheckMethodVariables(semantic.ReturnType, sourceArity);
-                foreach (var parameter in semantic.Parameters) CheckMethodVariables(parameter, sourceArity);
+                CheckSignatureVariables(semantic.ReturnType, sourceArity);
+                foreach (var parameter in semantic.Parameters) CheckSignatureVariables(parameter, sourceArity);
             }
             return new(id, name, allocated, primary, signature, reified, witness, reflected, frame);
         }
@@ -196,38 +196,40 @@ internal static class DeclarationIdentityCodec
             throw new FormatException("invalid source parameter index");
     }
 
-    private static void CheckMethodVariables(TypeNode? type, int arity)
+    internal static void CheckSignatureVariables(TypeNode? type, int arity, int? ownerArity = null)
     {
         switch (type)
         {
             case TypeNode.Tv { Scope: "method" } variable when (uint)variable.I >= (uint)arity:
                 throw new FormatException("semantic signature uses a variable outside the source method frame");
+            case TypeNode.Tv { Scope: "type" } variable when ownerArity is int owner && (uint)variable.I >= (uint)owner:
+                throw new FormatException("semantic signature uses a variable outside the declaring type frame");
             case TypeNode.Fqn { Args: { } arguments }:
-                foreach (var argument in arguments) CheckMethodVariables(argument, arity);
+                foreach (var argument in arguments) CheckSignatureVariables(argument, arity, ownerArity);
                 break;
             case TypeNode.Fn function:
-                CheckMethodVariables(function.Ret, arity);
-                CheckMethodVariables(function.Recv, arity);
-                foreach (var parameter in function.Params) CheckMethodVariables(parameter, arity);
+                CheckSignatureVariables(function.Ret, arity, ownerArity);
+                CheckSignatureVariables(function.Recv, arity, ownerArity);
+                foreach (var parameter in function.Params) CheckSignatureVariables(parameter, arity, ownerArity);
                 if (function.Ctx is { } contexts)
-                    foreach (var context in contexts) CheckMethodVariables(context, arity);
+                    foreach (var context in contexts) CheckSignatureVariables(context, arity, ownerArity);
                 break;
             case TypeNode.FnPtr pointer:
                 // A generic pointer signature has its own method binder.
                 var pointerArity = pointer.GenericArity > 0 ? pointer.GenericArity : arity;
-                CheckMethodVariables(pointer.Ret, pointerArity);
-                foreach (var parameter in pointer.Params) CheckMethodVariables(parameter, pointerArity);
+                CheckSignatureVariables(pointer.Ret, pointerArity, ownerArity);
+                foreach (var parameter in pointer.Params) CheckSignatureVariables(parameter, pointerArity, ownerArity);
                 break;
             case TypeNode.Mod modifier:
-                CheckMethodVariables(modifier.M, arity);
-                CheckMethodVariables(modifier.Of, arity);
+                CheckSignatureVariables(modifier.M, arity, ownerArity);
+                CheckSignatureVariables(modifier.Of, arity, ownerArity);
                 break;
-            case TypeNode.Array array: CheckMethodVariables(array.Elem, arity); break;
-            case TypeNode.ByRef reference: CheckMethodVariables(reference.Of, arity); break;
-            case TypeNode.Ptr pointer: CheckMethodVariables(pointer.Of, arity); break;
-            case TypeNode.Nullable nullable: CheckMethodVariables(nullable.Of, arity); break;
-            case TypeNode.Oblivious oblivious: CheckMethodVariables(oblivious.Of, arity); break;
-            case TypeNode.Projection projection: CheckMethodVariables(projection.Of, arity); break;
+            case TypeNode.Array array: CheckSignatureVariables(array.Elem, arity, ownerArity); break;
+            case TypeNode.ByRef reference: CheckSignatureVariables(reference.Of, arity, ownerArity); break;
+            case TypeNode.Ptr pointer: CheckSignatureVariables(pointer.Of, arity, ownerArity); break;
+            case TypeNode.Nullable nullable: CheckSignatureVariables(nullable.Of, arity, ownerArity); break;
+            case TypeNode.Oblivious oblivious: CheckSignatureVariables(oblivious.Of, arity, ownerArity); break;
+            case TypeNode.Projection projection: CheckSignatureVariables(projection.Of, arity, ownerArity); break;
         }
     }
 
