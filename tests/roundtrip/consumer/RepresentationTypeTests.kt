@@ -51,5 +51,7 @@ class RepresentationTypeTests {
         slots.fraction = 2.5f
         check(slots.fraction == 2.5f)
         check(slots.total(null) == null && slots.total(7) == 12)
+        check(slots.identity(null) == null && slots.identity(slots) === slots)
+        check(SCALAR_UNSIGNED.toLong() == 0xf1000001L && SCALAR_CHARACTER.code == 0x03a9)
     }
 }

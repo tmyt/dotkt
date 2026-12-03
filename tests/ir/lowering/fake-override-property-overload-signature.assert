@@ -1,3 +1,3 @@
 # A concrete same-name/same-arity sibling does not satisfy the abstract String-context accessor.
 +"name":"OverloadedDerived"
-+"name":"get_item","static":false,"override":false,"virtual":true,"abstract":true,"params":[{"name":"context","type":{"t":"fqn","name":"System.String"},"attrs":[{"attr":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.KotlinTypeAttribute"},"argTypes":[{"t":"fqn","name":"System.String"},{"t":"array","elem":{"t":"fqn","name":"System.Byte"}}],"args":[{"a":"text","value":"bir-msgpack/1"},{"a":"bytes","bytes":"gqF0o2ZxbqRuYW1lrWtvdGxpbi5TdHJpbmc="}]}]}]
++"name":"get_item","static":false,"override":false,"virtual":true,"abstract":true,"params":[{"name":"context","type":{"t":"fqn","name":"System.String"},"attrs":[]}]

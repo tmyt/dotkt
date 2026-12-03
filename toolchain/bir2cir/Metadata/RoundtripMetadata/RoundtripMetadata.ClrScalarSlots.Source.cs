@@ -74,11 +74,8 @@ static partial class RoundtripMetadata
             // Shorthand already names the corresponding CLR primitive.
             if (physicalName.Name == clr.Name || physicalName.Assembly != null)
             {
-                var selected = physicalName.Assembly is { } scope
-                    ? references.ResolveRefTypeIn(physicalName.Name, scope)
-                    : localTypes.Contains(physicalName.Name) ? null : references.ResolveRefType(physicalName.Name);
-                if (selected?.FullName != clr.Name ||
-                    selected.Assembly.GetName().Name is not ("System.Private.CoreLib" or "System.Runtime" or "mscorlib" or "netstandard"))
+                if ((physicalName.Assembly == null && localTypes.Contains(physicalName.Name)) ||
+                    !references.ResolvesToCoreType(physicalName.Name, physicalName.Assembly))
                     return false;
             }
 

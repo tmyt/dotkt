@@ -103,6 +103,41 @@ internal static class RepresentationTypeMetadataInspector
                 NoTypeCarrier(field.GetCustomAttributes(), metadata.GetString(field.Name));
             foreach (var property in scalar.GetProperties().Select(metadata.GetPropertyDefinition))
                 NoTypeCarrier(property.GetCustomAttributes(), metadata.GetString(property.Name));
+            MethodDefinition ScalarMethod(string name) => scalar.GetMethods().Select(metadata.GetMethodDefinition)
+                .Single(method => metadata.StringComparer.Equals(method.Name, name));
+            var constructor = ScalarMethod(".ctor");
+            var scalarSignature = metadata.GetBlobReader(constructor.Signature);
+            Require(scalarSignature.ReadSignatureHeader().IsInstance && scalarSignature.ReadCompressedInteger() == 2 &&
+                scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.Void &&
+                scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.Int32 &&
+                scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.String && scalarSignature.RemainingBytes == 0,
+                "scalar constructor signature changed");
+            var text = constructor.GetParameters().Select(metadata.GetParameter).Single(row => row.SequenceNumber == 2);
+            var annotation = text.GetCustomAttributes().Select(metadata.GetCustomAttribute).Single(attribute =>
+                AttributeName(metadata, attribute) == "System.Runtime.CompilerServices.NullableAttribute");
+            var nullable = metadata.GetBlobReader(annotation.Value);
+            Require(nullable.ReadUInt16() == 1 && nullable.ReadByte() == 2 && nullable.ReadUInt16() == 0,
+                "String? constructor parameter lost its native nullable flag");
+            scalarSignature = metadata.GetBlobReader(ScalarMethod("total").Signature);
+            Require(scalarSignature.ReadSignatureHeader().IsInstance && scalarSignature.ReadCompressedInteger() == 1,
+                "nullable-value signature changed");
+            for (var slot = 0; slot < 2; ++slot)
+                Require(scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance &&
+                    scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle &&
+                    Name(metadata, scalarSignature.ReadTypeHandle()) == "System.Nullable`1" &&
+                    scalarSignature.ReadCompressedInteger() == 1 && scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.Int32,
+                    "Int? is not a CLR Nullable<int32> signature");
+            Require(scalarSignature.RemainingBytes == 0, "unexpected nullable-value signature tail");
+
+            foreach (var fieldName in new[] { "SCALAR_UNSIGNED", "SCALAR_CHARACTER" })
+            {
+                var field = metadata.FieldDefinitions.Select(metadata.GetFieldDefinition)
+                    .Single(row => metadata.StringComparer.Equals(row.Name, fieldName));
+                NoTypeCarrier(field.GetCustomAttributes(), fieldName);
+                var constant = metadata.GetConstant(field.GetDefaultValue());
+                Require(constant.TypeCode == (fieldName == "SCALAR_UNSIGNED" ? ConstantTypeCode.UInt32 : ConstantTypeCode.Char),
+                    "scalar Constant storage changed: " + fieldName);
+            }
         }
 
         using var archive = ZipFile.OpenRead(klibPath);
@@ -156,6 +191,9 @@ internal static class RepresentationTypeMetadataInspector
         var total = scalarSlots.Function.Single(function => fragment.Strings.String[function.Name] == "total");
         Scalar(total.ValueParameter.Single().Type, "kotlin.Int", true);
         Scalar(total.ReturnType, "kotlin.Int", true);
+        var identity = scalarSlots.Function.Single(function => fragment.Strings.String[function.Name] == "identity");
+        Scalar(identity.ValueParameter.Single().Type, "kotlin.Any", true);
+        Scalar(identity.ReturnType, "kotlin.Any", true);
 
         var nodes = Objects(JsonNode.Parse(File.ReadAllText(birPath))).ToArray();
         Require(!nodes.Any(node => node["t"]?.GetValue<string>() == "fqn"
