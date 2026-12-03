@@ -86,6 +86,10 @@ annotation class ImportedClassTokens(val single: KClass<*>, val many: Array<KCla
     [AnnotationChoice::class, String::class, Array<NestedAnnotationOwner.NestedTarget>::class, IntArray::class])
 class NativeClassTokenAnnotationSite
 
+@ImportedClassTokens(System.Globalization.CultureInfo::class,
+    [System.Environment.SpecialFolder::class, Array<System.Uri>::class])
+class ExternalClassTokenAnnotationSite
+
 @DeclarationSite("before external")
 @System.CLSCompliantAttribute(true)
 @System.ObsoleteAttribute(DiagnosticId = "ANNOTATION0001")

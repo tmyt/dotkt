@@ -163,6 +163,24 @@ internal static class NativeAnnotationValues
         classifier.OwnerPath.Append(classifier.Name).Prepend(classifier.PackageName)
             .All(segment => segment.IndexOfAny(['[', ']', '+', ',', '&', '*', '\\']) < 0);
 
+    internal static SourceAnnotationValue.ClassValue? NominalClassToken(TypeName type, int dimensions)
+    {
+        // The serialized CLR Type grammar owns namespace and nesting. No
+        // reference-DLL lookup is needed to recover an unchanged classifier.
+        if (!type.IsSimple) return null;
+        var enclosing = new Stack<string>();
+        var root = type;
+        while (root.IsNested)
+        {
+            root = root.DeclaringType;
+            enclosing.Push(root.Name);
+        }
+        var classifier = new SourceClassifier(root.Namespace ?? "", enclosing.ToArray(), type.Name);
+        return IsSimpleMetadataPath(classifier) &&
+            classifier.OwnerPath.Append(classifier.Name).All(segment => !segment.Contains('`'))
+            ? new(false, classifier, dimensions) : null;
+    }
+
     internal static bool IsPrimitiveAssembly(string? name) =>
         name is "System.Runtime" or "System.Private.CoreLib" or "mscorlib" or "netstandard";
 

@@ -56,13 +56,16 @@ static partial class RoundtripMetadata
                 type = vector.Elem;
             }
             if (type is not TypeNode.Fqn { Args: null or { Length: 0 } } nominal) return null;
-            SourceClassifier classifier = null;
-            if (nominal.Assembly == null && types[nominal.Name].Take(2).ToArray() is [var local])
-                classifier = owners.GetValueOrDefault(local);
-            else if (nominal.Assembly == null || NativeAnnotationValues.IsPrimitiveAssembly(nominal.Assembly))
-                return NativeAnnotationValues.PrimitiveClassToken(nominal.Name, dimensions);
-            return classifier != null && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
-                ? new(false, classifier, dimensions) : null;
+            var locals = types[nominal.Name].Take(2).ToArray();
+            if (locals.Length != 0)
+                return nominal.Assembly == null && locals is [var local] &&
+                    owners.GetValueOrDefault(local) is { } classifier && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
+                    ? new(false, classifier, dimensions) : null;
+            if ((nominal.Assembly == null || NativeAnnotationValues.IsPrimitiveAssembly(nominal.Assembly)) &&
+                NativeAnnotationValues.PrimitiveClassToken(nominal.Name, dimensions) is { } primitive)
+                return primitive;
+            return references?.ResolveAnnotationTypeToken(nominal) is { IsGenericType: false, AssemblyQualifiedName: { } name } &&
+                TypeName.TryParse(name, out var token) ? NativeAnnotationValues.NominalClassToken(token, dimensions) : null;
         }
         var annotations = types.SelectMany(group => group).OfType<BirClassDefinition>()
             .Where(type => owners.ContainsKey(type)

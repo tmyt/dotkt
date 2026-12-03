@@ -266,8 +266,10 @@ internal sealed partial class AssemblyScanner
             if (types[type.FullName].Take(2).ToArray() is [var local])
                 classifier = NativeAnnotationClassifier(local);
         }
-        else if (NativeAnnotationValues.IsPrimitiveAssembly(assembly.Name))
-            return NativeAnnotationValues.PrimitiveClassToken(type.FullName, dimensions);
+        else
+            return (NativeAnnotationValues.IsPrimitiveAssembly(assembly.Name)
+                ? NativeAnnotationValues.PrimitiveClassToken(type.FullName, dimensions) : null)
+                ?? NativeAnnotationValues.NominalClassToken(type, dimensions);
         return classifier != null && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
             ? new(false, classifier, dimensions) : null;
     }

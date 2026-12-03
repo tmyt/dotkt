@@ -2151,6 +2151,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return _universe.ResolveTypeIn(fqn, assemblySimpleName);
     }
 
+    internal Type ResolveAnnotationTypeToken(TypeNode.Fqn type)
+    {
+        if (type.Assembly is { } assembly) return ResolveRefTypeIn(type.Name, assembly);
+        var name = type.Name;
+        if (!HasExactOwnerPunctuation(name) && TryExactPhysicalTypeName(name, 0, out var exact))
+            name = exact;
+        return name == null ? null : _universe.ResolveType(name, 0, throwOnAmbiguity: false);
+    }
+
     Type ProbeNetType(string fqn, int genericArity) => _universe.ResolveType(fqn, genericArity);
 
     internal bool ReferenceNameOccupied(string name, int arity) =>

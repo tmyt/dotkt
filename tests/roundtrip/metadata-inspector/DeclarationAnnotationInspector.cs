@@ -82,6 +82,15 @@ internal static class DeclarationAnnotationInspector
                 .SequenceEqual(new[] { (Package + ".AnnotationChoice", 0), ("kotlin.String", 0),
                     (Package + ".NestedAnnotationOwner.NestedTarget", 1), ("kotlin.IntArray", 0) }),
             "KLIB lost native class tokens or their declaring type identity");
+        var (externalTokenFragment, externalTokenClass) = ClassInKlib("ExternalClassTokenAnnotationSite");
+        var externalTokens = externalTokenClass.ClassAnnotation.Single(annotation =>
+            Classifier(externalTokenFragment, annotation.Id) == Package + ".ImportedClassTokens");
+        var externalSingle = externalTokens.Argument.Single(arg => Name(externalTokenFragment, arg.NameId) == "single").Value;
+        var externalMany = externalTokens.Argument.Single(arg => Name(externalTokenFragment, arg.NameId) == "many").Value.ArrayElement;
+        Check(Classifier(externalTokenFragment, externalSingle.ClassId) == "System.Globalization.CultureInfo" &&
+            externalMany.Select(value => (Classifier(externalTokenFragment, value.ClassId), value.ArrayDimensionCount))
+                .SequenceEqual(new[] { ("System.Environment.SpecialFolder", 0), ("System.Uri", 1) }),
+            "KLIB lost an assembly-scoped nominal class token or its nesting/array shape");
         var (externalFragment, externalClass) = ClassInKlib("ExternalAnnotationSite");
         var external = externalClass.ClassAnnotation.Where(annotation => Classifier(externalFragment, annotation.Id) is
             Package + ".DeclarationSite" or "System.CLSCompliantAttribute" or "System.ObsoleteAttribute").ToArray();
@@ -270,6 +279,16 @@ internal static class DeclarationAnnotationInspector
             classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString()?.StartsWith("System.Int32[], ", StringComparison.Ordinal) == true &&
             classToken.ReadUInt16() == 0, "CLR custom attribute lost its class-literal tokens");
+        var externalTokenRow = md.GetCustomAttributes(Find("ExternalClassTokenAnnotationSite"))
+            .Single(row => AttributeName(row) == "ImportedClassTokens");
+        var externalToken = md.GetBlobReader(md.GetCustomAttribute(externalTokenRow).Value);
+        Check(externalToken.ReadUInt16() == 1 && externalToken.ReadByte() == 0x50 &&
+            externalToken.ReadSerializedString()?.StartsWith("System.Globalization.CultureInfo, ", StringComparison.Ordinal) == true &&
+            externalToken.ReadInt32() == 2 && externalToken.ReadByte() == 0x50 &&
+            externalToken.ReadSerializedString()?.StartsWith("System.Environment+SpecialFolder, ", StringComparison.Ordinal) == true &&
+            externalToken.ReadByte() == 0x50 &&
+            externalToken.ReadSerializedString()?.StartsWith("System.Uri[], ", StringComparison.Ordinal) == true &&
+            externalToken.ReadUInt16() == 0, "CLR custom attribute lost its external class tokens");
         var sourceRecords = md.GetAssemblyDefinition().GetCustomAttributes()
             .Where(handle => AttributeName(handle) == "KotlinSourceAnnotationsAttribute")
             .Select(handle =>
@@ -282,7 +301,8 @@ internal static class DeclarationAnnotationInspector
                     SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
             }).ToArray();
         Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package,
-            Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite" or "NativeClassTokenAnnotationSite" }),
+            Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite"
+                or "NativeClassTokenAnnotationSite" or "ExternalClassTokenAnnotationSite" }),
             "native class annotation was duplicated in the Kotlin carrier");
         var nested = md.GetTypeDefinition(Find("NestedAnnotationOwner")).GetNestedTypes()
             .Single(handle => TypeName(handle) == "NestedTarget");
