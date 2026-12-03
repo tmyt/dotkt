@@ -24,23 +24,69 @@ internal static class DeclarationAnnotationInspector
         if (referenceKlib != klib) VerifyKlib(referenceKlib);
     }
 
+    internal static void VerifyModifiedConstructor(string dll, string klib)
+    {
+        const string owner = "explicitslotprobe.ModifiedAnnotationSite";
+        const string attribute = "PropertySlots.ModifiedConstructorAttribute";
+        using var pe = new PEReader(File.OpenRead(dll));
+        var md = pe.GetMetadataReader();
+        var type = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == owner);
+        var row = md.GetCustomAttributes(type).Select(md.GetCustomAttribute).Single(item =>
+            item.Constructor.Kind == HandleKind.MemberReference &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMemberReference((MemberReferenceHandle)item.Constructor).Parent).Name == attribute);
+        var signature = NativeSignatureReader.Declaration(md, row.Constructor);
+        Check(signature.ParameterTypes is [TypeNode.Mod { Req: false, M: TypeNode.Fqn { Name: "PropertySlots.ConstructorModifier" } }] &&
+            md.GetBlobBytes(row.Value).AsSpan().SequenceEqual(new byte[] { 1, 0, 42, 0, 0, 0, 0, 0 }),
+            "CLR CustomAttribute lost the selected constructor or its fixed value");
+        var site = SourceRecords(md).Single(record => record.Classifier is {
+            PackageName: "explicitslotprobe", Name: "ModifiedAnnotationSite"
+        }).Sites.Single();
+        Check(site is { NativeOrder: [-2], Annotations.Length: 0, NativeExternal: [{ Type: attribute, Occurrence: 0 }] },
+            "custom-modified CLR argument was copied to Kotlin metadata");
+
+        using var zip = ZipFile.OpenRead(klib);
+        var (fragment, klass) = zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .SelectMany(fragment => fragment.Class.Select(klass => (fragment, klass)))
+            .Single(item => Classifier(item.fragment, item.klass.FqName) == owner);
+        var argument = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute).Argument.Single();
+        Check(fragment.Strings.String[argument.NameId] == "value" && argument.Value.IntValue == 42,
+            "KLIB did not read the argument name and value from the selected CLR constructor");
+    }
+
+    private static string Classifier(PackageFragment fragment, int id)
+    {
+        var path = new Stack<string>();
+        for (var index = id; index >= 0;)
+        {
+            var part = fragment.QualifiedNames.QualifiedName[index];
+            path.Push(fragment.Strings.String[part.ShortName]);
+            index = part.ParentQualifiedName;
+        }
+        return string.Join('.', path);
+    }
+
+    private static SourceDeclarationAnnotations[] SourceRecords(MetadataReader md) => md.GetAssemblyDefinition().GetCustomAttributes()
+        .Select(md.GetCustomAttribute)
+        .Where(row => row.Constructor.Kind == HandleKind.MethodDefinition &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMethodDefinition((MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name ==
+                "DotKt.Runtime.CompilerServices.KotlinSourceAnnotationsAttribute")
+        .Select(row =>
+        {
+            var blob = md.GetBlobReader(row.Value);
+            Check(blob.ReadUInt16() == 1, "invalid source annotation carrier");
+            var codec = blob.ReadSerializedString()!;
+            var content = blob.ReadBytes(blob.ReadInt32());
+            return BirCarrier.DecodeBody(codec, content,
+                SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
+        }).ToArray();
+
     private static void VerifyKlib(string klib)
     {
         using var zip = ZipFile.OpenRead(klib);
         var fragments = zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
             .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); }).ToArray();
         string Name(PackageFragment fragment, int id) => fragment.Strings.String[id];
-        string Classifier(PackageFragment fragment, int id)
-        {
-            var path = new Stack<string>();
-            for (var index = id; index >= 0;)
-            {
-                var part = fragment.QualifiedNames.QualifiedName[index];
-                path.Push(Name(fragment, part.ShortName));
-                index = part.ParentQualifiedName;
-            }
-            return string.Join('.', path);
-        }
         (PackageFragment Fragment, Class Class) ClassInKlib(string shortName) =>
             fragments.SelectMany(fragment => fragment.Class.Select(klass => (Fragment: fragment, Class: klass)))
                 .Single(item => Classifier(item.Fragment, item.Class.FqName) == Package + "." + shortName);
@@ -395,17 +441,7 @@ internal static class DeclarationAnnotationInspector
             externalToken.ReadByte() == 0x50 &&
             externalToken.ReadSerializedString()?.StartsWith("System.Uri[], ", StringComparison.Ordinal) == true &&
             externalToken.ReadUInt16() == 0, "CLR custom attribute lost its external class tokens");
-        var sourceRecords = md.GetAssemblyDefinition().GetCustomAttributes()
-            .Where(handle => AttributeName(handle) == "KotlinSourceAnnotationsAttribute")
-            .Select(handle =>
-            {
-                var blob = md.GetBlobReader(md.GetCustomAttribute(handle).Value);
-                Check(blob.ReadUInt16() == 1, "invalid source annotation carrier");
-                var codec = blob.ReadSerializedString()!;
-                var content = blob.ReadBytes(blob.ReadInt32());
-                return BirCarrier.DecodeBody(codec, content,
-                    SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
-            }).ToArray();
+        var sourceRecords = SourceRecords(md);
         Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package,
             Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite"
                 or "NativeClassTokenAnnotationSite" or "ExternalClassTokenAnnotationSite" }),
