@@ -650,7 +650,7 @@ static class ReferenceMetadataReader
                             ? KotlinPropertyAccessorPayload(method.GetCustomAttributesData(), method.DeclaringType?.Assembly)
                             : null;
                         var sourceMethod = dotKtAuthored
-                            ? KotlinSourceMethodPayload(method.GetCustomAttributesData(), method.DeclaringType?.Assembly)
+                            ? KotlinSourceMethodPayload(method.GetCustomAttributesData(), method.DeclaringType?.Assembly, method.Name)
                             : null;
                         var sourceMethodName = !HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)
                             ? sourceMethod?.Name : null;
@@ -2209,7 +2209,7 @@ static class ReferenceMetadataReader
     sealed record SourceMethodPayload(string Name, string SourceDeclaration);
 
     static SourceMethodPayload KotlinSourceMethodPayload(
-        IList<CustomAttributeData> attrs, Assembly declaringAssembly)
+        IList<CustomAttributeData> attrs, Assembly declaringAssembly, string physicalName)
     {
         var trusted = attrs.Where(c =>
             c.AttributeType.FullName == KotlinSourceMethodAttr &&
@@ -2220,12 +2220,15 @@ static class ReferenceMetadataReader
             throw new InvalidDataException("expected exactly one trusted [KotlinSourceMethod]");
         var payload = CarrierJsonOf(attrs, declaringAssembly, KotlinSourceMethodAttr) as JsonObject
             ?? throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
-        if (payload.Count is not (1 or 2) ||
-            payload["name"] is not JsonValue nameValue ||
-            !nameValue.TryGetValue<string>(out var name) || string.IsNullOrEmpty(name))
+        var hasName = payload.TryGetPropertyValue("name", out var nameNode);
+        var hasDeclaration = payload.TryGetPropertyValue("sourceDeclaration", out var declarationNode);
+        var name = physicalName;
+        if ((!hasName && !hasDeclaration) || payload.Count != (hasName ? 1 : 0) + (hasDeclaration ? 1 : 0) ||
+            hasName && (nameNode is not JsonValue nameValue ||
+                !nameValue.TryGetValue<string>(out name) || string.IsNullOrEmpty(name)))
             throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
         string sourceDeclaration = null;
-        if (payload.Count == 2 && (payload["sourceDeclaration"] is not JsonValue source
+        if (hasDeclaration && (declarationNode is not JsonValue source
             || !source.TryGetValue<string>(out sourceDeclaration) || string.IsNullOrEmpty(sourceDeclaration)))
             throw new InvalidDataException("malformed [KotlinSourceMethod] source declaration");
         return new SourceMethodPayload(name, sourceDeclaration);

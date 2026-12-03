@@ -421,6 +421,35 @@ internal static class DeclarationAnnotationInspector
                 _ => "",
             };
         }
+        var sourceBox = md.TypeDefinitions.Single(handle =>
+            NativeSignatureReader.NominalLeaf(md, handle).Name.StartsWith("roundtrip.sourcemethodname.SourceMethodBox`", StringComparison.Ordinal));
+        var carrierBox = md.TypeDefinitions.Single(handle =>
+            NativeSignatureReader.NominalLeaf(md, handle).Name == "roundtrip.sourcemethodname.SourceMethodBox$star");
+        foreach (var (physical, source) in new[] { ("same", "same"), ("ClrDifferent", "aliased") })
+        {
+            var original = md.GetTypeDefinition(sourceBox).GetMethods()
+                .Single(method => md.GetString(md.GetMethodDefinition(method).Name) == physical);
+            var id = MethodFact(original, "KotlinDeclarationIdentityAttribute")["id"]!.GetValue<string>();
+            var link = md.GetTypeDefinition(carrierBox).GetMethods()
+                .Select(method => (Name: md.GetString(md.GetMethodDefinition(method).Name),
+                    Handle: md.GetCustomAttributes(method).SingleOrDefault(handle => AttributeName(handle) == "KotlinSourceMethodAttribute")))
+                .Where(method => !method.Handle.IsNil)
+                .Select(method => (method.Name, Payload: ReadFact(method.Handle)))
+                .Single(method => method.Payload["sourceDeclaration"]?.GetValue<string>() == id);
+            Check(source == physical
+                ? link.Name == source && !link.Payload.AsObject().ContainsKey("name")
+                : link.Name != source && link.Payload["name"]?.GetValue<string>() == source,
+                $"{Path.GetFileName(path)}: incorrect source name delta for {source}");
+        }
+        System.Text.Json.Nodes.JsonNode MethodFact(MethodDefinitionHandle method, string name) =>
+            ReadFact(md.GetCustomAttributes(method).Single(handle => AttributeName(handle) == name));
+        System.Text.Json.Nodes.JsonNode ReadFact(CustomAttributeHandle handle)
+        {
+            var blob = md.GetBlobReader(md.GetCustomAttribute(handle).Value);
+            Check(blob.ReadUInt16() == 1, "invalid method metadata carrier");
+            var codec = blob.ReadSerializedString()!;
+            return BirCarrier.DecodeMetadata(codec, blob.ReadBytes(blob.ReadInt32()));
+        }
         void RequireSite(EntityHandle owner, string expected, string type = "DeclarationSite")
         {
             var attribute = md.GetCustomAttributes(owner).Single(handle => AttributeName(handle) == type);

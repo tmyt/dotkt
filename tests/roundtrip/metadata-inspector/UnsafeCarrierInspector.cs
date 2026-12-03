@@ -126,8 +126,8 @@ static class UnsafeCarrierInspector
             VerifyPath(name, original, handle =>
             {
                 var fact = Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinSourceMethod");
-                return fact?.GetProperty("name").GetString() == member
-                    && fact.Value.GetProperty("sourceDeclaration").GetString() == identity;
+                return fact is { } association && SourceMethodName(handle, association) == member
+                    && association.GetProperty("sourceDeclaration").GetString() == identity;
             }, generic);
         }
         foreach (var name in new[] { "ConstrainedPrivateDefaultOwner", "GenericPrivateCallableDefaultOwner" })
@@ -146,8 +146,12 @@ static class UnsafeCarrierInspector
         var query = producer.GetTypeDefinition(Source(lateinit)).GetMethods()
             .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == stateName);
         VerifyPath(lateinit, query, handle =>
-            Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinSourceMethod")?
-                .GetProperty("name").GetString() == stateName, state: true);
+            Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinSourceMethod") is { } association
+            && SourceMethodName(handle, association) == stateName, state: true);
+
+        string SourceMethodName(MethodDefinitionHandle handle, JsonElement association) =>
+            association.TryGetProperty("name", out var name) ? name.GetString()! :
+                producer.GetString(producer.GetMethodDefinition(handle).Name);
     }
 
     static void Signature(MetadataReader md, BlobHandle handle, bool generic, bool state)

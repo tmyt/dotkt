@@ -86,8 +86,8 @@ for name in ("render", "echo"):
     task_slots = [m for m in slots if any(
         a["attr"].get("name") == "DotKt.Runtime.CompilerServices.KotlinSourceMethodAttribute"
         for a in m.get("attrs", []))
-        and payload(m, "KotlinSourceMethodAttribute")
-        == {"name": name, "sourceDeclaration": source_identity}]
+        and payload(m, "KotlinSourceMethodAttribute").get("sourceDeclaration") == source_identity
+        and payload(m, "KotlinSourceMethodAttribute").get("name", m["name"]) == name]
     assert len(task_slots) == 1, (name, task_slots)
     task = task_slots[0]
     cold = next(m for m in slots if m["name"] == task["name"] + "$dotkt_suspend")

@@ -12,5 +12,6 @@
     <KotlinCompile Include="../producer/AnnotationOtherPackage.kt" />
     <KotlinCompile Include="../producer/MapVariance.kt" />
     <ProjectReference Include="../property-slot-producer/RoundtripPropertySlot.csproj" />
+    <KotlinCompile Include="../producer/SourceMethodName.kt" />
   </ItemGroup>
 </Project>
