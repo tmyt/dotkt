@@ -47,7 +47,7 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | a nullable GENERIC `T?` on an unconstrained `T` (`fun <T> f(x: T?): T?`, `Holder<T?>`, `Array<T?>`, `(T) -> T?`) | `System.Object` at that position — the one CLR slot that carries a real null for a value AND a reference instantiation (#86) | no; `object` names neither `T` nor the `?` | `[KotlinNullableGeneric(pre-erasure type node)]` **plus** the slot's own `[Nullable(2)]` byte |
 | imported CLR event endpoint (`ClrEvent<T>`) | real CLR event metadata + add/remove accessors | yes for the event itself; Kotlin endpoint syntax must be synthesized | plain CLR event metadata, no DotKt attribute by default |
 | `final`/`open`/`abstract` (modality) | non-virtual / virtual / abstract | **yes** — rides .NET virtual-ness | (none) |
-| visibility | public/assembly/family, potentially widened for the inline ABI | CLR accessibility does not identify a source-internal Kotlin classifier | `[KotlinTypeVisibility]` for source-internal and widened types; `[KotlinCallableVisibility(version, bytes)]` preserves non-public function, constructor, property and accessor source visibility independently of CLR accessibility |
+| visibility | public/assembly/family, potentially widened for the inline ABI | callable accessibility is recoverable when the native declaration has the same access; CLR alone does not distinguish authored source-internal types | `[KotlinTypeVisibility]` for source-internal and widened types; `[KotlinCallableVisibility(version, bytes)]` only for callable accessibility that differs from the emitted method, accessor, or field access |
 | generics, including `reified` | real CLR generic method `<T>`; demanded classifier/nullability-sensitive operations add hidden type witnesses | runtime type: yes; Kotlin nullability/classifier/reified indices: no | `[KotlinDeclarationIdentity]` separately carries semantic `reified` indices and physical witness indices |
 
 The callable identity record always carries the exact declaration ID. Its source-name field is a
@@ -244,7 +244,7 @@ TYPE-LEVEL carrier:
 
 | carrier | rides | payload |
 |---|---|---|
-| `[KotlinSupertypes(version, bytes)]` | the type's `attrs` | `{base?, interfaces?, bounds?, nullableFrame?}`; source TypeNodes plus declaration-owned generic representation correspondence |
+| `[KotlinSupertypes(version, bytes)]` | the type's `attrs` | `{base?, interfaces?, bounds?, nullableFrame?, variances?}`; source TypeNodes, generic representation correspondence, and variance deltas |
 
 The payload is the same opaque TypeNode encoding every other carrier uses, so no new format is introduced; `bounds`
 maps a TYPE parameter's index to the pre-erasure list of that parameter's upper bounds, which erase for the same
@@ -253,6 +253,10 @@ edge it did not touch is not on the carrier, so the consumer's own projection de
 ordinary type carries nothing at all. dll2klib reads these facts back (`RestoreErasedSupertypes`): `base` replaces
 the single base edge by its declaration role; `interfaces` corrects projected edges by Kotlin classifier identity;
 `bounds` is applied to the type parameter at that index. Physical representation arity does not select source facts.
+
+Variance comes from the selected CLR `GenericParam` flags unless the source slot differs. `bir2cir` compares the
+source slot with the final physical flag using the declaration frame. `variances` keeps only differences, such as
+Kotlin class covariance or an interface whose physical signatures require a CLR-invariant parameter.
 
 The static factory for a projected Kotlin constructor carries `KotlinProjectedConstructor`.
 Its metadata records the number of primary CLR slots, the captured outer prefix, and, in factory

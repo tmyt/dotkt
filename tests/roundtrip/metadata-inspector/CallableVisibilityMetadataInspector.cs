@@ -77,6 +77,41 @@ internal static class CallableVisibilityMetadataInspector
         VerifyEvents(md, klibPath);
     }
 
+    public static void VerifyNativeAccess(string implementationPath, string referencePath, string klibPath)
+    {
+        const string package = "roundtrip.nativecallableaccess";
+        const string type = package + ".NativeCallableAccess";
+        foreach (var path in new[] { implementationPath, referencePath })
+        {
+            using var pe = new PEReader(File.OpenRead(path));
+            var md = pe.GetMetadataReader();
+            var owner = md.GetTypeDefinition(md.TypeDefinitions.Single(handle => TypeName(md, handle) == type));
+            foreach (var (name, access) in new[] { (".ctor", MethodAttributes.Family),
+                         ("get_property", MethodAttributes.Family), ("implementation", MethodAttributes.Private) })
+            {
+                var method = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
+                Require((md.GetMethodDefinition(method).Attributes & MethodAttributes.MemberAccessMask) == access &&
+                    !HasCarrier(md, method, Carrier), name + ": matched native access was duplicated or changed");
+            }
+            var widened = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "asynchronous");
+            Require((md.GetMethodDefinition(widened).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
+                "Task bridge physical access changed");
+            CheckCarrier(md, widened, "protected");
+
+            var field = owner.GetFields().Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "field");
+            Require((md.GetFieldDefinition(field).Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Family &&
+                !HasCarrier(md, field, Carrier), "matched native field access was duplicated or changed");
+        }
+
+        var fragment = Fragment(klibPath, package);
+        var nativeAccess = fragment.Class.Single(declaration => QualifiedName(fragment, declaration.FqName) == type);
+        Require((nativeAccess.Constructor.Single().Flags & 14) == 4 && nativeAccess.Property.Count == 2 &&
+            nativeAccess.Property.All(property => (property.Flags & 14) == 4) &&
+            (nativeAccess.Function.Single().Flags & 14) == 4 &&
+            Name(fragment, nativeAccess.Function.Single().Name) == "asynchronous",
+            "native and widened access must both restore Kotlin protected and omit private helpers");
+    }
+
     static void VerifyEvents(MetadataReader md, string klibPath)
     {
         const string package = "roundtrip.eventvisibility";
@@ -127,7 +162,9 @@ internal static class CallableVisibilityMetadataInspector
                 Require((method.Attributes & MethodAttributes.MemberAccessMask) ==
                     (unpromoted ? MethodAttributes.Assembly : MethodAttributes.Public),
                     owner + "." + name + ": selected CLR slot accessibility changed");
-                CheckCarrier(md, handle);
+                if (unpromoted)
+                    Require(!HasCarrier(md, handle, Carrier), owner + "." + name + ": matching internal access was duplicated");
+                else CheckCarrier(md, handle);
             }
 
             var source = fragment.Class.Single(type => QualifiedName(fragment, type.FqName) == package + "." + owner);
@@ -249,7 +286,7 @@ internal static class CallableVisibilityMetadataInspector
         }
     }
 
-    static void CheckCarrier(MetadataReader md, EntityHandle handle)
+    static void CheckCarrier(MetadataReader md, EntityHandle handle, string expected = "internal")
     {
         var attribute = md.GetCustomAttributes(handle).Select(md.GetCustomAttribute).Single(attribute => IsCarrier(md, attribute, Carrier));
         var blob = md.GetBlobReader(attribute.Value);
@@ -258,7 +295,7 @@ internal static class CallableVisibilityMetadataInspector
         var length = blob.ReadInt32();
         Require(length >= 0 && length <= blob.RemainingBytes - 2, "invalid visibility payload length");
         using var document = JsonSerializer.SerializeToDocument(DotKt.Bir.BirCarrier.DecodeMetadata(codec, blob.ReadBytes(length)));
-        Require(document.RootElement.GetProperty("visibility").GetString() == "internal", "source visibility changed");
+        Require(document.RootElement.GetProperty("visibility").GetString() == expected, "source visibility changed");
         Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected visibility arguments");
     }
 

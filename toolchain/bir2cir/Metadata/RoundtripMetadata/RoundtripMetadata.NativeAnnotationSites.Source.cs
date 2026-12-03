@@ -36,7 +36,8 @@ static partial class RoundtripMetadata
     internal static void PreferNativeAnnotations(IReadOnlyList<BirFileDeclaration> files,
         IReadOnlySet<string> nativeImports = null,
         IReadOnlyDictionary<object, NullableRepresentationFrame> frames = null, ReferenceMetadataIndex references = null,
-        IReadOnlyDictionary<IBirTypeDeclaration, string> staticOwners = null)
+        IReadOnlyDictionary<IBirTypeDeclaration, string> staticOwners = null,
+        PendingTypeVariance typeVariance = null)
     {
         // Use the final emitted declarations, not a source-only annotation class
         // that might have no encodable constructor in this DLL view.
@@ -127,7 +128,7 @@ static partial class RoundtripMetadata
                 if (existing != null)
                 {
                     existing = existing with {
-                        Sites = existing.Sites.Select(site => TypeRow(type, site, frames) is { } row
+                        Sites = existing.Sites.Select(site => TypeRow(type, site, frames, typeVariance) is { } row
                             ? Minimize(site, row.Attributes, row.Kind) : site).ToArray(),
                         // Only hidden dependency visibility is needed in addition
                         // to the public top-level TypeDef's own visibility.
@@ -251,13 +252,13 @@ static partial class RoundtripMetadata
     }
 
     static (BirAttribute[] Attributes, HandleKind Kind)? TypeRow(IBirTypeDeclaration type, SourceAnnotationSite site,
-        IReadOnlyDictionary<object, NullableRepresentationFrame> frames)
+        IReadOnlyDictionary<object, NullableRepresentationFrame> frames, PendingTypeVariance typeVariance)
     {
         switch (site.Site)
         {
             case "typeParameter":
                 NullableRepresentationFrame frame = null;
-                if (HasFrame(type.Attrs.OrEmpty(), AKSupertypes))
+                if (typeVariance?.TryGetFrame(type, out frame) != true && HasFrame(type.Attrs.OrEmpty(), AKSupertypes))
                 {
                     if (frames == null || !frames.TryGetValue(type, out frame)) return null;
                 }
