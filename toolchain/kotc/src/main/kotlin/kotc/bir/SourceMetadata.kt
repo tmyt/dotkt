@@ -30,7 +30,14 @@ data class SourceAnnotationSite(
     val name: String? = null,
     val annotations: List<SourceAnnotation>,
     val nativeOrder: List<Int>? = null,
-    val nativeField: String? = null
+    val nativeField: String? = null,
+    val nativeExternal: List<SourceExternalAnnotationRow>? = null
+)
+
+data class SourceExternalAnnotationRow(
+    val assembly: String,
+    val type: String,
+    val occurrence: Int
 )
 
 data class SourceCallable(

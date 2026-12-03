@@ -114,7 +114,8 @@ internal sealed class KotlinSourceMetadata
     {
         SourceAnnotationSite Restore(SourceDeclarationAnnotations record, SourceAnnotationSite site, bool property = false) =>
             site.NativeOrder == null ? site :
-                site with { Annotations = RestoreNativeOrder(site, native(record, site, property)), NativeOrder = null, NativeField = null };
+                site with { Annotations = RestoreNativeOrder(site, native(record, site, property)),
+                    NativeOrder = null, NativeField = null, NativeExternal = null };
         IEnumerable<SourceAnnotationSite> Sites(SourceDeclarationAnnotations record, bool property = false) =>
             record.Sites.Select(site => Restore(record, site, property));
 
@@ -228,17 +229,23 @@ internal sealed class KotlinSourceMetadata
         var restored = new SourceAnnotation[order.Length];
         var used = new HashSet<int>();
         var offset = 0;
+        var externalCount = site.NativeExternal?.Length ?? 0;
+        var localCount = native.Length - externalCount;
+        if (localCount < 0) throw new InvalidDataException("missing selected CLR annotation rows");
+        var externalOffset = 0;
         for (var position = 0; position < order.Length; ++position)
         {
             var index = order[position];
             if (index == -1 && offset < site.Annotations.Length)
                 restored[position] = site.Annotations[offset++];
-            else if ((uint)index < (uint)native.Length && used.Add(index))
+            else if (index == -2 && externalOffset < externalCount)
+                restored[position] = native[localCount + externalOffset++];
+            else if ((uint)index < (uint)localCount && used.Add(index))
                 restored[position] = native[index];
             else
                 throw new InvalidDataException("invalid native annotation position");
         }
-        if (offset != site.Annotations.Length || used.Count == 0)
+        if (offset != site.Annotations.Length || externalOffset != externalCount || used.Count + externalCount == 0)
             throw new InvalidDataException("native annotation order does not describe the source site");
         return restored;
     }

@@ -32,7 +32,7 @@ static partial class RoundtripMetadata
 
     internal static void PreferNativeAnnotations(IReadOnlyList<BirFileDeclaration> files,
         IReadOnlySet<string> nativeImports = null,
-        IReadOnlyDictionary<object, NullableRepresentationFrame> frames = null)
+        IReadOnlyDictionary<object, NullableRepresentationFrame> frames = null, ReferenceMetadataIndex references = null)
     {
         // Use the final emitted declarations, not a source-only annotation class
         // that might have no encodable constructor in this DLL view.
@@ -73,7 +73,10 @@ static partial class RoundtripMetadata
             .ToDictionary(type => type.Name.Value, type => new NativeAnnotationDefinition(owners[type], type), StringComparer.Ordinal);
         SourceAnnotation[] Applications(BirAttribute[] attributes, HandleKind kind, out bool candidate) =>
             NativeApplications(attributes, annotations, kind, Slot, TypeToken, out candidate);
-        var callableIds = annotations.Count == 0 ? [] : files.SelectMany(file => file.DeclarationAnnotations.OrEmpty())
+        SourceAnnotationSite Minimize(SourceAnnotationSite site, BirAttribute[] attributes, HandleKind kind) =>
+            MinimizeSite(site, Applications(attributes, kind, out _),
+                ExternalApplications(attributes, kind, references, Slot, TypeToken));
+        var callableIds = annotations.Count == 0 && references == null ? [] : files.SelectMany(file => file.DeclarationAnnotations.OrEmpty())
             .Select(record => record.DeclarationId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var callables = callableIds.Count == 0 ? [] : NativeCallableSites(files, callableIds, frames);
 
@@ -90,7 +93,7 @@ static partial class RoundtripMetadata
                 {
                     existing = existing with {
                         Sites = existing.Sites.Select(site => TypeRow(type, site, frames) is { } row
-                            ? MinimizeSite(site, Applications(row.Attributes, row.Kind, out _)) : site).ToArray(),
+                            ? Minimize(site, row.Attributes, row.Kind) : site).ToArray(),
                         // Only hidden dependency visibility is needed in addition
                         // to the public top-level TypeDef's own visibility.
                         AnnotationDependencyVisibility = owner.OwnerPath.Length == 0 && existing.AnnotationDependencyVisibility == "public" &&
@@ -98,9 +101,8 @@ static partial class RoundtripMetadata
                     };
                     records[recordIndex] = existing;
                 }
-                if (!candidate) continue;
                 var source = existing?.Sites.SingleOrDefault(site => site.Site == "declaration");
-                if (native != null && source != null &&
+                if (candidate && native != null && source != null &&
                     SourceMetadataDataEquality.Equal(source, new SourceAnnotationSite("declaration", native)))
                 {
                     var remaining = existing.Sites.Where(site => site.Site != "declaration").ToArray();
@@ -111,12 +113,13 @@ static partial class RoundtripMetadata
                 }
                 else if (source != null)
                 {
-                    var delta = MinimizeSite(source, native);
+                    var delta = MinimizeSite(source, native,
+                        ExternalApplications(type.Attrs.OrEmpty(), HandleKind.TypeDefinition, references, Slot, TypeToken));
                     if (!ReferenceEquals(delta, source))
                         records[recordIndex] = existing with { Sites = existing.Sites.Select(site =>
                             ReferenceEquals(site, source) ? delta : site).ToArray() };
                 }
-                else if (source == null)
+                else if (candidate)
                 {
                     // A plugin can add native applications after source capture.
                     // An explicit empty site prevents them from becoming source annotations.
@@ -136,7 +139,7 @@ static partial class RoundtripMetadata
                     // A field-only property has no Property row. Its field
                     // site can use the FieldDef; its property site cannot.
                     records[i] = record with { Sites = record.Sites.Select(site => site.Site == "field"
-                        ? MinimizeSite(site, Applications(fieldRow.Attrs.OrEmpty(), HandleKind.FieldDefinition, out _))
+                        ? Minimize(site, fieldRow.Attrs.OrEmpty(), HandleKind.FieldDefinition)
                         : site).ToArray() };
                     continue;
                 }
@@ -145,11 +148,11 @@ static partial class RoundtripMetadata
                 records[i] = record with { Sites = record.Sites.Select(site => {
                     if (owner.StorageRow(site.Site) is { } storage)
                     {
-                        var delta = MinimizeSite(site, Applications(storage.Attrs.OrEmpty(), HandleKind.FieldDefinition, out _));
+                        var delta = Minimize(site, storage.Attrs.OrEmpty(), HandleKind.FieldDefinition);
                         return delta.NativeOrder != null ? delta with { NativeField = storage.Name.Value } : delta;
                     }
                     return owner.Row(site) is { } row
-                        ? MinimizeSite(site, Applications(row.Attributes, row.Kind, out _)) : site;
+                        ? Minimize(site, row.Attributes, row.Kind) : site;
                 }).ToArray() };
             }
             records.RemoveAll(record => record.Classifier != null && record.Sites.Length == 0 && record.AnnotationDependencyVisibility == null);
@@ -212,21 +215,32 @@ static partial class RoundtripMetadata
         }
     }
 
-    static SourceAnnotationSite MinimizeSite(SourceAnnotationSite source, SourceAnnotation[] native)
+    static SourceAnnotationSite MinimizeSite(SourceAnnotationSite source, SourceAnnotation[] native,
+        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation)[] external)
     {
-        if (native == null || native.Length == 0 || source.Annotations.Length == 0) return source;
+        native ??= [];
+        if (native.Length + external.Length == 0 || source.Annotations.Length == 0) return source;
         var used = new bool[native.Length];
+        var usedExternal = new bool[external.Length];
         var order = new int[source.Annotations.Length];
         var remainder = new List<SourceAnnotation>();
+        var externalRows = new List<SourceExternalAnnotationRow>();
         for (var i = 0; i < order.Length; ++i)
         {
             var application = source.Annotations[i];
             var index = 0;
             while (index < native.Length && (used[index] || !SourceMetadataDataEquality.Equal(application, native[index]))) ++index;
-            if (index == native.Length) { order[i] = -1; remainder.Add(application); }
-            else { order[i] = index; used[index] = true; }
+            if (index != native.Length) { order[i] = index; used[index] = true; continue; }
+            var other = 0;
+            while (other < external.Length &&
+                (usedExternal[other] || !SourceMetadataDataEquality.Equal(application, external[other].Annotation))) ++other;
+            if (other == external.Length) { order[i] = -1; remainder.Add(application); }
+            else { order[i] = -2; usedExternal[other] = true; externalRows.Add(external[other].Row); }
         }
-        return remainder.Count == order.Length ? source : source with { Annotations = remainder.ToArray(), NativeOrder = order };
+        return remainder.Count == order.Length ? source : source with {
+            Annotations = remainder.ToArray(), NativeOrder = order,
+            NativeExternal = externalRows.Count == 0 ? null : externalRows.ToArray(),
+        };
     }
 
     sealed record NativeAnnotationDefinition(SourceClassifier Classifier, BirClassDefinition Type);

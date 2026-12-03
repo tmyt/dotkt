@@ -10,7 +10,7 @@ internal sealed partial class AssemblyScanner
         if (NativeAnnotationClassifier(handle) is not { } owner) yield break;
         var site = _sourceMetadata.ClassDeclarationSite(owner);
         if (site is { NativeOrder: null }) yield break;
-        var native = ReadNativeAnnotationRows(handle);
+        var native = ReadNativeAnnotationRows(handle, site);
         var source = site == null ? native : KotlinSourceMetadata.RestoreNativeOrder(site, native.ToArray());
         foreach (var annotation in source) yield return KotlinSourceMetadata.ReadAnnotation(annotation, names);
     }
@@ -32,7 +32,7 @@ internal sealed partial class AssemblyScanner
             key = new(classifier.PackageName, classifier.OwnerPath.Append(classifier.Name).ToArray(), name);
         else return;
         if (_sourceMetadata.NativeBackingFieldSite(key) is not { } site) return;
-        var annotations = KotlinSourceMetadata.RestoreNativeOrder(site, ReadNativeAnnotationRows(field).ToArray());
+        var annotations = KotlinSourceMetadata.RestoreNativeOrder(site, ReadNativeAnnotationRows(field, site).ToArray());
         target.PropertyBackingFieldAnnotation.Add(annotations.Select(annotation => KotlinSourceMetadata.ReadAnnotation(annotation, names)));
     }
 
@@ -56,7 +56,7 @@ internal sealed partial class AssemblyScanner
                 }),
                 _ => throw new InvalidDataException("no CLR row for this Kotlin type annotation site"),
             };
-            return ReadNativeAnnotationRows(owner).ToArray();
+            return ReadNativeAnnotationRows(owner, site).ToArray();
         }
         return NativeKotlinCallableAnnotations(record.DeclarationId!, site, property);
     }
@@ -111,7 +111,7 @@ internal sealed partial class AssemblyScanner
                 }).ElementAt(site.Index ?? 0).Handle;
         }
         if (owner.IsNil) throw new InvalidDataException($"missing CLR owner for annotation site '{id}'");
-        return ReadNativeAnnotationRows(owner).ToArray();
+        return ReadNativeAnnotationRows(owner, site).ToArray();
     }
 
     private Dictionary<string, MethodDefinitionHandle> IndexNativeAnnotationMethods()
@@ -127,9 +127,10 @@ internal sealed partial class AssemblyScanner
         return result;
     }
 
-    private IEnumerable<SourceAnnotation> ReadNativeAnnotationRows(EntityHandle owner)
+    private IEnumerable<SourceAnnotation> ReadNativeAnnotationRows(EntityHandle owner, SourceAnnotationSite? site = null)
     {
-        foreach (var application in _md.GetCustomAttributes(owner))
+        var attributes = _md.GetCustomAttributes(owner);
+        foreach (var application in attributes)
         {
             var attribute = _md.GetCustomAttribute(application);
             // Its constructor handle, not the attribute's name, identifies the
@@ -145,9 +146,14 @@ internal sealed partial class AssemblyScanner
                 !_md.StringComparer.Equals(ctor.Name, ".ctor") ||
                 annotationType.GetMethods().Count(method =>
                     _md.StringComparer.Equals(_md.GetMethodDefinition(method).Name, ".ctor")) != 1) continue;
-            if (ReadNativeAnnotation(attribute, ctor, classifier) is { } annotation)
+            if (NativeAnnotationSlots(_md, ctor.Signature) is { } slots &&
+                ReadNativeAnnotation(attribute, _md, ctor, classifier, slots) is { } annotation)
                 yield return annotation;
         }
+
+        if (site?.NativeExternal is not { } selected) yield break;
+        foreach (var row in selected)
+            yield return ReadExternalAnnotation(attributes, row);
     }
 
     private SourceClassifier? NativeAnnotationClassifier(TypeDefinitionHandle handle)
@@ -175,38 +181,63 @@ internal sealed partial class AssemblyScanner
             : null;
     }
 
-    private SourceAnnotation? ReadNativeAnnotation(CustomAttribute attribute, MethodDefinition constructor, SourceClassifier classifier)
+    private NativeAnnotationValues.Slot[]? NativeAnnotationSlots(MetadataReader reader, BlobHandle signatureHandle,
+        bool external = false)
     {
-        var signature = _md.GetBlobReader(constructor.Signature);
+        var signature = reader.GetBlobReader(signatureHandle);
         var header = signature.ReadSignatureHeader();
         var count = signature.ReadCompressedInteger();
         if (!header.IsInstance || header.IsGeneric || header.CallingConvention != SignatureCallingConvention.Default ||
             signature.ReadSignatureTypeCode() != SignatureTypeCode.Void || count < 0 || count > signature.RemainingBytes) return null;
-        var parameterNames = new string[count];
+        var result = new NativeAnnotationValues.Slot[count];
+        for (var index = 0; index < count; index++)
+        {
+            result[index] = NativeAnnotationValues.ReadSlot(ref signature,
+                external ? type => ExternalAnnotationEnum(reader, type) : NativeAnnotationEnum,
+                type => IsAnnotationTypeToken(reader, type));
+            if (!result[index].Supported) return null;
+        }
+        return signature.RemainingBytes == 0 ? result : null;
+    }
+
+    private SourceAnnotation? ReadNativeAnnotation(CustomAttribute attribute, MetadataReader declaringReader,
+        MethodDefinition constructor, SourceClassifier classifier, NativeAnnotationValues.Slot[] slots, bool named = false)
+    {
+        var parameterNames = new string[slots.Length];
         foreach (var row in constructor.GetParameters())
         {
-            var parameter = _md.GetParameter(row);
-            if (parameter.SequenceNumber <= 0 || parameter.SequenceNumber > count) continue;
-            parameterNames[parameter.SequenceNumber - 1] = _md.GetString(parameter.Name);
+            var parameter = declaringReader.GetParameter(row);
+            if (parameter.SequenceNumber <= 0 || parameter.SequenceNumber > slots.Length) continue;
+            parameterNames[parameter.SequenceNumber - 1] = declaringReader.GetString(parameter.Name);
         }
         var blob = _md.GetBlobReader(attribute.Value);
         if (blob.ReadUInt16() != 1) throw new BadImageFormatException("Invalid CLR custom-attribute prolog");
-        var arguments = new SourceAnnotationArgument[count];
-        for (var i = 0; i < count; i++)
+        var arguments = new SourceAnnotationArgument[slots.Length];
+        for (var i = 0; i < slots.Length; i++)
         {
-            var slot = NativeAnnotationValues.ReadSlot(ref signature, NativeAnnotationEnum, IsAnnotationTypeToken);
             if (string.IsNullOrEmpty(parameterNames[i]) ||
-                NativeAnnotationValues.Read(slot, ref blob, NativeAnnotationTypeToken) is not { } value) return null;
+                NativeAnnotationValues.Read(slots[i], ref blob, NativeAnnotationTypeToken) is not { } value) return null;
             arguments[i] = new(parameterNames[i], value);
         }
-        return signature.RemainingBytes == 0 && blob.ReadUInt16() == 0 && blob.RemainingBytes == 0
-            ? new(classifier, arguments) : null;
+        var count = blob.ReadUInt16();
+        if (!named && count != 0) return null;
+        if (count != 0) Array.Resize(ref arguments, slots.Length + count);
+        for (var i = 0; i < count; i++)
+        {
+            if (NativeAnnotationValues.ReadNamed(ref blob, NativeAnnotationTypeToken) is not { } argument) return null;
+            arguments[slots.Length + i] = argument;
+        }
+        return blob.RemainingBytes == 0 ? new(classifier, arguments) : null;
     }
 
-    private bool IsAnnotationTypeToken(EntityHandle type) =>
-        type.Kind == HandleKind.TypeReference && IsSystemType(type, "System", "Type") &&
-        _md.GetTypeReference((TypeReferenceHandle)type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-        NativeAnnotationValues.IsPrimitiveAssembly(_md.GetString(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name));
+    private static bool IsAnnotationTypeToken(MetadataReader reader, EntityHandle type)
+    {
+        if (type.Kind != HandleKind.TypeReference) return false;
+        var reference = reader.GetTypeReference((TypeReferenceHandle)type);
+        return reader.StringComparer.Equals(reference.Namespace, "System") && reader.StringComparer.Equals(reference.Name, "Type") &&
+            reference.ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
+            NativeAnnotationValues.IsPrimitiveAssembly(reader.GetString(reader.GetAssemblyReference((AssemblyReferenceHandle)scope).Name));
+    }
 
     private SourceAnnotationValue.ClassValue? NativeAnnotationTypeToken(string value)
     {

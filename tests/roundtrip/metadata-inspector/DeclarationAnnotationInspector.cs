@@ -73,6 +73,19 @@ internal static class DeclarationAnnotationInspector
                 .SequenceEqual(new[] { (Package + ".AnnotationChoice", 0), ("kotlin.String", 0),
                     (Package + ".NestedAnnotationOwner.NestedTarget", 1), ("kotlin.IntArray", 0) }),
             "KLIB lost native class tokens or their declaring type identity");
+        var (externalFragment, externalClass) = ClassInKlib("ExternalAnnotationSite");
+        var external = externalClass.ClassAnnotation.Where(annotation => Classifier(externalFragment, annotation.Id) is
+            Package + ".DeclarationSite" or "System.CLSCompliantAttribute" or "System.ObsoleteAttribute").ToArray();
+        Check(external is [var first, var compliance, var obsolete, var last] &&
+            Name(externalFragment, first.Argument.Single().Value.StringValue) == "before external" &&
+            Classifier(externalFragment, compliance.Id) == "System.CLSCompliantAttribute" &&
+            Name(externalFragment, compliance.Argument.Single().NameId) == "isCompliant" &&
+            compliance.Argument.Single().Value.IntValue == 1 &&
+            Classifier(externalFragment, obsolete.Id) == "System.ObsoleteAttribute" &&
+            Name(externalFragment, obsolete.Argument.Single().NameId) == "DiagnosticId" &&
+            Name(externalFragment, obsolete.Argument.Single().Value.StringValue) == "ANNOTATION0001" &&
+            Name(externalFragment, last.Argument.Single().Value.StringValue) == "after external",
+            "KLIB lost the CLR constructor or named attribute argument, or changed annotation order");
         var (mixedFragment, mixedClass) = ClassInKlib("MixedAnnotationSite");
         var mixed = mixedClass.ClassAnnotation.Where(annotation => Classifier(mixedFragment, annotation.Id) is
             Package + ".DeclarationSite" or Package + ".ImportedTypes").ToArray();
@@ -113,6 +126,10 @@ internal static class DeclarationAnnotationInspector
             .Single(item => Name(item.f, item.p.Name) == "FIELD_BACKED");
         RequireSite(fieldFragment, field.PropertyAnnotation, "field-backed property");
         RequireSite(fieldFragment, field.PropertyBackingFieldAnnotation, "static backing field");
+        var browse = field.PropertyBackingFieldAnnotation.Single(annotation =>
+            Classifier(fieldFragment, annotation.Id) == "System.Diagnostics.DebuggerBrowsableAttribute");
+        Check(Classifier(fieldFragment, browse.Argument.Single().Value.ClassId) == "System.Diagnostics.DebuggerBrowsableState" &&
+            Name(fieldFragment, browse.Argument.Single().Value.EnumValueId) == "Never", "external CLR enum argument was not restored");
     }
 
     private static void VerifyPhysical(string path)
@@ -210,6 +227,15 @@ internal static class DeclarationAnnotationInspector
         var mixedSite = sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "MixedAnnotationSite" }).Sites.Single();
         Check(mixedSite is { NativeOrder: [0, -1, 1], Annotations: [{ Classifier.Name: "ImportedTypes" }] },
             "mixed annotation site must store only the source-only application");
+        var externalType = Find("ExternalAnnotationSite");
+        Check(md.GetCustomAttributes(externalType).Count(row => AttributeName(row)
+            is "CLSCompliantAttribute" or "ObsoleteAttribute") == 2, "external applications are not CLR rows");
+        var externalSite = sourceRecords.Single(record => record.Classifier is {
+            PackageName: Package, Name: "ExternalAnnotationSite",
+        }).Sites.Single();
+        Check(externalSite is { NativeOrder: [0, -2, -2, 1], Annotations.Length: 0,
+            NativeExternal: [{ Type: "System.CLSCompliantAttribute" }, { Type: "System.ObsoleteAttribute" }] },
+            "external fixed and named arguments must not be copied into Kotlin metadata");
         var duplicateValues = sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations)
             .Where(value => value.Classifier is { PackageName: Package, Name: "DeclarationSite" })
             .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
@@ -219,7 +245,8 @@ internal static class DeclarationAnnotationInspector
         Check(unexpected.Length == 0, $"CLR annotations duplicated in the Kotlin carrier: {string.Join(", ", unexpected)}");
         var fieldOnly = sourceRecords.Single(record => record.FieldProperty is { PackageName: Package, Name: "FIELD_BACKED" });
         Check(fieldOnly.Sites.Any(site => site is { Site: "declaration", NativeOrder: null, Annotations.Length: 1 }) &&
-            fieldOnly.Sites.Any(site => site is { Site: "field", NativeOrder: [0], Annotations.Length: 0, NativeField: null }),
+            fieldOnly.Sites.Any(site => site is { Site: "field", NativeOrder: [0, -2], Annotations.Length: 0, NativeField: null,
+                NativeExternal: [{ Type: "System.Diagnostics.DebuggerBrowsableAttribute" }] }),
             "a field-only property must retain the property application, not a second copy of the field application");
         RequireSite(annotated, "class");
         RequireSite(definition.GetGenericParameters().First(), "class type parameter");

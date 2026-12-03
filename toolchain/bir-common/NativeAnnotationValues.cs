@@ -99,6 +99,9 @@ internal static class NativeAnnotationValues
         ScalarCode(new TypeNode.Fqn(name)) is >= SignatureTypeCode.SByte and <= SignatureTypeCode.UInt64 and var code
             ? code : SignatureTypeCode.Invalid;
 
+    internal static string? PhysicalEnumValue(SignatureTypeCode storage, ref BlobReader blob) =>
+        (ReadScalar(storage, ref blob) as IFormattable)?.ToString(null, CultureInfo.InvariantCulture);
+
     private static SignatureTypeCode ScalarCode(TypeNode? type) => type is TypeNode.Fqn { Args: null or { Length: 0 } } nominal
         ? nominal.Name switch
         {
@@ -192,16 +195,28 @@ internal static class NativeAnnotationValues
         return new SourceAnnotationValue.ArrayValue(false, values);
     }
 
+    internal static SourceAnnotationArgument? ReadNamed(ref BlobReader blob,
+        Func<string, SourceAnnotationValue.ClassValue?> typeToken)
+    {
+        if (blob.ReadByte() is not (0x53 or 0x54)) return null; // field or property
+        var code = blob.ReadByte();
+        var vector = code == (byte)SignatureTypeCode.SZArray;
+        if (vector) code = blob.ReadByte();
+        var slot = new Slot(code == 0x51 ? SignatureTypeCode.Object : (SignatureTypeCode)code, vector);
+        if (!slot.Supported || blob.ReadSerializedString() is not { Length: > 0 } name ||
+            Read(slot, ref blob, typeToken) is not { } value) return null;
+        return new(name, value);
+    }
+
     private static SourceAnnotationValue? ReadElement(Slot slot, ref BlobReader blob,
         Func<string, SourceAnnotationValue.ClassValue?> typeToken)
     {
         if (slot.Element == SignatureTypeCode.Object && blob.ReadByte() != (byte)ClassToken) return null;
         if (slot.Element is SignatureTypeCode.Object or ClassToken)
             return blob.ReadSerializedString() is { } name ? typeToken(name) : null;
-        var value = ReadScalar(slot.Enum?.Storage ?? slot.Element, ref blob);
         return slot.Enum is { } enumeration
-            ? value is IFormattable number ? enumeration.Value(number.ToString(null, CultureInfo.InvariantCulture)) : null
-            : Scalar(slot.Element, value);
+            ? PhysicalEnumValue(enumeration.Storage, ref blob) is { } physical ? enumeration.Value(physical) : null
+            : Scalar(slot.Element, ReadScalar(slot.Element, ref blob));
     }
 
     private static object? ReadScalar(SignatureTypeCode code, ref BlobReader blob)

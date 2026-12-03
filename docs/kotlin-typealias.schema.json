@@ -36,11 +36,22 @@
         "name": {"type": "string", "minLength": 1},
         "annotations": {"$ref": "#/$defs/annotations"},
         "nativeOrder": {
-          "description": "Output order: a nonnegative index selects a decoded CLR application; -1 consumes the next source-only application.",
-          "type": "array", "minItems": 1, "items": {"type": "integer", "minimum": -1}
+          "description": "Output order: a nonnegative index selects a decoded local CLR application; -1 consumes the next source-only application and -2 consumes the next explicit CLR row.",
+          "type": "array", "minItems": 1, "items": {"type": "integer", "minimum": -2}
         },
         "nativeField": {"type": "string", "minLength": 1,
-          "description": "The exact CLR field name on the linked property's declaring type, used for a backing or delegate site."}
+          "description": "The exact CLR field name on the linked property's declaring type, used for a backing or delegate site."},
+        "nativeExternal": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/externalAnnotationRow"}}
+      }
+    },
+    "externalAnnotationRow": {
+      "x-dotkt-model": {"name": "SourceExternalAnnotationRow"},
+      "type": "object", "additionalProperties": false, "required": ["assembly", "type", "occurrence"],
+      "properties": {
+        "assembly": {"type": "string", "minLength": 1},
+        "type": {"type": "string", "minLength": 1},
+        "occurrence": {"type": "integer", "minimum": 0,
+          "description": "Occurrence of this exact scoped external TypeRef among CustomAttribute rows on the selected owner."}
       }
     },
     "callable": {

@@ -1448,7 +1448,7 @@ sealed class Pipeline
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
         // Compare against the attributes and declarations that will actually be emitted.
-        RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames);
+        RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs);
         foreach (var root in physicalDocuments)
             RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);

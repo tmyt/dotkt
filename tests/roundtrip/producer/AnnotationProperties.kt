@@ -77,6 +77,12 @@ annotation class ImportedClassTokens(val single: KClass<*>, val many: Array<KCla
     [AnnotationChoice::class, String::class, Array<NestedAnnotationOwner.NestedTarget>::class, IntArray::class])
 class NativeClassTokenAnnotationSite
 
+@DeclarationSite("before external")
+@System.CLSCompliantAttribute(true)
+@System.ObsoleteAttribute(DiagnosticId = "ANNOTATION0001")
+@DeclarationSite("after external")
+class ExternalAnnotationSite
+
 @DeclarationSite("before source-only")
 @ImportedTypes(ImportedLabel("mixed nested"), DeprecationLevel.WARNING)
 @DeclarationSite("after source-only")
@@ -113,6 +119,7 @@ class AnnotatedDeclaration<@DeclarationSite("class type parameter") T>
 
 @property:DeclarationSite("field-backed property")
 @field:DeclarationSite("static backing field")
+@field:System.Diagnostics.DebuggerBrowsableAttribute(System.Diagnostics.DebuggerBrowsableState.Never)
 const val FIELD_BACKED = 7
 
 enum class AnnotatedEntry { @DeclarationSite("enum entry") MARKED, UNMARKED }

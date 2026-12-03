@@ -67,14 +67,17 @@ uses a different spelling. It is not inferred from a mangled name.
   field/property association, a changed callable signature, a generic storage substitution, or a
   different source visibility is not evidence that a carrier can be removed.
 
-Ordinary same-module annotations with scalar, vector, unambiguous native enum, or resolvable
+Ordinary annotations with scalar, vector, unambiguous native enum, or resolvable
 class-literal arguments can be recovered from CLR constructor and CustomAttribute rows. Class
 literals use the serialized CLR type token, including its declaring type and array nesting.
-A matching ordinary type declaration site has
-no sideband; member sites use their declaration ID and native row associations. The sparse
+A matching type declaration site with only local native applications has no sideband;
+member sites use their declaration ID and native row associations. The sparse
 source record refers to the native applications it can recover and stores only residual
 applications in their original Kotlin order. Generic and value parameters use the owning
 declaration's slot correspondence, not an assumption that every physical row is a Kotlin slot.
+External applications select scoped CustomAttribute occurrences explicitly; unrelated external
+MemberRefs are not projected as Kotlin annotations. Fixed argument names come from the selected
+constructor's Param rows, and supported named arguments come from the attribute blob.
 Native nesting is read from DeclaringType. Field-only properties use their existing FieldDef
 for field annotations, but have no matching Property row for property annotations. A backed or
 delegated property keeps only the explicit field association where CLR alone cannot express it.

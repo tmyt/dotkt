@@ -197,6 +197,7 @@ public static class SourceMetadataJson
         string? name = default;
         int[]? nativeOrder = default;
         string? nativeField = default;
+        SourceExternalAnnotationRow[]? nativeExternal = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -228,12 +229,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 32UL);
                     nativeField = ReadString(ref reader);
                     break;
+                case "nativeExternal":
+                    Seen(ref seen, 64UL);
+                    nativeExternal = ReadArray(ref reader, ReadSourceExternalAnnotationRow);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 9UL) != 9UL) throw new FormatException();
-        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField, nativeExternal);
     }
 
     private static void WriteSourceAnnotationSite(Utf8JsonWriter writer, SourceAnnotationSite value)
@@ -273,6 +278,62 @@ public static class SourceMetadataJson
             writer.WritePropertyName("nativeField");
             writer.WriteStringValue(nativeField);
         }
+        if (value.NativeExternal is { } nativeExternal)
+        {
+            writer.WritePropertyName("nativeExternal");
+            writer.WriteStartArray();
+            foreach (var item in nativeExternal)
+            {
+                WriteSourceExternalAnnotationRow(writer, item);
+            }
+            writer.WriteEndArray();
+        }
+        writer.WriteEndObject();
+    }
+
+    private static SourceExternalAnnotationRow ReadSourceExternalAnnotationRow(ref Utf8JsonReader reader)
+    {
+        Require(ref reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        string? assembly = default;
+        string? type = default;
+        int occurrence = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(ref reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "assembly":
+                    Seen(ref seen, 1UL);
+                    assembly = ReadString(ref reader);
+                    break;
+                case "type":
+                    Seen(ref seen, 2UL);
+                    type = ReadString(ref reader);
+                    break;
+                case "occurrence":
+                    Seen(ref seen, 4UL);
+                    occurrence = ReadInt32(ref reader);
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        Require(ref reader, JsonTokenType.EndObject);
+        if ((seen & 7UL) != 7UL) throw new FormatException();
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence);
+    }
+
+    private static void WriteSourceExternalAnnotationRow(Utf8JsonWriter writer, SourceExternalAnnotationRow value)
+    {
+        writer.WriteStartObject();
+        writer.WritePropertyName("assembly");
+        writer.WriteStringValue(value.Assembly);
+        writer.WritePropertyName("type");
+        writer.WriteStringValue(value.Type);
+        writer.WritePropertyName("occurrence");
+        writer.WriteNumberValue(value.Occurrence);
         writer.WriteEndObject();
     }
 

@@ -14,6 +14,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 {
 
     readonly List<ReferenceAssembly> _assemblies;
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<BirAttribute, ConstructorInfo> _boundAttributeConstructors = new();
+
+    internal void RecordBoundAttributeConstructor(BirAttribute application, ConstructorInfo constructor) =>
+        _boundAttributeConstructors.Add(application, constructor);
+
+    internal ConstructorInfo BoundAttributeConstructor(BirAttribute application) =>
+        _boundAttributeConstructors.TryGetValue(application, out var constructor) ? constructor : null;
+
+    readonly Dictionary<Type, NativeAnnotationValues.EnumDefinition> _annotationEnums = new();
+    internal NativeAnnotationValues.EnumDefinition AnnotationEnum(Type type, Func<Type, NativeAnnotationValues.EnumDefinition> read)
+    {
+        if (!_annotationEnums.TryGetValue(type, out var definition)) _annotationEnums[type] = definition = read(type);
+        return definition;
+    }
+
     readonly System.Collections.Concurrent.ConcurrentDictionary<MemberRefNode, int[]> _outputOnlyArguments = new();
     // Use the already-selected MethodDef, not another overload lookup at the
     // call site. Direction belongs to the open declaration, not its type args.

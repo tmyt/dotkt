@@ -103,6 +103,26 @@ internal object SourceMetadataJson {
             sb.append(",\"nativeField\":")
             TypeNodeJson.writeString(child, sb)
         }
+        value.nativeExternal?.let { child ->
+            sb.append(",\"nativeExternal\":")
+            sb.append('[')
+            child.forEachIndexed { index, item ->
+                if (index > 0) sb.append(',')
+                writeSourceExternalAnnotationRow(item, sb)
+            }
+            sb.append(']')
+        }
+        sb.append('}')
+    }
+
+    private fun writeSourceExternalAnnotationRow(value: SourceExternalAnnotationRow, sb: StringBuilder) {
+        sb.append('{')
+        sb.append("\"assembly\":")
+        TypeNodeJson.writeString(value.assembly, sb)
+        sb.append(",\"type\":")
+        TypeNodeJson.writeString(value.type, sb)
+        sb.append(",\"occurrence\":")
+        sb.append(value.occurrence)
         sb.append('}')
     }
 

@@ -7,7 +7,9 @@ public sealed record SourceTypeAlias(string PackageName, string[] OwnerPath, str
 
 public sealed record SourceDeclarationAnnotations(SourceAnnotationSite[] Sites, SourceClassifier? Classifier = null, string? DeclarationId = null, SourceClassifier? FieldProperty = null, string? AnnotationDependencyVisibility = null);
 
-public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null, int[]? NativeOrder = null, string? NativeField = null);
+public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null, int[]? NativeOrder = null, string? NativeField = null, SourceExternalAnnotationRow[]? NativeExternal = null);
+
+public sealed record SourceExternalAnnotationRow(string Assembly, string Type, int Occurrence);
 
 public sealed record SourceCallable(string DeclarationId, string Name, int Flags, SourceTypeParameter[] TypeParameters, int[] ReifiedParameters, SourceValueParameter[] ContextParameters, SourceValueParameter[] ValueParameters, SourceType ReturnType, SourceType? ReceiverType = null, SourcePropertyAccessors? PropertyAccessors = null);
 
@@ -88,7 +90,15 @@ internal static class SourceMetadataDataEquality
             && left.Index == right.Index
             && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal)
             && ArrayEqual(left.NativeOrder, right.NativeOrder, (left0, right0) => left0 == right0)
-            && global::System.String.Equals(left.NativeField, right.NativeField, global::System.StringComparison.Ordinal);
+            && global::System.String.Equals(left.NativeField, right.NativeField, global::System.StringComparison.Ordinal)
+            && ArrayEqual(left.NativeExternal, right.NativeExternal, (left0, right0) => Equal(left0, right0));
+
+    internal static bool Equal(SourceExternalAnnotationRow? left, SourceExternalAnnotationRow? right) =>
+        global::System.Object.ReferenceEquals(left, right)
+        || left is not null && right is not null
+            && global::System.String.Equals(left.Assembly, right.Assembly, global::System.StringComparison.Ordinal)
+            && global::System.String.Equals(left.Type, right.Type, global::System.StringComparison.Ordinal)
+            && left.Occurrence == right.Occurrence;
 
     internal static bool Equal(SourceCallable? left, SourceCallable? right) =>
         global::System.Object.ReferenceEquals(left, right)

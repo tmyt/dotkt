@@ -194,6 +194,7 @@ public static class SourceMetadataMessagePack
         string? name = default;
         int[]? nativeOrder = default;
         string? nativeField = default;
+        SourceExternalAnnotationRow[]? nativeExternal = default;
         for (var i = 0; i < count; i++)
         {
             switch (ReadText(ref reader))
@@ -222,18 +223,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 32UL);
                     nativeField = ReadText(ref reader);
                     break;
+                case "nativeExternal":
+                    Seen(ref seen, 64UL);
+                    nativeExternal = ReadArray(ref reader, ReadSourceExternalAnnotationRow);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 9UL) != 9UL) throw new FormatException();
         reader.Depth--;
-        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField, nativeExternal);
     }
 
     private static void WriteSourceAnnotationSite(ref MessagePackWriter writer, SourceAnnotationSite value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1) + (value.NativeOrder is null ? 0 : 1) + (value.NativeField is null ? 0 : 1));
+        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1) + (value.NativeOrder is null ? 0 : 1) + (value.NativeField is null ? 0 : 1) + (value.NativeExternal is null ? 0 : 1));
         writer.Write("site");
         IrMessagePack.WriteString(ref writer, value.Site);
         if (value.Index is { } index)
@@ -268,6 +273,59 @@ public static class SourceMetadataMessagePack
             writer.Write("nativeField");
             IrMessagePack.WriteString(ref writer, nativeField);
         }
+        if (value.NativeExternal is { } nativeExternal)
+        {
+            writer.Write("nativeExternal");
+            if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
+            writer.WriteArrayHeader(nativeExternal.Length);
+            foreach (var item in nativeExternal)
+            {
+                WriteSourceExternalAnnotationRow(ref writer, item, depth + 2);
+            }
+        }
+    }
+
+    private static SourceExternalAnnotationRow ReadSourceExternalAnnotationRow(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        string? assembly = default;
+        string? type = default;
+        int occurrence = default;
+        for (var i = 0; i < count; i++)
+        {
+            switch (ReadText(ref reader))
+            {
+                case "assembly":
+                    Seen(ref seen, 1UL);
+                    assembly = ReadText(ref reader);
+                    break;
+                case "type":
+                    Seen(ref seen, 2UL);
+                    type = ReadText(ref reader);
+                    break;
+                case "occurrence":
+                    Seen(ref seen, 4UL);
+                    occurrence = reader.ReadInt32();
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        if ((seen & 7UL) != 7UL) throw new FormatException();
+        reader.Depth--;
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence);
+    }
+
+    private static void WriteSourceExternalAnnotationRow(ref MessagePackWriter writer, SourceExternalAnnotationRow value, int depth)
+    {
+        if (depth >= BirJson.MaxDepth) throw new FormatException();
+        writer.WriteMapHeader(3);
+        writer.Write("assembly");
+        IrMessagePack.WriteString(ref writer, value.Assembly);
+        writer.Write("type");
+        IrMessagePack.WriteString(ref writer, value.Type);
+        writer.Write("occurrence");
+        writer.Write(value.Occurrence);
     }
 
     private static SourceCallable ReadSourceCallable(ref MessagePackReader reader)

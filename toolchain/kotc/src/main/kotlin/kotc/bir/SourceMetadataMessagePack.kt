@@ -76,7 +76,7 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourceAnnotationSite(value: SourceAnnotationSite, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.index == null) 0 else 1) + (if (value.name == null) 0 else 1) + (if (value.nativeOrder == null) 0 else 1) + (if (value.nativeField == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.index == null) 0 else 1) + (if (value.name == null) 0 else 1) + (if (value.nativeOrder == null) 0 else 1) + (if (value.nativeField == null) 0 else 1) + (if (value.nativeExternal == null) 0 else 1))
         packer.packString("site")
         MessagePackText.write(packer, value.site)
         value.index?.let { child ->
@@ -105,6 +105,25 @@ internal object SourceMetadataMessagePack {
             packer.packString("nativeField")
             MessagePackText.write(packer, child)
         }
+        value.nativeExternal?.let { child ->
+            packer.packString("nativeExternal")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            child.forEach { item ->
+                writeSourceExternalAnnotationRow(item, packer, depth + 2)
+            }
+        }
+    }
+
+    private fun writeSourceExternalAnnotationRow(value: SourceExternalAnnotationRow, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(3)
+        packer.packString("assembly")
+        MessagePackText.write(packer, value.assembly)
+        packer.packString("type")
+        MessagePackText.write(packer, value.type)
+        packer.packString("occurrence")
+        packer.packInt(value.occurrence)
     }
 
     private fun writeSourceCallable(value: SourceCallable, packer: MessagePacker, depth: Int) {
