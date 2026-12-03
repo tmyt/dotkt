@@ -2,7 +2,7 @@
 # as well as nested. A top-level `T?` param and a top-level `T?` return both become `object`, so a reader has two
 # things to recover and needs both channels — and this document is the witness that neither is dropped.
 #
-#  * [KotlinNullableGeneric] carries the pre-erasure TypeNode, but a reader strips its OUTER nullability (the carrier
+#  * the erased role in [KotlinSlotMetadata] carries the pre-erasure TypeNode, but a reader strips its OUTER nullability (the carrier
 #    owns the inner tree, the slot's NRT byte owns the outer `?`), so on its own it restores a NON-null `T`.
 #  * the NullableAttribute(2) byte is what puts the `?` back. It cannot come from the ordinary decl-position byte
 #    walk, which runs after the erasure and would walk `object` — a non-null default that stamps nothing at all. It
@@ -10,7 +10,7 @@
 #
 # Drop either and the slot re-imports as a non-null `Any`: a cross-module CONSUMER stops compiling, which no
 # runtime-shaped gate can see.
-+"name":"DotKt.Runtime.CompilerServices.KotlinNullableGenericAttribute"
+?any(.[] | .methods[]?; .name == "carry" and all([.retAttrs, .params[0].attrs][]; any(.[]; .attr.name == "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute" and .args[1].bytes == "ggGRgqF0qG51bGxhYmxlom9mg6F0onR2pXNjb3Blpm1ldGhvZKFpAAQA")))
 +"name":"System.Runtime.CompilerServices.NullableAttribute"},"argTypes":[{"t":"fqn","name":"System.Byte"}],"args":[{"a":"u8","value":2}],"attrExternal":true,"attrAssembly":"System.Runtime"
 # The param and the return are reached by different walks and can regress apart, so both slots are pinned as erased.
 +"name":"x","type":{"t":"fqn","name":"object"}

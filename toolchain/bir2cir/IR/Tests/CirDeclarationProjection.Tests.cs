@@ -15,6 +15,7 @@ static partial class CirDeclarationProjection
     {
         RoundtripMetadata.CompleteMetadata(graph, runtimeMode);
         RoundtripMetadata.FinalizeDeclarationIdentities(graph, runtimeMode);
+        RoundtripMetadata.FinalizeSlotMetadata(graph);
         var emitted = graph.Types.OrEmpty().Select(TypedCirProjection.TypeName).ToHashSet(StringComparer.Ordinal);
         return new TypedCirProjection(emitted, new BirTypeLowering.PhysicalTypeContext(refBuild: true)).ProjectCirFileDeclaration(graph);
     }
@@ -38,17 +39,19 @@ static partial class CirDeclarationProjection
             Types = Array.Empty<IBirTypeDeclaration>() };
         RoundtripMetadata.PrepareMetadata(source, runtimeMode: false, (_, _, _, _) =>
             throw new InvalidOperationException("Exact slot fixture has no raw method identity to transfer"));
-        AddCarrierDefinition(source, "KotlinTypeAttribute");
+        AddCarrierDefinition(source, "KotlinSlotMetadataAttribute");
         var declarations = ReadCirFileDeclaration(source);
-        AttributeApplication[][] sites = [declarations.Methods[0].RetAttrs.Value,
-            declarations.Methods[0].Params[0].Attrs.Value, declarations.Fields[0].Attrs.Value,
-            declarations.Properties.Value[0].Attrs.Value];
-        foreach (var site in sites)
+        (AttributeApplication[] Site, SlotMetadataTarget Target)[] sites = [
+            (declarations.Methods[0].RetAttrs.Value, SlotMetadataTarget.Return),
+            (declarations.Methods[0].Params[0].Attrs.Value, SlotMetadataTarget.Parameter),
+            (declarations.Fields[0].Attrs.Value, SlotMetadataTarget.Field),
+            (declarations.Properties.Value[0].Attrs.Value, SlotMetadataTarget.Property)];
+        foreach (var (site, target) in sites)
         {
-            var attribute = site.Single(a => a.Attr is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinTypeAttribute" });
+            var attribute = site.Single(a => a.Attr is TypeNode.Fqn { Name: SlotMetadataCodec.AttributeName });
             if (attribute.Args[0] is not AttributeArgument.TextValue { Value: TypeNodeCarrier.Codec } codec
                 || attribute.Args[1] is not AttributeArgument.BytesValue bytes
-                || !TypeNodeDataEquality.Equal(TypeNodeCarrier.Decode(codec.Value, bytes.Bytes), nested))
+                || !TypeNodeDataEquality.Equal(SlotMetadataCodec.Decode(codec.Value, bytes.Bytes, target).Exact, nested))
                 throw new Exception("Slot handoff lost its exact source metadata payload");
         }
 

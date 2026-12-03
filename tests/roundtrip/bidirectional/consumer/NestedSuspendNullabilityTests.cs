@@ -150,7 +150,7 @@ public class NestedSuspendNullabilityTests
         KotlinTypeMetadata.Named(LogicalResult("nonNullControl").GetProperty("args")[0], "kotlin.String");
         Carrier(Result("ordinaryBox"));
         var ordinarySource = KotlinTypeMetadata.Read(typeof(NestedSuspendNullabilityKt).GetMethod("ordinaryBox")!
-            .ReturnParameter.GetCustomAttributesData());
+            .ReturnParameter);
         KotlinTypeMetadata.Named(KotlinTypeMetadata.Nullable(ordinarySource.GetProperty("args")[0]), "kotlin.String");
         Assert.That(Flags("ordinaryFunction"), Is.EqualTo(new byte[] { 2 }));
         Assert.That(Flags("ordinaryUnitBox"), Is.EqualTo(new byte[] { 2 }));

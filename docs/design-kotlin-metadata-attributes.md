@@ -22,10 +22,10 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | `data class` / `data object` | ordinary CLR class with generated members | no; member names and shapes do not establish source data identity | `[KotlinData]`, retaining the source `isData` fact in reference and runtime DLLs; `dll2klib` restores `IS_DATA` |
 | source `@LowPriorityInOverloadResolution` on a function | ordinary source-function MethodDef, including a public suspend Task bridge | no | `[KotlinFunction(LowPriority)]`, restored as the standard Kotlin function annotation |
 | top-level `fun` | static method of a `<File>Kt` class | no (.NET has no top-level functions) | `[KotlinFileClass]` on the file class |
-| extension receiver (`fun T.f()`) | ordinary leading positional parameter | no | `[KotlinExtensionReceiver]` on that parameter; restores a receiver for top-level/member functions and property accessors |
-| context parameter | ordinary positional parameter after an extension receiver, before regular parameters | no | `[KotlinContextParameter]` on each context parameter |
-| ordinary function-containing declaration slot | identity-preserving delegate carrier, possibly nested inside a generic type | no | `[KotlinType(version, bytes)]` preserves the source slot before representation changes |
-| suspend function type | object state-machine carrier | no | `[KotlinSuspendFunctionType(version, bytes)]` preserves the source function type |
+| extension receiver (`fun T.f()`) | ordinary leading positional parameter | no | declaration receiver role in `[KotlinSlotMetadata]` on that parameter; restores a receiver for top-level/member functions and property accessors |
+| context parameter | ordinary positional parameter after an extension receiver, before regular parameters | no | context-parameter role in `[KotlinSlotMetadata]` on each context parameter |
+| ordinary function-containing declaration slot | identity-preserving delegate carrier, possibly nested inside a generic type | no | exact type role in `[KotlinSlotMetadata]` preserves the source slot before representation changes |
+| suspend function type | object state-machine carrier | no | suspend-function role in `[KotlinSlotMetadata]` preserves the source type |
 | `typealias` | no CLR TypeDef | no | assembly-level `[KotlinTypeAlias(version, bytes)]` preserves the actualized declaration, source visibility, parameters, types, and annotations |
 | Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | yes when the source application and target can be recovered exactly | `[KotlinSourceAnnotations(version, bytes)]` preserves source-only sites or facts; plugin callable source records preserve their own source signatures |
 | plugin-transformed function | transformed MethodDef | no | assembly-level `[KotlinSourceCallable(version, bytes)]` carries the source signature for Kotlin callers, keyed by the transformed declaration ID |
@@ -44,7 +44,7 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | `@ClrTypeAlias` constructor whose Kotlin delegation ends at a different physical signature | the selected physical CLR constructor | no; the alias TypeDef/body is absent from the runtime twin | `[KotlinConstructorAdapter(version, bytes)]` on the reference constructor, carrying the declaration parameter vector, terminal arguments, and terminal signature |
 | Kotlin `val` backed by a **`@ClrField` public field** | public field | yes if the field is CLI `initonly` or `literal`; no if it remains CLR-writable | `[KotlinReadOnly]` is used only when the Kotlin field is read-only and the CLR field flags do not already say so (see [design-clr-property-model.md](design-clr-property-model.md)) |
 | reference-type nullability (`String?`) | .NET nullable reference metadata | yes for NRT-aware tools; must be emitted | `[Nullable]` / `[NullableContext]` |
-| a nullable GENERIC `T?` on an unconstrained `T` (`fun <T> f(x: T?): T?`, `Holder<T?>`, `Array<T?>`, `(T) -> T?`) | `System.Object` at that position — the one CLR slot that carries a real null for a value AND a reference instantiation (#86) | no; `object` names neither `T` nor the `?` | `[KotlinNullableGeneric(pre-erasure type node)]` **plus** the slot's own `[Nullable(2)]` byte |
+| a nullable GENERIC `T?` on an unconstrained `T` (`fun <T> f(x: T?): T?`, `Holder<T?>`, `Array<T?>`, `(T) -> T?`) | `System.Object` at that position — the one CLR slot that carries a real null for a value AND a reference instantiation (#86) | no; `object` names neither `T` nor the `?` | erased type role in `[KotlinSlotMetadata]` **plus** the slot's own `[Nullable(2)]` byte |
 | imported CLR event endpoint (`ClrEvent<T>`) | real CLR event metadata + add/remove accessors | yes for the event itself; Kotlin endpoint syntax must be synthesized | plain CLR event metadata, no DotKt attribute by default |
 | `final`/`open`/`abstract` (modality) | non-virtual / virtual / abstract | **yes** — rides .NET virtual-ness | (none) |
 | visibility | public/assembly/family, potentially widened for the inline ABI | callable accessibility is recoverable when the native declaration has the same access; CLR alone does not distinguish authored source-internal types | `[KotlinTypeVisibility]` for source-internal and widened types; `[KotlinCallableVisibility(version, bytes)]` only for callable accessibility that differs from the emitted method, accessor, or field access |
@@ -215,11 +215,11 @@ not a similarly rendered dotted top-level name. A valid but source-invisible ass
 (a private/internal semantic companion or any companion whose owner/carrier is not externally visible) is skipped before
 projection indexes or hiding are populated, so it cannot abort assembly conversion or synthesize a public empty companion.
 
-### `[KotlinNullableGeneric]` — which slots carry it, and why it needs the NRT byte too
+### The erased slot type — which slots carry it, and why it needs the NRT byte too
 
 `bir2cir` erases a possibly-value `X?` to `object` in every reified ARGUMENT and an open `Nullable(Tv)` everywhere
 (carrier-argument erasure, `docs/dotkt-semantics.md` §9c-bis), and records the pre-erasure type node on the same
-slot. The position set is therefore the full declaration surface, not a subset:
+slot in `[KotlinSlotMetadata]`. The position set is the full declaration surface, not a subset:
 
 | slot | carrier rides |
 |---|---|
@@ -388,7 +388,7 @@ At each carried slot, the erasure may be at the slot's **head** (`x: T?`) or **n
 `Array<T?>`, `(T) -> T?`, `Holder<T?>?`). The two need different amounts of help on the way back:
 
 - A reader **strips the carrier's outer nullability** before use — the carrier owns the inner tree, and the slot's own
-  `[Nullable]` byte owns the outer `?`, exactly as it does for `[KotlinSuspendFunctionType]`. So a nested erasure
+  `[Nullable]` byte owns the outer `?`, exactly as it does for a carried suspend function type. So a nested erasure
   round-trips on the carrier alone, while a **head** erasure additionally needs a `[Nullable(2)]` byte or it restores
   as a non-null `T`.
 - That byte cannot come from the ordinary decl-position NRT walk, which runs **after** the erasure and would walk

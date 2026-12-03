@@ -131,7 +131,7 @@ static partial class RoundtripMetadata
         var parameter = new BirParameter { RoundtripMetadataPending = true, Name = "p", Type = sourceType,
             KotlinType = sourceType, NullableGeneric = sourceType, SuspendFnType = sourceType,
             NullableFlags = new[] { 1, 2 }, CtxFnType = 2,
-            Mods = new BirModifiers { Context = true, ExtensionReceiver = true }, Attrs = new[] { user } };
+            Mods = new BirModifiers { Context = true }, Attrs = new[] { user } };
         var method = new BirFunctionDeclaration { RoundtripMetadataPending = true, Name = "physical",
             Attrs = new[] { user, HeaderMarker(SourceLowPriority) }, RetAttrs = new[] { user },
             RoundtripSuspend = true, Mods = new BirModifiers { Infix = true, Operator = true },
@@ -147,7 +147,7 @@ static partial class RoundtripMetadata
                 Name = "value", Kind = "get", Association = "property", SourceAssociation = "source", Event = "native-event", Inherited = true,
             },
             RetKotlinType = sourceType, RetNullableFlags = new[] { 2 }, RetSuspendFnType = sourceType,
-            RetCtxFnType = 1, RetNothing = true, NullableGenericRet = sourceType,
+            RetCtxFnType = 1, NullableGenericRet = sourceType,
         };
         var lateParameter = new BirParameter { Name = "late", KotlinType = sourceType };
         var late = new BirFunctionDeclaration { Name = "late", Mods = new BirModifiers { Infix = true }, Params = new[] { lateParameter } };
@@ -173,18 +173,30 @@ static partial class RoundtripMetadata
         if (!method.RoundtripDeclarationIdentity.HasValue || method.Attrs.Value.Any(a => AttributeName(a) == AKDeclarationIdentity))
             throw new InvalidOperationException("Identity serialized before native annotation selection");
         FinalizeDeclarationIdentities(file, runtimeMode: false);
+        if (!parameter.RoundtripSlot.HasValue || parameter.Attrs.Value.Any(a => AttributeName(a) == SlotMetadataCodec.AttributeName))
+            throw new InvalidOperationException("Slot serialized before native annotation selection");
+        FinalizeSlotMetadata(file);
         ExpectNames(method.Attrs.Value, "Probe.User", AKLateinit, AKTypeParameterBounds, AKInnerConstructorFactory, AKPropertyAccessor, AKFunction, AKDeclarationIdentity);
-        ExpectNames(parameter.Attrs.Value, ANullable, AKType, AKSuspendFn, AKNullableGen, "Probe.User", AKCtxFnType, AKCtxParam, AKExtReceiver);
-        ExpectNames(property.Attrs.Value, ANullable, AKSuspendFn, AKType, AKNullableGen, "Probe.User");
-        ExpectNames(field.Attrs.Value, ANullable, AKReadOnly, AKType, AKSuspendFn, AKNullableGen, "Probe.User");
+        ExpectNames(parameter.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
+        ExpectNames(property.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
+        ExpectNames(field.Attrs.Value, ANullable, AKReadOnly, "Probe.User", SlotMetadataCodec.AttributeName);
         if (initOnlyField.Attrs.OrEmpty().Length != 0 || literalField.Attrs.OrEmpty().Length != 0)
             throw new InvalidOperationException("CLR readonly fields must not duplicate their flags with a Kotlin carrier");
-        ExpectNames(method.RetAttrs.Value, "Probe.User", AKType, ANullable, AKSuspendFn, AKCtxFnType, AKNothing, AKNullableGen);
+        ExpectNames(method.RetAttrs.Value, "Probe.User", ANullable, SlotMetadataCodec.AttributeName);
         if (!ReferenceEquals(method.RetAttrs.Value[0], user))
             throw new InvalidOperationException("Callable metadata replaced an existing return attribute");
-        foreach (var attribute in parameter.Attrs.Value.Concat(property.Attrs.Value).Concat(field.Attrs.Value).Concat(method.RetAttrs.Value))
-            if (AttributeName(attribute) is var name && (name == AKType || name == AKNullableGen || name == AKSuspendFn))
-                ExpectBinaryTypePayload(attribute, sourceType);
+        foreach (var (attributes, target) in new[] {
+            (parameter.Attrs.Value, SlotMetadataTarget.Parameter), (property.Attrs.Value, SlotMetadataTarget.Property),
+            (field.Attrs.Value, SlotMetadataTarget.Field), (method.RetAttrs.Value, SlotMetadataTarget.Return),
+        })
+        {
+            var slot = SlotPayload(attributes[^1], target);
+            if (!TypeNodeDataEquality.Equal(slot.Exact, sourceType) || !ReferenceEquals(slot.Exact, slot.SuspendFunction)
+                || !ReferenceEquals(slot.Exact, slot.Erased) || slot.ContextCount != (target == SlotMetadataTarget.Parameter ? 2
+                    : target == SlotMetadataTarget.Return ? 1 : 0)
+                || slot.Role != (target == SlotMetadataTarget.Parameter ? DeclarationSlotRole.ContextParameter : DeclarationSlotRole.Ordinary))
+                throw new InvalidOperationException("Slot record lost a source type role or its context and receiver metadata");
+        }
         var suspend = new BirFunctionDeclaration { Name = "suspend", RoundtripMetadataPending = true, SuspendResult = sourceType };
         CompleteMetadata(new BirFileDeclaration { Methods = new[] { suspend } }, runtimeMode: false);
         ExpectBinaryTypePayload(suspend.Attrs.Value.Single(), sourceType);
@@ -211,18 +223,28 @@ static partial class RoundtripMetadata
     {
         var value = new TypeNode.Fqn("kotlin.String");
         var function = new TypeNode.Fn(false, value, Array.Empty<TypeNode>(), Recv: value, Ctx: new[] { value });
-        var receiver = HeaderMarker(AKExtFn);
-        var context = HeaderMarker(AKCtxFnType, "System.Int32", 1);
-        var exact = TypeCarrier(AKType, new TypeNode.Nullable(function));
-        ExpectNames(PreferStructuralFunctionRoles(new[] { exact, receiver, context }), AKType);
-
         // A role on an inner function (or an unselected slot view) cannot
         // supply the role on the selected outer function.
-        var flattened = TypeCarrier(AKType, new TypeNode.Fn(false, value, new TypeNode[] { function, value }));
-        var secondary = TypeCarrier(AKNullableGen, function);
-        ExpectNames(PreferStructuralFunctionRoles(new[] { flattened, receiver, context, secondary }),
-            AKType, AKExtFn, AKCtxFnType, AKNullableGen);
+        var flattened = new TypeNode.Fn(false, value, new TypeNode[] { function, value });
+        BirParameter Param(TypeNode exact) => new() { Name = "fn", Type = function, KotlinType = exact,
+            NullableGeneric = function, RoundtripMetadataPending = true, CtxFnType = 1 };
+        var structured = Param(new TypeNode.Nullable(function));
+        var residual = Param(flattened);
+        var file = new BirFileDeclaration { Methods = new BirFunctionDeclaration[] {
+            new() { Name = "F", RoundtripMetadataPending = true, Params = new[] { structured, residual } },
+        } };
+        CompleteMetadata(file, runtimeMode: false);
+        FinalizeSlotMetadata(file);
+        var structural = SlotPayload(structured.Attrs.Value.Single(), SlotMetadataTarget.Parameter);
+        var flat = SlotPayload(residual.Attrs.Value.Single(), SlotMetadataTarget.Parameter);
+        if (structural.ReceiverFunction || structural.ContextCount != 0
+            || !flat.ReceiverFunction || flat.ContextCount != 1)
+            throw new InvalidOperationException("Only the selected type can supply structural function roles");
     }
+
+    static SlotMetadata SlotPayload(BirAttribute attribute, SlotMetadataTarget target) =>
+        SlotMetadataCodec.Decode(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
+            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target);
 
     static DeclarationIdentityMetadata IdentityPayload(BirAttribute attribute, int arity = 0, bool constructor = false) =>
         DeclarationIdentityCodec.Decode(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,

@@ -186,25 +186,34 @@ compare_klib_manifest_versions() { # <frontend-klib> <projected-klib>
 # tool, NOT part of the isolated SDK-resolution test). Lives OUTSIDE $WS so the isolated local-only
 # nuget.config there does not govern its restore, and is cached across runs.
 REFCHECK="$ROOT/build/verify-packaged-sdk-tool"
+REFCHECK_CODEC_SOURCES=(TypeNode.cs TypeNode.Model.Generated.cs TypeNode.Json.Generated.cs
+	TypeNode.MessagePack.Generated.cs TypeNodeCarrier.cs SlotMetadata.cs BirCarrier.MessagePack.cs
+	IrMessagePack.cs LiteralText.cs BirJson.cs)
 # gen_refcheck_src <dir> — write the tool's sources. Kept separate from the build so the cache key can be a
 # hash of the ACTUAL generated files rather than of a text range of this script: a range is not the source
 # (its end delimiter drifts the moment another `}` appears inside), and hashing the files themselves cannot
 # drift by construction.
 gen_refcheck_src() {
 	mkdir -p "$1"
+	local source
 	cat > "$1/refcheck.csproj" <<'EOF'
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><AssemblyName>refcheck</AssemblyName></PropertyGroup>
-  <ItemGroup><PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" /></ItemGroup>
-</Project>
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>refcheck</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" />
+    <PackageReference Include="MessagePack" Version="[3.1.12]" />
 EOF
+	for source in "${REFCHECK_CODEC_SOURCES[@]}"; do
+		printf '    <Compile Include="../../../toolchain/bir-common/%s" />\n' "$source" >> "$1/refcheck.csproj"
+	done
+	printf '  </ItemGroup>\n</Project>\n' >> "$1/refcheck.csproj"
 	cat > "$1/Program.cs" <<'EOF'
-using System; using System.Linq; using System.Reflection;
+using System; using System.Linq; using System.Reflection; using DotKt.Bir;
 // refcheck <dll> <ownerFqn> <memberName> [exactRefs]
 //     -> exit 0 iff the dll declares the requested member (the DECLARATION mode).
 // refcheck --shape <dll> <ownerFqn> <methodName> <slot> <clrTypeFullName> <carrier:0|1|any> [exactRefs]
 //     -> exit 0 iff that method's SLOT has EXACTLY <clrTypeFullName> as its CLR type and does (1) / does not (0)
-//        carry [DotKt.Runtime.CompilerServices.KotlinNullableGeneric]; `any` asserts the physical type only.
+//        carry the erased role in [KotlinSlotMetadata]; `any` asserts the physical type only.
 //        <slot> is `ret` or `pN` (0-based param).
 // refcheck --tfm <dll> <frameworkName> [exactRefs]
 //     -> exit 0 iff the assembly carries exactly that TargetFrameworkAttribute.FrameworkName.
@@ -297,7 +306,15 @@ class P {
             slotType = ps[pi].ParameterType; attrs = ps[pi].GetCustomAttributesData();
         } else { Console.Error.WriteLine($"refcheck: unknown slot '{a[3]}' (expected `ret` or `pN`)"); return 1; }
         var actual = Render(slotType);
-        var carrier = attrs.Any(x => x.AttributeType.FullName == "DotKt.Runtime.CompilerServices.KotlinNullableGenericAttribute");
+        var attribute = attrs.SingleOrDefault(x => x.AttributeType.FullName == SlotMetadataCodec.AttributeName);
+        var carrier = false;
+        if (a[5] != "any" && attribute != null) {
+            var codec = (string)attribute.ConstructorArguments[0].Value;
+            var content = ((System.Collections.Generic.IEnumerable<CustomAttributeTypedArgument>)attribute.ConstructorArguments[1].Value)
+                .Select(value => (byte)value.Value).ToArray();
+            var targetKind = a[3] == "ret" ? SlotMetadataTarget.Return : SlotMetadataTarget.Parameter;
+            carrier = SlotMetadataCodec.Decode(codec, content, targetKind).Erased != null;
+        }
         var ok = actual == a[4] && (a[5] == "any" || carrier == (a[5] == "1"));
         if (!ok) Console.Error.WriteLine($"refcheck: {a[1]}.{a[2]} slot {a[3]} is [{actual}] carrier={(carrier ? 1 : 0)}; expected [{a[4]}] carrier={a[5]}");
         return ok ? 0 : 1;
@@ -317,7 +334,10 @@ EOF
 REFCHECK_STAGE="$REFCHECK.stage"
 rm -rf "$REFCHECK_STAGE"; mkdir -p "$REFCHECK_STAGE/src"
 gen_refcheck_src "$REFCHECK_STAGE/src"
-REFCHECK_HASH="$(cat "$REFCHECK_STAGE/src/refcheck.csproj" "$REFCHECK_STAGE/src/Program.cs" | sha256sum | cut -d' ' -f1)"
+REFCHECK_HASH="$(
+	cd "$ROOT/toolchain/bir-common" &&
+	cat "$REFCHECK_STAGE/src/refcheck.csproj" "$REFCHECK_STAGE/src/Program.cs" "${REFCHECK_CODEC_SOURCES[@]}" | sha256sum | cut -d' ' -f1
+)"
 have_refcheck() { [[ -f "$REFCHECK/bin/refcheck.dll" && "$(cat "$REFCHECK/.srchash" 2>/dev/null)" == "$REFCHECK_HASH" ]]; }
 
 if have_refcheck; then
@@ -980,7 +1000,7 @@ PY
 # signature literally, so it is the only lane that measures what the ABI actually IS. Two independent verdicts over
 # one library, because metadata shape and consumer behavior are distinct contracts:
 #   nullable-generic-shape — METADATA: a nullable-generic slot's physical type is `System.Object` and its
-#                            pre-erasure Kotlin shape rides the [KotlinNullableGeneric] carrier. A slot can be
+#                            pre-erasure Kotlin shape rides the erased role of [KotlinSlotMetadata]. A slot can be
 #                            physically wrong and still run when nothing crosses it, so this is asserted directly.
 #   csharp-consumer        — BEHAVIOR: a C# program COMPILES against those slots (passing `null` at T=int, which
 #                            no bare-`T` slot admits) and RUNS to the expected output.

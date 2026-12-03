@@ -66,16 +66,9 @@ static partial class RoundtripMetadata
     internal const string AKExtensionCore = Ns + "KotlinExtensionCoreAttribute";
     const string AKStaticCarrier = Ns + "KotlinStaticCarrierAttribute";
     const string AKSuspendResult = Ns + "KotlinSuspendResultAttribute";
-    const string AKSuspendFn    = Ns + "KotlinSuspendFunctionTypeAttribute";
-    const string AKExtFn        = Ns + "KotlinExtensionFunctionTypeAttribute";
-    const string AKCtxParam     = Ns + "KotlinContextParameterAttribute";
-    const string AKExtReceiver  = Ns + "KotlinExtensionReceiverAttribute";
-    const string AKCtxFnType    = Ns + "KotlinContextFunctionTypeAttribute";
-    const string AKNothing      = Ns + "KotlinNothingAttribute";
     // The pre-erasure declaration-slot carrier. `internal` because it has a second reader in this assembly:
     // ForeignNullableGenericCrossing decides which slot a body fills by reading the record back off the minted
     // attribute, and matching it by an exactly-named FQN is what keeps that read off any other attribute.
-    internal const string AKNullableGen  = Ns + "KotlinNullableGenericAttribute";
     const string AKType         = Ns + "KotlinTypeAttribute";
     const string AKTypeVisibility = Ns + "KotlinTypeVisibilityAttribute";
     const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";
@@ -271,13 +264,7 @@ static partial class RoundtripMetadata
             AttrClass(AKExtensionCore, Ctor(Param("System.String"), Param(ByteArrayType()))), // generic C# wrapper -> Kotlin semantic core
             AttrClass(AKStaticCarrier, Ctor(Param("System.String"), Param(ByteArrayType()))), // one physical static surface for a generic Kotlin owner
             AttrClass(AKSuspendResult, Ctor(Param("System.String"), Param(ByteArrayType()))), // logical result of a physical Task suspend MethodDef
-            AttrClass(AKSuspendFn, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKExtFn, Ctor()),     // #145 — bare marker: a `P.() -> R` receiver function-type position
-            AttrClass(AKCtxParam, Ctor()),  // bare marker: a Kotlin `context(...)` parameter (physically positional)
-            AttrClass(AKExtReceiver, Ctor()), // bare marker: a Kotlin extension receiver (physically positional)
-            AttrClass(AKCtxFnType, Ctor(Param("System.Int32"))),  // how many of a function-type slot's leading args are contexts
-            AttrClass(AKNothing, Ctor()),   // #133 case3 — bare marker on a Kotlin `Nothing` return
-            AttrClass(AKNullableGen, Ctor(Param("System.String"), Param(ByteArrayType()))),  // #18/#147 — pre-erasure `Holder<T?>` declaration slot
+            AttrClass(SlotMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),         // compiler-synthesized CLR type -> original Kotlin TypeNode
             AttrClass(AKTypeVisibility, Ctor(Param("System.String"), Param(ByteArrayType()))), // source visibility only where native access is ambiguous or widened
             AttrClass(CallableVisibilityLowering.Carrier, Ctor(Param("System.String"), Param(ByteArrayType()))),

@@ -526,12 +526,12 @@ internal static class DeclarationAnnotationInspector
         var definition = md.GetTypeDefinition(annotated);
         var annotatedExtension = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetMethods()
             .Select(md.GetMethodDefinition).Single(method => md.StringComparer.Equals(method.Name, "annotatedExtension"));
-        foreach (var (marker, expected) in new[] {
-            ("KotlinExtensionReceiverAttribute", "extension receiver"), ("KotlinContextParameterAttribute", "context parameter"),
+        var slots = new MetadataAttributes(md);
+        foreach (var (role, expected) in new[] {
+            (DeclarationSlotRole.ExtensionReceiver, "extension receiver"), (DeclarationSlotRole.ContextParameter, "context parameter"),
         })
         {
-            var parameter = annotatedExtension.GetParameters().Select(md.GetParameter).Single(row =>
-                row.GetCustomAttributes().Any(attribute => AttributeName(attribute) == marker));
+            var parameter = md.GetParameter(annotatedExtension.GetParameters().Single(handle => slots.SlotRole(handle) == role));
             var attribute = parameter.GetCustomAttributes().Single(handle => AttributeName(handle) == "DeclarationSite");
             var value = md.GetBlobReader(md.GetCustomAttribute(attribute).Value);
             Check(value.ReadUInt16() == 1 && value.ReadSerializedString() == expected,

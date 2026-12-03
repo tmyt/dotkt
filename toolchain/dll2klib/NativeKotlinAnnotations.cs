@@ -117,10 +117,9 @@ internal sealed partial class AssemblyScanner
                 owner = parameters.Last().Handle;
             else
                 owner = parameters.Where(parameter => site.Site switch {
-                    "receiver" => _attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinExtensionReceiverAttribute"),
-                    "contextParameter" => _attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinContextParameterAttribute"),
-                    _ => !_attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinContextParameterAttribute") &&
-                        !_attrs.Has(parameter.Handle, MetadataAttributes.DotKtNs + "KotlinExtensionReceiverAttribute"),
+                    "receiver" => _attrs.SlotRole(parameter.Handle) == DeclarationSlotRole.ExtensionReceiver,
+                    "contextParameter" => _attrs.SlotRole(parameter.Handle) == DeclarationSlotRole.ContextParameter,
+                    _ => _attrs.SlotRole(parameter.Handle) == DeclarationSlotRole.Ordinary,
                 }).ElementAt(site.Index ?? 0).Handle;
         }
         if (owner.IsNil) throw new InvalidDataException($"missing CLR owner for annotation site '{id}'");

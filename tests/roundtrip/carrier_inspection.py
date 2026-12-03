@@ -5,6 +5,25 @@ import os
 import subprocess
 
 
+def slot_payloads(sites, inspector, role="exact"):
+    """Read one semantic role from the selected CIR slots, preserving occurrence identity."""
+    attributes = [(attribute, target) for owner, key, target in sites
+                  for attribute in owner.get(key, [])
+                  if attribute.get("attr", {}).get("name") ==
+                  "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"]
+    if not attributes:
+        return {}
+    assert all(len(attribute["args"]) == 2 for attribute, _ in attributes), "invalid slot carrier envelope"
+    requests = [[attribute["args"][0]["value"], attribute["args"][1]["bytes"], target]
+                for attribute, target in attributes]
+    result = json.loads(subprocess.check_output([
+        "dotnet", inspector, "--decode-slot-carriers",
+    ], input=json.dumps(requests), text=True))
+    assert len(result) == len(attributes), "typed slot inspection lost a requested occurrence"
+    return {id(attribute): payload[role] for (attribute, _), payload in zip(attributes, result)
+            if role in payload}
+
+
 def type_payloads(attributes, inspector):
     """Decode the fixture's selected TypeNode leaves in one process, preserving exact attributes."""
     attributes = list(attributes)

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import type_payloads
+from carrier_inspection import slot_payloads
 
 
 def objects(node):
@@ -31,8 +31,6 @@ if len(sys.argv) != 3:
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
-decoded_types = type_payloads([node for node in objects(root) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[2])
 
 for semantic_fact in ("dataClassCopyDefault", "generatedEqualsFieldRead"):
     if any(node.get(semantic_fact) is not None for node in objects(root)):
@@ -246,10 +244,8 @@ derived = next(item for item in root["types"] if item.get("name") == "DefaultArg
 if derived.get("base") != {"t": "fqn", "name": "DefaultArgStarBase", "args": [
         {"t": "tv", "scope": "type", "i": 1}, {"t": "tv", "scope": "type", "i": 2}]}:
     raise SystemExit(f"CIR: inherited construction lost B's ordinary/storage frames: {derived.get('base')!r}")
-logical_parameters = [decoded_types[id(attribute)]
-                      for attribute in inherited_helpers[0]["params"][0].get("attrs", [])
-                      if attribute.get("attr", {}).get("name")
-                      == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"]
+logical_parameters = list(slot_payloads([(inherited_helpers[0]["params"][0], "attrs", "Parameter")],
+                                        sys.argv[2]).values())
 if logical_parameters != [{"t": "fqn", "name": "DefaultArgStarDerived", "args": [
         {"t": "star"}, {"t": "fqn", "name": "kotlin.String"}]}]:
     raise SystemExit(f"CIR: reordered inherited source frame was lost: {logical_parameters!r}")

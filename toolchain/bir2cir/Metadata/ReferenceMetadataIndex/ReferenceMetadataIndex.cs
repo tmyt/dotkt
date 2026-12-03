@@ -483,7 +483,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (identity == null || IsLocalEmittedType(owner.Name) || !HasDotKtOwner(owner.Name)) return null;
         return SelectedReferenceConstructor(owner, identity).GetParameters()
-            .Select(p => ReferenceMetadataReader.KotlinTypeOf(p.GetCustomAttributesData(), p.Member.DeclaringType.Assembly)
+            .Select(p => SlotFacts(p)?.Exact
                 ?? ClrDeclarationMatching.MemberSigOf(this, p.ParameterType)).ToArray();
     }
 
@@ -1967,7 +1967,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         try { raw = field.GetRawConstantValue(); }
         catch { return CacheLiteralMiss(cacheKey, out type, out value); }
         if (raw == null) return CacheLiteralMiss(cacheKey, out type, out value);
-        type = KotlinTypeOf(field.GetCustomAttributesData(), field.DeclaringType?.Assembly)
+        type = SlotFacts(field)?.Exact
             ?? TypeNodeOf(field.FieldType);
         if (type == null) return CacheLiteralMiss(cacheKey, out type, out value);
         value = LiteralValue(raw);
@@ -2828,7 +2828,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var field = reflectedOwner?.GetField(sourceName,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
         if (field == null || accessorKind == "set" && field.IsInitOnly) return false;
-        var fieldType = KotlinTypeOf(field.GetCustomAttributesData(), field.DeclaringType?.Assembly)
+        var fieldType = SlotFacts(field)?.Exact
             ?? DeclarationTypeNode(field.FieldType);
         var slots = members.Where(member => !member.IsStatic && member.MethodArity == 0
             && member.SourcePropertyName == sourceName && member.AccessorKind == accessorKind
@@ -4247,7 +4247,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // consuming module needs them to type a USE as `Subst(Erase(declaredKotlinType(slot)), typeArgs)`.
     //
     // Two sources, in order, per slot:
-    //   * the `[KotlinNullableGeneric]` carrier — the exact pre-erasure Kotlin TypeNode NullableGenericErasure recorded
+    //   * the erased role in `[KotlinSlotMetadata]` — the pre-erasure Kotlin TypeNode NullableGenericErasure recorded
     //     on that slot, present iff this slot is one the erasure rewrote;
     //   * otherwise the PHYSICAL declaration (`ParamTypeNodes`/`ReturnTypeNode`), which IS `Erase(declared)` by
     //     construction — the producer emitted it through the same erasure — with generic parameters retained as `Tv`,
@@ -5275,7 +5275,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal Type FunctionSignatureDiscriminator(ParameterInfo parameter)
     {
-        var source = KotlinTypeOf(parameter.GetCustomAttributesData(), parameter.Member.DeclaringType?.Assembly);
+        var source = SlotFacts(parameter)?.Exact;
         if (source == null || !FunctionValueRepresentation.ContainsOrdinaryFunction(TypeJson.Write(source)))
             return null;
         // The compiler-authored function slot carries its pre-carrier identity as a custom modifier.
@@ -6036,7 +6036,7 @@ sealed record ExactClrMemberBinding(string Intrinsic, int PropertyAccess, string
 // A referenced CONSTRUCTOR's declaration shape. A `new` is a call whose declaration is the owner's constructor, so the
 // nullable-generic realign types its arguments exactly as it types a method call's — and a ctor has no name of its own,
 // so the key is owner + declared parameter count. `ParamTypeNodes` is the physical CLR signature with generic
-// parameters retained; `NullableGenericParams[i]` is the pre-erasure `[KotlinNullableGeneric]` carrier of that slot
+// parameters retained; `NullableGenericParams[i]` is the pre-erasure slot metadata of that parameter
 // when it has one.
 sealed record CtorBinding(string Owner, string PhysicalOwner, int ParamCount, TypeNode[] ParamTypeNodes,
     TypeNode[] NullableGenericParams);

@@ -14,6 +14,7 @@ sealed partial class ReferenceMetadataIndex
     internal static void CarrierScanSelfTest()
     {
         var semantic = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
+        var content = SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return);
         void Scan(string codec, byte[] bytes, bool marked, bool generated, bool reject)
         {
             var file = Path.Combine(Path.GetTempPath(), "dotkt-carrier-scan-" + Guid.NewGuid().ToString("N") + ".dll");
@@ -23,7 +24,7 @@ sealed partial class ReferenceMetadataIndex
                 ReferenceMetadataIndex index;
                 try { index = Build(new[] { typeof(object).Assembly.Location, file }); }
                 catch (InvalidDataException error) when (reject && error.InnerException != null
-                    && error.Message == "malformed trusted TypeNode carrier")
+                    && error.Message.StartsWith("malformed [KotlinSlotMetadata] payload:", StringComparison.Ordinal))
                 {
                     if (codec == "unsupported-type-carrier" && error.InnerException is not NotSupportedException)
                         throw new InvalidOperationException("Carrier scan lost the shared unknown-codec failure", error);
@@ -37,8 +38,8 @@ sealed partial class ReferenceMetadataIndex
                         ? !TypeNodeDataEquality.Equal(method.KotlinReturnType, semantic)
                         : method.KotlinReturnType != null))
                     throw new InvalidOperationException("Complete carrier scan lost its current payload or trusted/foreign distinction");
-                // Unlike initial MethodDef indexing, this real physical reader
-                // calls KotlinTypeOf even when the assembly is not DotKt-owned.
+                // The late field lookup must use the same declaring-module row
+                // even when the assembly is not DotKt-owned.
                 if (!index.TryResolveLiteralFieldValue(new TypeNode.Fqn("CarrierScanSubject"), "Literal", out var fieldType, out var value)
                     || (trusted ? !TypeNodeDataEquality.Equal(fieldType, semantic)
                         : fieldType != new TypeNode.Fqn("System.String"))
@@ -47,11 +48,9 @@ sealed partial class ReferenceMetadataIndex
             }
             finally { File.Delete(file); }
         }
-        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
-            Scan(codec, TypeNodeCarrier.Encode(codec, semantic), true, true, false);
-        Scan("unsupported-type-carrier", TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, semantic), true, true, true);
+        Scan(BirCarrier.MessagePackV1, content, true, true, false);
+        Scan("unsupported-type-carrier", content, true, true, true);
         Scan(BirCarrier.MessagePackV1, new byte[] { 0xc1 }, true, true, true);
-        Scan(BirCarrier.JsonV1, new byte[] { (byte)'{' }, true, true, true);
         // These exact-name lookalikes do not authenticate: an undecodable body
         // is irrelevant and must not acquire authority through error handling.
         Scan("unsupported-type-carrier", new byte[] { 0xc1 }, false, true, false);
@@ -62,7 +61,7 @@ sealed partial class ReferenceMetadataIndex
             try
             {
                 File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), TypeNodeCarrier.Codec,
-                    TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, semantic), true, true, truncateOrdinal));
+                    content, true, true, truncateOrdinal));
                 var index = Build(new[] { typeof(object).Assembly.Location, file });
                 if (truncateOrdinal || !index.TryKotlinBasicEnum("CarrierScanEnum", out var data)
                     || !data.Entries.Select(entry => (entry.Name, entry.PhysicalValue))
@@ -74,7 +73,7 @@ sealed partial class ReferenceMetadataIndex
         }
         AssemblyAndFacadeMarkerIdentity(semantic);
         SourceMethodNameReadback();
-        Console.WriteLine("[TypeNode carrier reference scan] self-test OK (declared codecs, complete failure boundary, cached provenance and foreign literal fields)");
+        Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
     static void SourceMethodNameReadback()
@@ -128,7 +127,7 @@ sealed partial class ReferenceMetadataIndex
                 var stem = foreignMarker ? "ForeignMarker" : "ForeignFacade";
                 var path = Path.Combine(fixture.FullName, stem + ".dll");
                 File.WriteAllBytes(path, CarrierScanImage(stem, TypeNodeCarrier.Codec,
-                    TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, semantic), true, true,
+                    SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return), true, true,
                     foreignMarker: foreignMarker, foreignFacade: true));
                 using var pe = new PEReader(File.OpenRead(path));
                 if (new MetadataAttributes(pe.GetMetadataReader()).IsDotKtAssembly == foreignMarker)
@@ -194,7 +193,7 @@ sealed partial class ReferenceMetadataIndex
         });
         // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            Text("DotKt.Runtime.CompilerServices"), Text(sourceMethod ? "KotlinSourceMethodAttribute" : "KotlinTypeAttribute"), attributeType,
+            Text("DotKt.Runtime.CompilerServices"), Text(sourceMethod ? "KotlinSourceMethodAttribute" : "KotlinSlotMetadataAttribute"), attributeType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
             Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(1));

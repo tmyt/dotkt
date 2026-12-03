@@ -64,6 +64,33 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirPendingSlotMetadata ReadBirPendingSlotMetadata(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "exact": break;
+                case "suspendFunction": break;
+                case "erased": break;
+                case "role": break;
+                case "contextCount": break;
+                case "bottom": break;
+                case "receiverFunction": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirPendingSlotMetadata at {source.GetPath()}");
+            }
+        return new BirPendingSlotMetadata
+        {
+            Exact = Field<TypeNode>(fields, "exact", value => TypeNode.Read(value) ?? throw new FormatException()),
+            SuspendFunction = Field<TypeNode>(fields, "suspendFunction", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Erased = Field<TypeNode>(fields, "erased", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Role = Field<int>(fields, "role", value => value!.GetValue<int>()),
+            ContextCount = Field<int>(fields, "contextCount", value => value!.GetValue<int>()),
+            Bottom = Field<bool>(fields, "bottom", value => value!.GetValue<bool>()),
+            ReceiverFunction = Field<bool>(fields, "receiverFunction", value => value!.GetValue<bool>()),
+        };
+    }
+
     internal static BirInnerConstructorFactory ReadBirInnerConstructorFactory(JsonNode source)
     {
         var fields = source.AsObject();
@@ -1737,6 +1764,7 @@ internal static class BirGraphDom
                 case "attrs": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
+                case "roundtripSlot": break;
                 case "functionSignatureType": break;
                 case "kotlinType": break;
                 case "nullableGeneric": break;
@@ -1759,6 +1787,7 @@ internal static class BirGraphDom
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
+            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
             FunctionSignatureType = Field<TypeNode>(fields, "functionSignatureType", value => TypeNode.Read(value) ?? throw new FormatException()),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -1906,6 +1935,7 @@ internal static class BirGraphDom
                 case "roundtripMetadataPending": break;
                 case "roundtripDeclarationIdentity": break;
                 case "roundtripMethodBounds": break;
+                case "roundtripReturnSlot": break;
                 case "roundtripSuspend": break;
                 case "existentialInnerConstructorFactory": break;
                 case "semanticReifiedIndices": break;
@@ -2003,6 +2033,7 @@ internal static class BirGraphDom
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!)),
             RoundtripMethodBounds = Field<SourceBoundsSnapshot>(fields, "roundtripMethodBounds", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
+            RoundtripReturnSlot = Field<BirPendingSlotMetadata>(fields, "roundtripReturnSlot", value => ReadBirPendingSlotMetadata(value!)),
             RoundtripSuspend = Field<bool>(fields, "roundtripSuspend", value => value!.GetValue<bool>()),
             ExistentialInnerConstructorFactory = Field<BirInnerConstructorFactory>(fields, "existentialInnerConstructorFactory", value => ReadBirInnerConstructorFactory(value!)),
             SemanticReifiedIndices = Field<int[]>(fields, "semanticReifiedIndices", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
@@ -2146,6 +2177,7 @@ internal static class BirGraphDom
                 case "annotationBackingRole": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
+                case "roundtripSlot": break;
                 case "_nativeLocation": break;
                 case "constant": break;
                 case "kotlinType": break;
@@ -2186,6 +2218,7 @@ internal static class BirGraphDom
             AnnotationBackingRole = Field<string>(fields, "annotationBackingRole", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
+            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
             Constant = Field<BirLiteral>(fields, "constant", value => BirLiteral.Read(value), semanticNull: true),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -2236,6 +2269,7 @@ internal static class BirGraphDom
                 case "attrs": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
+                case "roundtripSlot": break;
                 case "kotlinType": break;
                 case "nullableGeneric": break;
                 case "get": break;
@@ -2265,6 +2299,7 @@ internal static class BirGraphDom
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
+            RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
             Get = Field<string>(fields, "get", value => value!.GetValue<string>()),

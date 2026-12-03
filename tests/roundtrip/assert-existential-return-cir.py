@@ -3,7 +3,7 @@
 
 import json
 import sys
-from carrier_inspection import type_payloads
+from carrier_inspection import slot_payloads
 from projected_array_inspection import storage_accesses
 
 
@@ -25,15 +25,14 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 with open(sys.argv[2], encoding="utf-8") as stream:
     root = json.load(stream)
 
-decoded_types = type_payloads([node for node in objects(root) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[3])
+decoded_types = slot_payloads(((node, "retAttrs", "Return") for node in objects(root)
+                               if "retAttrs" in node), sys.argv[3])
 
 
 def return_types(method):
     return [decoded_types[id(attribute)]
             for attribute in method.get("retAttrs", [])
-            if attribute.get("attr", {}).get("name")
-            == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"]
+            if id(attribute) in decoded_types]
 
 for owner, argument in (("starprojection.ReferencedUseSiteBoundHolder`2", "starprojection.ReferencedUseSiteInvariant`1"),
                         ("LocalProjectedHolder", "LocalProjectedSink")):

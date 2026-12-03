@@ -16,7 +16,7 @@ public class PhysicalNrtPositionsTests
         Assert.That(info.Type.IsInterface, Is.True);
         Assert.That(info.Type.IsGenericType, Is.False);
         Assert.That(info.GenericTypeArguments, Is.Empty);
-        var source = KotlinTypeMetadata.Read(parameter.GetCustomAttributesData());
+        var source = KotlinTypeMetadata.Read(parameter);
         KotlinTypeMetadata.Named(source, owner);
         Assert.That(source.GetProperty("args").GetArrayLength(), Is.EqualTo(arity));
         return source;

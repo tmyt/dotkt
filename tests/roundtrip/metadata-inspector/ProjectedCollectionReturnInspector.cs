@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
@@ -23,16 +22,13 @@ internal static class ProjectedCollectionReturnInspector
             && signature.ReadSignatureTypeCode() == SignatureTypeCode.Object
             && signature.ReadSignatureTypeCode() == SignatureTypeCode.Object && signature.RemainingBytes == 0,
             "Kotlin collection widening does not retain an opaque identity-preserving value ABI");
+        var facts = new MetadataAttributes(metadata);
         foreach (var sequence in new[] { 0, 1 })
         {
-            var parameter = widened.GetParameters().Select(metadata.GetParameter)
-                .Single(parameter => parameter.SequenceNumber == sequence);
-            using var carried = Payload(metadata, parameter.GetCustomAttributes());
-            var source = carried.RootElement;
-            Require(source.GetProperty("t").GetString() == "fqn"
-                && source.GetProperty("name").GetString() == "kotlin.collections.List"
-                && source.GetProperty("args").GetArrayLength() == 1
-                && source.GetProperty("args")[0].GetProperty("name").GetString() == "kotlin.Any",
+            var parameter = widened.GetParameters()
+                .Single(handle => metadata.GetParameter(handle).SequenceNumber == sequence);
+            Require(facts.Slot(parameter)?.Exact is TypeNode.Fqn {
+                Name: "kotlin.collections.List", Args: [TypeNode.Fqn { Name: "kotlin.Any" }] },
                 "opaque collection parameter/return lost its complete source type carrier");
         }
 
@@ -100,8 +96,8 @@ internal static class ProjectedCollectionReturnInspector
             metadata.GetString(type.Namespace) + "." + metadata.GetString(type.Name) == owner);
         var method = declaration.GetMethods().Select(metadata.GetMethodDefinition)
             .Single(method => metadata.GetString(method.Name) == "concreteJoinedValue");
-        var returned = method.GetParameters().Select(metadata.GetParameter).Single(parameter => parameter.SequenceNumber == 0);
-        Require(TypePayload(metadata, returned.GetCustomAttributes()) is TypeNode.Fqn {
+        var returned = method.GetParameters().Single(handle => metadata.GetParameter(handle).SequenceNumber == 0);
+        Require(new MetadataAttributes(metadata).Slot(returned)?.Exact is TypeNode.Fqn {
             Name: source, Classifier: null, Args: [TypeNode.Tv { Scope: "method", I: 0 }] },
             "joined value return lost its exact source method-variable association");
         var signature = metadata.GetBlobReader(method.Signature);
@@ -117,9 +113,6 @@ internal static class ProjectedCollectionReturnInspector
             Name: source, Classifier: null, Args: [TypeNode.Star] },
             "joined value carrier lost its exact star-projected source association");
     }
-
-    static JsonDocument Payload(MetadataReader metadata, CustomAttributeHandleCollection handles) =>
-        JsonDocument.Parse(TypeNode.ToJson(TypePayload(metadata, handles)));
 
     static TypeNode TypePayload(MetadataReader metadata, CustomAttributeHandleCollection handles)
     {

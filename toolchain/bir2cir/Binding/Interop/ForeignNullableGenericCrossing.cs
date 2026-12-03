@@ -70,12 +70,9 @@ static partial class ForeignNullableGenericCrossing
     // a walk over every root at once can do the second, which is why this half does not run per file the way the
     // call-side sweep below does.
     //
-    // AND IT CONSUMES THE RECORD IT ASKS. The pre-erasure Kotlin type of an erased declaration slot is a
-    // pass-to-pass fact: RoundtripMetadata mints it into `[KotlinNullableGeneric]` in a ref/app build, and in the
-    // runtime build — which mints nothing — it is still on the slot when this runs, because this is its last
-    // reader. Either way `nullableGeneric`/`nullableGenericRet` must not reach CIR, so this drops them, exactly
-    // as the call-side sweep below drops `resolvedMemberReturn`. That is also why bir2cir writes no CIR file until this has
-    // run: a file serialized inside the lowering loop would freeze the record of every file but the last.
+    // Read the pre-erasure fact before it is packed. The typed pending
+    // declaration slot owns the ref/app output. The raw stash has no reader
+    // after this check and must not reach CIR, including in the runtime build.
     public static void CheckImplementedSlots(IReadOnlyList<(BirFileDeclaration Root, string File)> roots,
         ReferenceMetadataIndex refs)
     {
@@ -289,8 +286,8 @@ static partial class ForeignNullableGenericCrossing
     // declare FOR REAL — and then two different Kotlin overrides, `Take(xs: List<Int?>)` and
     // `Take(ys: List<Any?>)`, state that one physical signature. Only the first is the crossing's; the second fills
     // the sibling and owes it nothing. The two are told apart by the fact this erasure itself recorded on the
-    // declaration: at a position it MOVED, the parameter carries the PRE-ERASURE Kotlin type on
-    // `[KotlinNullableGeneric]`. So a body is this slot's only where, at every PARAMETER this slot crosses at, it
+    // declaration: at a position it MOVED, the parameter carries the PRE-ERASURE Kotlin type.
+    // So a body is this slot's only where, at every PARAMETER this slot crosses at, it
     // records the type THIS slot states (the return cannot pose the question — see above).
     //
     // AND THE RECORD IS READ, NOT COUNTED. Presence alone is the same conflation one level in: `List<Boolean?>` is
@@ -350,29 +347,13 @@ static partial class ForeignNullableGenericCrossing
               && PhysicalNorm(referencedReturn, refs) == PhysicalNorm(slot.Ret, refs);
     }
 
-    // Does this declaration slot record THIS crossing's pre-erasure type? The erasure says what it moved on the
-    // round-trip channel it writes for exactly that purpose — the raw stash while it is still a key, and the
-    // `[KotlinNullableGeneric]` attribute once RoundtripMetadata has minted it. Both are read because this check
-    // runs after the minting in a ref/app build, while the runtime build mints nothing and reaches here with the
-    // stash still on the slot (`CheckImplementedSlots` is what consumes it).
+    // Does this declaration slot record THIS crossing's pre-erasure type?
     static bool StatesSlot(BirParameter decl, TypeNode slotType, ReferenceMetadataIndex refs)
         => decl != null && PreErasureTypeOf(decl) is TypeNode pre
            && SameSlot(pre, slotType, argument: false, refs.Aliases);
 
-    // The recorded pre-erasure type of a declaration slot, from whichever of the two forms of the one record this
-    // build has reached: the stash, or the attribute this compilation minted from it. The attribute is matched by
-    // its exact FQN — the one RoundtripMetadata stamps — rather than by how the name ends, so no other assembly's
-    // similarly-named attribute can answer for it.
-    static TypeNode PreErasureTypeOf(BirParameter declaration)
-    {
-        if (declaration.NullableGeneric.HasValue) return declaration.NullableGeneric.Value;
-        foreach (var attribute in declaration.Attrs.OrEmpty())
-            if (attribute.Attr.OrDefault() is TypeNode.Fqn { Args: null, Name: RoundtripMetadata.AKNullableGen }
-                && attribute.Args.OrDefault() is { Length: >= 2 } args
-                && AttributeText(args[0]) is string codec && args[1] is BirOpaqueBytes { Bytes.HasValue: true } payload)
-                return TypeNodeCarrier.Decode(codec, payload.Bytes.Value);
-        return null;
-    }
+    static TypeNode PreErasureTypeOf(BirParameter declaration) =>
+        declaration.RoundtripSlot.OrDefault()?.Erased.OrDefault() ?? declaration.NullableGeneric.OrDefault();
 
     // Is the recorded pre-erasure type the one this foreign slot states? ONLY THE MOVED POSITIONS ARE COMPARED,
     // because they are the only ones with anything left to say: every position the erasure left alone survived
@@ -421,8 +402,8 @@ static partial class ForeignNullableGenericCrossing
     static TypeNode Bare(TypeNode t) => t is TypeNode.Oblivious o ? Bare(o.Of) : t;
 
     // A function type's SLOT positions, in the order the delegate states them: the contexts lead, then the
-    // receiver, then the declared parameters — which is what `[KotlinContextFunctionType]`/
-    // `[KotlinExtensionFunctionType]` say about the physical delegate. `Erase` treats all three alike, so a walk
+    // receiver, then the declared parameters — the roles recorded structurally or as residual slot facts
+    // on the physical delegate. `Erase` treats all three alike, so a walk
     // that compared only `Params` desynchronized against a foreign `Func<…>` the moment either was present.
     static TypeNode[] FnSlots(TypeNode.Fn fn)
     {

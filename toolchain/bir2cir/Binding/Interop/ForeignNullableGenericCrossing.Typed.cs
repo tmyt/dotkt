@@ -17,12 +17,6 @@ static partial class ForeignNullableGenericCrossing
         _ => throw new InvalidOperationException("Unaccounted foreign-slot declaration: " + declaration.GetType().Name),
     };
 
-    static string AttributeText(IBirAttributeValue value) => value switch {
-        BirConstant { Value.HasValue: true, Value.Value: BirLiteral.TextLiteral text } => text.Value,
-        BirAttributeLiteral { Value.HasValue: true, Value.Value: BirLiteral.TextLiteral text } => text.Value,
-        _ => null,
-    };
-
     // These records belong to declaration slots, not to physical type trees or
     // encoded carrier contents. Consume the actual owning graph occurrences.
     static void DropSlotRecords(BirGraphValue node)

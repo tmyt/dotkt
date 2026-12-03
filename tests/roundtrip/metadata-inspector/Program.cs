@@ -27,31 +27,22 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
 {
     using var pe = new PEReader(File.OpenRead(rolesDll));
     var md = pe.GetMetadataReader();
-    Parameter Slot(string name, int sequence) => md.MethodDefinitions.Select(md.GetMethodDefinition)
-        .Single(method => md.GetString(method.Name) == name).GetParameters().Select(md.GetParameter)
-        .Single(parameter => parameter.SequenceNumber == sequence);
-    void CheckRows(CustomAttributeHandleCollection handles, int contexts)
+    var attributes = new MetadataAttributes(md);
+    ParameterHandle Slot(string name, int sequence) => md.MethodDefinitions.Select(md.GetMethodDefinition)
+        .Single(method => md.GetString(method.Name) == name).GetParameters()
+        .Single(parameter => md.GetParameter(parameter).SequenceNumber == sequence);
+    void CheckRows(EntityHandle slot, int contexts)
     {
-        const string prefix = "DotKt.Runtime.CompilerServices.Kotlin";
-        var rows = handles.Select(md.GetCustomAttribute).ToArray();
-        Require(rows.Count(row => AttributeName(md, row) == prefix + "TypeAttribute") == 1,
-            "expected one exact source type on the CLR slot");
-        Require(!rows.Any(row => AttributeName(md, row) == prefix + "ExtensionFunctionTypeAttribute"),
-            "the CLR slot duplicates the structural receiver");
-        var counts = rows.Where(row => AttributeName(md, row) == prefix + "ContextFunctionTypeAttribute").ToArray();
-        Require(counts.Length == (contexts == 0 ? 0 : 1), "incorrect residual contexts on the CLR slot");
-        if (contexts > 0)
-        {
-            var blob = md.GetBlobReader(counts[0].Value);
-            Require(blob.ReadUInt16() == 1 && blob.ReadInt32() == contexts && blob.ReadUInt16() == 0 && blob.RemainingBytes == 0,
-                "incorrect CLR context count");
-        }
+        Require(md.GetCustomAttributes(slot).Select(md.GetCustomAttribute)
+                .Count(row => AttributeName(md, row) == SlotMetadataCodec.AttributeName) == 1,
+            "expected one typed CLR slot record");
+        Require(attributes.Slot(slot) is { Exact: not null, ReceiverFunction: false } facts && facts.ContextCount == contexts,
+            "the CLR slot lost its exact type or retained a redundant role");
     }
-    CheckRows(Slot("echoReceiver", 1).GetCustomAttributes(), contexts: 0);
-    CheckRows(Slot("echoReceiver", 0).GetCustomAttributes(), contexts: 0);
-    CheckRows(Slot("makeCtxFn", 0).GetCustomAttributes(), contexts: 1);
-    CheckRows(md.FieldDefinitions.Select(md.GetFieldDefinition).Single(field => md.GetString(field.Name) == "fieldReceiver")
-        .GetCustomAttributes(), contexts: 0);
+    CheckRows(Slot("echoReceiver", 1), contexts: 0);
+    CheckRows(Slot("echoReceiver", 0), contexts: 0);
+    CheckRows(Slot("makeCtxFn", 0), contexts: 1);
+    CheckRows(md.FieldDefinitions.Single(field => md.GetString(md.GetFieldDefinition(field).Name) == "fieldReceiver"), contexts: 0);
 
     static PackageFragment[] Fragments(string path)
     {
@@ -261,6 +252,33 @@ if (args.Length == 1 && args[0] == "--decode-type-carriers")
     {
         using var payload = DecodeTypeCarrierContent(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!));
         payload.RootElement.WriteTo(output);
+    }
+    output.WriteEndArray();
+    output.Flush();
+    return;
+}
+
+if (args is ["--decode-slot-carriers"])
+{
+    using var input = JsonDocument.Parse(Console.In.ReadToEnd());
+    using var output = new Utf8JsonWriter(Console.OpenStandardOutput());
+    output.WriteStartArray();
+    foreach (var request in input.RootElement.EnumerateArray())
+    {
+        var value = SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
+            Enum.Parse<SlotMetadataTarget>(request[2].GetString()!));
+        output.WriteStartObject();
+        WriteType("exact", value.Exact);
+        WriteType("suspendFunction", value.SuspendFunction);
+        WriteType("erased", value.Erased);
+        output.WriteEndObject();
+
+        void WriteType(string role, TypeNode? type)
+        {
+            if (type is null) return;
+            output.WritePropertyName(role);
+            TypeNode.WriteJson(output, type);
+        }
     }
     output.WriteEndArray();
     output.Flush();
@@ -1771,10 +1789,10 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
     static JsonObject SourceParameter(JsonObject parameter)
     {
         var attribute = parameter["attrs"]!.AsArray().OfType<JsonObject>().Single(attribute =>
-            Text(attribute["attr"]?["name"]) == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute");
-        using var payload = DecodeTypeCarrierContent(Text(attribute["args"]?[0]?["value"])!,
-            Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!));
-        return JsonNode.Parse(payload.RootElement.GetRawText())!.AsObject();
+            Text(attribute["attr"]?["name"]) == SlotMetadataCodec.AttributeName);
+        var slot = SlotMetadataCodec.Decode(Text(attribute["args"]?[0]?["value"])!,
+            Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!), SlotMetadataTarget.Parameter);
+        return JsonNode.Parse(TypeNode.ToJson(slot.Exact!))!.AsObject();
     }
     var sparseLocal = primaryLocalMethods.Single(method =>
         Objects(method).Any(node => Text(node["k"]) == "callStatic" && Text(node["method"]) == "selectSecond"));
@@ -3018,12 +3036,8 @@ static void VerifyThrowableSourceIdentity(string dllPath, string klibPath)
         Require(signature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle &&
                 TypeName(md, signature.ReadTypeHandle()) == "System.Exception" && signature.RemainingBytes == 0,
             "acceptThrowable no longer takes exactly CLR System.Exception");
-        var parameter = method.GetParameters().Select(md.GetParameter)
-            .Single(parameter => parameter.SequenceNumber == 1);
-        using var source = DecodeTypeCarrierDocument(md, parameter.GetCustomAttributes(),
-            "DotKt.Runtime.CompilerServices.KotlinTypeAttribute");
-        Require(source.RootElement.GetProperty("t").GetString() == "fqn" &&
-                source.RootElement.GetProperty("name").GetString() == "kotlin.Throwable",
+        var parameter = method.GetParameters().Single(handle => md.GetParameter(handle).SequenceNumber == 1);
+        Require(new MetadataAttributes(md).Slot(parameter)?.Exact is TypeNode.Fqn { Name: "kotlin.Throwable" },
             "acceptThrowable parameter carrier lost its Kotlin classifier");
     }
 
@@ -3131,10 +3145,10 @@ static void VerifyNestedTypeCarriers(string path)
     {
         var method = md.MethodDefinitions.Select(md.GetMethodDefinition)
             .Single(method => md.GetString(method.Name) == name);
-        var parameter = method.GetParameters().Select(md.GetParameter)
-            .Single(parameter => parameter.SequenceNumber == 1);
-        using var document = DecodeTypeCarrierDocument(md, parameter.GetCustomAttributes(),
-            "DotKt.Runtime.CompilerServices.KotlinTypeAttribute");
+        var parameter = method.GetParameters().Single(handle => md.GetParameter(handle).SequenceNumber == 1);
+        var source = new MetadataAttributes(md).Slot(parameter)?.Exact
+            ?? throw new InvalidDataException($"{name}: no exact Kotlin parameter type");
+        using var document = JsonDocument.Parse(TypeNode.ToJson(source));
         var type = document.RootElement;
         Require(type.GetProperty("t").GetString() == "fqn" &&
             StripArities(type.GetProperty("name").GetString()!) == classifier,

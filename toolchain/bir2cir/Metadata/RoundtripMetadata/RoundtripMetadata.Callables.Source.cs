@@ -83,25 +83,24 @@ static partial class RoundtripMetadata
                     parameter.Attrs = RuntimeAttributes(parameter.Attrs);
                     continue;
                 }
-                var attributes = StampSlotPrefix(parameter.Attrs, parameter.NullableGeneric, parameter.SuspendFnType,
-                    parameter.KotlinType, parameter.NullableFlags);
+                var context = parameter.Mods.OrDefault()?.Context.OrDefault() == true;
+                var extension = parameter.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
+                if (context && extension) throw new InvalidOperationException("Conflicting Kotlin declaration parameter roles");
+                parameter.RoundtripSlot = PrepareSlot(parameter.Type.OrDefault(), parameter.KotlinType,
+                    parameter.SuspendFnType, parameter.NullableGeneric, parameter.CtxFnType,
+                    context ? DeclarationSlotRole.ContextParameter
+                        : extension ? DeclarationSlotRole.ExtensionReceiver : DeclarationSlotRole.Ordinary);
                 parameter.NullableGeneric = default;
                 parameter.KotlinType = default;
-                if (HasReceiverFunction(parameter.Type.OrDefault())) attributes = Add(attributes, HeaderMarker(AKExtFn));
-                if (parameter.CtxFnType.HasValue) attributes = Add(attributes, HeaderMarker(AKCtxFnType, "System.Int32", parameter.CtxFnType.Value));
                 parameter.CtxFnType = default;
-                if (parameter.Mods.OrDefault()?.Context.OrDefault() == true)
+                if (context)
                 {
-                    attributes = Add(attributes, HeaderMarker(AKCtxParam));
                     parameter.Mods.Value.Context = default;
                     parameter.Mods = DropEmptyModifiers(parameter.Mods);
                 }
-                if (parameter.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true)
-                {
-                    attributes = Add(attributes, HeaderMarker(AKExtReceiver));
+                if (extension)
                     parameter.Mods = RemoveExtensionRole(parameter.Mods);
-                }
-                parameter.Attrs = attributes;
+                parameter.Attrs = Add(parameter.Attrs, NullableAttribute(parameter.NullableFlags), prepend: true);
             }
         }
 
@@ -117,15 +116,14 @@ static partial class RoundtripMetadata
                     field.Attrs = RuntimeAttributes(field.Attrs);
                     continue;
                 }
-                var attributes = StampSlotPrefix(field.Attrs, field.NullableGeneric, field.SuspendFnType,
-                    field.KotlinType, default);
+                field.RoundtripSlot = PrepareSlot(field.Type.OrDefault(), field.KotlinType, field.SuspendFnType, field.NullableGeneric);
+                var attributes = field.Attrs;
                 field.NullableGeneric = default;
                 field.KotlinType = default;
                 if ((!topLevel || field.CompanionReceiver.HasValue) && field.ReadOnly.OrDefault()
                     && !field.InitOnly.OrDefault() && !field.Constant.IsPresent)
                     attributes = Add(attributes, HeaderMarker(AKReadOnly), prepend: true);
                 attributes = Add(attributes, NullableAttribute(field.NullableFlags), prepend: true);
-                if (HasReceiverFunction(field.Type.OrDefault())) attributes = Add(attributes, HeaderMarker(AKExtFn));
                 if (field.CompanionReceiver.HasValue)
                 {
                     attributes = Add(attributes, CompanionExtension(field.CompanionReceiver.Value,
@@ -149,15 +147,11 @@ static partial class RoundtripMetadata
                     property.Attrs = RuntimeAttributes(property.Attrs);
                     continue;
                 }
-                var attributes = property.Attrs;
-                if (property.NullableGeneric.HasValue) attributes = Add(attributes, TypeCarrier(AKNullableGen, property.NullableGeneric.Value), true);
+                property.RoundtripSlot = PrepareSlot(property.Type.OrDefault(), property.KotlinType,
+                    property.SuspendFnType, property.NullableGeneric);
                 property.NullableGeneric = default;
-                if (property.KotlinType.HasValue) attributes = Add(attributes, TypeCarrier(AKType, property.KotlinType.Value), true);
                 property.KotlinType = default;
-                if (property.SuspendFnType.HasValue) attributes = Add(attributes, TypeCarrier(AKSuspendFn, property.SuspendFnType.Value), true);
-                attributes = Add(attributes, NullableAttribute(property.NullableFlags), true);
-                if (HasReceiverFunction(property.Type.OrDefault())) attributes = Add(attributes, HeaderMarker(AKExtFn));
-                property.Attrs = attributes;
+                property.Attrs = Add(property.Attrs, NullableAttribute(property.NullableFlags), prepend: true);
             }
         }
     }
@@ -205,15 +199,12 @@ static partial class RoundtripMetadata
             method.CompanionReceiver = default; method.CompanionSourceName = default; method.CompanionMemberKind = default;
         }
         method.Attrs = attributes;
-        var returns = new List<BirAttribute>();
-        if (method.RetKotlinType.HasValue) { returns.Add(TypeCarrier(AKType, method.RetKotlinType.Value)); method.RetKotlinType = default; }
-        if (NullableAttribute(method.RetNullableFlags) is { } nullable) returns.Add(nullable);
-        if (method.RetSuspendFnType.HasValue) returns.Add(TypeCarrier(AKSuspendFn, method.RetSuspendFnType.Value));
-        if (method.RetCtxFnType.HasValue) { returns.Add(HeaderMarker(AKCtxFnType, "System.Int32", method.RetCtxFnType.Value)); method.RetCtxFnType = default; }
-        if (HasReceiverFunction(method.Ret.OrDefault())) returns.Add(HeaderMarker(AKExtFn));
-        if (method.RetNothing.OrDefault()) returns.Add(HeaderMarker(AKNothing));
-        if (method.NullableGenericRet.HasValue) { returns.Add(TypeCarrier(AKNullableGen, method.NullableGenericRet.Value)); method.NullableGenericRet = default; }
-        if (returns.Count != 0) method.RetAttrs = method.RetAttrs.OrEmpty().Concat(returns).ToArray();
+        method.RoundtripReturnSlot = PrepareSlot(method.Ret.OrDefault(), method.RetKotlinType, method.RetSuspendFnType,
+            method.NullableGenericRet, method.RetCtxFnType, bottom: method.RetNothing.OrDefault());
+        method.RetKotlinType = default;
+        method.RetCtxFnType = default;
+        method.NullableGenericRet = default;
+        method.RetAttrs = Add(method.RetAttrs, NullableAttribute(method.RetNullableFlags));
     }
 
     internal static void FinalizeDeclarationIdentities(BirFileDeclaration file, bool runtimeMode)
@@ -268,15 +259,6 @@ static partial class RoundtripMetadata
             source ? identity.ReflectedWitnessIndices.OrDefault() : null,
             source ? identity.NullableRepresentationFrame.OrDefault() : null);
         return Add(attributes, PlacementCarrier(AKDeclarationIdentity, DeclarationIdentityCodec.Encode(record)));
-    }
-
-    static OptionalField<BirAttribute[]> StampSlotPrefix(OptionalField<BirAttribute[]> attributes,
-        OptionalField<TypeNode> generic, OptionalField<TypeNode> suspend, OptionalField<TypeNode> kotlin, OptionalField<int[]> nullable)
-    {
-        if (generic.HasValue) attributes = Add(attributes, TypeCarrier(AKNullableGen, generic.Value), true);
-        if (suspend.HasValue) attributes = Add(attributes, TypeCarrier(AKSuspendFn, suspend.Value), true);
-        if (kotlin.HasValue) attributes = Add(attributes, TypeCarrier(AKType, kotlin.Value), true);
-        return Add(attributes, NullableAttribute(nullable), true);
     }
 
     static OptionalField<BirAttribute[]> Add(OptionalField<BirAttribute[]> attributes, BirAttribute attribute, bool prepend = false)
