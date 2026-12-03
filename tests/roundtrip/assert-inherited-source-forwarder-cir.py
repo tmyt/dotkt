@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Physical inherited forwarders preserve CLR slots without replacing Kotlin source declarations."""
-from carrier_inspection import metadata_record
+from carrier_inspection import metadata_attribute
 import json
 import sys
 
@@ -16,7 +16,7 @@ def nodes(value):
 
 
 def payloads(method, name):
-    return [metadata_record(attribute["args"])
+    return [metadata_attribute(attribute, method)
             for attribute in method.get("attrs", [])
             if attribute.get("attr", {}).get("name")
             == "DotKt.Runtime.CompilerServices." + name + "Attribute"]

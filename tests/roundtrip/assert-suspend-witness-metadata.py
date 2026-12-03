@@ -28,7 +28,7 @@ for method in declarations(document):
             continue
         arguments = attribute["args"]
         assert arguments[0]["value"] == "bir-msgpack/1"
-        identity = metadata_record(arguments)
+        identity = metadata_record(arguments, declaration=method)
         if "|clr-physical-only|existential-slot:" in identity["id"]:
             assert set(identity) <= {"id", "name"}, "Generated existential slots must not publish another source declaration"
             continue

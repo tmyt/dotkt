@@ -286,6 +286,15 @@ not this fact: function-signature modifiers have their own bridge owner and must
 
 Actual source constructors also carry `constructorPrimary: true|false` in this same identity payload, retaining
 `IrConstructor.isPrimary` through both reference and runtime DLLs. The false value is explicit, not absence.
+
+The identity payload is a typed MessagePack map with integer keys: 0 ID, 1 distinct source name,
+2 signature allocation, 3 primary-constructor flag, 4 semantic signature, 5 reified indices,
+6 nullable witness indices, 7 reflected witness indices, and 8 nullable frame. Only the ID is
+mandatory. An ID with the prefix `dotkt-declaration-v1:` and exactly 64 lowercase ASCII hex
+digits is encoded as 32 binary bytes and restored verbatim at lookup. Other IDs retain their
+IR string representation. Source-callable records, inline bodies and KLIB annotations still
+refer to the same decoded ID. Native annotation site matching uses the original declaration
+facts before this payload is packed; it does not decode a provisional attribute.
 It is consumed by dll2klib when setting Kotlin metadata's secondary-constructor bit; ordinary native CLR
 constructors without Kotlin primary semantics are secondary. For a native CLR attribute, annotation applications
 use the first public instance constructor in metadata order (the `UnmanagedType` overload for `MarshalAsAttribute`).

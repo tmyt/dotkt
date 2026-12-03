@@ -36,12 +36,13 @@ static partial class RoundtripMetadata
                 || constructors[2].RoundtripDeclarationIdentity.IsPresent)
                 throw new InvalidOperationException("Constructor kind did not move to exact metadata custody before physical projection");
             CompleteMetadata(file, runtime);
+            FinalizeDeclarationIdentities(file, runtime);
             for (var index = 0; index < 2; index++)
             {
-                var payload = AttributePayload(constructors[index].Attrs.Value.Single());
-                if (payload["constructorPrimary"]?.GetValue<bool>() != (index == 0)
+                var payload = IdentityPayload(constructors[index].Attrs.Value.Single(), constructor: true);
+                if (payload.ConstructorPrimary != (index == 0)
                     || constructors[index].RoundtripDeclarationIdentity.IsPresent
-                    || payload.AsObject().ContainsKey("name"))
+                    || payload.DistinctName != null)
                     throw new InvalidOperationException("Reference/runtime constructor metadata lost the exact source classification");
             }
         }

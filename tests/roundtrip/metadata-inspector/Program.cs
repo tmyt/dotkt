@@ -209,9 +209,40 @@ if (args is ["--decode-metadata-lines"])
     while (Console.ReadLine() is { } line)
     {
         var fields = JsonSerializer.Deserialize<string[]>(line)!;
-        Console.WriteLine(BirCarrier.DecodeMetadata(fields[0], Convert.FromBase64String(fields[1])).ToJsonString());
+        var content = Convert.FromBase64String(fields[1]);
+        var decoded = fields.Length == 4
+            ? IdentityForInspection(DeclarationIdentityCodec.Decode(fields[0], content,
+                int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), bool.Parse(fields[3])))
+            : BirCarrier.DecodeMetadata(fields[0], content);
+        Console.WriteLine(decoded.ToJsonString());
     }
     return;
+}
+
+static JsonObject IdentityForInspection(DeclarationIdentityMetadata identity)
+{
+    var result = new JsonObject { ["id"] = identity.Id };
+    if (identity.DistinctName is { } name) result["name"] = name;
+    if (identity.SignatureAllocated) result["signatureAllocation"] = true;
+    if (identity.ConstructorPrimary is bool primary) result["constructorPrimary"] = primary;
+    if (identity.Signature is { } signature)
+        result["signature"] = new JsonObject {
+            ["params"] = new JsonArray(signature.Parameters.Select(TypeJson).ToArray()),
+            ["ret"] = TypeJson(signature.ReturnType),
+        };
+    if (identity.Reified is { } reified) result["reified"] = Indices(reified);
+    if (identity.NullableWitness is { } witness) result["nullableWitness"] = Indices(witness);
+    if (identity.ReflectedWitness is { } reflected) result["reflectedWitness"] = Indices(reflected);
+    if (identity.NullableFrame is { } frame) result["nullableFrame"] = frame.ToJson();
+    return result;
+
+    static JsonArray Indices(int[] values) => new(values.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+    static JsonNode? TypeJson(TypeNode node)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream)) TypeNode.WriteJson(writer, node);
+        return JsonNode.Parse(stream.ToArray());
+    }
 }
 
 if (args.Length == 1 && args[0] == "--decode-type-carriers")
@@ -743,10 +774,10 @@ static void VerifyKlibClassSupertypes(string path, string className, IReadOnlyLi
 
 static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePath, string birPath, string queryBirPath)
 {
-    const string identityAttribute = "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute";
     using var referenceStream = File.OpenRead(referencePath);
     using var referencePe = new PEReader(referenceStream);
     var reference = referencePe.GetMetadataReader();
+    var referenceAttributes = new MetadataAttributes(reference);
     var sourceIds = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
     var queryMethods = new[] { "contains", "containsAll", "isEmpty" };
     var sourceQueryIds = new Dictionary<(string Owner, string Method), string>();
@@ -766,10 +797,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
         var identities = new HashSet<string>(StringComparer.Ordinal);
         foreach (var method in methods)
         {
-            Require(HasMethodAttribute(reference, method, identityAttribute), $"{owner} member lost its source identity");
-            using var payload = DecodeCarrierDocument(reference,
-                reference.GetMethodDefinition(method).GetCustomAttributes(), identityAttribute);
-            var identity = payload.RootElement.GetProperty("id").GetString();
+            var identity = referenceAttributes.DeclarationIdentity(method)?.Id;
             Require(!string.IsNullOrEmpty(identity) && identities.Add(identity), $"{owner} has a missing or duplicate identity");
             var methodName = reference.GetString(reference.GetMethodDefinition(method).Name);
             if (queryMethods.Contains(methodName, StringComparer.Ordinal)) sourceQueryIds.Add((owner, methodName), identity!);
@@ -784,12 +812,11 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     using var runtimeStream = File.OpenRead(runtimePath);
     using var runtimePe = new PEReader(runtimeStream);
     var runtime = runtimePe.GetMetadataReader();
+    var runtimeAttributes = new MetadataAttributes(runtime);
     var helperIds = new HashSet<string>(StringComparer.Ordinal);
     foreach (var method in runtime.MethodDefinitions)
     {
-        if (!HasMethodAttribute(runtime, method, identityAttribute)) continue;
-        using var payload = DecodeCarrierDocument(runtime, runtime.GetMethodDefinition(method).GetCustomAttributes(), identityAttribute);
-        if (payload.RootElement.GetProperty("id").GetString() is string identity) helperIds.Add(identity);
+        if (runtimeAttributes.DeclarationIdentity(method)?.Id is string identity) helperIds.Add(identity);
     }
     Require(helperDeclarationIds.Count == 28 && helperDeclarationIds.All(identity => helperIds.Contains(identity + "|alias-helper")),
         "native-array access/iteration/query helpers lost their selected source declaration correspondence");
@@ -826,10 +853,10 @@ static void VerifySuspendInlineDeclarations(string dllPath, string path)
 {
     const string package = "roundtrip.suspendinlineactions";
     const string inlineAttribute = "DotKt.Runtime.CompilerServices.KotlinInlineAttribute";
-    const string declarationAttribute = "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute";
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
     var md = pe.GetMetadataReader();
+    var attributes = new MetadataAttributes(md);
     foreach (var (owner, name, parameterCount) in new[] {
         ("SuspendInlineActionsKt", "withGuard", 3), ("MemberActions", "guardedAction", 1),
     })
@@ -841,9 +868,8 @@ static void VerifySuspendInlineDeclarations(string dllPath, string path)
         Require(HasMethodAttribute(md, hot, inlineAttribute), $"{owner}.{name} lost its inline carrier");
         Require(!HasMethodAttribute(md, cold, inlineAttribute), $"{owner}.{name} cold entry became a second inline declaration");
         using var payload = DecodeCarrierDocument(md, md.GetMethodDefinition(hot).GetCustomAttributes(), inlineAttribute);
-        using var identity = DecodeCarrierDocument(md, md.GetMethodDefinition(hot).GetCustomAttributes(), declarationAttribute);
         Require(payload.RootElement.GetProperty("declarationId").GetString() ==
-            identity.RootElement.GetProperty("id").GetString(), $"{owner}.{name} inline source identity changed");
+            attributes.DeclarationIdentity(hot)?.Id, $"{owner}.{name} inline source identity changed");
         Require(payload.RootElement.GetProperty("params").GetArrayLength() == parameterCount &&
             payload.RootElement.GetProperty("ret").GetProperty("t").GetString() == "tv" &&
             payload.RootElement.GetProperty("body").GetArrayLength() > 0,

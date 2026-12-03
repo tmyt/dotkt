@@ -144,6 +144,7 @@ static partial class PInvokeLowering
         returned.RetNullableFlags = new[] { 2 };
         var file = new BirFileDeclaration { FileClass = "ReturnProbe", Methods = new[] { returned } };
         RoundtripMetadata.CompleteMetadata(file, runtimeMode: false);
+        RoundtripMetadata.FinalizeDeclarationIdentities(file, runtimeMode: false);
         if (!ReferenceEquals(returned.RetAttrs.Value[0], utf8) || returned.RetAttrs.Value.Length != 2)
             throw new InvalidOperationException("Nullable return metadata lost its existing MarshalAs override");
         TypedAttributeBinding.Apply(new HashSet<string>(), file, refs, "return-marshal-test");

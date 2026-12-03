@@ -429,7 +429,7 @@ internal static class DeclarationAnnotationInspector
         {
             var original = md.GetTypeDefinition(sourceBox).GetMethods()
                 .Single(method => md.GetString(md.GetMethodDefinition(method).Name) == physical);
-            var id = MethodFact(original, "KotlinDeclarationIdentityAttribute")["id"]!.GetValue<string>();
+            var id = new MetadataAttributes(md).DeclarationIdentity(original)!.Id;
             var link = md.GetTypeDefinition(carrierBox).GetMethods()
                 .Select(method => (Name: md.GetString(md.GetMethodDefinition(method).Name),
                     Handle: md.GetCustomAttributes(method).SingleOrDefault(handle => AttributeName(handle) == "KotlinSourceMethodAttribute")))
@@ -441,8 +441,6 @@ internal static class DeclarationAnnotationInspector
                 : link.Name != source && link.Payload["name"]?.GetValue<string>() == source,
                 $"{Path.GetFileName(path)}: incorrect source name delta for {source}");
         }
-        System.Text.Json.Nodes.JsonNode MethodFact(MethodDefinitionHandle method, string name) =>
-            ReadFact(md.GetCustomAttributes(method).Single(handle => AttributeName(handle) == name));
         System.Text.Json.Nodes.JsonNode ReadFact(CustomAttributeHandle handle)
         {
             var blob = md.GetBlobReader(md.GetCustomAttribute(handle).Value);

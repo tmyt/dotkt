@@ -5457,13 +5457,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || FramedSlot(new TypeNode.Nullable(returnSource), objectReturn, true, false).Node
                 != new TypeNode.Nullable(returnSource))
             throw new InvalidOperationException("Materialized frame stole closed return ownership or lost scalar/open slots");
-        var allocatedIdentity = ParseDeclarationIdentityPayload(new JsonObject {
-            ["id"] = "allocated-slot", ["name"] = "accept",
-            [DeclarationSignatureIdentity.AllocationMetadataKey] = true,
-        }, 0);
-        var unallocatedIdentity = ParseDeclarationIdentityPayload(new JsonObject {
-            ["id"] = "function-slot", ["name"] = "accept",
-        }, 0);
+        var allocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1,
+            DeclarationIdentityCodec.Encode(new("allocated-slot", "accept", SignatureAllocated: true)), 0, constructor: false);
+        var unallocatedIdentity = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1,
+            DeclarationIdentityCodec.Encode(new("function-slot", "accept")), 0, constructor: false);
         if (!allocatedIdentity.SignatureAllocated || unallocatedIdentity.SignatureAllocated)
             throw new InvalidOperationException("Declaration signature allocation lost its explicit owning role");
         {
@@ -5785,14 +5782,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         var nullableFrame = new NullableRepresentationFrame(1, new[] { 0 });
         var sourceReturn = new TypeNode.Nullable(new TypeNode.Tv("method", 0));
-        var framePayload = new JsonObject {
-            ["id"] = "frame-test", ["name"] = "sourceMethod",
-            ["signature"] = new JsonObject { ["params"] = new JsonArray(), ["ret"] = TypeJson.Write(sourceReturn) },
-            ["reified"] = new JsonArray(0), ["nullableWitness"] = new JsonArray(0),
-            [NullableRepresentationFrame.MetadataKey] = nullableFrame.ToJson(),
-        };
-        var parsedFrame = ParseDeclarationIdentityPayload(framePayload, 2);
-        if (!SameFrame(parsedFrame.NullableFrame, nullableFrame) || parsedFrame.SemanticReturn != sourceReturn)
+        var framePayload = new DeclarationIdentityMetadata("frame-test", "sourceMethod",
+            Signature: new([], sourceReturn), Reified: [0], NullableWitness: [0], NullableFrame: nullableFrame);
+        static DeclarationIdentityMetadata ReadIdentity(DeclarationIdentityMetadata record, int arity) =>
+            DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(record), arity, constructor: false);
+        var parsedFrame = ReadIdentity(framePayload, 2);
+        if (!SameFrame(parsedFrame.NullableFrame, nullableFrame) || parsedFrame.Signature?.ReturnType != sourceReturn)
             throw new InvalidOperationException("Reference metadata reader lost nullable frame or original signature");
         void MustRejectFrame(Action action)
         {
@@ -5800,20 +5795,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Reference metadata reader accepted inconsistent current frame");
         }
-        MustRejectFrame(() => ParseDeclarationIdentityPayload(framePayload, 1));
-        var outOfRange = (JsonObject)framePayload.DeepClone();
-        outOfRange["reified"] = new JsonArray(1);
-        MustRejectFrame(() => ParseDeclarationIdentityPayload(outOfRange, 2));
-        var noSignature = (JsonObject)framePayload.DeepClone();
-        noSignature.Remove("signature");
-        MustRejectFrame(() => ParseDeclarationIdentityPayload(noSignature, 2));
+        MustRejectFrame(() => ReadIdentity(framePayload, 1));
+        MustRejectFrame(() => ReadIdentity(framePayload with { Reified = [1] }, 2));
+        MustRejectFrame(() => ReadIdentity(framePayload with { Signature = null }, 2));
         if (!SameFrame(ReadNullableFrame(nullableFrame.ToJson(), 2), nullableFrame))
             throw new InvalidOperationException("Type frame metadata reader lost explicit correspondence");
         var storageFrame = new NullableRepresentationFrame(1, new[] { 0 }, storageIndices: new[] { 0 },
             nullableStorageIndices: new[] { 0 });
-        var storagePayload = (JsonObject)framePayload.DeepClone();
-        storagePayload[NullableRepresentationFrame.MetadataKey] = storageFrame.ToJson();
-        if (!SameFrame(ParseDeclarationIdentityPayload(storagePayload, 4).NullableFrame, storageFrame)
+        var storagePayload = framePayload with { NullableFrame = storageFrame };
+        if (!SameFrame(ReadIdentity(storagePayload, 4).NullableFrame, storageFrame)
             || !SameFrame(ReadNullableFrame(storageFrame.ToJson(), 4), storageFrame))
             throw new InvalidOperationException("Reference metadata reader lost storage representation correspondence");
         if (SameFrame(new NullableRepresentationFrame(2, Array.Empty<int>(), storageIndices: new[] { 0 }),

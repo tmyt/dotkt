@@ -60,7 +60,7 @@ static partial class RoundtripMetadata
     internal const string AKProjectedConstructor = Ns + "KotlinProjectedConstructorAttribute";
     internal const string AKProjectedMethod = Ns + "KotlinProjectedMethodAttribute";
     internal const string AKManagedReferenceContract = Ns + "KotlinManagedReferenceContractAttribute";
-    const string AKDeclarationIdentity = Ns + "KotlinDeclarationIdentityAttribute";
+    const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
     const string AKConstructorAdapter = Ns + "KotlinConstructorAdapterAttribute";
     internal const string AKPropertyStorage = Ns + "KotlinPropertyStorageAttribute";
     internal const string AKExtensionCore = Ns + "KotlinExtensionCoreAttribute";

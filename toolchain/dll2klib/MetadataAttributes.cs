@@ -23,6 +23,7 @@ internal sealed class MetadataAttributes
     private readonly HashSet<string> _trustedCarriers = new(StringComparer.Ordinal);
     private readonly HashSet<TypeDefinitionHandle> _trustedCarrierDefinitions = new();
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
+    private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
 
     public MetadataAttributes(MetadataReader md)
     {
@@ -256,6 +257,58 @@ internal sealed class MetadataAttributes
                 throw new InvalidDataException(
                     $"trusted [{name}] must annotate a {string.Join(" or ", allowedTargets)} metadata target, " +
                     $"not {attribute.Parent.Kind}");
+        }
+    }
+
+    internal DeclarationIdentityMetadata? DeclarationIdentity(MethodDefinitionHandle method)
+    {
+        if (method.IsNil || !DefinesTrustedCarrier(DeclarationIdentityCodec.AttributeName)) return null;
+        return _identities.GetOrAdd(method, ReadIdentity);
+    }
+
+    private DeclarationIdentityMetadata? ReadIdentity(MethodDefinitionHandle method)
+    {
+        const string name = DeclarationIdentityCodec.AttributeName;
+        var rows = _md.GetCustomAttributes(method).Select(_md.GetCustomAttribute)
+            .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
+        if (rows.Length == 0) return null;
+        if (rows.Length != 1) throw new InvalidDataException($"duplicate trusted [{name}] carriers");
+        var attribute = rows[0];
+        try
+        {
+            var (signature, constructorName) = attribute.Constructor.Kind switch
+            {
+                HandleKind.MethodDefinition => MethodConstructor((MethodDefinitionHandle)attribute.Constructor),
+                HandleKind.MemberReference => MemberConstructor((MemberReferenceHandle)attribute.Constructor),
+                _ => throw new BadImageFormatException("invalid compiler carrier constructor"),
+            };
+            var constructor = _md.GetBlobReader(signature);
+            var header = constructor.ReadSignatureHeader();
+            if (_md.GetString(constructorName) != ".ctor" || header.RawValue != 0x20
+                || constructor.ReadCompressedInteger() != 2 || constructor.ReadSignatureTypeCode() != SignatureTypeCode.Void
+                || constructor.ReadSignatureTypeCode() != SignatureTypeCode.String
+                || constructor.ReadSignatureTypeCode() != SignatureTypeCode.SZArray
+                || constructor.ReadSignatureTypeCode() != SignatureTypeCode.Byte || constructor.RemainingBytes != 0)
+                throw new BadImageFormatException("expected (string, byte[]) compiler carrier constructor");
+            var payload = Decode(name, attribute.Value);
+            var declaration = _md.GetMethodDefinition(method);
+            return DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!,
+                declaration.GetGenericParameters().Count, _md.GetString(declaration.Name) == ".ctor");
+        }
+        catch (BadImageFormatException e)
+        {
+            throw new InvalidDataException($"malformed [{name}] carrier: {e.Message}", e);
+        }
+
+        (BlobHandle Signature, StringHandle Name) MethodConstructor(MethodDefinitionHandle handle)
+        {
+            var row = _md.GetMethodDefinition(handle);
+            return (row.Signature, row.Name);
+        }
+        (BlobHandle Signature, StringHandle Name) MemberConstructor(MemberReferenceHandle handle)
+        {
+            var row = _md.GetMemberReference(handle);
+            return (row.Signature, row.Name);
         }
     }
 

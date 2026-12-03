@@ -436,6 +436,7 @@ static partial class NullableRepresentationDemand
         });
         var stamped = source;
         RoundtripMetadata.CompleteMetadata(stamped, runtimeMode: false);
+        RoundtripMetadata.FinalizeDeclarationIdentities(stamped, runtimeMode: false);
         var owner = ((BirGraphValue)stamped.Types.Value[0]).ToDom();
         var method = stamped.Methods.Value[0].ToDom();
 
@@ -447,12 +448,15 @@ static partial class NullableRepresentationDemand
             return BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, Convert.FromBase64String(bytes));
         }
         var typePayload = Payload(owner, "KotlinSupertypesAttribute");
-        var methodPayload = Payload(method, "KotlinDeclarationIdentityAttribute");
+        var methodBytes = ((JsonArray)method["attrs"]).OfType<JsonObject>().Single(attr =>
+            TypeJson.OwnerName(attr["attr"]) == DeclarationIdentityCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
+        var methodPayload = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, Convert.FromBase64String(methodBytes),
+            frame.PhysicalArity, constructor: false);
         if (!JsonNode.DeepEquals(typePayload[NullableRepresentationFrame.MetadataKey], frame.ToJson())
             || typePayload["bounds"] == null
-            || !JsonNode.DeepEquals(methodPayload[NullableRepresentationFrame.MetadataKey], frame.ToJson())
-            || TypeJson.Read(methodPayload["signature"]["ret"]) != sourceResult
-            || methodPayload["signature"]["params"] is not JsonArray { Count: 0 }
+            || !JsonNode.DeepEquals(methodPayload.NullableFrame?.ToJson(), frame.ToJson())
+            || methodPayload.Signature?.ReturnType != sourceResult
+            || methodPayload.Signature?.Parameters.Length != 0
             || owner[KotlinSupertypesRecord.PreKey] != null || method[NullableRepresentationTypes.MethodFrameKey] != null)
             throw new InvalidOperationException("Nullable representation metadata lost source facts or leaked transient frames");
         RoundtripMetadata.PrepareMetadata(runtime, runtimeMode: true, (_, _, actualMethod, pending) => {
@@ -461,6 +465,7 @@ static partial class NullableRepresentationDemand
         });
         var stripped = runtime;
         RoundtripMetadata.CompleteMetadata(stripped, runtimeMode: true);
+        RoundtripMetadata.FinalizeDeclarationIdentities(stripped, runtimeMode: true);
         var runtimeOwner = (BirClassDefinition)stripped.Types.Value[0];
         var runtimeMethod = stripped.Methods.Value[0];
         if (runtimeOwner.KotlinSupertypesPre.IsPresent || runtimeOwner.RoundtripSupertypesPre.IsPresent

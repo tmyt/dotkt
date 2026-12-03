@@ -35,9 +35,6 @@ static partial class RoundtripMetadata
                 if (!constructor.RoundtripMetadataPending.OrDefault()) continue;
                 constructor.RoundtripMetadataPending = default;
                 if (runtimeMode) constructor.Attrs = RuntimeAttributes(constructor.Attrs);
-                constructor.Attrs = StampIdentity(constructor.Attrs, constructor.RoundtripDeclarationIdentity.OrDefault(),
-                    runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
-                constructor.RoundtripDeclarationIdentity = default;
                 Parameters(constructor.Params.OrEmpty());
             }
         }
@@ -49,7 +46,6 @@ static partial class RoundtripMetadata
             {
                 if (!method.RoundtripMetadataPending.OrDefault()) continue;
                 method.RoundtripMetadataPending = default;
-                int? identityPosition = null;
                 if (runtimeMode)
                 {
                     method.RetKotlinType = default;
@@ -61,12 +57,13 @@ static partial class RoundtripMetadata
                     method.Mods = RemoveExtensionRole(method.Mods, preserveEmpty: method.RoundtripSuspend.IsPresent);
                     method.Attrs = RuntimeAttributes(method.Attrs);
                     method.RetAttrs = RuntimeAttributes(method.RetAttrs);
+                    if (method.RoundtripDeclarationIdentity.OrDefault() is { } identity)
+                    {
+                        identity.NullableWitnessIndices = default;
+                        identity.NullableRepresentationFrame = default;
+                    }
                 }
-                else identityPosition = StampMethodMetadata(method);
-                method.Attrs = StampIdentity(method.Attrs, method.RoundtripDeclarationIdentity.OrDefault(),
-                    runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.Value,
-                    insertAt: identityPosition);
-                method.RoundtripDeclarationIdentity = default;
+                else StampMethodMetadata(method);
                 method.RoundtripMethodBounds = default;
                 method.RoundtripSuspend = default;
                 Parameters(method.Params.OrEmpty());
@@ -171,9 +168,7 @@ static partial class RoundtripMetadata
         }
     }
 
-    // Identity is ordered after the original attributes, lateinit, bounds and
-    // inner-factory carriers, before property/function/inline carriers.
-    static int StampMethodMetadata(BirFunctionDeclaration method)
+    static void StampMethodMetadata(BirFunctionDeclaration method)
     {
         var attributes = method.Attrs;
         if (method.Lateinit.OrDefault()) { attributes = Add(attributes, HeaderMarker(AKLateinit)); method.Lateinit = default; }
@@ -184,7 +179,6 @@ static partial class RoundtripMetadata
             attributes = Add(attributes, HeaderCarrier(AKInnerConstructorFactory, method.ExistentialInnerConstructorFactory.Value, EmbeddedBirMessagePack.WriteBirInnerConstructorFactory));
             method.ExistentialInnerConstructorFactory = default;
         }
-        var identityPosition = attributes.OrEmpty().Length;
         if (method.KotlinPropertyAccessorCarrier.HasValue)
         {
             if (!attributes.OrEmpty().Any(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name == AKPropertyAccessor))
@@ -198,9 +192,7 @@ static partial class RoundtripMetadata
         {
             flags |= 8;
             // Removing only low-priority entries retains an explicitly empty vector.
-            var removedBefore = attributes.OrEmpty().Take(identityPosition).Count(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name == SourceLowPriority);
             attributes = attributes.Value.Where(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name != SourceLowPriority).ToArray();
-            identityPosition -= removedBefore;
         }
         if (flags != 0) attributes = Add(attributes, HeaderMarker(AKFunction, "System.Int32", flags));
         if (method.SuspendResult.HasValue)
@@ -229,12 +221,35 @@ static partial class RoundtripMetadata
         if (method.NullableGenericRet.HasValue) { returns.Add(TypeCarrier(AKNullableGen, method.NullableGenericRet.Value)); method.NullableGenericRet = default; }
         if (method.CollIdentityRet.HasValue) { returns.Add(TypeCarrier(AKCollIdentity, method.CollIdentityRet.Value)); method.CollIdentityRet = default; }
         if (returns.Count != 0) method.RetAttrs = method.RetAttrs.OrEmpty().Concat(returns).ToArray();
-        return identityPosition;
+    }
+
+    internal static void FinalizeDeclarationIdentities(BirFileDeclaration file, bool runtimeMode)
+    {
+        Methods(file.Methods.OrEmpty());
+        foreach (var type in file.Types.OrEmpty())
+        {
+            Methods(type.Methods.OrEmpty());
+            foreach (var constructor in type.Ctors.OrEmpty())
+            {
+                constructor.Attrs = StampIdentity(constructor.Attrs, constructor.RoundtripDeclarationIdentity.OrDefault(),
+                    runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
+                constructor.RoundtripDeclarationIdentity = default;
+            }
+        }
+
+        void Methods(BirFunctionDeclaration[] methods)
+        {
+            foreach (var method in methods)
+            {
+                method.Attrs = StampIdentity(method.Attrs, method.RoundtripDeclarationIdentity.OrDefault(),
+                    runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
+                method.RoundtripDeclarationIdentity = default;
+            }
+        }
     }
 
     static OptionalField<BirAttribute[]> StampIdentity(OptionalField<BirAttribute[]> attributes,
-        BirRoundtripDeclarationIdentity identity, bool runtimeMode, bool constructor, int physicalArity, string physicalName,
-        int? insertAt = null)
+        BirRoundtripDeclarationIdentity identity, bool runtimeMode, bool constructor, int physicalArity, string physicalName)
     {
         if (identity?.DeclarationId.HasValue != true)
         {
@@ -248,35 +263,18 @@ static partial class RoundtripMetadata
             if (identity.NullableRepresentationFrame.Value.PhysicalArity != physicalArity)
                 throw new InvalidOperationException("Nullable representation frame does not match emitted declaration arity");
         }
-        var carrier = PlacementCarrier(AKDeclarationIdentity, BirCarrier.EncodeMetadata(identity,
-            (ref MessagePackWriter writer, BirRoundtripDeclarationIdentity value) => {
-                var source = !runtimeMode && !constructor;
-                var allocated = value.DeclarationSignatureAllocation.OrDefault();
-                var primary = constructor && value.ConstructorPrimary.HasValue;
-                var name = !runtimeMode && constructor ? ".ctor" : value.DeclarationSourceName.Value;
-                // The MethodDef owns its actual name. Only a distinct Kotlin spelling needs a carrier field.
-                var renamed = name != physicalName;
-                writer.WriteMapHeader(1 + (renamed ? 1 : 0) + (allocated ? 1 : 0) + (primary ? 1 : 0) + (source ?
-                    (value.DeclarationSemanticSignature.HasValue ? 1 : 0) + (value.SemanticReifiedIndices.HasValue ? 1 : 0)
-                    + (value.NullableWitnessIndices.HasValue ? 1 : 0) + (value.ReflectedWitnessIndices.HasValue ? 1 : 0)
-                    + (value.NullableRepresentationFrame.HasValue ? 1 : 0) : 0));
-                writer.Write("id"); IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
-                if (renamed) { writer.Write("name"); IrMessagePack.WriteString(ref writer, name); }
-                if (allocated) { writer.Write("signatureAllocation"); writer.Write(true); }
-                if (primary) { writer.Write("constructorPrimary"); writer.Write(value.ConstructorPrimary.Value); }
-                if (!source) return;
-                if (value.DeclarationSemanticSignature.HasValue) {
-                    writer.Write("signature"); SourceDeclarationSignature.WriteMessagePack(ref writer, value.DeclarationSemanticSignature.Value, 1);
-                }
-                if (value.SemanticReifiedIndices.HasValue) SourceTypeFacts.WriteIndices(ref writer, "reified", value.SemanticReifiedIndices.Value);
-                if (value.NullableWitnessIndices.HasValue) SourceTypeFacts.WriteIndices(ref writer, "nullableWitness", value.NullableWitnessIndices.Value);
-                if (value.ReflectedWitnessIndices.HasValue) SourceTypeFacts.WriteIndices(ref writer, "reflectedWitness", value.ReflectedWitnessIndices.Value);
-                if (value.NullableRepresentationFrame.HasValue) {
-                    writer.Write(NullableRepresentationFrame.MetadataKey); SourceTypeFacts.WriteFrame(ref writer, value.NullableRepresentationFrame.Value);
-                }
-            }));
-        if (insertAt is not int index) return Add(attributes, carrier);
-        return attributes.OrEmpty().Take(index).Append(carrier).Concat(attributes.OrEmpty().Skip(index)).ToArray();
+        var source = !runtimeMode && !constructor;
+        var name = !runtimeMode && constructor ? ".ctor" : identity.DeclarationSourceName.Value;
+        var signature = source ? identity.DeclarationSemanticSignature.OrDefault() : null;
+        var record = new DeclarationIdentityMetadata(identity.DeclarationId.Value, name != physicalName ? name : null,
+            identity.DeclarationSignatureAllocation.OrDefault(),
+            constructor && identity.ConstructorPrimary.HasValue ? identity.ConstructorPrimary.Value : null,
+            signature is null ? null : new(signature.Parameters.ToArray(), signature.Return),
+            source ? identity.SemanticReifiedIndices.OrDefault() : null,
+            source ? identity.NullableWitnessIndices.OrDefault() : null,
+            source ? identity.ReflectedWitnessIndices.OrDefault() : null,
+            source ? identity.NullableRepresentationFrame.OrDefault() : null);
+        return Add(attributes, PlacementCarrier(AKDeclarationIdentity, DeclarationIdentityCodec.Encode(record)));
     }
 
     static OptionalField<BirAttribute[]> StampSlotPrefix(OptionalField<BirAttribute[]> attributes,
