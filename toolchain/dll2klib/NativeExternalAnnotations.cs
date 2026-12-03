@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Metadata;
 using DotKt.Bir;
@@ -81,15 +82,14 @@ internal sealed partial class AssemblyScanner
             signature.ReadCompressedInteger() == 0;
     }
 
-    private readonly Dictionary<(MetadataReader, TypeDefinitionHandle), NativeAnnotationValues.EnumDefinition?> _externalAnnotationEnums = new();
+    private readonly ConcurrentDictionary<(MetadataReader, TypeDefinitionHandle), NativeAnnotationValues.EnumDefinition?> _externalAnnotationEnums = new();
 
     private NativeAnnotationValues.EnumDefinition? ExternalAnnotationEnum(MetadataReader reader, EntityHandle handle)
     {
         if (handle.Kind is not (HandleKind.TypeDefinition or HandleKind.TypeReference) ||
             !_publicTypeCatalog.TryResolveDefinition(reader, handle, out var type)) return null;
-        var key = (type.Reader, type.Handle);
-        if (_externalAnnotationEnums.TryGetValue(key, out var cached)) return cached;
-        return _externalAnnotationEnums[key] = ReadExternalAnnotationEnum(type);
+        return _externalAnnotationEnums.GetOrAdd((type.Reader, type.Handle),
+            static (_, definition) => ReadExternalAnnotationEnum(definition), type);
     }
 
     private static NativeAnnotationValues.EnumDefinition? ReadExternalAnnotationEnum(ResolvedTypeDefinition type)

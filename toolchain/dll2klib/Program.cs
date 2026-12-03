@@ -2179,10 +2179,10 @@ internal sealed partial class AssemblyScanner : IDisposable
         if ((_hiddenAnnotationDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
         result.ClassAnnotation.Add(ClrExternalAnnotation(names, handle));
-        if (kotlinAbi)
-            result.ClassAnnotation.Add(NativeKotlinTypeAnnotations(handle, names));
         if (isAnnotation)
             result.ClassAnnotation.Add(KotlinMarkerAnnotations(handle, names));
+        if (kotlinAbi)
+            ApplyNativeKotlinTypeAnnotations(handle, names, result);
         result.Flags |= 1;
         if (_sourceViews.View(_definitionPath, ExactMetadataTypeName(handle)) is { } sourceView)
             result.Supertype.Add(signatures.NamedType(sourceView));

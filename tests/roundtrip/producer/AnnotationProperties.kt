@@ -21,6 +21,7 @@ annotation class CallbackMarker
 
 @RequiresOptIn(message = "Preview API", level = RequiresOptIn.Level.ERROR)
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
+@DeclarationSite("preview marker")
 annotation class PreviewMarker
 
 @RequiresOptIn(level = RequiresOptIn.Level.WARNING)
@@ -54,7 +55,7 @@ annotation class ImportedSerialTag
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.CLASS, AnnotationTarget.CONSTRUCTOR, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY,
     AnnotationTarget.FIELD, AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER,
-    AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.TYPE_PARAMETER)
+    AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.TYPE_PARAMETER, AnnotationTarget.ANNOTATION_CLASS)
 @Repeatable
 annotation class DeclarationSite(val value: String)
 
@@ -95,6 +96,14 @@ class ExternalClassTokenAnnotationSite
 @System.ObsoleteAttribute(DiagnosticId = "ANNOTATION0001")
 @DeclarationSite("after external")
 class ExternalAnnotationSite
+
+@OptIn(ExperimentalUnsignedTypes::class)
+@RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute(RoundtripPropertyInterop.AnnotationChoice.Unique, Bytes = [])
+class NativeNamedEmptyArrayAnnotationSite
+
+@OptIn(ExperimentalUnsignedTypes::class)
+@RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute(RoundtripPropertyInterop.AnnotationChoice.Unique, Bytes = [7u])
+class NativeNamedSingleByteAnnotationSite
 
 @System.Diagnostics.Tracing.EventAttribute(17, Level = System.Diagnostics.Tracing.EventLevel.Warning)
 fun namedEnumAnnotation() {}

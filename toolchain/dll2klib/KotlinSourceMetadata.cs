@@ -250,7 +250,7 @@ internal sealed class KotlinSourceMetadata
         return restored;
     }
 
-    private static void Add(RepeatedField<Annotation> target, SourceAnnotationSite site, NameTable names)
+    internal static void Add(RepeatedField<Annotation> target, SourceAnnotationSite site, NameTable names)
     {
         // The source record is authoritative for its annotations, including repeatable applications.
         // Preserve unrelated compiler bindings already projected onto this declaration.

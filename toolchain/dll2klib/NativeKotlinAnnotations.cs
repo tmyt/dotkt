@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection.Metadata;
 using System.Reflection;
 using DotKt.Bir;
@@ -5,19 +6,22 @@ using DotKt.Klib.Metadata;
 
 internal sealed partial class AssemblyScanner
 {
-    private IEnumerable<Annotation> NativeKotlinTypeAnnotations(TypeDefinitionHandle handle, NameTable names)
+    private void ApplyNativeKotlinTypeAnnotations(TypeDefinitionHandle handle, NameTable names, Class target)
     {
-        if (NativeAnnotationClassifier(handle) is not { } owner) yield break;
+        if (NativeAnnotationClassifier(handle) is not { } owner) return;
         var site = _sourceMetadata.ClassDeclarationSite(owner);
-        if (site is { NativeOrder: null }) yield break;
+        if (site is { NativeOrder: null }) return;
         var native = ReadNativeAnnotationRows(handle, site);
-        var source = site == null ? native : KotlinSourceMetadata.RestoreNativeOrder(site, native.ToArray());
-        foreach (var annotation in source) yield return KotlinSourceMetadata.ReadAnnotation(annotation, names);
+        if (site == null)
+            target.ClassAnnotation.Add(native.Select(annotation => KotlinSourceMetadata.ReadAnnotation(annotation, names)));
+        else
+            KotlinSourceMetadata.Add(target.ClassAnnotation,
+                site with { Annotations = KotlinSourceMetadata.RestoreNativeOrder(site, native.ToArray()) }, names);
     }
 
     private Dictionary<string, MethodDefinitionHandle>? _nativeAnnotationMethods;
     private ILookup<(string Package, string Path), TypeDefinitionHandle>? _nativeAnnotationTypes;
-    private readonly Dictionary<TypeDefinitionHandle, NativeAnnotationValues.EnumDefinition?> _nativeAnnotationEnums = new();
+    private readonly ConcurrentDictionary<TypeDefinitionHandle, NativeAnnotationValues.EnumDefinition?> _nativeAnnotationEnums = new();
     private ILookup<string, TypeDefinitionHandle>? _nativeAnnotationLiteralTypes;
 
     private void ReadNativeFieldPropertyAnnotations(Property target, TypeDefinitionHandle owner, FieldDefinitionHandle field,
@@ -290,16 +294,17 @@ internal sealed partial class AssemblyScanner
 
     private NativeAnnotationValues.EnumDefinition? NativeAnnotationEnum(EntityHandle type)
     {
-        if (type.Kind != HandleKind.TypeDefinition) return null;
-        var handle = (TypeDefinitionHandle)type;
-        if (_nativeAnnotationEnums.TryGetValue(handle, out var known)) return known;
-        NativeAnnotationValues.EnumDefinition? result = null;
+        return type.Kind == HandleKind.TypeDefinition
+            ? _nativeAnnotationEnums.GetOrAdd((TypeDefinitionHandle)type, ReadNativeAnnotationEnum) : null;
+    }
+
+    private NativeAnnotationValues.EnumDefinition? ReadNativeAnnotationEnum(TypeDefinitionHandle handle)
+    {
         if (NativeAnnotationClassifier(handle) is { } classifier &&
             IsSystemType(_md.GetTypeDefinition(handle).BaseType, "System", "Enum") &&
             _attrs.ReadBasicEnum(handle) is { } @enum)
-            result = new(classifier, NativeAnnotationValues.EnumStorage(@enum.Underlying),
+            return new(classifier, NativeAnnotationValues.EnumStorage(@enum.Underlying),
                 @enum.Entries.ToDictionary(entry => entry.PhysicalValue, entry => entry.Name, StringComparer.Ordinal));
-        _nativeAnnotationEnums.Add(handle, result);
-        return result;
+        return null;
     }
 }

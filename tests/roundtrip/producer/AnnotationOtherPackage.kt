@@ -1,0 +1,7 @@
+package roundtrip.annotationotherpackage
+
+import roundtrip.annotationproperties.AnnotationChoice
+import roundtrip.annotationproperties.ImportedChoices
+
+@ImportedChoices(AnnotationChoice.FIRST, [AnnotationChoice.SECOND])
+class OtherPackageAnnotationSite

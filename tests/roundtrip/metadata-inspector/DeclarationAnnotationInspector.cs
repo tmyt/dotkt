@@ -57,6 +57,12 @@ internal static class DeclarationAnnotationInspector
         Check(nativeClass.ClassAnnotation.Where(annotation => Classifier(nativeFragment, annotation.Id) == Package + ".DeclarationSite")
             .Select(annotation => Name(nativeFragment, annotation.Argument.Single().Value.StringValue))
             .SequenceEqual(new[] { "first native class", "second native class" }), "KLIB changed native repeatable annotation order");
+        var (markerFragment, marker) = ClassInKlib("PreviewMarker");
+        var markers = marker.ClassAnnotation.Select(annotation => Classifier(markerFragment, annotation.Id)).ToArray();
+        Check(markers.Count(name => name == "kotlin.annotation.Target") == 1 &&
+            markers.Count(name => name == "kotlin.RequiresOptIn") == 1,
+            "native and source-only applications must not duplicate projected annotation markers");
+        RequireSite(markerFragment, marker.ClassAnnotation, "preview marker");
         var (arrayFragment, arrayClass) = ClassInKlib("NativeArrayAnnotationSite");
         var array = arrayClass.ClassAnnotation.Single(annotation => Classifier(arrayFragment, annotation.Id) == Package + ".ImportedArrays");
         Check(Name(arrayFragment, array.Argument.Single(arg => Name(arrayFragment, arg.NameId) == "names")
@@ -72,6 +78,12 @@ internal static class DeclarationAnnotationInspector
             Name(choiceFragment, single.EnumValueId) == "SECOND" &&
             many.Select(value => Name(choiceFragment, value.EnumValueId)).SequenceEqual(new[] { "FIRST", "SECOND" }),
             "KLIB lost native enum arguments or their classifier");
+        var (otherFragment, otherClass) = fragments.SelectMany(f => f.Class.Select(c => (f, c))).Single(item =>
+            Classifier(item.f, item.c.FqName) == "roundtrip.annotationotherpackage.OtherPackageAnnotationSite");
+        var otherChoices = otherClass.ClassAnnotation.Single(annotation =>
+            Classifier(otherFragment, annotation.Id) == Package + ".ImportedChoices");
+        Check(Name(otherFragment, otherChoices.Argument.Single(arg => Name(otherFragment, arg.NameId) == "single").Value.EnumValueId)
+            == "FIRST", "KLIB lost shared enum annotation data in the second package");
         var (classTokenFragment, classTokenClass) = ClassInKlib("NativeClassTokenAnnotationSite");
         var classTokens = classTokenClass.ClassAnnotation.Single(annotation =>
             Classifier(classTokenFragment, annotation.Id) == Package + ".ImportedClassTokens");
@@ -104,6 +116,20 @@ internal static class DeclarationAnnotationInspector
             Name(externalFragment, obsolete.Argument.Single().Value.StringValue) == "ANNOTATION0001" &&
             Name(externalFragment, last.Argument.Single().Value.StringValue) == "after external",
             "KLIB lost the CLR constructor or named attribute argument, or changed annotation order");
+        const string nativeArguments = "RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute";
+        void CheckVector(string target, long[] expected)
+        {
+            var (vectorFragment, vectorClass) = ClassInKlib(target);
+            var application = vectorClass.ClassAnnotation.Single(annotation =>
+                Classifier(vectorFragment, annotation.Id) == nativeArguments);
+            Check(Name(vectorFragment, application.Argument.Single(arg =>
+                    Name(vectorFragment, arg.NameId) == "choice").Value.EnumValueId) == "Unique" &&
+                application.Argument.Single(arg => Name(vectorFragment, arg.NameId) == "Bytes").Value.ArrayElement
+                    .Select(value => value.IntValue).SequenceEqual(expected),
+                "KLIB lost an empty/single-byte named vector");
+        }
+        CheckVector("NativeNamedEmptyArrayAnnotationSite", []);
+        CheckVector("NativeNamedSingleByteAnnotationSite", [7]);
         var (eventFragment, eventFunction) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
             .Single(item => Name(item.f, item.fn.Name) == "namedEnumAnnotation");
         var eventAnnotation = eventFunction.FunctionAnnotation.Single(annotation =>
@@ -337,6 +363,19 @@ internal static class DeclarationAnnotationInspector
         Check(externalSite is { NativeOrder: [0, -2, -2, 1], Annotations.Length: 0,
             NativeExternal: [{ Type: "System.CLSCompliantAttribute" }, { Type: "System.ObsoleteAttribute" }] },
             "external fixed and named arguments must not be copied into Kotlin metadata");
+        const string nativeArguments = "RoundtripPropertyInterop.NativeAnnotationArgumentsAttribute";
+        SourceAnnotationSite VectorSite(string name)
+        {
+            var type = Find(name);
+            Check(md.GetCustomAttributes(type).Any(row => AttributeName(row) == "NativeAnnotationArgumentsAttribute"),
+                "named vector application is not a CLR attribute row");
+            return sourceRecords.Single(record => record.Classifier is { PackageName: Package } classifier &&
+                classifier.Name == name).Sites.Single(site => site.Site == "declaration");
+        }
+        Check(new[] { "NativeNamedEmptyArrayAnnotationSite", "NativeNamedSingleByteAnnotationSite" }
+            .All(name => VectorSite(name) is { NativeOrder: [-2], Annotations.Length: 0,
+                NativeExternal: [{ Type: nativeArguments, Occurrence: 0 }] }),
+            "native named arrays must not be copied into Kotlin metadata");
         const string eventType = "System.Diagnostics.Tracing.EventAttribute";
         var eventMethod = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetMethods()
             .Select(md.GetMethodDefinition).Single(method => md.StringComparer.Equals(method.Name, "namedEnumAnnotation"));

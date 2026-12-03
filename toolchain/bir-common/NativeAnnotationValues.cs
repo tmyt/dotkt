@@ -190,7 +190,9 @@ internal static class NativeAnnotationValues
         if (!slot.Supported) return null;
         if (!slot.Array) return ReadElement(slot, ref blob, typeToken);
         var count = blob.ReadInt32();
-        if (count < 0 || count > blob.RemainingBytes - 2) return null;
+        // Every element consumes at least one byte. The enclosing grammar
+        // reads its own trailer; a final named vector has no trailer at all.
+        if (count < 0 || count > blob.RemainingBytes) return null;
         var values = new SourceAnnotationValue[count];
         for (var index = 0; index < values.Length; index++)
         {
