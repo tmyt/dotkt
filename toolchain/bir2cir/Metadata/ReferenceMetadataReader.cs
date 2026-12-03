@@ -590,8 +590,8 @@ static class ReferenceMetadataReader
                     }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     if (HasAttribute(type.GetCustomAttributesData(), RestrictsSuspensionAttr)) metadata.RestrictsSuspensionTypes.Add(ownerFqn);
-                    var isFileClass = HasAttribute(type.GetCustomAttributesData(), KotlinFileClassAttr);
-                    if (dotKtAuthored && isFileClass)
+                    var isFileClass = dotKtAuthored && HasTrustedMarker(type, asm, KotlinFileClassAttr);
+                    if (isFileClass)
                         metadata.FileClassOwners.Add(StripGenericArity(DottedFqn(ownerFqn)));
                     if (dotKtAuthored)
                         IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
@@ -1204,7 +1204,7 @@ static class ReferenceMetadataReader
         {
             return asm.GetCustomAttributesData().Any(c =>
                 c.AttributeType.FullName == DotKtAssemblyMarkerAttr
-                && NativeAnnotationValues.IsPrimitiveAssembly(c.AttributeType.Assembly.GetName().Name)
+                && MetadataAttributes.IsAssemblyMarkerScope(c.AttributeType.Assembly.GetName())
                 && c.ConstructorArguments.Count == 2
                 && c.ConstructorArguments[0].Value as string == DotKtAssemblyMarkerKey
                 && c.ConstructorArguments[1].Value as string == DotKtAssemblyMarkerValue);

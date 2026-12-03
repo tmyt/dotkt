@@ -8,10 +8,12 @@ sealed partial class CirTypeReferences
 {
     readonly Action<string> UseLocalType;
     readonly Action<TypeNode> typeUse;
+    readonly bool includeBodies;
 
-    internal CirTypeReferences(Action<string> useLocalType)
+    internal CirTypeReferences(Action<string> useLocalType, bool includeBodies)
     {
         UseLocalType = useLocalType;
+        this.includeBodies = includeBodies;
         typeUse = type =>
         {
             if (type is TypeNode.Fqn { Assembly: null } nominal)

@@ -30,6 +30,10 @@ public sealed partial record CirFileDeclaration
     CirField[] ICirContainer.DeclaredFields => Fields;
     CirProperty[] ICirContainer.DeclaredProperties => Properties.OrEmpty();
 
+    public CirFileDeclaration ReferenceView() => Types.Any(type => type.ImplementationOnly.OrDefault())
+        ? this with { Types = Types.Where(type => !type.ImplementationOnly.OrDefault()).ToArray() }
+        : this;
+
     public static HashSet<string> MaterializedFileClasses(IReadOnlyList<CirFileDeclaration> files)
     {
         var enclosing = files.SelectMany(file => file.Types)

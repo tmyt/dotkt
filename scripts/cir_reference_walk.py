@@ -12,6 +12,7 @@ def generate(definitions, model_type, non_null_field):
     type_refs = {"type", *(reference(variant) for variant in definitions["type"]["oneOf"])}
     intrinsic = {*type_refs, "memberRef"}
     node_roles = {"cirStatementNode", "cirExpressionNode"}
+    body_refs = {*node_roles, "cirExecutable", "cirStatementList", "cirExpressionList", "cirExpression"}
 
     def references(shape):
         if not isinstance(shape, dict):
@@ -76,6 +77,8 @@ def generate(definitions, model_type, non_null_field):
     for key in pending:
         shape = definitions[key]
         lines += ["", f"    void Visit_{key}({clr_type(key)} value)", "    {"]
+        if key == "cirExecutable":
+            lines += ["        if (!includeBodies) return;"]
         if "properties" not in shape and "oneOf" in shape:
             lines += ["        switch (value)", "        {"]
             for arm in shape["oneOf"]:
@@ -93,10 +96,18 @@ def generate(definitions, model_type, non_null_field):
                 if not any(ref in live for ref in references(field)):
                     continue
                 prop = "value." + field.get("x-dotkt-csharp-name", name[0].upper() + name[1:])
+                is_declaration = shape.get("x-dotkt-model", {}).get("domain") == "cirDeclarations"
+                body_only = is_declaration and (
+                    reference(non_null_field(field)) in body_refs
+                    or key == "cirConstructor" and name in {"baseCtorRef", "delegationSig"}
+                )
                 if key == "cirAttributeApplication" and name == "attr":
                     lines += ["        if (value.AttrExternal != true && value.Attr is TypeNode.Fqn attr) UseLocalType(attr.Name);"]
                 elif name in shape.get("required", []):
-                    lines += visit_shape(field, prop, "        ")
+                    if body_only:
+                        lines += ["        if (includeBodies)"] + visit_shape(field, prop, "            ")
+                    else:
+                        lines += visit_shape(field, prop, "        ")
                 else:
                     # CIR declarations and executable nodes use OptionalField.
                     # Attribute application records (outside these domains) use CLR nulls.
@@ -104,7 +115,8 @@ def generate(definitions, model_type, non_null_field):
                         "cirDeclarations", "cirExecutable", "cirExecutableValues",
                     }
                     if optional:
-                        lines += [f"        if ({prop}.HasValue)"] + visit_shape(field, prop + ".Value", "            ")
+                        guard = "includeBodies && " if body_only else ""
+                        lines += [f"        if ({guard}{prop}.HasValue)"] + visit_shape(field, prop + ".Value", "            ")
                     else:
                         lines += [f"        if ({prop} is {{ }} {name})"] + visit_shape(field, name, "            ")
         lines += ["    }"]

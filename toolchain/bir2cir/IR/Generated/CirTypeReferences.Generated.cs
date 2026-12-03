@@ -36,7 +36,7 @@ sealed partial class CirTypeReferences
         foreach (var item0 in value.Params)
             Visit_cirParameter(item0);
         VisitType(value.Ret);
-        if (value.Body.HasValue)
+        if (includeBodies && value.Body.HasValue)
             Visit_cirStatementList(value.Body.Value);
         if (value.TypeParams.HasValue)
             foreach (var item0 in value.TypeParams.Value)
@@ -69,7 +69,7 @@ sealed partial class CirTypeReferences
     void Visit_cirField(CirField value)
     {
         VisitType(value.Type);
-        if (value.Init.HasValue)
+        if (includeBodies && value.Init.HasValue)
             Visit_cirExpression(value.Init.Value);
         if (value.Constant.HasValue)
             Visit_cirAttributeArgument(value.Constant.Value);
@@ -244,20 +244,21 @@ sealed partial class CirTypeReferences
     {
         foreach (var item0 in value.Params)
             Visit_cirParameter(item0);
-        if (value.BaseArgs.HasValue)
+        if (includeBodies && value.BaseArgs.HasValue)
             Visit_cirExpressionList(value.BaseArgs.Value);
-        if (value.ThisArgs.HasValue)
+        if (includeBodies && value.ThisArgs.HasValue)
             Visit_cirExpressionList(value.ThisArgs.Value);
-        if (value.DelegationSig.HasValue)
+        if (includeBodies && value.DelegationSig.HasValue)
             foreach (var item0 in value.DelegationSig.Value)
                 VisitType(item0);
-        Visit_cirStatementList(value.Body);
-        if (value.BaseCtorRef.HasValue)
+        if (includeBodies)
+            Visit_cirStatementList(value.Body);
+        if (includeBodies && value.BaseCtorRef.HasValue)
             Visit_memberRef(value.BaseCtorRef.Value);
         if (value.Attrs.HasValue)
             foreach (var item0 in value.Attrs.Value)
                 Visit_cirAttributeApplication(item0);
-        if (value.PreStmts.HasValue)
+        if (includeBodies && value.PreStmts.HasValue)
             Visit_cirStatementList(value.PreStmts.Value);
     }
 
@@ -288,6 +289,7 @@ sealed partial class CirTypeReferences
 
     void Visit_cirExecutable(CirNode value)
     {
+        if (!includeBodies) return;
         switch (value)
         {
             case CirVariable node:

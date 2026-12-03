@@ -384,7 +384,22 @@ internal sealed class MetadataAttributes
         HasAssemblyMetadata("DotKt.Compiler", "metadata-v1", type =>
             type.Kind == HandleKind.TypeReference &&
             _md.GetTypeReference((TypeReferenceHandle)type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-            NativeAnnotationValues.IsPrimitiveAssembly(_md.GetString(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name)));
+            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName()));
+
+    // AssemblyMetadataAttribute may resolve through a reference facade or to
+    // CoreLib. A same-named assembly with a different identity defines a different attribute.
+    internal static bool IsAssemblyMarkerScope(AssemblyName assembly)
+    {
+        ReadOnlySpan<byte> token = assembly.GetPublicKeyToken();
+        return assembly.Name switch
+        {
+            "System.Runtime" => token is [0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a],
+            "System.Private.CoreLib" => token is [0x7c, 0xec, 0x85, 0xd7, 0xbe, 0xa7, 0x79, 0x8e],
+            "netstandard" => token is [0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51],
+            "mscorlib" => token is [0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89],
+            _ => false,
+        };
+    }
 
     internal bool HasStandardLibraryMarker(Func<EntityHandle, bool>? markerType = null) =>
         HasAssemblyMetadata("DotKt.LibraryKind", "stdlib", markerType);
