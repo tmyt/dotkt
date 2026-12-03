@@ -7,6 +7,25 @@ namespace DotKt.Bir;
 // value identify the same Kotlin constant without any other declaration facts.
 internal static class NativeAnnotationValues
 {
+    internal static (string Package, string Path) OwnerKey(SourceClassifier owner) =>
+        (owner.PackageName, string.Join('.', owner.OwnerPath.Append(owner.Name)));
+
+    internal static (int Physical, int Source)? ClassTypeParameter(int ordinal, int physicalArity,
+        int capturedPrefix, NullableRepresentationFrame? frame)
+    {
+        if (ordinal < 0) return null;
+        if (frame == null)
+        {
+            var index = capturedPrefix + ordinal;
+            return index < physicalArity ? (index, index) : null;
+        }
+        return Enumerable.Range(capturedPrefix, physicalArity - capturedPrefix)
+            .Select(index => (Physical: index, Source: frame.SourceIndex(index)))
+            .Where(slot => slot.Source != null).OrderBy(slot => slot.Source)
+            .Select(slot => ((int Physical, int Source)?)(slot.Physical, slot.Source!.Value))
+            .ElementAtOrDefault(ordinal);
+    }
+
     // PersistedAssemblyBuilder translates these into flags/layout data rather
     // than CustomAttribute rows. Apply the same row selection on both sides.
     internal static bool HasCustomAttributeRow(HandleKind owner, string name) => owner switch

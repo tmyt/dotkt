@@ -162,11 +162,14 @@ internal fun BirEmitter.sourceStaticPropertyFields(klass: IrClass): List<BirFiel
 			val v = if (routed) "private" else visOf(p)
 			val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
 			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
+			val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				kotlinStatic = true.takeIf { isKotlinStaticProperty(p) }, init = init?.let { BirField.Value(it) } ?: BirField.Null,
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly, isConst = true.takeIf { p.isConst },
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
-				isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs)
+				isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
+				annotationBackingGetter = annotationGetter,
+				annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" })
 		}
 
 /**
@@ -1069,14 +1072,20 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		val readOnly = true.takeIf { !routed && (!p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p))) }
 		val attrs = sourceAttributes(if (routed || klass.declaresClrClassAbi()) bf.annotations
 			else bf.annotations + propertyBindingAnnotations(p))
+		val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
-			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs)
+			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
+			annotationBackingGetter = annotationGetter,
+			annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" })
 	}
 	// Standalone frontend-synthesized fields (chiefly class-delegation storage) follow the same instance-initializer
 	// expansion below as property backing fields.
 	return propertyFields + syntheticInstanceStorageFields(klass)
 }
+
+internal fun BirEmitter.annotatedBackingGetter(property: IrProperty, routed: Boolean, attrs: List<BirAttribute>): String? =
+	if (routed && attrs.isNotEmpty()) property.getter?.let { declarationIdForPhysicalAllocation(it) } else null
 
 /** Frontend-owned instance storage not associated with a Kotlin property, chiefly a `by`-delegation receiver. */
 private fun BirEmitter.syntheticInstanceStorageFields(klass: IrClass): List<BirFieldDeclaration> =

@@ -99,6 +99,10 @@ internal object SourceMetadataJson {
             }
             sb.append(']')
         }
+        value.nativeField?.let { child ->
+            sb.append(",\"nativeField\":")
+            TypeNodeJson.writeString(child, sb)
+        }
         sb.append('}')
     }
 

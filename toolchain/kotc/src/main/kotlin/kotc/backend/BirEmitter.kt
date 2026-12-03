@@ -1108,12 +1108,16 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				// An accessor-owned top-level surface keeps its field as private implementation storage. Calls on both
 				// accessor roles are routed through the complete method surface emitted below.
 				val v = if (p.isDelegated || accessorRoutedTopLevelProperty(p)) "private" else visOf(p)
-				val attrs = sourceAttributes(if (accessorRoutedTopLevelProperty(p)) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
+				val routed = accessorRoutedTopLevelProperty(p)
+				val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
+				val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				init = init?.let { BirField.Value(it) } ?: BirField.Null, isConst = true.takeIf { p.isConst },
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly,
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 				isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
+				annotationBackingGetter = annotationGetter,
+				annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" },
 				companionReceiver = companionReceiver, companionMemberKind = companionReceiver?.let { "field" },
 				companionSourceName = companionReceiver?.let { p.name.asString() },
 				companionPropertyMutable = companionReceiver?.let { p.isVar },

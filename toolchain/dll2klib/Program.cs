@@ -2721,6 +2721,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names);
                 projected.Flags |= 1;
             }
             result.Property.Add(projected);
@@ -5691,6 +5692,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names, facade: true);
             }
             projected.Flags |= 1;
             package.Property.Add(projected);

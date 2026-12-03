@@ -196,6 +196,7 @@ public static class SourceMetadataJson
         int? index = default;
         string? name = default;
         int[]? nativeOrder = default;
+        string? nativeField = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -223,12 +224,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 16UL);
                     nativeOrder = ReadArray(ref reader, ReadInt32);
                     break;
+                case "nativeField":
+                    Seen(ref seen, 32UL);
+                    nativeField = ReadString(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 9UL) != 9UL) throw new FormatException();
-        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField);
     }
 
     private static void WriteSourceAnnotationSite(Utf8JsonWriter writer, SourceAnnotationSite value)
@@ -262,6 +267,11 @@ public static class SourceMetadataJson
                 writer.WriteNumberValue(item);
             }
             writer.WriteEndArray();
+        }
+        if (value.NativeField is { } nativeField)
+        {
+            writer.WritePropertyName("nativeField");
+            writer.WriteStringValue(nativeField);
         }
         writer.WriteEndObject();
     }

@@ -35,14 +35,18 @@ static partial class RoundtripMetadata
     {
         // Use the final emitted declarations, not a source-only annotation class
         // that might have no encodable constructor in this DLL view.
-        var annotations = files.SelectMany(file => file.Types.OrEmpty()).OfType<BirClassDefinition>()
-            .Where(type => NativeTypeSite(type) != null
+        var types = files.SelectMany(file => file.Types.OrEmpty())
+            .Where(type => type.Name.HasValue).ToLookup(type => type.Name.Value, StringComparer.Ordinal);
+        var owners = NativeTypeSites(types);
+        var bySource = owners.ToLookup(entry => NativeAnnotationValues.OwnerKey(entry.Value), entry => entry.Key);
+        var annotations = types.SelectMany(group => group).OfType<BirClassDefinition>()
+            .Where(type => owners.ContainsKey(type)
                 && type.Base.OrDefault() is TypeNode.Fqn { Name: "System.Attribute" }
-                && type.TypeParams.OrEmpty().Length == 0
+                && type.TypeParams.OrEmpty().Length == 0 && type.CapturedTypeParams.OrEmpty().Length == 0
                 && type.Ctors.OrEmpty().Length == 1
                 && type.Ctors.Value[0].Params.OrEmpty().All(parameter =>
                     NativeAnnotationValues.PhysicalSlot(parameter.Type.OrDefault()).Supported))
-            .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
+            .ToDictionary(type => type.Name.Value, type => new NativeAnnotationDefinition(owners[type], type), StringComparer.Ordinal);
         var callableIds = annotations.Count == 0 ? [] : files.SelectMany(file => file.DeclarationAnnotations.OrEmpty())
             .Select(record => record.DeclarationId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var callables = callableIds.Count == 0 ? [] : NativeCallableSites(files, callableIds, frames);
@@ -52,7 +56,7 @@ static partial class RoundtripMetadata
             var records = file.DeclarationAnnotations.OrEmpty().ToList();
             foreach (var type in file.Types.OrEmpty())
             {
-                if (NativeTypeSite(type) is not { } owner) continue;
+                if (!owners.TryGetValue(type, out var owner)) continue;
                 var native = NativeApplications(type.Attrs.OrEmpty(), annotations, HandleKind.TypeDefinition, out var candidate);
                 var recordIndex = records.FindIndex(record => SourceMetadataDataEquality.Equal(record.Classifier, owner));
                 var existing = recordIndex < 0 ? null : records[recordIndex];
@@ -63,7 +67,7 @@ static partial class RoundtripMetadata
                             ? MinimizeSite(site, NativeApplications(row.Attributes, annotations, row.Kind, out _)) : site).ToArray(),
                         // Only hidden dependency visibility is needed in addition
                         // to the public top-level TypeDef's own visibility.
-                        AnnotationDependencyVisibility = existing.AnnotationDependencyVisibility == "public" &&
+                        AnnotationDependencyVisibility = owner.OwnerPath.Length == 0 && existing.AnnotationDependencyVisibility == "public" &&
                             type.Vis.OrDefault("public") == "public" ? null : existing.AnnotationDependencyVisibility,
                     };
                     records[recordIndex] = existing;
@@ -100,17 +104,65 @@ static partial class RoundtripMetadata
             for (var i = 0; i < records.Count; ++i)
             {
                 var record = records[i];
+                if (record.FieldProperty is { } field &&
+                    FieldPropertyRow(file, field, bySource) is { } fieldRow)
+                {
+                    // A field-only property has no Property row. Its field
+                    // site can use the FieldDef; its property site cannot.
+                    records[i] = record with { Sites = record.Sites.Select(site => site.Site == "field"
+                        ? MinimizeSite(site, NativeApplications(fieldRow.Attrs.OrEmpty(), annotations, HandleKind.FieldDefinition, out _))
+                        : site).ToArray() };
+                    continue;
+                }
                 if (record.DeclarationId is not { } id || nativeImports?.Contains(id) == true ||
                     !callables.TryGetValue(id, out var owner)) continue;
                 records[i] = record with { Sites = record.Sites.Select(site => {
-                    return owner.Row(site) is { } row ? MinimizeSite(site,
-                        NativeApplications(row.Attributes, annotations, row.Kind, out _)) : site;
+                    if (owner.StorageRow(site.Site) is { } storage)
+                    {
+                        var delta = MinimizeSite(site, NativeApplications(
+                            storage.Attrs.OrEmpty(), annotations, HandleKind.FieldDefinition, out _));
+                        return delta.NativeOrder != null ? delta with { NativeField = storage.Name.Value } : delta;
+                    }
+                    return owner.Row(site) is { } row
+                        ? MinimizeSite(site, NativeApplications(row.Attributes, annotations, row.Kind, out _)) : site;
                 }).ToArray() };
             }
             records.RemoveAll(record => record.Classifier != null && record.Sites.Length == 0 && record.AnnotationDependencyVisibility == null);
             if (records.Count != 0 || file.DeclarationAnnotations.HasValue)
                 file.DeclarationAnnotations = records.ToArray();
+            foreach (var field in file.Fields.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(type => type.Fields.OrEmpty())))
+            {
+                field.AnnotationBackingGetter = default;
+                field.AnnotationBackingRole = default;
+            }
         }
+    }
+
+    static BirFieldDeclaration FieldPropertyRow(BirFileDeclaration file, SourceClassifier property,
+        ILookup<(string Package, string Path), IBirTypeDeclaration> types)
+    {
+        BirFieldDeclaration[] fields;
+        BirPropertyDeclaration[] properties;
+        if (property.OwnerPath.Length == 0)
+        {
+            if (file.FileClass.OrDefault() is not { } facade ||
+                facade[..Math.Max(0, facade.LastIndexOf('.'))] != property.PackageName) return null;
+            fields = file.Fields.OrEmpty();
+            properties = file.Properties.OrEmpty();
+        }
+        else
+        {
+            if (types[(property.PackageName, string.Join('.', property.OwnerPath))].Take(2).ToArray() is not [var type]) return null;
+            fields = type.Fields.OrEmpty();
+            properties = type.Properties.OrEmpty();
+        }
+        // A receiverless field-backed property is projected with its exact
+        // FieldDef name, unless an actual Property row owns that name.
+        if (properties.Any(candidate => candidate.Name.OrDefault() == property.Name)) return null;
+        return fields.Where(field => field.Name.OrDefault() == property.Name &&
+            field.Vis.OrDefault("public") is "public" or "protected" or "protectedInternal" &&
+            !field.CompanionReceiver.HasValue &&
+            !HasMarker(field.Attrs.OrEmpty(), AKCompanionExt)).Take(2).ToArray() is [var field] ? field : null;
     }
 
     static (BirAttribute[] Attributes, HandleKind Kind)? TypeRow(IBirTypeDeclaration type, SourceAnnotationSite site,
@@ -119,15 +171,15 @@ static partial class RoundtripMetadata
         switch (site.Site)
         {
             case "typeParameter":
-                var index = site.Index.Value;
+                NullableRepresentationFrame frame = null;
                 if (HasFrame(type.Attrs.OrEmpty(), AKSupertypes))
                 {
-                    if (frames == null || !frames.TryGetValue(type, out var frame) || (uint)index >= (uint)frame.SourceArity)
-                        return null;
-                    index = frame.SourcePosition(index);
+                    if (frames == null || !frames.TryGetValue(type, out frame)) return null;
                 }
-                return type.TypeParams.OrEmpty().ElementAtOrDefault(index) is { } parameter
-                    ? (parameter.Attrs.OrEmpty(), HandleKind.GenericParameter) : null;
+                var own = type.TypeParams.OrEmpty();
+                var captured = type.CapturedTypeParams.OrEmpty().Length;
+                return NativeAnnotationValues.ClassTypeParameter(site.Index.Value, captured + own.Length, captured, frame) is { } slot
+                    ? (own[slot.Physical - captured].Attrs.OrEmpty(), HandleKind.GenericParameter) : null;
             case "enumEntry" when type is BirEnumDefinition enumeration:
                 var entry = enumeration.Entries.OrEmpty().SingleOrDefault(value => value.Name.OrDefault() == site.Name);
                 return entry == null ? null : (entry.Attrs.OrEmpty(), HandleKind.FieldDefinition);
@@ -152,8 +204,10 @@ static partial class RoundtripMetadata
         return remainder.Count == order.Length ? source : source with { Annotations = remainder.ToArray(), NativeOrder = order };
     }
 
+    sealed record NativeAnnotationDefinition(SourceClassifier Classifier, BirClassDefinition Type);
+
     static SourceAnnotation[] NativeApplications(BirAttribute[] attributes,
-        IReadOnlyDictionary<string, BirClassDefinition> annotations, HandleKind owner, out bool candidate)
+        IReadOnlyDictionary<string, NativeAnnotationDefinition> annotations, HandleKind owner, out bool candidate)
     {
         candidate = false;
         if (annotations.Count == 0 || attributes.Length == 0) return [];
@@ -166,7 +220,7 @@ static partial class RoundtripMetadata
                 !NativeAnnotationValues.HasCustomAttributeRow(owner, annotation.Name) ||
                 !annotations.TryGetValue(annotation.Name, out var definition)) continue;
             candidate = true;
-            var parameters = definition.Ctors.Value[0].Params.OrEmpty();
+            var parameters = definition.Type.Ctors.Value[0].Params.OrEmpty();
             var arguments = attribute.Args.OrEmpty();
             if (arguments.Length != parameters.Length ||
                 !parameters.Select(parameter => NativeAnnotationValues.PhysicalSlot(parameter.Type.Value))
@@ -182,7 +236,7 @@ static partial class RoundtripMetadata
                 if (value == null || parameter.Name.OrDefault() is not { Length: > 0 } name) break;
                 values[index] = new(name, value);
             }
-            if (index == parameters.Length) native.Add(new(NativeTypeSite(definition), values));
+            if (index == parameters.Length) native.Add(new(definition.Classifier, values));
             else complete = false;
         }
         return complete ? native.ToArray() : null;
@@ -190,8 +244,15 @@ static partial class RoundtripMetadata
 
     sealed record NativeCallableSite(BirAttribute[] Method, BirParameter[] Parameters, BirTypeParameter[] TypeParameters,
         BirPropertyDeclaration Property = null, BirFunctionDeclaration Setter = null, bool Accessor = false, bool Inner = false,
-        NullableRepresentationFrame Frame = null)
+        NullableRepresentationFrame Frame = null, BirFieldDeclaration[] Storage = null)
     {
+        internal BirFieldDeclaration StorageRow(string role)
+        {
+            if (role is not ("field" or "delegate") || Storage == null) return null;
+            return Storage.Where(field => field.AnnotationBackingRole.OrDefault() == role)
+                .Take(2).ToArray() is [var match] ? match : null;
+        }
+
         internal (BirAttribute[] Attributes, HandleKind Kind)? Row(SourceAnnotationSite site)
         {
             switch (site.Site)
@@ -243,9 +304,10 @@ static partial class RoundtripMetadata
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            Collect(file.Methods.OrEmpty(), file.Properties.OrEmpty(), [], false);
+            Collect(file.Methods.OrEmpty(), file.Properties.OrEmpty(), file.Fields.OrEmpty(), [], false);
             foreach (var type in file.Types.OrEmpty())
-                Collect(type.Methods.OrEmpty(), type.Properties.OrEmpty(), type.Ctors.OrEmpty(), HasMarker(type.Attrs.OrEmpty(), AKInner));
+                Collect(type.Methods.OrEmpty(), type.Properties.OrEmpty(), type.Fields.OrEmpty(), type.Ctors.OrEmpty(),
+                    HasMarker(type.Attrs.OrEmpty(), AKInner));
         }
         return result;
 
@@ -260,8 +322,11 @@ static partial class RoundtripMetadata
             result.Remove(id);
         }
 
-        void Collect(BirFunctionDeclaration[] methods, BirPropertyDeclaration[] properties, BirConstructor[] constructors, bool inner)
+        void Collect(BirFunctionDeclaration[] methods, BirPropertyDeclaration[] properties, BirFieldDeclaration[] fields,
+            BirConstructor[] constructors, bool inner)
         {
+            var storage = fields.Where(field => field.AnnotationBackingGetter.HasValue)
+                .ToLookup(field => field.AnnotationBackingGetter.Value, StringComparer.Ordinal);
             foreach (var method in methods)
             {
                 var attributes = method.Attrs.OrEmpty();
@@ -273,7 +338,8 @@ static partial class RoundtripMetadata
                     attributes.Any(attr => attr.Attr.OrDefault() is TypeNode.Fqn { Name: AKPropertyAccessor });
                 Add(id, new(attributes, method.Params.OrEmpty(), method.TypeParams.OrEmpty(),
                     property, property == null ? null : AccessorFor(methods, property, false), accessor,
-                    Frame: frames?.GetValueOrDefault(method)));
+                    Frame: frames?.GetValueOrDefault(method), Storage: accessor ? storage[id].Where(field =>
+                        fields.Count(candidate => candidate.Name.OrDefault() == field.Name.OrDefault()) == 1).ToArray() : null));
             }
             foreach (var constructor in constructors)
                 if (WantedIdentity(constructor.Attrs.OrEmpty()) is { } id)
@@ -333,13 +399,36 @@ static partial class RoundtripMetadata
         return values.All(value => value != null) ? new SourceAnnotationValue.ArrayValue(false, values) : null;
     }
 
-    static SourceClassifier NativeTypeSite(IBirTypeDeclaration type)
+    static Dictionary<IBirTypeDeclaration, SourceClassifier> NativeTypeSites(ILookup<string, IBirTypeDeclaration> types)
     {
-        if (type.NestedIn.HasValue || type.Name.OrDefault() is not { Length: > 0 } name
-            || !type.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: KotlinTypeAbiAttribute }))
-            return null;
-        var split = name.LastIndexOf('.');
-        return new(name[..(split < 0 ? 0 : split)], [], name[(split + 1)..]);
+        var result = new Dictionary<IBirTypeDeclaration, SourceClassifier>(ReferenceEqualityComparer.Instance);
+        foreach (var group in types)
+            if (group.Take(2).Count() == 1) Classifier(group.Single());
+        return result;
+
+        SourceClassifier Classifier(IBirTypeDeclaration type)
+        {
+            if (result.TryGetValue(type, out var known)) return known;
+            var attributes = type.Attrs.OrEmpty();
+            if (!HasMarker(attributes, KotlinTypeAbiAttribute) || HasMarker(attributes, AKStaticCarrier) ||
+                HasMarker(attributes, AKCompanion) || HasMarker(attributes, RuntimeCompanionAttribute))
+                return null;
+            var name = type.Name.Value;
+            var split = name.LastIndexOf('.');
+            var simple = name[(split + 1)..];
+            SourceClassifier owner;
+            if (type.NestedIn.OrDefault() is { } parentName)
+            {
+                // Use actual CLR nesting; do not interpret generated carrier
+                // names or treat an enclosing file facade as a Kotlin class.
+                if (types[parentName].Take(2).ToArray() is not [var parent] ||
+                    Classifier(parent) is not { } enclosing) return null;
+                owner = new(enclosing.PackageName, enclosing.OwnerPath.Append(enclosing.Name).ToArray(), simple);
+            }
+            else owner = new(split < 0 ? "" : name[..split], [], simple);
+            result.Add(type, owner);
+            return owner;
+        }
     }
 
     static object ScalarAttributeValue(A value) => value switch

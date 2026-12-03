@@ -7,7 +7,7 @@ public sealed record SourceTypeAlias(string PackageName, string[] OwnerPath, str
 
 public sealed record SourceDeclarationAnnotations(SourceAnnotationSite[] Sites, SourceClassifier? Classifier = null, string? DeclarationId = null, SourceClassifier? FieldProperty = null, string? AnnotationDependencyVisibility = null);
 
-public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null, int[]? NativeOrder = null);
+public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null, int[]? NativeOrder = null, string? NativeField = null);
 
 public sealed record SourceCallable(string DeclarationId, string Name, int Flags, SourceTypeParameter[] TypeParameters, int[] ReifiedParameters, SourceValueParameter[] ContextParameters, SourceValueParameter[] ValueParameters, SourceType ReturnType, SourceAnnotation[] Annotations, SourceAnnotation[] ReceiverAnnotations, SourceType? ReceiverType = null, SourcePropertyAccessors? PropertyAccessors = null);
 
@@ -87,7 +87,8 @@ internal static class SourceMetadataDataEquality
             && ArrayEqual(left.Annotations, right.Annotations, (left0, right0) => Equal(left0, right0))
             && left.Index == right.Index
             && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal)
-            && ArrayEqual(left.NativeOrder, right.NativeOrder, (left0, right0) => left0 == right0);
+            && ArrayEqual(left.NativeOrder, right.NativeOrder, (left0, right0) => left0 == right0)
+            && global::System.String.Equals(left.NativeField, right.NativeField, global::System.StringComparison.Ordinal);
 
     internal static bool Equal(SourceCallable? left, SourceCallable? right) =>
         global::System.Object.ReferenceEquals(left, right)

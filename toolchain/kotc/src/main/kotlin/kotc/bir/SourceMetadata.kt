@@ -29,7 +29,8 @@ data class SourceAnnotationSite(
     val index: Int? = null,
     val name: String? = null,
     val annotations: List<SourceAnnotation>,
-    val nativeOrder: List<Int>? = null
+    val nativeOrder: List<Int>? = null,
+    val nativeField: String? = null
 )
 
 data class SourceCallable(

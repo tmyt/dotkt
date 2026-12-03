@@ -64,6 +64,10 @@ internal static class DeclarationAnnotationInspector
                 .Value.Annotation.Argument.Single(arg => Name(mixedFragment, arg.NameId) == "value").Value.StringValue) == "mixed nested" &&
             Name(mixedFragment, after.Argument.Single().Value.StringValue) == "after source-only",
             "KLIB lost the original order or the source-only value of a mixed annotation site");
+        var (nestedFragment, nestedClass) = ClassInKlib("NestedAnnotationOwner.NestedTarget");
+        RequireSite(nestedFragment, nestedClass.ClassAnnotation, "on nested class", "NestedAnnotationOwner.Tag");
+        var (nestedGenericFragment, nestedGenericClass) = ClassInKlib("NestedGenericAnnotationOwner.NestedGenericTarget");
+        RequireSite(nestedGenericFragment, nestedGenericClass.TypeParameter.Single().TypeParameterAnnotation, "nested own type parameter");
         RequireSite(fragment, klass.ClassAnnotation, "class");
         RequireSite(fragment, klass.TypeParameter.Single().TypeParameterAnnotation, "class type parameter");
         var constructor = klass.Constructor.Single();
@@ -79,6 +83,8 @@ internal static class DeclarationAnnotationInspector
         RequireSite(fragment, property.PropertyGetterAnnotation, "getter");
         RequireSite(fragment, property.PropertySetterAnnotation, "setter");
         RequireSite(fragment, property.SetterValueParameter.ParameterAnnotation, "setter parameter");
+        var delegated = klass.Property.Single(p => Name(fragment, p.Name) == "delegated");
+        RequireSite(fragment, delegated.PropertyDelegatedFieldAnnotation, "delegated field");
         var (tagFragment, tag) = ClassInKlib("ImportedSerialTag");
         RequireSite(tagFragment, tag.ClassAnnotation, "from declaration", "SerializationContract");
         var (enumFragment, enumClass) = ClassInKlib("AnnotatedEntry");
@@ -152,6 +158,12 @@ internal static class DeclarationAnnotationInspector
             }).ToArray();
         Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package, Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" }),
             "native class annotation was duplicated in the Kotlin carrier");
+        var nested = md.GetTypeDefinition(Find("NestedAnnotationOwner")).GetNestedTypes()
+            .Single(handle => TypeName(handle) == "NestedTarget");
+        RequireSite(nested, "on nested class", "Tag");
+        Check(!sourceRecords.Any(record => record.Classifier is {
+            PackageName: Package, OwnerPath: ["NestedAnnotationOwner"], Name: "NestedTarget",
+        }), "nested class annotation was duplicated in the Kotlin carrier");
         Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package, OwnerPath.Length: 0 } &&
             record.AnnotationDependencyVisibility == "public"), "public TypeDef visibility was duplicated in the Kotlin carrier");
         var annotatedSites = sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "AnnotatedDeclaration" }).Sites;
@@ -164,8 +176,13 @@ internal static class DeclarationAnnotationInspector
             .Where(value => value.Classifier is { PackageName: Package, Name: "DeclarationSite" })
             .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
         var unexpected = duplicateValues.Intersect(new[] { "constructor", "constructor parameter", "function", "function parameter",
-            "function type parameter", "property", "getter", "setter", "setter parameter", "enum entry" }).ToArray();
+            "function type parameter", "property", "getter", "setter", "setter parameter", "enum entry", "field",
+            "delegated field", "static backing field", "nested own type parameter" }).ToArray();
         Check(unexpected.Length == 0, $"CLR annotations duplicated in the Kotlin carrier: {string.Join(", ", unexpected)}");
+        var fieldOnly = sourceRecords.Single(record => record.FieldProperty is { PackageName: Package, Name: "FIELD_BACKED" });
+        Check(fieldOnly.Sites.Any(site => site is { Site: "declaration", NativeOrder: null, Annotations.Length: 1 }) &&
+            fieldOnly.Sites.Any(site => site is { Site: "field", NativeOrder: [0], Annotations.Length: 0, NativeField: null }),
+            "a field-only property must retain the property application, not a second copy of the field application");
         RequireSite(annotated, "class");
         RequireSite(definition.GetGenericParameters().First(), "class type parameter");
         var ctor = definition.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == ".ctor");
@@ -177,8 +194,18 @@ internal static class DeclarationAnnotationInspector
         RequireSite(md.GetMethodDefinition(method).GetParameters().Single(h => md.GetParameter(h).SequenceNumber == 1), "function parameter");
         var prop = definition.GetProperties().Single(handle => md.GetString(md.GetPropertyDefinition(handle).Name) == "value");
         RequireSite(prop, "property");
-        var fields = definition.GetFields().Where(handle => md.GetCustomAttributes(handle).Any(h => AttributeName(h) == "DeclarationSite"));
-        RequireSite(fields.Single(), "field");
+        var fields = definition.GetFields().Where(handle => md.GetCustomAttributes(handle).Any(h => AttributeName(h) == "DeclarationSite")).ToArray();
+        Check(fields.Length == 2, "ordinary and delegated storage must both have CLR field annotations");
+        void RequireStorageSite(string role, string value)
+        {
+            var site = sourceRecords.SelectMany(record => record.Sites)
+                .Single(site => site.Site == role && site.NativeField != null);
+            Check(site is { NativeOrder: [0], Annotations.Length: 0 }, "a storage link must not carry a second copy of the value");
+            var storage = fields.Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == site.NativeField);
+            RequireSite(storage, value);
+        }
+        RequireStorageSite("field", "field");
+        RequireStorageSite("delegate", "delegated field");
         var accessors = md.GetPropertyDefinition(prop).GetAccessors();
         RequireSite(accessors.Getter, "getter");
         RequireSite(accessors.Setter, "setter");

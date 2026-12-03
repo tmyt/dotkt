@@ -68,11 +68,14 @@ uses a different spelling. It is not inferred from a mangled name.
   different source visibility is not evidence that a carrier can be removed.
 
 Ordinary same-module annotations with scalar or vector arguments can be recovered from
-CLR constructor and CustomAttribute rows. A matching top-level type declaration site has
+CLR constructor and CustomAttribute rows. A matching ordinary type declaration site has
 no sideband; member sites use their declaration ID and native row associations. The sparse
 source record refers to the native applications it can recover and stores only residual
 applications in their original Kotlin order. Generic and value parameters use the owning
 declaration's slot correspondence, not an assumption that every physical row is a Kotlin slot.
+Native nesting is read from DeclaringType. Field-only properties use their existing FieldDef
+for field annotations, but have no matching Property row for property annotations. A backed or
+delegated property keeps only the explicit field association where CLR alone cannot express it.
 An explicit source site remains authoritative, including an empty site when a plugin only
 adds physical applications. Unmapped sites and unrepresentable arguments retain source
 metadata. `SOURCE`-retained applications belong in neither representation.

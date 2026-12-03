@@ -68,6 +68,17 @@ class NativeArrayAnnotationSite
 @DeclarationSite("after source-only")
 class MixedAnnotationSite
 
+class NestedAnnotationOwner {
+    annotation class Tag(val value: String)
+
+    @Tag("on nested class")
+    class NestedTarget
+}
+
+class NestedGenericAnnotationOwner<T> {
+    inner class NestedGenericTarget<@DeclarationSite("nested own type parameter") U>
+}
+
 @DeclarationSite("class")
 class AnnotatedDeclaration<@DeclarationSite("class type parameter") T>
     @DeclarationSite("constructor") constructor(
@@ -81,6 +92,9 @@ class AnnotatedDeclaration<@DeclarationSite("class type parameter") T>
     ) {
     @DeclarationSite("function")
     fun <@DeclarationSite("function type parameter") U> get(@DeclarationSite("function parameter") x: U): U = x
+
+    @delegate:DeclarationSite("delegated field")
+    val delegated by lazy { "value" }
 }
 
 @property:DeclarationSite("field-backed property")

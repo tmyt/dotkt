@@ -16,7 +16,23 @@ internal sealed partial class AssemblyScanner
     }
 
     private Dictionary<string, MethodDefinitionHandle>? _nativeAnnotationMethods;
-    private ILookup<(string Package, string Name), TypeDefinitionHandle>? _nativeAnnotationTypes;
+    private ILookup<(string Package, string Path), TypeDefinitionHandle>? _nativeAnnotationTypes;
+
+    private void ReadNativeFieldPropertyAnnotations(Property target, TypeDefinitionHandle owner, FieldDefinitionHandle field,
+        NameTable names, bool facade = false)
+    {
+        if (!_sourceMetadata.HasNativeBackingFields) return;
+        SourceClassifier key;
+        var name = _md.GetString(_md.GetFieldDefinition(field).Name);
+        if (facade)
+            key = new(_md.GetString(_md.GetTypeDefinition(owner).Namespace), [], name);
+        else if (NativeAnnotationClassifier(owner) is { } classifier)
+            key = new(classifier.PackageName, classifier.OwnerPath.Append(classifier.Name).ToArray(), name);
+        else return;
+        if (_sourceMetadata.NativeBackingFieldSite(key) is not { } site) return;
+        var annotations = KotlinSourceMetadata.RestoreNativeOrder(site, ReadNativeAnnotationRows(field).ToArray());
+        target.PropertyBackingFieldAnnotation.Add(annotations.Select(annotation => KotlinSourceMetadata.ReadAnnotation(annotation, names)));
+    }
 
     private SourceAnnotation[] NativeKotlinSiteAnnotations(SourceDeclarationAnnotations record, SourceAnnotationSite site, bool property)
     {
@@ -25,13 +41,12 @@ internal sealed partial class AssemblyScanner
             var types = _nativeAnnotationTypes ??= _md.TypeDefinitions
                 .Select(handle => (handle, classifier: NativeAnnotationClassifier(handle)))
                 .Where(item => item.classifier != null)
-                .ToLookup(item => (item.classifier!.PackageName, item.classifier.Name), item => item.handle);
-            var handle = types[(classifier.PackageName, classifier.Name)].Single();
+                .ToLookup(item => NativeAnnotationValues.OwnerKey(item.classifier!), item => item.handle);
+            var handle = types[NativeAnnotationValues.OwnerKey(classifier)].Single();
             var type = _md.GetTypeDefinition(handle);
             EntityHandle owner = site.Site switch
             {
-                "typeParameter" => type.GetGenericParameters().Single(parameter => _md.GetGenericParameter(parameter).Index ==
-                    (NullableFrameMetadata.TypeFrame(_md, _attrs, handle)?.SourcePosition(site.Index!.Value) ?? site.Index)),
+                "typeParameter" => NativeTypeParameter(handle, site.Index!.Value),
                 "enumEntry" when site.Name is { } name => type.GetFields().Single(handle =>
                 {
                     var field = _md.GetFieldDefinition(handle);
@@ -44,13 +59,28 @@ internal sealed partial class AssemblyScanner
         return NativeKotlinCallableAnnotations(record.DeclarationId!, site, property);
     }
 
+    private EntityHandle NativeTypeParameter(TypeDefinitionHandle owner, int ordinal)
+    {
+        var parameters = _md.GetTypeDefinition(owner).GetGenericParameters();
+        var captured = _attrs.Int32(owner, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") ?? 0;
+        var frame = NullableFrameMetadata.TypeFrame(_md, _attrs, owner);
+        if (NativeAnnotationValues.ClassTypeParameter(ordinal, parameters.Count, captured, frame) is not { } slot)
+            throw new InvalidDataException("no CLR GenericParam row for Kotlin annotation site");
+        return parameters.Single(parameter => _md.GetGenericParameter(parameter).Index == slot.Physical);
+    }
+
     private SourceAnnotation[] NativeKotlinCallableAnnotations(string id, SourceAnnotationSite site, bool property)
     {
         var methods = _nativeAnnotationMethods ??= IndexNativeAnnotationMethods();
         if (!methods.TryGetValue(id, out var method) || method.IsNil)
             throw new InvalidDataException($"no unambiguous CLR MethodDef for annotation site '{id}'");
         EntityHandle owner = method;
-        if (property && site.Site is "declaration" or "setter" or "setterParameter")
+        if (property && site.Site is "field" or "delegate" && site.NativeField is { } storage)
+        {
+            var definition = _md.GetTypeDefinition(_md.GetMethodDefinition(method).GetDeclaringType());
+            owner = definition.GetFields().Single(field => _md.StringComparer.Equals(_md.GetFieldDefinition(field).Name, storage));
+        }
+        else if (property && site.Site is "declaration" or "setter" or "setterParameter")
         {
             var definition = _md.GetTypeDefinition(_md.GetMethodDefinition(method).GetDeclaringType());
             var rows = definition.GetProperties().Where(row => _md.GetPropertyDefinition(row).GetAccessors().Getter == method)
@@ -108,8 +138,7 @@ internal sealed partial class AssemblyScanner
             var annotationType = _md.GetTypeDefinition(definition);
             if (NativeAnnotationClassifier(definition) is not { } classifier ||
                 annotationType.GetGenericParameters().Count != 0 ||
-                !NativeAnnotationValues.HasCustomAttributeRow(owner.Kind,
-                    classifier.PackageName.Length == 0 ? classifier.Name : classifier.PackageName + "." + classifier.Name) ||
+                !NativeAnnotationValues.HasCustomAttributeRow(owner.Kind, ExactMetadataTypeName(definition)) ||
                 !IsSystemType(annotationType.BaseType, "System", "Attribute") ||
                 !_md.StringComparer.Equals(ctor.Name, ".ctor") ||
                 annotationType.GetMethods().Count(method =>
@@ -122,19 +151,26 @@ internal sealed partial class AssemblyScanner
     private SourceClassifier? NativeAnnotationClassifier(TypeDefinitionHandle handle)
     {
         var definition = _md.GetTypeDefinition(handle);
-        if (!definition.GetDeclaringType().IsNil ||
-            _attrs.ExactBareMarkerCount(handle, MetadataAttributes.DotKtNs + "KotlinTypeAbiAttribute") != 1) return null;
-        // The owner key is the original top-level definition. The consumer's
-        // reference set can disambiguate its displayed name by generic arity.
+        if (_attrs.ExactBareMarkerCount(handle, MetadataAttributes.DotKtNs + "KotlinTypeAbiAttribute") != 1 ||
+            _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute") ||
+            _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinCompanionAttribute") ||
+            _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinCompanionInstanceAttribute")) return null;
+        // Use the actual DeclaringType row, not the display names after the
+        // consumer has applied arity disambiguation.
         var name = _md.GetString(definition.Name);
-        var arity = definition.GetGenericParameters().Count;
+        var arity = definition.GetGenericParameters().Count -
+            (_attrs.Int32(handle, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") ?? 0);
         if (arity != 0)
         {
             var suffix = FormattableString.Invariant($"`{arity}");
             if (!name.EndsWith(suffix, StringComparison.Ordinal)) return null;
             name = name[..^suffix.Length];
         }
-        return new(_md.GetString(definition.Namespace), [], name);
+        var parent = definition.GetDeclaringType();
+        if (parent.IsNil) return new(_md.GetString(definition.Namespace), [], name);
+        return NativeAnnotationClassifier(parent) is { } enclosing
+            ? new(enclosing.PackageName, enclosing.OwnerPath.Append(enclosing.Name).ToArray(), name)
+            : null;
     }
 
     private SourceAnnotation? ReadNativeAnnotation(CustomAttribute attribute, MethodDefinition constructor, SourceClassifier classifier)

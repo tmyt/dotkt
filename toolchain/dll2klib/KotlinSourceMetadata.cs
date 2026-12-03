@@ -17,6 +17,7 @@ internal sealed class KotlinSourceMetadata
     readonly ILookup<string, SourceDeclarationAnnotations> _classAnnotations;
     readonly ILookup<string, SourceDeclarationAnnotations> _fieldAnnotations;
     readonly IReadOnlyDictionary<string, SourceDeclarationAnnotations> _callableAnnotations;
+    internal bool HasNativeBackingFields { get; }
 
     public KotlinSourceMetadata(MetadataReader reader, MetadataAttributes attributes)
     {
@@ -31,6 +32,7 @@ internal sealed class KotlinSourceMetadata
             .ToLookup(source => source.Classifier!.PackageName, StringComparer.Ordinal);
         _fieldAnnotations = annotations.Where(source => source.FieldProperty != null)
             .ToLookup(source => source.FieldProperty!.PackageName, StringComparer.Ordinal);
+        HasNativeBackingFields = _fieldAnnotations.Any(group => group.Any(source => source.Sites.Any(site => site.NativeOrder != null)));
         _callableAnnotations = annotations.Where(source => source.DeclarationId != null)
             .ToDictionary(source => source.DeclarationId!, StringComparer.Ordinal);
         _callables = (reader.IsAssembly
@@ -54,6 +56,10 @@ internal sealed class KotlinSourceMetadata
     internal SourceAnnotationSite? ClassDeclarationSite(SourceClassifier owner) =>
         _classAnnotations[owner.PackageName].FirstOrDefault(record =>
             SourceMetadataDataEquality.Equal(record.Classifier, owner))?.Sites.SingleOrDefault(site => site.Site == "declaration");
+
+    internal SourceAnnotationSite? NativeBackingFieldSite(SourceClassifier field) =>
+        _fieldAnnotations[field.PackageName].Where(record => SourceMetadataDataEquality.Equal(record.FieldProperty, field))
+            .SelectMany(record => record.Sites).SingleOrDefault(site => site.Site == "field" && site.NativeOrder != null);
 
     internal IEnumerable<string> NativeCallableIds => _callableAnnotations.Where(entry =>
         entry.Value.Sites.Any(site => site.NativeOrder != null)).Select(entry => entry.Key);
@@ -108,7 +114,7 @@ internal sealed class KotlinSourceMetadata
     {
         SourceAnnotationSite Restore(SourceDeclarationAnnotations record, SourceAnnotationSite site, bool property = false) =>
             site.NativeOrder == null ? site :
-                site with { Annotations = RestoreNativeOrder(site, native(record, site, property)), NativeOrder = null };
+                site with { Annotations = RestoreNativeOrder(site, native(record, site, property)), NativeOrder = null, NativeField = null };
         IEnumerable<SourceAnnotationSite> Sites(SourceDeclarationAnnotations record, bool property = false) =>
             record.Sites.Select(site => Restore(record, site, property));
 
@@ -129,7 +135,7 @@ internal sealed class KotlinSourceMetadata
                         break;
                     case "typeParameter":
                         var parameter = site.NativeOrder == null ? klass.TypeParameter.ElementAtOrDefault(site.Index!.Value)
-                            : klass.TypeParameter.SingleOrDefault(candidate => candidate.Id == site.Index);
+                            : klass.TypeParameter.OrderBy(candidate => candidate.Id).ElementAtOrDefault(site.Index!.Value);
                         if (parameter != null)
                             Add(parameter.TypeParameterAnnotation, Restore(record, site), names);
                         break;
@@ -149,7 +155,7 @@ internal sealed class KotlinSourceMetadata
             var target = properties?.SingleOrDefault(property => property.ReceiverType == null &&
                 property.ContextParameter.Count == 0 && names.StringValue(property.Name) == field.Name &&
                 property.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrField")));
-            if (target != null) ProjectPropertyAnnotations(target, record.Sites, names);
+            if (target != null) ProjectPropertyAnnotations(target, record.Sites.Where(site => site.NativeOrder == null), names);
         }
         if (_callableAnnotations.Count == 0) return;
         var identityClass = names.Class("kotlin.clr.KotlinDeclarationIdentity");

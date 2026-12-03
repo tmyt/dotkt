@@ -193,6 +193,7 @@ public static class SourceMetadataMessagePack
         int? index = default;
         string? name = default;
         int[]? nativeOrder = default;
+        string? nativeField = default;
         for (var i = 0; i < count; i++)
         {
             switch (ReadText(ref reader))
@@ -217,18 +218,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 16UL);
                     nativeOrder = ReadArray(ref reader, static (ref MessagePackReader item) => item.ReadInt32());
                     break;
+                case "nativeField":
+                    Seen(ref seen, 32UL);
+                    nativeField = ReadText(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 9UL) != 9UL) throw new FormatException();
         reader.Depth--;
-        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField);
     }
 
     private static void WriteSourceAnnotationSite(ref MessagePackWriter writer, SourceAnnotationSite value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1) + (value.NativeOrder is null ? 0 : 1));
+        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1) + (value.NativeOrder is null ? 0 : 1) + (value.NativeField is null ? 0 : 1));
         writer.Write("site");
         IrMessagePack.WriteString(ref writer, value.Site);
         if (value.Index is { } index)
@@ -257,6 +262,11 @@ public static class SourceMetadataMessagePack
             {
                 writer.Write(item);
             }
+        }
+        if (value.NativeField is { } nativeField)
+        {
+            writer.Write("nativeField");
+            IrMessagePack.WriteString(ref writer, nativeField);
         }
     }
 
