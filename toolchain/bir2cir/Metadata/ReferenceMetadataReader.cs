@@ -1416,6 +1416,42 @@ static class ReferenceMetadataReader
             c.AttributeType.Assembly == assembly &&
             HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr));
 
+    internal static SourceClassifier LinkedAnnotationClassifier(Type token)
+    {
+        var assembly = token.Assembly;
+        if (!IsDotKtEmittedAssembly(assembly) ||
+            !HasTrustedMarker(token, assembly, RoundtripMetadata.KotlinImplementationTypeAttribute))
+            return null;
+        var links = token.GetCustomAttributesData().Where(attribute =>
+            attribute.AttributeType.FullName == RoundtripMetadata.RuntimeClassifierAttribute &&
+            attribute.AttributeType.Assembly == assembly &&
+            HasAttribute(attribute.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).Take(2).ToArray();
+        return links is [var link] && link.ConstructorArguments is [
+            { Value: Type classifier }, { Value: Type declaration }, { Value: string name }, { Value: false }
+        ] && classifier == token && declaration.Assembly == assembly &&
+            Path(declaration, allowStaticCarrier: false) is { } result &&
+            NativeAnnotationValues.QualifiedClassifierName(result) == name ? result : null;
+
+        SourceClassifier Path(Type type, bool allowStaticCarrier)
+        {
+            var staticOwner = allowStaticCarrier ? TrustedStaticCarrierPayload(type, assembly)?["owner"]?.GetValue<string>() : null;
+            if (staticOwner == null &&
+                (!HasTrustedMarker(type, assembly, RoundtripMetadata.KotlinTypeAbiAttribute) ||
+                 HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute") ||
+                 HasTrustedMarker(type, assembly, RoundtripMetadata.RuntimeCompanionAttribute)))
+                return null;
+            var simple = staticOwner == null ? StripGenericArity(type.Name) : staticOwner[(staticOwner.LastIndexOf('.') + 1)..];
+            SourceClassifier path;
+            if (type.DeclaringType is { } parent)
+            {
+                if (Path(parent, allowStaticCarrier: true) is not { } enclosing) return null;
+                path = new(enclosing.PackageName, enclosing.OwnerPath.Append(enclosing.Name).ToArray(), simple);
+            }
+            else path = new(type.Namespace ?? "", [], simple);
+            return staticOwner == null || NativeAnnotationValues.QualifiedClassifierName(path) == staticOwner ? path : null;
+        }
+    }
+
     static bool OwnsKotlinAbi(Type type, Assembly assembly) =>
         HasTrustedMarker(type, assembly, RoundtripMetadata.KotlinTypeAbiAttribute)
         || HasTrustedMarker(type, assembly, KotlinFileClassAttr)

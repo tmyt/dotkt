@@ -7472,17 +7472,19 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     // The exact ECMA-335 TypeDef identity. Unlike MetadataTypeName, this retains each nested segment's own `N arity;
     // a flattened Kotlin argument vector cannot distinguish Outer`1+Leaf`1 from Outer+Leaf`2 by itself.
-    private string ExactMetadataTypeName(TypeDefinitionHandle handle)
+    private string ExactMetadataTypeName(TypeDefinitionHandle handle) => ExactMetadataTypeName(_md, handle);
+
+    private static string ExactMetadataTypeName(MetadataReader reader, TypeDefinitionHandle handle)
     {
         var chain = new Stack<string>();
         var current = handle;
         string package = "";
         while (!current.IsNil)
         {
-            var def = _md.GetTypeDefinition(current);
-            chain.Push(_md.GetString(def.Name));
+            var def = reader.GetTypeDefinition(current);
+            chain.Push(reader.GetString(def.Name));
             var parent = def.GetDeclaringType();
-            if (parent.IsNil) package = _md.GetString(def.Namespace);
+            if (parent.IsNil) package = reader.GetString(def.Namespace);
             current = parent;
         }
         var name = string.Join("+", chain);
@@ -7867,6 +7869,9 @@ internal sealed record SignatureDecoderSeeds(
                 names.TryAdd(ReferenceName(handle), handle);
             return names;
         }).GetValueOrDefault(name);
+
+    internal static TypeDefinitionHandle StaticTypeSourceOwner(MetadataReader reader, TypeDefinitionHandle physical) =>
+        StaticTypeOwners.GetValue(reader, DiscoverStaticTypeOwners).GetValueOrDefault(physical);
 
     private static Dictionary<TypeDefinitionHandle, TypeDefinitionHandle> DiscoverStaticTypeOwners(MetadataReader reader)
     {
