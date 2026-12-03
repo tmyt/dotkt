@@ -46,8 +46,8 @@ static partial class RoundtripMetadata
                 }
                 var row = new SourceExternalAnnotationRow(declaring.Assembly.FullName, declaring.FullName, proven.Count,
                     PseudoParameterless: pseudo.Storage == Kind.MethodImpl && arguments.Length == 0 ? true : null,
-                    PseudoNamedArguments: pseudo.Storage != Kind.CustomAttribute && attribute.NamedArgs.OrEmpty().Length != 0
-                        ? attribute.NamedArgs.Value.Select(argument => argument.Name.Value).ToArray() : null);
+                    PseudoArgumentOrder: pseudo.Storage != Kind.CustomAttribute && attribute.NamedArgs.OrEmpty().Length != 0
+                        ? arguments.Select(argument => argument.Name).ToArray() : null);
                 proven.Add((row, new(ExternalClassifier(declaring), arguments)));
             }
             result.AddRange(proven);
@@ -95,9 +95,16 @@ static partial class RoundtripMetadata
         foreach (var argument in named)
         {
             if (argument.Kind.OrDefault() != "field" || argument.Name.OrDefault() is not { } name || !seen.Add(name) ||
-                pseudo.NamedIntegral(fixedValue, name) is not { } selected)
+                pseudo.NamedOperand(fixedValue, name) is not { } selected)
                 return false;
-            int? value = TypedCirProjection.ProjectAttributeArgument(argument.Value.Value) switch
+            var physical = TypedCirProjection.ProjectAttributeArgument(argument.Value.Value);
+            if (selected.Code == SignatureTypeCode.String)
+            {
+                if (physical is not A.TextValue { Value: { } text } || !IsWellFormedUtf16(text) ||
+                    name == "MarshalType" && text.Length == 0) return false;
+                continue;
+            }
+            int? value = physical switch
             {
                 A.Int16Value raw when selected is (SignatureTypeCode.Int16, null) => raw.Value,
                 A.Int32Value raw when selected is (SignatureTypeCode.Int32, null) => raw.Value,
@@ -108,7 +115,20 @@ static partial class RoundtripMetadata
             };
             if (value is not int known || !pseudo.ValidNamedIntegral(name, known)) return false;
         }
-        return true;
+        return !seen.Contains("MarshalCookie") || seen.Contains("MarshalType");
+
+        // The native descriptor is UTF-8. Do not elide a source value that
+        // would be replaced during its encoding.
+        static bool IsWellFormedUtf16(string value)
+        {
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (!char.IsSurrogate(value[i])) continue;
+                if (i + 1 >= value.Length || !char.IsSurrogatePair(value[i], value[i + 1])) return false;
+                i++;
+            }
+            return true;
+        }
     }
 
     static bool HasExplicitAnnotationLayout(IBirTypeDeclaration owner, ReferenceMetadataIndex references)

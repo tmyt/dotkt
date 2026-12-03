@@ -16,7 +16,7 @@ internal sealed partial class AssemblyScanner
             var classifier = ExternalClassifier(type);
             if (row.PseudoParameterless == true)
             {
-                if (row.PseudoNamedArguments == null && pseudo.Storage == Kind.MethodImpl && ReadPseudoValue(owner, pseudo.Storage) == 0)
+                if (row.PseudoArgumentOrder == null && pseudo.Storage == Kind.MethodImpl && ReadPseudoValue(owner, pseudo.Storage) == 0)
                     return new(classifier, []);
             }
             else if (pseudo.Storage is Kind.Flags or Kind.ImplFlags)
@@ -24,29 +24,40 @@ internal sealed partial class AssemblyScanner
                 var flags = pseudo.Storage == Kind.ImplFlags
                     ? (uint)_md.GetMethodDefinition((MethodDefinitionHandle)owner).ImplAttributes
                     : DeclarationFlags(owner);
-                if (row.PseudoNamedArguments == null && (flags & pseudo.Mask) == pseudo.Mask) return new(classifier, []);
+                if (row.PseudoArgumentOrder == null && (flags & pseudo.Mask) == pseudo.Mask) return new(classifier, []);
             }
             else if (ReadPseudoValue(owner, pseudo.Storage) is int value &&
-                PseudoFixedArgument(type, pseudo, value) is { } argument &&
-                ReadPseudoNamedArguments(owner, type, pseudo, value, row.PseudoNamedArguments) is { } named)
+                PseudoFixedArgument(type, pseudo, value) is { } argument)
             {
-                return new(classifier, [argument, .. named]);
+                if (row.PseudoArgumentOrder is not { } order) return new(classifier, [argument]);
+                var fixedIndex = Array.IndexOf(order, argument.Name);
+                if (fixedIndex >= 0 &&
+                    ReadPseudoNamedArguments(owner, type, pseudo, value, [.. order[..fixedIndex], .. order[(fixedIndex + 1)..]]) is { } named)
+                    return new(classifier, [.. named.AsSpan(0, fixedIndex), argument, .. named.AsSpan(fixedIndex)]);
             }
         }
         throw new InvalidDataException($"cannot read CLR pseudo-attribute '{row.Type}' from its selected metadata owner");
     }
 
     private SourceAnnotationArgument[]? ReadPseudoNamedArguments(EntityHandle owner, ResolvedTypeDefinition type,
-        NativePseudoAnnotation pseudo, int fixedValue, string[]? names)
+        NativePseudoAnnotation pseudo, int fixedValue, string[] names)
     {
-        if (names == null) return [];
-        var marshal = pseudo.Storage == Kind.Marshal ? ReadMarshalOperands(owner, fixedValue) : null;
+        var customMarshaler = pseudo.Storage == Kind.Marshal && fixedValue == (int)UnmanagedType.CustomMarshaler;
+        var marshal = pseudo.Storage == Kind.Marshal && !customMarshaler ? ReadMarshalOperands(owner, fixedValue) : null;
+        var strings = customMarshaler ? ReadCustomMarshalerStrings(owner) : null;
         var result = new SourceAnnotationArgument[names.Length];
         for (var i = 0; i < names.Length; i++)
         {
             var name = names[i];
-            if (pseudo.NamedIntegral(fixedValue, name) is not { } slot ||
-                (pseudo.Storage == Kind.Layout ? ReadLayoutOperand((TypeDefinitionHandle)owner, name)
+            if (pseudo.NamedOperand(fixedValue, name) is not { } slot) return null;
+            if (slot.Code == SignatureTypeCode.String)
+            {
+                var text = name == "MarshalType" ? strings?.Type : strings?.Cookie;
+                if (text == null) return null;
+                result[i] = new(name, new SourceAnnotationValue.StringValue(false, text));
+                continue;
+            }
+            if ((pseudo.Storage == Kind.Layout ? ReadLayoutOperand((TypeDefinitionHandle)owner, name)
                     : marshal?.GetValueOrDefault(name)) is not { } value ||
                 !pseudo.ValidNamedIntegral(name, value)) return null;
             var argument = slot.Enum is { } enumName
@@ -113,6 +124,26 @@ internal sealed partial class AssemblyScanner
     private BlobHandle MarshalDescriptor(EntityHandle owner) => owner.Kind == HandleKind.FieldDefinition
         ? _md.GetFieldDefinition((FieldDefinitionHandle)owner).GetMarshallingDescriptor()
         : _md.GetParameter((ParameterHandle)owner).GetMarshallingDescriptor();
+
+    private (string Type, string Cookie)? ReadCustomMarshalerStrings(EntityHandle owner)
+    {
+        var descriptor = MarshalDescriptor(owner);
+        if (descriptor.IsNil) return null;
+        var blob = _md.GetBlobReader(descriptor);
+        if (blob.ReadCompressedInteger() != (int)UnmanagedType.CustomMarshaler ||
+            blob.ReadCompressedInteger() != 0 || blob.ReadCompressedInteger() != 0)
+            return null;
+        // The producer writes empty GUID and native-type slots, then
+        // two length-prefixed UTF-8 strings. Argument-name selection, not
+        // the encoded empty cookie, decides whether the user supplied it.
+        var type = ReadText(ref blob);
+        var cookie = ReadText(ref blob);
+        return type is { Length: > 0 } && cookie != null && blob.RemainingBytes == 0
+            ? (type, cookie) : null;
+
+        static string? ReadText(ref BlobReader blob) =>
+            blob.TryReadCompressedInteger(out var length) && length <= blob.RemainingBytes ? blob.ReadUTF8(length) : null;
+    }
 
     private Dictionary<string, int?>? ReadMarshalOperands(EntityHandle owner, int expected)
     {
