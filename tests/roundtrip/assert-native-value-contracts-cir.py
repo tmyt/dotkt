@@ -93,7 +93,7 @@ proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
 bridge_owner = next(item for item in native["types"] if item["name"].endswith(".GenericNativeProofBridge"))
 bridge_carrier = next(item for item in native["types"] if item["name"] == bridge_owner["name"] + "$star")
 slot = next(item for item in bridge_carrier["methods"]
-            if any(fact.get("name") == "checked" and fact.get("sourceDeclaration")
+            if any(fact.get("name", item["name"]) == "checked" and fact.get("sourceDeclaration")
                    for fact in facts(item, "KotlinSourceMethod")))
 forwarder = next(item for item in bridge_owner["methods"] if item.get("clrInterfaceImpls")
                  and any(edge.get("owner", {}).get("name") == bridge_carrier["name"]

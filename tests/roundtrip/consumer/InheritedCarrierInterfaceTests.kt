@@ -9,6 +9,7 @@ import inheritedcarrier.GenericMiddle
 import inheritedcarrier.UnitMiddle
 import inheritedcarrier.UnitContract
 import inheritedcarrier.genericBaseName
+import roundtrip.sourcemethodname.SourceMethodBox
 
 class ReferencedCarrierTask<out T>(val value: T) : Middle()
 class ReferencedCarrierRedeclared<out T>(val value: T) : Middle(), NameContract<String>
@@ -51,6 +52,13 @@ class InheritedCarrierRoundtripTests {
     @TestAttribute
     fun unitRemainsAValueTypeArgumentInInheritedInterfaces() {
         assertEquals(45, referencedCarrierUnit(ReferencedCarrierUnit(7)))
+    }
+
+    @TestAttribute
+    fun invokesSameAndRenamedMethodsOnAReferencedStarCarrier() {
+        val box: SourceMethodBox<*> = SourceMethodBox("source method")
+        assertEquals("source method", box.same())
+        assertEquals("source method", box.aliased())
     }
 
     @TestAttribute

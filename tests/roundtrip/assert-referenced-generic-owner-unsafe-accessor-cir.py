@@ -55,7 +55,8 @@ identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
 carrier = next(item for item in producer["types"]
                if any(fact.get("name") == source_owner for fact in facts(item, "KotlinType")))
 slot = next(method for method in carrier["methods"]
-            if {"name": "snapshot", "sourceDeclaration": identity} in facts(method, "KotlinSourceMethod"))
+            if any(fact.get("sourceDeclaration") == identity and fact.get("name", method["name"]) == "snapshot"
+                   for fact in facts(method, "KotlinSourceMethod")))
 assert slot["vis"] == "public" and slot["ret"] == {"t": "fqn", "name": "System.Object"}
 assert [p["type"] for p in slot["params"]] == [storage]
 selected, = [node for node in objects(root) if node.get("k") == "callInstance"

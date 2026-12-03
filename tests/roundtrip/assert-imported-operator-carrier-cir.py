@@ -40,7 +40,8 @@ slots = [method for method in carrier["methods"]
                 for association in payloads(method, "KotlinSourceMethod"))]
 assert len(slots) == 1
 slot = slots[0]
-assert payloads(slot, "KotlinSourceMethod") == [{"name": "get", "sourceDeclaration": identity}]
+assert payloads(slot, "KotlinSourceMethod") == [
+    {"sourceDeclaration": identity, **({"name": "get"} if slot["name"] != "get" else {})}]
 assert [parameter["type"] for parameter in slot["params"]] == [{"t": "fqn", "name": "System.Int32"}]
 assert slot["ret"] == {"t": "fqn", "name": "System.Object"}
 selected = next(method for method in source["methods"] if method["name"] == "checkImportedSet")

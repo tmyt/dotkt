@@ -40,7 +40,8 @@ for name in ("readOwn", "readValue", "ownCell", "valueCell"):
     original = next(method for method in base["methods"] if method["name"] == name)
     identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
     slot = next(method for method in carrier["methods"]
-                if {"name": name, "sourceDeclaration": identity} in facts(method, "KotlinSourceMethod"))
+                if any(fact.get("sourceDeclaration") == identity and fact.get("name", method["name"]) == name
+                       for fact in facts(method, "KotlinSourceMethod")))
     selected[name] = slot["name"]
 for name in ("own", "value"):
     slot = next(method for method in carrier["methods"]

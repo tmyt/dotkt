@@ -2,6 +2,7 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using MessagePack;
+using System.Text.Json.Nodes;
 
 static partial class RoundtripMetadata
 {
@@ -23,10 +24,43 @@ static partial class RoundtripMetadata
 
     static byte[] SourceMethodIdentityContent(string name, string declaration) => BirCarrier.EncodeMetadata(
         (name, declaration), static (ref MessagePackWriter writer, (string name, string declaration) value) => {
-            writer.WriteMapHeader(value.declaration == null ? 1 : 2);
-            writer.Write("name"); IrMessagePack.WriteString(ref writer, value.name);
+            writer.WriteMapHeader((value.name != null ? 1 : 0) + (value.declaration != null ? 1 : 0));
+            if (value.name != null) { writer.Write("name"); IrMessagePack.WriteString(ref writer, value.name); }
             if (value.declaration != null) { writer.Write("sourceDeclaration"); IrMessagePack.WriteString(ref writer, value.declaration); }
         });
+
+    internal static void PreferNativeSourceMethodNames(IReadOnlyList<BirFileDeclaration> files)
+    {
+        foreach (var file in files)
+        {
+            Methods(file.Methods.OrEmpty());
+            foreach (var type in file.Types.OrEmpty()) Methods(type.Methods.OrEmpty());
+        }
+
+        static void Methods(BirFunctionDeclaration[] methods)
+        {
+            foreach (var method in methods)
+            {
+                var attributes = method.Attrs.OrEmpty();
+                for (var i = 0; i < attributes.Length; i++)
+                {
+                    var attribute = attributes[i];
+                    if (attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: AKSourceMethod, Assembly: null } ||
+                        attribute.Args.OrEmpty() is not [BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } },
+                            BirOpaqueBytes { Bytes.HasValue: true } body]) continue;
+                    var payload = BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, body.Bytes.Value);
+                    if (payload is not JsonObject { Count: 2 } ||
+                        payload["name"]?.GetValue<string>() != method.Name.OrDefault() ||
+                        payload["sourceDeclaration"]?.GetValue<string>() is not { Length: > 0 } declaration) continue;
+                    // Names are final here. Keep the selected Kotlin declaration, not an extra copy of MethodDef.Name.
+                    var updated = (BirAttribute[])attributes.Clone();
+                    updated[i] = PlacementCarrier(AKSourceMethod, SourceMethodIdentityContent(null, declaration));
+                    method.Attrs = updated;
+                    break;
+                }
+            }
+        }
+    }
 
     static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.MessagePackV1) => new() {
         Attr = new TypeNode.Fqn(name),
