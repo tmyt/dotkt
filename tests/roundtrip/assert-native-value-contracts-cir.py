@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native location/proof roles remain exact without changing ordinary Kotlin storage."""
-from carrier_inspection import metadata_record
+from carrier_inspection import metadata_record, member_payloads
 import json
 import sys
 
@@ -92,9 +92,10 @@ proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
          "args": [{"t": "fqn", "name": "System.String"}]}
 bridge_owner = next(item for item in native["types"] if item["name"].endswith(".GenericNativeProofBridge"))
 bridge_carrier = next(item for item in native["types"] if item["name"] == bridge_owner["name"] + "$star")
+members = member_payloads(bridge_carrier["methods"])
 slot = next(item for item in bridge_carrier["methods"]
-            if any(fact.get("name", item["name"]) == "checked" and fact.get("sourceDeclaration")
-                   for fact in facts(item, "KotlinSourceMethod")))
+            if (origin := members.get(id(item), {}).get("origin", {})).get("name") == "checked"
+            and origin.get("sourceDeclaration"))
 forwarder = next(item for item in bridge_owner["methods"] if item.get("clrInterfaceImpls")
                  and any(edge.get("owner", {}).get("name") == bridge_carrier["name"]
                          and edge.get("member") == slot["name"] for edge in item["clrInterfaceImpls"]))

@@ -617,7 +617,10 @@ sealed partial class ProjectedCallableEntries
             copy.ClrOverrideRef = default;
             copy.RequiresClrOverride = default;
             copy.Override = false;
+            // The new entry carries the selected plan, not the copied declaration's source association.
             copy.Attrs = default;
+            copy.RoundtripCallableVisibility = default;
+            copy.RoundtripMemberOrigin = default;
             RoundtripMetadata.StampProjectedMethod(copy, entry.Plan);
             if (bodyEntry is { } local) copy.LocalBodyEntry = (EntryId(id), local.Frame);
             else copy.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {

@@ -18,7 +18,8 @@ static partial class RoundtripMetadata
                 DeclarationId = id, DeclarationSourceName = "overloaded", DeclarationSignatureAllocation = id == "first",
                 SemanticReifiedIndices = Array.Empty<int>(),
             },
-            Attrs = new[] { user, HeaderMarker(AKFunction) },
+            Attrs = new[] { user },
+            RoundtripMemberFlags = (int)MemberFlags.Infix,
             Params = new[] { new BirParameter { Name = "value", RoundtripMetadataPending = true,
                 Type = new TypeNode.Mod(false, new TypeNode.Fqn(modifier), new TypeNode.Fqn("System.Object")),
                 NullableGeneric = new TypeNode.Nullable(new TypeNode.Tv("method", 0)),
@@ -175,7 +176,8 @@ static partial class RoundtripMetadata
         if (!parameter.RoundtripSlot.HasValue || parameter.Attrs.Value.Any(a => AttributeName(a) == SlotMetadataCodec.AttributeName))
             throw new InvalidOperationException("Slot serialized before native annotation selection");
         FinalizeDeclarationRecords(file, runtimeMode: false);
-        ExpectNames(method.Attrs.Value, "Probe.User", AKLateinit, AKTypeParameterBounds, AKInnerConstructorFactory, AKPropertyAccessor, AKFunction, AKDeclarationIdentity);
+        ExpectNames(method.Attrs.Value, "Probe.User", AKLateinit, AKInnerConstructorFactory, AKPropertyAccessor,
+            AKDeclarationIdentity, MemberMetadataCodec.AttributeName);
         ExpectNames(parameter.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(property.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(field.Attrs.Value, ANullable, AKReadOnly, "Probe.User", SlotMetadataCodec.AttributeName);
@@ -197,10 +199,12 @@ static partial class RoundtripMetadata
                 throw new InvalidOperationException("Slot record lost a source type role or its context and receiver metadata");
         }
         var suspend = new BirFunctionDeclaration { Name = "suspend", RoundtripMetadataPending = true, SuspendResult = sourceType };
-        CompleteMetadata(new BirFileDeclaration { Methods = new[] { suspend } }, runtimeMode: false);
-        ExpectBinaryTypePayload(suspend.Attrs.Value.Single(), sourceType);
-        if (suspend.SuspendResult.IsPresent) throw new InvalidOperationException("Logical suspend payload was not consumed by its metadata writer");
-        var identity = IdentityPayload(method.Attrs.Value[6], arity: 1);
+        var suspendFile = new BirFileDeclaration { Methods = new[] { suspend } };
+        CompleteMetadata(suspendFile, runtimeMode: false);
+        FinalizeDeclarationRecords(suspendFile, runtimeMode: false);
+        if (suspend.SuspendResult.IsPresent || MemberPayload(suspend.Attrs.Value.Single()).SuspendResult?.Resolve(null) != sourceType)
+            throw new InvalidOperationException("Logical suspend payload was not consumed by its metadata writer");
+        var identity = IdentityPayload(method.Attrs.Value[4], arity: 1);
         if (identity.SignatureAllocated || identity.Reified is not { Length: 0 }
             || identity.NullableFrame == null || identity.Signature?.ReturnType != sourceType
             || method.RoundtripMethodBounds.IsPresent || method.RoundtripSuspend.IsPresent
@@ -208,9 +212,10 @@ static partial class RoundtripMetadata
             || parameter.Mods.IsPresent || late.Attrs.IsPresent || !lateParameter.KotlinType.HasValue
             || !ReferenceEquals(file.Methods.Value, methods) || !ReferenceEquals(method.Params.Value[0], parameter))
             throw new InvalidOperationException("Typed callable metadata changed presence, source payload, ownership or late-declaration eligibility");
-        if (((BirLiteral.IntegerLiteral)((BirAttributeLiteral)method.Attrs.Value[5].Args.Value[0]).Value.Value).Value != 15)
-            throw new InvalidOperationException("Typed callable metadata lost source function flags");
-        var accessorBytes = ((BirOpaqueBytes)method.Attrs.Value[4].Args.Value[1]).Bytes.Value;
+        var member = MemberPayload(method.Attrs.Value[^1], arity: 1);
+        if ((int)member.Flags != 15 || member.Bounds?[0].SingleOrDefault() != sourceType)
+            throw new InvalidOperationException("Typed callable metadata lost source function flags or method bounds");
+        var accessorBytes = ((BirOpaqueBytes)method.Attrs.Value[3].Args.Value[1]).Bytes.Value;
         if (!JsonNode.DeepEquals(BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, accessorBytes),
                 JsonNode.Parse("""{"name":"value","kind":"get","association":"property","sourceAssociation":"source","event":"native-event","inherited":true}""")))
             throw new InvalidOperationException("Typed accessor metadata changed selected field presence or values");
@@ -358,14 +363,9 @@ static partial class RoundtripMetadata
     }
 
     static string AttributeName(BirAttribute attribute) => ((TypeNode.Fqn)attribute.Attr.Value).Name;
-    static void ExpectBinaryTypePayload(BirAttribute attribute, TypeNode expected)
-    {
-        if (attribute.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: TypeNodeCarrier.Codec } }
-            || attribute.Args.Value[1] is not BirOpaqueBytes bytes
-            || TypeNodeCarrier.Decode(TypeNodeCarrier.Codec, bytes.Bytes.Value) != expected
-            || !bytes.Bytes.Value.SequenceEqual(TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, expected)))
-            throw new InvalidOperationException("Callable type metadata did not use the exact owning MessagePack carrier");
-    }
+    static MemberMetadata MemberPayload(BirAttribute attribute, int arity = 0) =>
+        MemberMetadataCodec.Decode(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
+            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, arity);
     static JsonNode AttributePayload(BirAttribute attribute)
         => BirCarrier.DecodeMetadata(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
             ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value);

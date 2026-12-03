@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -8,7 +7,6 @@ using DotKt.Cir;
 // Field visibility is explicit in BIR, including both source properties and private backing storage.
 static class CallableVisibilityLowering
 {
-    internal const string Carrier = "DotKt.Runtime.CompilerServices.KotlinCallableVisibilityAttribute";
     const string PublishedApi = "kotlin.PublishedApi";
 
     public static BirFileDeclaration[] ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
@@ -18,10 +16,12 @@ static class CallableVisibilityLowering
         // Snapshot the already-promoted slots so this decision is independent of source/file traversal order;
         // neither matching member names nor repeating the base declaration's annotation establishes this edge.
         var promoted = MapRoots(roots, method => method with {
-            Attrs = Preserve(method.Vis, method.Attrs), Vis = Promote(method.Vis, method.Attrs),
+            RoundtripCallableVisibility = Preserve(method.Vis), Vis = Promote(method.Vis, method.Attrs),
         }, constructor => constructor with {
-            Attrs = Preserve(constructor.Vis, constructor.Attrs), Vis = Promote(constructor.Vis, constructor.Attrs),
-        }, field => field with { Attrs = Preserve(field.Vis, field.Attrs), Vis = Promote(field.Vis, field.Attrs) });
+            RoundtripCallableVisibility = Preserve(constructor.Vis), Vis = Promote(constructor.Vis, constructor.Attrs),
+        }, field => field with {
+            RoundtripCallableVisibility = Preserve(field.Vis), Vis = Promote(field.Vis, field.Attrs),
+        });
         var methods = promoted.SelectMany(root => new BirGraphValue[] { root }
                 .Concat(root.Types.OrEmpty().Cast<BirGraphValue>())).SelectMany(owner => owner switch {
                     BirFileDeclaration value => value.Methods.OrEmpty(),
@@ -38,27 +38,14 @@ static class CallableVisibilityLowering
             ? method with { Vis = "public" } : method, constructor => constructor, field => field);
     }
 
-    static OptionalField<BirAttribute[]> Preserve(OptionalField<string> visibility, OptionalField<BirAttribute[]> attributes)
-    {
-        var source = visibility.OrDefault() ?? "public";
-        if (source == "public") return attributes;
-        var text = new TypeNode.Fqn("System.String");
-        return attributes.OrEmpty().Append(new BirAttribute {
-            Attr = new TypeNode.Fqn(Carrier),
-            ArgTypes = new TypeNode[] { text, new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
-            Args = new IBirAttributeValue[] {
-                new BirConstant { Type = text, Value = new BirLiteral.TextLiteral(BirCarrier.MessagePackV1) },
-                new BirOpaqueBytes { Bytes = RoundtripMetadata.VisibilityContent(source) },
-            },
-        }).ToArray();
-    }
+    static OptionalField<string> Preserve(OptionalField<string> visibility) =>
+        visibility.OrDefault() is null or "public" ? default : visibility;
 
     static OptionalField<string> Promote(OptionalField<string> visibility, OptionalField<BirAttribute[]> attributes) =>
         ShouldPromote(visibility.OrDefault(), attributes.OrEmpty().Any(attribute =>
             attribute.Attr.OrDefault() is TypeNode.Fqn { Name: PublishedApi })) ? "public" : visibility;
 
     static bool ShouldPromote(string visibility, bool published) => visibility == "internal" && published;
-    static bool CopyAttribute(string name, string visibility) => name == PublishedApi || name == Carrier && visibility == null;
 
     static BirFileDeclaration[] MapRoots(IReadOnlyList<BirFileDeclaration> roots,
         Func<BirFunctionDeclaration, BirFunctionDeclaration> method,
@@ -80,44 +67,22 @@ static class CallableVisibilityLowering
         }).ToArray();
     }
 
-    static void Promote(JsonObject declaration)
-    {
-        if (ShouldPromote(declaration["vis"]?.GetValue<string>(),
-            declaration["attrs"] is JsonArray attrs && attrs.OfType<JsonObject>().Any(attribute =>
-                TypeJson.OwnerName(attribute["attr"]) == PublishedApi)))
-            declaration["vis"] = "public";
-    }
-
     // A representation-created source entry point must retain declaration visibility independently of its physical
     // access. In particular, a suspend Task bridge is public even when the Kotlin declaration is not.
-    public static void Copy(JsonObject source, JsonObject target, string visibility = null)
-    {
-        if (source["attrs"] is JsonArray attributes)
-            foreach (var attribute in attributes.OfType<JsonObject>())
-            {
-                var name = TypeJson.OwnerName(attribute["attr"]);
-                if (!CopyAttribute(name, visibility)) continue;
-                if (target["attrs"] is not JsonArray) target["attrs"] = new JsonArray();
-                ((JsonArray)target["attrs"]).Add(attribute.DeepClone());
-            }
-        if (visibility != null && visibility != "public")
-            RoundtripMetadata.PreserveCallableVisibility(target, visibility);
-        Promote(target);
-    }
-
     public static void Copy(BirFieldDeclaration source, BirFunctionDeclaration target, string visibility = null)
-        => Copy(source.Attrs, target, visibility);
+        => Copy(source.Attrs, source.RoundtripCallableVisibility, target, visibility);
 
     internal static void Copy(BirFunctionDeclaration source, BirFunctionDeclaration target, string visibility = null)
-        => Copy(source.Attrs, target, visibility);
+        => Copy(source.Attrs, source.RoundtripCallableVisibility, target, visibility);
 
-    static void Copy(OptionalField<BirAttribute[]> attributes, BirFunctionDeclaration target, string visibility)
+    static void Copy(OptionalField<BirAttribute[]> attributes, OptionalField<string> sourceVisibility,
+        BirFunctionDeclaration target, string visibility)
     {
         var copied = attributes.OrEmpty().Where(attribute =>
-            CopyAttribute((attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name, visibility))
+            attribute.Attr.OrDefault() is TypeNode.Fqn { Name: PublishedApi })
             .Select(attribute => (BirAttribute)attribute.DeepClone()).ToArray();
         if (copied.Length != 0) target.Attrs = target.Attrs.OrEmpty().Concat(copied).ToArray();
-        if (visibility != null) target.Attrs = Preserve(visibility, target.Attrs);
+        target.RoundtripCallableVisibility = visibility is null ? sourceVisibility : Preserve(visibility);
         target.Vis = Promote(target.Vis, target.Attrs);
     }
 
@@ -161,27 +126,25 @@ static class CallableVisibilityLowering
             || implementation.Ctors.Value[0].Vis.OrDefault() != "public"
             || result[0].Methods.Value[1].Attrs.IsPresent || !result[0].Fields.Value[1].Attrs.IsNull)
             throw new InvalidOperationException("Visibility promotion lost selected slots, source access or absent/null attributes");
-        var old = new JsonObject();
-        RoundtripMetadata.PreserveCallableVisibility(old, "internal");
-        var payload = ((BirOpaqueBytes)helper.Attrs.Value.Single(attribute =>
-            attribute.Attr.OrDefault() is TypeNode.Fqn { Name: Carrier }).Args.Value[1]).Bytes.Value;
-        if (!payload.SequenceEqual(Convert.FromBase64String(old["attrs"][0]["args"][1]["bytes"].GetValue<string>()))
-            || helper.Attrs.Value.Length != 2 || result[0].Fields.Value[0].Attrs.Value.Length != 1)
-            throw new InvalidOperationException("Typed visibility metadata lost original access or its exact payload");
-        var copiedField = new BirFieldDeclaration { Attrs = new[] {
-            published, result[0].Fields.Value[0].Attrs.Value[0], new BirAttribute { Attr = new TypeNode.Fqn("Unrelated") },
-        } };
+        if (helper.RoundtripCallableVisibility.OrDefault() != "internal"
+            || result[0].Fields.Value[0].RoundtripCallableVisibility.OrDefault() != "private"
+            || helper.Attrs.Value.Length != 1 || result[0].Fields.Value[0].Attrs.IsPresent)
+            throw new InvalidOperationException("Visibility capture lost original access or added an attribute");
+        var copiedField = new BirFieldDeclaration {
+            RoundtripCallableVisibility = "private",
+            Attrs = new[] { published, new BirAttribute { Attr = new TypeNode.Fqn("Unrelated") } },
+        };
         var copiedTarget = new BirFunctionDeclaration { Vis = "internal" };
         Copy(copiedField, copiedTarget);
         var explicitTarget = new BirFunctionDeclaration { Vis = "private" };
         Copy(copiedField, explicitTarget, "private");
-        var preserved = ((BirOpaqueBytes)explicitTarget.Attrs.Value[1].Args.Value[1]).Bytes.Value;
         var emptyTarget = new BirFunctionDeclaration { Attrs = OptionalField<BirAttribute[]>.Null };
         Copy(new BirFieldDeclaration(), emptyTarget, "public");
-        if (copiedTarget.Vis.Value != "public" || copiedTarget.Attrs.Value.Length != 2
+        if (copiedTarget.Vis.Value != "public" || copiedTarget.Attrs.Value.Length != 1
+            || copiedTarget.RoundtripCallableVisibility.OrDefault() != "private"
             || ReferenceEquals(copiedTarget.Attrs.Value[0], published)
-            || explicitTarget.Vis.Value != "private" || explicitTarget.Attrs.Value.Length != 2
-            || !preserved.SequenceEqual(RoundtripMetadata.VisibilityContent("private")) || !emptyTarget.Attrs.IsNull)
+            || explicitTarget.Vis.Value != "private" || explicitTarget.Attrs.Value.Length != 1
+            || explicitTarget.RoundtripCallableVisibility.OrDefault() != "private" || !emptyTarget.Attrs.IsNull)
             throw new InvalidOperationException("Representation-created accessor lost copied visibility, explicit access, or independent attributes");
         Console.WriteLine("[callable visibility] self-test OK (typed source access, promoted slots, fields/ctors, traversal independence)");
     }

@@ -15,7 +15,13 @@ using DotKt.Cir;
 // Reads fixed reference metadata into scan-owned facts; no query index or source graph is available.
 static class ReferenceMetadataReader
 {
-    static readonly ConditionalWeakTable<Module, IReadOnlyDictionary<int, SlotMetadata>> ModuleSlots = new();
+    sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members)
+    {
+        internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
+            ImmutableDictionary<int, MemberMetadata>.Empty);
+    }
+
+    static readonly ConditionalWeakTable<Module, ModuleMetadata> ModuleFacts = new();
     const string KotlinLateinitStateAttr = "DotKt.Runtime.CompilerServices.KotlinLateinitStateAttribute";
 
     static LateinitStateTarget ReadLateinitState(MethodInfo getter)
@@ -100,15 +106,12 @@ static class ReferenceMetadataReader
     }
 
     const string KotlinFileClassAttr = "DotKt.Runtime.CompilerServices.KotlinFileClassAttribute";
-    const string KotlinFunctionAttr = "DotKt.Runtime.CompilerServices.KotlinFunctionAttribute";
     const string KotlinInlineAttr = "DotKt.Runtime.CompilerServices.KotlinInlineAttribute";
     const string KotlinTypeAttr = "DotKt.Runtime.CompilerServices.KotlinTypeAttribute";
     const string KotlinSupertypesAttr = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
-    const string KotlinSuspendResultAttr = "DotKt.Runtime.CompilerServices.KotlinSuspendResultAttribute";
     const string KotlinCompanionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
     const string KotlinCompanionExtensionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionExtensionAttribute";
     const string KotlinPropertyAccessorAttr = "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute";
-    const string KotlinSourceMethodAttr = "DotKt.Runtime.CompilerServices.KotlinSourceMethodAttribute";
     const string KotlinInnerConstructorFactoryAttr = "DotKt.Runtime.CompilerServices.KotlinInnerConstructorFactoryAttribute";
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
     const string KotlinExtensionCoreAttr = "DotKt.Runtime.CompilerServices.KotlinExtensionCoreAttribute";
@@ -124,8 +127,6 @@ static class ReferenceMetadataReader
     // `expect` with no non-JVM actual), so value-ness now rides `mods.value` -> this synthetic attribute on the ref/rt DLL.
     const string KotlinValueAttr = "DotKt.Runtime.CompilerServices.KotlinValueAttribute";
     const string RestrictsSuspensionAttr = "kotlin.coroutines.RestrictsSuspension";
-    // [KotlinFunction(flags)] flag word (mirrors ilemit Program.cs pass 4 / dll2klib): Infix=1, Operator=2, Suspend=4.
-    const int KotlinFunctionSuspendFlag = 4;
 
     /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
     /// is unspeakable in Kotlin, so it can never collide with a real method a `new`'s owner declares.
@@ -285,13 +286,13 @@ static class ReferenceMetadataReader
         var metadata = new ReferenceDotKtMetadata();
         try
         {
-            var basicEnums = ValidateDeclarationMetadata(reference, out var slotTable, out var moduleVersion);
+            var basicEnums = ValidateDeclarationMetadata(reference, out var moduleFacts, out var moduleVersion);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
             // A load context can return an existing assembly. Never seed
             // that assembly's handles with rows from a different image.
             if (moduleVersion != Guid.Empty && asm.ManifestModule.ModuleVersionId == moduleVersion)
-                _ = ModuleSlots.GetValue(asm.ManifestModule, _ => slotTable);
+                _ = ModuleFacts.GetValue(asm.ManifestModule, _ => moduleFacts);
 
             Type[] types;
             try { types = asm.GetTypes(); }
@@ -649,9 +650,8 @@ static class ReferenceMetadataReader
                         var carriedProperty = dotKtAuthored
                             ? KotlinPropertyAccessorPayload(method.GetCustomAttributesData(), method.DeclaringType?.Assembly)
                             : null;
-                        var sourceMethod = dotKtAuthored
-                            ? KotlinSourceMethodPayload(method.GetCustomAttributesData(), method.DeclaringType?.Assembly, method.Name)
-                            : null;
+                        var member = dotKtAuthored ? MemberFacts(method) : null;
+                        var sourceMethod = member?.Origin;
                         var sourceMethodName = !HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)
                             ? sourceMethod?.Name : null;
                         var innerConstructorFactory = dotKtAuthored
@@ -700,13 +700,9 @@ static class ReferenceMetadataReader
                             if (exactPhysicalOwner != indexedOwnerFqn)
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, method.Name, method.GetParameters(), defaults);
                         }
-                        // The `suspend` bit from the DotKt round-trip [KotlinFunction(flags)] attribute (Suspend = 4,
-                        // the flag word ilemit stamps; the dead Assembly.LoadFrom scan read it, this live scan didn't).
-                        // Channelled into MemberBinding.Suspend for the coroutine bundle (bundle 6) — no consumer yet.
-                        var suspend = (KotlinFunctionFlags(method.GetCustomAttributesData()) & KotlinFunctionSuspendFlag) != 0;
-                        var suspendReturn = dotKtAuthored && suspend
-                            ? CarrierTypeOf(method.GetCustomAttributesData(), method.DeclaringType?.Assembly,
-                                KotlinSuspendResultAttr)
+                        var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
+                        var suspendReturn = suspend
+                            ? (member.SuspendResult as MemberSuspendResult.Literal)?.Type
                                 ?? throw new InvalidDataException(
                                     $"trusted suspend MethodDef '{method.DeclaringType?.FullName}.{method.Name}' has no logical-result carrier")
                             : null;
@@ -943,10 +939,10 @@ static class ReferenceMetadataReader
     // (including zero named arguments), so bir2cir and dll2klib accept precisely the same carrier envelopes rather than
     // two reflection-dependent subsets.
     static Dictionary<int, BasicEnumMetadata> ValidateDeclarationMetadata(string reference,
-        out IReadOnlyDictionary<int, SlotMetadata> slotTable, out Guid moduleVersion)
+        out ModuleMetadata moduleFacts, out Guid moduleVersion)
     {
         var enums = new Dictionary<int, BasicEnumMetadata>();
-        slotTable = ImmutableDictionary<int, SlotMetadata>.Empty;
+        moduleFacts = ModuleMetadata.Empty;
         moduleVersion = Guid.Empty;
         using var stream = File.OpenRead(reference);
         using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
@@ -967,20 +963,14 @@ static class ReferenceMetadataReader
             KotlinPropertyAccessorAttr,
             HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(
-            KotlinSourceMethodAttr,
-            HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(
             KotlinInnerConstructorFactoryAttr,
             HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedConstructor, HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedMethod, HandleKind.MethodDefinition);
         attrs.ValidateDeclarationIdentities();
-        slotTable = attrs.ReadSlotTable();
+        moduleFacts = ReadModuleFacts(attrs);
         attrs.ValidateCarrierTargets(
             KotlinLateinitStateAttr,
-            HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(
-            KotlinSuspendResultAttr,
             HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(
             KotlinStaticCarrierAttr,
@@ -1005,7 +995,6 @@ static class ReferenceMetadataReader
                 using (attrs.CarrierDocument(method, KotlinCompanionExtensionAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinExtensionCoreAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinPropertyAccessorAttr)) { }
-                using (attrs.CarrierDocument(method, KotlinSourceMethodAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinInnerConstructorFactoryAttr)) { }
             }
             foreach (var field in type.GetFields())
@@ -1535,27 +1524,33 @@ static class ReferenceMetadataReader
 
     internal static SlotMetadata SlotFacts(ParameterInfo parameter)
     {
-        var slots = ModuleSlots.GetValue(parameter.Member.Module, ReadModuleSlots);
+        var slots = ModuleFacts.GetValue(parameter.Member.Module, ReadModuleFacts).Slots;
         return slots.Count != 0 ? slots.GetValueOrDefault(parameter.MetadataToken) : null;
     }
 
     internal static SlotMetadata SlotFacts(FieldInfo field)
     {
-        var slots = ModuleSlots.GetValue(field.Module, ReadModuleSlots);
+        var slots = ModuleFacts.GetValue(field.Module, ReadModuleFacts).Slots;
         return slots.Count != 0 ? slots.GetValueOrDefault(field.MetadataToken) : null;
     }
 
+    static MemberMetadata MemberFacts(MethodInfo method) =>
+        ModuleFacts.GetValue(method.Module, ReadModuleFacts).Members.GetValueOrDefault(method.MetadataToken);
+
+    static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
+        new(attributes.ReadSlotTable(), attributes.ReadMemberTable());
+
     // Most modules were seeded by reference admission. A later exact
     // lookup can arrive via a resolved declaration outside that scan.
-    static IReadOnlyDictionary<int, SlotMetadata> ReadModuleSlots(Module module)
+    static ModuleMetadata ReadModuleFacts(Module module)
     {
-        if (!IsDotKtEmittedAssembly(module.Assembly)) return ImmutableDictionary<int, SlotMetadata>.Empty;
+        if (!IsDotKtEmittedAssembly(module.Assembly)) return ModuleMetadata.Empty;
         using var stream = File.OpenRead(module.FullyQualifiedName);
         using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
         var md = pe.GetMetadataReader();
         if (md.GetGuid(md.GetModuleDefinition().Mvid) != module.ModuleVersionId)
-            throw new InvalidDataException("The declaring module's slot metadata image does not match the loaded module");
-        return new MetadataAttributes(md).ReadSlotTable();
+            throw new InvalidDataException("The declaring module's metadata image does not match the loaded module");
+        return ReadModuleFacts(new MetadataAttributes(md));
     }
 
     // Decode a remaining compiler-owned TypeNode carrier. Full-name equality is insufficient: a foreign
@@ -1688,14 +1683,9 @@ static class ReferenceMetadataReader
             : Enumerable.Range(0, frame.SourceArity)
                 .Select(source => physicalParameters[frame.SourcePosition(source)]))
             .Select(GenericParamSourceDeclaration).ToArray();
-        if (!dotKtAuthored || CarrierJsonOf(method.GetCustomAttributesData(), method.DeclaringType?.Assembly,
-                "DotKt.Runtime.CompilerServices.KotlinTypeParameterBoundsAttribute") is not JsonObject payload
-            || payload["bounds"] is not JsonObject bounds) return parameters;
-        foreach (var pair in bounds)
-        {
-            var index = int.Parse(pair.Key);
-            parameters[index].Constraints = pair.Value.AsArray().Select(TypeJson.Read).ToArray();
-        }
+        if (!dotKtAuthored || MemberFacts(method)?.Bounds is not { } bounds) return parameters;
+        foreach (var (index, constraints) in bounds)
+            parameters[index].Constraints = constraints.Select(BirGraphValue.CopyType).ToArray();
         return parameters;
     }
 
@@ -2171,33 +2161,6 @@ static class ReferenceMetadataReader
         return new PropertyAccessorPayloadInfo(name, kind, association, sourceAssociation);
     }
 
-    sealed record SourceMethodPayload(string Name, string SourceDeclaration);
-
-    static SourceMethodPayload KotlinSourceMethodPayload(
-        IList<CustomAttributeData> attrs, Assembly declaringAssembly, string physicalName)
-    {
-        var trusted = attrs.Where(c =>
-            c.AttributeType.FullName == KotlinSourceMethodAttr &&
-            c.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (trusted.Length == 0) return null;
-        if (trusted.Length != 1)
-            throw new InvalidDataException("expected exactly one trusted [KotlinSourceMethod]");
-        var payload = CarrierJsonOf(attrs, declaringAssembly, KotlinSourceMethodAttr) as JsonObject
-            ?? throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
-        var hasName = payload.TryGetPropertyValue("name", out var nameNode);
-        var hasDeclaration = payload.TryGetPropertyValue("sourceDeclaration", out var declarationNode);
-        var name = physicalName;
-        if ((!hasName && !hasDeclaration) || payload.Count != (hasName ? 1 : 0) + (hasDeclaration ? 1 : 0) ||
-            hasName && (nameNode is not JsonValue nameValue ||
-                !nameValue.TryGetValue<string>(out name) || string.IsNullOrEmpty(name)))
-            throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
-        string sourceDeclaration = null;
-        if (hasDeclaration && (declarationNode is not JsonValue source
-            || !source.TryGetValue<string>(out sourceDeclaration) || string.IsNullOrEmpty(sourceDeclaration)))
-            throw new InvalidDataException("malformed [KotlinSourceMethod] source declaration");
-        return new SourceMethodPayload(name, sourceDeclaration);
-    }
 
     sealed record InnerConstructorFactoryPayloadInfo(
         string Inner, string Declaration, int[] TypeArguments);
@@ -2895,13 +2858,6 @@ static class ReferenceMetadataReader
         _ => null,
     };
 
-    static int KotlinFunctionFlags(IList<CustomAttributeData> attrs)
-    {
-        var attr = attrs.FirstOrDefault(a => a.AttributeType.FullName == KotlinFunctionAttr);
-        if (attr == null || attr.ConstructorArguments.Count == 0) return 0;
-        var value = attr.ConstructorArguments[0].Value;
-        return value is int i ? i : 0;
-    }
 
     static int? AttrInt32(IList<CustomAttributeData> attrs, string fullName)
     {

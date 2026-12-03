@@ -1570,9 +1570,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             MetadataAttributes.DotKtNs + "KotlinPropertyAccessorAttribute",
             HandleKind.MethodDefinition);
         _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinSourceMethodAttribute",
-            HandleKind.MethodDefinition);
-        _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinInnerConstructorFactoryAttribute",
             HandleKind.MethodDefinition);
         _attrs.ValidateCarrierTargets(
@@ -1586,12 +1583,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             HandleKind.TypeDefinition);
         _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateSlots();
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinTypeParameterBoundsAttribute",
-            HandleKind.MethodDefinition);
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinSuspendResultAttribute",
-            HandleKind.MethodDefinition);
+        _attrs.ValidateMembers();
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinExtensionCoreAttribute",
             HandleKind.MethodDefinition);
@@ -2461,11 +2453,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                     : (method.Attributes & MethodAttributes.Abstract) != 0 ? 2
                     : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
                 var kotlinFlags = isClrDelegate ? 2
-                    : _attrs.Int32(methodHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0;
+                    : _attrs.KotlinMemberFlags(methodHandle);
                 if ((kotlinFlags & KotlinFacadeModality.InheritedPublicDeclaration) != 0) continue;
                 var suspendResult = (kotlinFlags & 4) != 0
-                    ? _attrs.CarrierType(methodHandle,
-                        MetadataAttributes.DotKtNs + "KotlinSuspendResultAttribute")
+                    ? _attrs.KotlinSuspendResult(methodHandle)
                         ?? throw new InvalidDataException(
                             $"suspend MethodDef '{_md.GetString(method.Name)}' has no trusted logical-result carrier")
                     : null;
@@ -2575,7 +2566,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ValueParameter = { parameters.Skip(1) },
             };
             ApplySourceFunctionPriority(function,
-                _attrs.Int32(methodHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0, names);
+                _attrs.KotlinMemberFlags(methodHandle), names);
             result.Function.Add(function);
         }
         if (isFlagsEnum)
@@ -2794,8 +2785,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
                         requireTrust: false))
                     continue;
-                var bodyKotlinFlags = _attrs.Int32(
-                    bodyHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0;
+                var bodyKotlinFlags = _attrs.KotlinMemberFlags(bodyHandle);
                 if (!IsPublicOrProtected(body.Attributes) && (bodyKotlinFlags & 4) != 0)
                     continue;
                 var accessor = InheritedAccessor(declarationReader, declarationHandle);
@@ -3902,11 +3892,9 @@ internal sealed partial class AssemblyScanner : IDisposable
         var signature = declaration.DecodeProjectedSignature(inherited.Signatures, context);
         var returnType = SubstituteTypeParameters(signature.ReturnType, inherited.InterfaceArguments);
         var attrs = inherited.Signatures.Attributes;
-        kotlinFlags |= attrs.Int32(
-            declarationHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0;
+        kotlinFlags |= attrs.KotlinMemberFlags(declarationHandle);
         var logicalSuspendReturn = (kotlinFlags & 4) != 0
-            ? attrs.CarrierType(
-                declarationHandle, MetadataAttributes.DotKtNs + "KotlinSuspendResultAttribute")
+            ? attrs.KotlinSuspendResult(declarationHandle)
                 ?? throw new InvalidDataException(
                     $"suspend MethodDef '{reader.GetString(declaration.Name)}' has no trusted logical-result carrier")
             : null;
@@ -4110,27 +4098,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         MetadataAttributes? attributes = null)
     {
         attributes ??= _attrs;
-        using var document = attributes.CarrierDocument(
-            methodHandle, MetadataAttributes.DotKtNs + "KotlinTypeParameterBoundsAttribute");
-        if (document is null) return;
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1
-            || !root.TryGetProperty("bounds", out var bounds) || bounds.ValueKind != JsonValueKind.Object
-            || !bounds.EnumerateObject().Any())
-            throw new InvalidDataException("malformed [KotlinTypeParameterBounds] payload");
-
-        var seen = new HashSet<int>();
-        foreach (var entry in bounds.EnumerateObject())
+        if (attributes.Member(methodHandle)?.Bounds is not { } bounds) return;
+        foreach (var (index, types) in bounds)
         {
-            if (!int.TryParse(entry.Name, out var index) || index < 0 || !seen.Add(index)
-                || entry.Value.ValueKind != JsonValueKind.Array)
-                throw new InvalidDataException("malformed [KotlinTypeParameterBounds] entry");
             var parameter = parameters.FirstOrDefault(candidate => candidate.Id == 10000 + index)
                 ?? throw new InvalidDataException(
-                    "[KotlinTypeParameterBounds] index exceeds method generic arity");
-            var restored = entry.Value.EnumerateArray().Select(boundElement =>
+                    "[KotlinMemberMetadata] bound index exceeds Kotlin method generic arity");
+            var restored = types.Select(node =>
             {
-                var node = TypeNode.Read(boundElement);
                 var bound = signatures.FromTypeNode(node);
                 return ownerArguments.IsDefaultOrEmpty
                     ? bound
@@ -5000,7 +4975,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             };
             PromoteContextParameters(method, function);
             ApplySourceFunctionPriority(function,
-                _attrs.Int32(methodHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0, names);
+                _attrs.KotlinMemberFlags(methodHandle), names);
             PromoteReceiver(methodHandle, method, function);
             foreach (var gpHandle in SourceMethodParameters(methodHandle))
             {
@@ -5078,8 +5053,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var typeParameterIds = new Dictionary<GenericParameterHandle, int>();
             var context = new GenericContext(owner, entry.KotlinImplementation, typeParameterIds);
             var signature = method.DecodeProjectedSignature(signatures, context);
-            var kotlinFlags = _attrs.Int32(
-                entry.KotlinImplementation, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0;
+            var kotlinFlags = _attrs.KotlinMemberFlags(entry.KotlinImplementation);
             var function = _sourceMetadata.Callable(declarationIdentity?.Id, names);
             if (function == null)
             {
@@ -5477,8 +5451,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
             var companion = CompanionExtension(methodHandle, signatures, "function");
             var sourceMethodName = _attrs.KotlinSourceMethodName(methodHandle);
-            var kotlinFlags = _attrs.Int32(
-                methodHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0;
+            var kotlinFlags = _attrs.KotlinMemberFlags(methodHandle);
             var function = _sourceMetadata.Callable(declarationIdentity?.Id, names);
             if (function == null)
             {
@@ -5825,10 +5798,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private static int CallableVisibility(MetadataAttributes attributes, EntityHandle declaration, int flags)
     {
-        using var document = attributes.CarrierDocument(
-            declaration, MetadataAttributes.DotKtNs + "KotlinCallableVisibilityAttribute");
-        if (document is null) return flags;
-        var visibility = document.RootElement.GetProperty("visibility").GetString();
+        if (attributes.Member(declaration)?.Visibility is not { } visibility) return flags;
         return (flags & ~0xE) | (visibility switch
         {
             "internal" => 0,
@@ -6820,7 +6790,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 reconcileOverride(function, accessors.Getter, context with { Method = accessors.Getter });
                 if (!isOperator) AttachMethodKey(function, names, context.Type, accessors.Getter);
                 ApplySourceFunctionPriority(function,
-                    _attrs.Int32(accessors.Getter, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0, names);
+                    _attrs.KotlinMemberFlags(accessors.Getter), names);
                 owner.Function.Add(function);
             }
         }
@@ -6839,7 +6809,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             reconcileOverride(function, accessors.Setter, setterContext);
             if (!isOperator) AttachMethodKey(function, names, context.Type, accessors.Setter);
             ApplySourceFunctionPriority(function,
-                _attrs.Int32(accessors.Setter, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0, names);
+                _attrs.KotlinMemberFlags(accessors.Setter), names);
             owner.Function.Add(function);
         }
     }
@@ -6863,11 +6833,10 @@ internal sealed partial class AssemblyScanner : IDisposable
         // makes delegated `by byref(...)` expose ClrRef<T> as its value.
         if (signatures.ByRefElement(physical) is { } element)
             physical = element;
-        var suspend = ((attrs.Int32(methodHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0) & 4) != 0;
+        var suspend = (attrs.KotlinMemberFlags(methodHandle) & 4) != 0;
         if (suspend)
         {
-            var logical = attrs.CarrierType(
-                methodHandle, MetadataAttributes.DotKtNs + "KotlinSuspendResultAttribute")
+            var logical = attrs.KotlinSuspendResult(methodHandle)
                 ?? throw new InvalidDataException(
                     $"suspend MethodDef '{reader.GetString(method.Name)}' has no trusted logical-result carrier");
             return ProjectSemanticType(attrs, returnHandle, logical, signatures);

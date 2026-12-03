@@ -59,17 +59,13 @@ static partial class FBoundStarProjectionErasure
                 && ReferenceEquals(row.Slot, slot) && ReferenceEquals(row.EmittedSlot, slot), "original occurrences or emitted row changed");
             Require(slot.Name.Value == "$star$apply$0" && slot.Abstract.Value && slot.Virtual.Value
                 && slot.Vis.Value == "public" && !slot.Static.Value && !slot.Override.Value && !slot.ObjectOverride.Value
-                && slot.Body.Value.Length == 0 && slot.Attrs.Value.Length == 1 && !slot.Generated.IsPresent
+                && slot.Body.Value.Length == 0 && slot.Attrs.OrEmpty().Length == 0 && !slot.Generated.IsPresent
                 && slot.DeclarationId.Value == ExistentialSlotIdentity("apply", "Box")
                 && context.Declarations.PhysicalDeclarationSources[slot.DeclarationId.Value] == "apply"
                 && slot.SuspendRet.Value is TypeNode.Fqn { Name: "kotlin.Any" } && slot.Mods.Value.Suspend.Value,
                 "slot identity, presence, result facts or separate naming domain changed");
-            var sourceIdentity = slot.Attrs.Value.Single();
-            Require(sourceIdentity.Attr.Value is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinSourceMethodAttribute" }
-                && sourceIdentity.Args.Value[0] is BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } }
-                && BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, ((BirOpaqueBytes)sourceIdentity.Args.Value[1]).Bytes.Value).ToJsonString()
-                    == "{\"name\":\"authoredApply\",\"sourceDeclaration\":\"apply\"}",
-                "renamed slot lost the shared source method identity carrier or inferred identity from its physical spelling");
+            Require(slot.RoundtripMemberOrigin.OrDefault() is { Name.Value: "authoredApply", SourceDeclaration.Value: "apply" },
+                "renamed slot lost the selected source name or declaration");
             Require(slot.DeclarationSourceName.Value == "authoredApply"
                 && slot.ExistentialSourceMember.Value == "authoredApply"
                 && MatchesSourceMember(method, "authoredApply", null)

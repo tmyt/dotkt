@@ -110,6 +110,7 @@ static class SlotMetadataCodecTests
             var second = method.Params.Value[1];
             method.RetAttrs = default;
             method.RoundtripReturnSlot = new BirPendingSlotMetadata { Exact = methodType };
+            method.SuspendResult = methodType;
             first.RoundtripSlot = new BirPendingSlotMetadata { Exact = ownerType };
             second.RoundtripSlot = new BirPendingSlotMetadata { Exact = methodType };
             if (variant == "changedFrame")
@@ -152,6 +153,14 @@ static class SlotMetadataCodecTests
             };
             if (!occurrences.SequenceEqual(expected))
                 throw new InvalidOperationException($"Incorrect signature reference eligibility: {variant}");
+            var member = method.Attrs.Value.Single(attribute =>
+                attribute.Attr.OrDefault() is TypeNode.Fqn { Name: MemberMetadataCodec.AttributeName });
+            var logicalResult = MemberMetadataCodec.Decode(TypeNodeCarrier.Codec,
+                ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, 1).SuspendResult;
+            if ((logicalResult is MemberSuspendResult.SourceReturn) != expected.Contains(SlotSourceOccurrence.Return)
+                || logicalResult is MemberSuspendResult.Literal literal && !TypeNodeDataEquality.Equal(literal.Type, methodType)
+                || logicalResult is null)
+                throw new InvalidOperationException($"Incorrect logical result occurrence eligibility: {variant}");
         }
 
         static SlotMetadata Read(BirAttribute attribute, SlotMetadataTarget target, Func<SlotSourceOccurrence, TypeNode> resolve) =>

@@ -64,7 +64,6 @@ static partial class RoundtripMetadata
                     }
                 }
                 else StampMethodMetadata(method);
-                method.RoundtripMethodBounds = default;
                 method.RoundtripSuspend = default;
                 Parameters(method.Params.OrEmpty());
             }
@@ -160,8 +159,6 @@ static partial class RoundtripMetadata
     {
         var attributes = method.Attrs;
         if (method.Lateinit.OrDefault()) { attributes = Add(attributes, HeaderMarker(AKLateinit)); method.Lateinit = default; }
-        if (method.RoundtripMethodBounds.HasValue)
-            attributes = Add(attributes, PlacementCarrier(AKTypeParameterBounds, BirCarrier.EncodeMetadata(method.RoundtripMethodBounds.Value, SourceBoundsSnapshot.WriteMetadata)));
         if (method.ExistentialInnerConstructorFactory.HasValue)
         {
             attributes = Add(attributes, HeaderCarrier(AKInnerConstructorFactory, method.ExistentialInnerConstructorFactory.Value, EmbeddedBirMessagePack.WriteBirInnerConstructorFactory));
@@ -182,12 +179,7 @@ static partial class RoundtripMetadata
             // Removing only low-priority entries retains an explicitly empty vector.
             attributes = attributes.Value.Where(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name != SourceLowPriority).ToArray();
         }
-        if (flags != 0) attributes = Add(attributes, HeaderMarker(AKFunction, "System.Int32", flags));
-        if (method.SuspendResult.HasValue)
-        {
-            attributes = Add(attributes, TypeCarrier(AKSuspendResult, method.SuspendResult.Value));
-            method.SuspendResult = default;
-        }
+        if (flags != 0) method.RoundtripMemberFlags = flags;
         if (mods?.Inline.OrDefault() == true && method.InlineBir.HasValue)
         {
             attributes = Add(attributes, PlacementCarrier(AKInline, method.InlineBir.Value, ExecutableBirCodec.Codec));
@@ -210,14 +202,20 @@ static partial class RoundtripMetadata
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode)
     {
         Methods(file.Methods.OrEmpty(), []);
+        Fields(file.Fields.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
             Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty());
+            Fields(type.Fields.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())
             {
                 var record = BuildIdentity(constructor.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
                 constructor.Attrs = Add(constructor.Attrs, IdentityAttribute(record));
+                if (!runtimeMode)
+                    constructor.Attrs = Add(constructor.Attrs, MemberAttribute(MemberMetadataTarget.Constructor,
+                        new MemberMetadata(Visibility: MemberVisibility(constructor.RoundtripCallableVisibility, constructor.Vis))));
+                constructor.RoundtripCallableVisibility = default;
                 constructor.RoundtripDeclarationIdentity = default;
             }
         }
@@ -230,8 +228,20 @@ static partial class RoundtripMetadata
                 var record = BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
                 method.Attrs = Add(method.Attrs, IdentityAttribute(record));
+                FinalizeMethodMetadata(method, ownerFrame, record, runtimeMode);
                 FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
+            }
+        }
+
+        void Fields(BirFieldDeclaration[] fields)
+        {
+            foreach (var field in fields)
+            {
+                if (!runtimeMode)
+                    field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,
+                        new MemberMetadata(Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis))));
+                field.RoundtripCallableVisibility = default;
             }
         }
     }

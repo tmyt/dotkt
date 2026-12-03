@@ -72,11 +72,8 @@ static partial class DeclarationRename
             && ordinary.Name.Value == "Physical" && ordinary.DeclarationId.Value == "source-id"
             && ordinary.KotlinSourceMember.Value == "original-source" && !ordinary.Override.Value && ordinary.Vis.Value == "public",
             "physical allocation must continue actual declarations and keep exact source identity/overrides");
-        var carrier = ordinary.Attrs.Value.Single();
-        var bytes = ((BirOpaqueBytes)carrier.Args.Value[1]).Bytes.Value;
-        Check(carrier.Attr.Value is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinSourceMethodAttribute" }
-            && BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, bytes).ToJsonString() == "{\"name\":\"source\"}",
-            "renaming must append the shared source-method carrier without inferring source identity from the new spelling");
+        Check(ordinary.RoundtripMemberOrigin.OrDefault() is { Name.Value: "source", SourceDeclaration.HasValue: false },
+            "renaming must retain the selected source spelling without inferring it from the new name");
         Check(call.Method.Value == "Physical" && propertyCall.Method.Value == "source" && aliasCall.Method.Value == "source"
             && interfaceCall.Method.Value == "Physical" && interfaceMethod.Name.Value == "Physical"
             && !interfaceMethod.Override.Value && interfaceMethod.Vis.Value == "protected"
@@ -92,9 +89,9 @@ static partial class DeclarationRename
             && ReferenceEquals(framedOwner.KotlinSupertypesPre.Value.NullableFrame, frame)
             && framed.Params.Value[0].Type.Value == storage,
             "declaration nullable companions and selected call descriptors must share slot selection without rewriting storage");
-        var before = ordinary.Attrs.Value;
+        var before = ordinary.RoundtripMemberOrigin.Value;
         Apply(file, refs);
-        Check(ReferenceEquals(before, ordinary.Attrs.Value), "stable physical allocation must not duplicate source-method metadata");
+        Check(ReferenceEquals(before, ordinary.RoundtripMemberOrigin.Value), "stable physical allocation must not duplicate the origin");
         Console.WriteLine("[typed declaration rename] self-test OK (owning identity, exact slots, properties, aliases, nullable frames)");
     }
 

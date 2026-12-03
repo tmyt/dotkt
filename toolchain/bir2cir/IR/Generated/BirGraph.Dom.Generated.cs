@@ -64,6 +64,23 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirPendingMemberOrigin ReadBirPendingMemberOrigin(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "sourceDeclaration": break;
+                case "name": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirPendingMemberOrigin at {source.GetPath()}");
+            }
+        return new BirPendingMemberOrigin
+        {
+            SourceDeclaration = Field<string>(fields, "sourceDeclaration", value => value!.GetValue<string>()),
+            Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
+        };
+    }
+
     internal static BirPendingSlotMetadata ReadBirPendingSlotMetadata(JsonNode source)
     {
         var fields = source.AsObject();
@@ -1935,6 +1952,9 @@ internal static class BirGraphDom
                 case "roundtripMetadataPending": break;
                 case "roundtripDeclarationIdentity": break;
                 case "roundtripMethodBounds": break;
+                case "roundtripCallableVisibility": break;
+                case "roundtripMemberOrigin": break;
+                case "roundtripMemberFlags": break;
                 case "roundtripReturnSlot": break;
                 case "roundtripSuspend": break;
                 case "existentialInnerConstructorFactory": break;
@@ -2033,6 +2053,9 @@ internal static class BirGraphDom
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!)),
             RoundtripMethodBounds = Field<SourceBoundsSnapshot>(fields, "roundtripMethodBounds", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
+            RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
+            RoundtripMemberOrigin = Field<BirPendingMemberOrigin>(fields, "roundtripMemberOrigin", value => ReadBirPendingMemberOrigin(value!)),
+            RoundtripMemberFlags = Field<int>(fields, "roundtripMemberFlags", value => value!.GetValue<int>()),
             RoundtripReturnSlot = Field<BirPendingSlotMetadata>(fields, "roundtripReturnSlot", value => ReadBirPendingSlotMetadata(value!)),
             RoundtripSuspend = Field<bool>(fields, "roundtripSuspend", value => value!.GetValue<bool>()),
             ExistentialInnerConstructorFactory = Field<BirInnerConstructorFactory>(fields, "existentialInnerConstructorFactory", value => ReadBirInnerConstructorFactory(value!)),
@@ -2109,6 +2132,7 @@ internal static class BirGraphDom
                 case "primary": break;
                 case "declarationSignatureAllocation": break;
                 case "roundtripMetadataPending": break;
+                case "roundtripCallableVisibility": break;
                 case "roundtripDeclarationIdentity": break;
                 case "baseCtorRef": break;
                 case "localCtorIndex": break;
@@ -2134,6 +2158,7 @@ internal static class BirGraphDom
             Primary = Field<bool>(fields, "primary", value => value!.GetValue<bool>()),
             DeclarationSignatureAllocation = Field<bool>(fields, "declarationSignatureAllocation", value => value!.GetValue<bool>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
+            RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
             RoundtripDeclarationIdentity = Field<BirRoundtripDeclarationIdentity>(fields, "roundtripDeclarationIdentity", value => ReadBirRoundtripDeclarationIdentity(value!)),
             BaseCtorRef = Field<BirMemberReference>(fields, "baseCtorRef", value => ReadBirMemberReference(value!)),
             LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
@@ -2177,6 +2202,7 @@ internal static class BirGraphDom
                 case "annotationBackingRole": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
+                case "roundtripCallableVisibility": break;
                 case "roundtripSlot": break;
                 case "_nativeLocation": break;
                 case "constant": break;
@@ -2218,6 +2244,7 @@ internal static class BirGraphDom
             AnnotationBackingRole = Field<string>(fields, "annotationBackingRole", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
+            RoundtripCallableVisibility = Field<string>(fields, "roundtripCallableVisibility", value => value!.GetValue<string>()),
             RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
             _nativeLocation = Field<bool>(fields, "_nativeLocation", value => value!.GetValue<bool>()),
             Constant = Field<BirLiteral>(fields, "constant", value => BirLiteral.Read(value), semanticNull: true),

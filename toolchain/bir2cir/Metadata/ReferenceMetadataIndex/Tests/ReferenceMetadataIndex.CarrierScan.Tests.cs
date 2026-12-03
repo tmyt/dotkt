@@ -79,9 +79,8 @@ sealed partial class ReferenceMetadataIndex
     static void SourceMethodNameReadback()
     {
         const string declaration = "probe-read";
-        var payload = BirCarrier.EncodeMetadata(declaration, static (ref MessagePackWriter writer, string id) => {
-            writer.WriteMapHeader(1); writer.Write("sourceDeclaration"); writer.Write(id);
-        });
+        var payload = MemberMetadataCodec.Encode(new MemberMetadata(Origin: new MemberOrigin(declaration)),
+            MemberMetadataTarget.Method);
         var file = Path.Combine(Path.GetTempPath(), "dotkt-source-method-" + Guid.NewGuid().ToString("N") + ".dll");
         try
         {
@@ -193,7 +192,7 @@ sealed partial class ReferenceMetadataIndex
         });
         // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            Text("DotKt.Runtime.CompilerServices"), Text(sourceMethod ? "KotlinSourceMethodAttribute" : "KotlinSlotMetadataAttribute"), attributeType,
+            Text("DotKt.Runtime.CompilerServices"), Text(sourceMethod ? "KotlinMemberMetadataAttribute" : "KotlinSlotMetadataAttribute"), attributeType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
             Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(1));

@@ -385,7 +385,7 @@ suspend fun f(x: Int): String        (in class C / top-level file class FKt)
   ── SM class:    internal sealed  class <owner>_f$sm : kotlin.coroutines.clr.internal.ContinuationImpl
                     fields: int dotkt$sm$label; <spilled params/locals>; object result-plumbing via base
                     method: object invokeSuspend(object dotkt$sm$result)   // state dispatch: label/brIf/goto
-  ── public bridge: Task<string> f(int x)                          // [KotlinFunction(Suspend)] rides here
+  ── public bridge: Task<string> f(int x)                          // KotlinMemberMetadata records Suspend here
 ```
 
 - **The erased completion signature is `Continuation<object>`** (the CLR instantiation
@@ -408,7 +408,7 @@ suspend fun f(x: Int): String        (in class C / top-level file class FKt)
   attribute. A consumer resolves it from the callee assembly via the already-scanned
   `MemberBinding.Suspend` flag + the convention (bir2cir rewrites the call site).
 - The BRIDGE keeps the Kotlin-visible name (`f`) and the `Task<T>` signature — the C#-facing ABI and
-  the `[KotlinFunction(Suspend)]` carrier (round-trip restore unchanged: kcc consumers see
+  the `Suspend` flag in `[KotlinMemberMetadata]` (round-trip restore unchanged: kcc consumers see
   `suspend fun f(x: Int): String`; their suspend CALLS lower to the cold entry, non-suspend contexts
   and C# use the bridge).
 
@@ -522,7 +522,7 @@ emittable body: `SuspendResidueLowering` replaces it with an explicit `throw Not
 it does for the stdlib self-build's RETAINED original beside its cold entry. Two shapes are deliberately outside that
 pass: an ABSTRACT declaration, which declares a slot and no body, and the REFERENCE build, whose bodies are all
 replaced by `RefBodySquash`'s metadata-only `throw NotImplementedException()` anyway. The `suspend` modifier itself is
-dropped once `[KotlinFunction(Suspend)]` has been stamped from it, so no Kotlin coroutine vocabulary reaches ilemit.
+dropped once the `Suspend` flag has been recorded in `[KotlinMemberMetadata]`, so no Kotlin coroutine vocabulary reaches ilemit.
 An app build has no such residue, and a survivor there is refused in bir2cir.
 
 **Consequences (all deletions land in the same change):**
@@ -551,7 +551,7 @@ An app build has no such residue, and a survivor there is refused in bir2cir.
 
 **R1b — the cross-assembly `clr*` existence guard (#100).** A `clr*` suspend call is rewritten to the cold
 entry on the REFERENCED owner. bir2cir reads the ref.dll (`DotKt.Private.Stdlib.dll`), which carries the
-`[KotlinFunction(Suspend)]` flag (`MemberBinding.Suspend`) on the Kotlin surface member. The R1b existence
+`Suspend` flag in `[KotlinMemberMetadata]` (`MemberBinding.Suspend`) on the Kotlin surface member. The R1b existence
 check consults that SUSPEND FLAG through the referenced owner's reflected hierarchy
 (`HasSuspendMemberInHierarchy`) rather than probing for a literal `$dotkt_suspend` method: the flag is the
 declared Kotlin fact, while the cold entry's presence in a particular referenced artifact is a property of how

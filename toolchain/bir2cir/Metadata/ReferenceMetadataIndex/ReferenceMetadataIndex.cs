@@ -1270,7 +1270,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Cross-assembly suspend-call resolution (bundle-6 P3 wave 2a): does the referenced owner declare a suspend
     // member of this name? The cold entry is the naming-convention linkage (`<name>$dotkt_suspend` on the same
-    // owner type), keyed off the [KotlinFunction(Suspend)] flag scanned into MemberBinding.Suspend. Used by
+    // owner type), keyed off the member metadata Suspend flag scanned into MemberBinding.Suspend. Used by
     // SuspendColdLowering to rewrite a cross-assembly `x.g()` suspend call to `x.g$dotkt_suspend(…, completion)`.
     public bool HasSuspendMember(string owner, string name) =>
         owner != null && TryMembersByBirOwner(owner, out var list)
@@ -5955,7 +5955,7 @@ sealed class ReferenceDotKtMetadata
 // A single ref.dll member's call-substitution shape. Owner is the Kotlin FQN ("kotlin.String"); Intrinsic is the
 // @ClrIntrinsic BCL name or null (null + no @ClrProperty + !IsAbstract = a rule-3 hoist candidate). PropertyName (+ the
 // READ/WRITE access flags) is set when the member carries @ClrProperty — an EXPLICIT .NET property accessor binding.
-// Suspend = the Kotlin `suspend` modifier, read from the DotKt round-trip [KotlinFunction(flags)] attribute
+// Suspend = the Kotlin `suspend` modifier, read from the DotKt round-trip [KotlinMemberMetadata] attribute
 // (Suspend bit = 4) in the LIVE MetadataLoadContext scan. Populated for the Task-based coroutine bundle (bundle 6):
 // a cross-module call site must know "is this referenced callee suspend?" (its CLR shape is the Task<T> kickoff).
 // NO consumer reads it yet — bundle 6 wires it.

@@ -16,11 +16,11 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 
 | Kotlin construct | .NET emission | Recoverable from plain metadata? | Carrier |
 |---|---|---|---|
-| `infix fun` | ordinary method | no (pure call-syntax modifier) | `[KotlinFunction(Infix)]` |
-| `operator fun` | CLR `op_*` when the operator has a CLR ABI equivalent; otherwise ordinary method | no for ordinary methods; CLR `op_*` names are recoverable but still need Kotlin operator status for Kotlin re-consumption | `[KotlinFunction(Operator)]` |
-| `suspend fun` | `Task<T>`-returning method | no (the Task ABI hides the suspend-ness) | `[KotlinFunction(Suspend)]` |
+| `infix fun` | ordinary method | no (pure call-syntax modifier) | `Infix` flag in `[KotlinMemberMetadata]` |
+| `operator fun` | CLR `op_*` when the operator has a CLR ABI equivalent; otherwise ordinary method | no for ordinary methods; CLR `op_*` names are recoverable but still need Kotlin operator status for Kotlin re-consumption | `Operator` flag in `[KotlinMemberMetadata]` |
+| `suspend fun` | `Task<T>`-returning method | no (the Task ABI hides the suspend-ness) | `Suspend` flag and logical result in `[KotlinMemberMetadata]` |
 | `data class` / `data object` | ordinary CLR class with generated members | no; member names and shapes do not establish source data identity | `[KotlinData]`, retaining the source `isData` fact in reference and runtime DLLs; `dll2klib` restores `IS_DATA` |
-| source `@LowPriorityInOverloadResolution` on a function | ordinary source-function MethodDef, including a public suspend Task bridge | no | `[KotlinFunction(LowPriority)]`, restored as the standard Kotlin function annotation |
+| source `@LowPriorityInOverloadResolution` on a function | ordinary source-function MethodDef, including a public suspend Task bridge | no | `LowPriority` flag in `[KotlinMemberMetadata]`, restored as the standard Kotlin function annotation |
 | top-level `fun` | static method of a `<File>Kt` class | no (.NET has no top-level functions) | `[KotlinFileClass]` on the file class |
 | extension receiver (`fun T.f()`) | ordinary leading positional parameter | no | declaration receiver role in `[KotlinSlotMetadata]` on that parameter; restores a receiver for top-level/member functions and property accessors |
 | context parameter | ordinary positional parameter after an extension receiver, before regular parameters | no | context-parameter role in `[KotlinSlotMetadata]` on each context parameter |
@@ -47,7 +47,7 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | a nullable GENERIC `T?` on an unconstrained `T` (`fun <T> f(x: T?): T?`, `Holder<T?>`, `Array<T?>`, `(T) -> T?`) | `System.Object` at that position — the one CLR slot that carries a real null for a value AND a reference instantiation (#86) | no; `object` names neither `T` nor the `?` | erased type role in `[KotlinSlotMetadata]` **plus** the slot's own `[Nullable(2)]` byte |
 | imported CLR event endpoint (`ClrEvent<T>`) | real CLR event metadata + add/remove accessors | yes for the event itself; Kotlin endpoint syntax must be synthesized | plain CLR event metadata, no DotKt attribute by default |
 | `final`/`open`/`abstract` (modality) | non-virtual / virtual / abstract | **yes** — rides .NET virtual-ness | (none) |
-| visibility | public/assembly/family, potentially widened for the inline ABI | callable accessibility is recoverable when the native declaration has the same access; CLR alone does not distinguish authored source-internal types | `[KotlinTypeVisibility]` for source-internal and widened types; `[KotlinCallableVisibility(version, bytes)]` only for callable accessibility that differs from the emitted method, accessor, or field access |
+| visibility | public/assembly/family, potentially widened for the inline ABI | callable accessibility is recoverable when the native declaration has the same access; CLR alone does not distinguish authored source-internal types | `[KotlinTypeVisibility]` for source-internal and widened types; a visibility delta in `[KotlinMemberMetadata]` only when callable accessibility differs from the emitted method, accessor, or field access |
 | generics, including `reified` | real CLR generic method `<T>`; demanded classifier/nullability-sensitive operations add hidden type witnesses | runtime type: yes; Kotlin nullability/classifier/reified indices: no | `[KotlinDeclarationIdentity]` separately carries semantic `reified` indices and physical witness indices |
 
 The callable identity record always carries the exact declaration ID. Its source-name field is a
@@ -104,7 +104,9 @@ The attributes are **compiler-EMBEDDED per-assembly** as internal `DotKt.Runtime
 own `NullableAttribute`/`IsReadOnlyAttribute`) — there is **no referenced `DotKt.Runtime` DLL** (that runtime is
 ELIMINATED; the real CLR stdlib superseded it). They are metadata-only, never executed. The shipping runtime implementation is `DotKt.Stdlib.dll`.
 
-`KotlinFunction` composes the declaration facts `Infix=1`, `Operator=2`, `Suspend=4`, and `LowPriority=8`.
+`KotlinMemberMetadata` combines source-only flags, visibility deltas, source method links,
+source generic bounds, and logical suspend results on their owning physical member. Its flags retain
+`Infix=1`, `Operator=2`, `Suspend=4`, and `LowPriority=8`.
 `bir2cir` consumes the source priority annotation into that flag; `ilemit` emits the authored carrier unchanged.
 `dll2klib` restores the standard `kotlin.internal.LowPriorityInOverloadResolution` annotation and
 `HAS_ANNOTATIONS` on each projected source function, without interpreting names or repeating overload resolution.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Physical inherited forwarders preserve CLR slots without replacing Kotlin source declarations."""
-from carrier_inspection import metadata_attribute
+from carrier_inspection import metadata_attribute, member_payloads
 import json
 import sys
 
@@ -29,9 +29,10 @@ slots = {}
 for owner in ("genq.SlotBase", "genq.SlotConsumer"):
     declaration = next(method for method in types[owner]["methods"] if method["name"] == "accept")
     identities[owner] = payloads(declaration, "KotlinDeclarationIdentity")[0]["id"]
-    candidates = [method for method in types[owner + "$star"]["methods"]
-                  if any(fact.get("sourceDeclaration") == identities[owner]
-                         for fact in payloads(method, "KotlinSourceMethod"))]
+    methods = types[owner + "$star"]["methods"]
+    members = member_payloads(methods)
+    candidates = [method for method in methods
+                  if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == identities[owner]]
     assert len(candidates) == 1
     slots[owner] = candidates[0]
 assert len(set(identities.values())) == 2

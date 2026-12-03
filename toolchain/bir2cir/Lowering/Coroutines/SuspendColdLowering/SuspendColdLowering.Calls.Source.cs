@@ -164,7 +164,7 @@ static partial class SuspendColdLowering
         {
             if (type is TypeNode.Fqn owner && method != null && !_refs.HasSuspendMemberInHierarchy(owner.Name, method))
                 throw new NotSupportedException($"bir2cir: suspend-lowering: the referenced owner '{owner.Name}' exposes a suspend call target "
-                    + $"'{method}' without the cold-entry ABI ([KotlinFunction(Suspend)] absent on the ref.dll).");
+                    + $"'{method}' without the cold-entry ABI (KotlinMemberMetadata.Suspend absent on the ref.dll).");
         }
 
         static OptionalField<TypeNode> ExplicitCallType(OptionalField<TypeNode> type) => type.HasValue

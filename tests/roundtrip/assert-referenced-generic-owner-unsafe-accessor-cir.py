@@ -4,7 +4,7 @@ import json
 import sys
 from cir_operands import result_value
 from collections import Counter
-from carrier_inspection import type_payloads
+from carrier_inspection import type_payloads, member_payloads
 
 def objects(node):
     if isinstance(node, dict):
@@ -50,13 +50,13 @@ assert source["typeParams"] == [
     {"name": "T", "constraints": [{"t": "tv", "scope": "type", "i": 1}]}, {"name": "$nullable0"}]
 original = next(method for method in source["methods"] if method["name"] == "snapshot")
 assert original["ret"] == storage and [param["type"] for param in original["params"]] == [storage]
-assert original["vis"] == "protected" and not facts(original, "KotlinCallableVisibility")
+assert original["vis"] == "protected" and not member_payloads([original], sys.argv[3]).get(id(original), {}).get("visibility")
 identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
 carrier = next(item for item in producer["types"]
                if any(fact.get("name") == source_owner for fact in facts(item, "KotlinType")))
+members = member_payloads(carrier["methods"], sys.argv[3])
 slot = next(method for method in carrier["methods"]
-            if any(fact.get("sourceDeclaration") == identity and fact.get("name", method["name"]) == "snapshot"
-                   for fact in facts(method, "KotlinSourceMethod")))
+            if members.get(id(method), {}).get("origin") == {"sourceDeclaration": identity, "name": "snapshot"})
 assert slot["vis"] == "public" and slot["ret"] == {"t": "fqn", "name": "System.Object"}
 assert [p["type"] for p in slot["params"]] == [storage]
 selected, = [node for node in objects(root) if node.get("k") == "callInstance"

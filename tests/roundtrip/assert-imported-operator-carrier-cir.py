@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Keep selected delegated operators on their carrier without changing exact lexical super calls."""
-from carrier_inspection import metadata_attribute
+from carrier_inspection import metadata_attribute, member_payloads
 import json
 import sys
 
@@ -35,13 +35,12 @@ source_method = next(method for method in physical["methods"]
                      if any(identity.get("name", method["name"]) == "get" for identity in payloads(method, "KotlinDeclarationIdentity")))
 identity = payloads(source_method, "KotlinDeclarationIdentity")[0]["id"]
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
+members = member_payloads(carrier["methods"])
 slots = [method for method in carrier["methods"]
-         if any(association.get("sourceDeclaration") == identity
-                for association in payloads(method, "KotlinSourceMethod"))]
+         if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == identity]
 assert len(slots) == 1
 slot = slots[0]
-assert payloads(slot, "KotlinSourceMethod") == [
-    {"sourceDeclaration": identity, **({"name": "get"} if slot["name"] != "get" else {})}]
+assert members[id(slot)]["origin"] == {"sourceDeclaration": identity, "name": "get"}
 assert [parameter["type"] for parameter in slot["params"]] == [{"t": "fqn", "name": "System.Int32"}]
 assert slot["ret"] == {"t": "fqn", "name": "System.Object"}
 selected = next(method for method in source["methods"] if method["name"] == "checkImportedSet")

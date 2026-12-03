@@ -6,7 +6,7 @@ using DotKt.Bir;
 // The flattened NullableAttribute (NRT) byte walk, shared across the decl-position NRT collection (params / method
 // returns / fields / properties). The CLR-facing suspend Task return uses the same traversal with an explicit
 // convention: Unit reference positions occupy bytes, whereas ordinary declarations and their DotKt reader
-// skip them (docs/dotkt-semantics.md §9). DotKt reads the bridge's KotlinSuspendResult instead.
+// skip them (docs/dotkt-semantics.md §9). DotKt reads the bridge's logical suspend result instead.
 // A reference type's
 // `?` no longer rides a decl-level scalar flag nor a `System.Nullable<>` wrapper — it is stripped to the bare type by
 // BirTypeLowering, and its nullability is carried HERE as a `NullableAttribute` byte array (RoundtripMetadata folds it

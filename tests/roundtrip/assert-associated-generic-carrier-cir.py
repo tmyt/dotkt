@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A same-named generic slot consumes the selected source ID without reopening its signature."""
-from carrier_inspection import metadata_attribute
+from carrier_inspection import metadata_attribute, member_payloads
 import json
 import sys
 from cir_operands import operand
@@ -38,8 +38,9 @@ assert facts["nullableFrame"]["sourceArity"] == 1
 assert facts["signature"]["params"][2] == {"t": "tv", "scope": "method", "i": 0}
 assert facts["signature"]["params"][1]["name"].replace("+", ".") == "kotlin.coroutines.CoroutineContext.Element"
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
+members = member_payloads(carrier["methods"], sys.argv[4])
 slots = [item for item in carrier["methods"]
-         if any(fact.get("sourceDeclaration") == identity for fact in payloads(item, "KotlinSourceMethod"))]
+         if members.get(id(item), {}).get("origin", {}).get("sourceDeclaration") == identity]
 assert len(slots) == 1
 slot = slots[0]
 assert slot["name"] == method["name"] == "read" and len(slot["typeParams"]) == 2

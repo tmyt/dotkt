@@ -17,8 +17,7 @@ public class NestedSuspendNullabilityTests
         Assert.That(info.ReadState, Is.EqualTo(expected));
 
     private static JsonElement LogicalResult(string name, Type? owner = null) =>
-        KotlinTypeMetadata.Read((owner ?? typeof(NestedSuspendNullabilityKt)).GetMethod(name)!
-            .GetCustomAttributesData(), "KotlinSuspendResultAttribute");
+        KotlinTypeMetadata.LogicalSuspendResult((owner ?? typeof(NestedSuspendNullabilityKt)).GetMethod(name)!);
 
     private static void Carrier(NullabilityInfo info, NullabilityState state = NullabilityState.NotNull)
     {

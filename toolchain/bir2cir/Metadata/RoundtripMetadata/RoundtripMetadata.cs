@@ -29,7 +29,6 @@ static partial class RoundtripMetadata
 {
     const string Ns = "DotKt.Runtime.CompilerServices.";
     const string ClrNs = "System.Runtime.CompilerServices.";
-    const string AKFunction     = Ns + "KotlinFunctionAttribute";
     const string SourceLowPriority = "kotlin.internal.LowPriorityInOverloadResolution";
     const string AKFileClass    = Ns + "KotlinFileClassAttribute";
     internal const string KotlinTypeAbiAttribute = Ns + "KotlinTypeAbiAttribute";
@@ -55,7 +54,6 @@ static partial class RoundtripMetadata
     const string AKCompanion    = Ns + "KotlinCompanionAttribute";
     const string AKCompanionExt = Ns + "KotlinCompanionExtensionAttribute";
     const string AKPropertyAccessor = Ns + "KotlinPropertyAccessorAttribute";
-    const string AKSourceMethod = Ns + "KotlinSourceMethodAttribute";
     const string AKInnerConstructorFactory = Ns + "KotlinInnerConstructorFactoryAttribute";
     internal const string AKProjectedConstructor = Ns + "KotlinProjectedConstructorAttribute";
     internal const string AKProjectedMethod = Ns + "KotlinProjectedMethodAttribute";
@@ -65,7 +63,6 @@ static partial class RoundtripMetadata
     internal const string AKPropertyStorage = Ns + "KotlinPropertyStorageAttribute";
     internal const string AKExtensionCore = Ns + "KotlinExtensionCoreAttribute";
     const string AKStaticCarrier = Ns + "KotlinStaticCarrierAttribute";
-    const string AKSuspendResult = Ns + "KotlinSuspendResultAttribute";
     // TypeDef representation association; declaration slots use SlotMetadata.
     const string AKType         = Ns + "KotlinTypeAttribute";
     const string AKTypeVisibility = Ns + "KotlinTypeVisibilityAttribute";
@@ -73,7 +70,6 @@ static partial class RoundtripMetadata
     const string AKSourceCallable = Ns + "KotlinSourceCallableAttribute";
     const string AKSourceAnnotations = Ns + "KotlinSourceAnnotationsAttribute";
     const string AKSupertypes   = Ns + "KotlinSupertypesAttribute";
-    const string AKTypeParameterBounds = Ns + "KotlinTypeParameterBoundsAttribute";
     const string ANullable      = ClrNs + "NullableAttribute";
     const string ANullableCtx   = ClrNs + "NullableContextAttribute";
 
@@ -82,14 +78,6 @@ static partial class RoundtripMetadata
     public static void PreserveTypeVisibility(JsonObject type) =>
         Append(type, Marker(AKTypeVisibility, StringArg(BirCarrier.MessagePackV1),
             BytesArg(Convert.ToBase64String(VisibilityContent(type["vis"]!.GetValue<string>())))));
-
-    public static void PreserveCallableVisibility(JsonObject declaration, string visibility) =>
-        Append(declaration, Marker(CallableVisibilityLowering.Carrier, StringArg(BirCarrier.MessagePackV1),
-            BytesArg(Convert.ToBase64String(VisibilityContent(visibility)))));
-
-    static bool HasAttr(JsonObject declaration, string attributeName) =>
-        declaration["attrs"] is JsonArray attrs && attrs.OfType<JsonObject>().Any(attribute =>
-            TypeJson.OwnerName(attribute["attr"]) == attributeName);
 
     // Copy this source resolution fact independently of unrelated declaration attributes.
     public static void CopySourceOverloadPriority(JsonObject source, JsonObject target)
@@ -111,21 +99,6 @@ static partial class RoundtripMetadata
     // ---------------------------------------------------------------------------------------------------------------
     // ATTRIBUTE-INSTANCE builders (a CIR `attrs` entry {attr, args:[…]} routed through ilemit's generic BuildCab).
     // ---------------------------------------------------------------------------------------------------------------
-
-    // DeclarationRename owns the source-to-physical decision and records the exact cross-module edge immediately on
-    // that MethodDef. Keeping it in attrs lets every later structural pass copy it like other declaration metadata;
-    // runtime builds remove it through the ordinary DotKt.Runtime.CompilerServices.* stripping rule.
-    internal static void AddSourceMethodIdentity(JsonObject method, string sourceName, string sourceDeclaration = null)
-        => Append(method, Marker(AKSourceMethod, StringArg(BirCarrier.MessagePackV1),
-            BytesArg(Convert.ToBase64String(SourceMethodIdentityContent(sourceName, sourceDeclaration)))));
-
-    internal static void CopySourceMethodIdentity(JsonObject source, JsonObject target)
-    {
-        if (HasAttr(target, AKSourceMethod) || source["attrs"] is not JsonArray attributes) return;
-        foreach (var attribute in attributes.OfType<JsonObject>())
-            if (TypeJson.OwnerName(attribute["attr"]) == AKSourceMethod)
-                Append(target, (JsonObject)attribute.DeepClone());
-    }
 
     // The standard C# 14 Property graph carries receiver/name/accessor shape but cannot say that a private storage
     // field is Kotlin `const` or `lateinit`. Storage stays on the source file facade so every receiver observes the
@@ -226,7 +199,7 @@ static partial class RoundtripMetadata
             AssemblySourceAttribute(AKTypeAlias),
             AssemblySourceAttribute(AKSourceCallable),
             AssemblySourceAttribute(AKSourceAnnotations),
-            AttrClass(AKFunction, Ctor(Param("System.Int32"))),
+            AttrClass(MemberMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKFileClass, Ctor()),
             AttrClass(KotlinTypeAbiAttribute, Ctor()),
             AttrClass(KotlinImplementationTypeAttribute, Ctor()),
@@ -251,7 +224,6 @@ static partial class RoundtripMetadata
             AttrClass(AKCompanion, Ctor(Param("System.String"), Param(ByteArrayType()))), // #275 — source companion owner/name/representation
             AttrClass(AKCompanionExt, Ctor(Param("System.String"), Param(ByteArrayType()))), // #382 — a companion extension's associated Kotlin type
             AttrClass(AKPropertyAccessor, Ctor(Param("System.String"), Param(ByteArrayType()))), // method-generic Kotlin property accessor association
-            AttrClass(AKSourceMethod, Ctor(Param("System.String"), Param(ByteArrayType()))), // renamed CLR method -> Kotlin source identity
             AttrClass(AKInnerConstructorFactory, Ctor(Param("System.String"), Param(ByteArrayType()))), // existential outer -> exact inner constructor
             AttrClass(AKManagedReferenceContract, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKProjectedConstructor, Ctor(Param("System.String"), Param(ByteArrayType()))),
@@ -261,13 +233,10 @@ static partial class RoundtripMetadata
             AttrClass(AKPropertyStorage, Ctor(Param("System.String"), Param(ByteArrayType()))), // C# 14 property getter -> Kotlin-only storage facts
             AttrClass(AKExtensionCore, Ctor(Param("System.String"), Param(ByteArrayType()))), // generic C# wrapper -> Kotlin semantic core
             AttrClass(AKStaticCarrier, Ctor(Param("System.String"), Param(ByteArrayType()))), // one physical static surface for a generic Kotlin owner
-            AttrClass(AKSuspendResult, Ctor(Param("System.String"), Param(ByteArrayType()))), // logical result of a physical Task suspend MethodDef
             AttrClass(SlotMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),         // compiler-synthesized CLR type -> original Kotlin TypeNode
             AttrClass(AKTypeVisibility, Ctor(Param("System.String"), Param(ByteArrayType()))), // source visibility only where native access is ambiguous or widened
-            AttrClass(CallableVisibilityLowering.Carrier, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKSupertypes, Ctor(Param("System.String"), Param(ByteArrayType()))),   // #86 — pre-erasure supertype edges + type-parameter bounds
-            AttrClass(AKTypeParameterBounds, Ctor(Param("System.String"), Param(ByteArrayType()))), // pre-erasure MethodDef type-parameter bounds
         };
         if (runtimeOnly) types = new[] { AssemblySourceAttribute(AKTypeAlias), AssemblySourceAttribute(AKSourceAnnotations),
             SourceAttributeDefinition(RuntimeAliasedCompanionAttribute, refs, Ctor(Param("System.Type"), Param("System.Type"))),
