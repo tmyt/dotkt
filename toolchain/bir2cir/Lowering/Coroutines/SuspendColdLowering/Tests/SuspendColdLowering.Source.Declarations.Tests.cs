@@ -27,7 +27,7 @@ static partial class SuspendColdLowering
         var source = new BirFunctionDeclaration {
             Name = "visit", DeclarationId = "visit-source", DeclarationSourceName = "visit",
             ExplicitClrName = "selectedVisit", Mods = new BirModifiers { Suspend = true, Operator = true },
-            Static = false, Abstract = true, Virtual = true, Ret = any, SuspendRet = any,
+            Static = false, Abstract = true, Virtual = true, Ret = sourceReturn, SuspendRet = any,
             SuspendResult = sourceReturn, NullableGenericSuspendRet = sourceReturn,
             Params = new[] { new BirParameter { Name = "value", Type = any, KotlinType = sourceReturn } },
             TypeParams = new[] { new BirTypeParameter { Name = "M", Constraints = new TypeNode[] { any },
@@ -46,6 +46,13 @@ static partial class SuspendColdLowering
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { source, sibling } };
         var file = new BirFileDeclaration { FileClass = "SourceFile", Methods = Array.Empty<BirFunctionDeclaration>(),
             Types = new IBirTypeDeclaration[] { owner } };
+        var signatures = new SourceDeclarationSignatures();
+        file = signatures.Capture([file]).Single();
+        owner = (BirClassDefinition)file.Types.Value.Single();
+        (source, sibling) = (owner.Methods.Value[0], owner.Methods.Value[1]);
+        // At this point the physical lowering has already selected the erased return.
+        source.Ret = any;
+        sibling.Ret = any;
         var transitions = new DeclarationTestTransitions();
         var positions = new Dictionary<string, int[]> { ["visit-source"] = new[] { 0 } };
         var identities = new Dictionary<string, string> { ["visit-source"] = "original-source" };
@@ -103,6 +110,16 @@ static partial class SuspendColdLowering
         var independent = local.AcquireBody(new SourceFunctionInput.Named(file, owner, retained, "", []));
         Require(ReferenceEquals(retained.Body.Value[0], bodyStatement) && !ReferenceEquals(independent[0], bodyStatement)
             && transitions.Cloned.Contains(bodyStatement), "retained source body was mutated or independent birth was not reported");
+        Require(cold.SlotSourceOrigin is null, "the implementation-only cold entry acquired a source return proof");
+        Require(signatures.TryGetValue("visit-source", out var signature), "the authored suspend signature was not captured");
+        task.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
+            DeclarationId = "visit-source", DeclarationSourceName = "visit", DeclarationSemanticSignature = signature,
+        };
+        RoundtripMetadata.FinalizeDeclarationRecords(file, runtimeMode: false);
+        var member = task.Attrs.Value.Single(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: MemberMetadataCodec.AttributeName });
+        var facts = MemberMetadataCodec.Decode(TypeNodeCarrier.Codec,
+            ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, sourceArity: 1);
+        Require(facts.SuspendResult is MemberSuspendResult.SourceReturn, "the source-facing Task bridge lost its logical return occurrence");
         Console.WriteLine("[typed suspend declarations] self-test OK (actual registry, cold/Task source identities, MethodImpls, order, explicit births and body moves)");
     }
 

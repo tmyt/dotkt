@@ -62,6 +62,34 @@ def type_payloads(attributes, inspector):
     return {id(attribute): payload for attribute, payload in zip(attributes, result)}
 
 
+def member_payloads(methods, inspector=None):
+    """Read composed member facts with each method's own identity."""
+    requests, owners = [], []
+    prefix = "DotKt.Runtime.CompilerServices."
+    for method in methods:
+        attributes = method.get("attrs", [])
+        members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinMemberMetadataAttribute"]
+        if not members:
+            continue
+        assert len(members) == 1, f"duplicate member record for {method['name']}"
+        codec, content = members[0]["args"]
+        request = [codec["value"], content["bytes"], method["name"], len(method.get("typeParams", []))]
+        identities = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinDeclarationIdentityAttribute"]
+        assert len(identities) <= 1, f"duplicate declaration identity for {method['name']}"
+        if identities:
+            codec, content = identities[0]["args"]
+            request.append([codec["value"], content["bytes"]])
+        owners.append(id(method))
+        requests.append(request)
+    if not requests:
+        return {}
+    results = json.loads(subprocess.check_output(["dotnet", inspector or os.environ["METADATA_INSPECTOR_DLL"],
+                                                  "--decode-member-carriers"],
+                                                 input=json.dumps(requests), text=True))
+    assert len(owners) == len(results)
+    return dict(zip(owners, results))
+
+
 def executable_payload(attribute, inspector):
     codec = attribute["args"][0]["value"]
     assert codec == "bir-msgpack/1", "missing selected executable codec"

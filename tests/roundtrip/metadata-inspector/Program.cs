@@ -217,6 +217,43 @@ if (args is ["--decode-metadata-lines"])
     return;
 }
 
+if (args is ["--decode-member-carriers"])
+{
+    using var input = JsonDocument.Parse(Console.In.ReadToEnd());
+    var output = new JsonArray();
+    foreach (var request in input.RootElement.EnumerateArray())
+    {
+        var name = request[2].GetString()!;
+        var arity = request[3].GetInt32();
+        var constructor = name == ".ctor";
+        var identity = request.GetArrayLength() == 5 ? DeclarationIdentityCodec.Decode(request[4][0].GetString()!,
+            Convert.FromBase64String(request[4][1].GetString()!), arity, constructor) : null;
+        var member = MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
+            constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method, identity?.NullableFrame?.SourceArity ?? arity);
+        var record = new JsonObject { ["flags"] = (int)member.Flags };
+        if (member.Visibility is { } visibility) record["visibility"] = visibility;
+        if (member.Origin is { } origin)
+        {
+            var link = new JsonObject { ["name"] = origin.ResolveName(name, identity) };
+            if (origin.SourceDeclaration is { } source) link["sourceDeclaration"] = source;
+            record["origin"] = link;
+        }
+        if (member.Bounds is { } bounds)
+        {
+            var boundRows = new JsonObject();
+            foreach (var (index, types) in bounds)
+                boundRows[index.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+                    new JsonArray(types.Select(type => JsonNode.Parse(TypeNode.ToJson(type))).ToArray());
+            record["bounds"] = boundRows;
+        }
+        if (member.SuspendResult?.Resolve(identity) is { } result)
+            record["suspendResult"] = JsonNode.Parse(TypeNode.ToJson(result));
+        output.Add(record);
+    }
+    Console.WriteLine(output.ToJsonString());
+    return;
+}
+
 static JsonObject IdentityForInspection(DeclarationIdentityMetadata identity)
 {
     var result = new JsonObject { ["id"] = identity.Id };

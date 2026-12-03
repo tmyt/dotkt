@@ -1401,7 +1401,7 @@ class V:
                         self.err(f, path + "/mods", f"unknown mod key {mk!r}")
                 # `suspend` is Kotlin frontend vocabulary with no CLR meaning, and every consumer of it is a
                 # bir2cir pass: the cold-core lowering that turns a suspend declaration into a state machine, a
-                # cold entry and a Task bridge, and the [KotlinFunction(Suspend)] metadata stamp. One in CIR means
+                # cold entry and a Task bridge, and the Suspend flag in KotlinMemberMetadata. One in CIR means
                 # a declaration reached the emitter with its Kotlin coroutine body intact.
                 if f.endswith(".cir.json") and o["mods"].get("suspend") is True:
                     self.err(f, path + "/mods",

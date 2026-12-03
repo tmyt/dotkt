@@ -8,7 +8,6 @@ using DotKt.Klib.Metadata;
 
 internal static class CallableVisibilityMetadataInspector
 {
-    const string Carrier = "DotKt.Runtime.CompilerServices.KotlinCallableVisibilityAttribute";
     const string Package = "roundtrip.publishedcallables";
 
     public static void Verify(string dllPath, string klibPath)
@@ -91,7 +90,7 @@ internal static class CallableVisibilityMetadataInspector
             {
                 var method = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
                 Require((md.GetMethodDefinition(method).Attributes & MethodAttributes.MemberAccessMask) == access &&
-                    !HasCarrier(md, method, Carrier), name + ": matched native access was duplicated or changed");
+                    SourceVisibility(md, method) is null, name + ": matched native access was duplicated or changed");
             }
             var widened = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "asynchronous");
             Require((md.GetMethodDefinition(widened).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
@@ -100,7 +99,7 @@ internal static class CallableVisibilityMetadataInspector
 
             var field = owner.GetFields().Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "field");
             Require((md.GetFieldDefinition(field).Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Family &&
-                !HasCarrier(md, field, Carrier), "matched native field access was duplicated or changed");
+                SourceVisibility(md, field) is null, "matched native field access was duplicated or changed");
         }
 
         var fragment = Fragment(klibPath, package);
@@ -163,7 +162,7 @@ internal static class CallableVisibilityMetadataInspector
                     (unpromoted ? MethodAttributes.Assembly : MethodAttributes.Public),
                     owner + "." + name + ": selected CLR slot accessibility changed");
                 if (unpromoted)
-                    Require(!HasCarrier(md, handle, Carrier), owner + "." + name + ": matching internal access was duplicated");
+                    Require(SourceVisibility(md, handle) is null, owner + "." + name + ": matching internal access was duplicated");
                 else CheckCarrier(md, handle);
             }
 
@@ -183,7 +182,7 @@ internal static class CallableVisibilityMetadataInspector
             TypeName(md, handle) == package + ".PublicDerived"));
         var publicHook = publicType.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "hook");
         Require((md.GetMethodDefinition(publicHook).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public
-            && !HasCarrier(md, publicHook, Carrier), "explicit public override was made source-internal");
+            && SourceVisibility(md, publicHook) is null, "explicit public override was made source-internal");
         var publicSource = fragment.Class.Single(type => QualifiedName(fragment, type.FqName) == package + ".PublicDerived");
         Require((publicSource.Function.Single(function => Name(fragment, function.Name) == "hook" &&
             function.ValueParameter.Count == 0).Flags & 14) == 6, "public override KLIB visibility changed");
@@ -286,18 +285,11 @@ internal static class CallableVisibilityMetadataInspector
         }
     }
 
-    static void CheckCarrier(MetadataReader md, EntityHandle handle, string expected = "internal")
-    {
-        var attribute = md.GetCustomAttributes(handle).Select(md.GetCustomAttribute).Single(attribute => IsCarrier(md, attribute, Carrier));
-        var blob = md.GetBlobReader(attribute.Value);
-        Require(blob.ReadUInt16() == 1, "wrong visibility envelope");
-        var codec = blob.ReadSerializedString() ?? throw new InvalidDataException("missing metadata codec");
-        var length = blob.ReadInt32();
-        Require(length >= 0 && length <= blob.RemainingBytes - 2, "invalid visibility payload length");
-        using var document = JsonSerializer.SerializeToDocument(DotKt.Bir.BirCarrier.DecodeMetadata(codec, blob.ReadBytes(length)));
-        Require(document.RootElement.GetProperty("visibility").GetString() == expected, "source visibility changed");
-        Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected visibility arguments");
-    }
+    static void CheckCarrier(MetadataReader md, EntityHandle handle, string expected = "internal") =>
+        Require(SourceVisibility(md, handle) == expected, "source visibility changed");
+
+    static string? SourceVisibility(MetadataReader md, EntityHandle handle) =>
+        new MetadataAttributes(md).Member(handle)?.Visibility;
 
     static bool HasCarrier(MetadataReader md, EntityHandle handle, string name) =>
         md.GetCustomAttributes(handle).Select(md.GetCustomAttribute).Any(attribute => IsCarrier(md, attribute, name));

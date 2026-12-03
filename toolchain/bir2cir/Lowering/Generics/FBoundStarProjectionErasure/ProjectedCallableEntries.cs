@@ -617,7 +617,10 @@ sealed partial class ProjectedCallableEntries
             copy.ClrOverrideRef = default;
             copy.RequiresClrOverride = default;
             copy.Override = false;
+            // The new entry carries the selected plan, not the copied declaration's source association.
             copy.Attrs = default;
+            copy.RoundtripCallableVisibility = default;
+            copy.RoundtripMemberOrigin = default;
             RoundtripMetadata.StampProjectedMethod(copy, entry.Plan);
             if (bodyEntry is { } local) copy.LocalBodyEntry = (EntryId(id), local.Frame);
             else copy.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
@@ -723,8 +726,8 @@ sealed partial class ProjectedCallableEntries
     void MakeExactFacade(IBirTypeDeclaration owner, BirFunctionDeclaration exact,
         BirFunctionDeclaration implementation, ProjectedMethodPlan plan)
     {
-        exact.FacadeModalityFlags = exact.Abstract.OrDefault() ? KotlinFacadeModality.Abstract :
-            exact.ClrFinal.OrDefault() ? 0 : KotlinFacadeModality.Open;
+        exact.FacadeModalityFlags = (int)(exact.Abstract.OrDefault() ? MemberFlags.FacadeAbstract :
+            exact.ClrFinal.OrDefault() ? MemberFlags.None : MemberFlags.FacadeOpen);
         exact.Abstract = false;
         // A generic owner's existential interface may still require the exact
         // signature. A final CLR slot implements it without exposing a second

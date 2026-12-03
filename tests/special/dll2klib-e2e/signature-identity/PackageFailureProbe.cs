@@ -26,7 +26,7 @@ internal static class PackageFailureProbe
                 {
                     var result = (Task<int>)main.Invoke(null,
                         [new[] { "--out", output, "--jobs", jobs.ToString(), "@" + response }])!;
-                    if (result.GetAwaiter().GetResult() == 0) throw new Exception("invalid visibility was accepted");
+                    if (result.GetAwaiter().GetResult() == 0) throw new Exception("invalid accessor metadata was accepted");
                     if (Directory.GetFiles(output, "*.klib").Length != 0)
                         throw new Exception("failed package scan published a KLIB");
                     return error.ToString();
@@ -35,7 +35,7 @@ internal static class PackageFailureProbe
             }
             var serial = Error(1);
             var parallel = Error(4);
-            if (serial != parallel || !serial.Contains("invalid Kotlin callable visibility 'badA'"))
+            if (serial != parallel || !serial.Contains("invalid [KotlinPropertyAccessor] role"))
                 throw new Exception("serial/parallel package failure selection differs: " + serial + parallel);
             Console.WriteLine("Package failures retain sorted selection and do not publish outputs: PASS");
         }
@@ -49,7 +49,7 @@ internal static class PackageFailureProbe
             typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
             ["DotKt.Compiler", "metadata-v1"]));
         var module = assembly.DefineDynamicModule("CurrentPayloadFailures");
-        var carrier = module.DefineType("DotKt.Runtime.CompilerServices.KotlinCallableVisibilityAttribute",
+        var carrier = module.DefineType("DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute",
             TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
         carrier.SetCustomAttribute(new CustomAttributeBuilder(
             typeof(CompilerGeneratedAttribute).GetConstructor(Type.EmptyTypes)!, []));
@@ -67,7 +67,12 @@ internal static class PackageFailureProbe
         {
             var type = module.DefineType(name + ".Bad", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
             var method = type.DefineMethod("Run", MethodAttributes.Public | MethodAttributes.Static, typeof(void), Type.EmptyTypes);
-            var bytes = MessagePack.MessagePackSerializer.ConvertFromJson(new JsonObject { ["visibility"] = "bad" + name }.ToJsonString());
+            // These are two different failures in package projection, not
+            // in the shared declaration-metadata admission step.
+            var bytes = MessagePack.MessagePackSerializer.ConvertFromJson(new JsonObject {
+                ["name"] = "item", ["kind"] = name == "A" ? "bad" : "get",
+                ["association"] = name == "A" ? "item" : "",
+            }.ToJsonString());
             method.SetCustomAttribute(new CustomAttributeBuilder(constructor, [version, bytes]));
             method.GetILGenerator().Emit(OpCodes.Ret);
             type.CreateType();

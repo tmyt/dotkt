@@ -23,7 +23,7 @@ internal static class OverloadPriorityInspector
         {
             var method = metadata.GetMethodDefinition(handle);
             if (!TypeName(metadata, method.GetDeclaringType()).StartsWith(Package + ".", StringComparison.Ordinal)) continue;
-            var flags = FunctionFlags(metadata, method.GetCustomAttributes());
+            var flags = attributes.KotlinMemberFlags(handle);
             if (metadata.GetString(method.Name).Contains("$dotkt_suspend", StringComparison.Ordinal))
                 Require((flags & 8) == 0, "physical cold entry acquired source priority");
             if (Attributes(metadata, method.GetCustomAttributes(), "CompilerGeneratedAttribute").Length != 0)
@@ -81,11 +81,12 @@ internal static class OverloadPriorityInspector
         using var input = File.OpenRead(path);
         using var pe = new PEReader(input);
         var metadata = pe.GetMetadataReader();
+        var attributes = new MetadataAttributes(metadata);
         var count = 0;
         foreach (var handle in metadata.MethodDefinitions)
         {
             var method = metadata.GetMethodDefinition(handle);
-            if ((FunctionFlags(metadata, method.GetCustomAttributes()) & 8) == 0) continue;
+            if ((attributes.KotlinMemberFlags(handle) & 8) == 0) continue;
             if (method.RelativeVirtualAddress != 0)
             {
                 var il = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!;
@@ -106,18 +107,6 @@ internal static class OverloadPriorityInspector
             count++;
         }
         Require(count > 0, "body stripping removed reference function priority metadata");
-    }
-
-    static int FunctionFlags(MetadataReader metadata, CustomAttributeHandleCollection handles)
-    {
-        var attributes = Attributes(metadata, handles, "KotlinFunctionAttribute");
-        Require(attributes.Length <= 1, "duplicate composed function carrier");
-        if (attributes.Length == 0) return 0;
-        var blob = metadata.GetBlobReader(attributes[0].Value);
-        Require(blob.ReadUInt16() == 1, "invalid function carrier prolog");
-        var flags = blob.ReadInt32();
-        Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "invalid function carrier payload");
-        return flags;
     }
 
     static CustomAttribute[] Attributes(MetadataReader metadata, CustomAttributeHandleCollection handles, string name) =>

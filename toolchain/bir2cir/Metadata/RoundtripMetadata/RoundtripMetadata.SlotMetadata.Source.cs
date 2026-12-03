@@ -29,7 +29,7 @@ static partial class RoundtripMetadata
     {
         var physical = method.Params.OrEmpty();
         var signature = identity?.Signature;
-        var proof = method.SlotSourceOrigin?.Declaration;
+        var proof = method.SlotSourceOrigin is { LogicalResultOnly: false } occurrence ? occurrence.Declaration : null;
         var canShare = proof is not null && signature is not null && proof.DeclarationId == identity.Id
             && !method.Generated.OrDefault()
             && !method.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is

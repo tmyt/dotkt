@@ -25,8 +25,9 @@ internal sealed class MetadataAttributes
     private readonly HashSet<TypeDefinitionHandle> _trustedCarrierDefinitions = new();
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
     private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
+    private readonly ConcurrentDictionary<EntityHandle, MemberMetadata?> _members = new();
     private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
-    private readonly ConcurrentDictionary<TypeDefinitionHandle, int> _slotOwnerSourceArities = new();
+    private readonly ConcurrentDictionary<TypeDefinitionHandle, int> _sourceOwnerArities = new();
     private readonly Lazy<MethodDefinitionHandle[]> _slotParameterOwners;
 
     public MetadataAttributes(MetadataReader md)
@@ -277,6 +278,74 @@ internal sealed class MetadataAttributes
         return _slots.GetOrAdd(owner, ReadSlot);
     }
 
+    internal MemberMetadata? Member(EntityHandle owner)
+    {
+        if (owner.IsNil || !DefinesTrustedCarrier(MemberMetadataCodec.AttributeName)) return null;
+        return _members.GetOrAdd(owner, ReadMember);
+    }
+
+    internal IReadOnlyDictionary<int, MemberMetadata> ReadMemberTable()
+    {
+        ValidateMembers();
+        return _members.Where(pair => pair.Value is not null)
+            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
+    }
+
+    internal void ValidateMembers()
+    {
+        if (!DefinesTrustedCarrier(MemberMetadataCodec.AttributeName)) return;
+        foreach (var handle in _md.CustomAttributes)
+        {
+            var row = _md.GetCustomAttribute(handle);
+            if (IsExactTrustedCarrier(row, MemberMetadataCodec.AttributeName)) _ = Member(row.Parent);
+        }
+    }
+
+    private MemberMetadata? ReadMember(EntityHandle owner)
+    {
+        const string name = MemberMetadataCodec.AttributeName;
+        try
+        {
+            if (ReadStructuralPayload(owner, name) is not { } payload) return null;
+            if (owner.Kind == HandleKind.FieldDefinition)
+                return MemberMetadataCodec.Decode(payload.Codec, payload.Content, MemberMetadataTarget.Field);
+            if (owner.Kind != HandleKind.MethodDefinition)
+                throw new BadImageFormatException("expected a MethodDef or FieldDef");
+
+            var handle = (MethodDefinitionHandle)owner;
+            var method = _md.GetMethodDefinition(handle);
+            var physicalName = _md.GetString(method.Name);
+            if (physicalName == ".cctor") throw new BadImageFormatException("no Kotlin member facts on a type initializer");
+            var identity = DeclarationIdentity(handle);
+            var arity = identity?.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count;
+            var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
+            var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity);
+
+            // Keep source association and logical result as the resolved facts of
+            // this MethodDef; neither selects another CLR member or its binder.
+            var origin = facts.Origin;
+            if (origin is not null)
+                origin = origin with { Name = origin.ResolveName(physicalName, identity), UseOwnName = false };
+            var result = facts.SuspendResult?.Resolve(identity);
+            // Only a reference claims the binder of the owning source identity.
+            // Literal lowering facts may use a generated method's realized frame.
+            if (facts.SuspendResult is MemberSuspendResult.SourceReturn)
+                DeclarationIdentityCodec.CheckSignatureVariables(result, arity, SourceOwnerArity(method.GetDeclaringType()));
+            if (facts.Bounds is { } bounds)
+            {
+                var ownerArity = SourceOwnerArity(method.GetDeclaringType());
+                foreach (var row in bounds.Values)
+                    foreach (var bound in row)
+                        DeclarationIdentityCodec.CheckSignatureVariables(bound, arity, ownerArity);
+            }
+            return facts with { Origin = origin, SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result) };
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or FormatException)
+        {
+            throw new InvalidDataException($"malformed [{name}] carrier: {ex.Message}", ex);
+        }
+    }
+
     internal DeclarationSlotRole SlotRole(EntityHandle owner) =>
         Slot(owner)?.Role ?? DeclarationSlotRole.Ordinary;
 
@@ -303,25 +372,11 @@ internal sealed class MetadataAttributes
     private SlotMetadata? ReadSlot(EntityHandle owner)
     {
         const string name = SlotMetadataCodec.AttributeName;
-        var rows = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
-            .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
-        if (rows.Length == 0) return null;
-        if (rows.Length != 1) throw new InvalidDataException("duplicate trusted [KotlinSlotMetadata] carriers");
-        var attribute = rows[0];
         try
         {
-            var constructorName = attribute.Constructor.Kind switch
-            {
-                HandleKind.MethodDefinition => _md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).Name,
-                HandleKind.MemberReference => _md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Name,
-                _ => throw new BadImageFormatException("invalid compiler carrier constructor"),
-            };
-            if (!_md.StringComparer.Equals(constructorName, ".ctor")
-                || AttributeConstructorSignature(attribute.Constructor) is not [0x20, 2, 1, 0x0e, 0x1d, 0x05])
-                throw new BadImageFormatException("expected (string, byte[]) compiler carrier constructor");
+            if (ReadStructuralPayload(owner, name) is not { } payload) return null;
             var sequence = owner.Kind == HandleKind.Parameter ? _md.GetParameter((ParameterHandle)owner).SequenceNumber : 0;
-            var payload = Decode(name, attribute.Value);
-            return SlotMetadataCodec.Decode(payload.StringValue!, payload.BytesValue!, SlotMetadataCodec.Target(owner.Kind, sequence),
+            return SlotMetadataCodec.Decode(payload.Codec, payload.Content, SlotMetadataCodec.Target(owner.Kind, sequence),
                 owner.Kind == HandleKind.Parameter
                     ? occurrence => ResolveSlotSignature((ParameterHandle)owner, sequence, occurrence) : null);
         }
@@ -329,6 +384,26 @@ internal sealed class MetadataAttributes
         {
             throw new InvalidDataException("malformed [KotlinSlotMetadata] carrier: " + ex.Message, ex);
         }
+    }
+
+    private (string Codec, byte[] Content)? ReadStructuralPayload(EntityHandle owner, string name)
+    {
+        var rows = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
+            .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
+        if (rows.Length == 0) return null;
+        if (rows.Length != 1) throw new InvalidDataException($"duplicate trusted [{name}] carriers");
+        var attribute = rows[0];
+        var constructorName = attribute.Constructor.Kind switch
+        {
+            HandleKind.MethodDefinition => _md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).Name,
+            HandleKind.MemberReference => _md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Name,
+            _ => throw new BadImageFormatException("invalid compiler carrier constructor"),
+        };
+        if (!_md.StringComparer.Equals(constructorName, ".ctor")
+            || AttributeConstructorSignature(attribute.Constructor) is not [0x20, 2, 1, 0x0e, 0x1d, 0x05])
+            throw new BadImageFormatException("expected (string, byte[]) compiler carrier constructor");
+        var payload = Decode(name, attribute.Value);
+        return (payload.StringValue!, payload.BytesValue!);
     }
 
     private TypeNode ResolveSlotSignature(ParameterHandle parameter, int sequence, SlotSourceOccurrence occurrence)
@@ -349,11 +424,13 @@ internal sealed class MetadataAttributes
         var type = occurrence.Resolve(identity, physical.ReadCompressedInteger(), sequence);
         DeclarationIdentityCodec.CheckSignatureVariables(type,
             identity!.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count,
-            _slotOwnerSourceArities.GetOrAdd(method.GetDeclaringType(), owner =>
-                NullableFrameMetadata.TypeFrame(_md, this, owner)?.SourceArity
-                ?? _md.GetTypeDefinition(owner).GetGenericParameters().Count));
+            SourceOwnerArity(method.GetDeclaringType()));
         return type;
     }
+
+    private int SourceOwnerArity(TypeDefinitionHandle handle) => _sourceOwnerArities.GetOrAdd(handle, owner =>
+        NullableFrameMetadata.TypeFrame(_md, this, owner)?.SourceArity
+        ?? _md.GetTypeDefinition(owner).GetGenericParameters().Count);
 
     private MethodDefinitionHandle[] IndexSlotParameterOwners()
     {
@@ -451,22 +528,12 @@ internal sealed class MetadataAttributes
         }
     }
 
-    internal string? KotlinSourceMethodName(MethodDefinitionHandle method)
-    {
-        using var document = CarrierDocument(method, DotKtNs + "KotlinSourceMethodAttribute");
-        if (document is null) return null;
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
-        var hasName = root.TryGetProperty("name", out var name);
-        var hasDeclaration = root.TryGetProperty("sourceDeclaration", out var declaration);
-        if ((!hasName && !hasDeclaration) || root.EnumerateObject().Count() != (hasName ? 1 : 0) + (hasDeclaration ? 1 : 0) ||
-            hasName && (name.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(name.GetString())))
-            throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
-        if (hasDeclaration && (declaration.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(declaration.GetString())))
-            throw new InvalidDataException("malformed [KotlinSourceMethod] source declaration");
-        return hasName ? name.GetString() : _md.GetString(_md.GetMethodDefinition(method).Name);
-    }
+    internal string? KotlinSourceMethodName(MethodDefinitionHandle method) => Member(method)?.Origin?.Name;
+
+    internal int KotlinMemberFlags(MethodDefinitionHandle method) => (int)(Member(method)?.Flags ?? MemberFlags.None);
+
+    internal TypeNode? KotlinSuspendResult(MethodDefinitionHandle method) =>
+        (Member(method)?.SuspendResult as MemberSuspendResult.Literal)?.Type;
 
     // Assembly alias metadata intentionally permits multiple applications: one exact carrier per declaration.
     public IReadOnlyList<(string Codec, byte[] Content)> CarrierPayloads(EntityHandle owner, string name)
@@ -545,8 +612,7 @@ internal sealed class MetadataAttributes
         }
         if (name == NullableContext)
             return new(name, ByteValue: reader.ReadByte());
-        if (name == DotKtNs + "KotlinFunctionAttribute" ||
-            name == DotKtNs + "KotlinInnerAttribute")
+        if (name == DotKtNs + "KotlinInnerAttribute")
             return new(name, Int32Value: reader.ReadInt32());
         if (name == "System.Reflection.AssemblyMetadataAttribute")
             return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());

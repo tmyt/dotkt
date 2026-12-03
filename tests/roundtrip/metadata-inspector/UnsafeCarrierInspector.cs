@@ -40,7 +40,7 @@ static class UnsafeCarrierInspector
             Require(original.GetDeclaringType() == source
                 && (original.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private,
                 ownerName + ": original member is not private");
-            Require(Fact(producer, original.GetCustomAttributes(), "KotlinCallableVisibility") is null,
+            Require(producerAttributes.Member(originalHandle)?.Visibility is null,
                 ownerName + ": native private access was duplicated");
             var slotHandle = producer.GetTypeDefinition(carrier).GetMethods().Single(selectsSlot);
             var slot = producer.GetMethodDefinition(slotHandle);
@@ -120,11 +120,8 @@ static class UnsafeCarrierInspector
                 .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == member);
             var identity = producerAttributes.DeclarationIdentity(original)!.Id;
             VerifyPath(name, original, handle =>
-            {
-                var fact = Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinSourceMethod");
-                return fact is { } association && SourceMethodName(handle, association) == member
-                    && association.GetProperty("sourceDeclaration").GetString() == identity;
-            }, generic);
+                producerAttributes.Member(handle)?.Origin is { } origin &&
+                origin.Name == member && origin.SourceDeclaration == identity, generic);
         }
         foreach (var name in new[] { "ConstrainedPrivateDefaultOwner", "GenericPrivateCallableDefaultOwner" })
             Require(producer.GetTypeDefinition(Source("roundtrip.nc." + name)).GetGenericParameters()
@@ -142,12 +139,7 @@ static class UnsafeCarrierInspector
         var query = producer.GetTypeDefinition(Source(lateinit)).GetMethods()
             .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == stateName);
         VerifyPath(lateinit, query, handle =>
-            Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinSourceMethod") is { } association
-            && SourceMethodName(handle, association) == stateName, state: true);
-
-        string SourceMethodName(MethodDefinitionHandle handle, JsonElement association) =>
-            association.TryGetProperty("name", out var name) ? name.GetString()! :
-                producer.GetString(producer.GetMethodDefinition(handle).Name);
+            producerAttributes.KotlinSourceMethodName(handle) == stateName, state: true);
     }
 
     static void Signature(MetadataReader md, BlobHandle handle, bool generic, bool state)

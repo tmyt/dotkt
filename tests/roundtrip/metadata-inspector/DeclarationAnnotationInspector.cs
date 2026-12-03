@@ -459,28 +459,23 @@ internal static class DeclarationAnnotationInspector
             NativeSignatureReader.NominalLeaf(md, handle).Name.StartsWith("roundtrip.sourcemethodname.SourceMethodBox`", StringComparison.Ordinal));
         var carrierBox = md.TypeDefinitions.Single(handle =>
             NativeSignatureReader.NominalLeaf(md, handle).Name == "roundtrip.sourcemethodname.SourceMethodBox$star");
+        var attributes = new MetadataAttributes(md);
         foreach (var (physical, source) in new[] { ("same", "same"), ("ClrDifferent", "aliased") })
         {
             var original = md.GetTypeDefinition(sourceBox).GetMethods()
                 .Single(method => md.GetString(md.GetMethodDefinition(method).Name) == physical);
-            var id = new MetadataAttributes(md).DeclarationIdentity(original)!.Id;
+            var id = attributes.DeclarationIdentity(original)!.Id;
             var link = md.GetTypeDefinition(carrierBox).GetMethods()
-                .Select(method => (Name: md.GetString(md.GetMethodDefinition(method).Name),
-                    Handle: md.GetCustomAttributes(method).SingleOrDefault(handle => AttributeName(handle) == "KotlinSourceMethodAttribute")))
-                .Where(method => !method.Handle.IsNil)
-                .Select(method => (method.Name, Payload: ReadFact(method.Handle)))
-                .Single(method => method.Payload["sourceDeclaration"]?.GetValue<string>() == id);
+                .Single(method => attributes.Member(method)?.Origin?.SourceDeclaration == id);
+            var name = md.GetString(md.GetMethodDefinition(link).Name);
+            var (codec, content) = attributes.CarrierPayloads(link, MemberMetadataCodec.AttributeName).Single();
+            var identity = attributes.DeclarationIdentity(link);
+            var arity = identity?.NullableFrame?.SourceArity ?? md.GetMethodDefinition(link).GetGenericParameters().Count;
+            var origin = MemberMetadataCodec.Decode(codec, content, MemberMetadataTarget.Method, arity).Origin!;
             Check(source == physical
-                ? link.Name == source && !link.Payload.AsObject().ContainsKey("name")
-                : link.Name != source && link.Payload["name"]?.GetValue<string>() == source,
+                ? name == source && origin.Name is null && !origin.UseOwnName
+                : name != source && origin.ResolveName(name, identity) == source,
                 $"{Path.GetFileName(path)}: incorrect source name delta for {source}");
-        }
-        System.Text.Json.Nodes.JsonNode ReadFact(CustomAttributeHandle handle)
-        {
-            var blob = md.GetBlobReader(md.GetCustomAttribute(handle).Value);
-            Check(blob.ReadUInt16() == 1, "invalid method metadata carrier");
-            var codec = blob.ReadSerializedString()!;
-            return BirCarrier.DecodeMetadata(codec, blob.ReadBytes(blob.ReadInt32()));
         }
         void RequireSite(EntityHandle owner, string expected, string type = "DeclarationSite")
         {

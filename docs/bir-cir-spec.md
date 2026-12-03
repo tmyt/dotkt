@@ -180,16 +180,22 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   An authored nested classifier with CLR `NestedAssembly` access needs no carrier for `internal`.
   Top-level `NotPublic` cannot distinguish Kotlin `internal` from `private`.
   Ordinary CLR declarations without this carrier retain their ECMA-335 accessibility projection.
-- `KotlinCallableVisibilityAttribute(string version, byte[] content)` carries `{visibility}` in Kotlin
-  vocabulary on MethodDefs and FieldDefs, including private backing storage. bir2cir captures non-public
+- `KotlinMemberMetadataAttribute(string codec, byte[] content)` collects the Kotlin-only facts of a
+  MethodDef or FieldDef. Its integer keys are `0` function flags, `1` source visibility, `2` source
+  origin, `3` method bounds, and `4` the logical suspend result. Constructors and fields carry
+  only the visibility delta. bir2cir captures non-public
   source visibility before representation changes, separately makes `@PublishedApi internal` declarations
   CLR-public, and preserves the carrier on replacement source entry points such as suspend Task bridges and
-  field-backed companion-extension accessors. dll2klib restores function, constructor, property and accessor
-  visibility from the explicit carrier, never from public CLR accessibility or implementation bodies. The
+  field-backed companion-extension accessors. A widened or ambiguous access needs the explicit
+  delta; ordinary native access does not. The
   carrier and the declaration's signature, generic constraints and inline metadata survive reference-body stripping.
   An override inherits a selected slot's public CLR accessibility through its exact frontend declaration identity,
   not by repeating the base declaration's annotation. The full override closure makes this independent of source
   order; a newly introduced setter over a `val` has no inherited setter declaration and is not widened with its getter.
+  A source origin exists even if it uses the MethodDef name and has no target declaration ID.
+  A bound row with an empty vector clears physical-only constraints. The logical suspend result may refer to
+  the same MethodDef's original return fact only when its occurrence and binder are preserved; it is distinct
+  from both the Task return and a slot whose value is itself a suspend function.
 - **STATUS (#37 m6): LANDED.** The carrier attributes stamp `(string version, byte[] content)`. `version` is a
   codec identifier. All structured BIR metadata, including declaration identity, supertypes, bounds and
   visibility, is written as a MessagePack record. In an embedded graph, type snapshots, bounds and
@@ -666,7 +672,7 @@ but collision suffixes do not contain the compiler product name and no consumer 
 an old `$dotkt$<hash>` spelling.
 
 Whenever the physical name differs from the Kotlin source name, bir2cir records the exact source identity in the
-trusted `KotlinSourceMethod` carrier on that MethodDef. An explicit MethodImpl bridge carries the same identity so
+origin in the trusted `KotlinMemberMetadata` on that MethodDef. An explicit MethodImpl bridge carries the same identity so
 `dll2klib` can re-surface the implemented function under its Kotlin name. `ReferenceMetadataIndex` ignores that
 compiler-generated bridge copy and uses the source declaration's carrier to map a frontend-selected declaration back
 to its physical MethodDef. A generated override bridge or source-associated ordinary existential slot additionally records
@@ -743,7 +749,7 @@ additive (a new modifier = a new key). No comma strings, no `Contains`/`StartsWi
 - **Modifier semantics that drive lowering stay first-class** where a consumer keys on them (e.g. `suspend`
   already gates cold-lowering) — `mods.suspend` is the single source; a redundant top-level `suspend` field is removed.
   `suspend` is also the one modifier that is **BIR-only**: bir2cir consumes it (the cold lowering, then the
-  `[KotlinFunction(Suspend)]` metadata stamp) and drops it, so no CIR declaration carries it and ilemit has no
+  suspend flag in `KotlinMemberMetadata`) and drops it, so no CIR declaration carries it and ilemit has no
   coroutine vocabulary to interpret.
 Reference KLIB declarations preserve the corresponding standard Kotlin modifier flags.
 

@@ -98,6 +98,12 @@
         "reflectedWitnessIndices": { "type": "array", "items": { "type": "integer" } }
       }, "additionalProperties": false
     },
+    "birPendingMemberOrigin": {
+      "type": "object", "x-dotkt-model": { "name": "BirPendingMemberOrigin", "domain": "birLoweringValues" },
+      "properties": {
+        "sourceDeclaration": { "type": "string" }, "name": { "type": "string" }
+      }, "additionalProperties": false
+    },
     "birPendingSlotMetadata": {
       "type": "object", "x-dotkt-model": { "name": "BirPendingSlotMetadata", "domain": "birLoweringValues" },
       "properties": {
@@ -687,6 +693,9 @@
         "roundtripMetadataPending": { "type": "boolean" },
         "roundtripDeclarationIdentity": { "$ref": "#/$defs/birRoundtripDeclarationIdentity", "x-dotkt-frame-role": "FrozenSourceFact" },
         "roundtripMethodBounds": { "$ref": "#/$defs/sourceMethodBoundsText", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "roundtripCallableVisibility": { "type": "string" },
+        "roundtripMemberOrigin": { "$ref": "#/$defs/birPendingMemberOrigin", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "roundtripMemberFlags": { "type": "integer" },
         "roundtripReturnSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "roundtripSuspend": { "type": "boolean" },
         "existentialInnerConstructorFactory": { "$ref": "#/$defs/birInnerConstructorFactory", "x-dotkt-frame-role": "FrozenSourceFact" },
@@ -742,6 +751,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirConstructor", "domain": "birCoreValues", "executionFrame": [], "loweringProperties": {
         "declarationSignatureAllocation": { "type": "boolean" },
         "roundtripMetadataPending": { "type": "boolean" },
+        "roundtripCallableVisibility": { "type": "string" },
         "roundtripDeclarationIdentity": { "$ref": "#/$defs/birRoundtripDeclarationIdentity", "x-dotkt-frame-role": "FrozenSourceFact" }
       } },
       "properties": {
@@ -762,6 +772,7 @@
     "birFieldDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirFieldDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "roundtripMetadataPending": { "type": "boolean" },
+        "roundtripCallableVisibility": { "type": "string" },
         "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "_nativeLocation": { "type": "boolean" },
         "constant": { "$ref": "#/$defs/literalValue" }, "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
@@ -1747,7 +1758,7 @@
         "extensionReceiver": { "const": true },
         "override":   { "const": true }, "abstract":  { "const": true },
         "open":       { "const": true },
-        "suspend":    { "const": true, "$comment": "BIR-only. The Kotlin `suspend` modifier is consumed by bir2cir — the cold-core lowering rewrites the declaration into a state machine + `$dotkt_suspend` cold entry + Task bridge, and RoundtripMetadata stamps [KotlinFunction(Suspend)] from it. It never reaches CIR; the validator refuses one there." },
+        "suspend":    { "const": true, "$comment": "BIR-only. The Kotlin `suspend` modifier is consumed by bir2cir — the cold-core lowering rewrites the declaration into a state machine + `$dotkt_suspend` cold entry + Task bridge, and RoundtripMetadata records the Suspend flag in [KotlinMemberMetadata]. The modifier never reaches CIR." },
         "data":       { "const": true }, "sealed":    { "const": true },
         "inner":      { "const": true }, "enum":      { "const": true },
         "fun":        { "const": true }, "annotation":{ "const": true },

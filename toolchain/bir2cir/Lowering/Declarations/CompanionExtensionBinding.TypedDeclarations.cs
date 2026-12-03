@@ -145,6 +145,8 @@ static partial class CompanionExtensionBinding
         signature.Static = true; signature.Override = false; signature.Virtual = false; signature.Abstract = false;
         signature.SpecialName = specialName; signature.BodyTerminates = true; signature.Mods = new BirModifiers();
         signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody();
+        signature.RoundtripCallableVisibility = default;
+        signature.RoundtripMemberOrigin = default;
         signature.Generated = default; signature.InlineBir = default; RemoveCompanionFacts(signature);
         return signature;
     }

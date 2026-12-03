@@ -4,47 +4,61 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
-    static readonly Dictionary<string, byte[]> NativeCallableVisibilityPayloads = new[] { "private", "internal", "protected" }
-        .ToDictionary(visibility => visibility, VisibilityContent, StringComparer.Ordinal);
-
-    // Earlier passes need the recorded source access when moving a callable.
-    // Only compare at the final declaration boundary, after all widening.
-    internal static void PreferNativeCallableVisibility(BirFileDeclaration file)
+    // Compare after all physical moves and visibility widening. CLR family-or-
+    // assembly members are projected as protected on the Kotlin surface.
+    static string MemberVisibility(OptionalField<string> source, OptionalField<string> physical)
     {
-        Methods(file.Methods.OrEmpty());
-        Fields(file.Fields.OrEmpty());
-        foreach (var type in file.Types.OrEmpty())
-        {
-            Methods(type.Methods.OrEmpty());
-            Fields(type.Fields.OrEmpty());
-            foreach (var constructor in type.Ctors.OrEmpty())
-                constructor.Attrs = RemoveMatching(constructor.Vis, constructor.Attrs);
-        }
-
-        static void Methods(BirFunctionDeclaration[] methods)
-        {
-            foreach (var method in methods) method.Attrs = RemoveMatching(method.Vis, method.Attrs);
-        }
-
-        static void Fields(BirFieldDeclaration[] fields)
-        {
-            foreach (var field in fields) field.Attrs = RemoveMatching(field.Vis, field.Attrs);
-        }
+        var projected = physical.OrDefault() switch {
+            "private" => "private",
+            "internal" => "internal",
+            "protected" or "protectedInternal" => "protected",
+            _ => "public",
+        };
+        return source.OrDefault() is { } visibility && visibility != projected ? visibility : null;
     }
 
-    static OptionalField<BirAttribute[]> RemoveMatching(OptionalField<string> visibility, OptionalField<BirAttribute[]> attrs)
+    static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0) =>
+        value.IsEmpty ? null : PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity));
+
+    static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
+        DeclarationIdentityMetadata identity, bool runtimeMode)
     {
-        if (!attrs.HasValue || !visibility.HasValue ||
-            !NativeCallableVisibilityPayloads.TryGetValue(visibility.Value, out var payload)) return attrs;
-        var attributes = attrs.Value;
-        bool Redundant(BirAttribute attribute) => !attribute.AttrExternal.OrDefault() &&
-            attribute.Attr.OrDefault() is TypeNode.Fqn { Name: CallableVisibilityLowering.Carrier, Assembly: null } &&
-            attribute.Args.OrEmpty() is [var codec, BirOpaqueBytes { Bytes.Value: var content }] &&
-            codec is (BirConstant { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } } or
-                BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } }) &&
-            content.AsSpan().SequenceEqual(payload);
-        if (!attributes.Any(Redundant)) return attrs;
-        var remaining = attributes.Where(attribute => !Redundant(attribute)).ToArray();
-        return remaining.Length == 0 ? default : OptionalField<BirAttribute[]>.Of(remaining);
+        if (!runtimeMode)
+        {
+            MemberOrigin origin = null;
+            if (method.RoundtripMemberOrigin.OrDefault() is { } captured)
+            {
+                var name = captured.Name.OrDefault();
+                var nativeName = name is null || name == method.Name.OrDefault();
+                var useOwnName = !nativeName && name == identity?.DistinctName;
+                origin = new MemberOrigin(captured.SourceDeclaration.OrDefault(), nativeName || useOwnName ? null : name, useOwnName);
+            }
+
+            MemberSuspendResult suspend = null;
+            if (method.SuspendResult.HasValue)
+            {
+                var result = method.SuspendResult.Value;
+                var proof = method.SlotSourceOrigin;
+                suspend = !method.Generated.OrDefault() &&
+                    proof is { Slot: { ParameterIndex: null }, Declaration: { } occurrence } &&
+                    identity?.Signature is { } signature && occurrence.DeclarationId == identity.Id &&
+                    occurrence.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty()) &&
+                    TypeNodeDataEquality.Equal(result, signature.ReturnType)
+                    ? new MemberSuspendResult.SourceReturn()
+                    : new MemberSuspendResult.Literal(result);
+            }
+
+            var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
+            var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
+            var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),
+                MemberVisibility(method.RoundtripCallableVisibility, method.Vis), origin,
+                bounds is { Count: > 0 } ? bounds : null, suspend);
+            method.Attrs = Add(method.Attrs, MemberAttribute(MemberMetadataTarget.Method, facts, arity));
+        }
+        method.RoundtripCallableVisibility = default;
+        method.RoundtripMemberFlags = default;
+        method.RoundtripMemberOrigin = default;
+        method.RoundtripMethodBounds = default;
+        method.SuspendResult = default;
     }
 }

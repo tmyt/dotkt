@@ -3,7 +3,7 @@
 from carrier_inspection import metadata_attribute
 import json
 import sys
-from carrier_inspection import executable_payload, type_payloads
+from carrier_inspection import executable_payload, type_payloads, member_payloads
 
 
 def nodes(value):
@@ -30,6 +30,7 @@ base_name = "roundtrip.innerresults.ResultOuter.Base"
 base = next(item for item in producer["types"] if item["name"] == base_name)
 carrier = next(item for item in producer["types"]
                if any(fact.get("name") == base_name for fact in facts(item, "KotlinType")))
+members = member_payloads(carrier["methods"], sys.argv[5])
 cell = next(item for item in producer["types"]
             if any(fact.get("name") == "roundtrip.innerresults.ResultCell" for fact in facts(item, "KotlinType")))
 cell_getter = next(method for method in cell["methods"]
@@ -40,8 +41,7 @@ for name in ("readOwn", "readValue", "ownCell", "valueCell"):
     original = next(method for method in base["methods"] if method["name"] == name)
     identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
     slot = next(method for method in carrier["methods"]
-                if any(fact.get("sourceDeclaration") == identity and fact.get("name", method["name"]) == name
-                       for fact in facts(method, "KotlinSourceMethod")))
+                if members.get(id(method), {}).get("origin") == {"sourceDeclaration": identity, "name": name})
     selected[name] = slot["name"]
 for name in ("own", "value"):
     slot = next(method for method in carrier["methods"]

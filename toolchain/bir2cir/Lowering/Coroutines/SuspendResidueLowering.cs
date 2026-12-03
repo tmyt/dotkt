@@ -32,7 +32,7 @@ using DotKt.Cir;
 // this pass fails loud naming the declaration, at the layer that owns the transform.
 //
 // Finally, `mods.suspend` itself is Kotlin frontend vocabulary with no CLR meaning. Its consumers all live in bir2cir —
-// the cold lowering above, and RoundtripMetadata's [KotlinFunction(Suspend)] stamp — so DropModifier removes it once
+// the cold lowering above, and the Suspend flag in KotlinMemberMetadata — so DropModifier removes it once
 // that stamp is written. CIR describes a physical CLR graph; ilemit has no coroutine semantics to apply to the flag,
 // and IrSanity refuses one that survives.
 static partial class SuspendResidueLowering

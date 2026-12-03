@@ -506,7 +506,7 @@ This is a user-stated foundational deviation, not an implementation detail.
   CPS the public ABI.
 - **DotKt:** the **public CLR ABI is `Task<T> f(…)`** — the Continuation never appears in the signature (it's the
   internal lowered form, with a `Task` sink). A C# caller `await`s it natively. A Kotlin caller in another module sees a
-  `suspend fun` again (restored from a `[KotlinFunction(Suspend)]` attribute, with the `Task<T>` unwrapped to `T`) and
+  `suspend fun` again (restored from the suspend flag and logical result in `[KotlinMemberMetadata]`) and
   calls its continuation-based cold entry directly, avoiding an intermediate Task allocation.
 - **The exported Task bridge starts execution immediately**, like a C# `async` method. Kotlin-to-Kotlin suspend
   calls use the continuation entry and retain ordinary Kotlin call/suspension semantics. Builder start behavior is
@@ -1720,9 +1720,9 @@ runtime.
 | Kotlin construct | carrier |
 |---|---|
 | Kotlin `typealias`, including an actual alias | Assembly-level `[KotlinTypeAlias("bir-msgpack/1", bytes)]` retains the actualized declaration, original visibility, alias-owned parameters, underlying and expanded Kotlin types, and annotations. An alias has no CLR TypeDef or facade; `is`, `catch`, construction and calls use the expanded type's existing runtime identity. Alias-only packages survive DLL-to-KLIB projection. The stdlib frontend KLIB remains authoritative; stdlib-marked DLLs are not projected a second time. |
-| `infix` / `operator` | `[KotlinFunction(Infix\|Operator)]` |
-| `suspend` (a `suspend fun`) | `[KotlinFunction(Suspend)]` (+ `Task<T>`→`T` unwrap) |
-| source function overload priority | `[KotlinFunction(LowPriority=8)]` preserves `@kotlin.internal.LowPriorityInOverloadResolution`; DLL import restores the standard Kotlin function annotation, so source and imported calls use the same frontend priority rule. |
+| `infix` / `operator` | Function flags in `[KotlinMemberMetadata]` |
+| `suspend` (a `suspend fun`) | Suspend flag and logical result in `[KotlinMemberMetadata]` |
+| source function overload priority | The low-priority flag in `[KotlinMemberMetadata]` preserves `@kotlin.internal.LowPriorityInOverloadResolution`; DLL import restores the standard Kotlin function annotation, so source and imported calls use the same frontend priority rule. |
 | a `suspend (…) -> T` **function TYPE** (parameter / return / property / field) | The suspend-function role in `[KotlinSlotMetadata]` carries the structured pre-erasure `fn` node because the CLR slot itself erases to `object`. bir2cir records it, ilemit stamps it, dll2klib reads it, and kotc restores `kotlin.coroutines.SuspendFunctionN`. All four positions are covered by the roundtrip NUnit suite. |
 | top-level functions | `[KotlinFileClass]` on the `<File>Kt` facade → restored as package-level functions. `[KotlinDeclarationIdentity]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Its optional `signatureAllocation: true` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
 | a Kotlin `companion object` | `kotc` preserves only its semantic owner/name; `bir2cir` creates a compiler-reserved nested singleton carrier and stamps `[KotlinCompanion(version, bytes)]` with the source name plus its exact physical owner. `dll2klib` writes the standard KLIB `companion_object_name` and nested-class link from this validated fact; no CLR suffix/name heuristic is used. |
@@ -1731,7 +1731,7 @@ runtime.
 | an **extension receiver** (`fun T.f()`) | The extension-receiver role in `[KotlinSlotMetadata]` on the emitted leading positional parameter. The parameter name is only physical spelling and has no semantic role. Covers top-level and member functions and property accessors; companion extensions use their existing association carrier because they have no physical receiver slot. |
 | **reference-type nullability** (`String?`) | **.NET's own NRT** `[Nullable]`/`[NullableContext]` (§9) — readable by C# too |
 | `final`/`open`/`abstract` | **none** — ride .NET virtual-ness |
-| source visibility differing from CLR accessibility | `[KotlinTypeVisibility]` and `[KotlinCallableVisibility]` preserve Kotlin visibility independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
+| source visibility differing from CLR accessibility | `[KotlinTypeVisibility]` and the visibility in `[KotlinMemberMetadata]` preserve Kotlin visibility independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
 | generics, `reified` | `[KotlinDeclarationIdentity]` separately records semantic reified method-type-parameter indices and physical nullable-witness indices (§2) |
 | parameter names (named-argument calls) | emitted via `DefineParameter` (were dropped before; not a FIR limitation) |
 
@@ -2532,7 +2532,7 @@ both stdlib builds; ilemit does not synthesize the family out of band. `dll2klib
 by resolving the TypeRef against the stdlib TypeDef and decoding the delegate's actual `Invoke` signature. The stdlib
 still produces no projected KLIB of its own; keeping it in the reference catalog is distinct from projecting its
 Kotlin surface.
-The family deliberately needs no `[KotlinFunction]` marker: that attribute describes Kotlin declarations, whereas
+The family deliberately needs no `[KotlinMemberMetadata]`: that record describes Kotlin declarations, whereas
 delegate restoration is the canonical function-family rule; arbitrary CLR delegates retain their nominal identity
 under §8e instead.
 
@@ -2669,7 +2669,7 @@ in DotKt declaration signatures (including nested types) instead retains its exa
 The public **suspend Task bridge return** is a separate boundary: its Unit reference positions do occupy NRT bytes
 for CLR consumers. In particular, `suspend fun f(): Unit?` exports `Task<kotlin.Unit?>` with `[Nullable({1,2})]`;
 non-null `Unit` still exports non-generic `Task`. DotKt imports this return's logical Kotlin type from the exact
-`KotlinSuspendResult` carrier, not by decoding those Task return NRT bytes. `SuspendColdLowering` therefore must not
+logical result in `KotlinMemberMetadata`, not by decoding those Task return NRT bytes. `SuspendColdLowering` therefore must not
 apply the ordinary `NullableFlags` Unit-skipping convention to this return slot.
 
 `T!` is a flexible type `(T..T?)` (`ConeFlexibleType`): the consumer may use it as `T` or `T?` and the compiler
@@ -2942,7 +2942,7 @@ bounds of the type's OWN type parameters — the erased positions with no slot t
 that third one a consumer re-imports `class E : Sink<Int?>` as `Sink<Any?>` and `val s: Sink<Int?> = E()` stops
 compiling, and `class Box<T : Sink<Int?>>` re-imports with the erased physical bound unless the carrier restores it,
 so `Box<BadSink>` can fail at the wrong layer. Both are Kotlin source breaks rather than internal ones. Method
-type-parameter bounds are preserved separately in `[KotlinTypeParameterBounds]`. Type frames travel in
+type-parameter bounds are preserved separately in `[KotlinMemberMetadata]`. Type frames travel in
 `[KotlinSupertypes]`, while method frames and original signatures travel in `[KotlinDeclarationIdentity]`.
 `dll2klib` consumes those facts to hide companions and restore source variables, rather than deriving a frame from
 parameter names or CLR arity. A class type parameter's ordinary CLR constraint rows are projected directly: an unmoved
