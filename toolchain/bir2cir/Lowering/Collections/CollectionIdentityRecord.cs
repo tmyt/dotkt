@@ -3,63 +3,28 @@ using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
 
-// #29 ROUND-TRIP RECORD — capture the Kotlin READ-ONLY-vs-MUTABLE collection identity that BirTypeLowering's
-// ARG-POSITION VARIANCE COLLAPSE (Root V, BirTypeLowering.InvariantSibling) erases at generic-arg depth >= 1.
-//
-// The collapse rewrites a NESTED read-only `kotlin.collections.List/Set/Collection` (a covariant `IReadOnlyList`/
-// `IReadOnlyCollection` alias, unrescuable against a concrete invariant value at depth >= 1) to its INVARIANT CLR
-// sibling `IList`/`ICollection` — the SAME token `MutableList`/`MutableSet`/`MutableCollection` lowers to directly.
-// The collapse is LOAD-BEARING for runtime inhabitance (a reified `T := List<Int>` type variable must have ONE
-// context-independent CLR lowering, else no consistent `MakeGenericMethod` instantiation exists — see the #29 design
-// note) so it must NOT be narrowed. But the collapse makes a nested `IList<T>` in the emitted signature AMBIGUOUS:
-// dll2klib's BCL reverse-map cannot tell a collapsed read-only `List<T>` from a genuine `MutableList<T>`, so it
-// surfaces `Box<MutableList<T>>` cross-module and REJECTS a `Box<List<String>>` value.
-//
-// So — mirroring the #18/#147 [KotlinNullableGeneric] precedent (NullableGenericErasure's positional records)
-// and the positional-fact model (suspendFnType, retNothing, nullableGenericRet) — record the PRE-collapse Kotlin
-// type of every moved declaration position. Method returns/params, ctor params, properties and fields use the
-// per-slot [KotlinCollectionIdentity] carrier. Base/interface edges and type-parameter bounds merge into the shared
-// type-level [KotlinSupertypes] payload. Mutable collection supertype edges also retain their source declaration:
-// the physical ICollection/IList storage edge alone does not prove a Kotlin mutable-collection obligation.
-// Each pass-local fact is an OPAQUE canonical TypeNode JSON STRING, so the
-// intervening lowering passes leave it untouched until RoundtripMetadata authors the carrier and dll2klib restores
-// `List` vs `MutableList` from the recorded truth.
-//
-// APP builds only (StdlibMode == App): the collapse only fires in a non-ref build, and only an app-emitted library is
-// re-consumed cross-module via dll2klib. The stdlib ref surface keeps `kotlin.*` verbatim (no collapse -> no
-// ambiguity); the rt.dll is never metadata-read (RoundtripMetadata.CompleteMetadata filters runtime metadata there).
+// Retain source collection types on declaration edges in the shared
+// KotlinSupertypes record. A physical CLR interface need not uniquely
+// identify a Kotlin collection protocol or the source generic arguments.
 static partial class CollectionIdentityRecord
 {
-    // The read-only collection tokens whose Root-V collapse target (IList/ICollection) collides with the mutable
-    // sibling's direct @ClrTypeAlias — the ONLY source of the nested ambiguity. A nested MutableList/MutableSet/
-    // MutableCollection lowers to IList/ICollection via its OWN alias (not the collapse) and dll2klib's reverse-map
-    // already restores it correctly, so a slot nesting only mutable collections is left unstamped.
-    static readonly HashSet<string> CollapsingReadonly = new(StringComparer.Ordinal)
+    static readonly HashSet<string> ReadonlyCollections = new(StringComparer.Ordinal)
     {
         "kotlin.collections.List",
         "kotlin.collections.Set",
         "kotlin.collections.Collection",
     };
-
-
-    // Member carriers are captured at the existing final semantic-signature boundary, after every pass that can
-    // synthesize or reshape a declaration slot and immediately before BirTypeLowering performs the collection
-    // collapse. Their reference nullability rides the declaration NRT channel independently.
-    // True iff a read-only List/Set/Collection appears where BirTypeLowering's Root-V collapse would REWRITE it — i.e.
-    // reached with `typeArg == true`. Native array elements, like direct value slots, retain the readonly head;
-    // constructed storage inside that element can still need a source-identity record.
-    static bool NestsCollapsingReadonly(TypeNode t) => Scan(t, typeArg: false);
+    static bool ContainsNestedReadonly(TypeNode t) => Scan(t, typeArg: false);
 
     static bool Scan(TypeNode t, bool typeArg) => t switch
     {
         TypeNode.Fqn f =>
-            (typeArg && CollapsingReadonly.Contains(f.Name))
+            (typeArg && ReadonlyCollections.Contains(f.Name))
             || (f.Args?.Any(a => Scan(a, typeArg: true)) ?? false),
         TypeNode.Array a => Scan(a.Elem, typeArg: false),
         TypeNode.ByRef b => Scan(b.Of, typeArg: false),
         TypeNode.Nullable n => Scan(n.Of, typeArg: false),
-        // Oblivious (`T!`) is a pure nullability annotation — BirTypeLowering lowers its inner with THIS node's incoming
-        // typeArg (not a value-position reset), so a nested `Map<K, List!>` still collapses; propagate typeArg to match.
+        // Oblivious nullability leaves the wrapped node in the same position.
         TypeNode.Oblivious ob => Scan(ob.Of, typeArg),
         TypeNode.Fn fn =>
             Scan(fn.Ret, typeArg: false)

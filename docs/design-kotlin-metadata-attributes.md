@@ -326,6 +326,9 @@ satisfy `new()` unless a public zero-parameter `.ctor` is actually emitted.
 The channel has independent producers. Nullable-generic erasure records every edge or bound its positional
 `Erase` rule moves. Projection recording retains source classifier identity when physical representation loses it;
 read-only collection applications retain their canonical read-only CLR heads, including when nested.
+Member slots use the ordinary exact type and nullable-generic records when
+different Kotlin classifiers share a physical shape; there is no separate
+collection snapshot on members.
 The records merge by edge head and type-parameter index before
 the attribute is authored: when both transforms touch one edge, the earlier producer's less-erased TypeNode wins;
 unrelated moved edges and bounds are appended. Thus `class B : Box<List<String>>` re-imports with that Kotlin edge,

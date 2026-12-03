@@ -3976,7 +3976,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             "KotlinTypeAttribute",
             "KotlinSuspendFunctionTypeAttribute",
             "KotlinNullableGenericAttribute",
-            "KotlinCollectionIdentityAttribute",
         })
         {
             exact = attrs.CarrierType(slot, MetadataAttributes.DotKtNs + carrier);
@@ -4001,7 +4000,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             "KotlinSuspendFunctionTypeAttribute" or "KotlinNullableGenericAttribute"
                 => signatures.ApplyOuterNullability(result, bytes, contextByte),
             _ when outerNullabilityOnly => (argumentSignatures ?? signatures).ApplyOuterNullability(result, bytes, contextByte, valueOwnerParameters),
-            _ => signatures.ApplyNullability(result, bytes, contextByte, preserveDecodedNullable, exact is null ? valueOwnerParameters : null),
+            _ => signatures.ApplyNullability(result, bytes, contextByte, preserveDecodedNullable, valueOwnerParameters),
         };
         if (flowContract && attrs.Has(slot, MetadataAttributes.MaybeNull, requireTrust: false))
             result = signatures.AsPlatform(result);
@@ -7060,7 +7059,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             "KotlinTypeAttribute",
             "KotlinSuspendFunctionTypeAttribute",
             "KotlinNullableGenericAttribute",
-            "KotlinCollectionIdentityAttribute",
         })
         {
             exact = _attrs.CarrierType(slot, MetadataAttributes.DotKtNs + carrier);
@@ -7092,9 +7090,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             // DotKt, a missing NRT byte is handled above as Kotlin non-null.
             "KotlinSuspendFunctionTypeAttribute" or "KotlinNullableGenericAttribute"
                 => signatures.ApplyOuterNullability(result, bytes, contextByte),
-            // A collection-identity carrier was captured after reference
-            // nullability stripping, so ordinary NRT metadata fills its tree.
-            _ => signatures.ApplyNullability(result, bytes, contextByte, valueOwnerParameters: exact is null ? ValueOwnerParameters(context) : null),
+            // With no source carrier, apply the full CLR nullability tree.
+            _ => signatures.ApplyNullability(result, bytes, contextByte, valueOwnerParameters: ValueOwnerParameters(context)),
         };
         if (flowContract && _attrs.Has(slot, MetadataAttributes.MaybeNull, requireTrust: false))
             result = signatures.AsPlatform(result);

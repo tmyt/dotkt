@@ -24,31 +24,32 @@ static partial class CirDeclarationProjection
 
     internal static void SelfTest()
     {
-        // Exercise the real producer -> metadata owner -> typed declaration boundary. No emitter is simulated.
+        // Hand prepared source facts to the real metadata owner and typed projection.
         var nested = new TypeNode.Fqn("Physical.Container", [new TypeNode.Fqn("kotlin.collections.List",
             [new TypeNode.Fqn("kotlin.Int")])]);
+        var physicalSlot = new TypeNode.Fqn("Physical.Container", [new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList",
+            [new TypeNode.Fqn("int")])]);
         var method = new BirFunctionDeclaration { Name = "M", Static = true, Override = false, Virtual = false,
-            Params = new[] { new BirParameter { Name = "value", Type = nested } }, Ret = nested, Body = Array.Empty<IBirStatement>() };
+            Params = new[] { new BirParameter { Name = "value", Type = physicalSlot, KotlinType = nested } },
+            Ret = physicalSlot, RetKotlinType = nested, Body = Array.Empty<IBirStatement>() };
         var source = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { method },
-            Fields = new[] { new BirFieldDeclaration { Name = "F", Type = nested } },
-            Properties = new[] { new BirPropertyDeclaration { Name = "P", Type = nested } }, Types = Array.Empty<IBirTypeDeclaration>() };
-        CollectionIdentityRecord.RecordMemberSlots(source);
-        if (!method.CollIdentityRet.HasValue || !method.Params.Value[0].CollIdentity.HasValue)
-            throw new Exception("Collection metadata handoff control did not exercise its producer");
+            Fields = new[] { new BirFieldDeclaration { Name = "F", Type = physicalSlot, KotlinType = nested } },
+            Properties = new[] { new BirPropertyDeclaration { Name = "P", Type = physicalSlot, KotlinType = nested } },
+            Types = Array.Empty<IBirTypeDeclaration>() };
         RoundtripMetadata.PrepareMetadata(source, runtimeMode: false, (_, _, _, _) =>
-            throw new InvalidOperationException("Collection identity fixture has no raw method identity to transfer"));
-        AddCarrierDefinition(source, "KotlinCollectionIdentityAttribute");
+            throw new InvalidOperationException("Exact slot fixture has no raw method identity to transfer"));
+        AddCarrierDefinition(source, "KotlinTypeAttribute");
         var declarations = ReadCirFileDeclaration(source);
         AttributeApplication[][] sites = [declarations.Methods[0].RetAttrs.Value,
             declarations.Methods[0].Params[0].Attrs.Value, declarations.Fields[0].Attrs.Value,
             declarations.Properties.Value[0].Attrs.Value];
         foreach (var site in sites)
         {
-            var attribute = site.Single(a => a.Attr is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinCollectionIdentityAttribute" });
+            var attribute = site.Single(a => a.Attr is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinTypeAttribute" });
             if (attribute.Args[0] is not AttributeArgument.TextValue { Value: TypeNodeCarrier.Codec } codec
                 || attribute.Args[1] is not AttributeArgument.BytesValue bytes
                 || !TypeNodeDataEquality.Equal(TypeNodeCarrier.Decode(codec.Value, bytes.Bytes), nested))
-                throw new Exception("Collection handoff lost its exact source metadata payload");
+                throw new Exception("Slot handoff lost its exact source metadata payload");
         }
 
         var runtimeMethod = Method();
@@ -83,7 +84,7 @@ static partial class CirDeclarationProjection
         if (transfers != 1 || physical.Name != "M" || physical.TypeParams.Value.Length != 2 || !physical.Body.HasValue
             || physical.Attrs.OrEmpty().Count(a => a.Attr is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute" }) != 1)
             throw new Exception("Runtime handoff consumption changed the physical declaration or its linkage");
-        Console.WriteLine("[CIR declaration boundary] self-test OK (four collection carriers, five runtime handoffs, physical frames/linkage)");
+        Console.WriteLine("[CIR declaration boundary] self-test OK (exact slot metadata, runtime handoffs, physical frames/linkage)");
     }
 
     static JsonObject Method() => new() {

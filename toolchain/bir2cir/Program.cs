@@ -178,7 +178,6 @@ static class Bir2Cir
                 ExactExternalDeclarationIdentity.SourceSelfTest();
                 ValueRepresentationLowering.SourceTypesSelfTest();
                 DeclNullableFlags.SourceSelfTest();
-                CollectionIdentityRecord.MemberSlotsSourceSelfTest();
                 ReifiedNullabilityWitnessLowering.FinalSignatureSourceSelfTest();
                 ClrMemberResolution.ReferencedSourceSelfTest();
                 ReferenceNullableStrip.SourceSelfTest();
@@ -1081,7 +1080,6 @@ sealed class Pipeline
             // Reuse the pre-erasure Prepared/cache: foreign declarations retain
             // their own generic frames, unlike constructed use-site TypeSpecs.
             physicalPreparation.GenericConstraints.Apply(source);
-            if (appBuild) CollectionIdentityRecord.RecordMemberSlots(source);
         }
 
         // Finish every file's semantic signatures before physically rewriting

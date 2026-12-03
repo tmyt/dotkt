@@ -11288,7 +11288,6 @@ internal sealed record BirParameter : BirGraphValue
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
-    public OptionalField<TypeNode> CollIdentity { get; set; }
     public OptionalField<TypeNode> FunctionSignatureType { get; set; }
     public OptionalField<TypeNode> KotlinType { get; set; }
     public OptionalField<TypeNode> NullableGeneric { get; set; }
@@ -11413,7 +11412,6 @@ internal sealed record BirParameter : BirGraphValue
         SharedCellType = SharedCellType.HasValue ? OptionalField<TypeNode>.Of(CopyType(SharedCellType.Value)) : SharedCellType,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
-        CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentity.Value)) : CollIdentity,
         FunctionSignatureType = FunctionSignatureType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FunctionSignatureType.Value)) : FunctionSignatureType,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
@@ -11433,7 +11431,6 @@ internal sealed record BirParameter : BirGraphValue
             SharedCellType = SharedCellType.HasValue ? OptionalField<TypeNode>.Of(CopyType(SharedCellType.Value)) : SharedCellType,
             Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
-            CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentity.Value)) : CollIdentity,
             FunctionSignatureType = FunctionSignatureType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FunctionSignatureType.Value)) : FunctionSignatureType,
             KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
             NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
@@ -11465,7 +11462,6 @@ internal sealed record BirParameter : BirGraphValue
         SharedCellType = SharedCellType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SharedCellType.Value)) : SharedCellType,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
-        CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentity.Value)) : CollIdentity,
         FunctionSignatureType = FunctionSignatureType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FunctionSignatureType.Value)) : FunctionSignatureType,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)) : NullableGeneric,
@@ -11493,7 +11489,6 @@ internal sealed record BirParameter : BirGraphValue
         if (SharedCellType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)SharedCellType.Value); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
-        if (CollIdentity.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)CollIdentity.Value); }
         if (FunctionSignatureType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)FunctionSignatureType.Value); }
         if (KotlinType.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)KotlinType.Value); }
         if (NullableGeneric.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)NullableGeneric.Value); }
@@ -11512,7 +11507,6 @@ internal sealed record BirParameter : BirGraphValue
         if (SharedCellType.HasValue) { SharedCellType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SharedCellType.Value)); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
-        if (CollIdentity.HasValue) { CollIdentity = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentity.Value)); }
         if (FunctionSignatureType.HasValue) { FunctionSignatureType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FunctionSignatureType.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)); }
@@ -11546,7 +11540,6 @@ internal sealed record BirParameter : BirGraphValue
         if (SharedCellType.HasValue) { SharedCellType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, SharedCellType.Value)); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
-        if (CollIdentity.HasValue) { CollIdentity = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, CollIdentity.Value)); }
         if (FunctionSignatureType.HasValue) { FunctionSignatureType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, FunctionSignatureType.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, NullableGeneric.Value)); }
@@ -11567,7 +11560,6 @@ internal sealed record BirParameter : BirGraphValue
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(CollIdentity, value.CollIdentity, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(FunctionSignatureType, value.FunctionSignatureType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(KotlinType, value.KotlinType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(NullableGeneric, value.NullableGeneric, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -11589,7 +11581,6 @@ internal sealed record BirParameter : BirGraphValue
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "collIdentity", CollIdentity, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "functionSignatureType", FunctionSignatureType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "kotlinType", KotlinType, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "nullableGeneric", NullableGeneric, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -11613,7 +11604,6 @@ internal sealed record BirParameter : BirGraphValue
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
-        if (CollIdentity.IsPresent) result["collIdentity"] = CollIdentity.IsNull ? null : JsonValue.Create(TypeNode.ToJson(CollIdentity.Value));
         if (FunctionSignatureType.IsPresent) result["functionSignatureType"] = FunctionSignatureType.IsNull ? null : TypeNode.Write(FunctionSignatureType.Value);
         if (KotlinType.IsPresent) result["kotlinType"] = KotlinType.IsNull ? null : JsonValue.Create(TypeNode.ToJson(KotlinType.Value));
         if (NullableGeneric.IsPresent) result["nullableGeneric"] = NullableGeneric.IsNull ? null : JsonValue.Create(TypeNode.ToJson(NullableGeneric.Value));
@@ -12240,7 +12230,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<SourceBoundsSnapshot> RoundtripMethodBounds { get; set; }
     public OptionalField<bool> RoundtripSuspend { get; set; }
     public OptionalField<BirInnerConstructorFactory> ExistentialInnerConstructorFactory { get; set; }
-    public OptionalField<TypeNode> CollIdentityRet { get; set; }
     public OptionalField<int[]> SemanticReifiedIndices { get; set; }
     public OptionalField<int[]> NullableWitnessIndices { get; set; }
     public OptionalField<TypeNode> SuspendResult { get; set; }
@@ -12572,7 +12561,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         RetSuspendFnTypePre = RetSuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(RetSuspendFnTypePre.Value)) : RetSuspendFnTypePre,
         RoundtripDeclarationIdentity = RoundtripDeclarationIdentity.HasValue ? OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)((BirGraphValue)RoundtripDeclarationIdentity.Value).DeepClone()) : RoundtripDeclarationIdentity,
         ExistentialInnerConstructorFactory = ExistentialInnerConstructorFactory.HasValue ? OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)((BirGraphValue)ExistentialInnerConstructorFactory.Value).DeepClone()) : ExistentialInnerConstructorFactory,
-        CollIdentityRet = CollIdentityRet.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentityRet.Value)) : CollIdentityRet,
         SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
         NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
         SuspendResult = SuspendResult.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendResult.Value)) : SuspendResult,
@@ -12616,7 +12604,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             RetSuspendFnTypePre = RetSuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(RetSuspendFnTypePre.Value)) : RetSuspendFnTypePre,
             RoundtripDeclarationIdentity = RoundtripDeclarationIdentity.HasValue ? OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)((BirGraphValue)RoundtripDeclarationIdentity.Value).DeepClone(born)) : RoundtripDeclarationIdentity,
             ExistentialInnerConstructorFactory = ExistentialInnerConstructorFactory.HasValue ? OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)((BirGraphValue)ExistentialInnerConstructorFactory.Value).DeepClone(born)) : ExistentialInnerConstructorFactory,
-            CollIdentityRet = CollIdentityRet.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentityRet.Value)) : CollIdentityRet,
             SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
             NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
             SuspendResult = SuspendResult.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendResult.Value)) : SuspendResult,
@@ -12675,7 +12662,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         RetSuspendFnTypePre = RetSuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, RetSuspendFnTypePre.Value)) : RetSuspendFnTypePre,
         RoundtripDeclarationIdentity = RoundtripDeclarationIdentity.HasValue ? OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripDeclarationIdentity.Value)) : RoundtripDeclarationIdentity,
         ExistentialInnerConstructorFactory = ExistentialInnerConstructorFactory.HasValue ? OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)ExistentialInnerConstructorFactory.Value)) : ExistentialInnerConstructorFactory,
-        CollIdentityRet = CollIdentityRet.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentityRet.Value)) : CollIdentityRet,
         SuspendResult = SuspendResult.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendResult.Value)) : SuspendResult,
         SuspendTaskResult = SuspendTaskResult.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendTaskResult.Value)) : SuspendTaskResult,
         SuspendSourceParams = SuspendSourceParams.HasValue ? OptionalField<TypeNode[]>.Of(SuspendSourceParams.Value.Select(item0 => type(BirGenericFrameRole.FrozenSourceFact, item0)).ToArray()) : SuspendSourceParams,
@@ -12725,7 +12711,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (RetSuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)RetSuspendFnTypePre.Value); }
         if (RoundtripDeclarationIdentity.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripDeclarationIdentity.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)ExistentialInnerConstructorFactory.Value); }
-        if (CollIdentityRet.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)CollIdentityRet.Value); }
         if (SuspendResult.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendResult.Value); }
         if (SuspendTaskResult.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)SuspendTaskResult.Value); }
         if (SuspendSourceParams.HasValue) { foreach (var item0 in SuspendSourceParams.Value) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)item0); } }
@@ -12763,7 +12748,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (RetSuspendFnTypePre.HasValue) { RetSuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, RetSuspendFnTypePre.Value)); }
         if (RoundtripDeclarationIdentity.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripDeclarationIdentity.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)ExistentialInnerConstructorFactory.Value); }
-        if (CollIdentityRet.HasValue) { CollIdentityRet = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentityRet.Value)); }
         if (SuspendResult.HasValue) { SuspendResult = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendResult.Value)); }
         if (SuspendTaskResult.HasValue) { SuspendTaskResult = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendTaskResult.Value)); }
         if (SuspendSourceParams.HasValue) { SuspendSourceParams = OptionalField<TypeNode[]>.Of(SuspendSourceParams.Value.Select(item0 => type(BirGenericFrameRole.FrozenSourceFact, item0)).ToArray()); }
@@ -12832,7 +12816,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (RetSuspendFnTypePre.HasValue) { RetSuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, RetSuspendFnTypePre.Value)); }
         if (RoundtripDeclarationIdentity.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)RoundtripDeclarationIdentity.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)ExistentialInnerConstructorFactory.Value); }
-        if (CollIdentityRet.HasValue) { CollIdentityRet = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, CollIdentityRet.Value)); }
         if (SuspendResult.HasValue) { SuspendResult = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendResult.Value)); }
         if (SuspendTaskResult.HasValue) { SuspendTaskResult = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, SuspendTaskResult.Value)); }
         if (SuspendSourceParams.HasValue) { SuspendSourceParams = OptionalField<TypeNode[]>.Of(SuspendSourceParams.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
@@ -12898,7 +12881,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(RoundtripMethodBounds, value.RoundtripMethodBounds, (left, right) => left.FrozenText == right.FrozenText)
             && EqualField(RoundtripSuspend, value.RoundtripSuspend, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ExistentialInnerConstructorFactory, value.ExistentialInnerConstructorFactory, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(CollIdentityRet, value.CollIdentityRet, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(SemanticReifiedIndices, value.SemanticReifiedIndices, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
             && EqualField(NullableWitnessIndices, value.NullableWitnessIndices, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
             && EqualField(SuspendResult, value.SuspendResult, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -12995,7 +12977,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "roundtripMethodBounds", RoundtripMethodBounds, (writer, value) => { SourceBoundsSnapshot.Write(writer, value); });
         WriteOptional(writer, "roundtripSuspend", RoundtripSuspend, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "existentialInnerConstructorFactory", ExistentialInnerConstructorFactory, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "collIdentityRet", CollIdentityRet, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "semanticReifiedIndices", SemanticReifiedIndices, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "nullableWitnessIndices", NullableWitnessIndices, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendResult", SuspendResult, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -13094,7 +13075,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (RoundtripMethodBounds.IsPresent) result["roundtripMethodBounds"] = RoundtripMethodBounds.IsNull ? null : SourceBoundsSnapshot.ToDom(RoundtripMethodBounds.Value);
         if (RoundtripSuspend.IsPresent) result["roundtripSuspend"] = RoundtripSuspend.IsNull ? null : JsonValue.Create(RoundtripSuspend.Value);
         if (ExistentialInnerConstructorFactory.IsPresent) result["existentialInnerConstructorFactory"] = ExistentialInnerConstructorFactory.IsNull ? null : ((BirGraphValue)ExistentialInnerConstructorFactory.Value).ToDom(projected);
-        if (CollIdentityRet.IsPresent) result["collIdentityRet"] = CollIdentityRet.IsNull ? null : JsonValue.Create(TypeNode.ToJson(CollIdentityRet.Value));
         if (SemanticReifiedIndices.IsPresent) result["semanticReifiedIndices"] = SemanticReifiedIndices.IsNull ? null : new JsonArray(SemanticReifiedIndices.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         if (NullableWitnessIndices.IsPresent) result["nullableWitnessIndices"] = NullableWitnessIndices.IsNull ? null : new JsonArray(NullableWitnessIndices.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
         if (SuspendResult.IsPresent) result["suspendResult"] = SuspendResult.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendResult.Value));
@@ -13532,7 +13512,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<string> AnnotationBackingRole { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
-    public OptionalField<TypeNode> CollIdentity { get; set; }
     public OptionalField<bool> _nativeLocation { get; set; }
     public OptionalField<BirLiteral> Constant { get; set; }
     public OptionalField<TypeNode> KotlinType { get; set; }
@@ -13640,7 +13619,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         CompanionReceiver = CompanionReceiver.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionReceiver.Value)) : CompanionReceiver,
         CompanionPropertyAttrs = CompanionPropertyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(CompanionPropertyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : CompanionPropertyAttrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
-        CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentity.Value)) : CollIdentity,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
         NullableFlags = NullableFlags.HasValue ? OptionalField<int[]>.Of(NullableFlags.Value.Select(item0 => item0).ToArray()) : NullableFlags,
@@ -13657,7 +13635,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             CompanionReceiver = CompanionReceiver.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionReceiver.Value)) : CompanionReceiver,
             CompanionPropertyAttrs = CompanionPropertyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(CompanionPropertyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : CompanionPropertyAttrs,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
-            CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentity.Value)) : CollIdentity,
             KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
             NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
             NullableFlags = NullableFlags.HasValue ? OptionalField<int[]>.Of(NullableFlags.Value.Select(item0 => item0).ToArray()) : NullableFlags,
@@ -13682,7 +13659,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         CompanionReceiver = CompanionReceiver.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CompanionReceiver.Value)) : CompanionReceiver,
         CompanionPropertyAttrs = CompanionPropertyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(CompanionPropertyAttrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : CompanionPropertyAttrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
-        CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentity.Value)) : CollIdentity,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)) : NullableGeneric,
         SuspendFnType = SuspendFnType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendFnType.Value)) : SuspendFnType,
@@ -13703,7 +13679,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionReceiver.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)CompanionReceiver.Value); }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
-        if (CollIdentity.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)CollIdentity.Value); }
         if (KotlinType.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)KotlinType.Value); }
         if (NullableGeneric.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)NullableGeneric.Value); }
         if (SuspendFnType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)SuspendFnType.Value); }
@@ -13719,7 +13694,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionReceiver.HasValue) { CompanionReceiver = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CompanionReceiver.Value)); }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
-        if (CollIdentity.HasValue) { CollIdentity = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentity.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)); }
         if (SuspendFnType.HasValue) { SuspendFnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendFnType.Value)); }
@@ -13746,7 +13720,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionReceiver.HasValue) { CompanionReceiver = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, CompanionReceiver.Value)); }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
-        if (CollIdentity.HasValue) { CollIdentity = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, CollIdentity.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, NullableGeneric.Value)); }
         if (SuspendFnType.HasValue) { SuspendFnType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, SuspendFnType.Value)); }
@@ -13783,7 +13756,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(AnnotationBackingRole, value.AnnotationBackingRole, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(CollIdentity, value.CollIdentity, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(_nativeLocation, value._nativeLocation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Constant, value.Constant, (left, right) => EqualityComparer<BirLiteral>.Default.Equals(left, right))
             && EqualField(KotlinType, value.KotlinType, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -13823,7 +13795,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "annotationBackingRole", AnnotationBackingRole, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "collIdentity", CollIdentity, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "_nativeLocation", _nativeLocation, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "constant", Constant, (writer, value) => { BirLiteral.WriteJson(writer, value); });
         WriteOptional(writer, "kotlinType", KotlinType, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -13865,7 +13836,6 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (AnnotationBackingRole.IsPresent) result["annotationBackingRole"] = AnnotationBackingRole.IsNull ? null : JsonValue.Create(AnnotationBackingRole.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
-        if (CollIdentity.IsPresent) result["collIdentity"] = CollIdentity.IsNull ? null : JsonValue.Create(TypeNode.ToJson(CollIdentity.Value));
         if (_nativeLocation.IsPresent) result["_nativeLocation"] = _nativeLocation.IsNull ? null : JsonValue.Create(_nativeLocation.Value);
         if (Constant.IsPresent) result["constant"] = Constant.IsNull ? null : LiteralToDom(Constant.Value);
         if (KotlinType.IsPresent) result["kotlinType"] = KotlinType.IsNull ? null : JsonValue.Create(TypeNode.ToJson(KotlinType.Value));
@@ -14039,7 +14009,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
-    public OptionalField<TypeNode> CollIdentity { get; set; }
     public OptionalField<TypeNode> KotlinType { get; set; }
     public OptionalField<TypeNode> NullableGeneric { get; set; }
     public OptionalField<string> Get { get; set; }
@@ -14181,7 +14150,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         Overrides = Overrides.HasValue ? OptionalField<BirOverride[]>.Of(Overrides.Value.Select(item0 => (BirOverride)((BirGraphValue)item0).DeepClone()).ToArray()) : Overrides,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
-        CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentity.Value)) : CollIdentity,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
         GetSig = GetSig.HasValue ? OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => CopyType(item0)).ToArray()) : GetSig,
@@ -14203,7 +14171,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
             Overrides = Overrides.HasValue ? OptionalField<BirOverride[]>.Of(Overrides.Value.Select(item0 => (BirOverride)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Overrides,
             Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
-            CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(CopyType(CollIdentity.Value)) : CollIdentity,
             KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
             NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
             GetSig = GetSig.HasValue ? OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => CopyType(item0)).ToArray()) : GetSig,
@@ -14237,7 +14204,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         Overrides = Overrides.HasValue ? OptionalField<BirOverride[]>.Of(Overrides.Value.Select(item0 => (BirOverride)child(BirGenericFrameRole.OverrideDeclaration, (BirGraphValue)item0)).ToArray()) : Overrides,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
-        CollIdentity = CollIdentity.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentity.Value)) : CollIdentity,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)) : NullableGeneric,
         GetSig = GetSig.HasValue ? OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : GetSig,
@@ -14267,7 +14233,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { child(BirGenericFrameRole.OverrideDeclaration, (BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
-        if (CollIdentity.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)CollIdentity.Value); }
         if (KotlinType.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)KotlinType.Value); }
         if (NullableGeneric.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)NullableGeneric.Value); }
         if (GetSig.HasValue) { foreach (var item0 in GetSig.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
@@ -14287,7 +14252,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { child(BirGenericFrameRole.OverrideDeclaration, (BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
-        if (CollIdentity.HasValue) { CollIdentity = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CollIdentity.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)); }
         if (GetSig.HasValue) { GetSig = OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
@@ -14323,7 +14287,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
-        if (CollIdentity.HasValue) { CollIdentity = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, CollIdentity.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, NullableGeneric.Value)); }
         if (GetSig.HasValue) { GetSig = OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
@@ -14346,7 +14309,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(CollIdentity, value.CollIdentity, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(KotlinType, value.KotlinType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(NullableGeneric, value.NullableGeneric, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Get, value.Get, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -14375,7 +14337,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "collIdentity", CollIdentity, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "kotlinType", KotlinType, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "nullableGeneric", NullableGeneric, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "get", Get, (writer, value) => { writer.WriteStringValue(value); });
@@ -14406,7 +14367,6 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
-        if (CollIdentity.IsPresent) result["collIdentity"] = CollIdentity.IsNull ? null : JsonValue.Create(TypeNode.ToJson(CollIdentity.Value));
         if (KotlinType.IsPresent) result["kotlinType"] = KotlinType.IsNull ? null : JsonValue.Create(TypeNode.ToJson(KotlinType.Value));
         if (NullableGeneric.IsPresent) result["nullableGeneric"] = NullableGeneric.IsNull ? null : JsonValue.Create(TypeNode.ToJson(NullableGeneric.Value));
         if (Get.IsPresent) result["get"] = Get.IsNull ? null : JsonValue.Create(Get.Value);

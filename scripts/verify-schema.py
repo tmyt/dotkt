@@ -273,10 +273,6 @@ STR_OK = {
     "companionGetterExplicitClrName", "companionSetterExplicitClrName",
     "companionGetterDeclarationId", "companionSetterDeclarationId", # #402: BIR-only default companion-accessor
                                                  # naming facts transferred from field storage to synthesized MethodDefs.
-    "collIdentity", "collIdentityRet",           # #29: PRE-collapse Kotlin collection TypeNodes stashed as canonical-JSON
-                                                 # strings by CollectionIdentityRecord. RoundtripMetadata immediately turns
-                                                 # them into [KotlinCollectionIdentity] carrier bytes for dll2klib; these
-                                                 # are opaque metadata payloads, not the CIR parameter/return type slots.
     "bytes",                                     # #71 S2: a base64 attribute-arg VALUE (RoundtripMetadata) — the carrier
                                                  # payload for [KotlinInline]/[KotlinSuspendFunctionType] and the nested
                                                  # NullableAttribute(byte[]) form; ilemit's ConstArgValue decodes it to a

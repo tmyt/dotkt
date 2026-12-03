@@ -43,7 +43,7 @@ static partial class RoundtripMetadata
             foreach (var row in rows)
             {
                 var name = (row.Attr.OrDefault() as TypeNode.Fqn)?.Name;
-                if (name is AKNullableGen or AKSuspendFn or AKCollIdentity or AKExtFn or AKCtxFnType) return rows;
+                if (name is AKNullableGen or AKSuspendFn or AKExtFn or AKCtxFnType) return rows;
                 if (name != AKType) continue;
                 if (carrier != null || row.AttrExternal.OrDefault()) return rows;
                 carrier = row;
@@ -96,8 +96,7 @@ static partial class RoundtripMetadata
         // secondary view whose type the KLIB reader will not project.
         var carrier = rows.FirstOrDefault(row => LocalName(row) == AKType)
             ?? rows.FirstOrDefault(row => LocalName(row) == AKSuspendFn)
-            ?? rows.FirstOrDefault(row => LocalName(row) == AKNullableGen)
-            ?? rows.FirstOrDefault(row => LocalName(row) == AKCollIdentity);
+            ?? rows.FirstOrDefault(row => LocalName(row) == AKNullableGen);
         if (carrier?.Args.OrEmpty() is not [
             BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: TypeNodeCarrier.Codec } },
             BirOpaqueBytes { Bytes.HasValue: true } body]) return rows;

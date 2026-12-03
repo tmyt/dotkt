@@ -27,7 +27,6 @@ static partial class RoundtripMetadata
             method.KotlinPropertyAccessorCarrier = default;
             method.RetKotlinType = default;
             method.NullableGenericRet = default;
-            method.CollIdentityRet = default;
             method.RetAttrs = Add(method.RetAttrs, NullableAttribute(method.RetNullableFlags));
             CompleteClrParameters(method.Params.OrEmpty());
         }
@@ -36,7 +35,6 @@ static partial class RoundtripMetadata
             field.RoundtripMetadataPending = default;
             field.KotlinType = default;
             field.NullableGeneric = default;
-            field.CollIdentity = default;
             field.Attrs = Add(field.Attrs, NullableAttribute(field.NullableFlags), prepend: true);
         }
         foreach (var property in type.Properties.OrEmpty())
@@ -44,7 +42,6 @@ static partial class RoundtripMetadata
             property.RoundtripMetadataPending = default;
             property.KotlinType = default;
             property.NullableGeneric = default;
-            property.CollIdentity = default;
             property.Attrs = Add(property.Attrs, NullableAttribute(property.NullableFlags), prepend: true);
         }
     }
@@ -56,7 +53,6 @@ static partial class RoundtripMetadata
             parameter.RoundtripMetadataPending = default;
             parameter.KotlinType = default;
             parameter.NullableGeneric = default;
-            parameter.CollIdentity = default;
             parameter.Attrs = Add(parameter.Attrs, NullableAttribute(parameter.NullableFlags), prepend: true);
         }
     }

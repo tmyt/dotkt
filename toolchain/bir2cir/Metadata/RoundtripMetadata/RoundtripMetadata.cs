@@ -76,7 +76,6 @@ static partial class RoundtripMetadata
     // ForeignNullableGenericCrossing decides which slot a body fills by reading the record back off the minted
     // attribute, and matching it by an exactly-named FQN is what keeps that read off any other attribute.
     internal const string AKNullableGen  = Ns + "KotlinNullableGenericAttribute";
-    const string AKCollIdentity = Ns + "KotlinCollectionIdentityAttribute";
     const string AKType         = Ns + "KotlinTypeAttribute";
     const string AKTypeVisibility = Ns + "KotlinTypeVisibilityAttribute";
     const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";
@@ -279,7 +278,6 @@ static partial class RoundtripMetadata
             AttrClass(AKCtxFnType, Ctor(Param("System.Int32"))),  // how many of a function-type slot's leading args are contexts
             AttrClass(AKNothing, Ctor()),   // #133 case3 — bare marker on a Kotlin `Nothing` return
             AttrClass(AKNullableGen, Ctor(Param("System.String"), Param(ByteArrayType()))),  // #18/#147 — pre-erasure `Holder<T?>` declaration slot
-            AttrClass(AKCollIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))), // #29 — carrier of a pre-collapse `Box<List<T>>` collection identity
             AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),         // compiler-synthesized CLR type -> original Kotlin TypeNode
             AttrClass(AKTypeVisibility, Ctor(Param("System.String"), Param(ByteArrayType()))), // source visibility only where native access is ambiguous or widened
             AttrClass(CallableVisibilityLowering.Carrier, Ctor(Param("System.String"), Param(ByteArrayType()))),
