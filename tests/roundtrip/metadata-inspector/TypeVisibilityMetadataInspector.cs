@@ -27,15 +27,25 @@ internal static class TypeVisibilityMetadataInspector
         {
             var type = md.GetTypeDefinition(md.TypeDefinitions.Single(handle => TypeName(md, handle) == scope + "." + name));
             Require((type.Attributes & TypeAttributes.VisibilityMask) == access, name + ": changed CLR visibility");
-            var hasCarrier = type.GetCustomAttributes().Select(md.GetCustomAttribute).Any(attribute =>
-                attribute.Constructor.Kind == HandleKind.MethodDefinition && TypeName(md,
-                    md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()) == Carrier);
-            Require(hasCarrier == carrier, name + ": incorrect Kotlin visibility delta");
+            Require(HasVisibilityCarrier(type) == carrier, name + ": incorrect Kotlin visibility delta");
             var klass = fragment.Class.Single(klass => QualifiedName(fragment, klass.FqName) == scope + "." + name);
             Require((klass.Flags & 14) == 0, name + ": Kotlin visibility is no longer internal");
         }
         Require(!fragment.Class.Any(klass => QualifiedName(fragment, klass.FqName) == scope + ".Host.Hidden"),
             "private nested type was exposed as a Kotlin declaration");
+        Require(!fragment.Class.Any(klass => QualifiedName(fragment, klass.FqName) == scope + ".GenericHost.HiddenFromStaticCarrier"),
+            "private type moved to a static carrier was exposed as a Kotlin declaration");
+        var internalKlass = fragment.Class.Single(klass => QualifiedName(fragment, klass.FqName) ==
+            scope + ".GenericHost.InternalFromStaticCarrier");
+        Require((internalKlass.Flags & 14) == 0, "relocated authored internal type changed visibility");
+        var moved = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(type =>
+            md.StringComparer.Equals(type.Name, "HiddenFromStaticCarrier"));
+        Require((moved.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedAssembly && HasVisibilityCarrier(moved),
+            "relocated private type lost its Kotlin visibility delta");
+
+        bool HasVisibilityCarrier(TypeDefinition type) => type.GetCustomAttributes().Select(md.GetCustomAttribute).Any(attribute =>
+            attribute.Constructor.Kind == HandleKind.MethodDefinition && TypeName(md,
+                md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()) == Carrier);
     }
 
     public static void Verify(string dllPath, string klibPath)

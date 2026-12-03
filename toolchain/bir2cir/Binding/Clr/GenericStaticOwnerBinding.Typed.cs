@@ -43,7 +43,11 @@ static partial class GenericStaticOwnerBinding
                 foreach (var child in children)
                 {
                     child.NestedIn = carrierName;
-                    if (child.Vis.OrDefault() == "private") child.Vis = "internal";
+                    if (child.Vis.OrDefault() == "private")
+                    {
+                        RoundtripMetadata.PreserveTypeVisibility(child);
+                        child.Vis = "internal";
+                    }
                     if (child.Vis.OrDefault() is "protected" or "protectedInternal")
                     {
                         var childName = child.Name.Value;
