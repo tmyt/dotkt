@@ -83,6 +83,30 @@ class NativeClassTokenAnnotationSite
 @DeclarationSite("after external")
 class ExternalAnnotationSite
 
+@System.SerializableAttribute
+class NativePseudoSite {
+    @field:System.NonSerializedAttribute
+    @field:System.Runtime.InteropServices.FieldOffsetAttribute(4)
+    @get:System.Runtime.CompilerServices.SpecialNameAttribute
+    var data: String = ""
+
+    @System.Runtime.CompilerServices.MethodImplAttribute
+    fun annotate(
+        @System.Runtime.InteropServices.InAttribute
+        @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPWStr) input: String
+    ): String = input
+
+    fun annotateArray(
+        @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPArray) input: ByteArray
+    ): Int = input.size
+}
+
+@System.Runtime.InteropServices.DllImportAttribute("annotation_probe")
+external fun nativePseudoImport(
+    @System.Runtime.InteropServices.InAttribute
+    @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPWStr) input: String
+): Int
+
 @DeclarationSite("before source-only")
 @ImportedTypes(ImportedLabel("mixed nested"), DeprecationLevel.WARNING)
 @DeclarationSite("after source-only")

@@ -4,12 +4,14 @@ using System.Reflection.Metadata;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using Kind = DotKt.Bir.NativePseudoAnnotation.Kind;
 
 static partial class RoundtripMetadata
 {
     static (SourceExternalAnnotationRow Row, SourceAnnotation Annotation)[] ExternalApplications(
         BirAttribute[] attributes, HandleKind owner, ReferenceMetadataIndex references,
-        Func<TypeNode, NativeAnnotationValues.Slot> slot, Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken)
+        Func<TypeNode, NativeAnnotationValues.Slot> slot, Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken,
+        BirFunctionDeclaration method = null, bool explicitLayout = false)
     {
         if (references == null) return [];
         var result = new List<(SourceExternalAnnotationRow, SourceAnnotation)>();
@@ -18,14 +20,18 @@ static partial class RoundtripMetadata
             .GroupBy(attribute => (attribute.MemberRef.Value.Assembly.Value,
                 ((TypeNode.Fqn)attribute.MemberRef.Value.DeclaringType.Value).Name)))
         {
+            var pseudo = NativePseudoAnnotation.Of(owner, group.Key.Item2);
+            if (pseudo.Storage != Kind.CustomAttribute && group.Skip(1).Any()) continue;
             var proven = new List<(SourceExternalAnnotationRow, SourceAnnotation)>();
             foreach (var attribute in group)
             {
                 var constructor = references.BoundAttributeConstructor(attribute);
                 if (constructor?.DeclaringType is not { IsGenericType: false } declaring ||
                     declaring.Assembly.GetName().Name != group.Key.Item1 || declaring.FullName != group.Key.Item2 ||
-                    !NativeAnnotationValues.HasCustomAttributeRow(owner, declaring.FullName) ||
-                    ExternalApplication(attribute, constructor.GetParameters(), references, slot, typeToken) is not { } arguments)
+                    ExternalApplication(attribute, constructor.GetParameters(), references, slot, typeToken) is not { } arguments ||
+                    pseudo.Storage != Kind.CustomAttribute &&
+                    (!NativePseudoAnnotation.IsFrameworkAssembly(group.Key.Item1) ||
+                     !ProvesPseudoAnnotation(pseudo, attribute, arguments, method, attributes, explicitLayout)))
                 {
                     // A single skipped or unproved row would invalidate ordinals
                     // for this scoped attribute type, not for other types.
@@ -37,12 +43,58 @@ static partial class RoundtripMetadata
                     proven.Clear();
                     break;
                 }
-                var row = new SourceExternalAnnotationRow(declaring.Assembly.FullName, declaring.FullName, proven.Count);
+                var row = new SourceExternalAnnotationRow(declaring.Assembly.FullName, declaring.FullName, proven.Count,
+                    PseudoParameterless: pseudo.Storage == Kind.MethodImpl && arguments.Length == 0 ? true : null);
                 proven.Add((row, new(ExternalClassifier(declaring), arguments)));
             }
             result.AddRange(proven);
         }
         return result.ToArray();
+    }
+
+    static bool ProvesPseudoAnnotation(NativePseudoAnnotation pseudo, BirAttribute attribute, SourceAnnotationArgument[] arguments,
+        BirFunctionDeclaration method, BirAttribute[] attributes, bool explicitLayout)
+    {
+        if (attribute.NamedArgs.OrEmpty().Length != 0) return false;
+        if (pseudo.Storage is Kind.Flags or Kind.ImplFlags) return arguments.Length == 0;
+        if (pseudo.Storage == Kind.FieldOffset)
+            return explicitLayout && arguments is [{ Value: SourceAnnotationValue.IntValue { Unsigned: false, Value: >= 0 } }];
+        // A MethodImpl application is ORed into the row, so its argument
+        // is recoverable only if no other producer contributes bits.
+        if (pseudo.Storage == Kind.MethodImpl)
+        {
+            if (method == null || method.Pinvoke.HasValue || method.Mods.OrDefault()?.InlineOnly.OrDefault() == true ||
+                HasMarker(attributes, "System.Runtime.InteropServices.PreserveSigAttribute")) return false;
+            if (arguments.Length == 0) return true;
+        }
+        if (pseudo.FixedEnum == null || arguments is not [{ Value: SourceAnnotationValue.EnumValue value }] ||
+            value.Classifier.OwnerPath.Length != 0 ||
+            value.Classifier.PackageName + "." + value.Classifier.Name != pseudo.FixedEnum ||
+            attribute.Args.OrEmpty() is not [BirEnumValue { PhysicalValue.HasValue: true } physical] ||
+            !int.TryParse(physical.PhysicalValue.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bits))
+            return false;
+        return pseudo.Storage switch
+        {
+            Kind.Layout => bits is (int)System.Runtime.InteropServices.LayoutKind.Auto or
+                (int)System.Runtime.InteropServices.LayoutKind.Explicit or (int)System.Runtime.InteropServices.LayoutKind.Sequential,
+            Kind.Marshal => NativePseudoAnnotation.ValidMarshalCode(bits),
+            Kind.MethodImpl => bits is >= 0 and <= ushort.MaxValue,
+            _ => false,
+        };
+    }
+
+    static bool HasExplicitAnnotationLayout(IBirTypeDeclaration owner, ReferenceMetadataIndex references)
+    {
+        // FieldOffset is consumed even on an automatic-layout type, but
+        // PersistedAssemblyBuilder only writes FieldLayout for explicit layout.
+        if (owner == null || references == null) return false;
+        var layouts = owner.Attrs.OrEmpty().Where(attribute => attribute.Attr.OrDefault() is
+            TypeNode.Fqn { Name: "System.Runtime.InteropServices.StructLayoutAttribute" }).Take(2).ToArray();
+        return layouts is [var layout] &&
+            references.BoundAttributeConstructor(layout)?.GetParameters() is [var parameter] &&
+            parameter.ParameterType.FullName == "System.Runtime.InteropServices.LayoutKind" &&
+            layout.Args.OrEmpty() is [BirEnumValue { PhysicalValue.HasValue: true } value] &&
+            value.PhysicalValue.Value == ((int)System.Runtime.InteropServices.LayoutKind.Explicit).ToString(CultureInfo.InvariantCulture);
     }
 
     static SourceAnnotationArgument[] ExternalApplication(BirAttribute attribute, ParameterInfo[] parameters,

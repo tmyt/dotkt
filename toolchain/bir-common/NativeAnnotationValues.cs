@@ -27,34 +27,8 @@ internal static class NativeAnnotationValues
             .ElementAtOrDefault(ordinal);
     }
 
-    // PersistedAssemblyBuilder translates these into flags/layout data rather
-    // than CustomAttribute rows. Apply the same row selection on both sides.
-    internal static bool HasCustomAttributeRow(HandleKind owner, string name) => owner switch
-    {
-        HandleKind.TypeDefinition => name is not (
-            "System.Runtime.InteropServices.StructLayoutAttribute" or
-            "System.Runtime.CompilerServices.SpecialNameAttribute" or
-            "System.SerializableAttribute" or
-            "System.Runtime.InteropServices.ComImportAttribute" or
-            "System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeImportAttribute"),
-        HandleKind.MethodDefinition => name is not (
-            "System.Runtime.CompilerServices.MethodImplAttribute" or
-            "System.Runtime.InteropServices.DllImportAttribute" or
-            "System.Runtime.InteropServices.PreserveSigAttribute" or
-            "System.Runtime.CompilerServices.SpecialNameAttribute"),
-        HandleKind.PropertyDefinition => name != "System.Runtime.CompilerServices.SpecialNameAttribute",
-        HandleKind.FieldDefinition => name is not (
-            "System.Runtime.InteropServices.FieldOffsetAttribute" or
-            "System.NonSerializedAttribute" or
-            "System.Runtime.CompilerServices.SpecialNameAttribute" or
-            "System.Runtime.InteropServices.MarshalAsAttribute"),
-        HandleKind.Parameter => name is not (
-            "System.Runtime.InteropServices.InAttribute" or
-            "System.Runtime.InteropServices.OutAttribute" or
-            "System.Runtime.InteropServices.OptionalAttribute" or
-            "System.Runtime.InteropServices.MarshalAsAttribute"),
-        _ => true
-    };
+    internal static bool HasCustomAttributeRow(HandleKind owner, string name) =>
+        NativePseudoAnnotation.Of(owner, name).Storage == NativePseudoAnnotation.Kind.CustomAttribute;
 
     internal sealed record EnumDefinition(SourceClassifier Classifier, SignatureTypeCode Storage,
         IReadOnlyDictionary<string, string> Entries)

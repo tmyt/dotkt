@@ -292,6 +292,7 @@ public static class SourceMetadataMessagePack
         string? assembly = default;
         string? type = default;
         int occurrence = default;
+        bool? pseudoParameterless = default;
         for (var i = 0; i < count; i++)
         {
             switch (ReadText(ref reader))
@@ -308,24 +309,33 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 4UL);
                     occurrence = reader.ReadInt32();
                     break;
+                case "pseudoParameterless":
+                    Seen(ref seen, 8UL);
+                    pseudoParameterless = reader.ReadBoolean();
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        return new SourceExternalAnnotationRow(assembly!, type!, occurrence);
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless);
     }
 
     private static void WriteSourceExternalAnnotationRow(ref MessagePackWriter writer, SourceExternalAnnotationRow value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(3);
+        writer.WriteMapHeader(3 + (value.PseudoParameterless is null ? 0 : 1));
         writer.Write("assembly");
         IrMessagePack.WriteString(ref writer, value.Assembly);
         writer.Write("type");
         IrMessagePack.WriteString(ref writer, value.Type);
         writer.Write("occurrence");
         writer.Write(value.Occurrence);
+        if (value.PseudoParameterless is { } pseudoParameterless)
+        {
+            writer.Write("pseudoParameterless");
+            writer.Write(pseudoParameterless);
+        }
     }
 
     private static SourceCallable ReadSourceCallable(ref MessagePackReader reader)

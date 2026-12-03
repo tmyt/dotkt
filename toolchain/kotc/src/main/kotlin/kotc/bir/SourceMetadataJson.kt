@@ -123,6 +123,10 @@ internal object SourceMetadataJson {
         TypeNodeJson.writeString(value.type, sb)
         sb.append(",\"occurrence\":")
         sb.append(value.occurrence)
+        value.pseudoParameterless?.let { child ->
+            sb.append(",\"pseudoParameterless\":")
+            sb.append(child)
+        }
         sb.append('}')
     }
 

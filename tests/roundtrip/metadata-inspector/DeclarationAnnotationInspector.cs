@@ -86,6 +86,34 @@ internal static class DeclarationAnnotationInspector
             Name(externalFragment, obsolete.Argument.Single().Value.StringValue) == "ANNOTATION0001" &&
             Name(externalFragment, last.Argument.Single().Value.StringValue) == "after external",
             "KLIB lost the CLR constructor or named attribute argument, or changed annotation order");
+        var (pseudoFragment, pseudoClass) = ClassInKlib("NativePseudoSite");
+        Annotation Pseudo(IEnumerable<Annotation> annotations, string name) =>
+            annotations.Single(annotation => Classifier(pseudoFragment, annotation.Id) == name);
+        Pseudo(pseudoClass.ClassAnnotation, "System.SerializableAttribute");
+        var pseudoProperty = pseudoClass.Property.Single(item => Name(pseudoFragment, item.Name) == "data");
+        var pseudoField = pseudoProperty.PropertyBackingFieldAnnotation;
+        Pseudo(pseudoProperty.PropertyGetterAnnotation, "System.Runtime.CompilerServices.SpecialNameAttribute");
+        Pseudo(pseudoField, "System.NonSerializedAttribute");
+        Check(Pseudo(pseudoField, "System.Runtime.InteropServices.FieldOffsetAttribute").Argument.Single().Value.IntValue == 4,
+            "an offset not emitted into a FieldLayout row was not retained as a source fact");
+        var pseudoMethod = pseudoClass.Function.Single(item => Name(pseudoFragment, item.Name) == "annotate");
+        Check(Pseudo(pseudoMethod.FunctionAnnotation, "System.Runtime.CompilerServices.MethodImplAttribute").Argument.Count == 0,
+            "KLIB did not preserve the parameterless MethodImpl application");
+        var pseudoParameter = pseudoMethod.ValueParameter.Single();
+        Pseudo(pseudoParameter.ParameterAnnotation, "System.Runtime.InteropServices.InAttribute");
+        var marshal = Pseudo(pseudoParameter.ParameterAnnotation, "System.Runtime.InteropServices.MarshalAsAttribute")
+            .Argument.Single().Value;
+        Check(Classifier(pseudoFragment, marshal.ClassId) == "System.Runtime.InteropServices.UnmanagedType" &&
+            Name(pseudoFragment, marshal.EnumValueId) == "LPWStr", "KLIB lost the CLR marshalling descriptor");
+        var arrayParameter = pseudoClass.Function.Single(item => Name(pseudoFragment, item.Name) == "annotateArray").ValueParameter.Single();
+        Check(Name(pseudoFragment, Pseudo(arrayParameter.ParameterAnnotation, "System.Runtime.InteropServices.MarshalAsAttribute")
+            .Argument.Single().Value.EnumValueId) == "LPArray", "default descriptor operands became source marshalling arguments");
+        var (importFragment, import) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
+            .Single(item => Name(item.f, item.fn.Name) == "nativePseudoImport");
+        Check(import.FunctionAnnotation.Any(annotation => Classifier(importFragment, annotation.Id) ==
+            "System.Runtime.InteropServices.DllImportAttribute") &&
+            import.ValueParameter.Single().ParameterAnnotation.Any(annotation => Classifier(importFragment, annotation.Id) ==
+                "System.Runtime.InteropServices.MarshalAsAttribute"), "P/Invoke descriptor and native parameter readback did not compose");
         var (mixedFragment, mixedClass) = ClassInKlib("MixedAnnotationSite");
         var mixed = mixedClass.ClassAnnotation.Where(annotation => Classifier(mixedFragment, annotation.Id) is
             Package + ".DeclarationSite" or Package + ".ImportedTypes").ToArray();
@@ -236,6 +264,29 @@ internal static class DeclarationAnnotationInspector
         Check(externalSite is { NativeOrder: [0, -2, -2, 1], Annotations.Length: 0,
             NativeExternal: [{ Type: "System.CLSCompliantAttribute" }, { Type: "System.ObsoleteAttribute" }] },
             "external fixed and named arguments must not be copied into Kotlin metadata");
+        var pseudoType = Find("NativePseudoSite");
+        var pseudoDefinition = md.GetTypeDefinition(pseudoType);
+        var pseudoMethod = pseudoDefinition.GetMethods().Select(md.GetMethodDefinition)
+            .Single(method => md.StringComparer.Equals(method.Name, "annotate"));
+        var pseudoParam = pseudoMethod.GetParameters().Select(md.GetParameter).Single(row => row.SequenceNumber == 1);
+        var pseudoArray = pseudoDefinition.GetMethods().Select(md.GetMethodDefinition)
+            .Single(method => md.StringComparer.Equals(method.Name, "annotateArray"))
+            .GetParameters().Select(md.GetParameter).Single(row => row.SequenceNumber == 1);
+        var pseudoField = pseudoDefinition.GetFields().Select(md.GetFieldDefinition).Single();
+        var pseudoGetter = md.GetMethodDefinition(md.GetPropertyDefinition(pseudoDefinition.GetProperties().Single()).GetAccessors().Getter);
+#pragma warning disable SYSLIB0050 // Inspect legacy CLR flags without using a formatter.
+        Check((pseudoDefinition.Attributes & System.Reflection.TypeAttributes.Serializable) != 0 &&
+            (pseudoField.Attributes & System.Reflection.FieldAttributes.NotSerialized) != 0 &&
+            pseudoField.GetOffset() == -1 &&
+            (pseudoGetter.Attributes & System.Reflection.MethodAttributes.SpecialName) != 0 &&
+            (pseudoParam.Attributes & System.Reflection.ParameterAttributes.In) != 0 &&
+            md.GetBlobBytes(pseudoParam.GetMarshallingDescriptor()) is [0x15] &&
+            md.GetBlobBytes(pseudoArray.GetMarshallingDescriptor()) is [0x2a, _, ..],
+            "CLR metadata did not record the pseudo-attribute flags and LPWStr descriptor");
+#pragma warning restore SYSLIB0050
+        Check(!sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations).Any(annotation =>
+            annotation.Classifier.Name is "SerializableAttribute" or "NonSerializedAttribute" or "SpecialNameAttribute" or "InAttribute" or
+                "MethodImplAttribute" or "MarshalAsAttribute"), "CLR pseudo-attribute values were duplicated in Kotlin metadata");
         var duplicateValues = sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations)
             .Where(value => value.Classifier is { PackageName: Package, Name: "DeclarationSite" })
             .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
@@ -264,7 +315,8 @@ internal static class DeclarationAnnotationInspector
         void RequireStorageSite(string role, string value)
         {
             var site = sourceRecords.SelectMany(record => record.Sites)
-                .Single(site => site.Site == role && site.NativeField != null);
+                .Single(site => site.Site == role && fields.Any(handle =>
+                    md.GetString(md.GetFieldDefinition(handle).Name) == site.NativeField));
             Check(site is { NativeOrder: [0], Annotations.Length: 0 }, "a storage link must not carry a second copy of the value");
             var storage = fields.Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == site.NativeField);
             RequireSite(storage, value);

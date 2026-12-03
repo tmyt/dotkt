@@ -298,6 +298,7 @@ public static class SourceMetadataJson
         string? assembly = default;
         string? type = default;
         int occurrence = default;
+        bool? pseudoParameterless = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -317,12 +318,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 4UL);
                     occurrence = ReadInt32(ref reader);
                     break;
+                case "pseudoParameterless":
+                    Seen(ref seen, 8UL);
+                    pseudoParameterless = ReadBoolean(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 7UL) != 7UL) throw new FormatException();
-        return new SourceExternalAnnotationRow(assembly!, type!, occurrence);
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless);
     }
 
     private static void WriteSourceExternalAnnotationRow(Utf8JsonWriter writer, SourceExternalAnnotationRow value)
@@ -334,6 +339,11 @@ public static class SourceMetadataJson
         writer.WriteStringValue(value.Type);
         writer.WritePropertyName("occurrence");
         writer.WriteNumberValue(value.Occurrence);
+        if (value.PseudoParameterless is { } pseudoParameterless)
+        {
+            writer.WritePropertyName("pseudoParameterless");
+            writer.WriteBooleanValue(pseudoParameterless);
+        }
         writer.WriteEndObject();
     }
 

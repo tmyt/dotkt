@@ -29,7 +29,7 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | `typealias` | no CLR TypeDef | no | assembly-level `[KotlinTypeAlias(version, bytes)]` preserves the actualized declaration, source visibility, parameters, types, and annotations |
 | Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | yes when the source application and target can be recovered exactly | `[KotlinSourceAnnotations(version, bytes)]` preserves source-only sites or facts; plugin callable source records preserve their own source signatures |
 | plugin-transformed function | transformed MethodDef | no | assembly-level `[KotlinSourceCallable(version, bytes)]` carries the source signature for Kotlin callers, keyed by the transformed declaration ID |
-| plugin-transformed property getter | getter MethodDef on the CLR property | no | the same assembly attribute carries the Kotlin property signature and accessor annotations, keyed by the transformed getter ID |
+| plugin-transformed property getter | getter MethodDef on the CLR property | no | the same assembly attribute carries the Kotlin property signature, keyed by the transformed getter ID; accessor annotations use normal declaration annotation sites |
 | named/default `companion object` | compiler-reserved singleton carrier, nested in a non-generic owner and hoisted beside a generic one | no; CLR nesting does not record the source companion association/name | `[KotlinCompanion(version, bytes)]` on the physical carrier type |
 | `class C { companion { … } }` member | a real static member of `C` | **yes** — a CLR static member IS the shape (`IS_STATIC_FUNCTION`/`IS_STATIC_PROPERTY`) | (none) |
 | `companion fun C.foo()` / ordinary `companion val C.bar` | released C# 14 static extension-member graph; a generic receiver additionally uses a source-named CLR wrapper plus an unspeakable receiverless Kotlin core | receiver/name/kind: **yes**, from `ExtensionAttribute` + `ExtensionMarkerAttribute`; a generic wrapper's Kotlin call target is not expressible in the standard graph | generic wrapper only: `[KotlinExtensionCore(version, bytes)]` carrying `{name}`; it links wrapper to core and does not duplicate extension semantics |
@@ -78,6 +78,10 @@ declaration's slot correspondence, not an assumption that every physical row is 
 External applications select scoped CustomAttribute occurrences explicitly; unrelated external
 MemberRefs are not projected as Kotlin annotations. Fixed argument names come from the selected
 constructor's Param rows, and supported named arguments come from the attribute blob.
+For pseudo-attributes an explicit source selection instead reads the CLR flag, FieldLayout,
+or FieldMarshal data. Source choices that the physical row cannot identify, such as an
+omitted constructor argument or an offset that was not emitted, must not be inferred from
+an unrelated flag or layout.
 Native nesting is read from DeclaringType. Field-only properties use their existing FieldDef
 for field annotations, but have no matching Property row for property annotations. A backed or
 delegated property keeps only the explicit field association where CLR alone cannot express it.

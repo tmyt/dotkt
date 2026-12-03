@@ -117,13 +117,17 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourceExternalAnnotationRow(value: SourceExternalAnnotationRow, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3)
+        packer.packMapHeader(3 + (if (value.pseudoParameterless == null) 0 else 1))
         packer.packString("assembly")
         MessagePackText.write(packer, value.assembly)
         packer.packString("type")
         MessagePackText.write(packer, value.type)
         packer.packString("occurrence")
         packer.packInt(value.occurrence)
+        value.pseudoParameterless?.let { child ->
+            packer.packString("pseudoParameterless")
+            packer.packBoolean(child)
+        }
     }
 
     private fun writeSourceCallable(value: SourceCallable, packer: MessagePacker, depth: Int) {

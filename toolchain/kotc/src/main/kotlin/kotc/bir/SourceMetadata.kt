@@ -37,7 +37,8 @@ data class SourceAnnotationSite(
 data class SourceExternalAnnotationRow(
     val assembly: String,
     val type: String,
-    val occurrence: Int
+    val occurrence: Int,
+    val pseudoParameterless: Boolean? = null
 )
 
 data class SourceCallable(

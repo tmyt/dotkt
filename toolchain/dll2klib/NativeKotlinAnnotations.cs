@@ -153,7 +153,12 @@ internal sealed partial class AssemblyScanner
 
         if (site?.NativeExternal is not { } selected) yield break;
         foreach (var row in selected)
-            yield return ReadExternalAnnotation(attributes, row);
+        {
+            var pseudo = NativePseudoAnnotation.Of(owner.Kind, row.Type);
+            yield return pseudo.Storage == NativePseudoAnnotation.Kind.CustomAttribute
+                ? ReadExternalAnnotation(attributes, row)
+                : ReadPseudoAnnotation(owner, row, pseudo);
+        }
     }
 
     private SourceClassifier? NativeAnnotationClassifier(TypeDefinitionHandle handle)
