@@ -781,8 +781,6 @@ for proj in "${PROJECTS[@]}"; do
 			) >>"$annotation_log" 2>&1 && \
 			dotnet "$METADATA_INSPECTOR_DLL" --declaration-annotations "$producer_dll" \
 				"$annotation_ref" "$producer_klib" "$annotation_klib" \
-				>>"$annotation_log" 2>&1 && \
-			dotnet "$METADATA_INSPECTOR_DLL" --native-callable-access "$annotation_impl" "$annotation_ref" "$annotation_klib" \
 				>>"$annotation_log" 2>&1 && ( \
 					out="$dir/obj/$CONFIGURATION/net10.0"; \
 					{ cat "$out/dotkt-reference-klibs.rsp"; printf '\n%s\n' "$consumer_dll"; } >"$out/linked-reference-annotations.rsp"; \
@@ -792,6 +790,11 @@ for proj in "${PROJECTS[@]}"; do
 				) \
 				>>"$annotation_log" 2>&1; then
 			echo "  declaration annotations retain their exact CLR and Kotlin targets across assemblies"
+			if ! dotnet "$METADATA_INSPECTOR_DLL" --native-callable-access "$annotation_impl" "$annotation_ref" "$annotation_klib" \
+				>>"$annotation_log" 2>&1; then
+				echo "  NATIVE CALLABLE ACCESS FAIL"
+				tail -25 "$annotation_log"; rc=1
+			fi
 		else
 			echo "  DECLARATION ANNOTATIONS FAIL"
 			tail -25 "$ROOT/build/nunit-$name.declaration-annotations.log"; rc=1
