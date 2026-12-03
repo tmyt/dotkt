@@ -17,6 +17,7 @@ internal sealed partial class AssemblyScanner
 
     private Dictionary<string, MethodDefinitionHandle>? _nativeAnnotationMethods;
     private ILookup<(string Package, string Path), TypeDefinitionHandle>? _nativeAnnotationTypes;
+    private readonly Dictionary<TypeDefinitionHandle, NativeAnnotationValues.EnumDefinition?> _nativeAnnotationEnums = new();
 
     private void ReadNativeFieldPropertyAnnotations(Property target, TypeDefinitionHandle owner, FieldDefinitionHandle field,
         NameTable names, bool facade = false)
@@ -192,11 +193,26 @@ internal sealed partial class AssemblyScanner
         var arguments = new SourceAnnotationArgument[count];
         for (var i = 0; i < count; i++)
         {
-            var slot = NativeAnnotationValues.ReadSlot(ref signature);
+            var slot = NativeAnnotationValues.ReadSlot(ref signature, NativeAnnotationEnum);
             if (string.IsNullOrEmpty(parameterNames[i]) || NativeAnnotationValues.Read(slot, ref blob) is not { } value) return null;
             arguments[i] = new(parameterNames[i], value);
         }
         return signature.RemainingBytes == 0 && blob.ReadUInt16() == 0 && blob.RemainingBytes == 0
             ? new(classifier, arguments) : null;
+    }
+
+    private NativeAnnotationValues.EnumDefinition? NativeAnnotationEnum(EntityHandle type)
+    {
+        if (type.Kind != HandleKind.TypeDefinition) return null;
+        var handle = (TypeDefinitionHandle)type;
+        if (_nativeAnnotationEnums.TryGetValue(handle, out var known)) return known;
+        NativeAnnotationValues.EnumDefinition? result = null;
+        if (NativeAnnotationClassifier(handle) is { } classifier &&
+            IsSystemType(_md.GetTypeDefinition(handle).BaseType, "System", "Enum") &&
+            _attrs.ReadBasicEnum(handle) is { } @enum)
+            result = new(classifier, NativeAnnotationValues.EnumStorage(@enum.Underlying),
+                @enum.Entries.ToDictionary(entry => entry.PhysicalValue, entry => entry.Name, StringComparer.Ordinal));
+        _nativeAnnotationEnums.Add(handle, result);
+        return result;
     }
 }

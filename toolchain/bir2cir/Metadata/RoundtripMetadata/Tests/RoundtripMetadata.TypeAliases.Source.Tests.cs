@@ -53,11 +53,11 @@ static partial class RoundtripMetadata
             new([new SourceAnnotationSite("declaration", apps)], DeclarationId: id);
         var native = new BirFileDeclaration {
             SourceCallables = new[] { new SourceCallable("import-with-sibling", "imported", 0,
-                [], [], [], [new SourceValueParameter("source", 0, expanded, [parameterMarker])],
-                expanded, [rawImport, unrelated], []) },
+                [], [], [], [new SourceValueParameter("source", 0, expanded)], expanded) },
             DeclarationAnnotations = new[] {
                 Annotations("import-only", rawImport),
-                Annotations("import-with-sibling", rawImport, unrelated),
+                new([new("declaration", [rawImport, unrelated]), new("valueParameter", [parameterMarker], Index: 0)],
+                    DeclarationId: "import-with-sibling"),
                 Annotations("different-declaration", rawImport),
             },
         };
@@ -66,17 +66,16 @@ static partial class RoundtripMetadata
         var projected = BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
             ((BirOpaqueBytes)callableAttribute.Args.Value[1]).Bytes.Value,
             SourceMetadataJson.ReadCallable, SourceMetadataMessagePack.ReadCallable);
-        if (projected.DeclarationId != "import-with-sibling"
-            || !SourceMetadataDataEquality.Equal(projected.Annotations.Single(), unrelated)
-            || !SourceMetadataDataEquality.Equal(projected.ValueParameters.Single().Annotations.Single(), parameterMarker))
-            throw new InvalidOperationException("Pre-plugin import metadata must retain unrelated declaration and parameter annotations");
+        if (projected.DeclarationId != "import-with-sibling" || projected.ValueParameters.Single().Name != "source")
+            throw new InvalidOperationException("Pre-plugin import metadata must retain the source signature");
         var remaining = native.AssemblyAttrs.Value.Where(attribute => AttributeName(attribute) == AKSourceAnnotations).Select(attribute =>
             BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
                 ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value,
                 SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations)).ToArray();
         if (native.DeclarationAnnotations.IsPresent || remaining.Length != 2
             || remaining[0].DeclarationId != "import-with-sibling"
-            || remaining[0].Sites.Single().Annotations.Single().Classifier.PackageName != "sample"
+            || !SourceMetadataDataEquality.Equal(remaining[0].Sites.Single(site => site.Site == "declaration").Annotations.Single(), unrelated)
+            || !SourceMetadataDataEquality.Equal(remaining[0].Sites.Single(site => site.Site == "valueParameter").Annotations.Single(), parameterMarker)
             || remaining[1].DeclarationId != "different-declaration"
             || remaining[1].Sites.Single().Annotations.Single().Classifier.PackageName != "System.Runtime.InteropServices")
             throw new InvalidOperationException("Native import must replace the source annotation only on the exact imported declaration");

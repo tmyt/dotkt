@@ -1,4 +1,5 @@
 #nullable enable
+using System.Globalization;
 using System.Reflection.Metadata;
 
 namespace DotKt.Bir;
@@ -55,19 +56,42 @@ internal static class NativeAnnotationValues
         _ => true
     };
 
-    internal readonly record struct Slot(SignatureTypeCode Element, bool Array = false)
+    internal sealed record EnumDefinition(SourceClassifier Classifier, SignatureTypeCode Storage,
+        IReadOnlyDictionary<string, string> Entries)
     {
-        internal bool Supported => Element is >= SignatureTypeCode.Boolean and <= SignatureTypeCode.String;
+        internal SourceAnnotationValue? Value(string physical) => Entries.TryGetValue(physical, out var entry)
+            ? new SourceAnnotationValue.EnumValue(false, Classifier, entry) : null;
     }
 
-    internal static Slot PhysicalSlot(TypeNode? type) => type is TypeNode.Array { Rank: 1, SzArray: true } array
-        ? new(ScalarCode(array.Elem), true) : new(ScalarCode(type));
-
-    internal static Slot ReadSlot(ref BlobReader signature)
+    internal readonly record struct Slot(SignatureTypeCode Element, bool Array = false, EnumDefinition? Enum = null)
     {
+        internal bool Supported => Enum != null || Element is >= SignatureTypeCode.Boolean and <= SignatureTypeCode.String;
+    }
+
+    internal static Slot PhysicalSlot(TypeNode? type, Func<TypeNode, EnumDefinition?> enumeration)
+    {
+        var vector = type is TypeNode.Array { Rank: 1, SzArray: true };
+        var element = vector ? ((TypeNode.Array)type!).Elem : type;
+        var code = ScalarCode(element);
+        return new(code, vector, element != null && code == SignatureTypeCode.Invalid ? enumeration(element) : null);
+    }
+
+    internal static Slot ReadSlot(ref BlobReader signature, Func<EntityHandle, EnumDefinition?> enumeration)
+    {
+        var vector = false;
         var code = signature.ReadSignatureTypeCode();
-        return code == SignatureTypeCode.SZArray ? new(signature.ReadSignatureTypeCode(), true) : new(code);
+        if (code == SignatureTypeCode.SZArray)
+        {
+            vector = true;
+            code = signature.ReadSignatureTypeCode();
+        }
+        return code == SignatureTypeCode.TypeHandle
+            ? new(SignatureTypeCode.Invalid, vector, enumeration(signature.ReadTypeHandle())) : new(code, vector);
     }
+
+    internal static SignatureTypeCode EnumStorage(string name) =>
+        ScalarCode(new TypeNode.Fqn(name)) is >= SignatureTypeCode.SByte and <= SignatureTypeCode.UInt64 and var code
+            ? code : SignatureTypeCode.Invalid;
 
     private static SignatureTypeCode ScalarCode(TypeNode? type) => type is TypeNode.Fqn { Args: null or { Length: 0 } } nominal
         ? nominal.Name switch
@@ -109,21 +133,29 @@ internal static class NativeAnnotationValues
     internal static SourceAnnotationValue? Read(Slot slot, ref BlobReader blob)
     {
         if (!slot.Supported) return null;
-        if (!slot.Array) return ReadScalar(slot.Element, ref blob);
+        if (!slot.Array) return ReadElement(slot, ref blob);
         var count = blob.ReadInt32();
         if (count < 0 || count > blob.RemainingBytes - 2) return null;
         var values = new SourceAnnotationValue[count];
         for (var index = 0; index < values.Length; index++)
         {
-            if (ReadScalar(slot.Element, ref blob) is not { } value) return null;
+            if (ReadElement(slot, ref blob) is not { } value) return null;
             values[index] = value;
         }
         return new SourceAnnotationValue.ArrayValue(false, values);
     }
 
-    private static SourceAnnotationValue? ReadScalar(SignatureTypeCode code, ref BlobReader blob)
+    private static SourceAnnotationValue? ReadElement(Slot slot, ref BlobReader blob)
     {
-        object? value = code switch
+        var value = ReadScalar(slot.Enum?.Storage ?? slot.Element, ref blob);
+        return slot.Enum is { } enumeration
+            ? value is IFormattable number ? enumeration.Value(number.ToString(null, CultureInfo.InvariantCulture)) : null
+            : Scalar(slot.Element, value);
+    }
+
+    private static object? ReadScalar(SignatureTypeCode code, ref BlobReader blob)
+    {
+        return code switch
         {
             SignatureTypeCode.Boolean => blob.ReadBoolean(),
             SignatureTypeCode.Char => blob.ReadChar(),
@@ -140,6 +172,5 @@ internal static class NativeAnnotationValues
             SignatureTypeCode.String => blob.ReadSerializedString(),
             _ => null,
         };
-        return Scalar(code, value);
     }
 }

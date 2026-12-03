@@ -278,8 +278,6 @@ internal sealed class KotlinSourceMetadata
         }
         function.ValueParameter.Add(source.ValueParameters.Select(parameter => ProjectValueParameter(parameter, names)));
         function.ContextParameter.Add(source.ContextParameters.Select(parameter => ProjectValueParameter(parameter, names)));
-        function.FunctionAnnotation.Add(source.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
-        function.FunctionExtensionReceiverAnnotation.Add(source.ReceiverAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
         return function;
     }
 
@@ -303,14 +301,6 @@ internal sealed class KotlinSourceMetadata
         if (accessors.GetterFlags is int getter) property.GetterFlags = getter;
         if (accessors.SetterFlags is int setter) property.SetterFlags = setter;
         if (accessors.SetterParameter is {} value) property.SetterValueParameter = ProjectValueParameter(value, names);
-        property.PropertyAnnotation.Add(source.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
-        property.PropertyGetterAnnotation.Add(accessors.GetterAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
-        property.PropertySetterAnnotation.Add(accessors.SetterAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
-        if (accessors.FieldAnnotations is { } fields)
-            property.PropertyBackingFieldAnnotation.Add(fields.Select(annotation => ReadAnnotation(annotation, names)));
-        if (accessors.DelegateAnnotations is { } delegates)
-            property.PropertyDelegatedFieldAnnotation.Add(delegates.Select(annotation => ReadAnnotation(annotation, names)));
-        property.PropertyExtensionReceiverAnnotation.Add(source.ReceiverAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
         return property;
     }
 
@@ -319,7 +309,6 @@ internal sealed class KotlinSourceMetadata
         var value = new ValueParameter { Name = names.String(parameter.Name), Flags = parameter.Flags,
             Type = Type(parameter.Type, names) };
         if (parameter.VarargElementType is {} elem) value.VarargElementType = Type(elem, names);
-        value.ParameterAnnotation.Add(parameter.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
         return value;
     }
 

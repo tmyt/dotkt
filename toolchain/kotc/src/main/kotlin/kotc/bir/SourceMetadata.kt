@@ -43,8 +43,6 @@ data class SourceCallable(
     val contextParameters: List<SourceValueParameter>,
     val valueParameters: List<SourceValueParameter>,
     val returnType: SourceType,
-    val annotations: List<SourceAnnotation>,
-    val receiverAnnotations: List<SourceAnnotation>,
     val propertyAccessors: SourcePropertyAccessors? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = SourceMetadataJson.write(this, output)
@@ -53,10 +51,6 @@ data class SourceCallable(
 data class SourcePropertyAccessors(
     val getterFlags: Int? = null,
     val setterFlags: Int? = null,
-    val getterAnnotations: List<SourceAnnotation>,
-    val setterAnnotations: List<SourceAnnotation>,
-    val fieldAnnotations: List<SourceAnnotation>? = null,
-    val delegateAnnotations: List<SourceAnnotation>? = null,
     val setterParameter: SourceValueParameter? = null
 )
 
@@ -64,8 +58,7 @@ data class SourceValueParameter(
     val name: String,
     val flags: Int,
     val type: SourceType,
-    val varargElementType: SourceType? = null,
-    val annotations: List<SourceAnnotation>
+    val varargElementType: SourceType? = null
 )
 
 data class SourceClassifier(

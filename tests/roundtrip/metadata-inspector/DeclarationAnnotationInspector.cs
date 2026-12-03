@@ -54,6 +54,15 @@ internal static class DeclarationAnnotationInspector
             .Value.ArrayElement.Single().StringValue) == "native array", "KLIB lost a native string-array argument");
         Check(array.Argument.Single(arg => Name(arrayFragment, arg.NameId) == "counts").Value.ArrayElement
             .Select(element => element.IntValue).SequenceEqual(new long[] { 7, 9 }), "KLIB lost native int-array arguments");
+        var (choiceFragment, choiceClass) = ClassInKlib("NativeEnumAnnotationSite");
+        var choices = choiceClass.ClassAnnotation.Single(annotation =>
+            Classifier(choiceFragment, annotation.Id) == Package + ".ImportedChoices");
+        var single = choices.Argument.Single(arg => Name(choiceFragment, arg.NameId) == "single").Value;
+        var many = choices.Argument.Single(arg => Name(choiceFragment, arg.NameId) == "many").Value.ArrayElement;
+        Check(new[] { single }.Concat(many).All(value => Classifier(choiceFragment, value.ClassId) == Package + ".AnnotationChoice") &&
+            Name(choiceFragment, single.EnumValueId) == "SECOND" &&
+            many.Select(value => Name(choiceFragment, value.EnumValueId)).SequenceEqual(new[] { "FIRST", "SECOND" }),
+            "KLIB lost native enum arguments or their classifier");
         var (mixedFragment, mixedClass) = ClassInKlib("MixedAnnotationSite");
         var mixed = mixedClass.ClassAnnotation.Where(annotation => Classifier(mixedFragment, annotation.Id) is
             Package + ".DeclarationSite" or Package + ".ImportedTypes").ToArray();
@@ -145,6 +154,11 @@ internal static class DeclarationAnnotationInspector
         Check(array.ReadUInt16() == 1 && array.ReadInt32() == 1 && array.ReadSerializedString() == "native array" &&
             array.ReadInt32() == 2 && array.ReadInt32() == 7 && array.ReadInt32() == 9 && array.ReadUInt16() == 0,
             "CLR custom attribute lost its array arguments");
+        var choiceRow = md.GetCustomAttributes(Find("NativeEnumAnnotationSite")).Single(row => AttributeName(row) == "ImportedChoices");
+        var choice = md.GetBlobReader(md.GetCustomAttribute(choiceRow).Value);
+        Check(choice.ReadUInt16() == 1 && choice.ReadInt32() == 1 && choice.ReadInt32() == 2 &&
+            choice.ReadInt32() == 0 && choice.ReadInt32() == 1 && choice.ReadUInt16() == 0,
+            "CLR custom attribute lost its scalar or array enum arguments");
         var sourceRecords = md.GetAssemblyDefinition().GetCustomAttributes()
             .Where(handle => AttributeName(handle) == "KotlinSourceAnnotationsAttribute")
             .Select(handle =>
@@ -156,7 +170,8 @@ internal static class DeclarationAnnotationInspector
                 return BirCarrier.DecodeBody(codec, content,
                     SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
             }).ToArray();
-        Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package, Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" }),
+        Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package,
+            Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite" }),
             "native class annotation was duplicated in the Kotlin carrier");
         var nested = md.GetTypeDefinition(Find("NestedAnnotationOwner")).GetNestedTypes()
             .Single(handle => TypeName(handle) == "NestedTarget");

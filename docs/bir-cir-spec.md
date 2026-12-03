@@ -117,21 +117,22 @@ with the arguments and semantic targets retained by the frontend. A Kotlin class
 declaration ID, or receiverless field-backed property identifies the source declaration.
 Annotation sites distinguish properties, accessors, parameters and enum entries. A non-public
 annotation type and its enclosing classifiers carry source visibility so import can resolve the
-type without exposing it to user code. bir2cir publishes each record as a repeatable
+type without exposing it to user code. bir2cir elides applications recoverable from the
+emitted CLR metadata and publishes any remaining source delta as a repeatable
 `KotlinSourceAnnotationsAttribute` on the assembly using the normal MessagePack and Release
-compression policy. The record survives reference assembly emission independently of whether
-the CLI can encode the original annotation as a custom attribute.
+compression policy. The delta survives reference assembly emission.
 
 BIR roots may also carry `sourceCallables`. In a compilation with IR plugins, importable,
 source-authored named functions retain their Kotlin parameters, result, type parameters and
-annotations from FIR. This does not depend on a physical parameter count changing: a plugin
+type-use annotations from FIR. Declaration annotations use the same annotation sites as
+ordinary functions. This does not depend on a physical parameter count changing: a plugin
 can also modify type-use annotations without changing the CLR parameter types.
 The declaration ID, by contrast, identifies the transformed function. bir2cir consumes each
 record into a repeatable assembly-level `KotlinSourceCallableAttribute` using the same codec as
 an alias. dll2klib projects the source signature to the consumer frontend and retains the ID for
 physical call binding. For a Kotlin property, the record is keyed by the transformed
-getter ID; `propertyAccessors` retains source accessor flags and annotations separately
-from the property's own annotations. A hidden getter argument is not a source indexer
+getter ID; `propertyAccessors` retains source accessor flags and the setter's parameter type,
+while declaration annotation sites distinguish the property and its accessors. A hidden getter argument is not a source indexer
 parameter. If a mutable property's getter and setter would have different index
 counts, bir2cir keeps the two MethodDefs and their Kotlin association without emitting
 an inconsistent CLR Property row. A native CLR property keeps its ordinary projection.

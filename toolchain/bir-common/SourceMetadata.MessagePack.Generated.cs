@@ -282,8 +282,6 @@ public static class SourceMetadataMessagePack
         SourceValueParameter[]? contextParameters = default;
         SourceValueParameter[]? valueParameters = default;
         SourceType? returnType = default;
-        SourceAnnotation[]? annotations = default;
-        SourceAnnotation[]? receiverAnnotations = default;
         SourceType? receiverType = default;
         SourcePropertyAccessors? propertyAccessors = default;
         for (var i = 0; i < count; i++)
@@ -326,30 +324,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 256UL);
                     returnType = ReadSourceType(ref reader);
                     break;
-                case "annotations":
-                    Seen(ref seen, 512UL);
-                    annotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "receiverAnnotations":
-                    Seen(ref seen, 1024UL);
-                    receiverAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
                 case "propertyAccessors":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 512UL);
                     propertyAccessors = ReadSourcePropertyAccessors(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 2015UL) != 2015UL) throw new FormatException();
+        if ((seen & 479UL) != 479UL) throw new FormatException();
         reader.Depth--;
-        return new SourceCallable(declarationId!, name!, flags, typeParameters!, reifiedParameters!, contextParameters!, valueParameters!, returnType!, annotations!, receiverAnnotations!, receiverType, propertyAccessors);
+        return new SourceCallable(declarationId!, name!, flags, typeParameters!, reifiedParameters!, contextParameters!, valueParameters!, returnType!, receiverType, propertyAccessors);
     }
 
     private static void WriteSourceCallable(ref MessagePackWriter writer, SourceCallable value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(10 + (value.ReceiverType is null ? 0 : 1) + (value.PropertyAccessors is null ? 0 : 1));
+        writer.WriteMapHeader(8 + (value.ReceiverType is null ? 0 : 1) + (value.PropertyAccessors is null ? 0 : 1));
         writer.Write("declarationId");
         IrMessagePack.WriteString(ref writer, value.DeclarationId);
         writer.Write("name");
@@ -391,20 +381,6 @@ public static class SourceMetadataMessagePack
         }
         writer.Write("returnType");
         WriteSourceType(ref writer, value.ReturnType, depth + 1);
-        writer.Write("annotations");
-        if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteArrayHeader(value.Annotations.Length);
-        foreach (var item in value.Annotations)
-        {
-            WriteSourceAnnotation(ref writer, item, depth + 2);
-        }
-        writer.Write("receiverAnnotations");
-        if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteArrayHeader(value.ReceiverAnnotations.Length);
-        foreach (var item in value.ReceiverAnnotations)
-        {
-            WriteSourceAnnotation(ref writer, item, depth + 2);
-        }
         if (value.PropertyAccessors is { } propertyAccessors)
         {
             writer.Write("propertyAccessors");
@@ -416,12 +392,8 @@ public static class SourceMetadataMessagePack
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        SourceAnnotation[]? getterAnnotations = default;
-        SourceAnnotation[]? setterAnnotations = default;
         int? getterFlags = default;
         int? setterFlags = default;
-        SourceAnnotation[]? fieldAnnotations = default;
-        SourceAnnotation[]? delegateAnnotations = default;
         SourceValueParameter? setterParameter = default;
         for (var i = 0; i < count; i++)
         {
@@ -435,38 +407,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 2UL);
                     setterFlags = reader.ReadInt32();
                     break;
-                case "getterAnnotations":
-                    Seen(ref seen, 4UL);
-                    getterAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "setterAnnotations":
-                    Seen(ref seen, 8UL);
-                    setterAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "fieldAnnotations":
-                    Seen(ref seen, 16UL);
-                    fieldAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "delegateAnnotations":
-                    Seen(ref seen, 32UL);
-                    delegateAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
                 case "setterParameter":
-                    Seen(ref seen, 64UL);
+                    Seen(ref seen, 4UL);
                     setterParameter = ReadSourceValueParameter(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 12UL) != 12UL) throw new FormatException();
+        if ((seen & 0UL) != 0UL) throw new FormatException();
         reader.Depth--;
-        return new SourcePropertyAccessors(getterAnnotations!, setterAnnotations!, getterFlags, setterFlags, fieldAnnotations, delegateAnnotations, setterParameter);
+        return new SourcePropertyAccessors(getterFlags, setterFlags, setterParameter);
     }
 
     private static void WriteSourcePropertyAccessors(ref MessagePackWriter writer, SourcePropertyAccessors value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(2 + (value.GetterFlags is null ? 0 : 1) + (value.SetterFlags is null ? 0 : 1) + (value.FieldAnnotations is null ? 0 : 1) + (value.DelegateAnnotations is null ? 0 : 1) + (value.SetterParameter is null ? 0 : 1));
+        writer.WriteMapHeader(0 + (value.GetterFlags is null ? 0 : 1) + (value.SetterFlags is null ? 0 : 1) + (value.SetterParameter is null ? 0 : 1));
         if (value.GetterFlags is { } getterFlags)
         {
             writer.Write("getterFlags");
@@ -476,40 +432,6 @@ public static class SourceMetadataMessagePack
         {
             writer.Write("setterFlags");
             writer.Write(setterFlags);
-        }
-        writer.Write("getterAnnotations");
-        if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteArrayHeader(value.GetterAnnotations.Length);
-        foreach (var item in value.GetterAnnotations)
-        {
-            WriteSourceAnnotation(ref writer, item, depth + 2);
-        }
-        writer.Write("setterAnnotations");
-        if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteArrayHeader(value.SetterAnnotations.Length);
-        foreach (var item in value.SetterAnnotations)
-        {
-            WriteSourceAnnotation(ref writer, item, depth + 2);
-        }
-        if (value.FieldAnnotations is { } fieldAnnotations)
-        {
-            writer.Write("fieldAnnotations");
-            if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
-            writer.WriteArrayHeader(fieldAnnotations.Length);
-            foreach (var item in fieldAnnotations)
-            {
-                WriteSourceAnnotation(ref writer, item, depth + 2);
-            }
-        }
-        if (value.DelegateAnnotations is { } delegateAnnotations)
-        {
-            writer.Write("delegateAnnotations");
-            if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
-            writer.WriteArrayHeader(delegateAnnotations.Length);
-            foreach (var item in delegateAnnotations)
-            {
-                WriteSourceAnnotation(ref writer, item, depth + 2);
-            }
         }
         if (value.SetterParameter is { } setterParameter)
         {
@@ -525,7 +447,6 @@ public static class SourceMetadataMessagePack
         string? name = default;
         int flags = default;
         SourceType? type = default;
-        SourceAnnotation[]? annotations = default;
         SourceType? varargElementType = default;
         for (var i = 0; i < count; i++)
         {
@@ -547,22 +468,18 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 8UL);
                     varargElementType = ReadSourceType(ref reader);
                     break;
-                case "annotations":
-                    Seen(ref seen, 16UL);
-                    annotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 23UL) != 23UL) throw new FormatException();
+        if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        return new SourceValueParameter(name!, flags, type!, annotations!, varargElementType);
+        return new SourceValueParameter(name!, flags, type!, varargElementType);
     }
 
     private static void WriteSourceValueParameter(ref MessagePackWriter writer, SourceValueParameter value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(4 + (value.VarargElementType is null ? 0 : 1));
+        writer.WriteMapHeader(3 + (value.VarargElementType is null ? 0 : 1));
         writer.Write("name");
         IrMessagePack.WriteString(ref writer, value.Name);
         writer.Write("flags");
@@ -573,13 +490,6 @@ public static class SourceMetadataMessagePack
         {
             writer.Write("varargElementType");
             WriteSourceType(ref writer, varargElementType, depth + 1);
-        }
-        writer.Write("annotations");
-        if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteArrayHeader(value.Annotations.Length);
-        foreach (var item in value.Annotations)
-        {
-            WriteSourceAnnotation(ref writer, item, depth + 2);
         }
     }
 

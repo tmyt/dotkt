@@ -144,20 +144,6 @@ internal object SourceMetadataJson {
         sb.append(']')
         sb.append(",\"returnType\":")
         writeSourceType(value.returnType, sb)
-        sb.append(",\"annotations\":")
-        sb.append('[')
-        value.annotations.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            writeSourceAnnotation(item, sb)
-        }
-        sb.append(']')
-        sb.append(",\"receiverAnnotations\":")
-        sb.append('[')
-        value.receiverAnnotations.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            writeSourceAnnotation(item, sb)
-        }
-        sb.append(']')
         value.receiverType?.let { child ->
             sb.append(",\"receiverType\":")
             writeSourceType(child, sb)
@@ -171,48 +157,21 @@ internal object SourceMetadataJson {
 
     private fun writeSourcePropertyAccessors(value: SourcePropertyAccessors, sb: StringBuilder) {
         sb.append('{')
-        sb.append("\"getterAnnotations\":")
-        sb.append('[')
-        value.getterAnnotations.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            writeSourceAnnotation(item, sb)
-        }
-        sb.append(']')
-        sb.append(",\"setterAnnotations\":")
-        sb.append('[')
-        value.setterAnnotations.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            writeSourceAnnotation(item, sb)
-        }
-        sb.append(']')
+        var needsComma = false
         value.getterFlags?.let { child ->
-            sb.append(",\"getterFlags\":")
+            needsComma = true
+            sb.append("\"getterFlags\":")
             sb.append(child)
         }
         value.setterFlags?.let { child ->
-            sb.append(",\"setterFlags\":")
+            if (needsComma) sb.append(',')
+            needsComma = true
+            sb.append("\"setterFlags\":")
             sb.append(child)
         }
-        value.fieldAnnotations?.let { child ->
-            sb.append(",\"fieldAnnotations\":")
-            sb.append('[')
-            child.forEachIndexed { index, item ->
-                if (index > 0) sb.append(',')
-                writeSourceAnnotation(item, sb)
-            }
-            sb.append(']')
-        }
-        value.delegateAnnotations?.let { child ->
-            sb.append(",\"delegateAnnotations\":")
-            sb.append('[')
-            child.forEachIndexed { index, item ->
-                if (index > 0) sb.append(',')
-                writeSourceAnnotation(item, sb)
-            }
-            sb.append(']')
-        }
         value.setterParameter?.let { child ->
-            sb.append(",\"setterParameter\":")
+            if (needsComma) sb.append(',')
+            sb.append("\"setterParameter\":")
             writeSourceValueParameter(child, sb)
         }
         sb.append('}')
@@ -226,13 +185,6 @@ internal object SourceMetadataJson {
         sb.append(value.flags)
         sb.append(",\"type\":")
         writeSourceType(value.type, sb)
-        sb.append(",\"annotations\":")
-        sb.append('[')
-        value.annotations.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            writeSourceAnnotation(item, sb)
-        }
-        sb.append(']')
         value.varargElementType?.let { child ->
             sb.append(",\"varargElementType\":")
             writeSourceType(child, sb)

@@ -2,6 +2,7 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using MessagePack;
+using System.Globalization;
 using System.Reflection.Metadata;
 using A = DotKt.Cir.AttributeArgument;
 
@@ -39,14 +40,22 @@ static partial class RoundtripMetadata
             .Where(type => type.Name.HasValue).ToLookup(type => type.Name.Value, StringComparer.Ordinal);
         var owners = NativeTypeSites(types);
         var bySource = owners.ToLookup(entry => NativeAnnotationValues.OwnerKey(entry.Value), entry => entry.Key);
+        var enums = owners.Keys.OfType<BirEnumDefinition>()
+            .Where(type => HasMarker(type.Attrs.OrEmpty(), AKBasicEnum))
+            .ToDictionary(type => type.Name.Value, type => NativeEnum(type, owners[type]), StringComparer.Ordinal);
+        NativeAnnotationValues.EnumDefinition EnumFor(TypeNode type) =>
+            type is TypeNode.Fqn { Assembly: null, Args: null or { Length: 0 } } nominal
+            ? enums.GetValueOrDefault(nominal.Name) : null;
+        NativeAnnotationValues.Slot Slot(TypeNode type) => NativeAnnotationValues.PhysicalSlot(type, EnumFor);
         var annotations = types.SelectMany(group => group).OfType<BirClassDefinition>()
             .Where(type => owners.ContainsKey(type)
                 && type.Base.OrDefault() is TypeNode.Fqn { Name: "System.Attribute" }
                 && type.TypeParams.OrEmpty().Length == 0 && type.CapturedTypeParams.OrEmpty().Length == 0
                 && type.Ctors.OrEmpty().Length == 1
-                && type.Ctors.Value[0].Params.OrEmpty().All(parameter =>
-                    NativeAnnotationValues.PhysicalSlot(parameter.Type.OrDefault()).Supported))
+                && type.Ctors.Value[0].Params.OrEmpty().All(parameter => Slot(parameter.Type.OrDefault()).Supported))
             .ToDictionary(type => type.Name.Value, type => new NativeAnnotationDefinition(owners[type], type), StringComparer.Ordinal);
+        SourceAnnotation[] Applications(BirAttribute[] attributes, HandleKind kind, out bool candidate) =>
+            NativeApplications(attributes, annotations, kind, Slot, out candidate);
         var callableIds = annotations.Count == 0 ? [] : files.SelectMany(file => file.DeclarationAnnotations.OrEmpty())
             .Select(record => record.DeclarationId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var callables = callableIds.Count == 0 ? [] : NativeCallableSites(files, callableIds, frames);
@@ -57,14 +66,14 @@ static partial class RoundtripMetadata
             foreach (var type in file.Types.OrEmpty())
             {
                 if (!owners.TryGetValue(type, out var owner)) continue;
-                var native = NativeApplications(type.Attrs.OrEmpty(), annotations, HandleKind.TypeDefinition, out var candidate);
+                var native = Applications(type.Attrs.OrEmpty(), HandleKind.TypeDefinition, out var candidate);
                 var recordIndex = records.FindIndex(record => SourceMetadataDataEquality.Equal(record.Classifier, owner));
                 var existing = recordIndex < 0 ? null : records[recordIndex];
                 if (existing != null)
                 {
                     existing = existing with {
                         Sites = existing.Sites.Select(site => TypeRow(type, site, frames) is { } row
-                            ? MinimizeSite(site, NativeApplications(row.Attributes, annotations, row.Kind, out _)) : site).ToArray(),
+                            ? MinimizeSite(site, Applications(row.Attributes, row.Kind, out _)) : site).ToArray(),
                         // Only hidden dependency visibility is needed in addition
                         // to the public top-level TypeDef's own visibility.
                         AnnotationDependencyVisibility = owner.OwnerPath.Length == 0 && existing.AnnotationDependencyVisibility == "public" &&
@@ -110,7 +119,7 @@ static partial class RoundtripMetadata
                     // A field-only property has no Property row. Its field
                     // site can use the FieldDef; its property site cannot.
                     records[i] = record with { Sites = record.Sites.Select(site => site.Site == "field"
-                        ? MinimizeSite(site, NativeApplications(fieldRow.Attrs.OrEmpty(), annotations, HandleKind.FieldDefinition, out _))
+                        ? MinimizeSite(site, Applications(fieldRow.Attrs.OrEmpty(), HandleKind.FieldDefinition, out _))
                         : site).ToArray() };
                     continue;
                 }
@@ -119,12 +128,11 @@ static partial class RoundtripMetadata
                 records[i] = record with { Sites = record.Sites.Select(site => {
                     if (owner.StorageRow(site.Site) is { } storage)
                     {
-                        var delta = MinimizeSite(site, NativeApplications(
-                            storage.Attrs.OrEmpty(), annotations, HandleKind.FieldDefinition, out _));
+                        var delta = MinimizeSite(site, Applications(storage.Attrs.OrEmpty(), HandleKind.FieldDefinition, out _));
                         return delta.NativeOrder != null ? delta with { NativeField = storage.Name.Value } : delta;
                     }
                     return owner.Row(site) is { } row
-                        ? MinimizeSite(site, NativeApplications(row.Attributes, annotations, row.Kind, out _)) : site;
+                        ? MinimizeSite(site, Applications(row.Attributes, row.Kind, out _)) : site;
                 }).ToArray() };
             }
             records.RemoveAll(record => record.Classifier != null && record.Sites.Length == 0 && record.AnnotationDependencyVisibility == null);
@@ -206,8 +214,26 @@ static partial class RoundtripMetadata
 
     sealed record NativeAnnotationDefinition(SourceClassifier Classifier, BirClassDefinition Type);
 
+    static NativeAnnotationValues.EnumDefinition NativeEnum(BirEnumDefinition type, SourceClassifier classifier)
+    {
+        var underlying = type.Underlying.OrDefault() is TypeNode.Fqn nominal ? nominal.Name : "System.Int32";
+        var storage = NativeAnnotationValues.EnumStorage(underlying);
+        if (storage == SignatureTypeCode.Invalid) return null;
+        var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var literal in type.Entries.OrEmpty())
+        {
+            var physical = literal.PhysicalValue.HasValue && literal.Underlying.HasValue
+                ? literal.Underlying.Value == underlying ? literal.PhysicalValue.Value : null
+                : storage == SignatureTypeCode.Int32 && literal.Ordinal.HasValue
+                    ? literal.Ordinal.Value.ToString(CultureInfo.InvariantCulture) : null;
+            if (physical == null || !entries.TryAdd(physical, literal.Name.Value)) return null;
+        }
+        return new(classifier, storage, entries);
+    }
+
     static SourceAnnotation[] NativeApplications(BirAttribute[] attributes,
-        IReadOnlyDictionary<string, NativeAnnotationDefinition> annotations, HandleKind owner, out bool candidate)
+        IReadOnlyDictionary<string, NativeAnnotationDefinition> annotations, HandleKind owner,
+        Func<TypeNode, NativeAnnotationValues.Slot> slot, out bool candidate)
     {
         candidate = false;
         if (annotations.Count == 0 || attributes.Length == 0) return [];
@@ -223,16 +249,16 @@ static partial class RoundtripMetadata
             var parameters = definition.Type.Ctors.Value[0].Params.OrEmpty();
             var arguments = attribute.Args.OrEmpty();
             if (arguments.Length != parameters.Length ||
-                !parameters.Select(parameter => NativeAnnotationValues.PhysicalSlot(parameter.Type.Value))
-                    .SequenceEqual(attribute.ArgTypes.OrEmpty().Select(NativeAnnotationValues.PhysicalSlot)))
+                !parameters.Select(parameter => slot(parameter.Type.Value))
+                    .SequenceEqual(attribute.ArgTypes.OrEmpty().Select(slot)))
             { complete = false; continue; }
             var values = new SourceAnnotationArgument[parameters.Length];
             var index = 0;
             for (; index < parameters.Length; ++index)
             {
                 var parameter = parameters[index];
-                var value = NativeAnnotationValue(NativeAnnotationValues.PhysicalSlot(parameter.Type.Value),
-                    TypedCirProjection.ProjectAttributeArgument(arguments[index]));
+                var value = NativeAnnotationValue(slot(parameter.Type.Value),
+                    TypedCirProjection.ProjectAttributeArgument(arguments[index]), slot);
                 if (value == null || parameter.Name.OrDefault() is not { Length: > 0 } name) break;
                 values[index] = new(name, value);
             }
@@ -391,12 +417,23 @@ static partial class RoundtripMetadata
         return default;
     }
 
-    static SourceAnnotationValue NativeAnnotationValue(NativeAnnotationValues.Slot slot, A argument)
+    static SourceAnnotationValue NativeAnnotationValue(NativeAnnotationValues.Slot slot, A argument,
+        Func<TypeNode, NativeAnnotationValues.Slot> slotFor)
     {
-        if (!slot.Array) return NativeAnnotationValues.Scalar(slot.Element, ScalarAttributeValue(argument));
+        if (!slot.Array) return Element(argument);
         if (argument is not A.ArrayValue array) return null;
-        var values = array.Elems.Select(value => NativeAnnotationValues.Scalar(slot.Element, ScalarAttributeValue(value))).ToArray();
+        var values = array.Elems.Select(Element).ToArray();
         return values.All(value => value != null) ? new SourceAnnotationValue.ArrayValue(false, values) : null;
+
+        SourceAnnotationValue Element(A item)
+        {
+            if (slot.Enum is not { } enumeration) return NativeAnnotationValues.Scalar(slot.Element, ScalarAttributeValue(item));
+            if (item is not A.EnumValue { Type: { } type } value || slotFor(type).Enum != enumeration) return null;
+            var physical = value.PhysicalValue != null && value.Underlying != null
+                ? NativeAnnotationValues.EnumStorage(value.Underlying) == enumeration.Storage ? value.PhysicalValue : null
+                : enumeration.Storage == SignatureTypeCode.Int32 ? value.Ordinal?.ToString(CultureInfo.InvariantCulture) : null;
+            return physical == null ? null : enumeration.Value(physical);
+        }
     }
 
     static Dictionary<IBirTypeDeclaration, SourceClassifier> NativeTypeSites(ILookup<string, IBirTypeDeclaration> types)

@@ -95,16 +95,20 @@ def outputs(root, schema):
 
     def write_object(definition, indent):
         lines = [f"{indent}sb.append('{{')"]
-        # Both source record families start with at least one required field.
-        ordered = sorted(definition["properties"].items(), key=lambda entry: entry[0] not in definition["required"])
-        if not ordered or ordered[0][0] not in definition["required"]:
-            raise ValueError("Source records need a required leading field")
+        required = definition["required"]
+        ordered = sorted(definition["properties"].items(), key=lambda entry: entry[0] not in required)
+        if not required and len(ordered) > 1:
+            lines.append(f"{indent}var needsComma = false")
         for index, (key, shape) in enumerate(ordered):
-            optional = key not in definition["required"]
+            optional = key not in required
             nest = indent + "    " if optional else indent
             if optional:
                 lines.append(f"{indent}value.{key}?.let {{ child ->")
-            prefix = ("," if index else "") + json.dumps(key) + ":"
+            if not required and index:
+                lines.append(f"{nest}if (needsComma) sb.append(',')")
+            if not required and index < len(ordered) - 1:
+                lines.append(f"{nest}needsComma = true")
+            prefix = ("," if required and index else "") + json.dumps(key) + ":"
             lines.append(f"{nest}sb.append({json.dumps(prefix)})")
             lines.extend(write_value(shape, "child" if optional else f"value.{key}", nest))
             if optional:

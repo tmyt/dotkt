@@ -25,9 +25,7 @@ static partial class RoundtripMetadata
                 Add(AKTypeAlias, BirCarrier.EncodeBody(BirCarrier.MessagePackV1, alias,
                     SourceMetadataJson.Write, SourceMetadataMessagePack.Write));
             foreach (var callable in callables)
-                Add(AKSourceCallable, BirCarrier.EncodeBody(BirCarrier.MessagePackV1,
-                    nativeImports?.Contains(callable.DeclarationId) == true
-                        ? callable with { Annotations = WithoutNativeImport(callable.Annotations) } : callable,
+                Add(AKSourceCallable, BirCarrier.EncodeBody(BirCarrier.MessagePackV1, callable,
                     SourceMetadataJson.Write, SourceMetadataMessagePack.Write));
             foreach (var declaration in annotations)
             {

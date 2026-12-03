@@ -185,17 +185,19 @@ internal object TypeAliasDeclarations {
                 ownerPath = ownerPath,
                 name = names.getString(alias.name),
                 visibility = Flags.VISIBILITY.get(alias.flags).name.lowercase(),
-                typeParameters = alias.typeParameterList.map { typeParameter(it, types) },
+                typeParameters = alias.typeParameterList.map { typeParameter(it, types, alias = true) },
                 underlyingType = type(if (alias.hasUnderlyingType()) alias.underlyingType else types[alias.underlyingTypeId], types),
                 expandedType = type(if (alias.hasExpandedType()) alias.expandedType else types[alias.expandedTypeId], types),
                 annotations = alias.annotationList.map(::annotation),
             )
         }
 
-        private fun typeParameter(parameter: ProtoBuf.TypeParameter, types: TypeTable) = SourceTypeParameter(
+        private fun typeParameter(parameter: ProtoBuf.TypeParameter, types: TypeTable, alias: Boolean = false) = SourceTypeParameter(
             id = parameter.id, name = names.getString(parameter.name), variance = parameter.variance.name.lowercase(),
             bounds = (parameter.upperBoundList + parameter.upperBoundIdList.map { types[it] }).map { type(it, types) },
-            annotations = parameter.annotationList.ifEmpty { parameter.getExtension(KlibMetadataProtoBuf.typeParameterAnnotation) }.map(::annotation),
+            annotations = if (alias) parameter.annotationList.ifEmpty {
+                parameter.getExtension(KlibMetadataProtoBuf.typeParameterAnnotation)
+            }.map(::annotation) else emptyList(),
         )
 
         private fun value(parameter: ProtoBuf.ValueParameter, types: TypeTable) = SourceValueParameter(
@@ -206,7 +208,6 @@ internal object TypeAliasDeclarations {
                 parameter.hasVarargElementTypeId() -> type(types[parameter.varargElementTypeId], types)
                 else -> null
             },
-            annotations = parameter.annotationList.ifEmpty { parameter.getExtension(KlibMetadataProtoBuf.parameterAnnotation) }.map(::annotation),
         )
 
         fun callable(id: String, function: ProtoBuf.Function, types: TypeTable): SourceCallable {
@@ -223,10 +224,6 @@ internal object TypeAliasDeclarations {
                 contextParameters = function.contextParameterList.map { value(it, types) },
                 valueParameters = function.valueParameterList.map { value(it, types) },
                 returnType = type(if (function.hasReturnType()) function.returnType else types[function.returnTypeId], types),
-                annotations = function.annotationList.ifEmpty { function.getExtension(KlibMetadataProtoBuf.functionAnnotation) }.map(::annotation),
-                receiverAnnotations = function.extensionReceiverAnnotationList.ifEmpty {
-                    function.getExtension(KlibMetadataProtoBuf.functionExtensionReceiverAnnotation)
-                }.map(::annotation),
             )
         }
 
@@ -243,23 +240,9 @@ internal object TypeAliasDeclarations {
                 },
                 contextParameters = source.contextParameterList.map { value(it, types) }, valueParameters = emptyList(),
                 returnType = type(if (source.hasReturnType()) source.returnType else types[source.returnTypeId], types),
-                annotations = source.annotationList.ifEmpty { source.getExtension(KlibMetadataProtoBuf.propertyAnnotation) }.map(::annotation),
-                receiverAnnotations = source.extensionReceiverAnnotationList.ifEmpty {
-                    source.getExtension(KlibMetadataProtoBuf.propertyExtensionReceiverAnnotation)
-                }.map(::annotation),
                 propertyAccessors = SourcePropertyAccessors(
                     getterFlags = source.getterFlags.takeIf { source.hasGetterFlags() },
                     setterFlags = source.setterFlags.takeIf { source.hasSetterFlags() },
-                    getterAnnotations = source.getterAnnotationList.ifEmpty {
-                        source.getExtension(KlibMetadataProtoBuf.propertyGetterAnnotation)
-                    }.map(::annotation),
-                    setterAnnotations = source.setterAnnotationList.ifEmpty {
-                        source.getExtension(KlibMetadataProtoBuf.propertySetterAnnotation)
-                    }.map(::annotation),
-                    fieldAnnotations = source.getExtension(KlibMetadataProtoBuf.propertyBackingFieldAnnotation)
-                        .takeIf { it.isNotEmpty() }?.map(::annotation),
-                    delegateAnnotations = source.getExtension(KlibMetadataProtoBuf.propertyDelegatedFieldAnnotation)
-                        .takeIf { it.isNotEmpty() }?.map(::annotation),
                     setterParameter = source.setterValueParameter.takeIf { source.hasSetterValueParameter() }?.let { value(it, types) },
                 ),
             )

@@ -63,6 +63,12 @@ class NativeAnnotationSite
 @ImportedArrays(["native array"], intArrayOf(7, 9))
 class NativeArrayAnnotationSite
 
+enum class AnnotationChoice { FIRST, SECOND }
+annotation class ImportedChoices(val single: AnnotationChoice, val many: Array<AnnotationChoice>)
+
+@ImportedChoices(AnnotationChoice.SECOND, [AnnotationChoice.FIRST, AnnotationChoice.SECOND])
+class NativeEnumAnnotationSite
+
 @DeclarationSite("before source-only")
 @ImportedTypes(ImportedLabel("mixed nested"), DeprecationLevel.WARNING)
 @DeclarationSite("after source-only")

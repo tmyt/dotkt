@@ -46,7 +46,7 @@
     "callable": {
       "x-dotkt-model": {"name": "SourceCallable", "interfaces": ["BirValue"], "jsonWriter": "SourceMetadataJson.write"},
       "type": "object", "additionalProperties": false,
-      "required": ["declarationId", "name", "flags", "typeParameters", "reifiedParameters", "contextParameters", "valueParameters", "returnType", "annotations", "receiverAnnotations"],
+      "required": ["declarationId", "name", "flags", "typeParameters", "reifiedParameters", "contextParameters", "valueParameters", "returnType"],
       "properties": {
         "declarationId": {"type": "string", "minLength": 1}, "name": {"type": "string"}, "flags": {"type": "integer"},
         "typeParameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
@@ -54,28 +54,25 @@
         "receiverType": {"$ref": "#/$defs/type"},
         "contextParameters": {"type": "array", "items": {"$ref": "#/$defs/valueParameter"}},
         "valueParameters": {"type": "array", "items": {"$ref": "#/$defs/valueParameter"}},
-        "returnType": {"$ref": "#/$defs/type"}, "annotations": {"$ref": "#/$defs/annotations"},
-        "receiverAnnotations": {"$ref": "#/$defs/annotations"},
+        "returnType": {"$ref": "#/$defs/type"},
         "propertyAccessors": {"$ref": "#/$defs/propertyAccessors"}
       }
     },
     "propertyAccessors": {
       "x-dotkt-model": {"name": "SourcePropertyAccessors"},
       "type": "object", "additionalProperties": false,
-      "required": ["getterAnnotations", "setterAnnotations"],
+      "required": [],
       "properties": {
         "getterFlags": {"type": "integer"}, "setterFlags": {"type": "integer"},
-        "getterAnnotations": {"$ref": "#/$defs/annotations"}, "setterAnnotations": {"$ref": "#/$defs/annotations"},
-        "fieldAnnotations": {"$ref": "#/$defs/annotations"}, "delegateAnnotations": {"$ref": "#/$defs/annotations"},
         "setterParameter": {"$ref": "#/$defs/valueParameter"}
       }
     },
     "valueParameter": {
       "x-dotkt-model": {"name": "SourceValueParameter"},
-      "type": "object", "additionalProperties": false, "required": ["name", "flags", "type", "annotations"],
+      "type": "object", "additionalProperties": false, "required": ["name", "flags", "type"],
       "properties": {
         "name": {"type": "string"}, "flags": {"type": "integer"}, "type": {"$ref": "#/$defs/type"},
-        "varargElementType": {"$ref": "#/$defs/type"}, "annotations": {"$ref": "#/$defs/annotations"}
+        "varargElementType": {"$ref": "#/$defs/type"}
       }
     },
     "path": {"type": "array", "items": {"type": "string", "minLength": 1}},

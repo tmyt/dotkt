@@ -67,7 +67,7 @@ uses a different spelling. It is not inferred from a mangled name.
   field/property association, a changed callable signature, a generic storage substitution, or a
   different source visibility is not evidence that a carrier can be removed.
 
-Ordinary same-module annotations with scalar or vector arguments can be recovered from
+Ordinary same-module annotations with scalar, vector, or unambiguous native enum arguments can be recovered from
 CLR constructor and CustomAttribute rows. A matching ordinary type declaration site has
 no sideband; member sites use their declaration ID and native row associations. The sparse
 source record refers to the native applications it can recover and stores only residual
@@ -78,7 +78,9 @@ for field annotations, but have no matching Property row for property annotation
 delegated property keeps only the explicit field association where CLR alone cannot express it.
 An explicit source site remains authoritative, including an empty site when a plugin only
 adds physical applications. Unmapped sites and unrepresentable arguments retain source
-metadata. `SOURCE`-retained applications belong in neither representation.
+metadata. Pre-plugin callables use this same representation for their declaration
+annotation sites; the signature record retains type-use annotations, not a separate
+copy of declaration annotations. `SOURCE`-retained applications belong in neither representation.
 
 The attributes are **compiler-EMBEDDED per-assembly** as internal `DotKt.Runtime.CompilerServices.*` types (like csc's
 own `NullableAttribute`/`IsReadOnlyAttribute`) — there is **no referenced `DotKt.Runtime` DLL** (that runtime is
