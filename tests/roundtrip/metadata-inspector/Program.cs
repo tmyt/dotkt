@@ -74,6 +74,19 @@ if (args.Length == 5 && args[0] == "--declaration-annotations")
     return;
 }
 
+if (args is ["--linked-reference-annotations", var linkedDll, var linkedKlib])
+{
+    DeclarationAnnotationInspector.VerifyLinkedReferences(linkedDll, linkedKlib);
+    return;
+}
+
+if (args is ["--modified-annotation-constructor", var modifiedDll, var modifiedKlib])
+{
+    DeclarationAnnotationInspector.VerifyModifiedConstructor(modifiedDll, modifiedKlib);
+    Console.WriteLine("Exact custom-modified attribute constructor roundtrip: OK");
+    return;
+}
+
 if (args is ["--class-only-carriers", var implementation, var reference])
 {
     VerifyClassOnlyCarriers(implementation);

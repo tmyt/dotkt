@@ -11,6 +11,12 @@ internal static class NativeAnnotationValues
     internal static (string Package, string Path) OwnerKey(SourceClassifier owner) =>
         (owner.PackageName, string.Join('.', owner.OwnerPath.Append(owner.Name)));
 
+    internal static string QualifiedClassifierName(SourceClassifier owner)
+    {
+        var (package, path) = OwnerKey(owner);
+        return package.Length == 0 ? path : package + "." + path;
+    }
+
     internal static (int Physical, int Source)? ClassTypeParameter(int ordinal, int physicalArity,
         int capturedPrefix, NullableRepresentationFrame? frame)
     {
@@ -55,25 +61,25 @@ internal static class NativeAnnotationValues
     }
 
     internal static Slot ReadSlot(ref BlobReader signature, Func<EntityHandle, EnumDefinition?> enumeration,
-        Func<EntityHandle, bool> isTypeToken, bool namedValue = false)
+        Func<EntityHandle, bool> isTypeToken, bool ignoreValueModifiers = false)
     {
         var vector = false;
-        var code = ReadCode(ref signature, namedValue);
+        var code = ReadCode(ref signature, ignoreValueModifiers);
         if (code == SignatureTypeCode.SZArray)
         {
             vector = true;
-            code = ReadCode(ref signature, namedValue);
+            code = ReadCode(ref signature, ignoreValueModifiers);
         }
         if (code != SignatureTypeCode.TypeHandle) return new(code, vector);
         var handle = signature.ReadTypeHandle();
         return isTypeToken(handle) ? new(ClassToken, vector) : new(SignatureTypeCode.Invalid, vector, enumeration(handle));
 
-        static SignatureTypeCode ReadCode(ref BlobReader blob, bool namedValue)
+        static SignatureTypeCode ReadCode(ref BlobReader blob, bool ignoreValueModifiers)
         {
             var code = blob.ReadSignatureTypeCode();
-            // A named argument describes a value on an already selected
-            // member. Modifiers (e.g. IsVolatile) are not part of that value.
-            while (namedValue && code is SignatureTypeCode.RequiredModifier or SignatureTypeCode.OptionalModifier)
+            // On an already selected member, custom modifiers are not part
+            // of the blob encoding for its value.
+            while (ignoreValueModifiers && code is SignatureTypeCode.RequiredModifier or SignatureTypeCode.OptionalModifier)
             {
                 if (blob.ReadTypeHandle().IsNil) return SignatureTypeCode.Invalid;
                 code = blob.ReadSignatureTypeCode();

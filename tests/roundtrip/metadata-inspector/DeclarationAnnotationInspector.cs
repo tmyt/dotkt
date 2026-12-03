@@ -24,23 +24,110 @@ internal static class DeclarationAnnotationInspector
         if (referenceKlib != klib) VerifyKlib(referenceKlib);
     }
 
+    internal static void VerifyLinkedReferences(string dll, string klib)
+    {
+        const string consumer = "roundtrip.consumer";
+        const string site = "LinkedReferenceAnnotationSite";
+        using var pe = new PEReader(File.OpenRead(dll));
+        var md = pe.GetMetadataReader();
+        Check(!SourceRecords(md).Any(record => record.Classifier is { PackageName: consumer, Name: site }),
+            "referenced classifier was copied into the source annotation carrier");
+        var target = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == consumer + "." + site);
+        var native = md.GetCustomAttributes(target).Select(md.GetCustomAttribute).Single(attribute =>
+            attribute.Constructor.Kind == HandleKind.MethodDefinition &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()).Name
+                == consumer + ".ReferenceClassTokens");
+        var blob = md.GetBlobReader(native.Value);
+        Check(blob.ReadUInt16() == 1, "invalid CLR annotation on referenced class tokens");
+        for (var i = 0; i < 2; i++)
+        {
+            Check(blob.ReadByte() == 0x50, "CLR annotation did not retain the boxed type token");
+            var token = System.Reflection.Metadata.TypeName.Parse(blob.ReadSerializedString()!);
+            Check(token.AssemblyName != null && md.TypeReferences.Any(handle =>
+            {
+                var (scope, name) = NativeSignatureReader.NominalLeaf(md, handle);
+                return name == token.FullName && StringComparer.OrdinalIgnoreCase.Equals(scope, token.AssemblyName.FullName);
+            }), "attribute-only referenced type has no CLR dependency edge");
+        }
+        var (fragment, klass) = FindClassInKlib(klib, consumer + "." + site);
+        var annotation = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == consumer + ".ReferenceClassTokens");
+        Check(annotation.Argument.Select(argument => Classifier(fragment, argument.Value.ClassId))
+            .SequenceEqual(new[] { Package + ".GenericToken", Package + ".GenericTokenOuter.Nested" }),
+            "KLIB lost the linked declaration from another assembly");
+        var qualified = fragment.QualifiedNames.QualifiedName;
+        var nested = qualified[annotation.Argument[1].Value.ClassId];
+        Check(nested.Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class &&
+            qualified[nested.ParentQualifiedName].Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class,
+            "KLIB lost the referenced type's Kotlin enclosing classifier");
+    }
+
+    internal static void VerifyModifiedConstructor(string dll, string klib)
+    {
+        const string owner = "explicitslotprobe.ModifiedAnnotationSite";
+        const string attribute = "PropertySlots.ModifiedConstructorAttribute";
+        using var pe = new PEReader(File.OpenRead(dll));
+        var md = pe.GetMetadataReader();
+        var type = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == owner);
+        var row = md.GetCustomAttributes(type).Select(md.GetCustomAttribute).Single(item =>
+            item.Constructor.Kind == HandleKind.MemberReference &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMemberReference((MemberReferenceHandle)item.Constructor).Parent).Name == attribute);
+        var signature = NativeSignatureReader.Declaration(md, row.Constructor);
+        Check(signature.ParameterTypes is [TypeNode.Mod { Req: false, M: TypeNode.Fqn { Name: "PropertySlots.ConstructorModifier" } }] &&
+            md.GetBlobBytes(row.Value).AsSpan().SequenceEqual(new byte[] { 1, 0, 42, 0, 0, 0, 0, 0 }),
+            "CLR CustomAttribute lost the selected constructor or its fixed value");
+        var site = SourceRecords(md).Single(record => record.Classifier is {
+            PackageName: "explicitslotprobe", Name: "ModifiedAnnotationSite"
+        }).Sites.Single();
+        Check(site is { NativeOrder: [-2], Annotations.Length: 0, NativeExternal: [{ Type: attribute, Occurrence: 0 }] },
+            "custom-modified CLR argument was copied to Kotlin metadata");
+        var (fragment, klass) = FindClassInKlib(klib, owner);
+        var argument = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute).Argument.Single();
+        Check(fragment.Strings.String[argument.NameId] == "value" && argument.Value.IntValue == 42,
+            "KLIB did not read the argument name and value from the selected CLR constructor");
+    }
+
+    private static (PackageFragment Fragment, Class Class) FindClassInKlib(string klib, string name)
+    {
+        using var zip = ZipFile.OpenRead(klib);
+        return zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .SelectMany(fragment => fragment.Class.Select(klass => (fragment, klass)))
+            .Single(item => Classifier(item.fragment, item.klass.FqName) == name);
+    }
+
+    private static string Classifier(PackageFragment fragment, int id)
+    {
+        var path = new Stack<string>();
+        for (var index = id; index >= 0;)
+        {
+            var part = fragment.QualifiedNames.QualifiedName[index];
+            path.Push(fragment.Strings.String[part.ShortName]);
+            index = part.ParentQualifiedName;
+        }
+        return string.Join('.', path);
+    }
+
+    private static SourceDeclarationAnnotations[] SourceRecords(MetadataReader md) => md.GetAssemblyDefinition().GetCustomAttributes()
+        .Select(md.GetCustomAttribute)
+        .Where(row => row.Constructor.Kind == HandleKind.MethodDefinition &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMethodDefinition((MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name ==
+                "DotKt.Runtime.CompilerServices.KotlinSourceAnnotationsAttribute")
+        .Select(row =>
+        {
+            var blob = md.GetBlobReader(row.Value);
+            Check(blob.ReadUInt16() == 1, "invalid source annotation carrier");
+            var codec = blob.ReadSerializedString()!;
+            var content = blob.ReadBytes(blob.ReadInt32());
+            return BirCarrier.DecodeBody(codec, content,
+                SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
+        }).ToArray();
+
     private static void VerifyKlib(string klib)
     {
         using var zip = ZipFile.OpenRead(klib);
         var fragments = zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
             .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); }).ToArray();
         string Name(PackageFragment fragment, int id) => fragment.Strings.String[id];
-        string Classifier(PackageFragment fragment, int id)
-        {
-            var path = new Stack<string>();
-            for (var index = id; index >= 0;)
-            {
-                var part = fragment.QualifiedNames.QualifiedName[index];
-                path.Push(Name(fragment, part.ShortName));
-                index = part.ParentQualifiedName;
-            }
-            return string.Join('.', path);
-        }
         (PackageFragment Fragment, Class Class) ClassInKlib(string shortName) =>
             fragments.SelectMany(fragment => fragment.Class.Select(klass => (Fragment: fragment, Class: klass)))
                 .Single(item => Classifier(item.Fragment, item.Class.FqName) == Package + "." + shortName);
@@ -100,8 +187,18 @@ internal static class DeclarationAnnotationInspector
         Check(Classifier(classTokenFragment, singleToken.ClassId) == Package + ".NestedAnnotationOwner.NestedTarget" &&
             multipleTokens.Select(value => (Classifier(classTokenFragment, value.ClassId), value.ArrayDimensionCount))
                 .SequenceEqual(new[] { (Package + ".AnnotationChoice", 0), ("kotlin.String", 0),
-                    (Package + ".NestedAnnotationOwner.NestedTarget", 1), ("kotlin.IntArray", 0) }),
+                    (Package + ".NestedAnnotationOwner.NestedTarget", 1), ("kotlin.IntArray", 0),
+                    (Package + ".GenericToken", 0), (Package + ".GenericTokenOuter.Nested", 0),
+                    (Package + ".GenericTokenOuter.Captured", 0) }),
             "KLIB lost native class tokens or their declaring type identity");
+        var (unlinkedFragment, unlinkedClass) = ClassInKlib("UnlinkedClassTokenAnnotationSite");
+        var unlinked = unlinkedClass.ClassAnnotation.Single(annotation =>
+            Classifier(unlinkedFragment, annotation.Id) == Package + ".ImportedClassTokens");
+        Check(Classifier(unlinkedFragment, unlinked.Argument.Single(arg => Name(unlinkedFragment, arg.NameId) == "single").Value.ClassId)
+                == "kotlin.collections.List" &&
+            Classifier(unlinkedFragment, unlinked.Argument.Single(arg => Name(unlinkedFragment, arg.NameId) == "many")
+                .Value.ArrayElement.Single().ClassId) == "System.Collections.Generic.List",
+            "KLIB lost source class literals whose CLR tokens lack a declaration link");
         var (externalTokenFragment, externalTokenClass) = ClassInKlib("ExternalClassTokenAnnotationSite");
         var externalTokens = externalTokenClass.ClassAnnotation.Single(annotation =>
             Classifier(externalTokenFragment, annotation.Id) == Package + ".ImportedClassTokens");
@@ -400,14 +497,30 @@ internal static class DeclarationAnnotationInspector
         var classToken = md.GetBlobReader(md.GetCustomAttribute(classTokenRow).Value);
         Check(classToken.ReadUInt16() == 1 && classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString() == Package + ".NestedAnnotationOwner+NestedTarget" &&
-            classToken.ReadInt32() == 4 && classToken.ReadByte() == 0x50 &&
+            classToken.ReadInt32() == 7 && classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString() == Package + ".AnnotationChoice" && classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString()?.StartsWith("System.String, ", StringComparison.Ordinal) == true &&
             classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString()?.StartsWith(Package + ".NestedAnnotationOwner+NestedTarget[], ", StringComparison.Ordinal) == true &&
             classToken.ReadByte() == 0x50 &&
-            classToken.ReadSerializedString()?.StartsWith("System.Int32[], ", StringComparison.Ordinal) == true &&
-            classToken.ReadUInt16() == 0, "CLR custom attribute lost its class-literal tokens");
+            classToken.ReadSerializedString()?.StartsWith("System.Int32[], ", StringComparison.Ordinal) == true,
+            "CLR custom attribute lost its class-literal tokens");
+        foreach (var expected in new[] { Package + ".GenericToken", Package + ".GenericTokenOuter.Nested", Package + ".GenericTokenOuter.Captured" })
+        {
+            Check(classToken.ReadByte() == 0x50, "CLR custom attribute did not store a type token");
+            var token = System.Reflection.Metadata.TypeName.Parse(classToken.ReadSerializedString()!);
+            var classifier = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == token.FullName);
+            var linkage = md.GetCustomAttributes(classifier).Single(row => AttributeName(row) == "KotlinClassifierIdentityAttribute");
+            var link = md.GetBlobReader(md.GetCustomAttribute(linkage).Value);
+            Check(link.ReadUInt16() == 1 && System.Reflection.Metadata.TypeName.Parse(link.ReadSerializedString()!).FullName == token.FullName,
+                "CLR token did not select the linked classifier");
+            var declaration = System.Reflection.Metadata.TypeName.Parse(link.ReadSerializedString()!);
+            var declared = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == declaration.FullName);
+            Check(md.GetTypeDefinition(declared).GetGenericParameters().Count != 0 &&
+                link.ReadSerializedString() == expected && link.ReadByte() == 0 && link.ReadUInt16() == 0,
+                "CLR classifier identity did not identify the original linked generic declaration");
+        }
+        Check(classToken.ReadUInt16() == 0 && classToken.RemainingBytes == 0, "unexpected CLR named arguments for class tokens");
         var externalTokenRow = md.GetCustomAttributes(Find("ExternalClassTokenAnnotationSite"))
             .Single(row => AttributeName(row) == "ImportedClassTokens");
         var externalToken = md.GetBlobReader(md.GetCustomAttribute(externalTokenRow).Value);
@@ -418,21 +531,14 @@ internal static class DeclarationAnnotationInspector
             externalToken.ReadByte() == 0x50 &&
             externalToken.ReadSerializedString()?.StartsWith("System.Uri[], ", StringComparison.Ordinal) == true &&
             externalToken.ReadUInt16() == 0, "CLR custom attribute lost its external class tokens");
-        var sourceRecords = md.GetAssemblyDefinition().GetCustomAttributes()
-            .Where(handle => AttributeName(handle) == "KotlinSourceAnnotationsAttribute")
-            .Select(handle =>
-            {
-                var blob = md.GetBlobReader(md.GetCustomAttribute(handle).Value);
-                Check(blob.ReadUInt16() == 1, "invalid source annotation carrier");
-                var codec = blob.ReadSerializedString()!;
-                var content = blob.ReadBytes(blob.ReadInt32());
-                return BirCarrier.DecodeBody(codec, content,
-                    SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
-            }).ToArray();
+        var sourceRecords = SourceRecords(md);
         Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package,
             Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite"
                 or "NativeClassTokenAnnotationSite" or "ExternalClassTokenAnnotationSite" }),
             "native class annotation was duplicated in the Kotlin carrier");
+        Check(sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "UnlinkedClassTokenAnnotationSite" })
+            .Sites.Single() is { NativeOrder: null, Annotations: [{ Classifier.Name: "ImportedClassTokens" }] },
+            "class literals without an exact CLR declaration link must retain their source values");
         var nested = md.GetTypeDefinition(Find("NestedAnnotationOwner")).GetNestedTypes()
             .Single(handle => TypeName(handle) == "NestedTarget");
         RequireSite(nested, "on nested class", "Tag");
