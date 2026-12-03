@@ -59,6 +59,9 @@ annotation class ImportedSerialTag
 @Repeatable
 annotation class DeclarationSite(val value: String)
 
+context(@DeclarationSite("context parameter") prefix: CharSequence)
+fun @receiver:DeclarationSite("extension receiver") String.annotatedExtension(): String = prefix.toString() + this
+
 @DeclarationSite("first native class")
 @DeclarationSite("second native class")
 class NativeAnnotationSite

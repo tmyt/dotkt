@@ -16,8 +16,10 @@ internal sealed partial class AssemblyScanner
             if (member.Parent.Kind != HandleKind.TypeReference || !_md.StringComparer.Equals(member.Name, ".ctor")) continue;
             var (assembly, name) = NativeSignatureReader.NominalLeaf(_md, member.Parent);
             if (assembly != row.Assembly || name != row.Type || occurrence++ != row.Occurrence) continue;
+            // The stored scope selected the actual CustomAttribute's original
+            // reference. The resolved reference set owns assembly upgrades
+            // and type forwarding; they do not change which PE row was selected.
             if (!_publicTypeCatalog.TryResolveDefinition(_md, member.Parent, out var type, _definitionPath) ||
-                NativeSignatureReader.NominalLeaf(type.Reader, type.Handle) != (assembly, name) ||
                 NativeAnnotationSlots(_md, member.Signature, external: true) is not { } slots)
                 break;
 

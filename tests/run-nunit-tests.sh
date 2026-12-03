@@ -761,10 +761,19 @@ for proj in "${PROJECTS[@]}"; do
 		annotation_log="$ROOT/build/nunit-$name.declaration-annotations.log"
 		annotation_obj="${annotation_project%/*}/obj/$CONFIGURATION/net10.0"
 		annotation_ref="$annotation_obj/ref/AnnotationReference.dll"
+		annotation_native="$ROOT/tests/roundtrip/property-slot-producer/RoundtripPropertySlot.csproj"
+		annotation_native_v2="$annotation_obj/native-v2"
 		if dotnet build "$annotation_project" -c "$CONFIGURATION" -v:q --nologo >"$annotation_log" 2>&1 && \
+			dotnet build "$annotation_native" -c "$CONFIGURATION" -v:q --nologo --no-restore \
+				-p:AssemblyVersion=2.0.0.0 -p:IntermediateOutputPath="$annotation_obj/native-v2-intermediate/" \
+				-o "$annotation_native_v2" >>"$annotation_log" 2>&1 && \
 			(
-				cp "$annotation_obj/dotkt-reference-klibs.rsp" "$annotation_obj/annotation-reference-probe.rsp"
-				printf '\n%s\n' "$annotation_ref" >>"$annotation_obj/annotation-reference-probe.rsp"
+				# Keep the producer's v1 AssemblyRef, but consume a resolved v2
+				# of the same native attribute library.
+				sed -E '/\/RoundtripPropertySlot\.dll\r?$/d' "$annotation_obj/dotkt-reference-klibs.rsp" \
+					>"$annotation_obj/annotation-reference-probe.rsp"
+				printf '\n%s\n' "$annotation_native_v2/RoundtripPropertySlot.dll" "$annotation_ref" \
+					>>"$annotation_obj/annotation-reference-probe.rsp"
 				dotnet "$ROOT/build/dll2klib-bin/dll2klib.dll" --out "$annotation_obj/annotation-reference-probe" \
 					@"$annotation_obj/annotation-reference-probe.rsp"
 			) >>"$annotation_log" 2>&1 && \

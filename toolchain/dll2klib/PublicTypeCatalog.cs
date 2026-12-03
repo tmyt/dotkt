@@ -225,14 +225,8 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         return value is not null;
     }
 
-    internal ResolvedTypeDefinition? ResolveScopedDefinition(string assembly, string name)
-    {
-        if (!AssemblyNameInfo.TryParse(assembly, out var scope) ||
-            !_entries.TryGetValue(Key(scope.Name, name), out var entry) ||
-            ResolveDefinition(entry) is not { } type ||
-            DotKt.Bir.NativeSignatureReader.NominalLeaf(type.Reader, type.Handle) != (assembly, name)) return null;
-        return type;
-    }
+    internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name) =>
+        _entries.TryGetValue(Key(assemblyName, name), out var entry) ? ResolveDefinition(entry) : null;
 
     public void Dispose()
     {

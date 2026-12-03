@@ -11,7 +11,7 @@ internal sealed partial class AssemblyScanner
     {
         if (row.Occurrence == 0 && AssemblyNameInfo.TryParse(row.Assembly, out var scope) &&
             NativePseudoAnnotation.IsFrameworkAssembly(scope.Name) &&
-            _publicTypeCatalog.ResolveScopedDefinition(row.Assembly, row.Type) is { } type)
+            _publicTypeCatalog.ResolveScopedDefinition(scope.Name, row.Type) is { } type)
         {
             var classifier = ExternalClassifier(type);
             if (row.PseudoParameterless == true)

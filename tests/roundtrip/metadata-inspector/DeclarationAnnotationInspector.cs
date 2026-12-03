@@ -198,6 +198,10 @@ internal static class DeclarationAnnotationInspector
         RequireSite(fragment, method.FunctionAnnotation, "function");
         RequireSite(fragment, method.TypeParameter.Single().TypeParameterAnnotation, "function type parameter");
         RequireSite(fragment, method.ValueParameter.Single().ParameterAnnotation, "function parameter");
+        var (extensionFragment, annotatedExtension) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
+            .Single(item => Name(item.f, item.fn.Name) == "annotatedExtension");
+        RequireSite(extensionFragment, annotatedExtension.FunctionExtensionReceiverAnnotation, "extension receiver");
+        RequireSite(extensionFragment, annotatedExtension.ContextParameter.Single().ParameterAnnotation, "context parameter");
         var property = klass.Property.Single(p => Name(fragment, p.Name) == "value");
         RequireSite(fragment, property.PropertyAnnotation, "property");
         RequireSite(fragment, property.PropertyBackingFieldAnnotation, "field");
@@ -284,6 +288,19 @@ internal static class DeclarationAnnotationInspector
 
         var annotated = Find("AnnotatedDeclaration`1");
         var definition = md.GetTypeDefinition(annotated);
+        var annotatedExtension = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetMethods()
+            .Select(md.GetMethodDefinition).Single(method => md.StringComparer.Equals(method.Name, "annotatedExtension"));
+        foreach (var (marker, expected) in new[] {
+            ("KotlinExtensionReceiverAttribute", "extension receiver"), ("KotlinContextParameterAttribute", "context parameter"),
+        })
+        {
+            var parameter = annotatedExtension.GetParameters().Select(md.GetParameter).Single(row =>
+                row.GetCustomAttributes().Any(attribute => AttributeName(attribute) == marker));
+            var attribute = parameter.GetCustomAttributes().Single(handle => AttributeName(handle) == "DeclarationSite");
+            var value = md.GetBlobReader(md.GetCustomAttribute(attribute).Value);
+            Check(value.ReadUInt16() == 1 && value.ReadSerializedString() == expected,
+                "CLR annotated parameter lost its Kotlin site: " + expected);
+        }
         var repeats = md.GetCustomAttributes(Find("NativeAnnotationSite")).Where(row => AttributeName(row) == "DeclarationSite")
             .Select(row =>
             {
@@ -423,7 +440,7 @@ internal static class DeclarationAnnotationInspector
             .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
         var unexpected = duplicateValues.Intersect(new[] { "constructor", "constructor parameter", "function", "function parameter",
             "function type parameter", "property", "getter", "setter", "setter parameter", "enum entry", "field",
-            "delegated field", "static backing field", "nested own type parameter" }).ToArray();
+            "delegated field", "static backing field", "nested own type parameter", "extension receiver", "context parameter" }).ToArray();
         Check(unexpected.Length == 0, $"CLR annotations duplicated in the Kotlin carrier: {string.Join(", ", unexpected)}");
         var fieldOnly = sourceRecords.Single(record => record.FieldProperty is { PackageName: Package, Name: "FIELD_BACKED" });
         Check(fieldOnly.Sites.Any(site => site is { Site: "declaration", NativeOrder: null, Annotations.Length: 1 }) &&
