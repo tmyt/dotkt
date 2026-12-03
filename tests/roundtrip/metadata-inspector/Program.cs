@@ -266,7 +266,15 @@ if (args is ["--decode-slot-carriers"])
     foreach (var request in input.RootElement.EnumerateArray())
     {
         var value = SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
-            Enum.Parse<SlotMetadataTarget>(request[2].GetString()!));
+            Enum.Parse<SlotMetadataTarget>(request[2].GetString()!), occurrence =>
+            {
+                if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
+                var method = request[3];
+                if (method[5].GetBoolean()) throw new FormatException("generated slot has a source signature reference");
+                var identity = DeclarationIdentityCodec.Decode(method[0].GetString()!,
+                    Convert.FromBase64String(method[1].GetString()!), method[2].GetInt32(), constructor: false);
+                return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
+            });
         output.WriteStartObject();
         WriteType("exact", value.Exact);
         WriteType("suspendFunction", value.SuspendFunction);

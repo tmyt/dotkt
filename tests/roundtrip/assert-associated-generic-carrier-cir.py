@@ -44,7 +44,7 @@ assert len(slots) == 1
 slot = slots[0]
 assert slot["name"] == method["name"] == "read" and len(slot["typeParams"]) == 2
 assert slot["params"][-1]["type"].get("name") in ("object", "System.Object")
-assert list(slot_payloads([(slot["params"][2], "attrs", "Parameter")], sys.argv[4]).values()) == [
+assert list(slot_payloads([(slot["params"][2], "attrs", "Parameter", slot)], sys.argv[4]).values()) == [
     {"t": "tv", "scope": "method", "i": 0}]
 calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
          and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]

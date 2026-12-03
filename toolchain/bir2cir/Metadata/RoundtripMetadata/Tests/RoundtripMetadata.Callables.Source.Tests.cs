@@ -45,7 +45,7 @@ static partial class RoundtripMetadata
             new BirClassDefinition { Name = "Probe.Normal", Kind = "class", Ctors = new[] { normalConstructor } },
         } };
         CompleteMetadata(normalFile, runtimeMode: false);
-        FinalizeDeclarationIdentities(normalFile, runtimeMode: false);
+        FinalizeDeclarationRecords(normalFile, runtimeMode: false);
         var normalPayload = IdentityPayload(normalConstructor.Attrs.Value.Single(), constructor: true);
         if (normalPayload != new DeclarationIdentityMetadata("constructor", SignatureAllocated: true)
             || !ReferenceEquals(normalConstructor.Params.Value, normalSlots) || !ReferenceEquals(normalSlots[0], normalSlot)
@@ -55,7 +55,7 @@ static partial class RoundtripMetadata
         var owner = new BirClassDefinition { Name = "Probe", Methods = new[] { first, second }, Ctors = new[] { constructor } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
         CompleteMetadata(file, runtimeMode: true);
-        FinalizeDeclarationIdentities(file, runtimeMode: true);
+        FinalizeDeclarationRecords(file, runtimeMode: true);
         var firstPayload = IdentityPayload(first.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity));
         var secondPayload = IdentityPayload(second.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity));
         var constructorPayload = IdentityPayload(constructor.Attrs.Value.Single(), constructor: true);
@@ -172,10 +172,9 @@ static partial class RoundtripMetadata
         CompleteMetadata(file, runtimeMode: false);
         if (!method.RoundtripDeclarationIdentity.HasValue || method.Attrs.Value.Any(a => AttributeName(a) == AKDeclarationIdentity))
             throw new InvalidOperationException("Identity serialized before native annotation selection");
-        FinalizeDeclarationIdentities(file, runtimeMode: false);
         if (!parameter.RoundtripSlot.HasValue || parameter.Attrs.Value.Any(a => AttributeName(a) == SlotMetadataCodec.AttributeName))
             throw new InvalidOperationException("Slot serialized before native annotation selection");
-        FinalizeSlotMetadata(file);
+        FinalizeDeclarationRecords(file, runtimeMode: false);
         ExpectNames(method.Attrs.Value, "Probe.User", AKLateinit, AKTypeParameterBounds, AKInnerConstructorFactory, AKPropertyAccessor, AKFunction, AKDeclarationIdentity);
         ExpectNames(parameter.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(property.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
@@ -231,7 +230,7 @@ static partial class RoundtripMetadata
         var exact = Bottom("exact") with { RetKotlinType = new TypeNode.Fqn("kotlin.Nothing"), Params = new[] { receiver } };
         var file = new BirFileDeclaration { Methods = new[] { fallback, exact } };
         CompleteMetadata(file, runtimeMode: false);
-        FinalizeSlotMetadata(file);
+        FinalizeDeclarationRecords(file, runtimeMode: false);
         if (receiver.Mods.IsPresent || SlotPayload(receiver.Attrs.Value.Single(), SlotMetadataTarget.Parameter)
                 is not { Role: DeclarationSlotRole.ExtensionReceiver, ReceiverFunction: false }
             || SlotPayload(fallback.RetAttrs.Value.Single(), SlotMetadataTarget.Return) is not { Bottom: true, Exact: null }
@@ -255,7 +254,7 @@ static partial class RoundtripMetadata
             new() { Name = "F", RoundtripMetadataPending = true, Params = new[] { structured, residual } },
         } };
         CompleteMetadata(file, runtimeMode: false);
-        FinalizeSlotMetadata(file);
+        FinalizeDeclarationRecords(file, runtimeMode: false);
         var structural = SlotPayload(structured.Attrs.Value.Single(), SlotMetadataTarget.Parameter);
         var flat = SlotPayload(residual.Attrs.Value.Single(), SlotMetadataTarget.Parameter);
         if (structural.ReceiverFunction || structural.ContextCount != 0

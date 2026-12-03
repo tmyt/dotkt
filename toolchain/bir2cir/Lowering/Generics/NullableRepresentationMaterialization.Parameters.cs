@@ -112,6 +112,9 @@ static partial class NullableRepresentationMaterialization
             if (slot.Representation != NullableRepresentationFrame.Role.Ordinary)
                 return new BirTypeParameter { Name = "$" + slot.Representation.ToString().ToLowerInvariant() + slot.SourceIndex };
             var parameter = (BirTypeParameter)source[slot.SourceIndex].DeepClone();
+            // This is the continuation of the same ordinary source row. A
+            // representation companion above deliberately gets no origin.
+            parameter.SlotBinderOrigin = source[slot.SourceIndex].SlotBinderOrigin;
             if (frame.NullableIndices.Contains(slot.SourceIndex)) parameter.Constraints = parameter.Constraints.OrEmpty()
                 .Append(frame.NullableVariable(new TypeNode.Tv(scope, slot.SourceIndex))).ToArray();
             return parameter;

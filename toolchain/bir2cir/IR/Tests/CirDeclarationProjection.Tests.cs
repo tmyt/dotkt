@@ -14,8 +14,7 @@ static partial class CirDeclarationProjection
     static CirFileDeclaration ReadCirFileDeclaration(BirFileDeclaration graph, bool runtimeMode = false)
     {
         RoundtripMetadata.CompleteMetadata(graph, runtimeMode);
-        RoundtripMetadata.FinalizeDeclarationIdentities(graph, runtimeMode);
-        RoundtripMetadata.FinalizeSlotMetadata(graph);
+        RoundtripMetadata.FinalizeDeclarationRecords(graph, runtimeMode);
         var emitted = graph.Types.OrEmpty().Select(TypedCirProjection.TypeName).ToHashSet(StringComparer.Ordinal);
         return new TypedCirProjection(emitted, new BirTypeLowering.PhysicalTypeContext(refBuild: true)).ProjectCirFileDeclaration(graph);
     }

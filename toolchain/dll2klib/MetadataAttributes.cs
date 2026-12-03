@@ -26,10 +26,13 @@ internal sealed class MetadataAttributes
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
     private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
     private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
+    private readonly ConcurrentDictionary<TypeDefinitionHandle, int> _slotOwnerSourceArities = new();
+    private readonly Lazy<MethodDefinitionHandle[]> _slotParameterOwners;
 
     public MetadataAttributes(MetadataReader md)
     {
         _md = md;
+        _slotParameterOwners = new(IndexSlotParameterOwners);
         _dotKtAssembly = HasAssemblyMarker();
         _standardLibrary = HasStandardLibraryMarker();
         if (_dotKtAssembly)
@@ -318,12 +321,47 @@ internal sealed class MetadataAttributes
                 throw new BadImageFormatException("expected (string, byte[]) compiler carrier constructor");
             var sequence = owner.Kind == HandleKind.Parameter ? _md.GetParameter((ParameterHandle)owner).SequenceNumber : 0;
             var payload = Decode(name, attribute.Value);
-            return SlotMetadataCodec.Decode(payload.StringValue!, payload.BytesValue!, SlotMetadataCodec.Target(owner.Kind, sequence));
+            return SlotMetadataCodec.Decode(payload.StringValue!, payload.BytesValue!, SlotMetadataCodec.Target(owner.Kind, sequence),
+                owner.Kind == HandleKind.Parameter
+                    ? occurrence => ResolveSlotSignature((ParameterHandle)owner, sequence, occurrence) : null);
         }
         catch (BadImageFormatException ex)
         {
             throw new InvalidDataException("malformed [KotlinSlotMetadata] carrier: " + ex.Message, ex);
         }
+    }
+
+    private TypeNode ResolveSlotSignature(ParameterHandle parameter, int sequence, SlotSourceOccurrence occurrence)
+    {
+        // Param rows have no declaring-method pointer. Index the ownership
+        // lists once, only if a slot actually references a source signature.
+        var handle = _slotParameterOwners.Value[MetadataTokens.GetRowNumber(parameter)];
+        if (handle.IsNil) throw new FormatException("signature reference has no owning MethodDef");
+        var method = _md.GetMethodDefinition(handle);
+        if (_md.GetString(method.Name) is ".ctor" or ".cctor")
+            throw new FormatException("constructor slot cannot reference a source method signature");
+        if (Has(handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false))
+            throw new FormatException("generated method slot cannot reference a source method signature");
+
+        var physical = _md.GetBlobReader(method.Signature);
+        if (physical.ReadSignatureHeader().IsGeneric) _ = physical.ReadCompressedInteger();
+        var identity = DeclarationIdentity(handle);
+        var type = occurrence.Resolve(identity, physical.ReadCompressedInteger(), sequence);
+        DeclarationIdentityCodec.CheckSignatureVariables(type,
+            identity!.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count,
+            _slotOwnerSourceArities.GetOrAdd(method.GetDeclaringType(), owner =>
+                NullableFrameMetadata.TypeFrame(_md, this, owner)?.SourceArity
+                ?? _md.GetTypeDefinition(owner).GetGenericParameters().Count));
+        return type;
+    }
+
+    private MethodDefinitionHandle[] IndexSlotParameterOwners()
+    {
+        var owners = new MethodDefinitionHandle[_md.GetTableRowCount(TableIndex.Param) + 1];
+        foreach (var method in _md.MethodDefinitions)
+            foreach (var parameter in _md.GetMethodDefinition(method).GetParameters())
+                owners[MetadataTokens.GetRowNumber(parameter)] = method;
+        return owners;
     }
 
     internal void ValidateDeclarationIdentities()

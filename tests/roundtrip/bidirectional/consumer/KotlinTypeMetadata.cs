@@ -1,6 +1,10 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using NUnit.Framework;
 using DotKt.Bir;
@@ -9,11 +13,9 @@ internal static class KotlinTypeMetadata
 {
     internal static JsonElement Read(ParameterInfo parameter)
     {
-        var attribute = parameter.GetCustomAttributesData().Single(value =>
-            value.AttributeType.FullName == SlotMetadataCodec.AttributeName);
-        var target = parameter.Position < 0 ? SlotMetadataTarget.Return : SlotMetadataTarget.Parameter;
-        var type = SlotMetadataCodec.Decode((string)attribute.ConstructorArguments[0].Value!,
-            Content(attribute), target).Exact;
+        using var image = new PEReader(File.OpenRead(parameter.Member.Module.FullyQualifiedName));
+        var type = new MetadataAttributes(image.GetMetadataReader())
+            .Slot(MetadataTokens.EntityHandle(parameter.MetadataToken))?.Exact;
         Assert.That(type, Is.Not.Null, "slot lost its exact source type role");
         return Json(type!);
     }

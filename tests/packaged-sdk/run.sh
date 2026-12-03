@@ -188,7 +188,8 @@ compare_klib_manifest_versions() { # <frontend-klib> <projected-klib>
 REFCHECK="$ROOT/build/verify-packaged-sdk-tool"
 REFCHECK_CODEC_SOURCES=(TypeNode.cs TypeNode.Model.Generated.cs TypeNode.Json.Generated.cs
 	TypeNode.MessagePack.Generated.cs TypeNodeCarrier.cs SlotMetadata.cs BirCarrier.MessagePack.cs
-	IrMessagePack.cs LiteralText.cs BirJson.cs)
+	DeclarationIdentityMetadata.cs NullableRepresentationFrame.cs IrMessagePack.cs LiteralText.cs BirJson.cs
+	../dll2klib/MetadataAttributes.cs ../dll2klib/NullableFrameMetadata.cs)
 # gen_refcheck_src <dir> — write the tool's sources. Kept separate from the build so the cache key can be a
 # hash of the ACTUAL generated files rather than of a text range of this script: a range is not the source
 # (its end delimiter drifts the moment another `}` appears inside), and hashing the files themselves cannot
@@ -208,7 +209,8 @@ EOF
 	done
 	printf '  </ItemGroup>\n</Project>\n' >> "$1/refcheck.csproj"
 	cat > "$1/Program.cs" <<'EOF'
-using System; using System.Linq; using System.Reflection; using DotKt.Bir;
+using System; using System.Linq; using System.Reflection; using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335; using System.Reflection.PortableExecutable;
 // refcheck <dll> <ownerFqn> <memberName> [exactRefs]
 //     -> exit 0 iff the dll declares the requested member (the DECLARATION mode).
 // refcheck --shape <dll> <ownerFqn> <methodName> <slot> <clrTypeFullName> <carrier:0|1|any> [exactRefs]
@@ -296,24 +298,21 @@ class P {
         if (cands.Length == 0) { Console.Error.WriteLine($"refcheck: {a[1]}.{a[2]} not found"); return 1; }
         if (cands.Length > 1) { Console.Error.WriteLine($"refcheck: {a[1]}.{a[2]} is an overload set ({cands.Length}); shape mode needs one declaration"); return 1; }
         var target = cands[0];
-        Type slotType; System.Collections.Generic.IList<CustomAttributeData> attrs;
+        ParameterInfo parameter;
         if (a[3] == "ret") {
             if (target is not MethodInfo mi) { Console.Error.WriteLine("refcheck: `ret` is not a slot of a constructor"); return 1; }
-            slotType = mi.ReturnType; attrs = mi.ReturnParameter.GetCustomAttributesData();
+            parameter = mi.ReturnParameter;
         } else if (a[3].Length > 1 && a[3][0] == 'p' && int.TryParse(a[3].Substring(1), out var pi)) {
             var ps = target.GetParameters();
             if (pi >= ps.Length) { Console.Error.WriteLine($"refcheck: {a[1]}.{a[2]} has {ps.Length} parameter(s), no {a[3]}"); return 1; }
-            slotType = ps[pi].ParameterType; attrs = ps[pi].GetCustomAttributesData();
+            parameter = ps[pi];
         } else { Console.Error.WriteLine($"refcheck: unknown slot '{a[3]}' (expected `ret` or `pN`)"); return 1; }
-        var actual = Render(slotType);
-        var attribute = attrs.SingleOrDefault(x => x.AttributeType.FullName == SlotMetadataCodec.AttributeName);
+        var actual = Render(parameter.ParameterType);
         var carrier = false;
-        if (a[5] != "any" && attribute != null) {
-            var codec = (string)attribute.ConstructorArguments[0].Value;
-            var content = ((System.Collections.Generic.IEnumerable<CustomAttributeTypedArgument>)attribute.ConstructorArguments[1].Value)
-                .Select(value => (byte)value.Value).ToArray();
-            var targetKind = a[3] == "ret" ? SlotMetadataTarget.Return : SlotMetadataTarget.Parameter;
-            carrier = SlotMetadataCodec.Decode(codec, content, targetKind).Erased != null;
+        if (a[5] != "any") {
+            using var image = new PEReader(File.OpenRead(parameter.Member.Module.FullyQualifiedName));
+            carrier = new MetadataAttributes(image.GetMetadataReader())
+                .Slot(MetadataTokens.EntityHandle(parameter.MetadataToken))?.Erased != null;
         }
         var ok = actual == a[4] && (a[5] == "any" || carrier == (a[5] == "1"));
         if (!ok) Console.Error.WriteLine($"refcheck: {a[1]}.{a[2]} slot {a[3]} is [{actual}] carrier={(carrier ? 1 : 0)}; expected [{a[4]}] carrier={a[5]}");

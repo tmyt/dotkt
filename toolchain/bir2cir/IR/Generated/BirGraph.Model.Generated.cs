@@ -11445,6 +11445,7 @@ internal sealed record BirAttribute : BirGraphValue
 
 internal sealed record BirParameter : BirGraphValue
 {
+    internal SlotOccurrenceProof? SlotSourceOrigin { get; set; }
     internal TypeNode? DelegateRestorationType { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<TypeNode> Type { get; set; }
@@ -11581,6 +11582,7 @@ internal sealed record BirParameter : BirGraphValue
     };
     public override BirGraphValue DeepClone() => this with
     {
+        SlotSourceOrigin = null,
         Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
         Mods = Mods.HasValue ? OptionalField<BirModifiers>.Of((BirModifiers)((BirGraphValue)Mods.Value).DeepClone()) : Mods,
         Default = Default.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)Default.Value).DeepClone()) : Default,
@@ -11601,6 +11603,7 @@ internal sealed record BirParameter : BirGraphValue
     {
         var result = this with
         {
+            SlotSourceOrigin = null,
             Type = Type.HasValue ? OptionalField<TypeNode>.Of(CopyType(Type.Value)) : Type,
             Mods = Mods.HasValue ? OptionalField<BirModifiers>.Of((BirModifiers)((BirGraphValue)Mods.Value).DeepClone(born)) : Mods,
             Default = Default.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)Default.Value).DeepClone(born)) : Default,
@@ -12351,6 +12354,7 @@ internal sealed record BirDeclarationPosition : BirGraphValue
 
 internal sealed record BirFunctionDeclaration : BirGraphValue
 {
+    internal SlotOccurrenceProof? SlotSourceOrigin { get; set; }
     internal object? OverrideAdapterGroup { get; set; }
     internal string? SelectedClrAccessorName { get; set; }
     internal string? NativeImportDefaultName { get; set; }
@@ -12740,6 +12744,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     };
     public override BirGraphValue DeepClone() => this with
     {
+        SlotSourceOrigin = null,
         Params = Params.HasValue ? OptionalField<BirParameter[]>.Of(Params.Value.Select(item0 => (BirParameter)((BirGraphValue)item0).DeepClone()).ToArray()) : Params,
         Ret = Ret.HasValue ? OptionalField<TypeNode>.Of(CopyType(Ret.Value)) : Ret,
         Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)((BirGraphValue)item0).DeepClone()).ToArray()) : Body,
@@ -12784,6 +12789,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     {
         var result = this with
         {
+            SlotSourceOrigin = null,
             Params = Params.HasValue ? OptionalField<BirParameter[]>.Of(Params.Value.Select(item0 => (BirParameter)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Params,
             Ret = Ret.HasValue ? OptionalField<TypeNode>.Of(CopyType(Ret.Value)) : Ret,
             Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Body,
@@ -38009,6 +38015,7 @@ internal sealed record BirPhysicalEnumValue : BirGraphValue
 
 internal sealed record BirTypeParameter : BirGraphValue
 {
+    internal SlotBinderOrigin? SlotBinderOrigin { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<bool> Reified { get; set; }
     public OptionalField<string> Variance { get; set; }
@@ -38077,6 +38084,7 @@ internal sealed record BirTypeParameter : BirGraphValue
     };
     public override BirGraphValue DeepClone() => this with
     {
+        SlotBinderOrigin = null,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         Constraints = Constraints.HasValue ? OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => CopyType(item0)).ToArray()) : Constraints,
         ErasedInnerConstraints = ErasedInnerConstraints.HasValue ? OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => CopyType(item0)).ToArray()) : ErasedInnerConstraints,
@@ -38086,6 +38094,7 @@ internal sealed record BirTypeParameter : BirGraphValue
     {
         var result = this with
         {
+            SlotBinderOrigin = null,
             Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             Constraints = Constraints.HasValue ? OptionalField<TypeNode[]>.Of(Constraints.Value.Select(item0 => CopyType(item0)).ToArray()) : Constraints,
             ErasedInnerConstraints = ErasedInnerConstraints.HasValue ? OptionalField<TypeNode[]>.Of(ErasedInnerConstraints.Value.Select(item0 => CopyType(item0)).ToArray()) : ErasedInnerConstraints,

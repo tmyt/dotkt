@@ -20,6 +20,7 @@
     <Compile Include="$(DotKtSharedIrDirectory)/IrMessagePack.cs" Link="IrMessagePack.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/LiteralText.cs" Link="LiteralText.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/../dll2klib/MetadataAttributes.cs" Link="MetadataAttributes.cs" />
+    <Compile Include="$(DotKtSharedIrDirectory)/../dll2klib/NullableFrameMetadata.cs" Link="NullableFrameMetadata.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="MessagePack">

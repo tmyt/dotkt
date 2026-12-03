@@ -436,7 +436,7 @@ static partial class NullableRepresentationDemand
         });
         var stamped = source;
         RoundtripMetadata.CompleteMetadata(stamped, runtimeMode: false);
-        RoundtripMetadata.FinalizeDeclarationIdentities(stamped, runtimeMode: false);
+        RoundtripMetadata.FinalizeDeclarationRecords(stamped, runtimeMode: false);
         var owner = ((BirGraphValue)stamped.Types.Value[0]).ToDom();
         var method = stamped.Methods.Value[0].ToDom();
 
@@ -465,7 +465,7 @@ static partial class NullableRepresentationDemand
         });
         var stripped = runtime;
         RoundtripMetadata.CompleteMetadata(stripped, runtimeMode: true);
-        RoundtripMetadata.FinalizeDeclarationIdentities(stripped, runtimeMode: true);
+        RoundtripMetadata.FinalizeDeclarationRecords(stripped, runtimeMode: true);
         var runtimeOwner = (BirClassDefinition)stripped.Types.Value[0];
         var runtimeMethod = stripped.Methods.Value[0];
         if (runtimeOwner.KotlinSupertypesPre.IsPresent || runtimeOwner.RoundtripSupertypesPre.IsPresent

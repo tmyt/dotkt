@@ -412,6 +412,16 @@ def outputs(root, definitions):
         if info.get("executablePayload"): bases += ["IBirExecutablePayload"]
         if key in {"birClassDefinition", "birInterfaceDefinition", "birEnumDefinition"}: bases += ["IBirTypeDeclaration"]
         model += [f"internal sealed record {name} : " + ", ".join(bases), "{"]
+        # Slot provenance is live custody, not an IR field. An ordinary rewrite
+        # keeps the occurrence; a DeepClone births one unless its owning pass
+        # explicitly transfers the unchanged source slot.
+        slot_proof = {
+            "BirParameter": ("SlotOccurrenceProof", "SlotSourceOrigin"),
+            "BirFunctionDeclaration": ("SlotOccurrenceProof", "SlotSourceOrigin"),
+            "BirTypeParameter": ("SlotBinderOrigin", "SlotBinderOrigin"),
+        }.get(name)
+        if slot_proof:
+            model += [f"    internal {slot_proof[0]}? {slot_proof[1]} {{ get; set; }}"]
         # Live binding facts consumed after physical placement. They are not wire-format BIR fields.
         if name in {"BirCallStatic", "BirCallInstance", "BirConstrainedCall", "BirNewDelegate", "BirNewBoundDelegate"}:
             model += ["    internal override string? SelectedGenericCallable { get; set; }",
@@ -708,6 +718,8 @@ def outputs(root, definitions):
                 prop = member(field)
                 model += [f"        {prop} = {prop}.HasValue ? OptionalField<{cs(value)}>.Of({rewrite(value, prop + '.Value')}) : {prop},"]
         model += ["    };", "    public override BirGraphValue DeepClone() => this with", "    {"]
+        if slot_proof:
+            model += [f"        {slot_proof[1]} = null,"]
         for field, value in fields:
             if is_child(value) or base(value).get("type") == "array" or cs(value) in {"byte[]", "TypeNode"}:
                 prop = member(field)
@@ -715,6 +727,8 @@ def outputs(root, definitions):
         model += ["    };",
                   "    public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)",
                   "    {", "        var result = this with", "        {"]
+        if slot_proof:
+            model += [f"            {slot_proof[1]} = null,"]
         for field, value in fields:
             if is_child(value) or base(value).get("type") == "array" or cs(value) in {"byte[]", "TypeNode"}:
                 prop = member(field)
