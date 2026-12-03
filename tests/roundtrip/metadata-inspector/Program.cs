@@ -23,25 +23,57 @@ const int IsInfixFunctionFlag = 1 << 9;
 // names. Star-projection existential association is metadata-authoritative and does not depend on this spelling.
 const string HoistedMarker = "$companion$";
 
-if (args is ["--klib-function-roles", var rolesKlib])
+if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inheritedKlib])
 {
-    using var archive = ZipFile.OpenRead(rolesKlib);
-    var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
-        .ToArray();
+    using var pe = new PEReader(File.OpenRead(rolesDll));
+    var md = pe.GetMetadataReader();
+    Parameter Slot(string name, int sequence) => md.MethodDefinitions.Select(md.GetMethodDefinition)
+        .Single(method => md.GetString(method.Name) == name).GetParameters().Select(md.GetParameter)
+        .Single(parameter => parameter.SequenceNumber == sequence);
+    void CheckRows(CustomAttributeHandleCollection handles, int contexts)
+    {
+        const string prefix = "DotKt.Runtime.CompilerServices.Kotlin";
+        var rows = handles.Select(md.GetCustomAttribute).ToArray();
+        Require(rows.Count(row => AttributeName(md, row) == prefix + "TypeAttribute") == 1,
+            "expected one exact source type on the CLR slot");
+        Require(!rows.Any(row => AttributeName(md, row) == prefix + "ExtensionFunctionTypeAttribute"),
+            "the CLR slot duplicates the structural receiver");
+        var counts = rows.Where(row => AttributeName(md, row) == prefix + "ContextFunctionTypeAttribute").ToArray();
+        Require(counts.Length == (contexts == 0 ? 0 : 1), "incorrect residual contexts on the CLR slot");
+        if (contexts > 0)
+        {
+            var blob = md.GetBlobReader(counts[0].Value);
+            Require(blob.ReadUInt16() == 1 && blob.ReadInt32() == contexts && blob.ReadUInt16() == 0 && blob.RemainingBytes == 0,
+                "incorrect CLR context count");
+        }
+    }
+    CheckRows(Slot("echoReceiver", 1).GetCustomAttributes(), contexts: 0);
+    CheckRows(Slot("echoReceiver", 0).GetCustomAttributes(), contexts: 0);
+    CheckRows(Slot("makeCtxFn", 0).GetCustomAttributes(), contexts: 1);
+    CheckRows(md.FieldDefinitions.Select(md.GetFieldDefinition).Single(field => md.GetString(field.Name) == "fieldReceiver")
+        .GetCustomAttributes(), contexts: 0);
+
+    static PackageFragment[] Fragments(string path)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        return archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .ToArray();
+    }
+    var fragments = Fragments(rolesKlib);
     Check("applyPanel", f => f.ValueParameter.Single().Type, receiver: true, contexts: 0);
     Check("echoReceiver", f => f.ValueParameter.Single().Type, receiver: true, contexts: 0);
     Check("echoReceiver", f => f.ReturnType, receiver: true, contexts: 0);
     Check("makeCtxFn", f => f.ReturnType, receiver: true, contexts: 1);
     Check("evaluatePlain", f => f.ValueParameter.Single().Type, receiver: false, contexts: 1);
     Check("evaluateRecv", f => f.ValueParameter.Single().Type, receiver: true, contexts: 1);
-    var (inheritedFragment, inherited) = fragments
-        .SelectMany(f => f.Class.Where(c => QualifiedName(f, c.FqName) == "roundtrip.receiverfunctions.InheritedReceiverDefault")
+    var (inheritedFragment, inherited) = Fragments(inheritedKlib)
+        .SelectMany(f => f.Class.Where(c => QualifiedName(f, c.FqName) == "mpp.app.InheritedReceiverDefault")
             .SelectMany(c => c.Function).Select(fn => (Fragment: f, Function: fn)))
         .Single(row => String(row.Fragment, row.Function.Name) == "bounceReceiver");
-    CheckRoles(inheritedFragment, inherited.ValueParameter.Single().Type, receiver: true, contexts: 0,
+    CheckRoles(inheritedFragment, inherited.ValueParameter.Single().Type, receiver: true, contexts: 1,
         position: "InheritedReceiverDefault.bounceReceiver parameter");
-    CheckRoles(inheritedFragment, inherited.ReturnType, receiver: true, contexts: 0,
+    CheckRoles(inheritedFragment, inherited.ReturnType, receiver: true, contexts: 1,
         position: "InheritedReceiverDefault.bounceReceiver return");
     var (panelFragment, preset) = fragments
         .SelectMany(f => f.Class.Where(c => QualifiedName(f, c.FqName) == "roundtrip.receiverfunctions.PanelBuilder")

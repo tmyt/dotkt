@@ -1680,9 +1680,10 @@ lambda still compiled (its one ordinary parameter became the unused implicit `it
 context. `evaluate { this.n }` returned the context's field instead of the receiver's, with no diagnostic anywhere.
 
 So kotc CAPTURES the arity from FIR before fir2ir drops it (`kotc.frontend.ClrContextFnTypes`, keyed by the
-declaration slot's source range) and carries it as the slot fact `ctxFnType` / `retCtxFnType`. bir2cir turns that into
-`[KotlinContextFunctionType(N)]` beside the receiver marker, dll2klib splits the leading N delegate arguments back
-off as contexts in the reference KLIB's function type metadata. It is a
+declaration slot's source range) and carries it as the slot fact `ctxFnType` / `retCtxFnType`. When the selected
+function type lacks the count, bir2cir emits `[KotlinContextFunctionType(N)]`, and dll2klib restores the leading N
+arguments as contexts in the reference KLIB. The selected type's structural receiver supplies its own annotation;
+`[KotlinExtensionFunctionType]` supplies a receiver only when the selected type does not. The context count is a
 SLOT fact rather than a field of the type node because a type node is rebuilt by a dozen lowering passes, any of which
 would drop it — the same reason `suspendFnType` is one.
 

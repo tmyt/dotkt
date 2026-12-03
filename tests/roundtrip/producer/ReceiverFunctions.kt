@@ -31,16 +31,13 @@ val defaultPanel: Panel.() -> Unit = { margin = 9 }
 
 fun echoReceiver(block: Panel.() -> Int): Panel.() -> Int = block
 
+@kotlin.clr.ClrField
+val fieldReceiver: Panel.() -> Int = { margin }
+
 interface ReceiverDefault {
-    fun bounceReceiver(block: Panel.() -> Int): Panel.() -> Int
+    fun bounceReceiver(block: context(roundtrip.ctxparams.Scale) Panel.() -> Int):
+        context(roundtrip.ctxparams.Scale) Panel.() -> Int
 }
-
-private interface HiddenReceiverDefault : ReceiverDefault {
-    override fun bounceReceiver(block: Panel.() -> Int): Panel.() -> Int = block
-}
-
-@Suppress("EXPOSED_SUPER_CLASS")
-class InheritedReceiverDefault : HiddenReceiverDefault
 
 fun overloadedReceiver(
     label: String,
