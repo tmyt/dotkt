@@ -299,7 +299,7 @@ public static class SourceMetadataJson
         string? type = default;
         int occurrence = default;
         bool? pseudoParameterless = default;
-        string[]? pseudoNamedArguments = default;
+        string[]? pseudoArgumentOrder = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -323,16 +323,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 8UL);
                     pseudoParameterless = ReadBoolean(ref reader);
                     break;
-                case "pseudoNamedArguments":
+                case "pseudoArgumentOrder":
                     Seen(ref seen, 16UL);
-                    pseudoNamedArguments = ReadArray(ref reader, ReadString);
+                    pseudoArgumentOrder = ReadArray(ref reader, ReadString);
                     break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 7UL) != 7UL) throw new FormatException();
-        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless, pseudoNamedArguments);
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless, pseudoArgumentOrder);
     }
 
     private static void WriteSourceExternalAnnotationRow(Utf8JsonWriter writer, SourceExternalAnnotationRow value)
@@ -349,11 +349,11 @@ public static class SourceMetadataJson
             writer.WritePropertyName("pseudoParameterless");
             writer.WriteBooleanValue(pseudoParameterless);
         }
-        if (value.PseudoNamedArguments is { } pseudoNamedArguments)
+        if (value.PseudoArgumentOrder is { } pseudoArgumentOrder)
         {
-            writer.WritePropertyName("pseudoNamedArguments");
+            writer.WritePropertyName("pseudoArgumentOrder");
             writer.WriteStartArray();
-            foreach (var item in pseudoNamedArguments)
+            foreach (var item in pseudoArgumentOrder)
             {
                 writer.WriteStringValue(item);
             }

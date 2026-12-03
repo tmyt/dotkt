@@ -127,8 +127,8 @@ internal object SourceMetadataJson {
             sb.append(",\"pseudoParameterless\":")
             sb.append(child)
         }
-        value.pseudoNamedArguments?.let { child ->
-            sb.append(",\"pseudoNamedArguments\":")
+        value.pseudoArgumentOrder?.let { child ->
+            sb.append(",\"pseudoArgumentOrder\":")
             sb.append('[')
             child.forEachIndexed { index, item ->
                 if (index > 0) sb.append(',')
