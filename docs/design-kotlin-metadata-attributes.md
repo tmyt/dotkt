@@ -244,7 +244,7 @@ TYPE-LEVEL carrier:
 
 | carrier | rides | payload |
 |---|---|---|
-| `[KotlinSupertypes(version, bytes)]` | the type's `attrs` | `{base?, interfaces?, bounds?, nullableFrame?}`; source TypeNodes plus declaration-owned generic representation correspondence |
+| `[KotlinSupertypes(version, bytes)]` | the type's `attrs` | `{base?, interfaces?, bounds?, nullableFrame?, variances?}`; source TypeNodes, generic representation correspondence, and variance deltas |
 
 The payload is the same opaque TypeNode encoding every other carrier uses, so no new format is introduced; `bounds`
 maps a TYPE parameter's index to the pre-erasure list of that parameter's upper bounds, which erase for the same
@@ -253,6 +253,10 @@ edge it did not touch is not on the carrier, so the consumer's own projection de
 ordinary type carries nothing at all. dll2klib reads these facts back (`RestoreErasedSupertypes`): `base` replaces
 the single base edge by its declaration role; `interfaces` corrects projected edges by Kotlin classifier identity;
 `bounds` is applied to the type parameter at that index. Physical representation arity does not select source facts.
+
+Variance comes from the selected CLR `GenericParam` flags unless the source slot differs. `bir2cir` compares the
+source slot with the final physical flag using the declaration frame. `variances` keeps only differences, such as
+Kotlin class covariance or an interface whose physical signatures require a CLR-invariant parameter.
 
 The static factory for a projected Kotlin constructor carries `KotlinProjectedConstructor`.
 Its metadata records the number of primary CLR slots, the captured outer prefix, and, in factory

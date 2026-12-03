@@ -1361,9 +1361,10 @@ sealed class Pipeline
         // pending source facts are opaque to the intervening physical binders.
         var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
         var annotationFrames = RoundtripMetadata.CaptureAnnotationFrames(physicalDocuments);
+        var typeVariance = new RoundtripMetadata.PendingTypeVariance();
         foreach (var root in physicalDocuments)
         {
-            RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild);
+            RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild, typeVariance);
             if (_options.SubstituteStdlibBuild)
                 runtimeRepresentationTypes |= RoundtripMetadata.HasRepresentationTypeAssociations(root);
         }
@@ -1448,7 +1449,7 @@ sealed class Pipeline
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
         // Compare against the attributes and declarations that will actually be emitted.
-        RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs);
+        RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs, typeVariance);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         foreach (var root in physicalDocuments)
         {
@@ -1533,7 +1534,9 @@ sealed class Pipeline
             new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
         for (var index = 0; index < pendingOutput.Count; index++)
         {
-            var declaration = delegateDeclarations.IncludeDispatchDelegates(pendingOutput[index].Root, declarations[index]);
+            var source = pendingOutput[index].Root;
+            var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
+                typeVariance.Apply(source, declarations[index], _options.Release));
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
             if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));

@@ -5,7 +5,7 @@ using DotKt.Cir;
 
 static partial class RoundtripMetadata
 {
-    internal static void CompleteMetadata(BirFileDeclaration file, bool runtimeMode)
+    internal static void CompleteMetadata(BirFileDeclaration file, bool runtimeMode, PendingTypeVariance typeVariance = null)
     {
         if (file.RoundtripMetadataPending.OrDefault())
         {
@@ -41,7 +41,7 @@ static partial class RoundtripMetadata
                 Parameters(constructor.Params.OrEmpty());
             }
         }
-        StampTypeHeaders(file, runtimeMode);
+        StampTypeHeaders(file, runtimeMode, typeVariance);
 
         void Methods(BirFunctionDeclaration[] methods)
         {

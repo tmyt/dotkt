@@ -16,6 +16,7 @@ fun isMap(value: Any): Boolean = value is Map<*, *>
 fun castMap(value: Any): Map<String, Any> = value as Map<String, Any>
 
 interface ProjectedMap<K, out V> : Map<K, V>
+interface MixedProjectedMap<K, out V, in T> : Map<K, V> { fun observe(value: T) }
 
 interface CovariantSource<out T> { fun read(): T }
 interface ContravariantSink<in T> { fun accept(value: T) }

@@ -24,6 +24,7 @@ sealed class SourceTypeFacts
     internal NullableRepresentationFrame NullableFrame { get; }
     internal IReadOnlyDictionary<int, string> Variances { get; }
     internal bool IsBoundsOnly => order.Length == 1 && order[0] == Part.Bounds;
+    internal bool IsEmpty => order.Length == 0;
 
     internal SourceTypeFacts(IReadOnlyDictionary<int, TypeNode[]> bounds)
         : this(null, null, bounds, new[] { Part.Bounds }) { }
@@ -84,6 +85,15 @@ sealed class SourceTypeFacts
         foreach (var pair in additions) merged.TryAdd(pair.Key, pair.Value);
         return new SourceTypeFacts(Base, Interfaces, Bounds,
             order.Contains(Part.Variances) ? order : order.Append(Part.Variances).ToArray(), NullableFrame, merged, interfaceAliasTargets);
+    }
+
+    internal SourceTypeFacts RetainVariances(Func<int, string, bool> retain)
+    {
+        var remaining = Variances.Where(pair => retain(pair.Key, pair.Value)).ToDictionary();
+        if (remaining.Count == Variances.Count) return this;
+        return new SourceTypeFacts(Base, Interfaces, Bounds,
+            remaining.Count == 0 ? order.Where(part => part != Part.Variances).ToArray() : order,
+            NullableFrame, remaining, interfaceAliasTargets);
     }
 
     // Capturing an owner changes the source-index correspondence itself. Unlike

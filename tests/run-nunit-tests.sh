@@ -484,6 +484,10 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		producer_dll="$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll"
 		producer_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"
+		if ! dotnet "$METADATA_INSPECTOR_DLL" --source-variance "$producer_dll" \
+			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/ref/RoundtripProducer.dll" "$producer_klib"; then
+			echo "  SOURCE VARIANCE DELTA FAIL"; rc=1
+		fi
 		if ! python3 "$ROOT/tests/roundtrip/assert-fragment-constant.py" \
 			"$ROOT/toolchain/kotc/build/install/kotc/bin/kotc" \
 			"$ROOT/build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib" "$producer_klib" \
