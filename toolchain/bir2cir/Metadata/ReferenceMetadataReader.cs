@@ -109,7 +109,6 @@ static class ReferenceMetadataReader
     const string KotlinPropertyAccessorAttr = "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute";
     const string KotlinSourceMethodAttr = "DotKt.Runtime.CompilerServices.KotlinSourceMethodAttribute";
     const string KotlinInnerConstructorFactoryAttr = "DotKt.Runtime.CompilerServices.KotlinInnerConstructorFactoryAttribute";
-    const string KotlinDeclarationIdentityAttr = DeclarationIdentityCodec.AttributeName;
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
     const string KotlinExtensionCoreAttr = "DotKt.Runtime.CompilerServices.KotlinExtensionCoreAttribute";
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
@@ -971,9 +970,7 @@ static class ReferenceMetadataReader
             HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedConstructor, HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedMethod, HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(
-            KotlinDeclarationIdentityAttr,
-            HandleKind.MethodDefinition);
+        attrs.ValidateDeclarationIdentities();
         attrs.ValidateCarrierTargets(
             KotlinLateinitStateAttr,
             HandleKind.MethodDefinition);
@@ -1005,7 +1002,6 @@ static class ReferenceMetadataReader
                 using (attrs.CarrierDocument(method, KotlinPropertyAccessorAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinSourceMethodAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinInnerConstructorFactoryAttr)) { }
-                _ = attrs.DeclarationIdentity(method);
             }
             foreach (var field in type.GetFields())
                 using (attrs.CarrierDocument(field, KotlinCompanionExtensionAttr)) { }
@@ -2087,12 +2083,17 @@ static class ReferenceMetadataReader
             || carrier.ConstructorArguments[1].ArgumentType.FullName != "System.Byte[]"
             || carrier.ConstructorArguments[0].Value is not string codec)
             throw new InvalidDataException("expected (string, byte[]) [KotlinDeclarationIdentity] carrier");
-        var identity = DeclarationIdentityCodec.Decode(codec, ReadByteArrayArg(carrier.ConstructorArguments[1]),
+        byte[] content;
+        try { content = ReadByteArrayArg(carrier.ConstructorArguments[1]); }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or NullReferenceException)
+        { throw new InvalidDataException("malformed trusted [KotlinDeclarationIdentity] content", ex); }
+        var identity = DeclarationIdentityCodec.Decode(codec, content,
             declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0, declaration.Name == ".ctor");
         return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
             identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
     }
+
     internal static NullableRepresentationFrame ReadNullableFrame(JsonNode node, int physicalArity)
     {
         var frame = NullableRepresentationFrame.Read(node);

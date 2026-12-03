@@ -1584,9 +1584,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute",
             HandleKind.TypeDefinition);
-        _attrs.ValidateCarrierTargets(
-            DeclarationIdentityCodec.AttributeName,
-            HandleKind.MethodDefinition);
+        _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinTypeParameterBoundsAttribute",
             HandleKind.MethodDefinition);
@@ -6218,6 +6216,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.ConstructorPrimary);
     }
+
+    /// `isStatic` is the caller's, because the two call sites read it from different places: a CLASS member accessor
+    /// is a Kotlin static exactly when its CLR accessor is static (a `companion { }` property), while a FILE-FACADE
+    /// accessor is static only when the trusted companion-extension carrier says so — every ordinary top-level
+    /// property has a static accessor and is not a static declaration.
     private Property KotlinAccessorProperty(
         TypeDefinitionHandle owner,
         PropertyDefinitionHandle propertyHandle,

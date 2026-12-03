@@ -286,6 +286,8 @@ not this fact: function-signature modifiers have their own bridge owner and must
 
 Actual source constructors also carry `constructorPrimary: true|false` in this same identity payload, retaining
 `IrConstructor.isPrimary` through both reference and runtime DLLs. The false value is explicit, not absence.
+The flag determines Kotlin metadata's secondary-constructor bit; ordinary native CLR constructors without Kotlin
+primary semantics are secondary.
 
 The identity payload is a typed MessagePack map with integer keys: 0 ID, 1 distinct source name,
 2 signature allocation, 3 primary-constructor flag, 4 semantic signature, 5 reified indices,
@@ -295,8 +297,8 @@ digits is encoded as 32 binary bytes and restored verbatim at lookup. Other IDs 
 IR string representation. Source-callable records, inline bodies and KLIB annotations still
 refer to the same decoded ID. Native annotation site matching uses the original declaration
 facts before this payload is packed; it does not decode a provisional attribute.
-It is consumed by dll2klib when setting Kotlin metadata's secondary-constructor bit; ordinary native CLR
-constructors without Kotlin primary semantics are secondary. For a native CLR attribute, annotation applications
+
+For a native CLR attribute, annotation applications
 use the first public instance constructor in metadata order (the `UnmanagedType` overload for `MarshalAsAttribute`).
 Only that constructor exposes writable named members; without a public constructor there is no annotation primary.
 Positional annotation arguments bind only to that constructor's fixed parameters. A projected CLR field or

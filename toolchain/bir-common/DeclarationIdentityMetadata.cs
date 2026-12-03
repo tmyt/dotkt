@@ -100,6 +100,11 @@ internal static class DeclarationIdentityCodec
             CheckIndices(reflected, sourceArity);
             if (reflected is { Length: > 0 } && (witness is null || reflected.Except(witness).Any()))
                 throw new FormatException("reflected type witness has no method argument");
+            if (signature is { } semantic)
+            {
+                CheckMethodVariables(semantic.ReturnType, sourceArity);
+                foreach (var parameter in semantic.Parameters) CheckMethodVariables(parameter, sourceArity);
+            }
             return new(id, name, allocated, primary, signature, reified, witness, reflected, frame);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
@@ -189,6 +194,41 @@ internal static class DeclarationIdentityCodec
     {
         if (values is not null && (values.Any(i => i < 0 || i >= arity) || values.Distinct().Count() != values.Length))
             throw new FormatException("invalid source parameter index");
+    }
+
+    private static void CheckMethodVariables(TypeNode? type, int arity)
+    {
+        switch (type)
+        {
+            case TypeNode.Tv { Scope: "method" } variable when (uint)variable.I >= (uint)arity:
+                throw new FormatException("semantic signature uses a variable outside the source method frame");
+            case TypeNode.Fqn { Args: { } arguments }:
+                foreach (var argument in arguments) CheckMethodVariables(argument, arity);
+                break;
+            case TypeNode.Fn function:
+                CheckMethodVariables(function.Ret, arity);
+                CheckMethodVariables(function.Recv, arity);
+                foreach (var parameter in function.Params) CheckMethodVariables(parameter, arity);
+                if (function.Ctx is { } contexts)
+                    foreach (var context in contexts) CheckMethodVariables(context, arity);
+                break;
+            case TypeNode.FnPtr pointer:
+                // A generic pointer signature has its own method binder.
+                var pointerArity = pointer.GenericArity > 0 ? pointer.GenericArity : arity;
+                CheckMethodVariables(pointer.Ret, pointerArity);
+                foreach (var parameter in pointer.Params) CheckMethodVariables(parameter, pointerArity);
+                break;
+            case TypeNode.Mod modifier:
+                CheckMethodVariables(modifier.M, arity);
+                CheckMethodVariables(modifier.Of, arity);
+                break;
+            case TypeNode.Array array: CheckMethodVariables(array.Elem, arity); break;
+            case TypeNode.ByRef reference: CheckMethodVariables(reference.Of, arity); break;
+            case TypeNode.Ptr pointer: CheckMethodVariables(pointer.Of, arity); break;
+            case TypeNode.Nullable nullable: CheckMethodVariables(nullable.Of, arity); break;
+            case TypeNode.Oblivious oblivious: CheckMethodVariables(oblivious.Of, arity); break;
+            case TypeNode.Projection projection: CheckMethodVariables(projection.Of, arity); break;
+        }
     }
 
     private static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)

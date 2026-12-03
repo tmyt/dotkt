@@ -155,6 +155,13 @@ if (args.Length == 5 && args[0] == "--declaration-annotations")
     return;
 }
 
+if (args is ["--ordered-witness-annotation", var witnessDll, var witnessKlib])
+{
+    DeclarationAnnotationInspector.VerifyWitnessSite(witnessDll, witnessKlib);
+    Console.WriteLine("Native parameter annotation restored with two hidden witnesses: OK");
+    return;
+}
+
 if (args is ["--linked-reference-annotations", var linkedDll, var linkedKlib])
 {
     DeclarationAnnotationInspector.VerifyLinkedReferences(linkedDll, linkedKlib);

@@ -266,6 +266,20 @@ internal sealed class MetadataAttributes
         return _identities.GetOrAdd(method, ReadIdentity);
     }
 
+    internal void ValidateDeclarationIdentities()
+    {
+        const string name = DeclarationIdentityCodec.AttributeName;
+        if (!DefinesTrustedCarrier(name)) return;
+        foreach (var handle in _md.CustomAttributes)
+        {
+            var row = _md.GetCustomAttribute(handle);
+            if (!IsExactTrustedCarrier(row, name)) continue;
+            if (row.Parent.Kind != HandleKind.MethodDefinition)
+                throw new InvalidDataException($"trusted [{name}] must annotate a MethodDefinition metadata target, not {row.Parent.Kind}");
+            _ = DeclarationIdentity((MethodDefinitionHandle)row.Parent);
+        }
+    }
+
     private DeclarationIdentityMetadata? ReadIdentity(MethodDefinitionHandle method)
     {
         const string name = DeclarationIdentityCodec.AttributeName;

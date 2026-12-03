@@ -99,10 +99,26 @@ static partial class RoundtripMetadata
             [0x81, 0, 0xc4, 1, 0],                    // wrong bin length
             [0x82, 0, 0xa1, 0x61, 0, 0xa1, 0x62],   // duplicate identity
             [0x81, 0, 0xa1, 0x61, 0xc0],           // trailing value
+            [0x82, 0, 0xa1, 0x61, 9, 0xc3],         // unknown key
         })
+            MustReject(malformed, 0);
+
+        var sourceVariable = new TypeNode.Tv("method", 0);
+        var companion = new TypeNode.Tv("method", 1);
+        var framed = new DeclarationIdentityMetadata(id,
+            Signature: new([], new TypeNode.Fn(false, sourceVariable, [sourceVariable])),
+            NullableFrame: new NullableRepresentationFrame(1, [0]));
+        MustReject(DeclarationIdentityCodec.Encode(framed with {
+            Signature = new([], new TypeNode.Fn(false, sourceVariable, [companion]))
+        }), 2);
+        MustReject(DeclarationIdentityCodec.Encode(framed with { ConstructorPrimary = false }), 2);
+        MustReject(DeclarationIdentityCodec.Encode(framed), 2, constructor: true);
+        MustReject(DeclarationIdentityCodec.Encode(framed with { ReflectedWitness = [0] }), 2);
+
+        static void MustReject(byte[] bytes, int arity, bool constructor = false)
         {
-            try { DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, malformed, 0, constructor: false); }
-            catch (InvalidDataException) { continue; }
+            try { DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, bytes, arity, constructor); }
+            catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Malformed current declaration record was accepted");
         }
     }

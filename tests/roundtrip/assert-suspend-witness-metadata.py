@@ -12,8 +12,13 @@ expected = {
     "matches": 2,
     "delayedTypeCheck": 3,
     "witnessFreeCheck": 1,
+    "orderedWitnessCheck": 2,
 }
 seen = set()
+witness_indices = {
+    "witnessFreeCheck": [],
+    "orderedWitnessCheck": [0, 1],
+}
 
 
 def declarations(owner):
@@ -40,10 +45,10 @@ for method in declarations(document):
             continue
         assert name not in seen, (name, "Duplicate public declaration")
         seen.add(name)
-        assert identity["reified"] == [1], (name, identity)
-        witnesses = [] if name == "witnessFreeCheck" else [1]
+        assert identity["reified"] == ([0, 1] if name == "orderedWitnessCheck" else [1]), (name, identity)
+        witnesses = witness_indices.get(name, [1])
         assert identity.get("nullableWitness", []) == witnesses, (name, identity)
-        assert not identity.get("reflectedWitness"), (name, "is-only operations do not request a KType")
+        assert identity.get("reflectedWitness", []) == ([1] if name == "orderedWitnessCheck" else []), (name, identity)
         assert len(identity["signature"]["params"]) == expected[name], (name, identity)
         assert len(method["params"]) == expected[name] + len(witnesses), (name, method["params"])
         if witnesses:
@@ -77,7 +82,9 @@ def objects(node):
             yield from objects(child)
 
 
-cold_names = {name + "$dotkt_suspend": name for name in expected}
+# The ordered mixed-witness case is a declaration roundtrip: its call-side
+# coverage is independent of the published parameter and annotation layout.
+cold_names = {name + "$dotkt_suspend": name for name in expected if name != "orderedWitnessCheck"}
 called = set()
 for call in objects(consumer):
     if call.get("k") not in ("callStatic", "callInstance"):
@@ -86,7 +93,7 @@ for call in objects(consumer):
     if name is None:
         continue
     called.add(name)
-    witness_count = 0 if name == "witnessFreeCheck" else 1
+    witness_count = len(witness_indices.get(name, [1]))
     parameter_count = expected[name] + witness_count + 1
     assert len(call["args"]) == parameter_count, (name, call)
     target = call["memberRef"]
@@ -103,5 +110,5 @@ for call in objects(consumer):
             ],
         }
     assert target["parameterTypes"][-1]["name"] == "kotlin.coroutines.Continuation$star"
-assert called == set(expected), (called, "Cross-DLL cold calls must actually be exercised")
+assert called == set(cold_names.values()), (called, "Cross-DLL cold calls must actually be exercised")
 print("Suspend Task bridges retain source reified indices and hidden witness metadata")
