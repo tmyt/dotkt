@@ -31,7 +31,10 @@ internal static class OverloadPriorityInspector
             if (identities.Length == 0) continue;
             Require(identities.Length == 1, "duplicate declaration identity");
             using var identity = JsonPayload(metadata, identities[0]);
-            var name = identity.RootElement.GetProperty("name").GetString()!;
+            var clrName = metadata.GetString(method.Name);
+            var name = identity.RootElement.TryGetProperty("name", out var sourceName) ? sourceName.GetString()! : clrName;
+            Require(!identity.RootElement.TryGetProperty("name", out _) || name != clrName,
+                "declaration identity duplicates the MethodDef name");
             if (name is ".ctor" or ".cctor" || name.Contains('$')) continue;
             var parameters = identity.RootElement.TryGetProperty("signature", out var signature)
                 ? signature.GetProperty("params").EnumerateArray().ToArray() : [];

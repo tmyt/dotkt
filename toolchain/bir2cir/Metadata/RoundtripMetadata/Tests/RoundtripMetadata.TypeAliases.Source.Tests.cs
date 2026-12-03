@@ -46,6 +46,40 @@ static partial class RoundtripMetadata
                 || presence.HasValue && !ReferenceEquals(empty.AssemblyAttrs.Value, presence.Value))
                 throw new InvalidOperationException("Empty aliases changed assembly attribute presence");
         }
+        var rawImport = new SourceAnnotation(new("System.Runtime.InteropServices", [], "DllImportAttribute"), []);
+        var unrelated = new SourceAnnotation(new("sample", [], "DllImportAttribute"), []);
+        var parameterMarker = new SourceAnnotation(new("sample", [], "ParameterMarker"), []);
+        SourceDeclarationAnnotations Annotations(string id, params SourceAnnotation[] apps) =>
+            new([new SourceAnnotationSite("declaration", apps)], DeclarationId: id);
+        var native = new BirFileDeclaration {
+            SourceCallables = new[] { new SourceCallable("import-with-sibling", "imported", 0,
+                [], [], [], [new SourceValueParameter("source", 0, expanded, [parameterMarker])],
+                expanded, [rawImport, unrelated], []) },
+            DeclarationAnnotations = new[] {
+                Annotations("import-only", rawImport),
+                Annotations("import-with-sibling", rawImport, unrelated),
+                Annotations("different-declaration", rawImport),
+            },
+        };
+        FreezeSourceDeclarations(native, new HashSet<string> { "import-only", "import-with-sibling" });
+        var callableAttribute = native.AssemblyAttrs.Value.Single(attribute => AttributeName(attribute) == AKSourceCallable);
+        var projected = BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
+            ((BirOpaqueBytes)callableAttribute.Args.Value[1]).Bytes.Value,
+            SourceMetadataJson.ReadCallable, SourceMetadataMessagePack.ReadCallable);
+        if (projected.DeclarationId != "import-with-sibling"
+            || !SourceMetadataDataEquality.Equal(projected.Annotations.Single(), unrelated)
+            || !SourceMetadataDataEquality.Equal(projected.ValueParameters.Single().Annotations.Single(), parameterMarker))
+            throw new InvalidOperationException("Pre-plugin import metadata must retain unrelated declaration and parameter annotations");
+        var remaining = native.AssemblyAttrs.Value.Where(attribute => AttributeName(attribute) == AKSourceAnnotations).Select(attribute =>
+            BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
+                ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value,
+                SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations)).ToArray();
+        if (native.DeclarationAnnotations.IsPresent || remaining.Length != 2
+            || remaining[0].DeclarationId != "import-with-sibling"
+            || remaining[0].Sites.Single().Annotations.Single().Classifier.PackageName != "sample"
+            || remaining[1].DeclarationId != "different-declaration"
+            || remaining[1].Sites.Single().Annotations.Single().Classifier.PackageName != "System.Runtime.InteropServices")
+            throw new InvalidOperationException("Native import must replace the source annotation only on the exact imported declaration");
         Console.WriteLine("[typed typealias freeze] self-test OK (carrier bytes, declaration order, presence and source consumption)");
     }
 }

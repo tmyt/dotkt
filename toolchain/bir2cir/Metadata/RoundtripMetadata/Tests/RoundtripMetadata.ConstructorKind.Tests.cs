@@ -41,7 +41,7 @@ static partial class RoundtripMetadata
                 var payload = AttributePayload(constructors[index].Attrs.Value.Single());
                 if (payload["constructorPrimary"]?.GetValue<bool>() != (index == 0)
                     || constructors[index].RoundtripDeclarationIdentity.IsPresent
-                    || payload["name"]?.GetValue<string>() != ".ctor")
+                    || payload.AsObject().ContainsKey("name"))
                     throw new InvalidOperationException("Reference/runtime constructor metadata lost the exact source classification");
             }
         }

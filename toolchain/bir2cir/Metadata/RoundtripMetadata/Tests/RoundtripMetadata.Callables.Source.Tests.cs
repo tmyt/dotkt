@@ -27,6 +27,7 @@ static partial class RoundtripMetadata
         first.Mods = new BirModifiers();
         first.RoundtripSuspend = true;
         var second = RuntimeMethod("second", "Probe.Second");
+        second.Name = "overloaded$allocated";
         var slots = first.Params.Value;
         var signature = slots[0].Type.Value;
         var constructorSlot = new BirParameter { Name = "value", Type = signature };
@@ -43,8 +44,8 @@ static partial class RoundtripMetadata
             new BirClassDefinition { Name = "Probe.Normal", Kind = "class", Ctors = new[] { normalConstructor } },
         } }, runtimeMode: false);
         var normalPayload = AttributePayload(normalConstructor.Attrs.Value.Single());
-        if (normalPayload["id"].GetValue<string>() != "constructor" || normalPayload["name"].GetValue<string>() != ".ctor"
-            || normalPayload["signatureAllocation"].GetValue<bool>() != true || normalPayload.AsObject().Count != 3
+        if (normalPayload["id"].GetValue<string>() != "constructor" || normalPayload.AsObject().ContainsKey("name")
+            || normalPayload["signatureAllocation"].GetValue<bool>() != true || normalPayload.AsObject().Count != 2
             || !ReferenceEquals(normalConstructor.Params.Value, normalSlots) || !ReferenceEquals(normalSlots[0], normalSlot)
             || !ReferenceEquals(normalSlot.Type.Value, normalSignature) || normalConstructor.RoundtripDeclarationIdentity.IsPresent
             || normalConstructor.RoundtripMetadataPending.IsPresent)
@@ -56,7 +57,10 @@ static partial class RoundtripMetadata
         var secondPayload = AttributePayload(second.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity));
         var constructorPayload = AttributePayload(constructor.Attrs.Value.Single());
         if (firstPayload["id"].GetValue<string>() != "first" || secondPayload["id"].GetValue<string>() != "second"
-            || firstPayload.AsObject().Count != 3 || secondPayload.AsObject().Count != 2
+            || firstPayload.AsObject().Count != 2 || firstPayload.AsObject().ContainsKey("name")
+            || secondPayload.AsObject().Count != 2 || secondPayload["name"].GetValue<string>() != "overloaded"
+            || ReferenceMetadataReader.ParseDeclarationIdentityPayload(firstPayload.AsObject(), 0, "overloaded").Name != "overloaded"
+            || ReferenceMetadataReader.ParseDeclarationIdentityPayload(secondPayload.AsObject(), 0, "overloaded$allocated").Name != "overloaded"
             || !ReferenceEquals(first, ReferenceMetadataIndex.SelectDeclarationTwin(new[] { second, first },
                 method => AttributePayload(method.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))["id"].GetValue<string>(), "first"))
             || !ReferenceEquals(first.Params.Value, slots) || !ReferenceEquals(slots[0].Type.Value, signature)
@@ -105,9 +109,14 @@ static partial class RoundtripMetadata
             KotlinType = sourceType, NullableGeneric = sourceType, SuspendFnType = sourceType, NullableFlags = new[] { 1 }, Attrs = new[] { user } };
         var field = new BirFieldDeclaration { RoundtripMetadataPending = true, Name = "f", Type = sourceType, ReadOnly = true,
             KotlinType = sourceType, NullableGeneric = sourceType, SuspendFnType = sourceType, NullableFlags = new[] { 1 }, Attrs = new[] { user } };
+        var initOnlyField = new BirFieldDeclaration { RoundtripMetadataPending = true, Name = "nativeReadonly",
+            Type = sourceType, ReadOnly = true, InitOnly = true };
+        var literalField = new BirFieldDeclaration { RoundtripMetadataPending = true, Name = "nativeLiteral",
+            Type = new TypeNode.Fqn("System.Int32"), ReadOnly = true, Constant = new BirLiteral.IntegerLiteral(1) };
         var methods = new[] { method, late };
         var file = new BirFileDeclaration { RoundtripMetadataPending = true, FileClass = "Probe", Methods = methods,
-            Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "Probe.Owner", Kind = "class", Methods = Array.Empty<BirFunctionDeclaration>(), Fields = new[] { field } } },
+            Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "Probe.Owner", Kind = "class", Methods = Array.Empty<BirFunctionDeclaration>(),
+                Fields = new[] { field, initOnlyField, literalField } } },
             Properties = new[] { property } };
         var encoded = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(encoded)) file.WriteJson(writer);
@@ -119,6 +128,8 @@ static partial class RoundtripMetadata
         ExpectNames(parameter.Attrs.Value, ANullable, AKType, AKSuspendFn, AKNullableGen, "Probe.User", AKCtxFnType, AKCtxParam, AKExtReceiver, AKCollIdentity);
         ExpectNames(property.Attrs.Value, ANullable, AKSuspendFn, AKType, AKNullableGen, "Probe.User");
         ExpectNames(field.Attrs.Value, ANullable, AKReadOnly, AKType, AKSuspendFn, AKNullableGen, "Probe.User");
+        if (initOnlyField.Attrs.OrEmpty().Length != 0 || literalField.Attrs.OrEmpty().Length != 0)
+            throw new InvalidOperationException("CLR readonly fields must not duplicate their flags with a Kotlin carrier");
         ExpectNames(method.RetAttrs.Value, "Probe.User", AKType, ANullable, AKSuspendFn, AKCtxFnType, AKNothing, AKNullableGen, AKCollIdentity);
         if (!ReferenceEquals(method.RetAttrs.Value[0], user))
             throw new InvalidOperationException("Callable metadata replaced an existing return attribute");

@@ -2,6 +2,8 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Text.Json.Nodes;
+using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 if (args.Length is < 2 or > 5)
@@ -47,6 +49,27 @@ static void VerifyDll(string path)
     using var stream = File.OpenRead(path);
     using var pe = new PEReader(stream);
     var metadata = pe.GetMetadataReader();
+    foreach (var handle in metadata.GetAssemblyDefinition().GetCustomAttributes())
+    {
+        var attr = metadata.GetCustomAttribute(handle);
+        if (attr.Constructor.Kind != HandleKind.MethodDefinition) continue;
+        var type = metadata.GetTypeDefinition(metadata.GetMethodDefinition((MethodDefinitionHandle)attr.Constructor).GetDeclaringType());
+        var carrier = metadata.GetString(type.Name);
+        if (metadata.GetString(type.Namespace) != "DotKt.Runtime.CompilerServices" ||
+            carrier is not ("KotlinSourceAnnotationsAttribute" or "KotlinSourceCallableAttribute")) continue;
+        var blob = metadata.GetBlobReader(attr.Value);
+        Require(blob.ReadUInt16() == 1, "malformed Kotlin annotation carrier");
+        var codec = blob.ReadSerializedString() ?? throw new InvalidDataException("missing annotation codec");
+        var payload = BirCarrier.DecodeMetadata(codec, blob.ReadBytes(blob.ReadInt32()));
+        var applications = carrier == "KotlinSourceCallableAttribute"
+            ? (payload["annotations"] as JsonArray)?.OfType<JsonObject>() ?? []
+            : ((JsonArray)payload["sites"]!).OfType<JsonObject>()
+                .Where(site => site["site"]?.GetValue<string>() == "declaration")
+                .SelectMany(site => ((JsonArray)site["annotations"]!).OfType<JsonObject>());
+        Require(!applications.Any(app => app["classifier"]?["name"]?.GetValue<string>() == "DllImportAttribute" &&
+            app["classifier"]?["packageName"]?.GetValue<string>() == "System.Runtime.InteropServices"),
+            "DllImport settings were redundantly published in source annotation metadata");
+    }
     var actual = new Dictionary<string, (int Import, int Impl)>(StringComparer.Ordinal);
     foreach (var handle in metadata.MethodDefinitions)
     {

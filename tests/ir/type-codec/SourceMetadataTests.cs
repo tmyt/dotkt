@@ -2,10 +2,11 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using DotKt.Bir;
+using DotKt.Cir;
 
 internal static class SourceMetadataTests
 {
-    public static void Run(string reportPath)
+    public static void Run(string reportPath, string compileReferences)
     {
         MessagePackBoundaryTests.Run();
         var report = XDocument.Load(reportPath);
@@ -24,40 +25,34 @@ internal static class SourceMetadataTests
             Equal(expected, Write(Read(Reverse(expected).ToJsonString())));
             Equal(expected, Write(MessagePackBoundaryTests.Read(MessagePackBoundaryTests.Encode(Reverse(expected)))));
 
-            // Exercise the actual production input boundary and freezer, not a second codec copy.
-            var tool = typeof(SourceTypeAlias).Assembly;
+            // Inspect finished CIR. Physical lowering may still replace source facts with native CLR facts.
             var input = new JsonObject {
                 ["fileClass"] = "SourceMetadataProbeKt",
                 ["fields"] = new JsonArray(), ["methods"] = new JsonArray(), ["properties"] = new JsonArray(),
                 ["types"] = new JsonArray(), ["refTypes"] = new JsonArray(),
                 ["typeAliases"] = new JsonArray(expected.DeepClone()),
             };
-            var inputPath = Path.Combine(Path.GetTempPath(), "dotkt-source-metadata-" + Guid.NewGuid() + ".bir.json");
-            object root;
+            var probe = Directory.CreateTempSubdirectory("dotkt-source-metadata-");
+            var inputPath = Path.Combine(probe.FullName, "SourceMetadataProbe.bir.json");
+            AttributeApplication carrier;
             try
             {
                 File.WriteAllBytes(inputPath, Encoding.UTF8.GetBytes(input.ToJsonString()));
-                var load = tool.GetType("Pipeline", true)!.GetMethod("LoadBirFiles",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-                var references = tool.GetType("ReferenceMetadataIndex", true)!.GetMethod("Build")!
-                    .Invoke(null, [Array.Empty<string>(), false])!;
-                var module = load.Invoke(null, [new[] { inputPath }, false, false, true, references])!;
-                var loaded = (System.Collections.IEnumerable)module.GetType().GetProperty("Files")!.GetValue(module)!;
-                var file = loaded.Cast<object>().Single();
-                root = file.GetType().GetProperty("Root")!.GetValue(file)!;
+                var args = new[] { probe.FullName, "--cir-format=msgpack", "--compile-refs", compileReferences, inputPath };
+                if (typeof(SourceTypeAlias).Assembly.EntryPoint!.Invoke(null, [args]) is not 0)
+                    throw new Exception("Source metadata probe failed to lower");
+                carrier = Directory.EnumerateFiles(probe.FullName, "*.cir.msgpack")
+                    .Select(CirFileCodec.Read).Where(file => file.AssemblyAttrs.HasValue)
+                    .SelectMany(file => file.AssemblyAttrs.Value)
+                    .Single(attribute => attribute.Attr is TypeNode.Fqn {
+                        Name: "DotKt.Runtime.CompilerServices.KotlinTypeAliasAttribute",
+                    });
             }
-            finally { File.Delete(inputPath); }
-            // Inspect the actual continuing records. Internal graph types are
-            // accessed through the same reflection boundary as the loader;
-            // serializing them would hide another stale DOM assumption.
-            var attributes = FieldValue<Array>(root, "AssemblyAttrs");
-            if ((bool)Field(Field(root, "TypeAliases"), "IsPresent") || attributes.Length != 1)
-                throw new Exception("Source declarations leaked into physical traversal or lost their assembly carrier");
-            var arguments = FieldValue<Array>(attributes.GetValue(0)!, "Args");
-            if (FieldValue<BirLiteral>(arguments.GetValue(0)!, "Value") is not BirLiteral.TextLiteral codec
-                || codec.Value != BirCarrier.MessagePackV1)
+            finally { probe.Delete(recursive: true); }
+            if (carrier.Args is not [AttributeArgument.TextValue codec, AttributeArgument.BytesValue bytes]
+                || codec.Value is not (BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1))
                 throw new Exception("Source alias carrier is not actually binary");
-            var decoded = BirCarrier.DecodeBody(codec.Value, FieldValue<byte[]>(arguments.GetValue(1)!, "Bytes"),
+            var decoded = BirCarrier.DecodeBody(codec.Value, bytes.Bytes,
                 SourceMetadataJson.Read, SourceMetadataMessagePack.Read);
             Equal(expected, Write(decoded));
             var binary = BirCarrier.EncodeBody(BirCarrier.MessagePackV1, source,
@@ -185,9 +180,6 @@ internal static class SourceMetadataTests
         }) MessagePackBoundaryTests.Reject(() => BirCarrier.DecodeBody(BirCarrier.JsonV1,
             Encoding.UTF8.GetBytes(malformed), LiteralText.ReadJson, IrMessagePack.ReadString));
     }
-
-    static object Field(object value, string name) => value.GetType().GetProperty(name)!.GetValue(value)!;
-    static T FieldValue<T>(object value, string name) => (T)Field(Field(value, name), "Value");
 
     static SourceTypeAlias Read(string json) => BirCarrier.DecodeBody(BirCarrier.JsonV1,
         Encoding.UTF8.GetBytes(json), SourceMetadataJson.Read);

@@ -24,7 +24,7 @@ root = json.load(open(sys.argv[1], encoding="utf-8"))
 owner = next(item for item in root["types"] if item["name"] == "roundtriptests.parameterslots.SharedReceiver")
 implementation = next(method for method in owner["methods"] if facts(method, "KotlinDeclarationIdentity"))
 identity = facts(implementation, "KotlinDeclarationIdentity")[0]
-assert identity["name"] == implementation["name"]
+assert "name" not in identity, "A matching MethodDef name is not a source override"
 assert implementation["vis"] == "public" and implementation["virtual"]
 physical = [parameter["type"] for parameter in implementation["params"]]
 assert physical == [{"t": "fqn", "name": "roundtrip.genericvalueinterop.Box`2", "args": [
