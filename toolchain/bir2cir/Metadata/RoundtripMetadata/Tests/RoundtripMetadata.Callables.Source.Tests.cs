@@ -130,7 +130,7 @@ static partial class RoundtripMetadata
         var frame = new NullableRepresentationFrame(1, Array.Empty<int>());
         var parameter = new BirParameter { RoundtripMetadataPending = true, Name = "p", Type = sourceType,
             KotlinType = sourceType, NullableGeneric = sourceType, SuspendFnType = sourceType,
-            NullableFlags = new[] { 1, 2 }, CtxFnType = 2, CollIdentity = sourceType,
+            NullableFlags = new[] { 1, 2 }, CtxFnType = 2,
             Mods = new BirModifiers { Context = true, ExtensionReceiver = true }, Attrs = new[] { user } };
         var method = new BirFunctionDeclaration { RoundtripMetadataPending = true, Name = "physical",
             Attrs = new[] { user, HeaderMarker(SourceLowPriority) }, RetAttrs = new[] { user },
@@ -147,7 +147,7 @@ static partial class RoundtripMetadata
                 Name = "value", Kind = "get", Association = "property", SourceAssociation = "source", Event = "native-event", Inherited = true,
             },
             RetKotlinType = sourceType, RetNullableFlags = new[] { 2 }, RetSuspendFnType = sourceType,
-            RetCtxFnType = 1, RetNothing = true, NullableGenericRet = sourceType, CollIdentityRet = sourceType,
+            RetCtxFnType = 1, RetNothing = true, NullableGenericRet = sourceType,
         };
         var lateParameter = new BirParameter { Name = "late", KotlinType = sourceType };
         var late = new BirFunctionDeclaration { Name = "late", Mods = new BirModifiers { Infix = true }, Params = new[] { lateParameter } };
@@ -174,16 +174,16 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("Identity serialized before native annotation selection");
         FinalizeDeclarationIdentities(file, runtimeMode: false);
         ExpectNames(method.Attrs.Value, "Probe.User", AKLateinit, AKTypeParameterBounds, AKInnerConstructorFactory, AKPropertyAccessor, AKFunction, AKDeclarationIdentity);
-        ExpectNames(parameter.Attrs.Value, ANullable, AKType, AKSuspendFn, AKNullableGen, "Probe.User", AKCtxFnType, AKCtxParam, AKExtReceiver, AKCollIdentity);
+        ExpectNames(parameter.Attrs.Value, ANullable, AKType, AKSuspendFn, AKNullableGen, "Probe.User", AKCtxFnType, AKCtxParam, AKExtReceiver);
         ExpectNames(property.Attrs.Value, ANullable, AKSuspendFn, AKType, AKNullableGen, "Probe.User");
         ExpectNames(field.Attrs.Value, ANullable, AKReadOnly, AKType, AKSuspendFn, AKNullableGen, "Probe.User");
         if (initOnlyField.Attrs.OrEmpty().Length != 0 || literalField.Attrs.OrEmpty().Length != 0)
             throw new InvalidOperationException("CLR readonly fields must not duplicate their flags with a Kotlin carrier");
-        ExpectNames(method.RetAttrs.Value, "Probe.User", AKType, ANullable, AKSuspendFn, AKCtxFnType, AKNothing, AKNullableGen, AKCollIdentity);
+        ExpectNames(method.RetAttrs.Value, "Probe.User", AKType, ANullable, AKSuspendFn, AKCtxFnType, AKNothing, AKNullableGen);
         if (!ReferenceEquals(method.RetAttrs.Value[0], user))
             throw new InvalidOperationException("Callable metadata replaced an existing return attribute");
         foreach (var attribute in parameter.Attrs.Value.Concat(property.Attrs.Value).Concat(field.Attrs.Value).Concat(method.RetAttrs.Value))
-            if (AttributeName(attribute) is var name && (name == AKType || name == AKNullableGen || name == AKSuspendFn || name == AKCollIdentity))
+            if (AttributeName(attribute) is var name && (name == AKType || name == AKNullableGen || name == AKSuspendFn))
                 ExpectBinaryTypePayload(attribute, sourceType);
         var suspend = new BirFunctionDeclaration { Name = "suspend", RoundtripMetadataPending = true, SuspendResult = sourceType };
         CompleteMetadata(new BirFileDeclaration { Methods = new[] { suspend } }, runtimeMode: false);

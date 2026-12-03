@@ -101,8 +101,6 @@ static partial class RoundtripMetadata
                     attributes = Add(attributes, HeaderMarker(AKExtReceiver));
                     parameter.Mods = RemoveExtensionRole(parameter.Mods);
                 }
-                if (parameter.CollIdentity.HasValue) attributes = Add(attributes, TypeCarrier(AKCollIdentity, parameter.CollIdentity.Value));
-                parameter.CollIdentity = default;
                 parameter.Attrs = attributes;
             }
         }
@@ -128,8 +126,6 @@ static partial class RoundtripMetadata
                     attributes = Add(attributes, HeaderMarker(AKReadOnly), prepend: true);
                 attributes = Add(attributes, NullableAttribute(field.NullableFlags), prepend: true);
                 if (HasReceiverFunction(field.Type.OrDefault())) attributes = Add(attributes, HeaderMarker(AKExtFn));
-                if (field.CollIdentity.HasValue) attributes = Add(attributes, TypeCarrier(AKCollIdentity, field.CollIdentity.Value));
-                field.CollIdentity = default;
                 if (field.CompanionReceiver.HasValue)
                 {
                     attributes = Add(attributes, CompanionExtension(field.CompanionReceiver.Value,
@@ -161,8 +157,6 @@ static partial class RoundtripMetadata
                 if (property.SuspendFnType.HasValue) attributes = Add(attributes, TypeCarrier(AKSuspendFn, property.SuspendFnType.Value), true);
                 attributes = Add(attributes, NullableAttribute(property.NullableFlags), true);
                 if (HasReceiverFunction(property.Type.OrDefault())) attributes = Add(attributes, HeaderMarker(AKExtFn));
-                if (property.CollIdentity.HasValue) attributes = Add(attributes, TypeCarrier(AKCollIdentity, property.CollIdentity.Value));
-                property.CollIdentity = default;
                 property.Attrs = attributes;
             }
         }
@@ -219,7 +213,6 @@ static partial class RoundtripMetadata
         if (HasReceiverFunction(method.Ret.OrDefault())) returns.Add(HeaderMarker(AKExtFn));
         if (method.RetNothing.OrDefault()) returns.Add(HeaderMarker(AKNothing));
         if (method.NullableGenericRet.HasValue) { returns.Add(TypeCarrier(AKNullableGen, method.NullableGenericRet.Value)); method.NullableGenericRet = default; }
-        if (method.CollIdentityRet.HasValue) { returns.Add(TypeCarrier(AKCollIdentity, method.CollIdentityRet.Value)); method.CollIdentityRet = default; }
         if (returns.Count != 0) method.RetAttrs = method.RetAttrs.OrEmpty().Concat(returns).ToArray();
     }
 

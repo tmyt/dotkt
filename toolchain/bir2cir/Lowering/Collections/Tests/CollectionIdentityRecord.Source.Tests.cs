@@ -27,7 +27,7 @@ static partial class CollectionIdentityRecord
         RecordTypeEdges(file);
         var facts = owner.KotlinSupertypesPre.Value;
         if (!ReferenceEquals(file.Types.Value, types) || !ReferenceEquals(owner.Interfaces.Value, edges)
-            || !ReferenceEquals(owner.Methods.Value[0], method) || method.CollIdentityRet.IsPresent
+            || !ReferenceEquals(owner.Methods.Value[0], method) || !ReferenceEquals(method.Ret.Value, nested)
             || facts.Base != new TypeNode.Fqn("Earlier") || facts.Bounds[0][0] != new TypeNode.Fqn("EarlierBound")
             || !ReferenceEquals(facts.NullableFrame, frame) || facts.Interfaces.Count != 2
             || ReferenceEquals(facts.Interfaces[0], mutable) || plain.KotlinSupertypesPre.IsPresent)
@@ -36,6 +36,6 @@ static partial class CollectionIdentityRecord
         RecordTypeEdges(file);
         if (owner.KotlinSupertypesPre.Value.FrozenText != once)
             throw new InvalidOperationException("Typed collection edge recording duplicated source facts");
-        Console.WriteLine("[typed collection type edges] self-test OK (nested policy, source merge, frames, ownership and member clock)");
+        Console.WriteLine("[typed collection type edges] self-test OK (nested policy, source merge, frames and ownership)");
     }
 }

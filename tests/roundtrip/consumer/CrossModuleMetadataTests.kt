@@ -9,7 +9,7 @@
 //   genov        <- ktproj-genov        (#25)  cross-module generic top-level fn in a same-name overload set
 //   genq         <- ktproj-genq         (#18)  generic Holder<T?> nested-nullable-generic round-trip
 //   listparam    <- ktproj-listparam    (#27)  kotlin.collections.* params -> BCL ifaces reverse-mapped back
-//   nestedlist   <- ktproj-nestedlist   (#29)  nested-generic-collection Root-V collapse round-trip
+//   nestedlist   <- ktproj-nestedlist   (#29)  nested-generic-collection round-trip
 //   reprop       <- ktproj-reprop       (#17)  kotlinx.-packaged property get/set accessor lowering
 //   injectemit   <- ktproj-injectemit   (#15)  nested-glob source-wins-over-ref (local-vs-ref same-FQN — see below)
 //   mpp          <- ktproj-mpp          (#119) expect/actual through the MPP source-set split (producer-mpp)
@@ -80,6 +80,10 @@ import nestedlist.boxOfList
 import nestedlist.stateOfList
 import nestedlist.boxOfMutable
 import nestedlist.useNestedMutable
+import nestedlist.echoSet
+import nestedlist.echoCollection
+import nestedlist.echoMutableSet
+import nestedlist.echoMutableCollection
 import nestedlist.CollectionEdge
 import nestedlist.ReadonlyCollectionBase
 import nestedlist.CollectionContract
@@ -471,6 +475,20 @@ class GenericMetadataRoundtripTests {
         ClassicAssert.AreEqual(2, takesMap(mapOf("x" to 10, "y" to 20))) // 2   Map<String,Int> param + mapOf
         val h = makeHolder(listOf("x", "y"))      // generic inference: T = String
         ClassicAssert.AreEqual(2, h.items.size)   // 2   List<T> property member resolution
+
+        // The same CLR head must not erase the distinction in either
+        // direction: the Set result is assignable, and the Collection
+        // parameter accepts a non-Set instance.
+        val set: Set<String> = echoSet(setOf("x"))
+        val collection: Collection<String> = echoCollection(listOf("x", "x"))
+        ClassicAssert.AreEqual(1, set.size)
+        ClassicAssert.AreEqual(2, collection.size)
+
+        val mutableSet: MutableSet<String> = echoMutableSet(mutableSetOf("x"))
+        val mutableCollection: MutableCollection<String> = echoMutableCollection(mutableListOf("x"))
+        ClassicAssert.IsFalse(mutableSet.add("x"))
+        ClassicAssert.IsTrue(mutableCollection.add("x"))
+        ClassicAssert.AreEqual(2, mutableCollection.size)
     }
 
     // ktproj-nestedlist (#29): kotlin.collections.* nested INSIDE a user generic (Box<List<T>>/State<List<T>>) must
@@ -521,7 +539,6 @@ class GenericMetadataRoundtripTests {
         check(arrayRow[0] === leaf)
     }
 
-    // #350: collection identity on a type edge has no member slot on which [KotlinCollectionIdentity] can ride.
     // [KotlinSupertypes] must restore base, interface and class-bound positions, and must merge with the earlier
     // nullable-generic producer when both rewrites touch the same edge.
     @TestAttribute

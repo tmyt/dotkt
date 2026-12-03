@@ -3976,7 +3976,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             "KotlinTypeAttribute",
             "KotlinSuspendFunctionTypeAttribute",
             "KotlinNullableGenericAttribute",
-            "KotlinCollectionIdentityAttribute",
         })
         {
             exact = attrs.CarrierType(slot, MetadataAttributes.DotKtNs + carrier);
@@ -7060,7 +7059,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             "KotlinTypeAttribute",
             "KotlinSuspendFunctionTypeAttribute",
             "KotlinNullableGenericAttribute",
-            "KotlinCollectionIdentityAttribute",
         })
         {
             exact = _attrs.CarrierType(slot, MetadataAttributes.DotKtNs + carrier);

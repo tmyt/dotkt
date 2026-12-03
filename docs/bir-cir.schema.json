@@ -629,7 +629,6 @@
     "birParameter": {
       "type": "object", "x-dotkt-model": { "name": "BirParameter", "domain": "birCoreValues", "loweringSourceFields": ["default"], "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "roundtripMetadataPending": { "type": "boolean" },
-        "collIdentity": { "type": "string", "x-dotkt-kotlin-json-type": true, "x-dotkt-frame-role": "FrozenSourceFact" },
         "functionSignatureType": { "$ref": "#/$defs/type" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
@@ -679,7 +678,6 @@
         "roundtripMethodBounds": { "$ref": "#/$defs/sourceMethodBoundsText", "x-dotkt-frame-role": "FrozenSourceFact" },
         "roundtripSuspend": { "type": "boolean" },
         "existentialInnerConstructorFactory": { "$ref": "#/$defs/birInnerConstructorFactory", "x-dotkt-frame-role": "FrozenSourceFact" },
-        "collIdentityRet": { "type": "string", "x-dotkt-kotlin-json-type": true, "x-dotkt-frame-role": "FrozenSourceFact" },
         "semanticReifiedIndices": { "type": "array", "items": { "type": "integer" } },
         "nullableWitnessIndices": { "type": "array", "items": { "type": "integer" } },
         "suspendResult": { "type": "string", "x-dotkt-kotlin-json-type": true },
@@ -752,7 +750,6 @@
     "birFieldDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirFieldDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "roundtripMetadataPending": { "type": "boolean" },
-        "collIdentity": { "type": "string", "x-dotkt-kotlin-json-type": true, "x-dotkt-frame-role": "FrozenSourceFact" },
         "_nativeLocation": { "type": "boolean" },
         "constant": { "$ref": "#/$defs/literalValue" }, "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true }
@@ -782,7 +779,6 @@
     "birPropertyDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirPropertyDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "roundtripMetadataPending": { "type": "boolean" },
-        "collIdentity": { "type": "string", "x-dotkt-kotlin-json-type": true, "x-dotkt-frame-role": "FrozenSourceFact" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true }
       } },

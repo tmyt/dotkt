@@ -43,7 +43,7 @@ static partial class RoundtripMetadata
             foreach (var row in rows)
             {
                 var name = (row.Attr.OrDefault() as TypeNode.Fqn)?.Name;
-                if (name is AKNullableGen or AKSuspendFn or AKCollIdentity or AKExtFn or AKCtxFnType) return rows;
+                if (name is AKNullableGen or AKSuspendFn or AKExtFn or AKCtxFnType) return rows;
                 if (name != AKType) continue;
                 if (carrier != null || row.AttrExternal.OrDefault()) return rows;
                 carrier = row;

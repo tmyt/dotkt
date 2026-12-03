@@ -2604,8 +2604,8 @@ internal fun BirEmitter.sourcePathOf(node: IrElement): String? {
  *
  *  It is a Kotlin fact only — WHICH CLR type physically hosts the declaration stays the next layer's decision.
  *
- *  Carried as a JSON STRING rather than an inline type node, for the same reason `kotlinType`/`collIdentity` are:
- *  the association names a KOTLIN type and must survive CLR type lowering untouched. A `companion fun String.f()`
+ *  This is frozen source metadata: the association names a Kotlin type
+ *  and must survive CLR type lowering untouched. A `companion fun String.f()`
  *  has to still read `kotlin.String` when the consuming module restores it, not `System.String`. */
 internal fun BirEmitter.companionReceiverType(decl: org.jetbrains.kotlin.ir.IrElement): TypeNode? {
 	val own = kotc.frontend.ClrCompanionExtensions.receiverTypeAt(sourcePathOf(decl), decl.endOffset)

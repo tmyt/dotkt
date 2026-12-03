@@ -1,12 +1,5 @@
-// ktproj-nestedlist (#29): a cross-module Kotlin LIBRARY whose public API nests a kotlin.collections.* collection
-// INSIDE a user-defined generic (`Box<List<T>>`, `State<List<T>>`). At generic-arg depth >= 1 bir2cir's Root-V
-// variance collapse lowers the read-only `List<T>` to its INVARIANT CLR sibling `IList<T>` (load-bearing for
-// reified-generic inhabitance — a single `T := List<Int>` must have ONE context-independent CLR lowering). That
-// collapse can collide with `MutableList`'s own `IList` alias; dll2klib must not reverse-map the nested `IList` back
-// to `MutableList` and surface `Box<MutableList<T>>` — the consumer's `Box<List<String>>` value was then REJECTED.
-// bir2cir now stamps [KotlinCollectionIdentity] (the pre-collapse Kotlin type) on each affected slot; dll2klib
-// restores `List` vs `MutableList` at every nested position from that stamp. (Package renamed from `mylib` to
-// `nestedlist` to coexist with the listparam producer in this single assembly.)
+// Collection types in an invariant member signature must round-trip from the
+// producer DLL without conflating read-only and mutable applications.
 package nestedlist
 
 import System.Collections.Generic.List as ClrList
@@ -15,9 +8,6 @@ fun <A> appendToRow(value: A, rows: ClrList<ClrList<A>>) { rows[0].Add(value) }
 fun <A> appendInArray(value: A, rows: Array<ClrList<A>>) { rows[0].Add(value) }
 fun <A> appendNative(value: A, list: ClrList<A>) { list.Add(value) }
 
-// `Crate`/`Store` (not `Box`/`State`) so the simple names are UNIQUE across this shared producer assembly — a
-// same-simple-name collision with another package's generic type broke dll2klib's re-import of the generic member
-// (`Crate<X>.v` went unresolved). The case tests the Root-V nested-collection collapse round-trip (#29), not the names.
 class Crate<X>(val v: X)
 class Store<S>(val value: S)
 
@@ -28,10 +18,15 @@ fun <T> boxOfList(items: List<T>): Crate<List<T>> = Crate(items)
 // a DEEPER user-generic nest (Store) — same read-only identity must round-trip.
 fun <T> stateOfList(items: List<T>): Store<List<T>> = Store(items)
 
-// a nested MUTABLE list inside the SAME user generic — must STILL surface as MutableList (the read/write split
-// survives: MutableList lowers to IList via its own alias, is NOT stamped, and dll2klib reverse-maps it correctly).
+// A nested mutable list must still be writable to the consumer.
 fun <T> boxOfMutable(items: MutableList<T>): Crate<MutableList<T>> = Crate(items)
 fun <T> useNestedMutable(s: Crate<MutableList<T>>): Int { s.v.add(s.v[0]); return s.v.size }
+
+// Each pair has the same CLR head but a different Kotlin classifier.
+fun echoSet(items: Set<String>): Set<String> = items
+fun echoCollection(items: Collection<String>): Collection<String> = items
+fun echoMutableSet(items: MutableSet<String>): MutableSet<String> = items
+fun echoMutableCollection(items: MutableCollection<String>): MutableCollection<String> = items
 
 // A member carrier cannot restore these positions: the Kotlin collection identity is part of the declaration edge
 // itself. All three type-level positions share [KotlinSupertypes] with nullable-generic erasure.
