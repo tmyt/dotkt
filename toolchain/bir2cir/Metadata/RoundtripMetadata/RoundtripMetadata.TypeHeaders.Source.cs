@@ -192,7 +192,8 @@ static partial class RoundtripMetadata
                 throw new InvalidOperationException("basic-enum metadata entry does not match its physical declaration");
             physical[index].Attrs = physical[index].Attrs.OrEmpty().Append(HeaderMarker(AKBasicEnumOrdinal, "System.Int32", index)).ToArray();
         }
-        AppendHeader(type, HeaderCarrier(AKBasicEnum, enumeration.BasicEnum.Value, EmbeddedBirMessagePack.WriteBirBasicEnumCarrier));
+        // Names, integer storage and values are CLR FieldDef/Constant data. An explicit ordinal is the Kotlin delta.
+        AppendHeader(type, HeaderMarker(AKBasicEnum));
         enumeration.BasicEnum = default;
     }
 

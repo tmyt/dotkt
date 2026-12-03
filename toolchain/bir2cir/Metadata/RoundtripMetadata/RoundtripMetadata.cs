@@ -256,7 +256,7 @@ static partial class RoundtripMetadata
             AttrClass(AKInner, Ctor(Param("System.Int32"))), // source `inner` + leading physical outer slots
             AttrClass(AKEnumRuntimeApi, Ctor(Param("System.String"), Param("System.String"), Param("System.String"), Param("System.String"))),
             AttrClass(AKRichEnum, Ctor(Param("System.String"), Param(ByteArrayType()))), // explicit rich-enum entry/API map
-            AttrClass(AKBasicEnum, Ctor(Param("System.String"), Param(ByteArrayType()))), // basic-enum ordered values
+            AttrClass(AKBasicEnum, Ctor()), // Kotlin order is recorded on each native enum field
             AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))), // declaration ordinal on each Kotlin basic-enum literal
             AttrClass(AKCompanion, Ctor(Param("System.String"), Param(ByteArrayType()))), // #275 — source companion owner/name/representation
             AttrClass(AKCompanionExt, Ctor(Param("System.String"), Param(ByteArrayType()))), // #382 — a companion extension's associated Kotlin type
@@ -297,7 +297,7 @@ static partial class RoundtripMetadata
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKEnumRuntimeApi, Ctor(Param("System.String"), Param("System.String"), Param("System.String"), Param("System.String"))),
             AttrClass(AKRichEnum, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKBasicEnum, Ctor(Param("System.String"), Param(ByteArrayType()))),
+            AttrClass(AKBasicEnum, Ctor()),
             AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))) };
         return new CirFileDeclaration
         {

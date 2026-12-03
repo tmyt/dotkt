@@ -114,7 +114,6 @@ static class ReferenceMetadataReader
     const string KotlinExtensionCoreAttr = "DotKt.Runtime.CompilerServices.KotlinExtensionCoreAttribute";
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
     const string KotlinRichEnumAttr = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
-    const string KotlinBasicEnumAttr = "DotKt.Runtime.CompilerServices.KotlinBasicEnumAttribute";
     const string KotlinInnerAttr = "DotKt.Runtime.CompilerServices.KotlinInnerAttribute";
     // The #86/#147 positional carrier: the PRE-erasure Kotlin TypeNode of a declaration slot whose `Nullable(Tv)`
     // NullableGenericErasure object-erased. Read per member slot (return parameter and each value parameter) so a
@@ -290,7 +289,7 @@ static class ReferenceMetadataReader
         var metadata = new ReferenceDotKtMetadata();
         try
         {
-            ValidateCompanionMetadata(reference);
+            var basicEnums = ValidateDeclarationMetadata(reference);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
 
@@ -478,8 +477,11 @@ static class ReferenceMetadataReader
                             throw new InvalidDataException(
                                 $"duplicate trusted [KotlinRichEnum] for '{semanticOwner}'");
                     }
-                    if (dotKtAuthored && BasicEnumMetadataOf(type, asm) is { } basicEnum)
+                    if (dotKtAuthored && type.Module == asm.ManifestModule &&
+                        basicEnums.TryGetValue(type.MetadataToken, out var basicEnum))
                     {
+                        if (!type.IsEnum)
+                            throw new InvalidDataException("[KotlinBasicEnum] must annotate a CLR enum declaration");
                         var semanticOwner = StripGenericArity(DottedFqn(ownerFqn));
                         if (!metadata.BasicEnums.TryAdd(semanticOwner, basicEnum))
                             throw new InvalidDataException(
@@ -943,14 +945,15 @@ static class ReferenceMetadataReader
     // table before MLC projects the assembly. The shared raw reader also validates the exact constructor blobs
     // (including zero named arguments), so bir2cir and dll2klib accept precisely the same carrier envelopes rather than
     // two reflection-dependent subsets.
-    static void ValidateCompanionMetadata(string reference)
+    static Dictionary<int, BasicEnumMetadata> ValidateDeclarationMetadata(string reference)
     {
+        var enums = new Dictionary<int, BasicEnumMetadata>();
         using var stream = File.OpenRead(reference);
         using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
-        if (!pe.HasMetadata) return;
+        if (!pe.HasMetadata) return enums;
         var reader = pe.GetMetadataReader();
         var attrs = new MetadataAttributes(reader);
-        if (!attrs.IsDotKtAssembly) return;
+        if (!attrs.IsDotKtAssembly) return enums;
 
         attrs.ValidateCarrierTargets(
             KotlinCompanionExtensionAttr,
@@ -986,16 +989,17 @@ static class ReferenceMetadataReader
         attrs.ValidateCarrierTargets(
             KotlinRichEnumAttr,
             HandleKind.TypeDefinition);
-        attrs.ValidateCarrierTargets(
-            KotlinBasicEnumAttr,
-            HandleKind.TypeDefinition);
+        attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnum, HandleKind.TypeDefinition);
+        attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnumOrdinal, HandleKind.FieldDefinition);
         foreach (var typeHandle in reader.TypeDefinitions)
         {
             var type = reader.GetTypeDefinition(typeHandle);
             using (attrs.CarrierDocument(typeHandle, KotlinStaticCarrierAttr)) { }
             using (attrs.CarrierDocument(typeHandle, RoundtripMetadata.AKManagedReferenceContract)) { }
             using (attrs.CarrierDocument(typeHandle, KotlinRichEnumAttr)) { }
-            using (attrs.CarrierDocument(typeHandle, KotlinBasicEnumAttr)) { }
+            if (attrs.ReadBasicEnum(typeHandle) is { } basicEnum)
+                enums.Add(MetadataTokens.GetToken(typeHandle), new BasicEnumMetadata(basicEnum.Underlying,
+                    basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
             foreach (var method in type.GetMethods())
             {
                 using (attrs.CarrierDocument(method, KotlinCompanionExtensionAttr)) { }
@@ -1008,6 +1012,7 @@ static class ReferenceMetadataReader
             foreach (var field in type.GetFields())
                 using (attrs.CarrierDocument(field, KotlinCompanionExtensionAttr)) { }
         }
+        return enums;
     }
 
     static void IndexMethodImplMetadata(string reference, ReferenceDotKtMetadata metadata)
@@ -2280,55 +2285,6 @@ static class ReferenceMetadataReader
             // names under #395. Mark that structural key ambiguous; frontend-selected declaration identity remains
             // the authoritative cross-module binding and name-only consumers fail closed.
             metadata.CompanionExtensionMembers[key] = "";
-    }
-
-    static BasicEnumMetadata BasicEnumMetadataOf(Type type, Assembly declaringAssembly)
-    {
-        var trusted = type.GetCustomAttributesData().Where(attribute =>
-            attribute.AttributeType.FullName == KotlinBasicEnumAttr &&
-            attribute.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(attribute.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (trusted.Length == 0) return null;
-        if (trusted.Length != 1)
-            throw new InvalidDataException("expected exactly one trusted [KotlinBasicEnum]");
-        var payload = CarrierJsonOf(type.GetCustomAttributesData(), declaringAssembly, KotlinBasicEnumAttr) as JsonObject
-            ?? throw new InvalidDataException("malformed [KotlinBasicEnum] payload");
-        if (!type.IsEnum || type.IsGenericType || payload.Count != 2 ||
-            payload["underlying"] is not JsonValue underlyingValue ||
-            !underlyingValue.TryGetValue<string>(out var underlying) || string.IsNullOrEmpty(underlying) ||
-            payload["entries"] is not JsonArray entries || type.GetEnumUnderlyingType().FullName != underlying)
-            throw new InvalidDataException(
-                $"malformed [KotlinBasicEnum] on '{type.FullName}': expected a non-generic enum, exact underlying type, and entries");
-
-        var ordered = new List<BasicEnumEntry>();
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        var physicalValues = new HashSet<string>(StringComparer.Ordinal);
-        for (var ordinal = 0; ordinal < entries.Count; ordinal++)
-        {
-            if (entries[ordinal] is not JsonObject entry || entry.Count != 3 ||
-                entry["name"] is not JsonValue nameValue ||
-                !nameValue.TryGetValue<string>(out var name) || string.IsNullOrEmpty(name) || !names.Add(name) ||
-                entry["ordinal"] is not JsonValue ordinalValue ||
-                !ordinalValue.TryGetValue<int>(out var declaredOrdinal) || declaredOrdinal != ordinal ||
-                entry["physicalValue"] is not JsonValue physicalValue ||
-                !physicalValue.TryGetValue<string>(out var text) || string.IsNullOrEmpty(text) ||
-                !physicalValues.Add(text))
-                throw new InvalidDataException(
-                    $"malformed [KotlinBasicEnum] on '{type.FullName}': entries require unique name/ordinal/value triples in declaration order");
-            var fields = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                .Where(field => field.Name == name && field.FieldType == type && field.IsLiteral).ToArray();
-            if (fields.Length != 1 || EnumConstantText(fields[0].GetRawConstantValue()) != text)
-                throw new InvalidDataException(
-                    $"malformed [KotlinBasicEnum] on '{type.FullName}': entry '{name}' does not match its literal FieldDef");
-            ordered.Add(new BasicEnumEntry(name, ordinal, text));
-        }
-        var literalNames = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(field => field.IsLiteral && field.FieldType == type)
-            .Select(field => field.Name).ToHashSet(StringComparer.Ordinal);
-        if (!literalNames.SetEquals(names))
-            throw new InvalidDataException(
-                $"malformed [KotlinBasicEnum] on '{type.FullName}': entry map does not match literal fields");
-        return new BasicEnumMetadata(underlying, ordered);
     }
 
     internal static string EnumConstantText(object value) => value switch

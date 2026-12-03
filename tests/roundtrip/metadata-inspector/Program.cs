@@ -1971,37 +1971,28 @@ static void VerifyDll(string path)
     var explicitEnumDefinition = md.GetTypeDefinition(explicitEnum);
     Require(TypeName(md, explicitEnumDefinition.BaseType) == "System.Enum",
         "explicit Kotlin enum is not physically based on System.Enum");
-    using (var carrier = CarrierDocument(md, explicitEnum, BasicEnumAttribute))
-    {
-        var root = carrier.RootElement;
-        var entries = root.GetProperty("entries").EnumerateArray().ToArray();
-        Require(root.GetProperty("underlying").GetString() == "System.Int32"
-                && entries.Length == 3
-                && entries.Select(entry => entry.GetProperty("name").GetString())
-                    .SequenceEqual(new[] { "FIRST", "NEGATIVE", "ZERO" })
-                && entries.Select(entry => entry.GetProperty("ordinal").GetInt32())
-                    .SequenceEqual(new[] { 0, 1, 2 })
-                && entries.Select(entry => entry.GetProperty("physicalValue").GetString())
-                    .SequenceEqual(new[] { "10", "-4", "0" }),
-            "producer DLL lost the explicit basic-enum ordered value map");
-    }
+    var marker = explicitEnumDefinition.GetCustomAttributes().Select(md.GetCustomAttribute)
+        .Single(attribute => AttributeName(md, attribute) == BasicEnumAttribute);
+    Require(md.GetBlobBytes(marker.Value) is [1, 0, 0, 0],
+        "producer must not copy enum storage or literal values into the Kotlin enum marker");
     var explicitFields = explicitEnumDefinition.GetFields()
         .ToDictionary(handle => md.GetString(md.GetFieldDefinition(handle).Name), StringComparer.Ordinal);
     Require(md.GetBlobBytes(md.GetFieldDefinition(explicitFields["value__"]).Signature)
             .SequenceEqual(new byte[] { 0x06, 0x08 }),
         "explicit Kotlin enum value__ is not int32-backed");
-    foreach (var expected in new Dictionary<string, int>
-             {
-                 ["FIRST"] = 10,
-                 ["NEGATIVE"] = -4,
-                 ["ZERO"] = 0,
-             })
+    foreach (var (name, expected, ordinal) in new[] { ("FIRST", 10, 0), ("NEGATIVE", -4, 1), ("ZERO", 0, 2) })
     {
-        var field = md.GetFieldDefinition(explicitFields[expected.Key]);
+        var field = md.GetFieldDefinition(explicitFields[name]);
         var constant = md.GetConstant(field.GetDefaultValue());
         var value = md.GetBlobReader(constant.Value).ReadInt32();
-        Require(constant.TypeCode == ConstantTypeCode.Int32 && value == expected.Value,
-            $"explicit Kotlin enum field {expected.Key} has physical constant {value}");
+        Require(constant.TypeCode == ConstantTypeCode.Int32 && value == expected,
+            $"explicit Kotlin enum field {name} has physical constant {value}");
+        var order = field.GetCustomAttributes().Select(md.GetCustomAttribute)
+            .Single(attribute => AttributeName(md, attribute) ==
+                "DotKt.Runtime.CompilerServices.KotlinBasicEnumOrdinalAttribute");
+        var blob = md.GetBlobReader(order.Value);
+        Require(blob.ReadUInt16() == 1 && blob.ReadInt32() == ordinal && blob.ReadUInt16() == 0 && blob.RemainingBytes == 0,
+            $"explicit Kotlin enum field {name} lost its source ordinal {ordinal}");
     }
 
     var carriers = new List<(TypeDefinitionHandle Handle, string Kind, string Owner, string Name, string Visibility,

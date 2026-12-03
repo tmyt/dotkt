@@ -2708,7 +2708,7 @@
     },
     "clrEnumFact": {
       "type": "object",
-      "$comment": "BIR-only @ClrEnum source contract. kotc has validated the restricted declaration and carries its exact Kotlin integral parameter type here; bir2cir consumes it into an exact CLR underlying type and ordered basicEnum carrier.",
+      "$comment": "BIR-only @ClrEnum source contract. kotc carries the validated Kotlin integral parameter type; bir2cir consumes it into CLR enum storage and preserves Kotlin declaration order separately.",
       "properties": { "underlying": { "$ref": "#/$defs/type" } },
       "required": ["underlying"],
       "additionalProperties": false
@@ -2727,7 +2727,7 @@
     "basicEnumCarrier": {
       "type": "object",
       "x-dotkt-model": { "name": "BirBasicEnumCarrier", "domain": "birLoweringValues" },
-      "$comment": "bir2cir transient ordered map for every Kotlin-authored basic enum. RoundtripMetadata consumes it into trusted [KotlinBasicEnum]; declaration entries retain their physical literal facts for ilemit.",
+      "$comment": "bir2cir transient ordered map for Kotlin-authored basic enums. RoundtripMetadata stamps a bare [KotlinBasicEnum] and each literal's Kotlin ordinal. CLR rows carry storage, names and values.",
       "properties": {
         "underlying": { "type": "string" },
         "entries": {
