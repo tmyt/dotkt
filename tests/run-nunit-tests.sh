@@ -567,8 +567,7 @@ for proj in "${PROJECTS[@]}"; do
 		else
 			echo "  CONSTRUCTOR KIND FAIL"; tail -25 "$ROOT/build/nunit-$name.constructor-kinds.log"; rc=1
 		fi
-		if dotnet "$METADATA_INSPECTOR_DLL" --callable-declaration-visibility "$producer_dll" \
-			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/ref/RoundtripProducer.dll" "$producer_klib" \
+		if dotnet "$METADATA_INSPECTOR_DLL" --callable-declaration-visibility "$producer_dll" "$producer_klib" \
 			>"$ROOT/build/nunit-$name.callable-visibility.log" 2>&1 \
 			&& dotnet "$METADATA_INSPECTOR_DLL" --inherited-callable-visibility \
 				"$dir/obj/$CONFIGURATION/net10.0/klib/PropertyMetadata.klib" \
@@ -761,7 +760,9 @@ for proj in "${PROJECTS[@]}"; do
 		annotation_project="$ROOT/tests/roundtrip/annotation-reference/AnnotationReference.ktproj"
 		annotation_log="$ROOT/build/nunit-$name.declaration-annotations.log"
 		annotation_obj="${annotation_project%/*}/obj/$CONFIGURATION/net10.0"
+		annotation_impl="${annotation_project%/*}/bin/$CONFIGURATION/net10.0/AnnotationReference.dll"
 		annotation_ref="$annotation_obj/ref/AnnotationReference.dll"
+		annotation_klib="$annotation_obj/annotation-reference-probe/AnnotationReference.klib"
 		annotation_native="$ROOT/tests/roundtrip/property-slot-producer/RoundtripPropertySlot.csproj"
 		annotation_native_v2="$annotation_obj/native-v2"
 		if dotnet build "$annotation_project" -c "$CONFIGURATION" -v:q --nologo >"$annotation_log" 2>&1 && \
@@ -779,7 +780,9 @@ for proj in "${PROJECTS[@]}"; do
 					@"$annotation_obj/annotation-reference-probe.rsp"
 			) >>"$annotation_log" 2>&1 && \
 			dotnet "$METADATA_INSPECTOR_DLL" --declaration-annotations "$producer_dll" \
-				"$annotation_ref" "$producer_klib" "$annotation_obj/annotation-reference-probe/AnnotationReference.klib" \
+				"$annotation_ref" "$producer_klib" "$annotation_klib" \
+				>>"$annotation_log" 2>&1 && \
+			dotnet "$METADATA_INSPECTOR_DLL" --native-callable-access "$annotation_impl" "$annotation_ref" "$annotation_klib" \
 				>>"$annotation_log" 2>&1; then
 			echo "  declaration annotations retain their exact CLR and Kotlin targets across assemblies"
 		else

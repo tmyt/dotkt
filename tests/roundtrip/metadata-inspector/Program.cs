@@ -223,10 +223,17 @@ if (args.Length == 3 && args[0] == "--type-declaration-visibility")
     return;
 }
 
-if (args.Length == 4 && args[0] == "--callable-declaration-visibility")
+if (args.Length == 3 && args[0] == "--callable-declaration-visibility")
 {
-    CallableVisibilityMetadataInspector.Verify(args[1], args[2], args[3]);
+    CallableVisibilityMetadataInspector.Verify(args[1], args[2]);
     Console.WriteLine("source-internal callable KLIB declarations and public inline CLR ABI: OK");
+    return;
+}
+
+if (args is ["--native-callable-access", var nativeAccessImpl, var nativeAccessRef, var nativeAccessKlib])
+{
+    CallableVisibilityMetadataInspector.VerifyNativeAccess(nativeAccessImpl, nativeAccessRef, nativeAccessKlib);
+    Console.WriteLine("Callable visibility metadata contains only CLR deltas: OK");
     return;
 }
 

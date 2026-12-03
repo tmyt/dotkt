@@ -11,14 +11,11 @@ internal static class CallableVisibilityMetadataInspector
     const string Carrier = "DotKt.Runtime.CompilerServices.KotlinCallableVisibilityAttribute";
     const string Package = "roundtrip.publishedcallables";
 
-    public static void Verify(string dllPath, string referencePath, string klibPath)
+    public static void Verify(string dllPath, string klibPath)
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
-        VerifyNativeAccess(md);
-        using (var reference = new PEReader(File.OpenRead(referencePath)))
-            VerifyNativeAccess(reference.GetMetadataReader());
         foreach (var (owner, methods, fields) in new[] {
             ("PublishedCallableVisibilityKt", new[] { "helper", "constrained", "get_computed",
                 "get_extension", "suspendedHelper" }, new[] { "stored", "constant" }),
@@ -76,37 +73,43 @@ internal static class CallableVisibilityMetadataInspector
             "public constructor control changed");
         Require((fragment.Package.Function.Single(function => Name(fragment, function.Name) == "publicEntry").Flags & 14) == 6,
             "public function control changed");
-        var nativeAccess = fragment.Class.Single(type => QualifiedName(fragment, type.FqName) == Package + ".NativeCallableAccess");
-        Require((nativeAccess.Constructor.Single().Flags & 14) == 4 &&
-            (nativeAccess.Property.Single().Flags & 14) == 4 &&
-            (nativeAccess.Function.Single().Flags & 14) == 4 &&
-            Name(fragment, nativeAccess.Function.Single().Name) == "asynchronous",
-            "native and widened access must both restore Kotlin protected and omit private helpers");
         VerifyOverrides(md, klibPath);
         VerifyEvents(md, klibPath);
     }
 
-    static void VerifyNativeAccess(MetadataReader md)
+    public static void VerifyNativeAccess(string implementationPath, string referencePath, string klibPath)
     {
-        var owner = md.GetTypeDefinition(md.TypeDefinitions.Single(handle =>
-            TypeName(md, handle) == Package + ".NativeCallableAccess"));
-        foreach (var (name, access) in new[] { (".ctor", MethodAttributes.Family),
-                     ("get_property", MethodAttributes.Family), ("implementation", MethodAttributes.Private) })
+        const string package = "roundtrip.nativecallableaccess";
+        const string type = package + ".NativeCallableAccess";
+        foreach (var path in new[] { implementationPath, referencePath })
         {
-            var method = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
-            Require((md.GetMethodDefinition(method).Attributes & MethodAttributes.MemberAccessMask) == access &&
-                !HasCarrier(md, method, Carrier), name + ": matched native access was duplicated or changed");
-        }
-        var widened = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "asynchronous");
-        Require((md.GetMethodDefinition(widened).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
-            "Task bridge physical access changed");
-        CheckCarrier(md, widened, "protected");
+            using var pe = new PEReader(File.OpenRead(path));
+            var md = pe.GetMetadataReader();
+            var owner = md.GetTypeDefinition(md.TypeDefinitions.Single(handle => TypeName(md, handle) == type));
+            foreach (var (name, access) in new[] { (".ctor", MethodAttributes.Family),
+                         ("get_property", MethodAttributes.Family), ("implementation", MethodAttributes.Private) })
+            {
+                var method = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
+                Require((md.GetMethodDefinition(method).Attributes & MethodAttributes.MemberAccessMask) == access &&
+                    !HasCarrier(md, method, Carrier), name + ": matched native access was duplicated or changed");
+            }
+            var widened = owner.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "asynchronous");
+            Require((md.GetMethodDefinition(widened).Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public,
+                "Task bridge physical access changed");
+            CheckCarrier(md, widened, "protected");
 
-        var baseType = md.GetTypeDefinition(md.TypeDefinitions.Single(handle =>
-            TypeName(md, handle) == Package + ".InheritedVisibilityBase"));
-        var field = baseType.GetFields().Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "protectedField");
-        Require((md.GetFieldDefinition(field).Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Family &&
-            !HasCarrier(md, field, Carrier), "matched native field access was duplicated or changed");
+            var field = owner.GetFields().Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "field");
+            Require((md.GetFieldDefinition(field).Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Family &&
+                !HasCarrier(md, field, Carrier), "matched native field access was duplicated or changed");
+        }
+
+        var fragment = Fragment(klibPath, package);
+        var nativeAccess = fragment.Class.Single(declaration => QualifiedName(fragment, declaration.FqName) == type);
+        Require((nativeAccess.Constructor.Single().Flags & 14) == 4 && nativeAccess.Property.Count == 2 &&
+            nativeAccess.Property.All(property => (property.Flags & 14) == 4) &&
+            (nativeAccess.Function.Single().Flags & 14) == 4 &&
+            Name(fragment, nativeAccess.Function.Single().Name) == "asynchronous",
+            "native and widened access must both restore Kotlin protected and omit private helpers");
     }
 
     static void VerifyEvents(MetadataReader md, string klibPath)
