@@ -786,7 +786,8 @@ for proj in "${PROJECTS[@]}"; do
 					{ cat "$out/dotkt-reference-klibs.rsp"; printf '\n%s\n' "$consumer_dll"; } >"$out/linked-reference-annotations.rsp"; \
 					dotnet "$ROOT/build/dll2klib-bin/dll2klib.dll" --out "$out/linked-reference-annotations" @"$out/linked-reference-annotations.rsp" && \
 					dotnet "$METADATA_INSPECTOR_DLL" --linked-reference-annotations "$consumer_dll" \
-						"$out/linked-reference-annotations/RoundtripConsumer.Tests.klib"; \
+						"$out/linked-reference-annotations/RoundtripConsumer.Tests.klib" && \
+					dotnet "$METADATA_INSPECTOR_DLL" --source-variance "$annotation_impl" "$annotation_ref" "$annotation_klib"; \
 				) \
 				>>"$annotation_log" 2>&1; then
 			echo "  declaration annotations retain their exact CLR and Kotlin targets across assemblies"

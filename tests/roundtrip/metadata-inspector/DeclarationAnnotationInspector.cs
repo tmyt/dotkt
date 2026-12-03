@@ -107,7 +107,7 @@ internal static class DeclarationAnnotationInspector
         return string.Join('.', path);
     }
 
-    private static SourceDeclarationAnnotations[] SourceRecords(MetadataReader md) => md.GetAssemblyDefinition().GetCustomAttributes()
+    internal static SourceDeclarationAnnotations[] SourceRecords(MetadataReader md) => md.GetAssemblyDefinition().GetCustomAttributes()
         .Select(md.GetCustomAttribute)
         .Where(row => row.Constructor.Kind == HandleKind.MethodDefinition &&
             NativeSignatureReader.NominalLeaf(md, md.GetMethodDefinition((MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name ==

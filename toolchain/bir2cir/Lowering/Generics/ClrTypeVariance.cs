@@ -3,7 +3,7 @@ using DotKt.Bir;
 using DotKt.Cir;
 
 // CLR variance is a property of the complete physical declaration, not just its method returns.
-// Source variance is preserved by RoundtripMetadata before this pass weakens the GenericParam flags.
+// RoundtripMetadata compares the source variance to the flags selected here and retains only differences.
 // The same oracle serves representation decisions and final CIR so consumers cannot rely on a
 // variant conversion that the emitted interface's inherited invariant faces prohibit.
 static class ClrTypeVariance

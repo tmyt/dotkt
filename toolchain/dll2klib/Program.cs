@@ -7035,9 +7035,8 @@ internal sealed partial class AssemblyScanner : IDisposable
     // author wrote it. Keyed by parameter INDEX — a type's own parameter list IS a transcription of the metadata's,
     // unlike its supertype list — and restored as the complete source list. The CLR rows are an erased physical
     // approximation of that same list, so retaining any of them beside the carrier can publish a false stronger bound.
-    // Kotlin variance also rides this carrier because CLR cannot express declaration-site variance on classes, and
-    // a conflicting @UnsafeVariance use can require an interface's CLR GenericParam row to be invariant. Restoring the
-    // authored variance here preserves the Kotlin declaration without asking consumers to infer it from physical ABI.
+    // CLR GenericParam flags provide the variance unless a source delta exists: classes cannot express source
+    // variance on CLR, and a physical interface signature may require an invariant parameter as well.
     private void RestoreErasedSupertypes(System.Text.Json.JsonDocument? doc, Class result, SignatureDecoder signatures,
         NameTable names, IReadOnlySet<int> capturedSourceIndices, int? projectedBaseIndex)
     {

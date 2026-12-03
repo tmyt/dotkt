@@ -20,15 +20,16 @@ static partial class RoundtripMetadata
     // PrepareMetadata grants this capability at the declaration metadata phase.
     // In particular, types synthesized by CapturedGenericInvocation afterwards
     // must not acquire a source header from their mere presence at this seam.
-    internal static void StampTypeHeaders(BirFileDeclaration file, bool runtimeMode)
+    internal static void StampTypeHeaders(BirFileDeclaration file, bool runtimeMode, PendingTypeVariance typeVariance = null)
     {
+        typeVariance ??= new PendingTypeVariance();
         foreach (var declaration in file.Types.OrEmpty())
         {
             var type = (IBirTypeDeclaration)declaration;
             if (!HeaderPending(type)) continue;
             ClearHeaderPending(type);
             if (runtimeMode) StripRuntimeTypeHeader(type);
-            else StampTypeHeader(type);
+            else StampTypeHeader(type, typeVariance);
             if (!type.Generated.OrDefault())
                 AppendHeader(type, HeaderMarker(KotlinTypeAbiAttribute));
             // Source data identity survives both DLL views; physical members do
@@ -92,7 +93,7 @@ static partial class RoundtripMetadata
         => PlacementCarrier(name, BirCarrier.EncodeMetadata(fact,
             (ref MessagePackWriter writer, T value) => write(ref writer, value, 0)));
 
-    static void StampTypeHeader(IBirTypeDeclaration type)
+    static void StampTypeHeader(IBirTypeDeclaration type, PendingTypeVariance typeVariance)
     {
         if (type is BirInterfaceDefinition { ManagedReferenceContract.HasValue: true } contract)
         {
@@ -144,8 +145,8 @@ static partial class RoundtripMetadata
         if (frame != null && offset + parameters.Length > frame.PhysicalArity)
             throw new InvalidOperationException($"Type '{type.Name.OrDefault()}' has {offset + parameters.Length} physical generic parameters "
                 + $"but its declaration frame describes only {frame.PhysicalArity}");
-        // CLR class variance is weaker than Kotlin's. Preserve authored
-        // variance by source-frame index, not emitted GenericParam layout.
+        // Record authored variance by source-frame index. CLR classes cannot
+        // express it. For interfaces and delegates, wait for the final flags.
         var variances = new Dictionary<int, string>();
         for (var index = 0; index < parameters.Length; index++)
             if (parameters[index].Variance.OrDefault() is "in" or "out" &&
@@ -158,8 +159,9 @@ static partial class RoundtripMetadata
                 throw new InvalidOperationException("Nullable representation frame does not match emitted declaration arity");
             // KotlinSupertypes restores pre-erasure edges, bounds and variance;
             // physical signature rewriting must not reinterpret this payload.
-            AppendHeader(type, PlacementCarrier(AKSupertypes,
-                BirCarrier.EncodeMetadata(source, SourceTypeFacts.WriteMetadata)));
+            if (!typeVariance.Defer(type, source))
+                AppendHeader(type, PlacementCarrier(AKSupertypes,
+                    BirCarrier.EncodeMetadata(source, SourceTypeFacts.WriteMetadata)));
             ClearHeaderSupertypes(type);
         }
         StampRepresentationTypeHeader(type);

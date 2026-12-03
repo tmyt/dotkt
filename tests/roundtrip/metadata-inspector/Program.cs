@@ -427,6 +427,13 @@ if (args.Length == 3 && args[0] == "--unsafe-accessors")
     return;
 }
 
+if (args is ["--source-variance", var varianceImpl, var varianceRef, var varianceKlib])
+{
+    VerifySourceVariance(varianceImpl, varianceRef, varianceKlib);
+    Console.WriteLine("Kotlin variance metadata contains only CLR deltas: OK");
+    return;
+}
+
 if (args.Length != 7)
     throw new ArgumentException(
         "usage:\n" +
@@ -459,6 +466,80 @@ VerifyReverseEnumeratorBridge(args[0]);
 VerifyUnsafeAccessorDll(args[6], args[0]);
 VerifyKlib(args[1]);
 Console.WriteLine("companion + nested ownership semantic BIR / physical CIR / DLL / KLIB linkage: OK");
+
+static void VerifySourceVariance(string implementation, string reference, string klib)
+{
+    const string package = "roundtrip.mapvariance";
+    const string carrier = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
+    var declarations = new[] {
+        ("CovariantSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out, false),
+        ("ContravariantSink", "T", 0, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In, false),
+        ("MixedProjectedMap", "V", 1, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out, true),
+        ("MixedProjectedMap", "T", 2, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In, false),
+        ("CovariantTextMap", "V", 0, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out, true),
+        ("FramedSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out, false),
+    };
+    foreach (var path in new[] { implementation, reference })
+    {
+        using var pe = new PEReader(File.OpenRead(path));
+        var md = pe.GetMetadataReader();
+        foreach (var (name, parameter, id, flags, variance, needsDelta) in declarations)
+        {
+            var owner = md.TypeDefinitions.Single(handle => {
+                var type = md.GetTypeDefinition(handle);
+                return md.StringComparer.Equals(type.Namespace, package) &&
+                    md.GetString(type.Name).StartsWith(name + "`", StringComparison.Ordinal);
+            });
+            var gp = md.GetTypeDefinition(owner).GetGenericParameters().Select(md.GetGenericParameter)
+                .Single(value => md.StringComparer.Equals(value.Name, parameter));
+            Require((gp.Attributes & GenericParameterAttributes.VarianceMask) == flags,
+                $"{path}: {name}.{parameter} changed CLR variance");
+            if (name is "CovariantSource" or "ContravariantSink")
+                Require(!HasAttribute(md, owner, carrier), $"{path}: {name} retained an empty carrier");
+            else
+            {
+                using var source = CarrierDocument(md, owner, carrier);
+                var hasDelta = source.RootElement.TryGetProperty("variances", out var variances) &&
+                    variances.TryGetProperty(id.ToString(), out _);
+                Require(hasDelta == needsDelta, $"{path}: incorrect source variance delta for {name}.{parameter}");
+                if (needsDelta)
+                    Require(variances.GetProperty(id.ToString()).GetString() ==
+                        (variance == TypeParameter.Types.Variance.Out ? "out" : "in"),
+                        $"{path}: wrong source variance for {name}.{parameter}");
+                if (name == "FramedSource")
+                {
+                    Require(source.RootElement.TryGetProperty("nullableFrame", out _) &&
+                        md.GetTypeDefinition(owner).GetGenericParameters().Count > 1 &&
+                        gp.GetCustomAttributes().Select(md.GetCustomAttribute)
+                            .Count(attribute => AttributeName(md, attribute) == package + ".VarianceSlot") == 1,
+                        $"{path}: source frame or actual generic-parameter attribute is missing");
+                    var site = DeclarationAnnotationInspector.SourceRecords(md).Single(record => record.Classifier is {
+                        PackageName: package, Name: "FramedSource"
+                    }).Sites.Single(site => site.Site == "typeParameter" && site.Index == 0);
+                    Require(site is { Annotations.Length: 0, NativeOrder: [0] },
+                        $"{path}: framed type-parameter annotation was not recovered from its native row");
+                }
+            }
+        }
+    }
+
+    using var archive = ZipFile.OpenRead(klib);
+    var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .Single(value => value.FqName == package);
+    foreach (var (name, parameter, id, _, variance, _) in declarations)
+    {
+        var source = Class(fragment, package + "." + name).TypeParameter.Single(value => value.Id == id);
+        Require(String(fragment, source.Name) == parameter && source.Variance == variance,
+            $"KLIB lost source variance for {name}.{parameter}");
+        if (name == "FramedSource")
+        {
+            var annotation = source.TypeParameterAnnotation.Single();
+            Require(QualifiedName(fragment, annotation.Id) == package + ".VarianceSlot" &&
+                annotation.Argument.Single().Value.IntValue == 7, "KLIB lost the framed generic-parameter annotation");
+        }
+    }
+}
 
 static void VerifyDefaultWitnessContract(string producerPath, string consumerPath)
 {

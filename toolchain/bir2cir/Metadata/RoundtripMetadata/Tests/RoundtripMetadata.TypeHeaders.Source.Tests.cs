@@ -106,8 +106,35 @@ static partial class RoundtripMetadata
         if (!ReferenceEquals(owner.Attrs.Value, attrs)) throw new InvalidOperationException("Type header capability was consumed twice");
 
         RuntimeTypeHeaderSelfTest(user, richFact);
+        DeferredVarianceSelfTest();
         DataIdentitySelfTest();
         Console.WriteLine("[typed type headers] self-test OK (phase eligibility, exact carrier bytes/order, frames/variance, enum entries, runtime and continuing owners)");
+    }
+
+    static void DeferredVarianceSelfTest()
+    {
+        var frame = new NullableRepresentationFrame(2, [], [1, 0]);
+        var source = SourceTypeFacts.Empty.MergeNullableFrame(frame)
+            .MergeVariances(new Dictionary<int, string> { [0] = "out", [1] = "in" });
+        var owner = new BirInterfaceDefinition { Name = "Probe.Reordered", Kind = "interface" };
+        var pending = new PendingTypeVariance();
+        if (!pending.Defer(owner, source) || !pending.TryGetFrame(owner, out var retainedFrame) || retainedFrame != frame)
+            throw new InvalidOperationException("Deferred type facts lost the annotation frame");
+        var physical = new CirTypeDeclaration {
+            Name = owner.Name.Value, Kind = CirTypeKind.Interface,
+            TypeParams = new[] { new CirTypeParameter { Name = "U", Variance = "in" }, new CirTypeParameter { Name = "T" } },
+        };
+        var result = pending.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } },
+            new CirFileDeclaration { FileClass = "Probe.File", Types = [physical], Fields = [], Methods = [] }, release: false);
+        var attribute = result.Types[0].Attrs.Value.Single();
+        var codec = (AttributeArgument.TextValue)attribute.Args[0];
+        var content = (AttributeArgument.BytesValue)attribute.Args[1];
+        var expected = SourceTypeFacts.Empty.MergeNullableFrame(frame)
+            .MergeVariances(new Dictionary<int, string> { [0] = "out" });
+        if (attribute.Attr != new TypeNode.Fqn(AKSupertypes) ||
+            !BirCarrier.LogicalMessagePack(codec.Value, content.Bytes).AsSpan().SequenceEqual(
+                BirCarrier.EncodeMetadata(expected, SourceTypeFacts.WriteMetadata)))
+            throw new InvalidOperationException("Variance delta did not use the actual mapped source slot");
     }
 
     static void RuntimeTypeHeaderSelfTest(BirAttribute user, BirRichEnumDeclaration richFact)

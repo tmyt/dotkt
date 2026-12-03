@@ -6,6 +6,7 @@ import roundtrip.mapvariance.*
 
 interface ImportedSource<out T> : CovariantSource<T>
 interface ImportedSink<in T> : ContravariantSink<T>
+interface ImportedMixed<K, out V, in T> : MixedProjectedMap<K, V, T>
 
 class MapVarianceTests {
     @TestAttribute
@@ -16,8 +17,11 @@ class MapVarianceTests {
         val consumer = System.Reflection.Assembly.GetExecutingAssembly()
         val source = consumer.GetType("roundtriptests.mapvariance.ImportedSource`1", true)!!
         val sink = consumer.GetType("roundtriptests.mapvariance.ImportedSink`1", true)!!
+        val mixed = consumer.GetType("roundtriptests.mapvariance.ImportedMixed`3", true)!!
         assertTrue(source.GetGenericArguments()[0].GenericParameterAttributes == System.Reflection.GenericParameterAttributes.Covariant)
         assertTrue(sink.GetGenericArguments()[0].GenericParameterAttributes == System.Reflection.GenericParameterAttributes.Contravariant)
+        assertTrue(mixed.GetGenericArguments()[1].GenericParameterAttributes == System.Reflection.GenericParameterAttributes.None)
+        assertTrue(mixed.GetGenericArguments()[2].GenericParameterAttributes == System.Reflection.GenericParameterAttributes.Contravariant)
     }
 
     @TestAttribute
