@@ -39,7 +39,7 @@ data class SourceExternalAnnotationRow(
     val type: String,
     val occurrence: Int,
     val pseudoParameterless: Boolean? = null,
-    val pseudoNamedArguments: List<String>? = null
+    val pseudoArgumentOrder: List<String>? = null
 )
 
 data class SourceCallable(

@@ -257,25 +257,24 @@ static partial class RoundtripMetadata
         (SourceExternalAnnotationRow Row, SourceAnnotation Annotation) native)
     {
         if (SourceMetadataDataEquality.Equal(source, native.Annotation)) return native.Row;
-        if (native.Row.PseudoNamedArguments is not { } names || source.Arguments.Length != native.Annotation.Arguments.Length)
+        if (native.Row.PseudoArgumentOrder is not { } names || source.Arguments.Length != names.Length)
             return null;
 
-        // A pseudo-attribute descriptor stores named operands in its own
-        // fixed order. Recover their values by name and record source order.
-        var arguments = native.Annotation.Arguments.ToArray();
-        var first = arguments.Length - names.Length;
+        // The descriptor has a physical operand order. Kotlin can name the
+        // constructor argument too, so keep the order of all explicit operands.
+        var arguments = new SourceAnnotationArgument[names.Length];
         var sourceOrder = new string[names.Length];
         for (var i = 0; i < names.Length; i++)
         {
-            var name = source.Arguments[first + i].Name;
+            var name = source.Arguments[i].Name;
             var index = Array.IndexOf(names, name);
             if (index < 0) return null;
-            arguments[first + i] = native.Annotation.Arguments[first + index];
+            arguments[i] = native.Annotation.Arguments[index];
             sourceOrder[i] = name;
         }
         return sourceOrder.Distinct(StringComparer.Ordinal).Count() == names.Length &&
             SourceMetadataDataEquality.Equal(source, native.Annotation with { Arguments = arguments })
-            ? native.Row with { PseudoNamedArguments = sourceOrder } : null;
+            ? native.Row with { PseudoArgumentOrder = sourceOrder } : null;
     }
 
     sealed record NativeAnnotationDefinition(SourceClassifier Classifier, BirClassDefinition Type);

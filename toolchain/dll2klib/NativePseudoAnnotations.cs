@@ -16,7 +16,7 @@ internal sealed partial class AssemblyScanner
             var classifier = ExternalClassifier(type);
             if (row.PseudoParameterless == true)
             {
-                if (row.PseudoNamedArguments == null && pseudo.Storage == Kind.MethodImpl && ReadPseudoValue(owner, pseudo.Storage) == 0)
+                if (row.PseudoArgumentOrder == null && pseudo.Storage == Kind.MethodImpl && ReadPseudoValue(owner, pseudo.Storage) == 0)
                     return new(classifier, []);
             }
             else if (pseudo.Storage is Kind.Flags or Kind.ImplFlags)
@@ -24,22 +24,24 @@ internal sealed partial class AssemblyScanner
                 var flags = pseudo.Storage == Kind.ImplFlags
                     ? (uint)_md.GetMethodDefinition((MethodDefinitionHandle)owner).ImplAttributes
                     : DeclarationFlags(owner);
-                if (row.PseudoNamedArguments == null && (flags & pseudo.Mask) == pseudo.Mask) return new(classifier, []);
+                if (row.PseudoArgumentOrder == null && (flags & pseudo.Mask) == pseudo.Mask) return new(classifier, []);
             }
             else if (ReadPseudoValue(owner, pseudo.Storage) is int value &&
-                PseudoFixedArgument(type, pseudo, value) is { } argument &&
-                ReadPseudoNamedArguments(owner, type, pseudo, value, row.PseudoNamedArguments) is { } named)
+                PseudoFixedArgument(type, pseudo, value) is { } argument)
             {
-                return new(classifier, [argument, .. named]);
+                if (row.PseudoArgumentOrder is not { } order) return new(classifier, [argument]);
+                var fixedIndex = Array.IndexOf(order, argument.Name);
+                if (fixedIndex >= 0 &&
+                    ReadPseudoNamedArguments(owner, type, pseudo, value, [.. order[..fixedIndex], .. order[(fixedIndex + 1)..]]) is { } named)
+                    return new(classifier, [.. named.AsSpan(0, fixedIndex), argument, .. named.AsSpan(fixedIndex)]);
             }
         }
         throw new InvalidDataException($"cannot read CLR pseudo-attribute '{row.Type}' from its selected metadata owner");
     }
 
     private SourceAnnotationArgument[]? ReadPseudoNamedArguments(EntityHandle owner, ResolvedTypeDefinition type,
-        NativePseudoAnnotation pseudo, int fixedValue, string[]? names)
+        NativePseudoAnnotation pseudo, int fixedValue, string[] names)
     {
-        if (names == null) return [];
         var customMarshaler = pseudo.Storage == Kind.Marshal && fixedValue == (int)UnmanagedType.CustomMarshaler;
         var marshal = pseudo.Storage == Kind.Marshal && !customMarshaler ? ReadMarshalOperands(owner, fixedValue) : null;
         var strings = customMarshaler ? ReadCustomMarshalerStrings(owner) : null;

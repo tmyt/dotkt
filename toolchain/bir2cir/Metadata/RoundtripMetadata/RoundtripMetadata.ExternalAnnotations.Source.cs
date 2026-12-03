@@ -46,8 +46,8 @@ static partial class RoundtripMetadata
                 }
                 var row = new SourceExternalAnnotationRow(declaring.Assembly.FullName, declaring.FullName, proven.Count,
                     PseudoParameterless: pseudo.Storage == Kind.MethodImpl && arguments.Length == 0 ? true : null,
-                    PseudoNamedArguments: pseudo.Storage != Kind.CustomAttribute && attribute.NamedArgs.OrEmpty().Length != 0
-                        ? attribute.NamedArgs.Value.Select(argument => argument.Name.Value).ToArray() : null);
+                    PseudoArgumentOrder: pseudo.Storage != Kind.CustomAttribute && attribute.NamedArgs.OrEmpty().Length != 0
+                        ? arguments.Select(argument => argument.Name).ToArray() : null);
                 proven.Add((row, new(ExternalClassifier(declaring), arguments)));
             }
             result.AddRange(proven);

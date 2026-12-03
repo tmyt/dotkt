@@ -173,8 +173,9 @@ internal static class DeclarationAnnotationInspector
         void CheckCustomMarshal(IEnumerable<Annotation> annotations, string? cookie, params string[] names)
         {
             var arguments = Pseudo(annotations, "System.Runtime.InteropServices.MarshalAsAttribute").Argument;
-            Check(Name(pseudoFragment, arguments[0].Value.EnumValueId) == "CustomMarshaler" &&
-                arguments.Skip(1).Select(argument => Name(pseudoFragment, argument.NameId)).SequenceEqual(names) &&
+            Check(arguments.Select(argument => Name(pseudoFragment, argument.NameId)).SequenceEqual(names) &&
+                Name(pseudoFragment, arguments.Single(argument => Name(pseudoFragment, argument.NameId) == "unmanagedType")
+                    .Value.EnumValueId) == "CustomMarshaler" &&
                 Name(pseudoFragment, arguments.Single(argument => Name(pseudoFragment, argument.NameId) == "MarshalType")
                     .Value.StringValue) == MarshalerType &&
                 (cookie == null || Name(pseudoFragment, arguments.Single(argument =>
@@ -182,10 +183,10 @@ internal static class DeclarationAnnotationInspector
                 "KLIB lost a custom-marshaler operand, its explicit presence, or its source order");
         }
         var customProperty = pseudoClass.Property.Single(item => Name(pseudoFragment, item.Name) == "customStorage");
-        CheckCustomMarshal(customProperty.PropertyBackingFieldAnnotation, "記号🙂", "MarshalType", "MarshalCookie");
+        CheckCustomMarshal(customProperty.PropertyBackingFieldAnnotation, "記号🙂", "unmanagedType", "MarshalType", "MarshalCookie");
         var customParameters = pseudoClass.Function.Single(item => Name(pseudoFragment, item.Name) == "annotateCustomMarshaler").ValueParameter;
-        CheckCustomMarshal(customParameters[0].ParameterAnnotation, null, "MarshalType");
-        CheckCustomMarshal(customParameters[1].ParameterAnnotation, "", "MarshalCookie", "MarshalType");
+        CheckCustomMarshal(customParameters[0].ParameterAnnotation, null, "unmanagedType", "MarshalType");
+        CheckCustomMarshal(customParameters[1].ParameterAnnotation, "", "MarshalCookie", "unmanagedType", "MarshalType");
         var (importFragment, import) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
             .Single(item => Name(item.f, item.fn.Name) == "nativePseudoImport");
         Check(import.FunctionAnnotation.Any(annotation => Classifier(importFragment, annotation.Id) ==

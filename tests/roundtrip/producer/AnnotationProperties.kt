@@ -145,8 +145,8 @@ class NativePseudoSite {
     fun annotateCustomMarshaler(
         @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.CustomMarshaler,
             MarshalType = MARSHALER_TYPE) absentCookie: String,
-        @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.CustomMarshaler,
-            MarshalCookie = "", MarshalType = MARSHALER_TYPE) emptyCookie: String
+        @System.Runtime.InteropServices.MarshalAsAttribute(MarshalCookie = "",
+            unmanagedType = System.Runtime.InteropServices.UnmanagedType.CustomMarshaler, MarshalType = MARSHALER_TYPE) emptyCookie: String
     ): String = absentCookie + emptyCookie
 }
 
