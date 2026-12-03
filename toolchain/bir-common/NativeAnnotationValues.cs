@@ -11,6 +11,12 @@ internal static class NativeAnnotationValues
     internal static (string Package, string Path) OwnerKey(SourceClassifier owner) =>
         (owner.PackageName, string.Join('.', owner.OwnerPath.Append(owner.Name)));
 
+    internal static string QualifiedClassifierName(SourceClassifier owner)
+    {
+        var (package, path) = OwnerKey(owner);
+        return package.Length == 0 ? path : package + "." + path;
+    }
+
     internal static (int Physical, int Source)? ClassTypeParameter(int ordinal, int physicalArity,
         int capturedPrefix, NullableRepresentationFrame? frame)
     {
