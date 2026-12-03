@@ -484,10 +484,6 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		producer_dll="$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll"
 		producer_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"
-		if ! dotnet "$METADATA_INSPECTOR_DLL" --source-variance "$producer_dll" \
-			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/ref/RoundtripProducer.dll" "$producer_klib"; then
-			echo "  SOURCE VARIANCE DELTA FAIL"; rc=1
-		fi
 		if ! python3 "$ROOT/tests/roundtrip/assert-fragment-constant.py" \
 			"$ROOT/toolchain/kotc/build/install/kotc/bin/kotc" \
 			"$ROOT/build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib" "$producer_klib" \
@@ -764,7 +760,9 @@ for proj in "${PROJECTS[@]}"; do
 		annotation_project="$ROOT/tests/roundtrip/annotation-reference/AnnotationReference.ktproj"
 		annotation_log="$ROOT/build/nunit-$name.declaration-annotations.log"
 		annotation_obj="${annotation_project%/*}/obj/$CONFIGURATION/net10.0"
+		annotation_impl="${annotation_project%/*}/bin/$CONFIGURATION/net10.0/AnnotationReference.dll"
 		annotation_ref="$annotation_obj/ref/AnnotationReference.dll"
+		annotation_klib="$annotation_obj/annotation-reference-probe/AnnotationReference.klib"
 		annotation_native="$ROOT/tests/roundtrip/property-slot-producer/RoundtripPropertySlot.csproj"
 		annotation_native_v2="$annotation_obj/native-v2"
 		if dotnet build "$annotation_project" -c "$CONFIGURATION" -v:q --nologo >"$annotation_log" 2>&1 && \
@@ -782,7 +780,9 @@ for proj in "${PROJECTS[@]}"; do
 					@"$annotation_obj/annotation-reference-probe.rsp"
 			) >>"$annotation_log" 2>&1 && \
 			dotnet "$METADATA_INSPECTOR_DLL" --declaration-annotations "$producer_dll" \
-				"$annotation_ref" "$producer_klib" "$annotation_obj/annotation-reference-probe/AnnotationReference.klib" \
+				"$annotation_ref" "$producer_klib" "$annotation_klib" \
+				>>"$annotation_log" 2>&1 && \
+			dotnet "$METADATA_INSPECTOR_DLL" --source-variance "$annotation_impl" "$annotation_ref" "$annotation_klib" \
 				>>"$annotation_log" 2>&1; then
 			echo "  declaration annotations retain their exact CLR and Kotlin targets across assemblies"
 		else
