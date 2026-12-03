@@ -12,6 +12,14 @@ import roundtrip.annotationclassifier.makeAnnotation
 import roundtrip.annotationclassifier.annotationMembership
 import roundtrip.annotationclassifier.boundedIdentity
 import roundtrip.annotationclassifier.reifiedMembership
+import roundtrip.annotationproperties.GenericToken
+import roundtrip.annotationproperties.GenericTokenOuter
+import kotlin.reflect.KClass
+
+annotation class ReferenceClassTokens(val plain: KClass<*>, val nested: KClass<*>)
+
+@ReferenceClassTokens(GenericToken::class, GenericTokenOuter.Nested::class)
+class LinkedReferenceAnnotationSite
 
 class AnnotationClassifierRoundtripTests {
     @TestAttribute

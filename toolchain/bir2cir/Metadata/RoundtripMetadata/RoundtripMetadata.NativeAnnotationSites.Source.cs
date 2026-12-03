@@ -8,15 +8,18 @@ using A = DotKt.Cir.AttributeArgument;
 
 static partial class RoundtripMetadata
 {
-    internal static Dictionary<object, NullableRepresentationFrame> CaptureAnnotationFrames(IReadOnlyList<BirFileDeclaration> files)
+    internal static Dictionary<object, NullableRepresentationFrame> CaptureAnnotationFrames(IReadOnlyList<BirFileDeclaration> files,
+        out Dictionary<IBirTypeDeclaration, string> staticOwners)
     {
         var frames = new Dictionary<object, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
+        staticOwners = new(ReferenceEqualityComparer.Instance);
         foreach (var file in files)
         {
             Methods(file.Methods.OrEmpty());
             foreach (var type in file.Types.OrEmpty())
             {
                 if (HeaderSupertypes(type)?.NullableFrame is { } frame) frames.Add(type, frame);
+                if (type.StaticCarrier.OrDefault()?.Owner.OrDefault() is { } owner) staticOwners.Add(type, owner);
                 Methods(type.Methods.OrEmpty());
             }
         }
@@ -33,6 +36,7 @@ static partial class RoundtripMetadata
     internal static void PreferNativeAnnotations(IReadOnlyList<BirFileDeclaration> files,
         IReadOnlySet<string> nativeImports = null,
         IReadOnlyDictionary<object, NullableRepresentationFrame> frames = null, ReferenceMetadataIndex references = null,
+        IReadOnlyDictionary<IBirTypeDeclaration, string> staticOwners = null,
         PendingTypeVariance typeVariance = null)
     {
         // Use the final emitted declarations, not a source-only annotation class
@@ -40,6 +44,7 @@ static partial class RoundtripMetadata
         var types = files.SelectMany(file => file.Types.OrEmpty())
             .Where(type => type.Name.HasValue).ToLookup(type => type.Name.Value, StringComparer.Ordinal);
         var owners = NativeTypeSites(types);
+        var linkedOwners = new Dictionary<IBirTypeDeclaration, SourceClassifier>(ReferenceEqualityComparer.Instance);
         var bySource = owners.ToLookup(entry => NativeAnnotationValues.OwnerKey(entry.Value), entry => entry.Key);
         var enums = owners.Keys.OfType<BirEnumDefinition>()
             .Where(type => HasMarker(type.Attrs.OrEmpty(), AKBasicEnum))
@@ -60,13 +65,38 @@ static partial class RoundtripMetadata
             var locals = types[nominal.Name].Take(2).ToArray();
             if (locals.Length != 0)
                 return nominal.Assembly == null && locals is [var local] &&
-                    owners.GetValueOrDefault(local) is { } classifier && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
+                    (owners.GetValueOrDefault(local) ?? LinkedClassifier(local)) is { } classifier &&
+                    NativeAnnotationValues.IsSimpleMetadataPath(classifier)
                     ? new(false, classifier, dimensions) : null;
             if ((nominal.Assembly == null || NativeAnnotationValues.IsPrimitiveAssembly(nominal.Assembly)) &&
                 NativeAnnotationValues.PrimitiveClassToken(nominal.Name, dimensions) is { } primitive)
                 return primitive;
-            return references?.ResolveAnnotationTypeToken(nominal) is { IsGenericType: false, AssemblyQualifiedName: { } name } &&
-                TypeName.TryParse(name, out var token) ? NativeAnnotationValues.NominalClassToken(token, dimensions) : null;
+            if (references?.ResolveAnnotationTypeToken(nominal) is not { IsGenericType: false, AssemblyQualifiedName: { } name } reference)
+                return null;
+            if (ReferenceMetadataReader.LinkedAnnotationClassifier(reference) is { } linked &&
+                NativeAnnotationValues.IsSimpleMetadataPath(linked))
+                return new(false, linked, dimensions);
+            return TypeName.TryParse(name, out var token) ? NativeAnnotationValues.NominalClassToken(token, dimensions) : null;
+        }
+
+        SourceClassifier LinkedClassifier(IBirTypeDeclaration token)
+        {
+            // The literal names a generated physical classifier. Both type
+            // arguments of its existing identity attribute name exact TypeDefs.
+            if (!HasMarker(token.Attrs.OrEmpty(), KotlinImplementationTypeAttribute)) return null;
+            var links = token.Attrs.OrEmpty().Where(attribute => !attribute.AttrExternal.OrDefault() &&
+                attribute.Attr.OrDefault() is TypeNode.Fqn { Name: RuntimeClassifierAttribute }).Take(2).ToArray();
+            if (links is not [var link] || link.Args.OrEmpty() is not [
+                    BirClassReference { DefinitionToken.Value: true, Type.Value: TypeNode.Fqn { Assembly: null } classifierRef },
+                    BirClassReference { DefinitionToken.Value: true, Type.Value: TypeNode.Fqn { Assembly: null } declarationRef },
+                    BirConstant { Value.Value: BirLiteral.TextLiteral { Value: var name } },
+                    BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: false } },
+                ] || classifierRef.Name != token.Name.Value ||
+                types[declarationRef.Name].Take(2).ToArray() is not [var declaration])
+                return null;
+            var path = NativeTypeClassifier(types, declaration, linkedOwners, staticOwners);
+            return path != null && NativeAnnotationValues.QualifiedClassifierName(path) == name
+                ? path : null;
         }
         var annotations = types.SelectMany(group => group).OfType<BirClassDefinition>()
             .Where(type => owners.ContainsKey(type)
@@ -538,32 +568,40 @@ static partial class RoundtripMetadata
     {
         var result = new Dictionary<IBirTypeDeclaration, SourceClassifier>(ReferenceEqualityComparer.Instance);
         foreach (var group in types)
-            if (group.Take(2).Count() == 1) Classifier(group.Single());
+            if (group.Take(2).Count() == 1) NativeTypeClassifier(types, group.Single(), result);
         return result;
+    }
 
-        SourceClassifier Classifier(IBirTypeDeclaration type)
+    static SourceClassifier NativeTypeClassifier(ILookup<string, IBirTypeDeclaration> types, IBirTypeDeclaration type,
+        Dictionary<IBirTypeDeclaration, SourceClassifier> paths,
+        IReadOnlyDictionary<IBirTypeDeclaration, string> staticOwners = null)
+    {
+        if (paths.TryGetValue(type, out var known)) return known;
+        var attributes = type.Attrs.OrEmpty();
+        if (!HasMarker(attributes, KotlinTypeAbiAttribute) || HasMarker(attributes, AKStaticCarrier) ||
+            HasMarker(attributes, AKCompanion) || HasMarker(attributes, RuntimeCompanionAttribute))
+            return null;
+        var name = type.Name.Value;
+        var split = name.LastIndexOf('.');
+        var simple = name[(split + 1)..];
+        SourceClassifier path;
+        if (type.NestedIn.OrDefault() is { } parentName)
         {
-            if (result.TryGetValue(type, out var known)) return known;
-            var attributes = type.Attrs.OrEmpty();
-            if (!HasMarker(attributes, KotlinTypeAbiAttribute) || HasMarker(attributes, AKStaticCarrier) ||
-                HasMarker(attributes, AKCompanion) || HasMarker(attributes, RuntimeCompanionAttribute))
-                return null;
-            var name = type.Name.Value;
-            var split = name.LastIndexOf('.');
-            var simple = name[(split + 1)..];
-            SourceClassifier owner;
-            if (type.NestedIn.OrDefault() is { } parentName)
+            // A linked declaration can be nested in a published static
+            // carrier. Follow its recorded owner, never its generated name.
+            if (types[parentName].Take(2).ToArray() is not [var parent]) return null;
+            if (HasMarker(parent.Attrs.OrEmpty(), AKStaticCarrier) &&
+                staticOwners?.GetValueOrDefault(parent) is { } ownerName)
             {
-                // Use actual CLR nesting; do not interpret generated carrier
-                // names or treat an enclosing file facade as a Kotlin class.
-                if (types[parentName].Take(2).ToArray() is not [var parent] ||
-                    Classifier(parent) is not { } enclosing) return null;
-                owner = new(enclosing.PackageName, enclosing.OwnerPath.Append(enclosing.Name).ToArray(), simple);
+                if (types[ownerName].Take(2).ToArray() is not [var owner]) return null;
+                parent = owner;
             }
-            else owner = new(split < 0 ? "" : name[..split], [], simple);
-            result.Add(type, owner);
-            return owner;
+            if (NativeTypeClassifier(types, parent, paths, staticOwners) is not { } enclosing) return null;
+            path = new(enclosing.PackageName, enclosing.OwnerPath.Append(enclosing.Name).ToArray(), simple);
         }
+        else path = new(split < 0 ? "" : name[..split], [], simple);
+        paths.Add(type, path);
+        return path;
     }
 
     static object ScalarAttributeValue(A value) => value switch
