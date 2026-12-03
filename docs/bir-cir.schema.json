@@ -7,7 +7,7 @@
   "type": "object",
   "$comment": "A BIR/CIR file is a compilation unit. All structured BIR metadata attributes use bir-msgpack/1 or Release-selected bir-msgpack+deflate/1. KotlinInline's envelope is the birInlinePayload definition. Attribute constructors and carrier placement live in spec §0.",
   "properties": {
-    "dslScopes": { "type": "array", "items": { "$ref": "kotlin-typealias.schema.json#/$defs/dslScope" }, "description": "Direct Kotlin DSL marker annotations on source classifiers" },
+    "declarationAnnotations": { "type": "array", "items": { "$ref": "kotlin-typealias.schema.json#/$defs/declarationAnnotations" }, "description": "Kotlin declaration annotations independent of CLR attribute placement" },
     "typeAliases": { "type": "array", "items": { "$ref": "kotlin-typealias.schema.json" }, "description": "BIR-only actualized Kotlin alias declarations, encoded opaquely into CIR assemblyAttrs before physical lowering" },
     "sourceCallables": { "type": "array", "items": { "$ref": "kotlin-typealias.schema.json#/$defs/callable" }, "description": "Source-facing Kotlin signatures for IR-transformed callables, linked by declaration identity" },
     "assemblyAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" }, "description": "CIR assembly attribute applications, emitted literally after local constructors receive metadata tokens" },
@@ -146,7 +146,7 @@
 
     "birSourceTypeAlias": { "$ref": "kotlin-typealias.schema.json", "x-dotkt-model": { "name": "SourceTypeAlias" } },
     "birSourceCallable": { "$ref": "kotlin-typealias.schema.json#/$defs/callable", "x-dotkt-model": { "name": "SourceCallable" } },
-    "birSourceDslScope": { "$ref": "kotlin-typealias.schema.json#/$defs/dslScope", "x-dotkt-model": { "name": "SourceDslScope" } },
+    "birSourceDeclarationAnnotations": { "$ref": "kotlin-typealias.schema.json#/$defs/declarationAnnotations", "x-dotkt-model": { "name": "SourceDeclarationAnnotations" } },
     "birTypeDeclaration": {
       "x-dotkt-model": { "name": "BirTypeDeclaration" },
       "oneOf": [{ "$ref": "#/$defs/birClassDefinition" }, { "$ref": "#/$defs/birInterfaceDefinition" }, { "$ref": "#/$defs/birEnumDefinition" }]
@@ -173,7 +173,7 @@
         "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" } },
         "typeAliases": { "type": "array", "items": { "$ref": "#/$defs/birSourceTypeAlias" } },
         "sourceCallables": { "type": "array", "items": { "$ref": "#/$defs/birSourceCallable" } },
-        "dslScopes": { "type": "array", "items": { "$ref": "#/$defs/birSourceDslScope" } }
+        "declarationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/birSourceDeclarationAnnotations" } }
       },
       "required": ["fileClass", "fields", "methods", "properties", "types", "refTypes", "typeAliases"], "additionalProperties": false
     },
@@ -767,7 +767,8 @@
         "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "companionMemberKind": { "type": "string" }, "companionSourceName": { "type": "string" },
         "companionPropertyMutable": { "type": "boolean" }, "companionStorageReadOnly": { "type": "boolean" }, "companionSetterVisibility": { "type": "string" },
         "companionGetterExplicitClrName": { "type": "string" }, "companionSetterExplicitClrName": { "type": "string" },
-        "companionGetterDeclarationId": { "type": "string" }, "companionSetterDeclarationId": { "type": "string" }
+        "companionGetterDeclarationId": { "type": "string" }, "companionSetterDeclarationId": { "type": "string" },
+        "companionPropertyAttrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }
       },
       "required": ["name", "type"], "additionalProperties": false
     },
@@ -805,7 +806,8 @@
     },
     "birEnumEntryDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirEnumEntryDeclaration", "domain": "birCoreValues" },
-      "properties": { "name": { "type": "string" }, "ordinal": { "type": "integer" }, "value": { "type": "string" } },
+      "properties": { "name": { "type": "string" }, "ordinal": { "type": "integer" }, "value": { "type": "string" },
+        "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } } },
       "required": ["name", "ordinal"], "additionalProperties": false
     },
     "birManagedReferenceContract": {
@@ -2637,13 +2639,12 @@
     "//== DECLARATIONS ==//": null,
     "typeParam": {
           "type": "object",
-          "x-dotkt-model": { "name": "TypeParameterDeclaration", "domain": "birTypeParameter", "loweringProperties": {
-            "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } }
-          } },
+          "x-dotkt-model": { "name": "TypeParameterDeclaration", "domain": "birTypeParameter" },
           "properties": {
             "name":     { "type": "string", "$comment": "the tv NAME is retained on the DECLARATION; references use positional tv{scope,i}" },
             "reified":  { "const": true, "$comment": "BIR-only Kotlin reified type-parameter fact. bir2cir preserves it in trusted round-trip metadata but derives the separate CLR nullable-witness ABI structurally; it never reaches CIR." },
             "variance": { "enum": ["in", "out"] },
+            "attrs": { "x-dotkt-csharp": false, "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
             "constraints": { "x-dotkt-representation-role": "Constraint", "type": "array", "items": { "$ref": "#/$defs/type" } },
             "erasedInnerConstraints": {
               "type": "array",

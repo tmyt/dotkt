@@ -45,7 +45,7 @@ sealed partial class Emitter
     }
 
     // Returns null when the CLR custom-attribute encoder cannot represent this annotation's shape (so the caller
-    // skips it). kotc emits EVERY annotation verbatim (it is just metadata to the frontend); the CLR layer decides
+    // skips it). kotc retains source annotation applications according to their Kotlin retention; the CLR layer decides
     // what is encodable. The blob is encoded here instead of through CustomAttributeBuilder: CAB validates target-MLC
     // parameter Types against host-runtime argument Types, which would reintroduce the mixed-universe bug #336 removes.
     EncodedAttribute? BuildAttribute(AttributeApplication a)

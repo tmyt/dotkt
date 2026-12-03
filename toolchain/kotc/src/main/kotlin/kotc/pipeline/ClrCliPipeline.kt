@@ -141,18 +141,20 @@ class ClrFir2IrPipelineArtifact internal constructor(
 		ClrFir2IrPipelineArtifact(result, newConfiguration, headers, pluginSources)
 }
 
-object ClrCommonFir2IrPipelinePhase : PipelinePhase<MetadataFrontendPipelineArtifact, ClrFir2IrPipelineArtifact>(
+class ClrCommonFir2IrPipelinePhase(private val captureDeclarationAnnotations: Boolean) :
+	PipelinePhase<MetadataFrontendPipelineArtifact, ClrFir2IrPipelineArtifact>(
 	name = "ClrCommonFir2IrPipelinePhase",
 	preActions = setOf(PerformanceNotifications.TranslationToIrStarted),
 	postActions = setOf(PerformanceNotifications.TranslationToIrFinished, CheckCompilationErrors.CheckDiagnosticCollector),
 ) {
 	override fun executePhase(input: MetadataFrontendPipelineArtifact): ClrFir2IrPipelineArtifact {
 		val extensions = input.configuration.getCompilerExtensions(IrGenerationExtension)
-		val sourceCapture = if (extensions.isEmpty()) null else kotc.backend.PluginCallableSources(input)
+		val sourceCapture = if (captureDeclarationAnnotations || extensions.isNotEmpty()) kotc.backend.PluginCallableSources(input) else null
 		val fir2IrResult = input.frontendOutput.convertToIrAndActualize(
 			Fir2IrExtensions.Default,
 			Fir2IrConfiguration.forKlibCompilation(input.configuration, input.configuration.diagnosticsCollector),
-			irGeneratorExtensions = listOfNotNull(sourceCapture) + kotc.frontend.PluginCallSites.guard(extensions),
+			irGeneratorExtensions = if (extensions.isEmpty()) emptyList()
+			else listOfNotNull(sourceCapture) + kotc.frontend.PluginCallSites.guard(extensions),
 			irMangler = JsManglerIr,
 			visibilityConverter = ClrFir2IrVisibilityConverter,
 			kotlinBuiltIns = DefaultBuiltIns.Instance,
@@ -172,7 +174,7 @@ object ClrCommonFir2IrPipelinePhase : PipelinePhase<MetadataFrontendPipelineArti
 		}
 		kotc.frontend.SelectedCallDeclarations.convertDeclarations(fir2IrResult.components, fir2IrResult.irModuleFragment)
 		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration,
-			kotc.backend.TypeAliasDeclarations.collect(input, fir2IrResult), sourceCapture)
+			kotc.backend.TypeAliasDeclarations.collect(input, fir2IrResult, captureDeclarationAnnotations), sourceCapture)
 	}
 }
 
@@ -206,12 +208,12 @@ class ClrCliPipeline(
 			arguments.stdlibCompilation ->
 				ClrMetadataConfigurationPipelinePhase then
 					ClrStdlibFrontendPipelinePhase then
-					ClrCommonFir2IrPipelinePhase then
+					ClrCommonFir2IrPipelinePhase(captureDeclarationAnnotations = false) then
 					ClrBackendPhase
 			else ->
 				ClrMetadataConfigurationPipelinePhase then
 					ClrAppFrontendPipelinePhase then
-					ClrCommonFir2IrPipelinePhase then
+					ClrCommonFir2IrPipelinePhase(captureDeclarationAnnotations = true) then
 					ClrBackendPhase
 		}
 }

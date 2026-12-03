@@ -52,7 +52,7 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 			org.jetbrains.kotlin.config.CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY)
 		val bir = BirEmitter(messageCollector, result.irBuiltIns, moduleFragment.files.toSet())
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)
-		val sourceCallables = pluginSources?.select(result)
+		val sourceDeclarations = pluginSources?.select(result)
 		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one
 		// declaration's expression can be emitted in another file's frame (an omitted default argument is inlined at
 		// the caller). Decide it ONCE over the whole module, before any file is emitted, so every emission root agrees.
@@ -83,9 +83,11 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 				val birFile = bir.emitFile(irFile, headers.aliases[path].orEmpty())
 				if (birFile != null) {
 					val baseName = artifactStem(File(irFile.fileEntry.name).name.removeSuffix(".kt"))
-					val sources = sourceCallables?.invoke(irFile, bir::declarationIdForPhysicalAllocation).orEmpty()
+					val sources = sourceDeclarations?.invoke(irFile, bir)
+					val annotations = headers.annotations[path].orEmpty() + sources?.annotations.orEmpty()
 					kotc.bir.BirFileCodec.write(File(outputDir, "$baseName.bir.${format.extension}"),
-						birFile.copy(sourceCallables = sources.takeIf { it.isNotEmpty() }, dslScopes = headers.scopes[path]), format)
+						birFile.copy(sourceCallables = sources?.callables?.takeIf { it.isNotEmpty() },
+							declarationAnnotations = annotations.takeIf { it.isNotEmpty() }), format)
 				}
 			} catch (e: Throwable) {
 				crashed = true

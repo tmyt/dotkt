@@ -96,13 +96,39 @@ def validate_source_declarations(kind, value, path, report):
             integer(node[key], where + "/" + key)
 
     def declaration(node, where):
-        if kind == "dslScopes":
-            if shape(node, where, ("classifier", "annotations"), ("markerDependencyVisibility",)):
-                classifier(node["classifier"], where + "/classifier")
-                sequence(node["annotations"], where + "/annotations", annotation)
-                if "markerDependencyVisibility" in node and node["markerDependencyVisibility"] not in (
-                        "public", "protected", "internal", "private", "private_to_this", "local"):
-                    error(where + "/markerDependencyVisibility", "invalid marker dependency visibility")
+        if kind == "declarationAnnotations":
+            if not shape(node, where, ("sites",), ("classifier", "declarationId", "fieldProperty", "annotationDependencyVisibility")):
+                return
+            keys = [key for key in ("classifier", "declarationId", "fieldProperty") if key in node]
+            if len(keys) != 1:
+                error(where, "expected exactly one Kotlin declaration identity")
+                return
+            key = keys[0]
+            if key == "declarationId":
+                text(node[key], where + "/" + key, True)
+            else:
+                classifier(node[key], where + "/" + key)
+            if "annotationDependencyVisibility" in node and (key != "classifier" or node["annotationDependencyVisibility"] not in (
+                    "public", "protected", "internal", "private", "private_to_this", "local")):
+                error(where + "/annotationDependencyVisibility", "invalid annotation dependency visibility")
+
+            def site(child, p):
+                if not shape(child, p, ("site", "annotations"), ("index", "name")):
+                    return
+                role = child["site"]
+                indexed = role in ("typeParameter", "valueParameter", "contextParameter")
+                named = role == "enumEntry"
+                if not indexed and not named and role not in (
+                        "declaration", "receiver", "getter", "setter", "setterParameter", "field", "delegate"):
+                    error(p + "/site", "unknown annotation site")
+                if indexed != ("index" in child) or named != ("name" in child):
+                    error(p, "invalid annotation site selector")
+                if "index" in child:
+                    integer(child["index"], p + "/index", True)
+                if "name" in child:
+                    text(child["name"], p + "/name", True)
+                sequence(child["annotations"], p + "/annotations", annotation)
+            sequence(node["sites"], where + "/sites", site)
             return
         is_alias = kind == "typeAliases"
         if is_alias:

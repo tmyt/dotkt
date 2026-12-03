@@ -14,7 +14,7 @@ internal object BirMessagePack {
             is BirLiteral -> writeLiteral(value, packer, depth)
             is SourceTypeAlias -> SourceMetadataMessagePack.write(value, packer, depth)
             is SourceCallable -> SourceMetadataMessagePack.write(value, packer, depth)
-            is SourceDslScope -> SourceMetadataMessagePack.write(value, packer, depth)
+            is SourceDeclarationAnnotations -> SourceMetadataMessagePack.write(value, packer, depth)
             is TypeParameterDeclaration -> writeTypeParameterDeclaration(value, packer, depth)
             is BirFileDeclaration -> writeBirFileDeclaration(value, packer, depth)
             is BirExpressionQuote -> writeBirExpressionQuote(value, packer, depth)
@@ -161,7 +161,7 @@ internal object BirMessagePack {
 
     private fun writeBirFileDeclaration(value: BirFileDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.dslScopes == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1))
         packer.packString("fileClass")
         MessagePackText.write(packer, value.fileClass)
         packer.packString("fields")
@@ -208,8 +208,8 @@ internal object BirMessagePack {
                 SourceMetadataMessagePack.write(item0, packer, depth + 1 + 1)
             }
         }
-        value.dslScopes?.let { child ->
-            packer.packString("dslScopes")
+        value.declarationAnnotations?.let { child ->
+            packer.packString("declarationAnnotations")
             checkDepth(depth + 1)
             packer.packArrayHeader(child.size)
             for (item0 in child) {
@@ -1836,7 +1836,7 @@ internal object BirMessagePack {
 
     private fun writeBirFieldDeclaration(value: BirFieldDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.isStatic == null) 0 else 1) + (if (value.init == BirField.Absent) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.readOnly == null) 0 else 1) + (if (value.initOnly == null) 0 else 1) + (if (value.isConst == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.isLateinit == null) 0 else 1) + (if (value.lateinitDeclarationId == null) 0 else 1) + (if (value.isVolatile == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.companionPropertyMutable == null) 0 else 1) + (if (value.companionStorageReadOnly == null) 0 else 1) + (if (value.companionSetterVisibility == null) 0 else 1) + (if (value.companionGetterExplicitClrName == null) 0 else 1) + (if (value.companionSetterExplicitClrName == null) 0 else 1) + (if (value.companionGetterDeclarationId == null) 0 else 1) + (if (value.companionSetterDeclarationId == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.isStatic == null) 0 else 1) + (if (value.init == BirField.Absent) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.readOnly == null) 0 else 1) + (if (value.initOnly == null) 0 else 1) + (if (value.isConst == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.isLateinit == null) 0 else 1) + (if (value.lateinitDeclarationId == null) 0 else 1) + (if (value.isVolatile == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.companionPropertyMutable == null) 0 else 1) + (if (value.companionStorageReadOnly == null) 0 else 1) + (if (value.companionSetterVisibility == null) 0 else 1) + (if (value.companionGetterExplicitClrName == null) 0 else 1) + (if (value.companionSetterExplicitClrName == null) 0 else 1) + (if (value.companionGetterDeclarationId == null) 0 else 1) + (if (value.companionSetterDeclarationId == null) 0 else 1) + (if (value.companionPropertyAttrs == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("type")
@@ -1939,6 +1939,14 @@ internal object BirMessagePack {
         value.companionSetterDeclarationId?.let { child ->
             packer.packString("companionSetterDeclarationId")
             MessagePackText.write(packer, child)
+        }
+        value.companionPropertyAttrs?.let { child ->
+            packer.packString("companionPropertyAttrs")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeBirAttribute(item0, packer, depth + 1 + 1)
+            }
         }
     }
 
@@ -2066,7 +2074,7 @@ internal object BirMessagePack {
 
     private fun writeBirEnumEntryDeclaration(value: BirEnumEntryDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.value == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.value == null) 0 else 1) + (if (value.attrs == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("ordinal")
@@ -2074,6 +2082,14 @@ internal object BirMessagePack {
         value.value?.let { child ->
             packer.packString("value")
             MessagePackText.write(packer, child)
+        }
+        value.attrs?.let { child ->
+            packer.packString("attrs")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeBirAttribute(item0, packer, depth + 1 + 1)
+            }
         }
     }
 
@@ -3864,7 +3880,7 @@ internal object BirMessagePack {
 
     private fun writeTypeParameterDeclaration(value: TypeParameterDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.reified == null) 0 else 1) + (if (value.variance == null) 0 else 1) + (if (value.constraints == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.reified == null) 0 else 1) + (if (value.variance == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.constraints == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         value.reified?.let { child ->
@@ -3874,6 +3890,14 @@ internal object BirMessagePack {
         value.variance?.let { child ->
             packer.packString("variance")
             MessagePackText.write(packer, child)
+        }
+        value.attrs?.let { child ->
+            packer.packString("attrs")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeBirAttribute(item0, packer, depth + 1 + 1)
+            }
         }
         value.constraints?.let { child ->
             packer.packString("constraints")

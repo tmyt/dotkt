@@ -59,7 +59,7 @@ def outputs(root, schema):
               "    fun encode(value: SourceTypeAlias): String = buildString { write(value, this) }",
               "    fun write(value: SourceTypeAlias, output: StringBuilder) = writeSourceTypeAlias(value, output)",
               "    fun write(value: SourceCallable, output: StringBuilder) = writeSourceCallable(value, output)",
-              "    fun write(value: SourceDslScope, output: StringBuilder) = writeSourceDslScope(value, output)", ""]
+              "    fun write(value: SourceDeclarationAnnotations, output: StringBuilder) = writeSourceDeclarationAnnotations(value, output)", ""]
 
     def declaration(name, definition, parent=None, indent=""):
         fields = [f'val {key}: {type_name(shape)}' + ("? = null" if optional else "")
@@ -157,8 +157,8 @@ def outputs(root, schema):
         "    public static void Write(Utf8JsonWriter writer, SourceTypeAlias value) => WriteSourceTypeAlias(writer, value);",
         "    public static SourceCallable ReadCallable(ref Utf8JsonReader reader) => ReadSourceCallable(ref reader);",
         "    public static void Write(Utf8JsonWriter writer, SourceCallable value) => WriteSourceCallable(writer, value);",
-        "    public static SourceDslScope ReadDslScope(ref Utf8JsonReader reader) => ReadSourceDslScope(ref reader);",
-        "    public static void Write(Utf8JsonWriter writer, SourceDslScope value) => WriteSourceDslScope(writer, value);", ""]
+        "    public static SourceDeclarationAnnotations ReadDeclarationAnnotations(ref Utf8JsonReader reader) => ReadSourceDeclarationAnnotations(ref reader);",
+        "    public static void Write(Utf8JsonWriter writer, SourceDeclarationAnnotations value) => WriteSourceDeclarationAnnotations(writer, value);", ""]
 
     def cs_read(shape):
         if shape.get("x-dotkt-codec") == "literalText":

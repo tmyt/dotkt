@@ -158,7 +158,6 @@ sealed partial class Emitter
                             FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal);
                         field.SetConstant(literalEntry.PhysicalValue.HasValue && literalEntry.Underlying.HasValue
                             ? EnumConstantValue(literalEntry.Underlying.Value, literalEntry.PhysicalValue.Value) : literalEntry.Ordinal.Value);
-                        StampMemberAttrs(field.SetCustomAttribute, literalEntry.Attrs);
                         declaration.Fields[literalEntry.Name] = field;
                     }
                     _types[name] = declaration;
@@ -556,6 +555,11 @@ sealed partial class Emitter
             // none (the pass is skipped there), so there is nothing to strip.
             if (ti.TB != null)
                 StampMemberAttrs(ti.TB.SetCustomAttribute, ti.Def.Attrs);
+            // Enum fields are allocated before local attribute type constructors. Stamp their CIR attributes
+            // here with the other declaration metadata, after all constructor targets are available.
+            if (ti.IsEnum && ti.Def is CirTypeDeclaration enumDeclaration)
+                foreach (var literalEntry in enumDeclaration.Entries.OrEmpty())
+                    StampMemberAttrs(ti.Fields[literalEntry.Name].SetCustomAttribute, literalEntry.Attrs);
                 foreach (var m in ti.Def.DeclaredMethods)
                 {
                     var mattrs = m.Attrs.OrEmpty();

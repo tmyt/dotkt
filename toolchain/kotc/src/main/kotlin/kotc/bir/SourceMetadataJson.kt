@@ -5,7 +5,7 @@ internal object SourceMetadataJson {
     fun encode(value: SourceTypeAlias): String = buildString { write(value, this) }
     fun write(value: SourceTypeAlias, output: StringBuilder) = writeSourceTypeAlias(value, output)
     fun write(value: SourceCallable, output: StringBuilder) = writeSourceCallable(value, output)
-    fun write(value: SourceDslScope, output: StringBuilder) = writeSourceDslScope(value, output)
+    fun write(value: SourceDeclarationAnnotations, output: StringBuilder) = writeSourceDeclarationAnnotations(value, output)
 
     private fun writeSourceTypeAlias(value: SourceTypeAlias, sb: StringBuilder) {
         sb.append('{')
@@ -43,10 +43,38 @@ internal object SourceMetadataJson {
         sb.append('}')
     }
 
-    private fun writeSourceDslScope(value: SourceDslScope, sb: StringBuilder) {
+    private fun writeSourceDeclarationAnnotations(value: SourceDeclarationAnnotations, sb: StringBuilder) {
         sb.append('{')
-        sb.append("\"classifier\":")
-        writeSourceClassifier(value.classifier, sb)
+        sb.append("\"sites\":")
+        sb.append('[')
+        value.sites.forEachIndexed { index, item ->
+            if (index > 0) sb.append(',')
+            writeSourceAnnotationSite(item, sb)
+        }
+        sb.append(']')
+        value.classifier?.let { child ->
+            sb.append(",\"classifier\":")
+            writeSourceClassifier(child, sb)
+        }
+        value.declarationId?.let { child ->
+            sb.append(",\"declarationId\":")
+            TypeNodeJson.writeString(child, sb)
+        }
+        value.fieldProperty?.let { child ->
+            sb.append(",\"fieldProperty\":")
+            writeSourceClassifier(child, sb)
+        }
+        value.annotationDependencyVisibility?.let { child ->
+            sb.append(",\"annotationDependencyVisibility\":")
+            TypeNodeJson.writeString(child, sb)
+        }
+        sb.append('}')
+    }
+
+    private fun writeSourceAnnotationSite(value: SourceAnnotationSite, sb: StringBuilder) {
+        sb.append('{')
+        sb.append("\"site\":")
+        TypeNodeJson.writeString(value.site, sb)
         sb.append(",\"annotations\":")
         sb.append('[')
         value.annotations.forEachIndexed { index, item ->
@@ -54,8 +82,12 @@ internal object SourceMetadataJson {
             writeSourceAnnotation(item, sb)
         }
         sb.append(']')
-        value.markerDependencyVisibility?.let { child ->
-            sb.append(",\"markerDependencyVisibility\":")
+        value.index?.let { child ->
+            sb.append(",\"index\":")
+            sb.append(child)
+        }
+        value.name?.let { child ->
+            sb.append(",\"name\":")
             TypeNodeJson.writeString(child, sb)
         }
         sb.append('}')
@@ -147,6 +179,24 @@ internal object SourceMetadataJson {
         value.setterFlags?.let { child ->
             sb.append(",\"setterFlags\":")
             sb.append(child)
+        }
+        value.fieldAnnotations?.let { child ->
+            sb.append(",\"fieldAnnotations\":")
+            sb.append('[')
+            child.forEachIndexed { index, item ->
+                if (index > 0) sb.append(',')
+                writeSourceAnnotation(item, sb)
+            }
+            sb.append(']')
+        }
+        value.delegateAnnotations?.let { child ->
+            sb.append(",\"delegateAnnotations\":")
+            sb.append('[')
+            child.forEachIndexed { index, item ->
+                if (index > 0) sb.append(',')
+                writeSourceAnnotation(item, sb)
+            }
+            sb.append(']')
         }
         value.setterParameter?.let { child ->
             sb.append(",\"setterParameter\":")

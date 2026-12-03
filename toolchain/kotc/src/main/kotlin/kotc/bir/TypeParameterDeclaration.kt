@@ -5,6 +5,7 @@ data class TypeParameterDeclaration(
     val name: String,
     val reified: Boolean? = null,
     val variance: String? = null,
+    val attrs: List<BirAttribute>? = null,
     val constraints: List<TypeNode>? = null
 ) : BirValue {
     fun toJson(): String = buildString { writeJson(this) }
@@ -20,6 +21,15 @@ data class TypeParameterDeclaration(
             variance?.let { child ->
                 append(",\"variance\":")
                 TypeNodeJson.writeString(child, this)
+            }
+            attrs?.let { child ->
+                append(",\"attrs\":")
+                append('[')
+                child.forEachIndexed { index, item ->
+                    if (index > 0) append(',')
+                    item.writeJson(this)
+                }
+                append(']')
             }
             constraints?.let { child ->
                 append(",\"constraints\":")
