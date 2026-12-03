@@ -146,8 +146,21 @@ internal static class DeclarationAnnotationInspector
         var (orderedFragment, orderedClass) = ClassInKlib("ReversedLocalAnnotationSite");
         var ordered = orderedClass.ClassAnnotation.Where(item => Classifier(orderedFragment, item.Id) == Package + ".OrderedOperands")
             .SelectMany(item => item.Argument.Select(arg => (Name(orderedFragment, arg.NameId), arg.Value.IntValue)));
-        Check(ordered.SequenceEqual(new[] { ("second", 20L), ("first", 10L), ("first", 30L), ("second", 40L) }),
+        var rotatedOperands = new[] { ("third", 30L), ("first", 10L), ("second", 20L) };
+        Check(ordered.SequenceEqual(rotatedOperands.Concat(new[] { ("first", 40L), ("second", 50L), ("third", 60L) })),
             "KLIB lost local argument order or repeatable annotation order");
+        var (orderedMethodFragment, orderedMethod) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
+            .Single(item => Name(item.f, item.fn.Name) == "reorderedAnnotationOperands");
+        var mixedOperands = orderedMethod.FunctionAnnotation.Where(item => Classifier(orderedMethodFragment, item.Id) is
+            Package + ".ImportedTypes" or Package + ".OrderedOperands").ToArray();
+        Check(mixedOperands is [var sourceOperand, var reorderedOperand] &&
+            Classifier(orderedMethodFragment, sourceOperand.Id) == Package + ".ImportedTypes" &&
+            Name(orderedMethodFragment, sourceOperand.Argument.Single(arg => Name(orderedMethodFragment, arg.NameId) == "nested")
+                .Value.Annotation.Argument.Single(arg => Name(orderedMethodFragment, arg.NameId) == "value").Value.StringValue) ==
+                "source operand before native row" &&
+            Classifier(orderedMethodFragment, reorderedOperand.Id) == Package + ".OrderedOperands" &&
+            reorderedOperand.Argument.Select(arg => (Name(orderedMethodFragment, arg.NameId), arg.Value.IntValue)).SequenceEqual(rotatedOperands),
+            "KLIB did not restore the source operand order on an exact MethodDef");
         var (eventFragment, eventFunction) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
             .Single(item => Name(item.f, item.fn.Name) == "namedEnumAnnotation");
         var eventAnnotation = eventFunction.FunctionAnnotation.Single(annotation =>
@@ -470,8 +483,13 @@ internal static class DeclarationAnnotationInspector
         var localReversed = sourceRecords.Single(record => record.Classifier is { PackageName: Package,
             Name: "ReversedLocalAnnotationSite" }).Sites.Single();
         Check(localReversed is { NativeOrder: [0, 1], Annotations.Length: 0, NativeExternal: null,
-            NativeArgumentOrders: [{ Position: 0, Indices: [1, 0] }] },
+            NativeArgumentOrders: [{ Position: 0, Indices: [2, 0, 1] }] },
             "repeatable local annotations must retain their native rows and only the reordered permutation");
+        var callableReversed = sourceRecords.Where(record => record.DeclarationId != null).SelectMany(record => record.Sites)
+            .Single(site => site is { Site: "declaration", Annotations: [{ Classifier.Name: "ImportedTypes" }] });
+        Check(callableReversed is { NativeOrder: [-1, 0],
+            NativeArgumentOrders: [{ Position: 1, Indices: [2, 0, 1] }] },
+            "argument order must target its output position, not the physical row index");
         Check(Blobs("ReversedLocalAnnotationSite", "OrderedOperands") is [var firstBlob, _] &&
             firstBlob.SequenceEqual(Blobs("OrderedLocalAnnotationSite", "OrderedOperands").Single()),
             "local argument reorder changed the native blob");
