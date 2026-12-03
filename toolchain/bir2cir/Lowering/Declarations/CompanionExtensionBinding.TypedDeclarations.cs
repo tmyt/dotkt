@@ -102,7 +102,13 @@ static partial class CompanionExtensionBinding
         }, Array.Empty<BirParameter>(), BirGraphValue.CopyType(type));
         CallableVisibilityLowering.Copy(field, parts.Getter);
         if (field.CompanionGetterExplicitClrName.HasValue) parts.Getter.ExplicitClrName = field.CompanionGetterExplicitClrName;
-        if (field.CompanionGetterDeclarationId.HasValue) { parts.Getter.DeclarationId = field.CompanionGetterDeclarationId; parts.Getter.DeclarationSourceName = name; }
+        if (field.CompanionGetterDeclarationId.HasValue)
+        {
+            parts.Getter.DeclarationId = field.CompanionGetterDeclarationId;
+            parts.Getter.DeclarationSourceName = name;
+            field.AnnotationBackingGetter = field.CompanionGetterDeclarationId;
+            field.AnnotationBackingRole = "field";
+        }
         if (isConst || field.Lateinit.OrDefault()) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
         if (mutable) parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
             new BirExpressionStatement { Expr = new BirStaticFieldSet {

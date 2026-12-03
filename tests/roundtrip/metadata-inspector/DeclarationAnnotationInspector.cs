@@ -8,6 +8,13 @@ internal static class DeclarationAnnotationInspector
 {
     const string Package = "roundtrip.annotationproperties";
     const string MarshalerType = "RoundtripPropertyInterop.NativeAnnotationMarshaler, RoundtripPropertySlot";
+    static readonly (string Receiver, string Property, string Value)[] RelocatedSites = [
+        ("AnnotationHost", "annotatedStorage", "relocated ordinary storage"),
+        ("GenericAnnotationHost", "annotatedStorage", "relocated generic storage"),
+        ("AnnotationHost", "annotatedConstStorage", "relocated const storage"),
+        ("AnnotationHost", "annotatedLateinitStorage", "relocated lateinit storage"),
+    ];
+    static IEnumerable<string> RelocatedValues => RelocatedSites.Select(site => site.Value).Append("relocated last storage");
 
     internal static void Verify(string dll, string reference, string klib, string referenceKlib)
     {
@@ -228,6 +235,34 @@ internal static class DeclarationAnnotationInspector
         RequireSite(fragment, property.SetterValueParameter.ParameterAnnotation, "setter parameter");
         var delegated = klass.Property.Single(p => Name(fragment, p.Name) == "delegated");
         RequireSite(fragment, delegated.PropertyDelegatedFieldAnnotation, "delegated field");
+        foreach (var (receiver, name, value) in RelocatedSites)
+        {
+            var (owner, restored) = fragments.SelectMany(f => f.Package.Property.Select(p => (f, p)))
+                .Single(item => Name(item.f, item.p.Name) == name && item.p.ReceiverType is { HasClassName: true } type &&
+                    Classifier(item.f, type.ClassName) == Package + "." + receiver);
+            var annotations = restored.PropertyBackingFieldAnnotation;
+            if (value != "relocated ordinary storage")
+                RequireSite(owner, annotations, value);
+            else
+            {
+                Check(annotations is [var storageFirst, var storageResidual, var storageExternal, var storageLast] &&
+                    new[] { storageFirst, storageLast }.All(annotation => Classifier(owner, annotation.Id) == Package + ".DeclarationSite") &&
+                    Name(owner, storageFirst.Argument.Single().Value.StringValue) == value &&
+                    Classifier(owner, storageResidual.Id) == Package + ".ImportedTypes" &&
+                    Name(owner, storageResidual.Argument.Single(argument => Name(owner, argument.NameId) == "nested")
+                        .Value.Annotation.Argument.Single(argument => Name(owner, argument.NameId) == "value")
+                        .Value.StringValue) == "relocated source-only value" &&
+                    Classifier(owner, storageExternal.Id) == "System.Diagnostics.DebuggerBrowsableAttribute" &&
+                    Name(owner, storageExternal.Argument.Single().Value.EnumValueId) == "Never" &&
+                    Name(owner, storageLast.Argument.Single().Value.StringValue) == "relocated last storage",
+                    "KLIB lost mixed relocated field annotations or changed their source order");
+            }
+            if (name == "annotatedConstStorage")
+                Check((restored.Flags & (1 << 11)) != 0 && restored.CompileTimeValue?.IntValue == 23,
+                    "restoring native annotations lost the const storage fact");
+            if (name == "annotatedLateinitStorage")
+                Check((restored.Flags & (1 << 12)) != 0, "restoring native annotations lost the lateinit storage fact");
+        }
         var (tagFragment, tag) = ClassInKlib("ImportedSerialTag");
         RequireSite(tagFragment, tag.ClassAnnotation, "from declaration", "SerializationContract");
         var (enumFragment, enumClass) = ClassInKlib("AnnotatedEntry");
@@ -472,7 +507,8 @@ internal static class DeclarationAnnotationInspector
             .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
         var unexpected = duplicateValues.Intersect(new[] { "constructor", "constructor parameter", "function", "function parameter",
             "function type parameter", "property", "getter", "setter", "setter parameter", "enum entry", "field",
-            "delegated field", "static backing field", "nested own type parameter", "extension receiver", "context parameter" }).ToArray();
+            "delegated field", "static backing field", "nested own type parameter", "extension receiver", "context parameter" }
+            .Concat(RelocatedValues)).ToArray();
         Check(unexpected.Length == 0, $"CLR annotations duplicated in the Kotlin carrier: {string.Join(", ", unexpected)}");
         var fieldOnly = sourceRecords.Single(record => record.FieldProperty is { PackageName: Package, Name: "FIELD_BACKED" });
         Check(fieldOnly.Sites.Any(site => site is { Site: "declaration", NativeOrder: null, Annotations.Length: 1 }) &&
@@ -508,7 +544,21 @@ internal static class DeclarationAnnotationInspector
         RequireSite(accessors.Setter, "setter");
         RequireSite(md.GetMethodDefinition(accessors.Setter).GetParameters().Single(h => md.GetParameter(h).SequenceNumber == 1), "setter parameter");
         RequireSite(Find("ImportedSerialTag"), "from declaration", "SerializationContract");
-        var staticField = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetFields()
+        var facadeFields = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetFields();
+        var relocatedTags = facadeFields.Select(md.GetFieldDefinition)
+            .Where(field => (field.Attributes & (System.Reflection.FieldAttributes.Static | System.Reflection.FieldAttributes.FieldAccessMask)) ==
+                (System.Reflection.FieldAttributes.Static | System.Reflection.FieldAttributes.Private))
+            .Select(field => field.GetCustomAttributes().Where(row => AttributeName(row) == "DeclarationSite").Select(row =>
+            {
+                var blob = md.GetBlobReader(md.GetCustomAttribute(row).Value);
+                Check(blob.ReadUInt16() == 1, "invalid relocated field annotation");
+                return blob.ReadSerializedString();
+            }).ToArray()).ToArray();
+        Check(RelocatedValues.All(value => relocatedTags.SelectMany(tags => tags).Count(tag => tag == value) == 1),
+            "a relocated field must own its CLR attribute exactly once");
+        Check(relocatedTags.Any(tags => tags.SequenceEqual(new[] { "relocated ordinary storage", "relocated last storage" })),
+            "repeatable CLR attributes must remain ordered on the same relocated FieldDef");
+        var staticField = facadeFields
             .Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "FIELD_BACKED");
         RequireSite(staticField, "static backing field");
         var enumEntry = md.GetTypeDefinition(Find("AnnotatedEntry")).GetFields()
