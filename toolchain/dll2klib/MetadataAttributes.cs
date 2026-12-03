@@ -62,8 +62,12 @@ internal sealed class MetadataAttributes
     public string? SourceTypeVisibility(TypeDefinitionHandle handle)
     {
         using var carrier = CarrierDocument(handle, DotKtNs + "KotlinTypeVisibilityAttribute");
-        return carrier is null ? null : carrier.RootElement.GetProperty("visibility").GetString()
-            ?? throw new InvalidDataException("missing Kotlin type visibility");
+        if (carrier is not null)
+            return carrier.RootElement.GetProperty("visibility").GetString()
+                ?? throw new InvalidDataException("missing Kotlin type visibility");
+        var definition = _md.GetTypeDefinition(handle);
+        return _dotKtAssembly && (definition.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedAssembly
+            && ExactBareMarkerCount(handle, DotKtNs + "KotlinTypeAbiAttribute") == 1 ? "internal" : null;
     }
 
     public bool Has(EntityHandle owner, string name, bool requireTrust = true) =>

@@ -10,6 +10,34 @@ internal static class TypeVisibilityMetadataInspector
     const string Carrier = "DotKt.Runtime.CompilerServices.KotlinTypeVisibilityAttribute";
     const string Package = "roundtrip.publishedexistential";
 
+    public static void VerifyNativeInternal(string dllPath, string klibPath)
+    {
+        const string scope = "roundtrip.nativetypeaccess";
+        using var pe = new PEReader(File.OpenRead(dllPath));
+        var md = pe.GetMetadataReader();
+        using var archive = ZipFile.OpenRead(klibPath);
+        var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+            .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); })
+            .Single(fragment => fragment.Package != null && QualifiedName(fragment, fragment.Package.PackageFqName) == scope);
+        foreach (var (name, access, carrier) in new[] {
+            ("Host.Nested", TypeAttributes.NestedAssembly, false),
+            ("Host.Published", TypeAttributes.NestedPublic, true),
+            ("TopLevel", TypeAttributes.NotPublic, true),
+        })
+        {
+            var type = md.GetTypeDefinition(md.TypeDefinitions.Single(handle => TypeName(md, handle) == scope + "." + name));
+            Require((type.Attributes & TypeAttributes.VisibilityMask) == access, name + ": changed CLR visibility");
+            var hasCarrier = type.GetCustomAttributes().Select(md.GetCustomAttribute).Any(attribute =>
+                attribute.Constructor.Kind == HandleKind.MethodDefinition && TypeName(md,
+                    md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()) == Carrier);
+            Require(hasCarrier == carrier, name + ": incorrect Kotlin visibility delta");
+            var klass = fragment.Class.Single(klass => QualifiedName(fragment, klass.FqName) == scope + "." + name);
+            Require((klass.Flags & 14) == 0, name + ": Kotlin visibility is no longer internal");
+        }
+        Require(!fragment.Class.Any(klass => QualifiedName(fragment, klass.FqName) == scope + ".Host.Hidden"),
+            "private nested type was exposed as a Kotlin declaration");
+    }
+
     public static void Verify(string dllPath, string klibPath)
     {
         using var stream = File.OpenRead(dllPath);
