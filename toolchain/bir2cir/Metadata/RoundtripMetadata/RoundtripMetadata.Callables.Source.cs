@@ -36,7 +36,7 @@ static partial class RoundtripMetadata
                 constructor.RoundtripMetadataPending = default;
                 if (runtimeMode) constructor.Attrs = RuntimeAttributes(constructor.Attrs);
                 constructor.Attrs = StampIdentity(constructor.Attrs, constructor.RoundtripDeclarationIdentity.OrDefault(),
-                    runtimeMode, constructor: true, physicalArity: 0);
+                    runtimeMode, constructor: true, physicalArity: 0, physicalName: ".ctor");
                 constructor.RoundtripDeclarationIdentity = default;
                 Parameters(constructor.Params.OrEmpty());
             }
@@ -64,7 +64,7 @@ static partial class RoundtripMetadata
                 }
                 else identityPosition = StampMethodMetadata(method);
                 method.Attrs = StampIdentity(method.Attrs, method.RoundtripDeclarationIdentity.OrDefault(),
-                    runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length,
+                    runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.Value,
                     insertAt: identityPosition);
                 method.RoundtripDeclarationIdentity = default;
                 method.RoundtripMethodBounds = default;
@@ -126,7 +126,8 @@ static partial class RoundtripMetadata
                     field.KotlinType, default);
                 field.NullableGeneric = default;
                 field.KotlinType = default;
-                if ((!topLevel || field.CompanionReceiver.HasValue) && field.ReadOnly.OrDefault())
+                if ((!topLevel || field.CompanionReceiver.HasValue) && field.ReadOnly.OrDefault()
+                    && !field.InitOnly.OrDefault() && !field.Constant.IsPresent)
                     attributes = Add(attributes, HeaderMarker(AKReadOnly), prepend: true);
                 attributes = Add(attributes, NullableAttribute(field.NullableFlags), prepend: true);
                 if (HasReceiverFunction(field.Type.OrDefault())) attributes = Add(attributes, HeaderMarker(AKExtFn));
@@ -232,7 +233,8 @@ static partial class RoundtripMetadata
     }
 
     static OptionalField<BirAttribute[]> StampIdentity(OptionalField<BirAttribute[]> attributes,
-        BirRoundtripDeclarationIdentity identity, bool runtimeMode, bool constructor, int physicalArity, int? insertAt = null)
+        BirRoundtripDeclarationIdentity identity, bool runtimeMode, bool constructor, int physicalArity, string physicalName,
+        int? insertAt = null)
     {
         if (identity?.DeclarationId.HasValue != true)
         {
@@ -251,12 +253,15 @@ static partial class RoundtripMetadata
                 var source = !runtimeMode && !constructor;
                 var allocated = value.DeclarationSignatureAllocation.OrDefault();
                 var primary = constructor && value.ConstructorPrimary.HasValue;
-                writer.WriteMapHeader(2 + (allocated ? 1 : 0) + (primary ? 1 : 0) + (source ?
+                var name = !runtimeMode && constructor ? ".ctor" : value.DeclarationSourceName.Value;
+                // The MethodDef owns its actual name. Only a distinct Kotlin spelling needs a carrier field.
+                var renamed = name != physicalName;
+                writer.WriteMapHeader(1 + (renamed ? 1 : 0) + (allocated ? 1 : 0) + (primary ? 1 : 0) + (source ?
                     (value.DeclarationSemanticSignature.HasValue ? 1 : 0) + (value.SemanticReifiedIndices.HasValue ? 1 : 0)
                     + (value.NullableWitnessIndices.HasValue ? 1 : 0) + (value.ReflectedWitnessIndices.HasValue ? 1 : 0)
                     + (value.NullableRepresentationFrame.HasValue ? 1 : 0) : 0));
                 writer.Write("id"); IrMessagePack.WriteString(ref writer, value.DeclarationId.Value);
-                writer.Write("name"); IrMessagePack.WriteString(ref writer, !runtimeMode && constructor ? ".ctor" : value.DeclarationSourceName.Value);
+                if (renamed) { writer.Write("name"); IrMessagePack.WriteString(ref writer, name); }
                 if (allocated) { writer.Write("signatureAllocation"); writer.Write(true); }
                 if (primary) { writer.Write("constructorPrimary"); writer.Write(value.ConstructorPrimary.Value); }
                 if (!source) return;

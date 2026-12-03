@@ -30,12 +30,12 @@ for method in declarations(document):
         assert arguments[0]["value"] == "bir-msgpack/1"
         identity = metadata_record(arguments)
         if "|clr-physical-only|existential-slot:" in identity["id"]:
-            assert set(identity) == {"id", "name"}, "Generated existential slots must not publish another source declaration"
+            assert set(identity) <= {"id", "name"}, "Generated existential slots must not publish another source declaration"
             continue
         if identity["id"].endswith("|cold"):
-            assert set(identity) == {"id", "name"}, "Cold entries must not publish another source declaration"
+            assert set(identity) <= {"id", "name"}, "Cold entries must not publish another source declaration"
             continue
-        name = identity["name"]
+        name = identity.get("name", method["name"])
         if name not in expected:
             continue
         assert name not in seen, (name, "Duplicate public declaration")

@@ -21,12 +21,28 @@ static partial class PInvokeLowering
         "System.IntPtr", "System.UIntPtr",
     };
 
-    public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, IReadOnlySet<string> localEnums)
+    internal static Dictionary<BirFunctionDeclaration, string> CaptureSourceOwners(IEnumerable<BirFileDeclaration> files)
     {
-        foreach (var method in root.Methods.OrEmpty()) ApplyMethod(method, refs, localEnums);
-        foreach (var type in root.Types.OrEmpty())
-            foreach (var method in Methods(type)) ApplyMethod(method, refs, localEnums);
+        var result = new Dictionary<BirFunctionDeclaration, string>(ReferenceEqualityComparer.Instance);
+        foreach (var method in files.SelectMany(Methods))
+            if (method.Mods.OrDefault()?.External.OrDefault() == true &&
+                method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } id)
+                result.Add(method, id);
+        return result;
     }
+
+    public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, IReadOnlySet<string> localEnums,
+        Action<BirFunctionDeclaration> onImport = null)
+    {
+        foreach (var method in Methods(root))
+        {
+            ApplyMethod(method, refs, localEnums);
+            if (method.Pinvoke.HasValue) onImport?.Invoke(method);
+        }
+    }
+
+    static IEnumerable<BirFunctionDeclaration> Methods(BirFileDeclaration file) =>
+        file.Methods.OrEmpty().Concat(file.Types.OrEmpty().SelectMany(Methods));
 
     // Owning declarations are flat; NestedIn records physical nesting. Do not
     // enter executable metadata payloads or body-local declaration templates.

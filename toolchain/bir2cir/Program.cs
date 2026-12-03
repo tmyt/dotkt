@@ -690,7 +690,6 @@ sealed class Pipeline
             // a second abstract declaration. Preserve their selected source row
             // before retiring the exact fake override occurrence.
             InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, PublishedKotlinDeclaration);
-            RoundtripMetadata.FreezeSourceDeclarations(source);
         }
         // Finish every source-use pass before representation/name allocation
         // mutates declarations shared by the module's prepared authorities.
@@ -1313,7 +1312,6 @@ sealed class Pipeline
         // PHASE 3B — final native binding and validation of the stable physical graph.
         bool runtimeRepresentationTypes = false;
 
-        var hasAssemblyAttributes = loweredRoots.Any(file => file.Root.AssemblyAttrs.OrEmpty().Length != 0);
         var physicalRoots = loweredRoots.ToArray();
         var physicalDocuments = physicalRoots.Select(file => file.Root).ToArray();
         // Resolve every file's operands on its continuing owning graph before
@@ -1361,6 +1359,7 @@ sealed class Pipeline
         // Only declarations marked at the original metadata phase own a header
         // obligation. Later synthesized types do not acquire source metadata;
         // pending source facts are opaque to the intervening physical binders.
+        var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild);
@@ -1396,7 +1395,14 @@ sealed class Pipeline
         }
         // Native import lowering owns the MethodDef/ImplMap descriptor. Attribute
         // identity and generic-crossing validation remain authoritative.
-        foreach (var root in physicalDocuments) PInvokeLowering.Apply(root, refs, localBasicEnums);
+        var nativeImports = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in physicalDocuments)
+            PInvokeLowering.Apply(root, refs, localBasicEnums, method => {
+                if (importSources.TryGetValue(method, out var id)) nativeImports.Add(id);
+            });
+        foreach (var root in physicalDocuments)
+            RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
+        var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 
         // BirTypeLowering's mutable/read-only collection faces are sibling CLR interfaces. Materialize every cast
         // required by the final value-flow graph only now, after every synthetic declaration and exact memberRef is

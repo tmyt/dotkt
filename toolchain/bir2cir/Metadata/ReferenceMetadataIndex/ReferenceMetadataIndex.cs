@@ -307,8 +307,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal ConstructorInfo SelectConstructorDeclaration(IEnumerable<ConstructorInfo> constructors, string identity) =>
-        SelectDeclarationTwin(constructors, constructor => KotlinDeclarationIdentityPayload(
-            constructor.GetCustomAttributesData(), constructor.DeclaringType?.Assembly, 0)?.Id, identity);
+        SelectDeclarationTwin(constructors, constructor => KotlinDeclarationIdentityPayload(constructor)?.Id, identity);
 
     public bool TryDeclarationIdentity(
         string id,
@@ -2173,21 +2172,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var owner = PhysicalOwnerOf(declaringDef);
         if (owner == null) return null;
-        var arity = member.IsGenericMethod ? member.GetGenericArguments().Length : 0;
-        var identity = KotlinDeclarationIdentityPayload(member.GetCustomAttributesData(),
-            member.DeclaringType?.Assembly, arity)?.Id;
+        var identity = KotlinDeclarationIdentityPayload(member)?.Id;
         if (identity != null)
         {
             var declarations = member is ConstructorInfo
                 ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>()
                 : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>();
             return SelectDeclarationTwin(declarations, candidate =>
-                KotlinDeclarationIdentityPayload(candidate.GetCustomAttributesData(),
-                    candidate.DeclaringType?.Assembly,
-                    candidate.IsGenericMethod ? candidate.GetGenericArguments().Length : 0)?.Id,
+                KotlinDeclarationIdentityPayload(candidate)?.Id,
                 identity);
         }
         var want = member.GetParameters();
+        var arity = member.IsGenericMethod ? member.GetGenericArguments().Length : 0;
         var candidates = (member is ConstructorInfo
                 // A type initializer is a constructor to reflection and never a member anything references, so it
                 // would otherwise make every parameterless constructor of a type with static state ambiguous.

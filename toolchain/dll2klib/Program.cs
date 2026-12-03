@@ -6339,9 +6339,9 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (document is null) return null;
         var root = document.RootElement;
         var propertyCount = root.ValueKind == JsonValueKind.Object ? root.EnumerateObject().Count() : 0;
-        if (propertyCount is < 2 or > 9 ||
+        if (propertyCount is < 1 or > 9 ||
             !root.TryGetProperty("id", out var idNode) || idNode.ValueKind != JsonValueKind.String ||
-            !root.TryGetProperty("name", out var nameNode) || nameNode.ValueKind != JsonValueKind.String ||
+            root.TryGetProperty("name", out var nameNode) && nameNode.ValueKind != JsonValueKind.String ||
             root.EnumerateObject().Any(property => property.Name is not (
                 "id" or "name" or "signature" or "reified" or "nullableWitness" or "reflectedWitness" or NullableRepresentationFrame.MetadataKey or "signatureAllocation" or "constructorPrimary")) ||
             root.TryGetProperty("constructorPrimary", out var primaryNode)
@@ -6354,7 +6354,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 && witnessNode.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("malformed [KotlinDeclarationIdentity] payload");
         var id = idNode.GetString();
-        var name = nameNode.GetString();
+        var name = nameNode.ValueKind == JsonValueKind.Undefined
+            ? _md.GetString(_md.GetMethodDefinition(methodHandle).Name)
+            : nameNode.GetString();
         bool? constructorPrimary = root.TryGetProperty("constructorPrimary", out primaryNode) ? primaryNode.GetBoolean() : null;
         if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name))
             throw new InvalidDataException("empty [KotlinDeclarationIdentity] payload");
@@ -6620,8 +6622,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         return annotation;
     }
 
-    internal const string PInvokeAnnotationName = "System.Runtime.InteropServices.DllImportAttribute";
-
     private void ApplyPInvokeProjection(MethodDefinition method, Function function, NameTable names)
     {
         var import = method.GetImport();
@@ -6635,7 +6635,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         function.Flags |= (1 << 0) | (1 << 12); // HAS_ANNOTATIONS + IS_EXTERNAL
         var annotation = new Annotation
         {
-            Id = names.Class(PInvokeAnnotationName),
+            Id = names.Class("System.Runtime.InteropServices.DllImportAttribute"),
         };
         AddStringAnnotationArgument(
             annotation,
@@ -6719,9 +6719,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             MethodImportAttributes.ThrowOnUnmappableCharDisable,
             methodName);
         // The MethodDef and ImplMap own this directive, including defaults that the producer lowered.
-        // A pre-plugin source signature may already contain its unexpanded annotation application.
-        for (var index = function.FunctionAnnotation.Count - 1; index >= 0; --index)
-            if (function.FunctionAnnotation[index].Id == annotation.Id) function.FunctionAnnotation.RemoveAt(index);
         function.FunctionAnnotation.Add(annotation);
     }
 

@@ -46,6 +46,28 @@ static partial class RoundtripMetadata
                 || presence.HasValue && !ReferenceEquals(empty.AssemblyAttrs.Value, presence.Value))
                 throw new InvalidOperationException("Empty aliases changed assembly attribute presence");
         }
+        var rawImport = new SourceAnnotation(new("System.Runtime.InteropServices", [], "DllImportAttribute"), []);
+        var unrelated = new SourceAnnotation(new("sample", [], "DllImportAttribute"), []);
+        SourceDeclarationAnnotations Annotations(string id, params SourceAnnotation[] apps) =>
+            new([new SourceAnnotationSite("declaration", apps)], DeclarationId: id);
+        var native = new BirFileDeclaration {
+            DeclarationAnnotations = new[] {
+                Annotations("import-only", rawImport),
+                Annotations("import-with-sibling", rawImport, unrelated),
+                Annotations("different-declaration", rawImport),
+            },
+        };
+        FreezeSourceDeclarations(native, new HashSet<string> { "import-only", "import-with-sibling" });
+        var remaining = native.AssemblyAttrs.Value.Select(attribute =>
+            BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
+                ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value,
+                SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations)).ToArray();
+        if (native.DeclarationAnnotations.IsPresent || remaining.Length != 2
+            || remaining[0].DeclarationId != "import-with-sibling"
+            || remaining[0].Sites.Single().Annotations.Single().Classifier.PackageName != "sample"
+            || remaining[1].DeclarationId != "different-declaration"
+            || remaining[1].Sites.Single().Annotations.Single().Classifier.PackageName != "System.Runtime.InteropServices")
+            throw new InvalidOperationException("Native import must replace the source annotation only on the exact imported declaration");
         Console.WriteLine("[typed typealias freeze] self-test OK (carrier bytes, declaration order, presence and source consumption)");
     }
 }

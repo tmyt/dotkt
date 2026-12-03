@@ -32,7 +32,7 @@ with open(sys.argv[3], encoding="utf-8") as stream:
 owner = "roundtrip.operatorresults.MutationListBase"
 physical = next(item for item in producer["types"] if item["name"] == owner)
 source_method = next(method for method in physical["methods"]
-                     if any(identity.get("name") == "get" for identity in payloads(method, "KotlinDeclarationIdentity")))
+                     if any(identity.get("name", method["name"]) == "get" for identity in payloads(method, "KotlinDeclarationIdentity")))
 identity = payloads(source_method, "KotlinDeclarationIdentity")[0]["id"]
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
 slots = [method for method in carrier["methods"]

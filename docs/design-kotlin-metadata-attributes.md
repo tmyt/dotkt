@@ -42,13 +42,39 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | inner constructor reached through an existential outer | generated factory slot on an erased or managed-reference operational interface | no; closing generic arguments or lowering function types can collapse distinct declaration descriptors | `[KotlinInnerConstructorFactory(version, bytes)]` carries `{inner, declaration, typeArgs}`. `declaration` is the exact frontend-selected constructor ID; `typeArgs` maps inner-owned arguments to the factory method frame. Consumers do not reselect from erased or closed parameter types. |
 | inline function body needed for cross-module lambda/non-local-return splicing | ordinary method | no | `[KotlinInline("bir-msgpack/1", content)]` |
 | `@ClrTypeAlias` constructor whose Kotlin delegation ends at a different physical signature | the selected physical CLR constructor | no; the alias TypeDef/body is absent from the runtime twin | `[KotlinConstructorAdapter(version, bytes)]` on the reference constructor, carrying the declaration parameter vector, terminal arguments, and terminal signature |
-| Kotlin `val` backed by a **`@ClrField` public field** | public field | no; a plain public field looks writable | `[KotlinReadOnly]` — survives **only** for the `@ClrField` plain-field case; a normal `val` is now a get-only CLR property, recoverable from plain metadata (see [design-clr-property-model.md](design-clr-property-model.md)) |
+| Kotlin `val` backed by a **`@ClrField` public field** | public field | yes if the field is CLI `initonly` or `literal`; no if it remains CLR-writable | `[KotlinReadOnly]` is used only when the Kotlin field is read-only and the CLR field flags do not already say so (see [design-clr-property-model.md](design-clr-property-model.md)) |
 | reference-type nullability (`String?`) | .NET nullable reference metadata | yes for NRT-aware tools; must be emitted | `[Nullable]` / `[NullableContext]` |
 | a nullable GENERIC `T?` on an unconstrained `T` (`fun <T> f(x: T?): T?`, `Holder<T?>`, `Array<T?>`, `(T) -> T?`) | `System.Object` at that position — the one CLR slot that carries a real null for a value AND a reference instantiation (#86) | no; `object` names neither `T` nor the `?` | `[KotlinNullableGeneric(pre-erasure type node)]` **plus** the slot's own `[Nullable(2)]` byte |
 | imported CLR event endpoint (`ClrEvent<T>`) | real CLR event metadata + add/remove accessors | yes for the event itself; Kotlin endpoint syntax must be synthesized | plain CLR event metadata, no DotKt attribute by default |
 | `final`/`open`/`abstract` (modality) | non-virtual / virtual / abstract | **yes** — rides .NET virtual-ness | (none) |
 | visibility | public/assembly/family, potentially widened for the inline ABI | CLR accessibility does not identify a source-internal Kotlin classifier | `[KotlinTypeVisibility]` for source-internal and widened types; `[KotlinCallableVisibility(version, bytes)]` preserves non-public function, constructor, property and accessor source visibility independently of CLR accessibility |
 | generics, including `reified` | real CLR generic method `<T>`; demanded classifier/nullability-sensitive operations add hidden type witnesses | runtime type: yes; Kotlin nullability/classifier/reified indices: no | `[KotlinDeclarationIdentity]` separately carries semantic `reified` indices and physical witness indices |
+
+The callable identity record always carries the exact declaration ID. Its source-name field is a
+delta: absent means the owning `MethodDef.Name` is already the Kotlin name; present means Kotlin
+uses a different spelling. It is not inferred from a mangled name.
+
+### Native facts are authoritative
+
+- Read an unrenamed callable name from its owning MethodDef, and field mutability from
+  `FieldAttributes.InitOnly` / `Literal` when those flags already express the Kotlin contract.
+  A method whose physical name differs and a source-read-only field that is physically writable
+  still need their source facts.
+- Read a native import's settings from `ImplMap` and its owning MethodDef. After P/Invoke binding,
+  neither source-annotation records nor pre-plugin callable records repeat the raw `DllImport`
+  application for that selected declaration.
+- Preserve source facts that cannot be obtained from a native metadata row. An empty
+  field/property association, a changed callable signature, a generic storage substitution, or a
+  different source visibility is not evidence that a carrier can be removed.
+
+Ordinary declaration annotations still use the source-annotation carrier for Kotlin import even
+when the same application is published as a CLR `CustomAttribute`. The target design is to make
+the native application authoritative when the exact Kotlin site, classifier and every argument
+can be reconstructed losslessly. Keep a source delta for non-native sites or source-only
+differences, including pre-plugin applications that differ from the physical result. This requires
+moving the proof of equivalence to the physical projection; filtering every annotation of a
+particular class in the frontend would silently lose applications whose site or arguments cannot
+be expressed in CLR metadata. `SOURCE`-retained applications belong in neither representation.
 
 The attributes are **compiler-EMBEDDED per-assembly** as internal `DotKt.Runtime.CompilerServices.*` types (like csc's
 own `NullableAttribute`/`IsReadOnlyAttribute`) — there is **no referenced `DotKt.Runtime` DLL** (that runtime is

@@ -668,8 +668,7 @@ static class ReferenceMetadataReader
                         // argument/inline carrier. The consumer must retarget the generated UnsafeAccessor to the
                         // producer's allocated MethodDef without resolving again from its erased signature.
                         var declarationIdentity = dotKtAuthored
-                            ? KotlinDeclarationIdentityPayload(method.GetCustomAttributesData(), method.DeclaringType?.Assembly,
-                                method.GetGenericArguments().Length)
+                            ? KotlinDeclarationIdentityPayload(method)
                             : null;
                         var intrinsic = ClrIntrinsicOf(method.GetCustomAttributesData());
                         var prop = ClrPropertyOf(method.GetCustomAttributesData());
@@ -899,8 +898,7 @@ static class ReferenceMetadataReader
                         }
                         if (CallableDefaultsOf(ctor, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is Dictionary<int, IBirExpression> cdefaults)
                         {
-                            var identity = dotKtAuthored ? KotlinDeclarationIdentityPayload(
-                                ctor.GetCustomAttributesData(), ctor.DeclaringType?.Assembly, 0)?.Id : null;
+                            var identity = dotKtAuthored ? KotlinDeclarationIdentityPayload(ctor)?.Id : null;
                             AddKotlinDefaults(metadata, ownerFqn, CtorKeyName, ctor.GetParameters(), cdefaults, identity);
                             if (exactPhysicalOwner != ownerFqn)
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
@@ -2036,19 +2034,22 @@ static class ReferenceMetadataReader
         int[] NullableWitnessTypeParameterIndices, NullableRepresentationFrame NullableFrame, bool SignatureAllocated,
         int[] ReflectedWitnessIndices = null);
 
-    internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(
-        IList<CustomAttributeData> attrs, Assembly declaringAssembly, int methodGenericArity = int.MaxValue)
+    internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
     {
-        var payload = CarrierJsonOf(attrs, declaringAssembly, KotlinDeclarationIdentityAttr) as JsonObject;
+        var payload = CarrierJsonOf(declaration.GetCustomAttributesData(),
+            declaration.DeclaringType?.Assembly, KotlinDeclarationIdentityAttr) as JsonObject;
         if (payload == null) return null;
-        return ParseDeclarationIdentityPayload(payload, methodGenericArity);
+        return ParseDeclarationIdentityPayload(payload,
+            declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0, declaration.Name);
     }
 
-    internal static DeclarationIdentityPayloadInfo ParseDeclarationIdentityPayload(JsonObject payload, int methodGenericArity)
+    internal static DeclarationIdentityPayloadInfo ParseDeclarationIdentityPayload(JsonObject payload, int methodGenericArity,
+        string physicalName = null)
     {
-        if (payload.Count is < 2 or > 9 ||
+        var name = physicalName;
+        if (payload.Count is < 1 or > 9 ||
             payload["id"] is not JsonValue idValue || !idValue.TryGetValue<string>(out var id) ||
-            payload["name"] is not JsonValue nameValue || !nameValue.TryGetValue<string>(out var name)
+            payload.ContainsKey("name") && (payload["name"] is not JsonValue nameValue || !nameValue.TryGetValue(out name))
             || payload.Any(kv => kv.Key is not ("id" or "name" or "signature" or "reified" or "nullableWitness" or "reflectedWitness" or NullableRepresentationFrame.MetadataKey or DeclarationSignatureIdentity.AllocationMetadataKey or "constructorPrimary"))
             || payload.ContainsKey("constructorPrimary") &&
                 (payload["constructorPrimary"] is not JsonValue primary || !primary.TryGetValue<bool>(out _))

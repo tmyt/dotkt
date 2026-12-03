@@ -100,7 +100,7 @@ assert any(edge["name"] == "roundtrip.iterableidentity.ReadOnlyIterable$star" fo
 assert not any(edge["name"] == "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier"
                for declaration in (child, view) for edge in declaration.get("interfaces", []))
 inline = next(method for method in iterable_producer["methods"] if any(
-    fact.get("name") == "inlineReadOnlyChild" for fact in facts(method, "KotlinDeclarationIdentity")))
+    fact.get("name", method["name"]) == "inlineReadOnlyChild" for fact in facts(method, "KotlinDeclarationIdentity")))
 payload, = facts(inline, "KotlinInline")
 assert payload["params"][0]["type"]["t"] == "fn"
 selected_new, = [item for item in nodes(payload["body"]) if item.get("k") == "new"]

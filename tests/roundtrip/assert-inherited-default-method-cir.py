@@ -67,7 +67,7 @@ assert exact_view in source_interface["interfaces"]
 # The directly selected Kotlin declaration must retain its own operational
 # slot, not become a native comparison helper with an exact-view hint.
 source_methods = [method for method in source_interface["methods"]
-                  if any(identity.get("name") == "compareTo"
+                  if any(identity.get("name", method["name"]) == "compareTo"
                          for identity in carriers(method, "KotlinDeclarationIdentity"))]
 assert len(source_methods) == 1
 source_id = carriers(source_methods[0], "KotlinDeclarationIdentity")[0]["id"]
