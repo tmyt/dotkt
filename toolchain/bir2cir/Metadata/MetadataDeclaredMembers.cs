@@ -53,6 +53,20 @@ static class MetadataDeclaredMembers
     internal static IEnumerable<PropertyInfo> Properties(Type type) => Read<PropertyInfo>(PropertiesReader, type, true);
     internal static IEnumerable<ConstructorInfo> Constructors(Type type) => Read<ConstructorInfo>(ConstructorsReader, type, false);
 
+    internal static string DefaultMemberName(Type type)
+    {
+        for (var current = type; current != null; current = current.BaseType)
+        {
+            var marker = current.GetCustomAttributesData().FirstOrDefault(a =>
+                a.AttributeType.FullName == "System.Reflection.DefaultMemberAttribute" &&
+                a.AttributeType.Assembly.GetType("System.Object") is { BaseType: null } root &&
+                root.Assembly == a.AttributeType.Assembly && a.AttributeType.IsSubclassOf(root));
+            if (marker?.ConstructorArguments.Count == 1)
+                return marker.ConstructorArguments[0].Value as string;
+        }
+        return null;
+    }
+
     internal static bool HasPublicParameterlessConstructor(Type type)
     {
         var found = false;
