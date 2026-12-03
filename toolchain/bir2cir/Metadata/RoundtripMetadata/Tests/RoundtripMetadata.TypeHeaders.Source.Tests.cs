@@ -93,7 +93,7 @@ static partial class RoundtripMetadata
         ExpectPayload(companion, AKCompanion, """{"kind":"nested","owner":"Probe.Owner","name":"Named","visibility":"public","physicalOwner":"Probe.Owner","physicalOwnerArity":2}""");
         ExpectPayload(contract, AKManagedReferenceContract, """{"owner":"Probe.Source","declaration":null,"invoke":"$ref$invoke","slots":[1]}""");
         ExpectPayload(contract, AKType, TypeNode.ToJson(new TypeNode.Fqn("Probe.Source", new TypeNode[] { new TypeNode.Star() })));
-        ExpectPayload(enumeration, AKBasicEnum, """{"underlying":"System.Int32","entries":[{"name":"A","ordinal":0,"physicalValue":"7"}]}""");
+        ExpectBasicEnumMarker(enumeration);
         ExpectPayload(rich, AKRichEnum, """{"entries":[],"name":"name","ordinal":"ordinal","values":"values","valueOf":"valueOf"}""");
         if (!HasRepresentationTypeAssociations(file)) throw new InvalidOperationException("Typed representation association inventory missed the header result");
         var companionOnly = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
@@ -134,7 +134,7 @@ static partial class RoundtripMetadata
         ExpectNames(enumeration.Attrs.Value, AKBasicEnum, KotlinTypeAbiAttribute);
         ExpectNames(empty.Attrs.Value, KotlinTypeAbiAttribute);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
-        ExpectPayload(enumeration, AKBasicEnum, """{"underlying":"System.Int32","entries":[{"name":"A","ordinal":0,"physicalValue":"7"}]}""");
+        ExpectBasicEnumMarker(enumeration);
         ExpectPayload(representation, AKType, TypeNode.ToJson(new TypeNode.Fqn("Probe.Source")));
         if (!ReferenceEquals(representation.Attrs.Value[0], user) || !HasRepresentationTypeAssociations(file)
             || representation.KotlinType.IsPresent || rich.RichEnum.IsPresent
@@ -148,6 +148,13 @@ static partial class RoundtripMetadata
     {
         if (!attributes.Select(attribute => ((TypeNode.Fqn)attribute.Attr.Value).Name).SequenceEqual(names))
             throw new InvalidOperationException("Typed type header changed attribute order");
+    }
+
+    static void ExpectBasicEnumMarker(IBirTypeDeclaration type)
+    {
+        var attribute = type.Attrs.Value.Single(value => value.Attr.Value == new TypeNode.Fqn(AKBasicEnum));
+        if (attribute.ArgTypes.Value.Length != 0 || attribute.Args.Value.Length != 0)
+            throw new InvalidOperationException("The Kotlin enum marker must not contain native enum values");
     }
 
     static void ExpectPayload(IBirTypeDeclaration type, string carrier, string expected)

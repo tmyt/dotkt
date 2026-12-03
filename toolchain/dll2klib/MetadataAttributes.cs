@@ -1,6 +1,8 @@
 #nullable enable
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Reflection;
 using System.Reflection.Metadata;
 using DotKt.Bir;
 
@@ -11,6 +13,8 @@ internal sealed class MetadataAttributes
     internal const string NullableContext = "System.Runtime.CompilerServices.NullableContextAttribute";
     internal const string MaybeNull = "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
     internal const string NotNull = "System.Diagnostics.CodeAnalysis.NotNullAttribute";
+    internal const string KotlinBasicEnum = DotKtNs + "KotlinBasicEnumAttribute";
+    internal const string KotlinBasicEnumOrdinal = DotKtNs + "KotlinBasicEnumOrdinalAttribute";
 
     private readonly MetadataReader _md;
     private readonly bool _dotKtAssembly;
@@ -97,6 +101,103 @@ internal sealed class MetadataAttributes
             !DefinesTrustedCarrier(name))) return null;
         return All(_md.GetCustomAttributes(owner), name, requireTrust).FirstOrDefault();
     }
+
+    // The native enum metadata is the authority for its storage and constants.
+    // Do not use FieldDef row order as the Kotlin declaration order.
+    public (string Underlying, (string Name, int Ordinal, string PhysicalValue)[] Entries)? ReadBasicEnum(TypeDefinitionHandle handle)
+    {
+        var markers = ExactBareMarkerCount(handle, KotlinBasicEnum);
+        if (markers == 0) return null;
+        if (markers != 1) throw new InvalidDataException("duplicate trusted [KotlinBasicEnum] markers");
+        try
+        {
+            return ReadMarkedBasicEnum(handle);
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or InvalidOperationException or ArgumentException)
+        {
+            // The reference reader must not treat a malformed authenticated enum as a foreign CLR enum.
+            throw new InvalidDataException("malformed native metadata for [KotlinBasicEnum]", ex);
+        }
+    }
+
+    private (string Underlying, (string Name, int Ordinal, string PhysicalValue)[] Entries) ReadMarkedBasicEnum(TypeDefinitionHandle handle)
+    {
+        var marker = _md.GetCustomAttributes(handle).Select(_md.GetCustomAttribute)
+            .Single(attribute => IsExactTrustedCarrier(attribute, KotlinBasicEnum));
+        if (AttributeConstructorSignature(marker.Constructor) is not [0x20, 0, 1])
+            throw new InvalidDataException("[KotlinBasicEnum] requires a parameterless constructor");
+        var type = _md.GetTypeDefinition(handle);
+        var fields = type.GetFields().ToArray();
+        var value = fields.SingleOrDefault(fieldHandle =>
+        {
+            var field = _md.GetFieldDefinition(fieldHandle);
+            return _md.StringComparer.Equals(field.Name, "value__") && (field.Attributes & FieldAttributes.Static) == 0;
+        });
+        if (type.GetGenericParameters().Count != 0 || value.IsNil ||
+            _md.GetBlobBytes(_md.GetFieldDefinition(value).Signature) is not [0x06, var code])
+            throw new InvalidDataException("[KotlinBasicEnum] requires native integer enum storage");
+        var underlying = (ConstantTypeCode)code switch
+        {
+            ConstantTypeCode.SByte => "System.SByte",
+            ConstantTypeCode.Byte => "System.Byte",
+            ConstantTypeCode.Int16 => "System.Int16",
+            ConstantTypeCode.UInt16 => "System.UInt16",
+            ConstantTypeCode.Int32 => "System.Int32",
+            ConstantTypeCode.UInt32 => "System.UInt32",
+            ConstantTypeCode.Int64 => "System.Int64",
+            ConstantTypeCode.UInt64 => "System.UInt64",
+            _ => throw new InvalidDataException("[KotlinBasicEnum] requires native integer enum storage"),
+        };
+        var entries = new List<(string Name, int Ordinal, string PhysicalValue)>();
+        foreach (var fieldHandle in fields)
+        {
+            var field = _md.GetFieldDefinition(fieldHandle);
+            if ((field.Attributes & (FieldAttributes.Literal | FieldAttributes.Static)) !=
+                (FieldAttributes.Literal | FieldAttributes.Static)) continue;
+            var ordinals = _md.GetCustomAttributes(fieldHandle).Select(_md.GetCustomAttribute)
+                .Where(attribute => IsExactTrustedCarrier(attribute, KotlinBasicEnumOrdinal)).ToArray();
+            if (ordinals.Length != 1)
+                throw new InvalidDataException("each [KotlinBasicEnum] literal requires exactly one trusted ordinal");
+            if (AttributeConstructorSignature(ordinals[0].Constructor) is not [0x20, 1, 1, 0x08])
+                throw new InvalidDataException("[KotlinBasicEnumOrdinal] requires an Int32 constructor argument");
+            var position = _md.GetBlobReader(ordinals[0].Value);
+            if (position.ReadUInt16() != 1) throw new BadImageFormatException("Invalid Kotlin enum ordinal prolog");
+            var index = position.ReadInt32();
+            if (position.ReadUInt16() != 0 || position.RemainingBytes != 0)
+                throw new BadImageFormatException("Invalid Kotlin enum ordinal arguments");
+            var defaultValue = field.GetDefaultValue();
+            if (defaultValue.IsNil) throw new InvalidDataException("Kotlin enum literal has no CLR constant");
+            var constant = _md.GetConstant(defaultValue);
+            if (constant.TypeCode != (ConstantTypeCode)code)
+                throw new InvalidDataException("Kotlin enum constant and value__ storage disagree");
+            var payload = _md.GetBlobReader(constant.Value);
+            var physical = constant.TypeCode switch
+            {
+                ConstantTypeCode.SByte => payload.ReadSByte().ToString(CultureInfo.InvariantCulture),
+                ConstantTypeCode.Byte => payload.ReadByte().ToString(CultureInfo.InvariantCulture),
+                ConstantTypeCode.Int16 => payload.ReadInt16().ToString(CultureInfo.InvariantCulture),
+                ConstantTypeCode.UInt16 => payload.ReadUInt16().ToString(CultureInfo.InvariantCulture),
+                ConstantTypeCode.Int32 => payload.ReadInt32().ToString(CultureInfo.InvariantCulture),
+                ConstantTypeCode.UInt32 => payload.ReadUInt32().ToString(CultureInfo.InvariantCulture),
+                ConstantTypeCode.Int64 => payload.ReadInt64().ToString(CultureInfo.InvariantCulture),
+                ConstantTypeCode.UInt64 => payload.ReadUInt64().ToString(CultureInfo.InvariantCulture),
+                _ => throw new InvalidDataException("Invalid Kotlin enum literal type"),
+            };
+            if (payload.RemainingBytes != 0) throw new BadImageFormatException("Invalid Kotlin enum constant");
+            entries.Add((_md.GetString(field.Name), index, physical));
+        }
+        var ordered = entries.OrderBy(entry => entry.Ordinal).ToArray();
+        if (!ordered.Select(entry => entry.Ordinal).SequenceEqual(Enumerable.Range(0, ordered.Length)) ||
+            ordered.Select(entry => entry.Name).Distinct(StringComparer.Ordinal).Count() != ordered.Length ||
+            ordered.Select(entry => entry.PhysicalValue).Distinct(StringComparer.Ordinal).Count() != ordered.Length)
+            throw new InvalidDataException("Kotlin enum entries must have unique names, ordinal positions, and values");
+        return (underlying, ordered);
+    }
+
+    private ReadOnlySpan<byte> AttributeConstructorSignature(EntityHandle constructor) =>
+        _md.GetBlobContent(constructor.Kind == HandleKind.MethodDefinition
+            ? _md.GetMethodDefinition((MethodDefinitionHandle)constructor).Signature
+            : _md.GetMemberReference((MemberReferenceHandle)constructor).Signature).AsSpan();
 
     // Return the exact metadata type handles behind matching custom-attribute applications. A name alone is not
     // enough for contracts such as [System.Flags]: an input assembly may define a same-FQN lookalike. The projection
