@@ -96,8 +96,7 @@ static partial class RoundtripMetadata
         // secondary view whose type the KLIB reader will not project.
         var carrier = rows.FirstOrDefault(row => LocalName(row) == AKType)
             ?? rows.FirstOrDefault(row => LocalName(row) == AKSuspendFn)
-            ?? rows.FirstOrDefault(row => LocalName(row) == AKNullableGen)
-            ?? rows.FirstOrDefault(row => LocalName(row) == AKCollIdentity);
+            ?? rows.FirstOrDefault(row => LocalName(row) == AKNullableGen);
         if (carrier?.Args.OrEmpty() is not [
             BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: TypeNodeCarrier.Codec } },
             BirOpaqueBytes { Bytes.HasValue: true } body]) return rows;
