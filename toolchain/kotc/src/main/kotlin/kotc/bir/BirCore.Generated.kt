@@ -2204,7 +2204,9 @@ data class BirFieldDeclaration(
     val companionSetterExplicitClrName: String? = null,
     val companionGetterDeclarationId: String? = null,
     val companionSetterDeclarationId: String? = null,
-    val companionPropertyAttrs: List<BirAttribute>? = null
+    val companionPropertyAttrs: List<BirAttribute>? = null,
+    val annotationBackingGetter: String? = null,
+    val annotationBackingRole: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2321,6 +2323,14 @@ data class BirFieldDeclaration(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        annotationBackingGetter?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"annotationBackingGetter\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        annotationBackingRole?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"annotationBackingRole\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

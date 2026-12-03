@@ -7,13 +7,15 @@ public sealed record SourceTypeAlias(string PackageName, string[] OwnerPath, str
 
 public sealed record SourceDeclarationAnnotations(SourceAnnotationSite[] Sites, SourceClassifier? Classifier = null, string? DeclarationId = null, SourceClassifier? FieldProperty = null, string? AnnotationDependencyVisibility = null);
 
-public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null);
+public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null, int[]? NativeOrder = null, string? NativeField = null, SourceExternalAnnotationRow[]? NativeExternal = null);
 
-public sealed record SourceCallable(string DeclarationId, string Name, int Flags, SourceTypeParameter[] TypeParameters, int[] ReifiedParameters, SourceValueParameter[] ContextParameters, SourceValueParameter[] ValueParameters, SourceType ReturnType, SourceAnnotation[] Annotations, SourceAnnotation[] ReceiverAnnotations, SourceType? ReceiverType = null, SourcePropertyAccessors? PropertyAccessors = null);
+public sealed record SourceExternalAnnotationRow(string Assembly, string Type, int Occurrence, bool? PseudoParameterless = null, string[]? PseudoNamedArguments = null);
 
-public sealed record SourcePropertyAccessors(SourceAnnotation[] GetterAnnotations, SourceAnnotation[] SetterAnnotations, int? GetterFlags = null, int? SetterFlags = null, SourceAnnotation[]? FieldAnnotations = null, SourceAnnotation[]? DelegateAnnotations = null, SourceValueParameter? SetterParameter = null);
+public sealed record SourceCallable(string DeclarationId, string Name, int Flags, SourceTypeParameter[] TypeParameters, int[] ReifiedParameters, SourceValueParameter[] ContextParameters, SourceValueParameter[] ValueParameters, SourceType ReturnType, SourceType? ReceiverType = null, SourcePropertyAccessors? PropertyAccessors = null);
 
-public sealed record SourceValueParameter(string Name, int Flags, SourceType Type, SourceAnnotation[] Annotations, SourceType? VarargElementType = null);
+public sealed record SourcePropertyAccessors(int? GetterFlags = null, int? SetterFlags = null, SourceValueParameter? SetterParameter = null);
+
+public sealed record SourceValueParameter(string Name, int Flags, SourceType Type, SourceType? VarargElementType = null);
 
 public sealed record SourceClassifier(string PackageName, string[] OwnerPath, string Name);
 
@@ -86,7 +88,19 @@ internal static class SourceMetadataDataEquality
             && global::System.String.Equals(left.Site, right.Site, global::System.StringComparison.Ordinal)
             && ArrayEqual(left.Annotations, right.Annotations, (left0, right0) => Equal(left0, right0))
             && left.Index == right.Index
-            && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal);
+            && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal)
+            && ArrayEqual(left.NativeOrder, right.NativeOrder, (left0, right0) => left0 == right0)
+            && global::System.String.Equals(left.NativeField, right.NativeField, global::System.StringComparison.Ordinal)
+            && ArrayEqual(left.NativeExternal, right.NativeExternal, (left0, right0) => Equal(left0, right0));
+
+    internal static bool Equal(SourceExternalAnnotationRow? left, SourceExternalAnnotationRow? right) =>
+        global::System.Object.ReferenceEquals(left, right)
+        || left is not null && right is not null
+            && global::System.String.Equals(left.Assembly, right.Assembly, global::System.StringComparison.Ordinal)
+            && global::System.String.Equals(left.Type, right.Type, global::System.StringComparison.Ordinal)
+            && left.Occurrence == right.Occurrence
+            && left.PseudoParameterless == right.PseudoParameterless
+            && ArrayEqual(left.PseudoNamedArguments, right.PseudoNamedArguments, (left0, right0) => global::System.String.Equals(left0, right0, global::System.StringComparison.Ordinal));
 
     internal static bool Equal(SourceCallable? left, SourceCallable? right) =>
         global::System.Object.ReferenceEquals(left, right)
@@ -99,20 +113,14 @@ internal static class SourceMetadataDataEquality
             && ArrayEqual(left.ContextParameters, right.ContextParameters, (left0, right0) => Equal(left0, right0))
             && ArrayEqual(left.ValueParameters, right.ValueParameters, (left0, right0) => Equal(left0, right0))
             && Equal(left.ReturnType, right.ReturnType)
-            && ArrayEqual(left.Annotations, right.Annotations, (left0, right0) => Equal(left0, right0))
-            && ArrayEqual(left.ReceiverAnnotations, right.ReceiverAnnotations, (left0, right0) => Equal(left0, right0))
             && Equal(left.ReceiverType, right.ReceiverType)
             && Equal(left.PropertyAccessors, right.PropertyAccessors);
 
     internal static bool Equal(SourcePropertyAccessors? left, SourcePropertyAccessors? right) =>
         global::System.Object.ReferenceEquals(left, right)
         || left is not null && right is not null
-            && ArrayEqual(left.GetterAnnotations, right.GetterAnnotations, (left0, right0) => Equal(left0, right0))
-            && ArrayEqual(left.SetterAnnotations, right.SetterAnnotations, (left0, right0) => Equal(left0, right0))
             && left.GetterFlags == right.GetterFlags
             && left.SetterFlags == right.SetterFlags
-            && ArrayEqual(left.FieldAnnotations, right.FieldAnnotations, (left0, right0) => Equal(left0, right0))
-            && ArrayEqual(left.DelegateAnnotations, right.DelegateAnnotations, (left0, right0) => Equal(left0, right0))
             && Equal(left.SetterParameter, right.SetterParameter);
 
     internal static bool Equal(SourceValueParameter? left, SourceValueParameter? right) =>
@@ -121,7 +129,6 @@ internal static class SourceMetadataDataEquality
             && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal)
             && left.Flags == right.Flags
             && Equal(left.Type, right.Type)
-            && ArrayEqual(left.Annotations, right.Annotations, (left0, right0) => Equal(left0, right0))
             && Equal(left.VarargElementType, right.VarargElementType);
 
     internal static bool Equal(SourceClassifier? left, SourceClassifier? right) =>

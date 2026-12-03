@@ -52,11 +52,14 @@ static partial class ClrMemberResolution
             assembly = bindingReferences.CompileStdlibName
                 ?? throw new InvalidOperationException($"{attrFqn.Name} requires the stdlib in the compile references");
         var arguments = attr.ArgTypes.OrEmpty();
-        if (ResolveAppliedAttributeCtor(bindingLocalTypes, bindingReferences, attrFqn, assembly, arguments, attr.ConstructorNativeKey.OrDefault()) is { } selected)
+        if (ResolveAppliedAttributeCtor(bindingLocalTypes, bindingReferences, attrFqn, assembly, arguments,
+            attr.ConstructorNativeKey.OrDefault(), out var constructor) is { } selected)
         {
             attr.AttrExternal = true;
             attr.MemberRef = BirMemberReference.FromPhysical(selected);
             attr.ConstructorNativeKey = default;
+            var emitted = bindingReferences.PhysicalTwinOf(constructor, constructor.DeclaringType) as ConstructorInfo ?? constructor;
+            bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
         }
         else if (stdlibMeta)
             throw new InvalidOperationException($"{attrFqn.Name} constructor not found in '{assembly}'");
@@ -85,10 +88,12 @@ static partial class ClrMemberResolution
         return reference with { Assembly = contract, ParameterTypes = reference.ParameterTypes.Select(InContract).ToArray() };
     }
 
-    static MemberRefNode ResolveAppliedAttributeCtor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode.Fqn attrFqn, string assembly, IReadOnlyList<TypeNode> arguments, string nativeKey = null)
+    static MemberRefNode ResolveAppliedAttributeCtor(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
+        TypeNode.Fqn attrFqn, string assembly, IReadOnlyList<TypeNode> arguments, string nativeKey, out ConstructorInfo constructor)
     {
         // The exact declaring scope when one is stated: a compiler-synthesized attribute can share its FQN with
         // a private lookalike, which is why that key exists at all.
+        constructor = null;
         var open = assembly != null
             ? bindingReferences.ResolveRefTypeIn(attrFqn.Name, assembly)
             : ResolveOwnerType(attrFqn, refs: bindingReferences);
@@ -96,8 +101,11 @@ static partial class ClrMemberResolution
         // marker that need not survive into IL. Nothing to name, so nothing is claimed.
         if (open == null) return null;
         if (nativeKey != null)
-            return ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes,
-                bindingReferences.SelectedNativeConstructor(open, nativeKey), MemberRefNode.Kinds.Ctor, open, attrFqn.Args);
+        {
+            constructor = bindingReferences.SelectedNativeConstructor(open, nativeKey);
+            return ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
+                MemberRefNode.Kinds.Ctor, open, attrFqn.Args);
+        }
         // An attribute's declared argument vector admits BOTH spellings CIR allows for a primitive — the
         // metadata-reader shorthand (`int`) and the BCL FQN (`System.Int32`) — because it is written by
         // whichever pass authored the attribute. Canonicalize before matching, or the same constructor is
@@ -111,7 +119,8 @@ static partial class ClrMemberResolution
         // program, and an attribute is decoration: refusing to compile over one would reject source because a
         // marker could not be encoded. (`PickUnique` throws, which is right where a MEMBER is being called and
         // wrong here, and the difference is the whole reason this uses the quiet form.)
-        var win = ClrDeclarationMatching.TryPickUniqueCtor(bindingReferences, ctors, argNodes, attrFqn.Args);
-        return win == null ? null : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, win, MemberRefNode.Kinds.Ctor, open, attrFqn.Args);
+        constructor = ClrDeclarationMatching.TryPickUniqueCtor(bindingReferences, ctors, argNodes, attrFqn.Args);
+        return constructor == null ? null : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, constructor,
+            MemberRefNode.Kinds.Ctor, open, attrFqn.Args);
     }
 }

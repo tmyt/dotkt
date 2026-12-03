@@ -53,11 +53,11 @@ static partial class RoundtripMetadata
             new([new SourceAnnotationSite("declaration", apps)], DeclarationId: id);
         var native = new BirFileDeclaration {
             SourceCallables = new[] { new SourceCallable("import-with-sibling", "imported", 0,
-                [], [], [], [new SourceValueParameter("source", 0, expanded, [parameterMarker])],
-                expanded, [rawImport, unrelated], []) },
+                [], [], [], [new SourceValueParameter("source", 0, expanded)], expanded) },
             DeclarationAnnotations = new[] {
                 Annotations("import-only", rawImport),
-                Annotations("import-with-sibling", rawImport, unrelated),
+                new([new("declaration", [rawImport, unrelated]), new("valueParameter", [parameterMarker], Index: 0)],
+                    DeclarationId: "import-with-sibling"),
                 Annotations("different-declaration", rawImport),
             },
         };
@@ -66,20 +66,72 @@ static partial class RoundtripMetadata
         var projected = BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
             ((BirOpaqueBytes)callableAttribute.Args.Value[1]).Bytes.Value,
             SourceMetadataJson.ReadCallable, SourceMetadataMessagePack.ReadCallable);
-        if (projected.DeclarationId != "import-with-sibling"
-            || !SourceMetadataDataEquality.Equal(projected.Annotations.Single(), unrelated)
-            || !SourceMetadataDataEquality.Equal(projected.ValueParameters.Single().Annotations.Single(), parameterMarker))
-            throw new InvalidOperationException("Pre-plugin import metadata must retain unrelated declaration and parameter annotations");
+        if (projected.DeclarationId != "import-with-sibling" || projected.ValueParameters.Single().Name != "source")
+            throw new InvalidOperationException("Pre-plugin import metadata must retain the source signature");
         var remaining = native.AssemblyAttrs.Value.Where(attribute => AttributeName(attribute) == AKSourceAnnotations).Select(attribute =>
             BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
                 ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value,
                 SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations)).ToArray();
         if (native.DeclarationAnnotations.IsPresent || remaining.Length != 2
             || remaining[0].DeclarationId != "import-with-sibling"
-            || remaining[0].Sites.Single().Annotations.Single().Classifier.PackageName != "sample"
+            || !SourceMetadataDataEquality.Equal(remaining[0].Sites.Single(site => site.Site == "declaration").Annotations.Single(), unrelated)
+            || !SourceMetadataDataEquality.Equal(remaining[0].Sites.Single(site => site.Site == "valueParameter").Annotations.Single(), parameterMarker)
             || remaining[1].DeclarationId != "different-declaration"
             || remaining[1].Sites.Single().Annotations.Single().Classifier.PackageName != "System.Runtime.InteropServices")
             throw new InvalidOperationException("Native import must replace the source annotation only on the exact imported declaration");
-        Console.WriteLine("[typed typealias freeze] self-test OK (carrier bytes, declaration order, presence and source consumption)");
+        NativeTypeAnnotationSelfTest();
+        Console.WriteLine("[typed source metadata freeze] self-test OK (carrier bytes, native annotation sites, declaration order and source consumption)");
+    }
+
+    private static void NativeTypeAnnotationSelfTest()
+    {
+        var parameterType = new TypeNode.Fqn("System.String");
+        var marker = HeaderMarker(KotlinTypeAbiAttribute);
+        var classifier = new SourceClassifier("sample", [], "Label");
+        var label = new BirClassDefinition {
+            Name = "sample.Label", Base = new TypeNode.Fqn("System.Attribute"), Attrs = new[] { marker },
+            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = parameterType } } } },
+        };
+        BirClassDefinition Owner(string name) => new() {
+            Name = "sample." + name, Attrs = new[] { marker, new BirAttribute {
+                Attr = new TypeNode.Fqn("sample.Label"), ArgTypes = new TypeNode[] { parameterType },
+                Args = new IBirAttributeValue[] { new BirAttributeLiteral {
+                    Type = parameterType, Value = new BirLiteral.TextLiteral("emitted"),
+                } },
+            } },
+        };
+        SourceDeclarationAnnotations Recorded(string owner, string value) => new(
+            [new SourceAnnotationSite("declaration", [new(classifier, [new("value", new SourceAnnotationValue.StringValue(false, value))])])],
+            Classifier: new("sample", [], owner));
+        var updated = Recorded("Changed", "before plugin");
+        var file = new BirFileDeclaration {
+            Types = new IBirTypeDeclaration[] { label, Owner("Same"), Owner("Changed"), Owner("Injected") },
+            DeclarationAnnotations = new[] { Recorded("Same", "emitted"), updated },
+        };
+        PreferNativeAnnotations(new[] { file });
+        if (file.DeclarationAnnotations.Value is not [var kept, { Classifier.Name: "Injected", Sites: [{ Site: "declaration", Annotations.Length: 0 }] }]
+            || !SourceMetadataDataEquality.Equal(kept, updated))
+            throw new InvalidOperationException("Native annotation elision changed pre-plugin source semantics");
+
+        var frame = new NullableRepresentationFrame(2, [0], [0, 2, 1]);
+        var facts = SourceTypeFacts.Empty.MergeNullableFrame(frame);
+        var carrier = PlacementCarrier(AKSupertypes, BirCarrier.EncodeMetadata(facts, SourceTypeFacts.WriteMetadata));
+        var shuffled = new BirClassDefinition {
+            Name = "sample.Shuffled", Attrs = new[] { marker, carrier },
+            TypeParams = new[] {
+                new BirTypeParameter { Name = "T" },
+                new BirTypeParameter { Name = "Auxiliary" },
+                new BirTypeParameter { Name = "U", Attrs = new[] { Owner("Template").Attrs.Value[1] } },
+            },
+        };
+        var source = Recorded("Shuffled", "emitted");
+        file.Types = new IBirTypeDeclaration[] { label, shuffled };
+        file.DeclarationAnnotations = new[] { source with {
+            Sites = new[] { new SourceAnnotationSite("typeParameter", source.Sites[0].Annotations, Index: 1) },
+        } };
+        PreferNativeAnnotations(new[] { file }, frames: new Dictionary<object, NullableRepresentationFrame>(
+            ReferenceEqualityComparer.Instance) { [shuffled] = frame });
+        if (file.DeclarationAnnotations.Value[0].Sites is not [{ NativeOrder: [0], Annotations.Length: 0 }])
+            throw new InvalidOperationException("Native generic parameter annotation must follow the declared physical frame");
     }
 }

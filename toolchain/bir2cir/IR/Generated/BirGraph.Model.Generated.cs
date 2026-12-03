@@ -13528,6 +13528,8 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<string> CompanionGetterDeclarationId { get; set; }
     public OptionalField<string> CompanionSetterDeclarationId { get; set; }
     public OptionalField<BirAttribute[]> CompanionPropertyAttrs { get; set; }
+    public OptionalField<string> AnnotationBackingGetter { get; set; }
+    public OptionalField<string> AnnotationBackingRole { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<TypeNode> CollIdentity { get; set; }
@@ -13590,6 +13592,8 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionSetterExplicitClrName.HasValue) { visit((string)CompanionSetterExplicitClrName.Value); }
         if (CompanionGetterDeclarationId.HasValue) { visit((string)CompanionGetterDeclarationId.Value); }
         if (CompanionSetterDeclarationId.HasValue) { visit((string)CompanionSetterDeclarationId.Value); }
+        if (AnnotationBackingGetter.HasValue) { visit((string)AnnotationBackingGetter.Value); }
+        if (AnnotationBackingRole.HasValue) { visit((string)AnnotationBackingRole.Value); }
         if (Constant.HasValue && Constant.Value is BirLiteral.TextLiteral text) visit(text.Value);
         if (SuspendFnType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)SuspendFnType.Value, visit); }
     }
@@ -13775,6 +13779,8 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(CompanionGetterDeclarationId, value.CompanionGetterDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionSetterDeclarationId, value.CompanionSetterDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionPropertyAttrs, value.CompanionPropertyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(AnnotationBackingGetter, value.AnnotationBackingGetter, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(AnnotationBackingRole, value.AnnotationBackingRole, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(CollIdentity, value.CollIdentity, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -13813,6 +13819,8 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "companionGetterDeclarationId", CompanionGetterDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionSetterDeclarationId", CompanionSetterDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionPropertyAttrs", CompanionPropertyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
+        WriteOptional(writer, "annotationBackingGetter", AnnotationBackingGetter, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "annotationBackingRole", AnnotationBackingRole, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "collIdentity", CollIdentity, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -13853,6 +13861,8 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionGetterDeclarationId.IsPresent) result["companionGetterDeclarationId"] = CompanionGetterDeclarationId.IsNull ? null : JsonValue.Create(CompanionGetterDeclarationId.Value);
         if (CompanionSetterDeclarationId.IsPresent) result["companionSetterDeclarationId"] = CompanionSetterDeclarationId.IsNull ? null : JsonValue.Create(CompanionSetterDeclarationId.Value);
         if (CompanionPropertyAttrs.IsPresent) result["companionPropertyAttrs"] = CompanionPropertyAttrs.IsNull ? null : new JsonArray(CompanionPropertyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
+        if (AnnotationBackingGetter.IsPresent) result["annotationBackingGetter"] = AnnotationBackingGetter.IsNull ? null : JsonValue.Create(AnnotationBackingGetter.Value);
+        if (AnnotationBackingRole.IsPresent) result["annotationBackingRole"] = AnnotationBackingRole.IsNull ? null : JsonValue.Create(AnnotationBackingRole.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (CollIdentity.IsPresent) result["collIdentity"] = CollIdentity.IsNull ? null : JsonValue.Create(TypeNode.ToJson(CollIdentity.Value));

@@ -17,6 +17,7 @@ internal sealed class KotlinSourceMetadata
     readonly ILookup<string, SourceDeclarationAnnotations> _classAnnotations;
     readonly ILookup<string, SourceDeclarationAnnotations> _fieldAnnotations;
     readonly IReadOnlyDictionary<string, SourceDeclarationAnnotations> _callableAnnotations;
+    internal bool HasNativeBackingFields { get; }
 
     public KotlinSourceMetadata(MetadataReader reader, MetadataAttributes attributes)
     {
@@ -31,6 +32,7 @@ internal sealed class KotlinSourceMetadata
             .ToLookup(source => source.Classifier!.PackageName, StringComparer.Ordinal);
         _fieldAnnotations = annotations.Where(source => source.FieldProperty != null)
             .ToLookup(source => source.FieldProperty!.PackageName, StringComparer.Ordinal);
+        HasNativeBackingFields = _fieldAnnotations.Any(group => group.Any(source => source.Sites.Any(site => site.NativeOrder != null)));
         _callableAnnotations = annotations.Where(source => source.DeclarationId != null)
             .ToDictionary(source => source.DeclarationId!, StringComparer.Ordinal);
         _callables = (reader.IsAssembly
@@ -51,6 +53,17 @@ internal sealed class KotlinSourceMetadata
 
     public IEnumerable<string> Packages => _declarations.Select(declaration => declaration.PackageName);
 
+    internal SourceAnnotationSite? ClassDeclarationSite(SourceClassifier owner) =>
+        _classAnnotations[owner.PackageName].FirstOrDefault(record =>
+            SourceMetadataDataEquality.Equal(record.Classifier, owner))?.Sites.SingleOrDefault(site => site.Site == "declaration");
+
+    internal SourceAnnotationSite? NativeBackingFieldSite(SourceClassifier field) =>
+        _fieldAnnotations[field.PackageName].Where(record => SourceMetadataDataEquality.Equal(record.FieldProperty, field))
+            .SelectMany(record => record.Sites).SingleOrDefault(site => site.Site == "field" && site.NativeOrder != null);
+
+    internal IEnumerable<string> NativeCallableIds => _callableAnnotations.Where(entry =>
+        entry.Value.Sites.Any(site => site.NativeOrder != null)).Select(entry => entry.Key);
+
     // K2 needs to resolve the annotation type and any containing classifiers without making them accessible APIs.
     public Dictionary<TypeDefinitionHandle, string> HiddenAnnotationDependencies(MetadataReader reader,
         Func<TypeDefinitionHandle, (string Package, IReadOnlyList<string> Chain)> classifier)
@@ -70,9 +83,10 @@ internal sealed class KotlinSourceMetadata
         return hidden;
     }
 
-    public void Project(string packageName, PackageFragment fragment, NameTable names)
+    public void Project(string packageName, PackageFragment fragment, NameTable names,
+        Func<SourceDeclarationAnnotations, SourceAnnotationSite, bool, SourceAnnotation[]> native)
     {
-        ProjectAnnotations(packageName, fragment, names);
+        ProjectAnnotations(packageName, fragment, names, native);
         var owners = fragment.Class.ToDictionary(klass => names.ClassName(klass.FqName)!, StringComparer.Ordinal);
         foreach (var declaration in _declarations.Where(declaration => declaration.PackageName == packageName))
         {
@@ -95,8 +109,16 @@ internal sealed class KotlinSourceMetadata
         }
     }
 
-    private void ProjectAnnotations(string packageName, PackageFragment fragment, NameTable names)
+    private void ProjectAnnotations(string packageName, PackageFragment fragment, NameTable names,
+        Func<SourceDeclarationAnnotations, SourceAnnotationSite, bool, SourceAnnotation[]> native)
     {
+        SourceAnnotationSite Restore(SourceDeclarationAnnotations record, SourceAnnotationSite site, bool property = false) =>
+            site.NativeOrder == null ? site :
+                site with { Annotations = RestoreNativeOrder(site, native(record, site, property)),
+                    NativeOrder = null, NativeField = null, NativeExternal = null };
+        IEnumerable<SourceAnnotationSite> Sites(SourceDeclarationAnnotations record, bool property = false) =>
+            record.Sites.Select(site => Restore(record, site, property));
+
         if (!_classAnnotations.Contains(packageName) && !_fieldAnnotations.Contains(packageName) && _callableAnnotations.Count == 0)
             return;
         var targets = fragment.Class.ToDictionary(klass => klass.FqName);
@@ -107,16 +129,20 @@ internal sealed class KotlinSourceMetadata
                 switch (site.Site)
                 {
                     case "declaration":
-                        Add(klass.ClassAnnotation, site, names);
+                        // Native class sites are read at the actual TypeDef,
+                        // before projected arity disambiguation changes its display name.
+                        if (site.NativeOrder == null) Add(klass.ClassAnnotation, site, names);
                         klass.Flags |= 1;
                         break;
                     case "typeParameter":
-                        if (klass.TypeParameter.ElementAtOrDefault(site.Index!.Value) is { } parameter)
-                            Add(parameter.TypeParameterAnnotation, site, names);
+                        var parameter = site.NativeOrder == null ? klass.TypeParameter.ElementAtOrDefault(site.Index!.Value)
+                            : klass.TypeParameter.OrderBy(candidate => candidate.Id).ElementAtOrDefault(site.Index!.Value);
+                        if (parameter != null)
+                            Add(parameter.TypeParameterAnnotation, Restore(record, site), names);
                         break;
                     case "enumEntry":
                         var entry = klass.EnumEntry.SingleOrDefault(entry => names.StringValue(entry.Name) == site.Name);
-                        if (entry != null) Add(entry.EnumEntryAnnotation, site, names);
+                        if (entry != null) Add(entry.EnumEntryAnnotation, Restore(record, site), names);
                         break;
                 }
         }
@@ -130,7 +156,7 @@ internal sealed class KotlinSourceMetadata
             var target = properties?.SingleOrDefault(property => property.ReceiverType == null &&
                 property.ContextParameter.Count == 0 && names.StringValue(property.Name) == field.Name &&
                 property.PropertyAnnotation.Any(annotation => annotation.Id == names.Class("kotlin.clr.ClrField")));
-            if (target != null) ProjectPropertyAnnotations(target, record, names);
+            if (target != null) ProjectPropertyAnnotations(target, record.Sites.Where(site => site.NativeOrder == null), names);
         }
         if (_callableAnnotations.Count == 0) return;
         var identityClass = names.Class("kotlin.clr.KotlinDeclarationIdentity");
@@ -140,7 +166,7 @@ internal sealed class KotlinSourceMetadata
                 : null;
         foreach (var function in fragment.Package.Function.Concat(fragment.Class.SelectMany(klass => klass.Function)))
             if (For(function.FunctionAnnotation) is { } record)
-                foreach (var site in record.Sites)
+                foreach (var site in Sites(record))
                     switch (site.Site)
                     {
                         case "declaration":
@@ -157,7 +183,7 @@ internal sealed class KotlinSourceMetadata
                     }
         foreach (var constructor in fragment.Class.SelectMany(klass => klass.Constructor))
             if (For(constructor.ConstructorAnnotation) is { } record)
-                foreach (var site in record.Sites)
+                foreach (var site in Sites(record))
                     switch (site.Site)
                     {
                         case "declaration": Add(constructor.ConstructorAnnotation, site, names); constructor.Flags |= 1; break;
@@ -165,12 +191,12 @@ internal sealed class KotlinSourceMetadata
                     }
         foreach (var property in fragment.Package.Property.Concat(fragment.Class.SelectMany(klass => klass.Property)))
             if (For(property.PropertyAnnotation) is { } record)
-                ProjectPropertyAnnotations(property, record, names);
+                ProjectPropertyAnnotations(property, Sites(record, property: true), names);
     }
 
-    private static void ProjectPropertyAnnotations(Property property, SourceDeclarationAnnotations record, NameTable names)
+    private static void ProjectPropertyAnnotations(Property property, IEnumerable<SourceAnnotationSite> sites, NameTable names)
     {
-        foreach (var site in record.Sites)
+        foreach (var site in sites)
             switch (site.Site)
             {
                 case "declaration": Add(property.PropertyAnnotation, site, names); property.Flags |= 1; break;
@@ -197,7 +223,34 @@ internal sealed class KotlinSourceMetadata
             }
     }
 
-    private static void Add(RepeatedField<Annotation> target, SourceAnnotationSite site, NameTable names)
+    internal static SourceAnnotation[] RestoreNativeOrder(SourceAnnotationSite site, SourceAnnotation[] native)
+    {
+        var order = site.NativeOrder ?? throw new InvalidDataException("missing native annotation order");
+        var restored = new SourceAnnotation[order.Length];
+        var used = new HashSet<int>();
+        var offset = 0;
+        var externalCount = site.NativeExternal?.Length ?? 0;
+        var localCount = native.Length - externalCount;
+        if (localCount < 0) throw new InvalidDataException("missing selected CLR annotation rows");
+        var externalOffset = 0;
+        for (var position = 0; position < order.Length; ++position)
+        {
+            var index = order[position];
+            if (index == -1 && offset < site.Annotations.Length)
+                restored[position] = site.Annotations[offset++];
+            else if (index == -2 && externalOffset < externalCount)
+                restored[position] = native[localCount + externalOffset++];
+            else if ((uint)index < (uint)localCount && used.Add(index))
+                restored[position] = native[index];
+            else
+                throw new InvalidDataException("invalid native annotation position");
+        }
+        if (offset != site.Annotations.Length || externalOffset != externalCount || used.Count + externalCount == 0)
+            throw new InvalidDataException("native annotation order does not describe the source site");
+        return restored;
+    }
+
+    internal static void Add(RepeatedField<Annotation> target, SourceAnnotationSite site, NameTable names)
     {
         // The source record is authoritative for its annotations, including repeatable applications.
         // Preserve unrelated compiler bindings already projected onto this declaration.
@@ -232,8 +285,6 @@ internal sealed class KotlinSourceMetadata
         }
         function.ValueParameter.Add(source.ValueParameters.Select(parameter => ProjectValueParameter(parameter, names)));
         function.ContextParameter.Add(source.ContextParameters.Select(parameter => ProjectValueParameter(parameter, names)));
-        function.FunctionAnnotation.Add(source.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
-        function.FunctionExtensionReceiverAnnotation.Add(source.ReceiverAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
         return function;
     }
 
@@ -257,14 +308,6 @@ internal sealed class KotlinSourceMetadata
         if (accessors.GetterFlags is int getter) property.GetterFlags = getter;
         if (accessors.SetterFlags is int setter) property.SetterFlags = setter;
         if (accessors.SetterParameter is {} value) property.SetterValueParameter = ProjectValueParameter(value, names);
-        property.PropertyAnnotation.Add(source.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
-        property.PropertyGetterAnnotation.Add(accessors.GetterAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
-        property.PropertySetterAnnotation.Add(accessors.SetterAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
-        if (accessors.FieldAnnotations is { } fields)
-            property.PropertyBackingFieldAnnotation.Add(fields.Select(annotation => ReadAnnotation(annotation, names)));
-        if (accessors.DelegateAnnotations is { } delegates)
-            property.PropertyDelegatedFieldAnnotation.Add(delegates.Select(annotation => ReadAnnotation(annotation, names)));
-        property.PropertyExtensionReceiverAnnotation.Add(source.ReceiverAnnotations.Select(annotation => ReadAnnotation(annotation, names)));
         return property;
     }
 
@@ -273,7 +316,6 @@ internal sealed class KotlinSourceMetadata
         var value = new ValueParameter { Name = names.String(parameter.Name), Flags = parameter.Flags,
             Type = Type(parameter.Type, names) };
         if (parameter.VarargElementType is {} elem) value.VarargElementType = Type(elem, names);
-        value.ParameterAnnotation.Add(parameter.Annotations.Select(annotation => ReadAnnotation(annotation, names)));
         return value;
     }
 
@@ -328,7 +370,7 @@ internal sealed class KotlinSourceMetadata
         return result;
     }
 
-    static Annotation ReadAnnotation(SourceAnnotation source, NameTable names)
+    internal static Annotation ReadAnnotation(SourceAnnotation source, NameTable names)
     {
         var result = new Annotation { Id = Classifier(source.Classifier, names) };
         foreach (var argument in source.Arguments)

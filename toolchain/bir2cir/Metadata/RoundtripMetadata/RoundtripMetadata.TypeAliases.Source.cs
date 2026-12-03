@@ -25,9 +25,7 @@ static partial class RoundtripMetadata
                 Add(AKTypeAlias, BirCarrier.EncodeBody(BirCarrier.MessagePackV1, alias,
                     SourceMetadataJson.Write, SourceMetadataMessagePack.Write));
             foreach (var callable in callables)
-                Add(AKSourceCallable, BirCarrier.EncodeBody(BirCarrier.MessagePackV1,
-                    nativeImports?.Contains(callable.DeclarationId) == true
-                        ? callable with { Annotations = WithoutNativeImport(callable.Annotations) } : callable,
+                Add(AKSourceCallable, BirCarrier.EncodeBody(BirCarrier.MessagePackV1, callable,
                     SourceMetadataJson.Write, SourceMetadataMessagePack.Write));
             foreach (var declaration in annotations)
             {
@@ -37,7 +35,7 @@ static partial class RoundtripMetadata
                     // ImplMap and MethodImpl flags own the import settings once the exact declaration has been bound.
                     var sites = declaration.Sites.Select(site => site.Site == "declaration"
                         ? site with { Annotations = WithoutNativeImport(site.Annotations) } : site)
-                        .Where(site => site.Annotations.Length != 0).ToArray();
+                        .Where(site => site.Annotations.Length != 0 || site.NativeOrder != null).ToArray();
                     if (sites.Length == 0) continue;
                     remaining = declaration with { Sites = sites };
                 }

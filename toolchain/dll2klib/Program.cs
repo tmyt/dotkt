@@ -1894,7 +1894,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             RemoveShadowedComparisonViews(fragment.Package, names);
             MarkLowPriorityDelegateOverloads(fragment.Package.Function, names);
-            _sourceMetadata.Project(packageName, fragment, names);
+            _sourceMetadata.Project(packageName, fragment, names, NativeKotlinSiteAnnotations);
             fragment.Strings = names.Strings;
             fragment.QualifiedNames = names.QualifiedNames;
             if (fragment.Class.Count != 0 ||
@@ -2181,6 +2181,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         result.ClassAnnotation.Add(ClrExternalAnnotation(names, handle));
         if (isAnnotation)
             result.ClassAnnotation.Add(KotlinMarkerAnnotations(handle, names));
+        if (kotlinAbi)
+            ApplyNativeKotlinTypeAnnotations(handle, names, result);
         result.Flags |= 1;
         if (_sourceViews.View(_definitionPath, ExactMetadataTypeName(handle)) is { } sourceView)
             result.Supertype.Add(signatures.NamedType(sourceView));
@@ -2719,6 +2721,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names);
                 projected.Flags |= 1;
             }
             result.Property.Add(projected);
@@ -5689,6 +5692,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             else
             {
                 projected.PropertyAnnotation.Add(ClrFieldAnnotation(names));
+                ReadNativeFieldPropertyAnnotations(projected, handle, fieldHandle, names, facade: true);
             }
             projected.Flags |= 1;
             package.Property.Add(projected);

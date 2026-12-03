@@ -2146,6 +2146,8 @@ internal static class BirGraphDom
                 case "companionGetterDeclarationId": break;
                 case "companionSetterDeclarationId": break;
                 case "companionPropertyAttrs": break;
+                case "annotationBackingGetter": break;
+                case "annotationBackingRole": break;
                 case "suspendFnTypePre": break;
                 case "roundtripMetadataPending": break;
                 case "collIdentity": break;
@@ -2185,6 +2187,8 @@ internal static class BirGraphDom
             CompanionGetterDeclarationId = Field<string>(fields, "companionGetterDeclarationId", value => value!.GetValue<string>()),
             CompanionSetterDeclarationId = Field<string>(fields, "companionSetterDeclarationId", value => value!.GetValue<string>()),
             CompanionPropertyAttrs = Field<BirAttribute[]>(fields, "companionPropertyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
+            AnnotationBackingGetter = Field<string>(fields, "annotationBackingGetter", value => value!.GetValue<string>()),
+            AnnotationBackingRole = Field<string>(fields, "annotationBackingRole", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             CollIdentity = Field<TypeNode>(fields, "collIdentity", value => TypeNode.Parse(value!.GetValue<string>())),

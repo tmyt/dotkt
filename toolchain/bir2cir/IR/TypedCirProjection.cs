@@ -55,7 +55,7 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
             Require(argument.Kind), Require(argument.Name), Require(argument.Type),
             ProjectAttributeArgument(Require(argument.Value)))).ToArray() : null), release);
 
-    A ProjectAttributeArgument(IBirAttributeValue value) => value switch
+    internal static A ProjectAttributeArgument(IBirAttributeValue value) => value switch
     {
         BirOpaqueBytes bytes => new A.BytesValue(Require(bytes.Bytes)),
         // A declaration token names its final physical definition, not one constructed

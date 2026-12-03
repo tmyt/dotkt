@@ -46,7 +46,8 @@ inline fun <T> ordered(value: T, action: (T) -> T, first: Int = next(), second: 
     return action(value)
 }
 fun defaultText(value: String = "''' + text + '''"): String = value
-fun tiny(value: Int = 7): Int = value
+// Unlike the scalar Constant for seed, this default needs a Kotlin expression.
+fun tiny(seed: Int = 7, value: Int = seed): Int = value
 ''')
 PY
 cat > "$work/consumer/Main.kt" <<'EOF'
@@ -56,7 +57,7 @@ fun main() {
     check(ordered("ok", { it + "!" }) == "ok!" && counter == 2)
     val text = defaultText()
     check(text.length == 515 && text[512] == '\uD800' && text[513] == '\u0000' && text[514] == '\uDFFF')
-    check(tiny() == 7)
+    check(tiny() == 7 && tiny(seed = 9) == 9)
     check(lookup<Choice>("Second") === Choice.Second && Choice.Second.name == "Second" && Choice.Second.ordinal == 1)
     val combine: LargeAlias = { a, b, c, d, e, f, g, h -> a + h }
     check(relay(combine)("a", "b", "c", "d", "e", "f", "g", "h") == "ah")

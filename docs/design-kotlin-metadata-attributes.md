@@ -27,9 +27,9 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | ordinary function-containing declaration slot | identity-preserving delegate carrier, possibly nested inside a generic type | no | `[KotlinType(version, bytes)]` preserves the source slot before representation changes |
 | suspend function type | object state-machine carrier | no | `[KotlinSuspendFunctionType(version, bytes)]` preserves the source function type |
 | `typealias` | no CLR TypeDef | no | assembly-level `[KotlinTypeAlias(version, bytes)]` preserves the actualized declaration, source visibility, parameters, types, and annotations |
-| Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | not generally: CLR has different sites and constant forms | assembly-level `[KotlinSourceAnnotations(version, bytes)]` preserves frontend declaration annotations independently of CLR placement; plugin callable source records carry annotations for their own signatures |
+| Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | yes when the source application and target can be recovered exactly | `[KotlinSourceAnnotations(version, bytes)]` preserves source-only sites or facts; plugin callable source records preserve their own source signatures |
 | plugin-transformed function | transformed MethodDef | no | assembly-level `[KotlinSourceCallable(version, bytes)]` carries the source signature for Kotlin callers, keyed by the transformed declaration ID |
-| plugin-transformed property getter | getter MethodDef on the CLR property | no | the same assembly attribute carries the Kotlin property signature and accessor annotations, keyed by the transformed getter ID |
+| plugin-transformed property getter | getter MethodDef on the CLR property | no | the same assembly attribute carries the Kotlin property signature, keyed by the transformed getter ID; accessor annotations use normal declaration annotation sites |
 | named/default `companion object` | compiler-reserved singleton carrier, nested in a non-generic owner and hoisted beside a generic one | no; CLR nesting does not record the source companion association/name | `[KotlinCompanion(version, bytes)]` on the physical carrier type |
 | `class C { companion { … } }` member | a real static member of `C` | **yes** — a CLR static member IS the shape (`IS_STATIC_FUNCTION`/`IS_STATIC_PROPERTY`) | (none) |
 | `companion fun C.foo()` / ordinary `companion val C.bar` | released C# 14 static extension-member graph; a generic receiver additionally uses a source-named CLR wrapper plus an unspeakable receiverless Kotlin core | receiver/name/kind: **yes**, from `ExtensionAttribute` + `ExtensionMarkerAttribute`; a generic wrapper's Kotlin call target is not expressible in the standard graph | generic wrapper only: `[KotlinExtensionCore(version, bytes)]` carrying `{name}`; it links wrapper to core and does not duplicate extension semantics |
@@ -63,18 +63,38 @@ uses a different spelling. It is not inferred from a mangled name.
 - Read a native import's settings from `ImplMap` and its owning MethodDef. After P/Invoke binding,
   neither source-annotation records nor pre-plugin callable records repeat the raw `DllImport`
   application for that selected declaration.
+- Read a default from the owning Param's CLR Constant when it reconstructs the same value
+  in the same argument slot. Keep the Kotlin expression when it needs evaluation or when the
+  CLR representation does not identify the same default.
 - Preserve source facts that cannot be obtained from a native metadata row. An empty
   field/property association, a changed callable signature, a generic storage substitution, or a
   different source visibility is not evidence that a carrier can be removed.
 
-Ordinary declaration annotations still use the source-annotation carrier for Kotlin import even
-when the same application is published as a CLR `CustomAttribute`. The target design is to make
-the native application authoritative when the exact Kotlin site, classifier and every argument
-can be reconstructed losslessly. Keep a source delta for non-native sites or source-only
-differences, including pre-plugin applications that differ from the physical result. This requires
-moving the proof of equivalence to the physical projection; filtering every annotation of a
-particular class in the frontend would silently lose applications whose site or arguments cannot
-be expressed in CLR metadata. `SOURCE`-retained applications belong in neither representation.
+Ordinary annotations with scalar, vector, unambiguous native enum, or resolvable
+class-literal arguments can be recovered from CLR constructor and CustomAttribute rows. Class
+literals use the serialized CLR type token, including its declaring type and array nesting.
+A matching type declaration site with only local native applications has no sideband;
+member sites use their declaration ID and native row associations. The sparse
+source record refers to the native applications it can recover and stores only residual
+applications in their original Kotlin order. Generic and value parameters use the owning
+declaration's slot correspondence, not an assumption that every physical row is a Kotlin slot.
+External applications select scoped CustomAttribute occurrences explicitly; unrelated external
+MemberRefs are not projected as Kotlin annotations. Fixed argument names come from the selected
+constructor's Param rows, and supported named arguments come from the attribute blob.
+For pseudo-attributes an explicit source selection instead reads the CLR flag, FieldLayout,
+or FieldMarshal data. Source choices that the physical row cannot identify, such as an
+omitted constructor argument or an offset that was not emitted, must not be inferred from
+an unrelated flag or layout. When a named pseudo-attribute operand is encoded exactly,
+the sideband records only which operands were explicitly supplied and their order.
+Descriptor placeholders and defaulted operands do not become source arguments.
+Native nesting is read from DeclaringType. Field-only properties use their existing FieldDef
+for field annotations, but have no matching Property row for property annotations. A backed or
+delegated property keeps only the explicit field association where CLR alone cannot express it.
+An explicit source site remains authoritative, including an empty site when a plugin only
+adds physical applications. Unmapped sites and unrepresentable arguments retain source
+metadata. Pre-plugin callables use this same representation for their declaration
+annotation sites; the signature record retains type-use annotations, not a separate
+copy of declaration annotations. `SOURCE`-retained applications belong in neither representation.
 
 The attributes are **compiler-EMBEDDED per-assembly** as internal `DotKt.Runtime.CompilerServices.*` types (like csc's
 own `NullableAttribute`/`IsReadOnlyAttribute`) — there is **no referenced `DotKt.Runtime` DLL** (that runtime is

@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <KotlinCompile Include="../producer/AnnotationProperties.kt" />
+    <KotlinCompile Include="../producer/AnnotationOtherPackage.kt" />
+    <ProjectReference Include="../property-slot-producer/RoundtripPropertySlot.csproj" />
   </ItemGroup>
 </Project>

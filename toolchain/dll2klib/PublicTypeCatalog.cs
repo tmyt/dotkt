@@ -225,6 +225,9 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         return value is not null;
     }
 
+    internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name) =>
+        _entries.TryGetValue(Key(assemblyName, name), out var entry) ? ResolveDefinition(entry) : null;
+
     public void Dispose()
     {
         foreach (var assembly in _loaded.Values)
@@ -260,10 +263,11 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             : null;
     }
 
-    private ResolvedTypeDefinition? ResolveDefinition(MetadataReader reader, TypeReferenceHandle handle)
+    private ResolvedTypeDefinition? ResolveDefinition(MetadataReader reader, TypeReferenceHandle handle) =>
+        ResolveEntry(reader, handle) is { } entry ? ResolveDefinition(entry) : null;
+
+    private ResolvedTypeDefinition? ResolveDefinition(PublicTypeCatalogEntry entry)
     {
-        var entry = ResolveEntry(reader, handle);
-        if (entry is null) return null;
         var assembly = _loaded.GetOrAdd(
             entry.AssemblyPath,
             static path => new Lazy<LoadedAssembly>(

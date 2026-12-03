@@ -132,22 +132,28 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
                     callableId.callableName.asString())
             }
 
-            val callables = transformed[file].orEmpty().mapNotNull { (fn, source, owners) ->
+            val signatureSources = transformed[file].orEmpty().mapNotNull { (fn, source, owners) ->
                 if (fieldProperty(fn, source) != null) return@mapNotNull null
                 val target = emitter.declarationIdForPhysicalAllocation(fn) ?: return@mapNotNull null
                 serialize(source, owners) { _, serializer, projection ->
                     fun types(table: ProtoBuf.TypeTable? = null) =
                         TypeTable(table ?: serializer.typeTable.serialize() ?: ProtoBuf.TypeTable.getDefaultInstance())
-                    when (source) {
+                    val (signature, sites) = when (source) {
                         is FirNamedFunction -> {
                             val proto = checkNotNull(serializer.functionProto(source)).build()
-                            projection().callable(target, proto, types(proto.typeTable.takeIf { proto.hasTypeTable() }))
+                            val reader = projection()
+                            reader.callable(target, proto, types(proto.typeTable.takeIf { proto.hasTypeTable() })) to
+                                reader.functionSites(proto)
                         }
                         is FirProperty -> {
                             val proto = checkNotNull(serializer.propertyProto(source)).build()
-                            projection().property(target, proto, types())
+                            val reader = projection()
+                            reader.property(target, proto, types()) to reader.propertySites(proto)
                         }
                         else -> error("Unexpected source callable ${source.symbol}")
+                    }
+                    signature to sites.takeIf { it.isNotEmpty() }?.let {
+                        SourceDeclarationAnnotations(declarationId = target, sites = it)
                     }
                 }
             }
@@ -183,7 +189,7 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
                 }
                 if (sites.isEmpty()) null else SourceDeclarationAnnotations(declarationId = target, fieldProperty = field, sites = sites)
             }
-            FileSources(callables, annotations)
+            FileSources(signatureSources.map { it.first }, annotations + signatureSources.mapNotNull { it.second })
         }
     }
 

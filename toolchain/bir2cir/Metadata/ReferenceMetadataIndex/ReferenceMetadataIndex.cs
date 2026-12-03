@@ -14,6 +14,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 {
 
     readonly List<ReferenceAssembly> _assemblies;
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<BirAttribute, ConstructorInfo> _boundAttributeConstructors = new();
+
+    internal void RecordBoundAttributeConstructor(BirAttribute application, ConstructorInfo constructor) =>
+        _boundAttributeConstructors.Add(application, constructor);
+
+    internal ConstructorInfo BoundAttributeConstructor(BirAttribute application) =>
+        _boundAttributeConstructors.TryGetValue(application, out var constructor) ? constructor : null;
+
+    readonly Dictionary<Type, NativeAnnotationValues.EnumDefinition> _annotationEnums = new();
+    internal NativeAnnotationValues.EnumDefinition AnnotationEnum(Type type, Func<Type, NativeAnnotationValues.EnumDefinition> read)
+    {
+        if (!_annotationEnums.TryGetValue(type, out var definition)) _annotationEnums[type] = definition = read(type);
+        return definition;
+    }
+
     readonly System.Collections.Concurrent.ConcurrentDictionary<MemberRefNode, int[]> _outputOnlyArguments = new();
     // Use the already-selected MethodDef, not another overload lookup at the
     // call site. Direction belongs to the open declaration, not its type args.
@@ -2134,6 +2149,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (string.IsNullOrEmpty(fqn) || string.IsNullOrEmpty(assemblySimpleName)) return null;
         return _universe.ResolveTypeIn(fqn, assemblySimpleName);
+    }
+
+    internal Type ResolveAnnotationTypeToken(TypeNode.Fqn type)
+    {
+        if (type.Assembly is { } assembly) return ResolveRefTypeIn(type.Name, assembly);
+        var name = type.Name;
+        if (!HasExactOwnerPunctuation(name) && TryExactPhysicalTypeName(name, 0, out var exact))
+            name = exact;
+        return name == null ? null : _universe.ResolveType(name, 0, throwOnAmbiguity: false);
     }
 
     internal bool ResolvesToCoreType(string name, string scope)

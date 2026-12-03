@@ -1360,6 +1360,7 @@ sealed class Pipeline
         // obligation. Later synthesized types do not acquire source metadata;
         // pending source facts are opaque to the intervening physical binders.
         var importSources = PInvokeLowering.CaptureSourceOwners(physicalDocuments);
+        var annotationFrames = RoundtripMetadata.CaptureAnnotationFrames(physicalDocuments);
         foreach (var root in physicalDocuments)
         {
             RoundtripMetadata.CompleteMetadata(root, _options.SubstituteStdlibBuild);
@@ -1400,10 +1401,6 @@ sealed class Pipeline
             PInvokeLowering.Apply(root, refs, localBasicEnums, method => {
                 if (importSources.TryGetValue(method, out var id)) nativeImports.Add(id);
             });
-        foreach (var root in physicalDocuments)
-            RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
-        var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
-
         // BirTypeLowering's mutable/read-only collection faces are sibling CLR interfaces. Materialize every cast
         // required by the final value-flow graph only now, after every synthetic declaration and exact memberRef is
         // stable. ilemit then emits those ordinary CIR casts without recognizing the collection ABI. A metadata/ref
@@ -1450,7 +1447,15 @@ sealed class Pipeline
             if (root.Types.HasValue)
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
-        foreach (var root in physicalDocuments) RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs);
+        // Compare against the attributes and declarations that will actually be emitted.
+        RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs);
+        RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
+        foreach (var root in physicalDocuments)
+        {
+            RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs);
+            RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
+        }
+        var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not

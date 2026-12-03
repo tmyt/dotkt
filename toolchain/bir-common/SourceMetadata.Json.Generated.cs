@@ -195,6 +195,9 @@ public static class SourceMetadataJson
         SourceAnnotation[]? annotations = default;
         int? index = default;
         string? name = default;
+        int[]? nativeOrder = default;
+        string? nativeField = default;
+        SourceExternalAnnotationRow[]? nativeExternal = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -218,12 +221,24 @@ public static class SourceMetadataJson
                     Seen(ref seen, 8UL);
                     annotations = ReadArray(ref reader, ReadSourceAnnotation);
                     break;
+                case "nativeOrder":
+                    Seen(ref seen, 16UL);
+                    nativeOrder = ReadArray(ref reader, ReadInt32);
+                    break;
+                case "nativeField":
+                    Seen(ref seen, 32UL);
+                    nativeField = ReadString(ref reader);
+                    break;
+                case "nativeExternal":
+                    Seen(ref seen, 64UL);
+                    nativeExternal = ReadArray(ref reader, ReadSourceExternalAnnotationRow);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 9UL) != 9UL) throw new FormatException();
-        return new SourceAnnotationSite(site!, annotations!, index, name);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField, nativeExternal);
     }
 
     private static void WriteSourceAnnotationSite(Utf8JsonWriter writer, SourceAnnotationSite value)
@@ -248,6 +263,102 @@ public static class SourceMetadataJson
             WriteSourceAnnotation(writer, item);
         }
         writer.WriteEndArray();
+        if (value.NativeOrder is { } nativeOrder)
+        {
+            writer.WritePropertyName("nativeOrder");
+            writer.WriteStartArray();
+            foreach (var item in nativeOrder)
+            {
+                writer.WriteNumberValue(item);
+            }
+            writer.WriteEndArray();
+        }
+        if (value.NativeField is { } nativeField)
+        {
+            writer.WritePropertyName("nativeField");
+            writer.WriteStringValue(nativeField);
+        }
+        if (value.NativeExternal is { } nativeExternal)
+        {
+            writer.WritePropertyName("nativeExternal");
+            writer.WriteStartArray();
+            foreach (var item in nativeExternal)
+            {
+                WriteSourceExternalAnnotationRow(writer, item);
+            }
+            writer.WriteEndArray();
+        }
+        writer.WriteEndObject();
+    }
+
+    private static SourceExternalAnnotationRow ReadSourceExternalAnnotationRow(ref Utf8JsonReader reader)
+    {
+        Require(ref reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        string? assembly = default;
+        string? type = default;
+        int occurrence = default;
+        bool? pseudoParameterless = default;
+        string[]? pseudoNamedArguments = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(ref reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "assembly":
+                    Seen(ref seen, 1UL);
+                    assembly = ReadString(ref reader);
+                    break;
+                case "type":
+                    Seen(ref seen, 2UL);
+                    type = ReadString(ref reader);
+                    break;
+                case "occurrence":
+                    Seen(ref seen, 4UL);
+                    occurrence = ReadInt32(ref reader);
+                    break;
+                case "pseudoParameterless":
+                    Seen(ref seen, 8UL);
+                    pseudoParameterless = ReadBoolean(ref reader);
+                    break;
+                case "pseudoNamedArguments":
+                    Seen(ref seen, 16UL);
+                    pseudoNamedArguments = ReadArray(ref reader, ReadString);
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        Require(ref reader, JsonTokenType.EndObject);
+        if ((seen & 7UL) != 7UL) throw new FormatException();
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless, pseudoNamedArguments);
+    }
+
+    private static void WriteSourceExternalAnnotationRow(Utf8JsonWriter writer, SourceExternalAnnotationRow value)
+    {
+        writer.WriteStartObject();
+        writer.WritePropertyName("assembly");
+        writer.WriteStringValue(value.Assembly);
+        writer.WritePropertyName("type");
+        writer.WriteStringValue(value.Type);
+        writer.WritePropertyName("occurrence");
+        writer.WriteNumberValue(value.Occurrence);
+        if (value.PseudoParameterless is { } pseudoParameterless)
+        {
+            writer.WritePropertyName("pseudoParameterless");
+            writer.WriteBooleanValue(pseudoParameterless);
+        }
+        if (value.PseudoNamedArguments is { } pseudoNamedArguments)
+        {
+            writer.WritePropertyName("pseudoNamedArguments");
+            writer.WriteStartArray();
+            foreach (var item in pseudoNamedArguments)
+            {
+                writer.WriteStringValue(item);
+            }
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 
@@ -263,8 +374,6 @@ public static class SourceMetadataJson
         SourceValueParameter[]? contextParameters = default;
         SourceValueParameter[]? valueParameters = default;
         SourceType? returnType = default;
-        SourceAnnotation[]? annotations = default;
-        SourceAnnotation[]? receiverAnnotations = default;
         SourceType? receiverType = default;
         SourcePropertyAccessors? propertyAccessors = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
@@ -310,24 +419,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 256UL);
                     returnType = ReadSourceType(ref reader);
                     break;
-                case "annotations":
-                    Seen(ref seen, 512UL);
-                    annotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "receiverAnnotations":
-                    Seen(ref seen, 1024UL);
-                    receiverAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
                 case "propertyAccessors":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 512UL);
                     propertyAccessors = ReadSourcePropertyAccessors(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
-        if ((seen & 2015UL) != 2015UL) throw new FormatException();
-        return new SourceCallable(declarationId!, name!, flags, typeParameters!, reifiedParameters!, contextParameters!, valueParameters!, returnType!, annotations!, receiverAnnotations!, receiverType, propertyAccessors);
+        if ((seen & 479UL) != 479UL) throw new FormatException();
+        return new SourceCallable(declarationId!, name!, flags, typeParameters!, reifiedParameters!, contextParameters!, valueParameters!, returnType!, receiverType, propertyAccessors);
     }
 
     private static void WriteSourceCallable(Utf8JsonWriter writer, SourceCallable value)
@@ -374,20 +475,6 @@ public static class SourceMetadataJson
         writer.WriteEndArray();
         writer.WritePropertyName("returnType");
         WriteSourceType(writer, value.ReturnType);
-        writer.WritePropertyName("annotations");
-        writer.WriteStartArray();
-        foreach (var item in value.Annotations)
-        {
-            WriteSourceAnnotation(writer, item);
-        }
-        writer.WriteEndArray();
-        writer.WritePropertyName("receiverAnnotations");
-        writer.WriteStartArray();
-        foreach (var item in value.ReceiverAnnotations)
-        {
-            WriteSourceAnnotation(writer, item);
-        }
-        writer.WriteEndArray();
         if (value.PropertyAccessors is { } propertyAccessors)
         {
             writer.WritePropertyName("propertyAccessors");
@@ -400,12 +487,8 @@ public static class SourceMetadataJson
     {
         Require(ref reader, JsonTokenType.StartObject);
         ulong seen = 0;
-        SourceAnnotation[]? getterAnnotations = default;
-        SourceAnnotation[]? setterAnnotations = default;
         int? getterFlags = default;
         int? setterFlags = default;
-        SourceAnnotation[]? fieldAnnotations = default;
-        SourceAnnotation[]? delegateAnnotations = default;
         SourceValueParameter? setterParameter = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
@@ -422,32 +505,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 2UL);
                     setterFlags = ReadInt32(ref reader);
                     break;
-                case "getterAnnotations":
-                    Seen(ref seen, 4UL);
-                    getterAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "setterAnnotations":
-                    Seen(ref seen, 8UL);
-                    setterAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "fieldAnnotations":
-                    Seen(ref seen, 16UL);
-                    fieldAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
-                case "delegateAnnotations":
-                    Seen(ref seen, 32UL);
-                    delegateAnnotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
                 case "setterParameter":
-                    Seen(ref seen, 64UL);
+                    Seen(ref seen, 4UL);
                     setterParameter = ReadSourceValueParameter(ref reader);
                     break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
-        if ((seen & 12UL) != 12UL) throw new FormatException();
-        return new SourcePropertyAccessors(getterAnnotations!, setterAnnotations!, getterFlags, setterFlags, fieldAnnotations, delegateAnnotations, setterParameter);
+        if ((seen & 0UL) != 0UL) throw new FormatException();
+        return new SourcePropertyAccessors(getterFlags, setterFlags, setterParameter);
     }
 
     private static void WriteSourcePropertyAccessors(Utf8JsonWriter writer, SourcePropertyAccessors value)
@@ -462,40 +529,6 @@ public static class SourceMetadataJson
         {
             writer.WritePropertyName("setterFlags");
             writer.WriteNumberValue(setterFlags);
-        }
-        writer.WritePropertyName("getterAnnotations");
-        writer.WriteStartArray();
-        foreach (var item in value.GetterAnnotations)
-        {
-            WriteSourceAnnotation(writer, item);
-        }
-        writer.WriteEndArray();
-        writer.WritePropertyName("setterAnnotations");
-        writer.WriteStartArray();
-        foreach (var item in value.SetterAnnotations)
-        {
-            WriteSourceAnnotation(writer, item);
-        }
-        writer.WriteEndArray();
-        if (value.FieldAnnotations is { } fieldAnnotations)
-        {
-            writer.WritePropertyName("fieldAnnotations");
-            writer.WriteStartArray();
-            foreach (var item in fieldAnnotations)
-            {
-                WriteSourceAnnotation(writer, item);
-            }
-            writer.WriteEndArray();
-        }
-        if (value.DelegateAnnotations is { } delegateAnnotations)
-        {
-            writer.WritePropertyName("delegateAnnotations");
-            writer.WriteStartArray();
-            foreach (var item in delegateAnnotations)
-            {
-                WriteSourceAnnotation(writer, item);
-            }
-            writer.WriteEndArray();
         }
         if (value.SetterParameter is { } setterParameter)
         {
@@ -512,7 +545,6 @@ public static class SourceMetadataJson
         string? name = default;
         int flags = default;
         SourceType? type = default;
-        SourceAnnotation[]? annotations = default;
         SourceType? varargElementType = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
@@ -537,16 +569,12 @@ public static class SourceMetadataJson
                     Seen(ref seen, 8UL);
                     varargElementType = ReadSourceType(ref reader);
                     break;
-                case "annotations":
-                    Seen(ref seen, 16UL);
-                    annotations = ReadArray(ref reader, ReadSourceAnnotation);
-                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
-        if ((seen & 23UL) != 23UL) throw new FormatException();
-        return new SourceValueParameter(name!, flags, type!, annotations!, varargElementType);
+        if ((seen & 7UL) != 7UL) throw new FormatException();
+        return new SourceValueParameter(name!, flags, type!, varargElementType);
     }
 
     private static void WriteSourceValueParameter(Utf8JsonWriter writer, SourceValueParameter value)
@@ -563,13 +591,6 @@ public static class SourceMetadataJson
             writer.WritePropertyName("varargElementType");
             WriteSourceType(writer, varargElementType);
         }
-        writer.WritePropertyName("annotations");
-        writer.WriteStartArray();
-        foreach (var item in value.Annotations)
-        {
-            WriteSourceAnnotation(writer, item);
-        }
-        writer.WriteEndArray();
         writer.WriteEndObject();
     }
 

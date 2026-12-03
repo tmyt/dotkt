@@ -34,13 +34,35 @@
         "site": {"enum": ["declaration", "receiver", "getter", "setter", "setterParameter", "field", "delegate", "valueParameter", "contextParameter", "typeParameter", "enumEntry"]},
         "index": {"type": "integer", "minimum": 0},
         "name": {"type": "string", "minLength": 1},
-        "annotations": {"$ref": "#/$defs/annotations"}
+        "annotations": {"$ref": "#/$defs/annotations"},
+        "nativeOrder": {
+          "description": "Output order: a nonnegative index selects a decoded local CLR application; -1 consumes the next source-only application and -2 consumes the next explicit CLR row.",
+          "type": "array", "minItems": 1, "items": {"type": "integer", "minimum": -2}
+        },
+        "nativeField": {"type": "string", "minLength": 1,
+          "description": "The exact CLR field name on the linked property's declaring type, used for a backing or delegate site."},
+        "nativeExternal": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/externalAnnotationRow"}}
+      }
+    },
+    "externalAnnotationRow": {
+      "x-dotkt-model": {"name": "SourceExternalAnnotationRow"},
+      "type": "object", "additionalProperties": false, "required": ["assembly", "type", "occurrence"],
+      "properties": {
+        "assembly": {"type": "string", "minLength": 1},
+        "type": {"type": "string", "minLength": 1},
+        "occurrence": {"type": "integer", "minimum": 0,
+          "description": "Occurrence of this exact scoped external TypeRef among CustomAttribute rows on the selected owner, or zero for a CLR pseudo-attribute selected from its flags or metadata table."},
+        "pseudoParameterless": {"type": "boolean",
+          "description": "The source chose a parameterless pseudo-attribute constructor rather than explicitly passing the default native value."},
+        "pseudoNamedArguments": {"type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Explicit pseudo-attribute operand names in source order. Values are read from the selected CLR row; default descriptor operands are not implicit source arguments."}
       }
     },
     "callable": {
       "x-dotkt-model": {"name": "SourceCallable", "interfaces": ["BirValue"], "jsonWriter": "SourceMetadataJson.write"},
       "type": "object", "additionalProperties": false,
-      "required": ["declarationId", "name", "flags", "typeParameters", "reifiedParameters", "contextParameters", "valueParameters", "returnType", "annotations", "receiverAnnotations"],
+      "required": ["declarationId", "name", "flags", "typeParameters", "reifiedParameters", "contextParameters", "valueParameters", "returnType"],
       "properties": {
         "declarationId": {"type": "string", "minLength": 1}, "name": {"type": "string"}, "flags": {"type": "integer"},
         "typeParameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
@@ -48,28 +70,25 @@
         "receiverType": {"$ref": "#/$defs/type"},
         "contextParameters": {"type": "array", "items": {"$ref": "#/$defs/valueParameter"}},
         "valueParameters": {"type": "array", "items": {"$ref": "#/$defs/valueParameter"}},
-        "returnType": {"$ref": "#/$defs/type"}, "annotations": {"$ref": "#/$defs/annotations"},
-        "receiverAnnotations": {"$ref": "#/$defs/annotations"},
+        "returnType": {"$ref": "#/$defs/type"},
         "propertyAccessors": {"$ref": "#/$defs/propertyAccessors"}
       }
     },
     "propertyAccessors": {
       "x-dotkt-model": {"name": "SourcePropertyAccessors"},
       "type": "object", "additionalProperties": false,
-      "required": ["getterAnnotations", "setterAnnotations"],
+      "required": [],
       "properties": {
         "getterFlags": {"type": "integer"}, "setterFlags": {"type": "integer"},
-        "getterAnnotations": {"$ref": "#/$defs/annotations"}, "setterAnnotations": {"$ref": "#/$defs/annotations"},
-        "fieldAnnotations": {"$ref": "#/$defs/annotations"}, "delegateAnnotations": {"$ref": "#/$defs/annotations"},
         "setterParameter": {"$ref": "#/$defs/valueParameter"}
       }
     },
     "valueParameter": {
       "x-dotkt-model": {"name": "SourceValueParameter"},
-      "type": "object", "additionalProperties": false, "required": ["name", "flags", "type", "annotations"],
+      "type": "object", "additionalProperties": false, "required": ["name", "flags", "type"],
       "properties": {
         "name": {"type": "string"}, "flags": {"type": "integer"}, "type": {"$ref": "#/$defs/type"},
-        "varargElementType": {"$ref": "#/$defs/type"}, "annotations": {"$ref": "#/$defs/annotations"}
+        "varargElementType": {"$ref": "#/$defs/type"}
       }
     },
     "path": {"type": "array", "items": {"type": "string", "minLength": 1}},

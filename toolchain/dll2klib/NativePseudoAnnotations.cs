@@ -1,0 +1,181 @@
+using System.Globalization;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Runtime.InteropServices;
+using DotKt.Bir;
+using Kind = DotKt.Bir.NativePseudoAnnotation.Kind;
+
+internal sealed partial class AssemblyScanner
+{
+    private SourceAnnotation ReadPseudoAnnotation(EntityHandle owner, SourceExternalAnnotationRow row, NativePseudoAnnotation pseudo)
+    {
+        if (row.Occurrence == 0 && AssemblyNameInfo.TryParse(row.Assembly, out var scope) &&
+            NativePseudoAnnotation.IsFrameworkAssembly(scope.Name) &&
+            _publicTypeCatalog.ResolveScopedDefinition(scope.Name, row.Type) is { } type)
+        {
+            var classifier = ExternalClassifier(type);
+            if (row.PseudoParameterless == true)
+            {
+                if (row.PseudoNamedArguments == null && pseudo.Storage == Kind.MethodImpl && ReadPseudoValue(owner, pseudo.Storage) == 0)
+                    return new(classifier, []);
+            }
+            else if (pseudo.Storage is Kind.Flags or Kind.ImplFlags)
+            {
+                var flags = pseudo.Storage == Kind.ImplFlags
+                    ? (uint)_md.GetMethodDefinition((MethodDefinitionHandle)owner).ImplAttributes
+                    : DeclarationFlags(owner);
+                if (row.PseudoNamedArguments == null && (flags & pseudo.Mask) == pseudo.Mask) return new(classifier, []);
+            }
+            else if (ReadPseudoValue(owner, pseudo.Storage) is int value &&
+                PseudoFixedArgument(type, pseudo, value) is { } argument &&
+                ReadPseudoNamedArguments(owner, type, pseudo, value, row.PseudoNamedArguments) is { } named)
+            {
+                return new(classifier, [argument, .. named]);
+            }
+        }
+        throw new InvalidDataException($"cannot read CLR pseudo-attribute '{row.Type}' from its selected metadata owner");
+    }
+
+    private SourceAnnotationArgument[]? ReadPseudoNamedArguments(EntityHandle owner, ResolvedTypeDefinition type,
+        NativePseudoAnnotation pseudo, int fixedValue, string[]? names)
+    {
+        if (names == null) return [];
+        var marshal = pseudo.Storage == Kind.Marshal ? ReadMarshalOperands(owner, fixedValue) : null;
+        var result = new SourceAnnotationArgument[names.Length];
+        for (var i = 0; i < names.Length; i++)
+        {
+            var name = names[i];
+            if (pseudo.NamedIntegral(fixedValue, name) is not { } slot ||
+                (pseudo.Storage == Kind.Layout ? ReadLayoutOperand((TypeDefinitionHandle)owner, name)
+                    : marshal?.GetValueOrDefault(name)) is not { } value ||
+                !pseudo.ValidNamedIntegral(name, value)) return null;
+            var argument = slot.Enum is { } enumName
+                ? NamedAnnotationEnum(type, field: true, name, enumName, vector: false)?.Value(value.ToString(CultureInfo.InvariantCulture))
+                : NativeAnnotationValues.Scalar(slot.Code,
+                    slot.Code == SignatureTypeCode.Int16 && value <= short.MaxValue ? (object)(short)value : value);
+            if (argument == null) return null;
+            result[i] = new(name, argument);
+        }
+        return result;
+    }
+
+    private int? ReadLayoutOperand(TypeDefinitionHandle owner, string name) => name switch
+    {
+        "Pack" => _md.GetTypeDefinition(owner).GetLayout().PackingSize,
+        "Size" => _md.GetTypeDefinition(owner).GetLayout().Size,
+        "CharSet" => ((TypeAttributes)DeclarationFlags(owner) & TypeAttributes.StringFormatMask) switch
+        {
+            TypeAttributes.AnsiClass => (int)CharSet.Ansi,
+            TypeAttributes.UnicodeClass => (int)CharSet.Unicode,
+            TypeAttributes.AutoClass => (int)CharSet.Auto,
+            _ => null,
+        },
+        _ => null,
+    };
+
+    private uint DeclarationFlags(EntityHandle owner) => owner.Kind switch
+    {
+        HandleKind.TypeDefinition => (uint)_md.GetTypeDefinition((TypeDefinitionHandle)owner).Attributes,
+        HandleKind.MethodDefinition => (uint)_md.GetMethodDefinition((MethodDefinitionHandle)owner).Attributes,
+        HandleKind.PropertyDefinition => (uint)_md.GetPropertyDefinition((PropertyDefinitionHandle)owner).Attributes,
+        HandleKind.FieldDefinition => (uint)_md.GetFieldDefinition((FieldDefinitionHandle)owner).Attributes,
+        HandleKind.Parameter => (uint)_md.GetParameter((ParameterHandle)owner).Attributes,
+        _ => 0,
+    };
+
+    private int? ReadPseudoValue(EntityHandle owner, Kind storage) => storage switch
+    {
+        Kind.FieldOffset => _md.GetFieldDefinition((FieldDefinitionHandle)owner).GetOffset() is var offset and >= 0 ? offset : null,
+        Kind.Layout => ((TypeAttributes)DeclarationFlags(owner) & TypeAttributes.LayoutMask) switch
+        {
+            TypeAttributes.AutoLayout => (int)LayoutKind.Auto,
+            TypeAttributes.ExplicitLayout => (int)LayoutKind.Explicit,
+            TypeAttributes.SequentialLayout => (int)LayoutKind.Sequential,
+            _ => null,
+        },
+        Kind.MethodImpl => (int)_md.GetMethodDefinition((MethodDefinitionHandle)owner).ImplAttributes,
+        Kind.Marshal => ReadMarshalKind(owner),
+        _ => null,
+    };
+
+    private int? ReadMarshalKind(EntityHandle owner)
+    {
+        var descriptor = MarshalDescriptor(owner);
+        if (descriptor.IsNil) return null;
+        var blob = _md.GetBlobReader(descriptor);
+        var code = blob.ReadCompressedInteger();
+        // This selection represents the positional-only source application.
+        // A descriptor may still have default operands (e.g. the LPArray
+        // element kind), which are not explicit source arguments.
+        return NativePseudoAnnotation.ValidMarshalCode(code) ? code : null;
+    }
+
+    private BlobHandle MarshalDescriptor(EntityHandle owner) => owner.Kind == HandleKind.FieldDefinition
+        ? _md.GetFieldDefinition((FieldDefinitionHandle)owner).GetMarshallingDescriptor()
+        : _md.GetParameter((ParameterHandle)owner).GetMarshallingDescriptor();
+
+    private Dictionary<string, int?>? ReadMarshalOperands(EntityHandle owner, int expected)
+    {
+        var descriptor = MarshalDescriptor(owner);
+        if (descriptor.IsNil) return null;
+        var blob = _md.GetBlobReader(descriptor);
+        if (blob.ReadCompressedInteger() != expected) return null;
+        var result = new Dictionary<string, int?>(StringComparer.Ordinal);
+        switch ((UnmanagedType)expected)
+        {
+            case UnmanagedType.LPArray:
+                result["ArraySubType"] = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes == 0) break;
+                var parameter = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes == 0) { result["SizeParamIndex"] = parameter; break; }
+                result["SizeConst"] = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes != 1) return null;
+                // PAB also writes a zero index as a placeholder when only
+                // SizeConst was supplied. Its descriptor flag distinguishes it.
+                var flags = blob.ReadByte();
+                if (flags == 1) result["SizeParamIndex"] = parameter;
+                else if (flags != 0 || parameter != 0) return null;
+                break;
+            case UnmanagedType.ByValArray:
+                result["SizeConst"] = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes != 0) result["ArraySubType"] = blob.ReadCompressedInteger();
+                break;
+            case UnmanagedType.ByValTStr:
+                result["SizeConst"] = blob.ReadCompressedInteger();
+                break;
+            case UnmanagedType.IUnknown:
+            case UnmanagedType.IDispatch:
+            case UnmanagedType.Interface:
+                if (blob.RemainingBytes != 0) result["IidParameterIndex"] = blob.ReadCompressedInteger();
+                break;
+            case UnmanagedType.SafeArray:
+                if (blob.RemainingBytes != 0) result["SafeArraySubType"] = blob.ReadCompressedInteger();
+                // The remaining serialized type token describes a different
+                // operand; only the enum slot is selected here.
+                return result;
+        }
+        return blob.RemainingBytes == 0 ? result : null;
+    }
+
+    private SourceAnnotationArgument? PseudoFixedArgument(ResolvedTypeDefinition type, NativePseudoAnnotation pseudo, int value)
+    {
+        var reader = type.Reader;
+        var matching = new List<SourceAnnotationArgument>(1);
+        foreach (var handle in reader.GetTypeDefinition(type.Handle).GetMethods())
+        {
+            var constructor = reader.GetMethodDefinition(handle);
+            if (!reader.StringComparer.Equals(constructor.Name, ".ctor") ||
+                NativeAnnotationSlots(reader, constructor.Signature, external: true) is not [var slot] || slot.Array) continue;
+            SourceAnnotationValue? argument = null;
+            if (pseudo.Storage == Kind.FieldOffset && slot.Element == SignatureTypeCode.Int32)
+                argument = new SourceAnnotationValue.IntValue(false, value);
+            else if (slot.Enum is { } enumeration && enumeration.Classifier.OwnerPath.Length == 0 &&
+                enumeration.Classifier.PackageName + "." + enumeration.Classifier.Name == pseudo.FixedEnum)
+                argument = enumeration.Value(value.ToString(CultureInfo.InvariantCulture));
+            if (argument == null) continue;
+            var parameter = constructor.GetParameters().Select(reader.GetParameter).Single(row => row.SequenceNumber == 1);
+            matching.Add(new(reader.GetString(parameter.Name), argument));
+        }
+        return matching is [var selected] ? selected : null;
+    }
+}
