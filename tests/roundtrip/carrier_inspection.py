@@ -14,11 +14,11 @@ def slot_payloads(sites, inspector, role="exact"):
                    "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"]
         assert len(matches) <= 1, f"duplicate slot metadata on {target} {owner.get('name')!r}"
         method = owner if target == "Return" else declaring[0] if declaring else None
-        attributes.extend((attribute, target, method) for attribute in matches)
+        attributes.extend((attribute, target, method, owner) for attribute in matches)
     if not attributes:
         return {}
     requests = []
-    for attribute, target, method in attributes:
+    for attribute, target, method, owner in attributes:
         assert len(attribute["args"]) == 2, "invalid slot carrier envelope"
         request = [attribute["args"][0]["value"], attribute["args"][1]["bytes"], target]
         if method is not None:
@@ -28,14 +28,23 @@ def slot_payloads(sites, inspector, role="exact"):
             assert len(records) <= 1, "duplicate declaring identity"
             if records:
                 codec, content = records[0]["args"]
-                request.append([codec["value"], content["bytes"], len(method.get("typeParams", []))])
+                params = method.get("params", [])
+                sequence = 0 if target == "Return" else next(
+                    index + 1 for index, param in enumerate(params) if param is owner
+                )
+                generated = method.get("generated", False) or any(
+                    item.get("attr", {}).get("name") == "System.Runtime.CompilerServices.CompilerGeneratedAttribute"
+                    for item in method.get("attrs", [])
+                )
+                request.append([codec["value"], content["bytes"], len(method.get("typeParams", [])),
+                                len(params), sequence, generated])
         requests.append(request)
     result = json.loads(subprocess.check_output([
         "dotnet", inspector, "--decode-slot-carriers",
     ], input=json.dumps(requests), text=True))
     assert len(result) == len(attributes), "typed slot inspection lost a requested occurrence"
     return {id(attribute): payload if role is None else payload[role]
-            for (attribute, _, _), payload in zip(attributes, result) if role is None or role in payload}
+            for (attribute, *_), payload in zip(attributes, result) if role is None or role in payload}
 
 
 def type_payloads(attributes, inspector):

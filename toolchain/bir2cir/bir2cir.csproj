@@ -76,6 +76,7 @@
     <!-- Raw ECMA metadata validation shared with dll2klib. Reflection does not expose every legal
          CustomAttribute parent (InterfaceImpl/GenericParamConstraint), so trust-boundary checks cannot use MLC. -->
     <Compile Include="../dll2klib/MetadataAttributes.cs" Link="MetadataAttributes.cs" />
+    <Compile Include="../dll2klib/NullableFrameMetadata.cs" Link="NullableFrameMetadata.cs" />
     <!-- Shared node-local "what type does this expression node produce?" derivation — the suspend lowering's
          operand plans and the call-evaluation plan's address pins both mint locals and need one answer. -->
     <Compile Include="../bir-common/NodeType.cs" Link="NodeType.cs" />

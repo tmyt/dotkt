@@ -182,6 +182,7 @@ sealed class SourceDeclarationSignatures
                 if (signatures.TryGetValue(id, out var prior) && !prior.SameContent(signature))
                     throw new InvalidOperationException($"declaration identity '{id}' has conflicting semantic signatures");
                 signatures[id] = signature;
+                if (method.Generated.OrDefault()) return method with { DeclarationSourceName = method.Name };
                 var methodFrame = MarkFrame(method.TypeParams);
                 var origin = new SlotDeclarationOrigin(id, ownerFrame, Origins(methodFrame));
                 return method with {

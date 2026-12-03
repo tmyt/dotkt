@@ -15,10 +15,14 @@ static class SlotSignatureReaderTests
         // second logical argument. A sibling's identity is never a fallback.
         foreach (var (kind, error) in new[] {
             ("valid", ""),
+            ("return", ""),
             ("missing", "owning MethodDef has no trusted source signature"),
             ("outside", "invalid source parameter index"),
             ("hidden", "signature reference on a hidden parameter"),
+            ("wrong-width", "source signature does not match the MethodDef parameter frame"),
             ("wrong-frame", "outside the declaring type frame"),
+            ("padded-frame", "outside the declaring type frame"),
+            ("generated", "generated method slot cannot reference a source method signature"),
         })
         {
             using var bytes = new MemoryStream(BuildImage(kind));
@@ -46,24 +50,44 @@ static class SlotSignatureReaderTests
         var slot = Carrier(SlotMetadataCodec.AttributeName);
         var identity = Carrier(DeclarationIdentityCodec.AttributeName);
         var owner = module.DefineType("Owner", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+        if (kind == "padded-frame")
+        {
+            owner.DefineGenericParameters("T", "TNullable");
+            var supers = Carrier(MetadataAttributes.DotKtNs + "KotlinSupertypesAttribute");
+            var frame = BirCarrier.EncodeMetadata(new NullableRepresentationFrame(1, [0]),
+                static (ref MessagePackWriter writer, NullableRepresentationFrame value) =>
+                {
+                    writer.WriteMapHeader(1);
+                    writer.Write(NullableRepresentationFrame.MetadataKey);
+                    SourceTypeFacts.WriteFrame(ref writer, value);
+                });
+            owner.SetCustomAttribute(new(supers, [TypeNodeCarrier.Codec, frame]));
+        }
         const MethodAttributes flags = MethodAttributes.Public | MethodAttributes.Static;
         var read = owner.DefineMethod("Read", flags, typeof(void), [typeof(object), typeof(object)]);
+        if (kind == "generated") read.SetCustomAttribute(new(typeof(CompilerGeneratedAttribute).GetConstructor([])!, []));
         read.GetILGenerator().Emit(OpCodes.Ret);
         var sibling = owner.DefineMethod("Sibling", flags, typeof(void), [typeof(object), typeof(object)]);
         sibling.GetILGenerator().Emit(OpCodes.Ret);
         var hidden = kind == "hidden";
         if (hidden) read.DefineGenericParameters("T");
-        var signature = new DeclarationIdentitySignature(hidden ? [new TypeNode.Fqn("kotlin.Int")] :
-            [new TypeNode.Fqn("kotlin.Int"), kind == "wrong-frame" ? new TypeNode.Tv("type", 1) : new TypeNode.Fqn("kotlin.String")],
-            new TypeNode.Fqn("kotlin.Unit"));
+        var signature = new DeclarationIdentitySignature(hidden || kind == "wrong-width" ? [new TypeNode.Fqn("kotlin.Int")] :
+            [new TypeNode.Fqn("kotlin.Int"), kind is "wrong-frame" or "padded-frame"
+                ? new TypeNode.Tv("type", 1) : new TypeNode.Fqn("kotlin.String")],
+            new TypeNode.Fqn(kind == "return" ? "kotlin.String" : "kotlin.Unit"));
         var payload = DeclarationIdentityCodec.Encode(new("source", Signature: signature, NullableWitness: hidden ? [0] : null));
         (kind == "missing" ? sibling : read).SetCustomAttribute(new(identity, [TypeNodeCarrier.Codec, payload]));
-        var param = read.DefineParameter(hidden ? 2 : 1, ParameterAttributes.None, "argument");
-        var shared = BirCarrier.EncodeMetadata(kind == "outside" ? 2 : hidden ? 0 : 1,
-            static (ref MessagePackWriter writer, int index) =>
+        var param = read.DefineParameter(kind == "return" ? 0 : hidden ? 2 : 1, ParameterAttributes.None, "argument");
+        var shared = BirCarrier.EncodeMetadata(kind == "return" ? (int?)null : kind == "outside" ? 2 : hidden ? 0 : 1,
+            static (ref MessagePackWriter writer, int? index) =>
             {
                 writer.WriteMapHeader(1);
-                writer.Write(2); writer.WriteArrayHeader(2); writer.Write("param"); writer.Write(index);
+                writer.Write(2);
+                if (index is int position)
+                {
+                    writer.WriteArrayHeader(2); writer.Write("param"); writer.Write(position);
+                }
+                else { writer.WriteArrayHeader(1); writer.Write("return"); }
             });
         param.SetCustomAttribute(new(slot, [TypeNodeCarrier.Codec, shared]));
         owner.CreateType();

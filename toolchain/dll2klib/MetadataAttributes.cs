@@ -26,6 +26,7 @@ internal sealed class MetadataAttributes
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
     private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
     private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
+    private readonly ConcurrentDictionary<TypeDefinitionHandle, int> _slotOwnerSourceArities = new();
     private readonly Lazy<MethodDefinitionHandle[]> _slotParameterOwners;
 
     public MetadataAttributes(MetadataReader md)
@@ -339,20 +340,18 @@ internal sealed class MetadataAttributes
         var method = _md.GetMethodDefinition(handle);
         if (_md.GetString(method.Name) is ".ctor" or ".cctor")
             throw new FormatException("constructor slot cannot reference a source method signature");
-        if (DeclarationIdentity(handle) is not { Signature: { } signature } identity)
-            throw new FormatException("owning MethodDef has no trusted source signature");
+        if (Has(handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false))
+            throw new FormatException("generated method slot cannot reference a source method signature");
 
         var physical = _md.GetBlobReader(method.Signature);
         if (physical.ReadSignatureHeader().IsGeneric) _ = physical.ReadCompressedInteger();
-        var parameterCount = physical.ReadCompressedInteger();
-        if (parameterCount != signature.Parameters.Length + (identity.NullableWitness?.Length ?? 0))
-            throw new FormatException("source signature does not match the MethodDef parameter frame");
-        if (occurrence.ParameterIndex.HasValue && (sequence <= 0 || sequence > signature.Parameters.Length))
-            throw new FormatException("signature reference on a hidden parameter");
-        var type = occurrence.Select(signature.Parameters, signature.ReturnType);
+        var identity = DeclarationIdentity(handle);
+        var type = occurrence.Resolve(identity, physical.ReadCompressedInteger(), sequence);
         DeclarationIdentityCodec.CheckSignatureVariables(type,
-            identity.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count,
-            _md.GetTypeDefinition(method.GetDeclaringType()).GetGenericParameters().Count);
+            identity!.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count,
+            _slotOwnerSourceArities.GetOrAdd(method.GetDeclaringType(), owner =>
+                NullableFrameMetadata.TypeFrame(_md, this, owner)?.SourceArity
+                ?? _md.GetTypeDefinition(owner).GetGenericParameters().Count));
         return type;
     }
 

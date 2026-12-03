@@ -74,7 +74,7 @@ static class SlotMetadataCodecTests
 
     private static void WriterReferences(TypeNode ownerType, TypeNode methodType)
     {
-        foreach (var variant in new[] { "reorder", "birth", "changedFrame", "duplicate", "hidden" })
+        foreach (var variant in new[] { "reorder", "birth", "generatedSource", "generatedLater", "changedFrame", "duplicate", "hidden" })
         {
             const string identity = "source-method";
             var source = new BirFunctionDeclaration {
@@ -85,6 +85,7 @@ static class SlotMetadataCodecTests
                     new BirParameter { Name = "method", Type = methodType },
                 },
             };
+            if (variant == "generatedSource") source.Generated = true;
             var original = new BirFileDeclaration {
                 Types = new IBirTypeDeclaration[] { new BirClassDefinition {
                     Name = "Owner", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "O" } },
@@ -96,6 +97,10 @@ static class SlotMetadataCodecTests
             var owner = file.Types.Value.Single();
             var method = owner.Methods.Value.Single();
             if (!capture.TryGetValue(identity, out var signature)) throw new InvalidOperationException("no source capture");
+            if (variant == "generatedSource" && (method.SlotSourceOrigin is not null
+                || method.Params.Value.Any(parameter => parameter.SlotSourceOrigin is not null)))
+                throw new InvalidOperationException("generated source acquired slot proofs");
+            if (variant == "generatedLater") method.Generated = true;
             method = variant == "birth" ? (BirFunctionDeclaration)method.DeepClone() : method;
             owner.Methods = new[] { method };
             method.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {

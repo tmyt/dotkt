@@ -265,13 +265,15 @@ if (args is ["--decode-slot-carriers"])
     output.WriteStartArray();
     foreach (var request in input.RootElement.EnumerateArray())
     {
-        var value = DecodeInspectedSlot(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
-            Enum.Parse<SlotMetadataTarget>(request[2].GetString()!), () =>
+        var value = SlotMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
+            Enum.Parse<SlotMetadataTarget>(request[2].GetString()!), occurrence =>
             {
-                if (request.GetArrayLength() == 3) return null;
-                var identity = request[3];
-                return DeclarationIdentityCodec.Decode(identity[0].GetString()!,
-                    Convert.FromBase64String(identity[1].GetString()!), identity[2].GetInt32(), constructor: false).Signature;
+                if (request.GetArrayLength() == 3) throw new FormatException("missing slot's declaring signature");
+                var method = request[3];
+                if (method[5].GetBoolean()) throw new FormatException("generated slot has a source signature reference");
+                var identity = DeclarationIdentityCodec.Decode(method[0].GetString()!,
+                    Convert.FromBase64String(method[1].GetString()!), method[2].GetInt32(), constructor: false);
+                return occurrence.Resolve(identity, method[3].GetInt32(), method[4].GetInt32());
             });
         output.WriteStartObject();
         WriteType("exact", value.Exact);
@@ -290,14 +292,6 @@ if (args is ["--decode-slot-carriers"])
     output.Flush();
     return;
 }
-
-static SlotMetadata DecodeInspectedSlot(string codec, byte[] content, SlotMetadataTarget target,
-    Func<DeclarationIdentitySignature?> signature)
-    => SlotMetadataCodec.Decode(codec, content, target, occurrence =>
-    {
-        var source = signature() ?? throw new InvalidDataException("missing slot's declaring signature");
-        return occurrence.Select(source.Parameters, source.ReturnType);
-    });
 
 if (args.Length == 3 && args[0] == "--decode-carrier")
 {
@@ -1800,19 +1794,12 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
         && type["i"] is JsonValue index && index.TryGetValue<int>(out var value) && value == slot;
     static bool IsOpaqueSlot(JsonNode? node) => Text(node?["t"]) == "fqn"
         && Text(node?["name"]) is "object" or "System.Object";
-    static JsonObject SourceParameter(JsonObject parameter, JsonObject method)
+    static JsonObject SourceParameter(JsonObject parameter)
     {
         var attribute = parameter["attrs"]!.AsArray().OfType<JsonObject>().Single(attribute =>
             Text(attribute["attr"]?["name"]) == SlotMetadataCodec.AttributeName);
-        var slot = DecodeInspectedSlot(Text(attribute["args"]?[0]?["value"])!,
-            Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!), SlotMetadataTarget.Parameter, () =>
-            {
-                var identity = (method["attrs"] as JsonArray ?? []).SingleOrDefault(attr =>
-                    Text(attr?["attr"]?["name"]) == DeclarationIdentityCodec.AttributeName);
-                return identity is null ? null : DeclarationIdentityCodec.Decode(Text(identity["args"]?[0]?["value"])!,
-                    Convert.FromBase64String(Text(identity["args"]?[1]?["bytes"])!),
-                    (method["typeParams"] as JsonArray ?? []).Count, constructor: false).Signature;
-            });
+        var slot = SlotMetadataCodec.Decode(Text(attribute["args"]?[0]?["value"])!,
+            Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!), SlotMetadataTarget.Parameter);
         return JsonNode.Parse(TypeNode.ToJson(slot.Exact!))!.AsObject();
     }
     var sparseLocal = primaryLocalMethods.Single(method =>
@@ -1823,7 +1810,7 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
     Require(IsOpaqueSlot(sparseLocal["ret"])
             && sparseLocal["params"] is JsonArray sparseParams
             && sparseParams.OfType<JsonObject>().All(parameter => IsOpaqueSlot(parameter["type"])
-                && IsMethodSlot(SourceParameter(parameter, sparseLocal), 0)),
+                && IsMethodSlot(SourceParameter(parameter), 0)),
         "opaque local parameters lost the compacted source-generic frame");
     var selectSecondCall = Objects(sparseLocal)
         .Single(node => Text(node["k"]) == "callStatic" && Text(node["method"]) == "selectSecond");

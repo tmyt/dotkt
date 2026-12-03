@@ -207,10 +207,7 @@ static partial class RoundtripMetadata
         method.RetAttrs = Add(method.RetAttrs, NullableAttribute(method.RetNullableFlags));
     }
 
-    internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode) =>
-        FinalizeDeclarationIdentities(file, runtimeMode, finalizeSlots: true);
-
-    internal static void FinalizeDeclarationIdentities(BirFileDeclaration file, bool runtimeMode, bool finalizeSlots = false)
+    internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode)
     {
         Methods(file.Methods.OrEmpty(), []);
         foreach (var type in file.Types.OrEmpty())
@@ -224,7 +221,7 @@ static partial class RoundtripMetadata
                 constructor.RoundtripDeclarationIdentity = default;
             }
         }
-        if (finalizeSlots) FinalizeNonMethodSlotMetadata(file);
+        FinalizeNonMethodSlotMetadata(file);
 
         void Methods(BirFunctionDeclaration[] methods, BirTypeParameter[] ownerFrame)
         {
@@ -233,7 +230,7 @@ static partial class RoundtripMetadata
                 var record = BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
                 method.Attrs = Add(method.Attrs, IdentityAttribute(record));
-                if (finalizeSlots) FinalizeMethodSlotMetadata(method, ownerFrame, record);
+                FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
             }
         }

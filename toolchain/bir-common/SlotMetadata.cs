@@ -17,6 +17,16 @@ internal readonly record struct SlotSourceOccurrence(int? ParameterIndex)
 
     internal TypeNode Select(IReadOnlyList<TypeNode> parameters, TypeNode result) => ParameterIndex is not int index
         ? result : (uint)index < (uint)parameters.Count ? parameters[index] : throw new FormatException("invalid source parameter index");
+
+    internal TypeNode Resolve(DeclarationIdentityMetadata? identity, int physicalParameterCount, int sequence)
+    {
+        var signature = identity?.Signature ?? throw new FormatException("owning MethodDef has no trusted source signature");
+        if (physicalParameterCount != signature.Parameters.Length + (identity!.NullableWitness?.Length ?? 0))
+            throw new FormatException("source signature does not match the MethodDef parameter frame");
+        if (ParameterIndex.HasValue && (sequence <= 0 || sequence > signature.Parameters.Length))
+            throw new FormatException("signature reference on a hidden parameter");
+        return Select(signature.Parameters, signature.ReturnType);
+    }
 }
 
 // The writer can offer this only after proving that the signature occurrence

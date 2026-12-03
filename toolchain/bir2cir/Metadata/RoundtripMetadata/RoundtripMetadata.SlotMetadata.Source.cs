@@ -24,14 +24,6 @@ static partial class RoundtripMetadata
 
     // The only serialization boundary for a declaration slot. Other
     // producers and local queries operate on the typed pending record.
-    internal static void FinalizeSlotMetadata(BirFileDeclaration file)
-    {
-        foreach (var method in file.Methods.OrEmpty()) FinalizeMethodSlotMetadata(method, [], null);
-        foreach (var type in file.Types.OrEmpty())
-            foreach (var method in type.Methods.OrEmpty()) FinalizeMethodSlotMetadata(method, type.TypeParams.OrEmpty(), null);
-        FinalizeNonMethodSlotMetadata(file);
-    }
-
     static void FinalizeMethodSlotMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
         DeclarationIdentityMetadata identity)
     {
@@ -39,6 +31,9 @@ static partial class RoundtripMetadata
         var signature = identity?.Signature;
         var proof = method.SlotSourceOrigin?.Declaration;
         var canShare = proof is not null && signature is not null && proof.DeclarationId == identity.Id
+            && !method.Generated.OrDefault()
+            && !method.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is
+                TypeNode.Fqn { Name: "System.Runtime.CompilerServices.CompilerGeneratedAttribute" })
             && proof.HasUnchangedSourceFrame(ownerFrame, method.TypeParams.OrEmpty())
             && physical.Length == signature.Parameters.Length + (identity.NullableWitness?.Length ?? 0);
         var semanticCount = canShare ? signature.Parameters.Length : 0;
