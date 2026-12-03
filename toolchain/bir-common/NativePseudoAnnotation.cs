@@ -1,6 +1,7 @@
 #nullable enable
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Runtime.InteropServices;
 
 namespace DotKt.Bir;
 
@@ -51,4 +52,31 @@ internal readonly record struct NativePseudoAnnotation(NativePseudoAnnotation.Ki
 
     // The leading FieldMarshal value uses the CLI compressed unsigned encoding.
     internal static bool ValidMarshalCode(int value) => value is >= 0 and <= 0x1fffffff;
+
+    internal (SignatureTypeCode Code, string? Enum)? NamedIntegral(int value, string name) => (Storage, value, name) switch
+    {
+        (Kind.Layout, _, "CharSet") => (SignatureTypeCode.Int32, Interop + "CharSet"),
+        (Kind.Layout, (int)LayoutKind.Sequential or (int)LayoutKind.Explicit, "Pack" or "Size") => (SignatureTypeCode.Int32, null),
+        (Kind.Marshal, (int)UnmanagedType.LPArray or (int)UnmanagedType.ByValArray, "ArraySubType") =>
+            (SignatureTypeCode.Int32, Interop + "UnmanagedType"),
+        (Kind.Marshal, (int)UnmanagedType.LPArray or (int)UnmanagedType.ByValArray or (int)UnmanagedType.ByValTStr, "SizeConst") =>
+            (SignatureTypeCode.Int32, null),
+        (Kind.Marshal, (int)UnmanagedType.LPArray, "SizeParamIndex") => (SignatureTypeCode.Int16, null),
+        (Kind.Marshal, (int)UnmanagedType.IUnknown or (int)UnmanagedType.IDispatch or (int)UnmanagedType.Interface, "IidParameterIndex") =>
+            (SignatureTypeCode.Int32, null),
+        (Kind.Marshal, (int)UnmanagedType.SafeArray, "SafeArraySubType") =>
+            (SignatureTypeCode.Int32, Interop + "VarEnum"),
+        _ => null,
+    };
+
+    internal bool ValidNamedIntegral(string name, int value) => Storage == Kind.Layout
+        ? name switch
+        {
+            // None and Ansi encode as the same flag. A selected row cannot
+            // recover an authored None, even when the name was explicit.
+            "CharSet" => value is (int)CharSet.Ansi or (int)CharSet.Unicode or (int)CharSet.Auto,
+            "Pack" => value is >= 0 and <= ushort.MaxValue,
+            _ => value >= 0,
+        }
+        : ValidMarshalCode(value);
 }

@@ -84,7 +84,9 @@ constructor's Param rows, and supported named arguments come from the attribute 
 For pseudo-attributes an explicit source selection instead reads the CLR flag, FieldLayout,
 or FieldMarshal data. Source choices that the physical row cannot identify, such as an
 omitted constructor argument or an offset that was not emitted, must not be inferred from
-an unrelated flag or layout.
+an unrelated flag or layout. When a named pseudo-attribute operand is encoded exactly,
+the sideband records only which operands were explicitly supplied and their order.
+Descriptor placeholders and defaulted operands do not become source arguments.
 Native nesting is read from DeclaringType. Field-only properties use their existing FieldDef
 for field annotations, but have no matching Property row for property annotations. A backed or
 delegated property keeps only the explicit field association where CLR alone cannot express it.

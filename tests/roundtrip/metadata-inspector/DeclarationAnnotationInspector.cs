@@ -133,6 +133,16 @@ internal static class DeclarationAnnotationInspector
         var arrayParameter = pseudoClass.Function.Single(item => Name(pseudoFragment, item.Name) == "annotateArray").ValueParameter.Single();
         Check(Name(pseudoFragment, Pseudo(arrayParameter.ParameterAnnotation, "System.Runtime.InteropServices.MarshalAsAttribute")
             .Argument.Single().Value.EnumValueId) == "LPArray", "default descriptor operands became source marshalling arguments");
+        var sizedParameters = pseudoClass.Function.Single(item => Name(pseudoFragment, item.Name) == "annotateSizedArray").ValueParameter;
+        var sized = Pseudo(sizedParameters[0].ParameterAnnotation, "System.Runtime.InteropServices.MarshalAsAttribute").Argument;
+        var fixedSize = Pseudo(sizedParameters[2].ParameterAnnotation, "System.Runtime.InteropServices.MarshalAsAttribute").Argument;
+        Check(sized.Count == 4 && Name(pseudoFragment, sized[1].NameId) == "ArraySubType" &&
+            Name(pseudoFragment, sized[1].Value.EnumValueId) == "U1" &&
+            Name(pseudoFragment, sized[2].NameId) == "SizeConst" && sized[2].Value.IntValue == 4 &&
+            Name(pseudoFragment, sized[3].NameId) == "SizeParamIndex" && sized[3].Value.IntValue == 1,
+            "named marshalling arguments did not survive via the descriptor");
+        Check(fixedSize.Count == 2 && Name(pseudoFragment, fixedSize[1].NameId) == "SizeConst" && fixedSize[1].Value.IntValue == 4,
+            "default descriptor operands were restored as explicit named arguments");
         var (importFragment, import) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
             .Single(item => Name(item.f, item.fn.Name) == "nativePseudoImport");
         Check(import.FunctionAnnotation.Any(annotation => Classifier(importFragment, annotation.Id) ==
@@ -349,6 +359,9 @@ internal static class DeclarationAnnotationInspector
         var pseudoArray = pseudoDefinition.GetMethods().Select(md.GetMethodDefinition)
             .Single(method => md.StringComparer.Equals(method.Name, "annotateArray"))
             .GetParameters().Select(md.GetParameter).Single(row => row.SequenceNumber == 1);
+        var sizedArray = pseudoDefinition.GetMethods().Select(md.GetMethodDefinition)
+            .Single(method => md.StringComparer.Equals(method.Name, "annotateSizedArray"))
+            .GetParameters().Select(md.GetParameter).Where(row => row.SequenceNumber is 1 or 3).ToArray();
         var pseudoField = pseudoDefinition.GetFields().Select(md.GetFieldDefinition).Single();
         var pseudoGetter = md.GetMethodDefinition(md.GetPropertyDefinition(pseudoDefinition.GetProperties().Single()).GetAccessors().Getter);
 #pragma warning disable SYSLIB0050 // Inspect legacy CLR flags without using a formatter.
@@ -358,7 +371,9 @@ internal static class DeclarationAnnotationInspector
             (pseudoGetter.Attributes & System.Reflection.MethodAttributes.SpecialName) != 0 &&
             (pseudoParam.Attributes & System.Reflection.ParameterAttributes.In) != 0 &&
             md.GetBlobBytes(pseudoParam.GetMarshallingDescriptor()) is [0x15] &&
-            md.GetBlobBytes(pseudoArray.GetMarshallingDescriptor()) is [0x2a, _, ..],
+            md.GetBlobBytes(pseudoArray.GetMarshallingDescriptor()) is [0x2a, _, ..] &&
+            md.GetBlobBytes(sizedArray[0].GetMarshallingDescriptor()) is [0x2a, 4, 1, 4, 1] &&
+            md.GetBlobBytes(sizedArray[1].GetMarshallingDescriptor()) is [0x2a, 0x50, 0, 4, 0],
             "CLR metadata did not record the pseudo-attribute flags and LPWStr descriptor");
 #pragma warning restore SYSLIB0050
         Check(!sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations).Any(annotation =>

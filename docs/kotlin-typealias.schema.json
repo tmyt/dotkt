@@ -53,7 +53,10 @@
         "occurrence": {"type": "integer", "minimum": 0,
           "description": "Occurrence of this exact scoped external TypeRef among CustomAttribute rows on the selected owner, or zero for a CLR pseudo-attribute selected from its flags or metadata table."},
         "pseudoParameterless": {"type": "boolean",
-          "description": "The source chose a parameterless pseudo-attribute constructor rather than explicitly passing the default native value."}
+          "description": "The source chose a parameterless pseudo-attribute constructor rather than explicitly passing the default native value."},
+        "pseudoNamedArguments": {"type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Explicit pseudo-attribute operand names in source order. Values are read from the selected CLR row; default descriptor operands are not implicit source arguments."}
       }
     },
     "callable": {

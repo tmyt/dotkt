@@ -293,6 +293,7 @@ public static class SourceMetadataMessagePack
         string? type = default;
         int occurrence = default;
         bool? pseudoParameterless = default;
+        string[]? pseudoNamedArguments = default;
         for (var i = 0; i < count; i++)
         {
             switch (ReadText(ref reader))
@@ -313,18 +314,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 8UL);
                     pseudoParameterless = reader.ReadBoolean();
                     break;
+                case "pseudoNamedArguments":
+                    Seen(ref seen, 16UL);
+                    pseudoNamedArguments = ReadArray(ref reader, ReadText);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless);
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless, pseudoNamedArguments);
     }
 
     private static void WriteSourceExternalAnnotationRow(ref MessagePackWriter writer, SourceExternalAnnotationRow value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(3 + (value.PseudoParameterless is null ? 0 : 1));
+        writer.WriteMapHeader(3 + (value.PseudoParameterless is null ? 0 : 1) + (value.PseudoNamedArguments is null ? 0 : 1));
         writer.Write("assembly");
         IrMessagePack.WriteString(ref writer, value.Assembly);
         writer.Write("type");
@@ -335,6 +340,16 @@ public static class SourceMetadataMessagePack
         {
             writer.Write("pseudoParameterless");
             writer.Write(pseudoParameterless);
+        }
+        if (value.PseudoNamedArguments is { } pseudoNamedArguments)
+        {
+            writer.Write("pseudoNamedArguments");
+            if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
+            writer.WriteArrayHeader(pseudoNamedArguments.Length);
+            foreach (var item in pseudoNamedArguments)
+            {
+                IrMessagePack.WriteString(ref writer, item);
+            }
         }
     }
 

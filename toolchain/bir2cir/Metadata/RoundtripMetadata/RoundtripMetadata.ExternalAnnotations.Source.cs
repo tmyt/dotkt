@@ -4,6 +4,7 @@ using System.Reflection.Metadata;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using A = DotKt.Cir.AttributeArgument;
 using Kind = DotKt.Bir.NativePseudoAnnotation.Kind;
 
 static partial class RoundtripMetadata
@@ -44,7 +45,9 @@ static partial class RoundtripMetadata
                     break;
                 }
                 var row = new SourceExternalAnnotationRow(declaring.Assembly.FullName, declaring.FullName, proven.Count,
-                    PseudoParameterless: pseudo.Storage == Kind.MethodImpl && arguments.Length == 0 ? true : null);
+                    PseudoParameterless: pseudo.Storage == Kind.MethodImpl && arguments.Length == 0 ? true : null,
+                    PseudoNamedArguments: pseudo.Storage != Kind.CustomAttribute && attribute.NamedArgs.OrEmpty().Length != 0
+                        ? attribute.NamedArgs.Value.Select(argument => argument.Name.Value).ToArray() : null);
                 proven.Add((row, new(ExternalClassifier(declaring), arguments)));
             }
             result.AddRange(proven);
@@ -55,7 +58,8 @@ static partial class RoundtripMetadata
     static bool ProvesPseudoAnnotation(NativePseudoAnnotation pseudo, BirAttribute attribute, SourceAnnotationArgument[] arguments,
         BirFunctionDeclaration method, BirAttribute[] attributes, bool explicitLayout)
     {
-        if (attribute.NamedArgs.OrEmpty().Length != 0) return false;
+        var named = attribute.NamedArgs.OrEmpty();
+        if (named.Length != 0 && pseudo.Storage is not (Kind.Marshal or Kind.Layout)) return false;
         if (pseudo.Storage is Kind.Flags or Kind.ImplFlags) return arguments.Length == 0;
         if (pseudo.Storage == Kind.FieldOffset)
             return explicitLayout && arguments is [{ Value: SourceAnnotationValue.IntValue { Unsigned: false, Value: >= 0 } }];
@@ -67,12 +71,13 @@ static partial class RoundtripMetadata
                 HasMarker(attributes, "System.Runtime.InteropServices.PreserveSigAttribute")) return false;
             if (arguments.Length == 0) return true;
         }
-        if (pseudo.FixedEnum == null || arguments is not [{ Value: SourceAnnotationValue.EnumValue value }] ||
+        if (pseudo.FixedEnum == null || arguments is not [{ Value: SourceAnnotationValue.EnumValue value }, ..] ||
             value.Classifier.OwnerPath.Length != 0 ||
             value.Classifier.PackageName + "." + value.Classifier.Name != pseudo.FixedEnum ||
             attribute.Args.OrEmpty() is not [BirEnumValue { PhysicalValue.HasValue: true } physical] ||
             !int.TryParse(physical.PhysicalValue.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bits))
             return false;
+        if (!ProvesPseudoNamedArguments(pseudo, bits, named)) return false;
         return pseudo.Storage switch
         {
             Kind.Layout => bits is (int)System.Runtime.InteropServices.LayoutKind.Auto or
@@ -81,6 +86,29 @@ static partial class RoundtripMetadata
             Kind.MethodImpl => bits is >= 0 and <= ushort.MaxValue,
             _ => false,
         };
+    }
+
+    static bool ProvesPseudoNamedArguments(NativePseudoAnnotation pseudo, int fixedValue, BirAttributeNamedArgument[] named)
+    {
+        if (named.Length == 0) return true;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var argument in named)
+        {
+            if (argument.Kind.OrDefault() != "field" || argument.Name.OrDefault() is not { } name || !seen.Add(name) ||
+                pseudo.NamedIntegral(fixedValue, name) is not { } selected)
+                return false;
+            int? value = TypedCirProjection.ProjectAttributeArgument(argument.Value.Value) switch
+            {
+                A.Int16Value raw when selected is (SignatureTypeCode.Int16, null) => raw.Value,
+                A.Int32Value raw when selected is (SignatureTypeCode.Int32, null) => raw.Value,
+                A.EnumValue { Underlying: "System.Int32", Type: TypeNode.Fqn type, PhysicalValue: { } bits }
+                    when type.Name == selected.Enum &&
+                         int.TryParse(bits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric) => numeric,
+                _ => null,
+            };
+            if (value is not int known || !pseudo.ValidNamedIntegral(name, known)) return false;
+        }
+        return true;
     }
 
     static bool HasExplicitAnnotationLayout(IBirTypeDeclaration owner, ReferenceMetadataIndex references)

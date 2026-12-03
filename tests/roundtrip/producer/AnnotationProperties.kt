@@ -115,6 +115,14 @@ class NativePseudoSite {
     fun annotateArray(
         @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPArray) input: ByteArray
     ): Int = input.size
+
+    fun annotateSizedArray(
+        @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPArray,
+            ArraySubType = System.Runtime.InteropServices.UnmanagedType.U1, SizeConst = 4, SizeParamIndex = 1) input: ByteArray,
+        count: Int,
+        @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPArray,
+            SizeConst = 4) fixedSize: ByteArray
+    ): Int = input.size + count + fixedSize.size
 }
 
 @System.Runtime.InteropServices.DllImportAttribute("annotation_probe")

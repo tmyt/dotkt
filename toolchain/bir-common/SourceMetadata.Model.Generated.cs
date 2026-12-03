@@ -9,7 +9,7 @@ public sealed record SourceDeclarationAnnotations(SourceAnnotationSite[] Sites, 
 
 public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null, int[]? NativeOrder = null, string? NativeField = null, SourceExternalAnnotationRow[]? NativeExternal = null);
 
-public sealed record SourceExternalAnnotationRow(string Assembly, string Type, int Occurrence, bool? PseudoParameterless = null);
+public sealed record SourceExternalAnnotationRow(string Assembly, string Type, int Occurrence, bool? PseudoParameterless = null, string[]? PseudoNamedArguments = null);
 
 public sealed record SourceCallable(string DeclarationId, string Name, int Flags, SourceTypeParameter[] TypeParameters, int[] ReifiedParameters, SourceValueParameter[] ContextParameters, SourceValueParameter[] ValueParameters, SourceType ReturnType, SourceType? ReceiverType = null, SourcePropertyAccessors? PropertyAccessors = null);
 
@@ -99,7 +99,8 @@ internal static class SourceMetadataDataEquality
             && global::System.String.Equals(left.Assembly, right.Assembly, global::System.StringComparison.Ordinal)
             && global::System.String.Equals(left.Type, right.Type, global::System.StringComparison.Ordinal)
             && left.Occurrence == right.Occurrence
-            && left.PseudoParameterless == right.PseudoParameterless;
+            && left.PseudoParameterless == right.PseudoParameterless
+            && ArrayEqual(left.PseudoNamedArguments, right.PseudoNamedArguments, (left0, right0) => global::System.String.Equals(left0, right0, global::System.StringComparison.Ordinal));
 
     internal static bool Equal(SourceCallable? left, SourceCallable? right) =>
         global::System.Object.ReferenceEquals(left, right)

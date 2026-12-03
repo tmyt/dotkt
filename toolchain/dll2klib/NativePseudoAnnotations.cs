@@ -16,7 +16,7 @@ internal sealed partial class AssemblyScanner
             var classifier = ExternalClassifier(type);
             if (row.PseudoParameterless == true)
             {
-                if (pseudo.Storage == Kind.MethodImpl && ReadPseudoValue(owner, pseudo.Storage) == 0)
+                if (row.PseudoNamedArguments == null && pseudo.Storage == Kind.MethodImpl && ReadPseudoValue(owner, pseudo.Storage) == 0)
                     return new(classifier, []);
             }
             else if (pseudo.Storage is Kind.Flags or Kind.ImplFlags)
@@ -24,16 +24,54 @@ internal sealed partial class AssemblyScanner
                 var flags = pseudo.Storage == Kind.ImplFlags
                     ? (uint)_md.GetMethodDefinition((MethodDefinitionHandle)owner).ImplAttributes
                     : DeclarationFlags(owner);
-                if ((flags & pseudo.Mask) == pseudo.Mask) return new(classifier, []);
+                if (row.PseudoNamedArguments == null && (flags & pseudo.Mask) == pseudo.Mask) return new(classifier, []);
             }
             else if (ReadPseudoValue(owner, pseudo.Storage) is int value &&
-                PseudoFixedArgument(type, pseudo, value) is { } argument)
+                PseudoFixedArgument(type, pseudo, value) is { } argument &&
+                ReadPseudoNamedArguments(owner, type, pseudo, value, row.PseudoNamedArguments) is { } named)
             {
-                return new(classifier, [argument]);
+                return new(classifier, [argument, .. named]);
             }
         }
         throw new InvalidDataException($"cannot read CLR pseudo-attribute '{row.Type}' from its selected metadata owner");
     }
+
+    private SourceAnnotationArgument[]? ReadPseudoNamedArguments(EntityHandle owner, ResolvedTypeDefinition type,
+        NativePseudoAnnotation pseudo, int fixedValue, string[]? names)
+    {
+        if (names == null) return [];
+        var marshal = pseudo.Storage == Kind.Marshal ? ReadMarshalOperands(owner, fixedValue) : null;
+        var result = new SourceAnnotationArgument[names.Length];
+        for (var i = 0; i < names.Length; i++)
+        {
+            var name = names[i];
+            if (pseudo.NamedIntegral(fixedValue, name) is not { } slot ||
+                (pseudo.Storage == Kind.Layout ? ReadLayoutOperand((TypeDefinitionHandle)owner, name)
+                    : marshal?.GetValueOrDefault(name)) is not { } value ||
+                !pseudo.ValidNamedIntegral(name, value)) return null;
+            var argument = slot.Enum is { } enumName
+                ? NamedAnnotationEnum(type, field: true, name, enumName, vector: false)?.Value(value.ToString(CultureInfo.InvariantCulture))
+                : NativeAnnotationValues.Scalar(slot.Code,
+                    slot.Code == SignatureTypeCode.Int16 && value <= short.MaxValue ? (object)(short)value : value);
+            if (argument == null) return null;
+            result[i] = new(name, argument);
+        }
+        return result;
+    }
+
+    private int? ReadLayoutOperand(TypeDefinitionHandle owner, string name) => name switch
+    {
+        "Pack" => _md.GetTypeDefinition(owner).GetLayout().PackingSize,
+        "Size" => _md.GetTypeDefinition(owner).GetLayout().Size,
+        "CharSet" => ((TypeAttributes)DeclarationFlags(owner) & TypeAttributes.StringFormatMask) switch
+        {
+            TypeAttributes.AnsiClass => (int)CharSet.Ansi,
+            TypeAttributes.UnicodeClass => (int)CharSet.Unicode,
+            TypeAttributes.AutoClass => (int)CharSet.Auto,
+            _ => null,
+        },
+        _ => null,
+    };
 
     private uint DeclarationFlags(EntityHandle owner) => owner.Kind switch
     {
@@ -62,9 +100,7 @@ internal sealed partial class AssemblyScanner
 
     private int? ReadMarshalKind(EntityHandle owner)
     {
-        var descriptor = owner.Kind == HandleKind.FieldDefinition
-            ? _md.GetFieldDefinition((FieldDefinitionHandle)owner).GetMarshallingDescriptor()
-            : _md.GetParameter((ParameterHandle)owner).GetMarshallingDescriptor();
+        var descriptor = MarshalDescriptor(owner);
         if (descriptor.IsNil) return null;
         var blob = _md.GetBlobReader(descriptor);
         var code = blob.ReadCompressedInteger();
@@ -72,6 +108,53 @@ internal sealed partial class AssemblyScanner
         // A descriptor may still have default operands (e.g. the LPArray
         // element kind), which are not explicit source arguments.
         return NativePseudoAnnotation.ValidMarshalCode(code) ? code : null;
+    }
+
+    private BlobHandle MarshalDescriptor(EntityHandle owner) => owner.Kind == HandleKind.FieldDefinition
+        ? _md.GetFieldDefinition((FieldDefinitionHandle)owner).GetMarshallingDescriptor()
+        : _md.GetParameter((ParameterHandle)owner).GetMarshallingDescriptor();
+
+    private Dictionary<string, int?>? ReadMarshalOperands(EntityHandle owner, int expected)
+    {
+        var descriptor = MarshalDescriptor(owner);
+        if (descriptor.IsNil) return null;
+        var blob = _md.GetBlobReader(descriptor);
+        if (blob.ReadCompressedInteger() != expected) return null;
+        var result = new Dictionary<string, int?>(StringComparer.Ordinal);
+        switch ((UnmanagedType)expected)
+        {
+            case UnmanagedType.LPArray:
+                result["ArraySubType"] = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes == 0) break;
+                var parameter = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes == 0) { result["SizeParamIndex"] = parameter; break; }
+                result["SizeConst"] = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes != 1) return null;
+                // PAB also writes a zero index as a placeholder when only
+                // SizeConst was supplied. Its descriptor flag distinguishes it.
+                var flags = blob.ReadByte();
+                if (flags == 1) result["SizeParamIndex"] = parameter;
+                else if (flags != 0 || parameter != 0) return null;
+                break;
+            case UnmanagedType.ByValArray:
+                result["SizeConst"] = blob.ReadCompressedInteger();
+                if (blob.RemainingBytes != 0) result["ArraySubType"] = blob.ReadCompressedInteger();
+                break;
+            case UnmanagedType.ByValTStr:
+                result["SizeConst"] = blob.ReadCompressedInteger();
+                break;
+            case UnmanagedType.IUnknown:
+            case UnmanagedType.IDispatch:
+            case UnmanagedType.Interface:
+                if (blob.RemainingBytes != 0) result["IidParameterIndex"] = blob.ReadCompressedInteger();
+                break;
+            case UnmanagedType.SafeArray:
+                if (blob.RemainingBytes != 0) result["SafeArraySubType"] = blob.ReadCompressedInteger();
+                // The remaining serialized type token describes a different
+                // operand; only the enum slot is selected here.
+                return result;
+        }
+        return blob.RemainingBytes == 0 ? result : null;
     }
 
     private SourceAnnotationArgument? PseudoFixedArgument(ResolvedTypeDefinition type, NativePseudoAnnotation pseudo, int value)
