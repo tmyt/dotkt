@@ -464,6 +464,7 @@ static void VerifySourceVariance(string implementation, string reference, string
         ("MixedProjectedMap", "V", 1, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out, true),
         ("MixedProjectedMap", "T", 2, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In, false),
         ("CovariantTextMap", "V", 0, GenericParameterAttributes.None, TypeParameter.Types.Variance.Out, true),
+        ("FramedSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out, false),
     };
     foreach (var path in new[] { implementation, reference })
     {
@@ -492,6 +493,19 @@ static void VerifySourceVariance(string implementation, string reference, string
                     Require(variances.GetProperty(id.ToString()).GetString() ==
                         (variance == TypeParameter.Types.Variance.Out ? "out" : "in"),
                         $"{path}: wrong source variance for {name}.{parameter}");
+                if (name == "FramedSource")
+                {
+                    Require(source.RootElement.TryGetProperty("nullableFrame", out _) &&
+                        md.GetTypeDefinition(owner).GetGenericParameters().Count > 1 &&
+                        gp.GetCustomAttributes().Select(md.GetCustomAttribute)
+                            .Count(attribute => AttributeName(md, attribute) == package + ".VarianceSlot") == 1,
+                        $"{path}: source frame or actual generic-parameter attribute is missing");
+                    var site = DeclarationAnnotationInspector.SourceRecords(md).Single(record => record.Classifier is {
+                        PackageName: package, Name: "FramedSource"
+                    }).Sites.Single(site => site.Site == "typeParameter" && site.Index == 0);
+                    Require(site is { Annotations.Length: 0, NativeOrder: [0] },
+                        $"{path}: framed type-parameter annotation was not recovered from its native row");
+                }
             }
         }
     }
@@ -505,6 +519,12 @@ static void VerifySourceVariance(string implementation, string reference, string
         var source = Class(fragment, package + "." + name).TypeParameter.Single(value => value.Id == id);
         Require(String(fragment, source.Name) == parameter && source.Variance == variance,
             $"KLIB lost source variance for {name}.{parameter}");
+        if (name == "FramedSource")
+        {
+            var annotation = source.TypeParameterAnnotation.Single();
+            Require(QualifiedName(fragment, annotation.Id) == package + ".VarianceSlot" &&
+                annotation.Argument.Single().Value.IntValue == 7, "KLIB lost the framed generic-parameter annotation");
+        }
     }
 }
 

@@ -22,6 +22,7 @@ static partial class RoundtripMetadata
     // must not acquire a source header from their mere presence at this seam.
     internal static void StampTypeHeaders(BirFileDeclaration file, bool runtimeMode, PendingTypeVariance typeVariance = null)
     {
+        typeVariance ??= new PendingTypeVariance();
         foreach (var declaration in file.Types.OrEmpty())
         {
             var type = (IBirTypeDeclaration)declaration;
@@ -158,7 +159,7 @@ static partial class RoundtripMetadata
                 throw new InvalidOperationException("Nullable representation frame does not match emitted declaration arity");
             // KotlinSupertypes restores pre-erasure edges, bounds and variance;
             // physical signature rewriting must not reinterpret this payload.
-            if (typeVariance?.Defer(type, source) != true)
+            if (!typeVariance.Defer(type, source))
                 AppendHeader(type, PlacementCarrier(AKSupertypes,
                     BirCarrier.EncodeMetadata(source, SourceTypeFacts.WriteMetadata)));
             ClearHeaderSupertypes(type);

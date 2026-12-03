@@ -21,6 +21,10 @@ interface MixedProjectedMap<K, out V, in T> : Map<K, V> { fun observe(value: T) 
 interface CovariantSource<out T> { fun read(): T }
 interface ContravariantSink<in T> { fun accept(value: T) }
 
+@Target(AnnotationTarget.TYPE_PARAMETER)
+annotation class VarianceSlot(val id: Int)
+interface FramedSource<@VarianceSlot(7) out T> { fun read(): CovariantTextMap<T> }
+
 class CovariantTextMap<out V>(source: Map<String, V>) :
     ProjectedMap<String, V>, Map<String, V> by source
 
