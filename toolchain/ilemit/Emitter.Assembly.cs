@@ -52,8 +52,8 @@ sealed partial class Emitter
             SetAttribute(ab.SetCustomAttribute, constructor, parameters, jitDebugging, jitDebugging);
         }
         // Assembly provenance: the emitter owns the final assembly in BOTH SDK and direct-CLI flows, so it stamps an
-        // explicit, versioned DotKt protocol marker here (not in MSBuild-only SDK plumbing). dll2klib requires this
-        // signal together with compiler-generated embedded metadata carriers before applying Kotlin-only reverse maps.
+        // explicit, versioned DotKt protocol marker here (not in MSBuild-only SDK plumbing). The readers identify
+        // the assembly by this marker and validate each carrier independently.
         const string dotKtMarkerKey = "DotKt.Compiler";
         const string dotKtMarkerValue = "metadata-v1";
         // member-lookup-residual: metadata the output format obliges: an attribute the emitter stamps to DESCRIBE the assembly, not a call any program makes
@@ -100,11 +100,10 @@ sealed partial class Emitter
 
         // Pass 1: DefineType for every file-static-class and every user class.
         var pendingTypes = files.SelectMany(file => file.Types).ToList();
-        var nestedOwners = pendingTypes.Where(type => type.NestedIn.HasValue)
-            .Select(type => type.NestedIn.Value).ToHashSet(StringComparer.Ordinal);
+        var materializedFileClasses = CirFileDeclaration.MaterializedFileClasses(files);
         foreach (var file in files)
         {
-            if (file.Methods.Length > 0 || file.Fields.Length > 0 || nestedOwners.Contains(file.FileClass))
+            if (materializedFileClasses.Contains(file.FileClass))
                 _types[file.FileClass] = new TypeInfo {
                     TB = _mod.DefineType(file.FileClass, TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Abstract),
                     Def = file, IsFileClass = true,

@@ -1376,10 +1376,10 @@ The roundtrip Map variance and collection/array identity fixtures validate both 
 When a Kotlin program consumes a **referenced assembly** as Kotlin (a `<ProjectReference>` / `<Reference>` to a
 DotKt library, or a façade-free `import` of a .NET type), dll2klib reads each member signature's .NET types and
 maps them to Kotlin tokens. The BCL collection interfaces the forward `@ClrTypeAlias` table emits are **reverse-mapped
-back** to `kotlin.collections.*` — but **only for a DotKt-emitted library**, detected by the conjunction of the
-assembly-level `[AssemblyMetadata("DotKt.Compiler", "metadata-v1")]` marker and a compiler-generated embedded
-`DotKt.Runtime.CompilerServices.KotlinFileClassAttribute` carrier (`IsDotKtEmittedAssembly`). A matching namespace or
-attribute full name without those provenance markers is ignored. Consequences:
+back** to `kotlin.collections.*` only for Kotlin ABI declarations in an assembly with the BCL
+`[AssemblyMetadata("DotKt.Compiler", "metadata-v1")]` marker. The assembly need not contain a file facade.
+The readers validate the declaration's own carrier separately; matching a namespace or attribute full name
+does not make a CLR declaration Kotlin-authored. Consequences:
 
 - **A DotKt library's `fun f(xs: List<String>)`** carries its original Kotlin type in `[KotlinType]` while the
   ordinary value slot is `object`. dll2klib restores `List<String>` from that trusted source carrier, so a consumer's
