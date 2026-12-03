@@ -80,11 +80,12 @@ fi
 if ! dotnet "$BIR2CIR_DLL" --selftest; then
   echo "SCHEMA GATE: RED (shared codec self-test)"; exit 1
 fi
+probe_refs="$(source scripts/lib.sh; need_dotnet_reference_sets; refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")" || exit 1
 if ! dotnet run --project tests/ir/type-codec/Probe.csproj --no-launch-profile \
     -p:DotKtBir2CirPath="$ROOT/$BIR2CIR_DLL" -p:DotKtDll2KlibDirectory="$ROOT/$DLL2KLIB_DIR" -- \
     "$ROOT/toolchain/kotc/build/test-results/test/TEST-kotc.bir.TypeNodeTest.xml" \
     "$ROOT/toolchain/kotc/build/test-results/test/TEST-kotc.bir.SourceMetadataTest.xml" \
-    "$ROOT/toolchain/kotc/build/test-results/test/TEST-kotc.bir.TypeParameterDeclarationTest.xml" \
+    "$ROOT/toolchain/kotc/build/test-results/test/TEST-kotc.bir.TypeParameterDeclarationTest.xml" "$probe_refs" \
     "${cir_codec_args[@]}"; then
   echo "SCHEMA GATE: RED (cross-language type/source metadata codecs)"; exit 1
 fi
