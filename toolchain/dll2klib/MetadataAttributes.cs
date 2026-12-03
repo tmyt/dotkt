@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Text.Json;
 using DotKt.Bir;
 
@@ -24,6 +25,7 @@ internal sealed class MetadataAttributes
     private readonly HashSet<TypeDefinitionHandle> _trustedCarrierDefinitions = new();
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
     private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
+    private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
 
     public MetadataAttributes(MetadataReader md)
     {
@@ -266,6 +268,64 @@ internal sealed class MetadataAttributes
         return _identities.GetOrAdd(method, ReadIdentity);
     }
 
+    internal SlotMetadata? Slot(EntityHandle owner)
+    {
+        if (owner.IsNil || !DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return null;
+        return _slots.GetOrAdd(owner, ReadSlot);
+    }
+
+    internal DeclarationSlotRole SlotRole(EntityHandle owner) =>
+        Slot(owner)?.Role ?? DeclarationSlotRole.Ordinary;
+
+    internal void ValidateSlots()
+    {
+        if (!DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return;
+        foreach (var handle in _md.CustomAttributes)
+        {
+            var row = _md.GetCustomAttribute(handle);
+            if (!IsExactTrustedCarrier(row, SlotMetadataCodec.AttributeName)) continue;
+            if (!SlotMetadataCodec.IsSlot(row.Parent.Kind))
+                throw new InvalidDataException("trusted [KotlinSlotMetadata] must annotate a Param, Property or FieldDef");
+            _ = Slot(row.Parent);
+        }
+    }
+
+    internal IReadOnlyDictionary<int, SlotMetadata> ReadSlotTable()
+    {
+        ValidateSlots();
+        return _slots.Where(pair => pair.Value is not null)
+            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
+    }
+
+    private SlotMetadata? ReadSlot(EntityHandle owner)
+    {
+        const string name = SlotMetadataCodec.AttributeName;
+        var rows = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
+            .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
+        if (rows.Length == 0) return null;
+        if (rows.Length != 1) throw new InvalidDataException("duplicate trusted [KotlinSlotMetadata] carriers");
+        var attribute = rows[0];
+        try
+        {
+            var constructorName = attribute.Constructor.Kind switch
+            {
+                HandleKind.MethodDefinition => _md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).Name,
+                HandleKind.MemberReference => _md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Name,
+                _ => throw new BadImageFormatException("invalid compiler carrier constructor"),
+            };
+            if (!_md.StringComparer.Equals(constructorName, ".ctor")
+                || AttributeConstructorSignature(attribute.Constructor) is not [0x20, 2, 1, 0x0e, 0x1d, 0x05])
+                throw new BadImageFormatException("expected (string, byte[]) compiler carrier constructor");
+            var sequence = owner.Kind == HandleKind.Parameter ? _md.GetParameter((ParameterHandle)owner).SequenceNumber : 0;
+            var payload = Decode(name, attribute.Value);
+            return SlotMetadataCodec.Decode(payload.StringValue!, payload.BytesValue!, SlotMetadataCodec.Target(owner.Kind, sequence));
+        }
+        catch (BadImageFormatException ex)
+        {
+            throw new InvalidDataException("malformed [KotlinSlotMetadata] carrier: " + ex.Message, ex);
+        }
+    }
+
     internal void ValidateDeclarationIdentities()
     {
         const string name = DeclarationIdentityCodec.AttributeName;
@@ -448,7 +508,6 @@ internal sealed class MetadataAttributes
         if (name == NullableContext)
             return new(name, ByteValue: reader.ReadByte());
         if (name == DotKtNs + "KotlinFunctionAttribute" ||
-            name == DotKtNs + "KotlinContextFunctionTypeAttribute" ||
             name == DotKtNs + "KotlinInnerAttribute")
             return new(name, Int32Value: reader.ReadInt32());
         if (name == "System.Reflection.AssemblyMetadataAttribute")
@@ -471,11 +530,7 @@ internal sealed class MetadataAttributes
                 or DotKtNs + "KotlinSealedAttribute"
                 or DotKtNs + "KotlinValueAttribute"
                 or DotKtNs + "KotlinDataAttribute"
-                or DotKtNs + "KotlinObjectAttribute"
-                or DotKtNs + "KotlinExtensionFunctionTypeAttribute"
-                or DotKtNs + "KotlinContextParameterAttribute"
-                or DotKtNs + "KotlinExtensionReceiverAttribute"
-                or DotKtNs + "KotlinNothingAttribute"))
+                or DotKtNs + "KotlinObjectAttribute"))
         {
             int? parameterIndex = name == DotKtNs + "KotlinDefaultAttribute" ? reader.ReadInt32() : null;
             var version = reader.ReadSerializedString();

@@ -7,16 +7,33 @@ using DotKt.Bir;
 
 internal static class KotlinTypeMetadata
 {
-    internal static JsonElement Read(IEnumerable<CustomAttributeData> attributes,
-        string carrier = "KotlinTypeAttribute")
+    internal static JsonElement Read(ParameterInfo parameter)
     {
-        var attribute = attributes.Single(value => value.AttributeType.FullName ==
-            "DotKt.Runtime.CompilerServices." + carrier);
+        var attribute = parameter.GetCustomAttributesData().Single(value =>
+            value.AttributeType.FullName == SlotMetadataCodec.AttributeName);
+        var target = parameter.Position < 0 ? SlotMetadataTarget.Return : SlotMetadataTarget.Parameter;
+        var type = SlotMetadataCodec.Decode((string)attribute.ConstructorArguments[0].Value!,
+            Content(attribute), target).Exact;
+        Assert.That(type, Is.Not.Null, "slot lost its exact source type role");
+        return Json(type!);
+    }
+
+    internal static JsonElement Read(IEnumerable<CustomAttributeData> attributes, string carrier)
+    {
+        var attribute = attributes.Single(value =>
+            value.AttributeType.FullName == "DotKt.Runtime.CompilerServices." + carrier);
         var codec = (string)attribute.ConstructorArguments[0].Value!;
         Assert.That(codec, Is.EqualTo(TypeNodeCarrier.Codec));
-        var bytes = ((IEnumerable<CustomAttributeTypedArgument>)attribute.ConstructorArguments[1].Value!)
+        return Json(TypeNodeCarrier.Decode(codec, Content(attribute)));
+    }
+
+    private static byte[] Content(CustomAttributeData attribute) =>
+        ((IEnumerable<CustomAttributeTypedArgument>)attribute.ConstructorArguments[1].Value!)
             .Select(value => (byte)value.Value!).ToArray();
-        using var document = JsonDocument.Parse(TypeNode.ToJson(TypeNodeCarrier.Decode(codec, bytes)));
+
+    private static JsonElement Json(TypeNode type)
+    {
+        using var document = JsonDocument.Parse(TypeNode.ToJson(type));
         return document.RootElement.Clone();
     }
 

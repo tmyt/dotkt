@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import type_payloads
+from carrier_inspection import slot_payloads
 
 
 def objects(node):
@@ -27,14 +27,13 @@ if len(sys.argv) != 3:
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
-decoded_types = type_payloads([node for node in objects(root) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[2])
+decoded_types = slot_payloads(((node, "retAttrs", "Return") for node in objects(root)
+                               if "retAttrs" in node), sys.argv[2])
 
 
 def logical_return(method):
     payloads = [attribute for attribute in method.get("retAttrs", [])
-                if attribute.get("attr", {}).get("name")
-                == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"]
+                if id(attribute) in decoded_types]
     if len(payloads) != 1:
         raise SystemExit(f"{method.get('name')} lost its exact Kotlin return metadata: {payloads!r}")
     return decoded_types[id(payloads[0])]

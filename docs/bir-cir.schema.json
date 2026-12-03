@@ -98,6 +98,16 @@
         "reflectedWitnessIndices": { "type": "array", "items": { "type": "integer" } }
       }, "additionalProperties": false
     },
+    "birPendingSlotMetadata": {
+      "type": "object", "x-dotkt-model": { "name": "BirPendingSlotMetadata", "domain": "birLoweringValues" },
+      "properties": {
+        "exact": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "suspendFunction": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "erased": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "role": { "type": "integer" }, "contextCount": { "type": "integer" },
+        "bottom": { "type": "boolean" }, "receiverFunction": { "type": "boolean" }
+      }, "additionalProperties": false
+    },
     "birInnerConstructorFactory": {
       "type": "object", "x-dotkt-model": { "name": "BirInnerConstructorFactory", "domain": "birLoweringValues" },
       "properties": { "inner": { "type": "string" }, "declaration": { "type": "string" }, "typeArgs": { "type": "array", "items": { "type": "integer" } } },
@@ -629,6 +639,7 @@
     "birParameter": {
       "type": "object", "x-dotkt-model": { "name": "BirParameter", "domain": "birCoreValues", "loweringSourceFields": ["default"], "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "roundtripMetadataPending": { "type": "boolean" },
+        "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "functionSignatureType": { "$ref": "#/$defs/type" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
@@ -676,6 +687,7 @@
         "roundtripMetadataPending": { "type": "boolean" },
         "roundtripDeclarationIdentity": { "$ref": "#/$defs/birRoundtripDeclarationIdentity", "x-dotkt-frame-role": "FrozenSourceFact" },
         "roundtripMethodBounds": { "$ref": "#/$defs/sourceMethodBoundsText", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "roundtripReturnSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "roundtripSuspend": { "type": "boolean" },
         "existentialInnerConstructorFactory": { "$ref": "#/$defs/birInnerConstructorFactory", "x-dotkt-frame-role": "FrozenSourceFact" },
         "semanticReifiedIndices": { "type": "array", "items": { "type": "integer" } },
@@ -750,6 +762,7 @@
     "birFieldDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirFieldDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "roundtripMetadataPending": { "type": "boolean" },
+        "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "_nativeLocation": { "type": "boolean" },
         "constant": { "$ref": "#/$defs/literalValue" }, "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true }
@@ -779,6 +792,7 @@
     "birPropertyDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirPropertyDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
         "roundtripMetadataPending": { "type": "boolean" },
+        "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
         "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true }
       } },
@@ -1536,7 +1550,7 @@
           "type": "array", "items": { "$ref": "#/$defs/type" },
           "x-dotkt-kotlin": false,
           "x-dotkt-omit-empty": true,
-          "description": "Reference-metadata-only: the CONTEXT parameters of a Kotlin context function type, restored from [KotlinContextFunctionType(N)] while constructing the reference KLIB. `context(A) B.(D) -> E` reads back as ctx=[A], recv=B, params=[D]. kotc BIR MUST omit it — there the fact rides the declaration-slot key `ctxFnType`, because a type node is rebuilt by many lowering passes and would lose it."
+          "description": "Reference-metadata-only: the CONTEXT parameters of a Kotlin context function type, supplied structurally or restored from the context count in [KotlinSlotMetadata] while constructing the reference KLIB. `context(A) B.(D) -> E` reads back as ctx=[A], recv=B, params=[D]. kotc BIR MUST omit it — there the fact rides the declaration-slot key `ctxFnType`, because a type node is rebuilt by many lowering passes and would lose it."
         },
         "clr":     {
           "x-dotkt-kotlin": false,
@@ -2676,7 +2690,7 @@
           "properties": { "index": { "type": "integer", "minimum": 0 }, "body": { "$ref": "#/$defs/node" } },
           "required": ["index", "body"], "additionalProperties": false
         },
-        "ctxFnType": { "type": "integer", "minimum": 1, "description": "How many of the slot function type's LEADING physical arguments (recv first, then params) are Kotlin CONTEXT parameters: `context(A) B.(D) -> E` is `@ExtensionFunctionType Function3<A,B,D,E>`, so 1 — contexts precede the receiver. Absent = an ordinary function type. fir2ir ERASES the fact (it makes `context(A) B.(D) -> E` the SAME IrType as `B.(A,D) -> E`), so kotc recovers it from FIR and carries it here; bir2cir turns it into [KotlinContextFunctionType(N)]. Without it a consuming module restores the context AS the extension receiver and a lambda's `this` silently binds to the wrong value." }
+        "ctxFnType": { "type": "integer", "minimum": 1, "description": "How many of the slot function type's LEADING physical arguments (recv first, then params) are Kotlin CONTEXT parameters: `context(A) B.(D) -> E` is `@ExtensionFunctionType Function3<A,B,D,E>`, so 1 — contexts precede the receiver. Absent = an ordinary function type. fir2ir ERASES the fact (it makes `context(A) B.(D) -> E` the SAME IrType as `B.(A,D) -> E`), so kotc recovers it from FIR and carries it here; bir2cir records it as a residual slot context count if absent from the selected type node. Without it a consuming module restores the context AS the extension receiver and a lambda's `this` silently binds to the wrong value." }
       },
       "required": ["name", "type"],
       "additionalProperties": false
@@ -2963,7 +2977,7 @@
         "name":       { "type": "string" },
         "generated":  { "type": "boolean", "description": "Compiler-generated method declaration (materialized lambda/local-function/callable-reference target or a lowerer synthetic). ilemit maps this CIR fact 1:1 to [CompilerGenerated]; dll2klib excludes the method from the restored Kotlin API." },
         "ret":        { "$ref": "#/$defs/type" },
-        "retCtxFnType": { "type": "integer", "minimum": 1, "$comment": "The RETURN-position twin of a parameter's `ctxFnType`: how many of the returned function type's LEADING physical arguments are Kotlin CONTEXT parameters. fir2ir erases the fact, so kotc recovers it from FIR; bir2cir folds it into the method's `retAttrs` as [KotlinContextFunctionType(N)]. Absent when the return is not a context function type." },
+        "retCtxFnType": { "type": "integer", "minimum": 1, "$comment": "The RETURN-position twin of a parameter's `ctxFnType`: how many of the returned function type's LEADING physical arguments are Kotlin CONTEXT parameters. fir2ir erases the fact, so kotc recovers it from FIR; bir2cir records it in the return's slot metadata if absent from the selected type node. Absent when the return is not a context function type." },
         "retNullableFlags": { "type": "array", "items": { "type": "integer", "enum": [0, 1, 2] }, "$comment": "#48: bir2cir-derived flattened NullableAttribute bytes for the RETURN's reference-nullable positions (the retired scalar `retNullable` flag's replacement); RoundtripMetadata folds it into the method's `retAttrs` as a NullableAttribute entry, which ilemit stamps on the return parameter. Absent when the return carries no nullable-reference position." },
         "mods":       { "$ref": "#/$defs/mods" },
         "vis":        { "$ref": "#/$defs/vis" },

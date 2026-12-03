@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import type_payloads
+from carrier_inspection import slot_payloads
 from projected_array_inspection import storage_accesses
 
 
@@ -26,8 +26,6 @@ if len(sys.argv) != 3:
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
-decoded_types = type_payloads([node for node in objects(root) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[2])
 
 
 def method(name):
@@ -311,10 +309,7 @@ if len(getters) != 1 or getters[0].get("ret") not in (fqn("object"), fqn("System
 if not any(node.get("k") == "cast" and node.get("type") == fqn("System.String")
            and node.get("e") is getters[0] for node in invariant_nodes):
     raise SystemExit("the invariant element's declared String result was not checked at use")
-logical_parameters = [decoded_types[id(attribute)]
-                      for attribute in parameters[0].get("attrs", [])
-                      if attribute.get("attr", {}).get("name")
-                      == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"]
+logical_parameters = list(slot_payloads([(parameters[0], "attrs", "Parameter")], sys.argv[2]).values())
 if logical_parameters != [array({"t": "projection", "variance": "out",
                                  "of": fqn("InvariantValue", fqn("kotlin.String"))})]:
     raise SystemExit(f"projected invariant element lost its complete Kotlin type: {logical_parameters!r}")

@@ -7,6 +7,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -14,6 +15,7 @@ using DotKt.Cir;
 // Reads fixed reference metadata into scan-owned facts; no query index or source graph is available.
 static class ReferenceMetadataReader
 {
+    static readonly ConditionalWeakTable<Module, IReadOnlyDictionary<int, SlotMetadata>> ModuleSlots = new();
     const string KotlinLateinitStateAttr = "DotKt.Runtime.CompilerServices.KotlinLateinitStateAttribute";
 
     static LateinitStateTarget ReadLateinitState(MethodInfo getter)
@@ -103,7 +105,6 @@ static class ReferenceMetadataReader
     const string KotlinTypeAttr = "DotKt.Runtime.CompilerServices.KotlinTypeAttribute";
     const string KotlinSupertypesAttr = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
     const string KotlinSuspendResultAttr = "DotKt.Runtime.CompilerServices.KotlinSuspendResultAttribute";
-    const string KotlinSuspendFunctionTypeAttr = "DotKt.Runtime.CompilerServices.KotlinSuspendFunctionTypeAttribute";
     const string KotlinCompanionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
     const string KotlinCompanionExtensionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionExtensionAttribute";
     const string KotlinPropertyAccessorAttr = "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute";
@@ -114,10 +115,6 @@ static class ReferenceMetadataReader
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
     const string KotlinRichEnumAttr = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
     const string KotlinInnerAttr = "DotKt.Runtime.CompilerServices.KotlinInnerAttribute";
-    // The #86/#147 positional carrier: the PRE-erasure Kotlin TypeNode of a declaration slot whose `Nullable(Tv)`
-    // NullableGenericErasure object-erased. Read per member slot (return parameter and each value parameter) so a
-    // CONSUMING module can re-derive `Subst(Erase(decl))` at a use of that slot instead of guessing from the call.
-    const string KotlinNullableGenericAttr = "DotKt.Runtime.CompilerServices.KotlinNullableGenericAttribute";
     const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
@@ -288,9 +285,13 @@ static class ReferenceMetadataReader
         var metadata = new ReferenceDotKtMetadata();
         try
         {
-            var basicEnums = ValidateDeclarationMetadata(reference);
+            var basicEnums = ValidateDeclarationMetadata(reference, out var slotTable, out var moduleVersion);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
+            // A load context can return an existing assembly. Never seed
+            // that assembly's handles with rows from a different image.
+            if (moduleVersion != Guid.Empty && asm.ManifestModule.ModuleVersionId == moduleVersion)
+                _ = ModuleSlots.GetValue(asm.ManifestModule, _ => slotTable);
 
             Type[] types;
             try { types = asm.GetTypes(); }
@@ -728,14 +729,14 @@ static class ReferenceMetadataReader
                             method.GetGenericArguments().Length,
                             method.GetParameters().Select((p, i) => nativeSignature?.Parameters[i] ?? DeclarationTypeNode(p.ParameterType)).ToArray(),
                             method.IsVirtual,
-                            dotKtAuthored ? KotlinTypeOf(method.ReturnParameter.GetCustomAttributesData(), method.DeclaringType?.Assembly) : null,
+                            dotKtAuthored ? SlotFacts(method.ReturnParameter)?.Exact : null,
                             suspendReturn,
                             // #86 D1 — the positional pre-erasure carrier, per slot. Only a DotKt-authored assembly can
                             // carry it, and only the erasure records it, so a slot without one is simply absent here and
                             // the consumer falls back to the physical declaration (which IS `Erase(decl)` by construction).
-                            dotKtAuthored ? CarrierTypeOf(method.ReturnParameter.GetCustomAttributesData(), method.DeclaringType?.Assembly, KotlinNullableGenericAttr) : null,
+                            dotKtAuthored ? SlotFacts(method.ReturnParameter)?.Erased : null,
                             dotKtAuthored
-                                ? method.GetParameters().Select(p => CarrierTypeOf(p.GetCustomAttributesData(), method.DeclaringType?.Assembly, KotlinNullableGenericAttr)).ToArray()
+                                ? method.GetParameters().Select(p => SlotFacts(p)?.Erased).ToArray()
                                 : null,
                             nativeSignature?.Return ?? DeclarationTypeNode(method.ReturnType),
                             method.MetadataToken,
@@ -760,11 +761,10 @@ static class ReferenceMetadataReader
                             declarationIdentity?.SemanticReifiedTypeParameterIndices,
                             declarationIdentity?.NullableWitnessTypeParameterIndices,
                             dotKtAuthored
-                                ? method.GetParameters().Select(p =>
-                                    CarrierTypeOf(p.GetCustomAttributesData(), method.DeclaringType?.Assembly,
-                                        KotlinSuspendFunctionTypeAttr)
-                                    ?? KotlinTypeOf(p.GetCustomAttributesData(), method.DeclaringType?.Assembly)
-                                    ?? DeclarationTypeNode(p.ParameterType)).ToArray()
+                                ? method.GetParameters().Select(p => {
+                                    var slot = SlotFacts(p);
+                                    return slot?.SuspendFunction ?? slot?.Exact ?? DeclarationTypeNode(p.ParameterType);
+                                }).ToArray()
                                 : null,
                             innerConstructorFactory?.Inner,
                             innerConstructorFactory?.Declaration,
@@ -914,7 +914,7 @@ static class ReferenceMetadataReader
                             ctor.GetParameters().Length,
                             ctor.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray(),
                             dotKtAuthored
-                                ? ctor.GetParameters().Select(p => CarrierTypeOf(p.GetCustomAttributesData(), ctor.DeclaringType?.Assembly, KotlinNullableGenericAttr)).ToArray()
+                                ? ctor.GetParameters().Select(p => SlotFacts(p)?.Erased).ToArray()
                                 : null));
                     }
                 }
@@ -942,15 +942,19 @@ static class ReferenceMetadataReader
     // table before MLC projects the assembly. The shared raw reader also validates the exact constructor blobs
     // (including zero named arguments), so bir2cir and dll2klib accept precisely the same carrier envelopes rather than
     // two reflection-dependent subsets.
-    static Dictionary<int, BasicEnumMetadata> ValidateDeclarationMetadata(string reference)
+    static Dictionary<int, BasicEnumMetadata> ValidateDeclarationMetadata(string reference,
+        out IReadOnlyDictionary<int, SlotMetadata> slotTable, out Guid moduleVersion)
     {
         var enums = new Dictionary<int, BasicEnumMetadata>();
+        slotTable = ImmutableDictionary<int, SlotMetadata>.Empty;
+        moduleVersion = Guid.Empty;
         using var stream = File.OpenRead(reference);
         using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
         if (!pe.HasMetadata) return enums;
         var reader = pe.GetMetadataReader();
         var attrs = new MetadataAttributes(reader);
         if (!attrs.IsDotKtAssembly) return enums;
+        moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
 
         attrs.ValidateCarrierTargets(
             KotlinCompanionExtensionAttr,
@@ -971,6 +975,7 @@ static class ReferenceMetadataReader
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedConstructor, HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedMethod, HandleKind.MethodDefinition);
         attrs.ValidateDeclarationIdentities();
+        slotTable = attrs.ReadSlotTable();
         attrs.ValidateCarrierTargets(
             KotlinLateinitStateAttr,
             HandleKind.MethodDefinition);
@@ -1528,8 +1533,32 @@ static class ReferenceMetadataReader
     internal static TypeNode KotlinTypeOf(IList<CustomAttributeData> attrs, Assembly declaringAssembly) =>
         CarrierTypeOf(attrs, declaringAssembly, KotlinTypeAttr);
 
-    // Decode a compiler-owned round-trip TypeNode carrier (`[KotlinType]`, `[KotlinNullableGeneric]` — both ride the
-    // same explicitly declared TypeNode codec envelope). Full-name equality is insufficient: a foreign
+    internal static SlotMetadata SlotFacts(ParameterInfo parameter)
+    {
+        var slots = ModuleSlots.GetValue(parameter.Member.Module, ReadModuleSlots);
+        return slots.Count != 0 ? slots.GetValueOrDefault(parameter.MetadataToken) : null;
+    }
+
+    internal static SlotMetadata SlotFacts(FieldInfo field)
+    {
+        var slots = ModuleSlots.GetValue(field.Module, ReadModuleSlots);
+        return slots.Count != 0 ? slots.GetValueOrDefault(field.MetadataToken) : null;
+    }
+
+    // Most modules were seeded by reference admission. A later exact
+    // lookup can arrive via a resolved declaration outside that scan.
+    static IReadOnlyDictionary<int, SlotMetadata> ReadModuleSlots(Module module)
+    {
+        if (!IsDotKtEmittedAssembly(module.Assembly)) return ImmutableDictionary<int, SlotMetadata>.Empty;
+        using var stream = File.OpenRead(module.FullyQualifiedName);
+        using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
+        var md = pe.GetMetadataReader();
+        if (md.GetGuid(md.GetModuleDefinition().Mvid) != module.ModuleVersionId)
+            throw new InvalidDataException("The declaring module's slot metadata image does not match the loaded module");
+        return new MetadataAttributes(md).ReadSlotTable();
+    }
+
+    // Decode a remaining compiler-owned TypeNode carrier. Full-name equality is insufficient: a foreign
     // assembly may define a lookalike. Require the containing assembly's DotKt marker + generated
     // carrier test here too: physical field/signature readers also call this outside the initial scan. Require
     // this embedded attribute type to come from that assembly and itself carry
@@ -2795,8 +2824,7 @@ static class ReferenceMetadataReader
     // value storage does not replace its explicitly recorded source classifier.
     static SignatureKey ArrayBindingSigKeyOf(ParameterInfo[] parameters) =>
         new(parameters.Select(parameter => parameter.ParameterType.FullName == "System.Array"
-            && KotlinTypeOf(parameter.GetCustomAttributesData(), parameter.Member.DeclaringType?.Assembly)
-                is TypeNode.Array sourceArray
+            && SlotFacts(parameter)?.Exact is TypeNode.Array sourceArray
             ? ParamKey(sourceArray) : ParamKey(parameter.ParameterType, relaxed: false)));
 
     /// A signature key with every nominal position that cannot be folded collapsed to [TypeKeyKind.Reference]. The two sides of a

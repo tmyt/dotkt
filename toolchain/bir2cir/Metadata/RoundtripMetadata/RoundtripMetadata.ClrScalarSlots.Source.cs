@@ -23,37 +23,25 @@ static partial class RoundtripMetadata
             foreach (var method in methods)
             {
                 var methodContext = Nullability(method.Attrs.OrEmpty(), ANullableCtx, context);
-                method.RetAttrs = Minimize(method.Ret.OrDefault(), method.RetAttrs, methodContext);
+                Minimize(method.Ret.OrDefault(), method.RoundtripReturnSlot, method.RetAttrs, methodContext);
                 Parameters(method.Params.OrEmpty(), methodContext);
             }
-            foreach (var field in fields) field.Attrs = Minimize(field.Type.OrDefault(), field.Attrs, context);
-            foreach (var property in properties) property.Attrs = Minimize(property.Type.OrDefault(), property.Attrs, context);
+            foreach (var field in fields) Minimize(field.Type.OrDefault(), field.RoundtripSlot, field.Attrs, context);
+            foreach (var property in properties) Minimize(property.Type.OrDefault(), property.RoundtripSlot, property.Attrs, context);
         }
 
         void Parameters(BirParameter[] parameters, int? context)
         {
-            foreach (var parameter in parameters) parameter.Attrs = Minimize(parameter.Type.OrDefault(), parameter.Attrs, context);
+            foreach (var parameter in parameters) Minimize(parameter.Type.OrDefault(), parameter.RoundtripSlot, parameter.Attrs, context);
         }
 
-        OptionalField<BirAttribute[]> Minimize(TypeNode physical, OptionalField<BirAttribute[]> attributes, int? context)
+        void Minimize(TypeNode physical, OptionalField<BirPendingSlotMetadata> pending,
+            OptionalField<BirAttribute[]> attributes, int? context)
         {
-            if (!attributes.HasValue) return attributes;
-            var rows = PreferStructuralFunctionRoles(attributes.Value);
-            BirAttribute carrier = null;
-            foreach (var row in rows)
-            {
-                var name = (row.Attr.OrDefault() as TypeNode.Fqn)?.Name;
-                if (name is AKNullableGen or AKSuspendFn or AKExtFn or AKCtxFnType) return rows;
-                if (name != AKType) continue;
-                if (carrier != null || row.AttrExternal.OrDefault()) return rows;
-                carrier = row;
-            }
-            if (carrier == null || carrier.Args.OrEmpty() is not [
-                BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: TypeNodeCarrier.Codec } },
-                BirOpaqueBytes { Bytes.HasValue: true } body]) return rows;
-            var source = TypeNodeCarrier.Decode(TypeNodeCarrier.Codec, body.Bytes.Value);
-            if (!SameScalar(source, physical, rows, context)) return rows;
-            return rows.Where(attribute => !ReferenceEquals(attribute, carrier)).ToArray();
+            if (pending.OrDefault() is not { Exact.HasValue: true } slot
+                || slot.Erased.HasValue || slot.SuspendFunction.HasValue
+                || slot.ReceiverFunction.OrDefault() || slot.ContextCount.HasValue) return;
+            if (SameScalar(slot.Exact.Value, physical, attributes.OrEmpty(), context)) slot.Exact = default;
         }
 
         bool SameScalar(TypeNode source, TypeNode physical, BirAttribute[] rows, int? context)
@@ -84,41 +72,6 @@ static partial class RoundtripMetadata
             if (clr.Name is not ("System.String" or "System.Object")) return sourceNullable == physicalNullable;
             return Nullability(rows, ANullable, context) == (sourceNullable ? 2 : 1);
         }
-    }
-
-    static BirAttribute[] PreferStructuralFunctionRoles(BirAttribute[] rows)
-    {
-        static string LocalName(BirAttribute row) => !row.AttrExternal.OrDefault()
-            && row.Attr.OrDefault() is TypeNode.Fqn { Assembly: null } name ? name.Name : null;
-        if (!rows.Any(row => LocalName(row) is AKExtFn or AKCtxFnType)) return rows;
-
-        // This is the selected slot view, not the CLR signature or any
-        // secondary view whose type the KLIB reader will not project.
-        var carrier = rows.FirstOrDefault(row => LocalName(row) == AKType)
-            ?? rows.FirstOrDefault(row => LocalName(row) == AKSuspendFn)
-            ?? rows.FirstOrDefault(row => LocalName(row) == AKNullableGen);
-        if (carrier?.Args.OrEmpty() is not [
-            BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: TypeNodeCarrier.Codec } },
-            BirOpaqueBytes { Bytes.HasValue: true } body]) return rows;
-        var type = TypeNodeCarrier.Decode(TypeNodeCarrier.Codec, body.Bytes.Value);
-        while (true)
-        {
-            switch (type)
-            {
-                case TypeNode.Nullable nullable: type = nullable.Of; continue;
-                case TypeNode.Oblivious oblivious: type = oblivious.Of; continue;
-            }
-            break;
-        }
-        if (type is not TypeNode.Fn function) return rows;
-        return rows.Where(row => LocalName(row) switch
-        {
-            AKExtFn => function.Recv == null,
-            AKCtxFnType when function.Ctx is { Length: > 0 } contexts
-                && row.Args.OrEmpty() is [BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral count }]
-                => contexts.Length != count.Value,
-            _ => true,
-        }).ToArray();
     }
 
     static int? Nullability(BirAttribute[] attributes, string name, int? missing)

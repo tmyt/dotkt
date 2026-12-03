@@ -475,9 +475,9 @@ static partial class RoundtripMetadata
         int witnesses, bool inner)
     {
         var selected = SemanticAnnotationParameters(parameters, witnesses, inner).Where(parameter => site.Site switch {
-            "receiver" => HasMarker(parameter.Attrs.OrEmpty(), AKExtReceiver),
-            "contextParameter" => HasMarker(parameter.Attrs.OrEmpty(), AKCtxParam),
-            _ => !HasMarker(parameter.Attrs.OrEmpty(), AKExtReceiver) && !HasMarker(parameter.Attrs.OrEmpty(), AKCtxParam),
+            "receiver" => PendingParameterRole(parameter) == DeclarationSlotRole.ExtensionReceiver,
+            "contextParameter" => PendingParameterRole(parameter) == DeclarationSlotRole.ContextParameter,
+            _ => PendingParameterRole(parameter) == DeclarationSlotRole.Ordinary,
         }).ElementAtOrDefault(site.Index ?? 0);
         return selected == null ? null : (selected.Attrs.OrEmpty(), HandleKind.Parameter);
     }

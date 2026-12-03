@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import type_payloads
+from carrier_inspection import slot_payloads
 from cir_operands import result_value
 
 
@@ -27,8 +27,6 @@ if len(sys.argv) != 3:
 with open(sys.argv[1], encoding="utf-8") as handle:
     root = json.load(handle)
 
-decoded_types = type_payloads([node for node in objects(root) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinNullableGenericAttribute"], sys.argv[2])
 
 owners = [item for item in root.get("types", []) if item.get("name") == "ProtectedIntArithmetic"]
 if len(owners) != 1:
@@ -109,10 +107,7 @@ field = next(field for field in field_owner["fields"] if field.get("name") == "s
 nullable_slot = {"t": "tv", "scope": "type", "i": 1}
 if field.get("type") != nullable_slot:
     raise SystemExit(f"native nullable field lost its declared companion slot: {field!r}")
-field_logical = [decoded_types[id(attribute)]
-                 for attribute in field.get("attrs", [])
-                 if attribute.get("attr", {}).get("name")
-                 == "DotKt.Runtime.CompilerServices.KotlinNullableGenericAttribute"]
+field_logical = list(slot_payloads([(field, "attrs", "Field")], sys.argv[2], role="erased").values())
 if field_logical != [{"t": "nullable", "of": {"t": "tv", "scope": "type", "i": 0}}]:
     raise SystemExit(f"native field lost its logical T? metadata: {field_logical!r}")
 field_carrier = {"t": "fqn", "name": "InlinePrivateNullableField$star"}

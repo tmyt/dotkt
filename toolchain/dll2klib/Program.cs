@@ -1585,6 +1585,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute",
             HandleKind.TypeDefinition);
         _attrs.ValidateDeclarationIdentities();
+        _attrs.ValidateSlots();
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinTypeParameterBoundsAttribute",
             HandleKind.MethodDefinition);
@@ -1602,9 +1603,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             HandleKind.TypeDefinition);
         _attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnum, HandleKind.TypeDefinition);
         _attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnumOrdinal, HandleKind.FieldDefinition);
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinExtensionReceiverAttribute",
-            HandleKind.Parameter);
         ValidateKotlinExtensionReceiverCarriers();
         _arityNames = arityNames;
         _hiddenAnnotationDependencies = _sourceMetadata.HiddenAnnotationDependencies(md, KotlinDefinitionPath);
@@ -2487,9 +2485,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                             kotlinFlags,
                             isInline: _attrs.Has(methodHandle, MetadataAttributes.DotKtNs + "KotlinInlineAttribute")),
                         ReturnType = suspendResult is TypeNode logicalSuspendReturn
-                            ? signatures.FromTypeNode(logicalSuspendReturn)
+                            ? ProjectSemanticReturn(_md, method, logicalSuspendReturn, signatures)
                             : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                            ? signatures.FromTypeNode(semanticReturn)
+                            ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
                             : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
                         ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
                             declarationIdentity?.Parameters,
@@ -3925,7 +3923,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 memberKind: inherited.IsExplicit ? Flags.FakeOverride : Flags.DeclarationMember),
             ReturnType = logicalSuspendReturn is TypeNode suspendReturn
                 ? SubstituteTypeParameters(
-                    inherited.Signatures.FromTypeNode(suspendReturn), inherited.InterfaceArguments)
+                    ProjectSemanticReturn(reader, declaration, suspendReturn, inherited.Signatures), inherited.InterfaceArguments)
                 : ProjectInheritedReturn(
                     reader, declarationHandle, declaration, returnType, inherited.Signatures, valueOwnerParameters),
             ValueParameter = {
@@ -3970,43 +3968,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         bool preserveDecodedNullable = false, IReadOnlySet<int>? valueOwnerParameters = null)
     {
         var attrs = signatures.Attributes;
-        TypeNode? exact = null;
-        string? carrierName = null;
-        foreach (var carrier in new[] {
-            "KotlinTypeAttribute",
-            "KotlinSuspendFunctionTypeAttribute",
-            "KotlinNullableGenericAttribute",
-        })
-        {
-            exact = attrs.CarrierType(slot, MetadataAttributes.DotKtNs + carrier);
-            if (exact is not null)
-            {
-                carrierName = carrier;
-                break;
-            }
-        }
-        var result = exact is null
-            ? physical
-            : signatures.FromTypeNode(carrierName == "KotlinNullableGenericAttribute"
-                ? StripOuterNullability(exact, signatures)
-                : exact);
-        result = signatures.ApplyFunctionTypeRoles(attrs, slot, result);
-        var bytes = attrs.Nullability(slot);
-        var contextByte = NullableContext(reader, attrs, contextOwner);
-        if (signatures.ProjectsKotlinAbi && contextByte == 0) contextByte = 1;
-        result = carrierName switch
-        {
-            "KotlinTypeAttribute" => result,
-            "KotlinSuspendFunctionTypeAttribute" or "KotlinNullableGenericAttribute"
-                => signatures.ApplyOuterNullability(result, bytes, contextByte),
-            _ when outerNullabilityOnly => (argumentSignatures ?? signatures).ApplyOuterNullability(result, bytes, contextByte, valueOwnerParameters),
-            _ => signatures.ApplyNullability(result, bytes, contextByte, preserveDecodedNullable, valueOwnerParameters),
-        };
-        if (flowContract && attrs.Has(slot, MetadataAttributes.MaybeNull, requireTrust: false))
-            result = signatures.AsPlatform(result);
-        else if (flowContract && attrs.Has(slot, MetadataAttributes.NotNull, requireTrust: false))
-            result = signatures.AsNonNull(result);
-        return result;
+        return ProjectSlot(attrs, slot, physical, NullableContext(reader, attrs, contextOwner), signatures,
+            flowContract, outerNullabilityOnly, argumentSignatures, preserveDecodedNullable, valueOwnerParameters);
     }
 
     private void AddInheritedMethodTypeParameters(
@@ -5136,7 +5099,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         ? ProjectReturn(
                             entry.KotlinImplementation, method, signature.ReturnType, names, signatures, context)
                         : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                            ? signatures.FromTypeNode(semanticReturn)
+                            ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
                             : ProjectReturn(
                                 entry.KotlinImplementation, method, signature.ReturnType, names, signatures, context),
                     ValueParameter = {
@@ -5528,7 +5491,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     ReturnType = (kotlinFlags & 4) != 0
                         ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
                         : declarationIdentity?.ReturnType is TypeNode semanticReturn
-                            ? signatures.FromTypeNode(semanticReturn)
+                            ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
                             : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
                     ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
                         declarationIdentity?.Parameters,
@@ -5979,7 +5942,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var hasEventAssociation = carrier?.Event is not null || carrier?.Inherited == true;
             if (!hasReceiver && !hasCompanionReceiver && propertyPhysical.Count == 0 && !hasEventAssociation ||
                 propertyPhysical.Skip(contextStart).Any(x =>
-                    !_attrs.Has(x.Handle, MetadataAttributes.DotKtNs + "KotlinContextParameterAttribute")))
+                    _attrs.SlotRole(x.Handle) != DeclarationSlotRole.ContextParameter))
                 continue;
             MethodSignature<string>? getterSignature = getterHandle.IsNil
                 ? null
@@ -6119,7 +6082,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var contextStart = hasReceiver ? 1 : 0;
             if (!hasReceiver && propertyPhysical.Count == 0 ||
                 propertyPhysical.Skip(contextStart).Any(x =>
-                    !_attrs.Has(x.Handle, MetadataAttributes.DotKtNs + "KotlinContextParameterAttribute")))
+                    _attrs.SlotRole(x.Handle) != DeclarationSlotRole.ContextParameter))
                 continue;
             result.Add((pair.Name, default, pair.Getter, pair.Setter));
         }
@@ -6255,9 +6218,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             ? propertySignature.ParameterTypes[physical.Count - 1]
             : propertySignature.ReturnType;
         var type = declarationIdentity is { ReturnType: { } semanticReturn } && !getterHandle.IsNil
-            ? signatures.FromTypeNode(semanticReturn)
+            ? ProjectSemanticReturn(_md, representative, semanticReturn, signatures)
             : declarationIdentity?.Parameters is { Count: > 0 } setterSemanticParameters && getterHandle.IsNil
-                ? signatures.FromTypeNode(setterSemanticParameters[^1])
+                ? ProjectSemanticType(_attrs, physical[^1].Handle, setterSemanticParameters[^1], signatures)
                 : !getterHandle.IsNil
                     ? ProjectReturn(getterHandle, representative, propertyTypeSignature,
                         names, signatures, context)
@@ -6298,7 +6261,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         else if (hasReceiver)
         {
             property.ReceiverType = declarationIdentity?.Parameters is { Count: > 0 } receiverSemanticParameters
-                ? signatures.FromTypeNode(receiverSemanticParameters[0])
+                ? ProjectSemanticType(_attrs, propertyPhysical[0].Handle, receiverSemanticParameters[0], signatures)
                 : ProjectType(
                     propertyPhysical[0].Handle, propertySignature.ParameterTypes[0], owner, names, signatures, context);
             contextStart = 1;
@@ -6311,7 +6274,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     ? $"context{i - contextStart}"
                     : _md.GetString(propertyPhysical[i].Row.Name)),
                 Type = declarationIdentity?.Parameters is { } contextSemanticParameters
-                    ? signatures.FromTypeNode(contextSemanticParameters[i])
+                    ? ProjectSemanticType(_attrs, propertyPhysical[i].Handle, contextSemanticParameters[i], signatures)
                     : ProjectType(
                         propertyPhysical[i].Handle, propertySignature.ParameterTypes[i], owner, names, signatures, context),
             });
@@ -6353,8 +6316,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private void ValidateKotlinExtensionReceiverCarriers()
     {
-        var carrier = MetadataAttributes.DotKtNs + "KotlinExtensionReceiverAttribute";
-        if (!_attrs.DefinesTrustedCarrier(carrier)) return;
+        if (!_attrs.DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return;
         foreach (var methodHandle in _md.MethodDefinitions)
         {
             var method = _md.GetMethodDefinition(methodHandle);
@@ -6362,18 +6324,17 @@ internal sealed partial class AssemblyScanner : IDisposable
                 .Select(handle => (Handle: handle, Row: _md.GetParameter(handle)))
                 .ToList();
             var marked = allRows
-                .Where(entry => _attrs.ExactBareMarkerCount(entry.Handle, carrier) > 0)
+                .Where(entry => _attrs.SlotRole(entry.Handle) == DeclarationSlotRole.ExtensionReceiver)
                 .ToList();
             if (marked.Count == 0) continue;
-            if (marked.Count != 1 || _attrs.ExactBareMarkerCount(marked[0].Handle, carrier) != 1
-                || marked[0].Row.SequenceNumber != 1
+            if (marked.Count != 1 || marked[0].Row.SequenceNumber != 1
                 || _md.GetString(method.Name) is ".ctor" or ".cctor")
                 throw new InvalidDataException(
-                    $"[KotlinExtensionReceiver] must occur once on the leading semantic parameter of a method");
+                    "A Kotlin extension receiver must be the leading semantic parameter of a method");
             var physicalCount = allRows.Count(entry => entry.Row.SequenceNumber > 0);
             if (SemanticParameterCount(methodHandle, physicalCount) == 0)
                 throw new InvalidDataException(
-                    "[KotlinExtensionReceiver] cannot mark a nullable witness or return parameter");
+                    "A Kotlin extension receiver cannot be a nullable witness or return parameter");
         }
     }
 
@@ -6383,8 +6344,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var physical = PhysicalParameters(method);
         var semanticCount = SemanticParameterCount(methodHandle, physical.Count);
         if (semanticCount == 0) return false;
-        return _attrs.ExactBareMarkerCount(physical[0].Handle,
-            MetadataAttributes.DotKtNs + "KotlinExtensionReceiverAttribute") == 1;
+        return _attrs.SlotRole(physical[0].Handle) == DeclarationSlotRole.ExtensionReceiver;
     }
 
     private int SemanticParameterCount(MethodDefinitionHandle methodHandle, int physicalCount)
@@ -6897,9 +6857,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         var attrs = signatures.Attributes;
         var returnHandle = method.GetParameters()
             .FirstOrDefault(h => reader.GetParameter(h).SequenceNumber == 0);
-        // The marker identifies the classifier, not whether the Kotlin return type was nullable.
-        if (attrs.Has(returnHandle, MetadataAttributes.DotKtNs + "KotlinNothingAttribute"))
-            physical = signatures.NamedType("kotlin.Nothing");
         // A CLR ref return is consumed as a Kotlin value by default. The
         // explicit byref(call()) marker retains lvalue identity at the call
         // site; advertising ClrRef<T> as the ordinary return type instead
@@ -6913,7 +6870,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 methodHandle, MetadataAttributes.DotKtNs + "KotlinSuspendResultAttribute")
                 ?? throw new InvalidDataException(
                     $"suspend MethodDef '{reader.GetString(method.Name)}' has no trusted logical-result carrier");
-            return signatures.FromTypeNode(logical);
+            return ProjectSemanticType(attrs, returnHandle, logical, signatures);
         }
         if (!IsCurrentAssembly(reader))
             return ProjectInheritedType(reader, returnHandle, physical, methodHandle, signatures, flowContract: true);
@@ -7044,6 +7001,17 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
     }
 
+    private static KType ProjectSemanticReturn(MetadataReader reader, MethodDefinition method,
+        TypeNode semantic, SignatureDecoder signatures)
+    {
+        var slot = method.GetParameters().FirstOrDefault(h => reader.GetParameter(h).SequenceNumber == 0);
+        return ProjectSemanticType(signatures.Attributes, slot, semantic, signatures);
+    }
+
+    private static KType ProjectSemanticType(MetadataAttributes attrs, EntityHandle slot,
+        TypeNode semantic, SignatureDecoder signatures) =>
+        signatures.ApplyFunctionTypeRoles(attrs.Slot(slot), signatures.FromTypeNode(semantic));
+
     private KType ProjectType(
         EntityHandle slot,
         KType physical,
@@ -7052,55 +7020,50 @@ internal sealed partial class AssemblyScanner : IDisposable
         SignatureDecoder signatures,
         GenericContext context,
         bool flowContract = false)
+        => ProjectSlot(_attrs, slot, physical, NullableContext(contextOwner), signatures, flowContract,
+            valueOwnerParameters: ValueOwnerParameters(context));
+
+    private static KType ProjectSlot(MetadataAttributes attrs, EntityHandle slot, KType physical, byte contextByte,
+        SignatureDecoder signatures, bool flowContract, bool outerNullabilityOnly = false,
+        SignatureDecoder? argumentSignatures = null, bool preserveDecodedNullable = false,
+        IReadOnlySet<int>? valueOwnerParameters = null)
     {
-        TypeNode? exact = null;
-        string? carrierName = null;
-        foreach (var carrier in new[] {
-            "KotlinTypeAttribute",
-            "KotlinSuspendFunctionTypeAttribute",
-            "KotlinNullableGenericAttribute",
-        })
+        var facts = attrs.Slot(slot);
+        var result = facts switch
         {
-            exact = _attrs.CarrierType(slot, MetadataAttributes.DotKtNs + carrier);
-            if (exact is not null)
-            {
-                carrierName = carrier;
-                break;
-            }
-        }
-        var result = exact is null
-            ? physical
-            : signatures.FromTypeNode(carrierName == "KotlinNullableGenericAttribute"
-                ? StripOuterNullability(exact, signatures)
-                : exact);
-        result = signatures.ApplyFunctionTypeRoles(_attrs, slot, result);
-        var bytes = _attrs.Nullability(slot);
-        var contextByte = NullableContext(contextOwner);
+            { Exact: { } exact } => signatures.FromTypeNode(exact),
+            { SuspendFunction: { } suspend } => signatures.FromTypeNode(suspend),
+            { Erased: { } erased } => signatures.FromTypeNode(StripOuterNullability(erased, signatures)),
+            { Bottom: true } => signatures.NamedType("kotlin.Nothing"),
+            _ => physical,
+        };
+        result = signatures.ApplyFunctionTypeRoles(facts, result);
+        var bytes = attrs.Nullability(slot);
         // A Kotlin slot defaults to non-null; a native signature is read as
         // CLR metadata even when a neighboring TypeDef has Kotlin ABI.
         if (signatures.ProjectsKotlinAbi && contextByte == 0)
             contextByte = 1;
-        result = carrierName switch
+        result = facts switch
         {
             // This carrier is the exact source type and therefore owns every
             // nullable wrapper in its subtree.
-            "KotlinTypeAttribute" => result,
+            { Exact: not null } => result,
             // These carriers own the function/nested-generic shape while the
             // declaration slot's NRT byte owns its outer nullability. For
             // DotKt, a missing NRT byte is handled above as Kotlin non-null.
-            "KotlinSuspendFunctionTypeAttribute" or "KotlinNullableGenericAttribute"
+            { SuspendFunction: not null } or { Erased: not null }
                 => signatures.ApplyOuterNullability(result, bytes, contextByte),
-            // With no source carrier, apply the full CLR nullability tree.
-            _ => signatures.ApplyNullability(result, bytes, contextByte, valueOwnerParameters: ValueOwnerParameters(context)),
+            _ when outerNullabilityOnly => (argumentSignatures ?? signatures).ApplyOuterNullability(result, bytes, contextByte, valueOwnerParameters),
+            _ => signatures.ApplyNullability(result, bytes, contextByte, preserveDecodedNullable, valueOwnerParameters),
         };
-        if (flowContract && _attrs.Has(slot, MetadataAttributes.MaybeNull, requireTrust: false))
+        if (flowContract && attrs.Has(slot, MetadataAttributes.MaybeNull, requireTrust: false))
             result = signatures.AsPlatform(result);
-        else if (flowContract && _attrs.Has(slot, MetadataAttributes.NotNull, requireTrust: false))
+        else if (flowContract && attrs.Has(slot, MetadataAttributes.NotNull, requireTrust: false))
             result = signatures.AsNonNull(result);
         return result;
     }
 
-    // The outer `?` of a `[KotlinNullableGeneric]` carrier normally rides the slot's NRT byte, so it is stripped here
+    // The erased view's outer `?` normally rides the slot's NRT byte, so it is stripped here
     // and re-applied from that byte. A VALUE inner cannot use that channel at all: an NRT byte array describes
     // REFERENCE nodes only, and `Int` contributes none, so a stripped `Int?` comes back as a non-null `Int`. Where the
     // byte cannot carry it, the carrier keeps it — an erasure bridge's `object` slot over a declared `Int?` is exactly
@@ -7227,7 +7190,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             .ToList();
         for (var i = physical.Count - 1; i >= 0; i--)
         {
-            if (!_attrs.Has(physical[i].Handle, MetadataAttributes.DotKtNs + "KotlinContextParameterAttribute"))
+            if (_attrs.SlotRole(physical[i].Handle) != DeclarationSlotRole.ContextParameter)
                 continue;
             function.ContextParameter.Insert(0, function.ValueParameter[i]);
             function.ValueParameter.RemoveAt(i);
@@ -7333,7 +7296,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var name = row.Name.IsNil ? $"arg{i}" : _md.GetString(row.Name);
             var projected = semanticTypes is null
                 ? ProjectType(entry.Handle, types[i], methodHandle, names, signatures, context)
-                : signatures.FromTypeNode(semanticTypes[i]);
+                : ProjectSemanticType(_attrs, entry.Handle, semanticTypes[i], signatures);
             var flags = (row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
                 _attrs.Has(entry.Handle, "DotKt.Runtime.CompilerServices.KotlinDefaultAttribute") ? 1 << 1 : 0;
             var value = new ValueParameter
@@ -8019,6 +7982,7 @@ internal sealed class ExternalSignatureDecoderCache : IDisposable
 
 internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, GenericContext>
 {
+    private const int SuspendTypeFlag = 1;
     private readonly MetadataReader _md;
     private readonly NameTable _names;
     private readonly MetadataAttributes _attrs;
@@ -8610,11 +8574,11 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         return copy;
     }
 
-    internal KType ApplyFunctionTypeRoles(MetadataAttributes attributes, EntityHandle slot, KType source)
+    internal KType ApplyFunctionTypeRoles(SlotMetadata? facts, KType source)
     {
         // FromFunction may already have written these two type roles.
         // The slot markers only supply roles absent from that selected type.
-        if (attributes.Has(slot, MetadataAttributes.DotKtNs + "KotlinExtensionFunctionTypeAttribute"))
+        if (facts is { ReceiverFunction: true })
         {
             var receiver = _names.Class("kotlin.ExtensionFunctionType");
             if (!source.TypeAnnotation.Any(annotation => annotation.Id == receiver))
@@ -8623,8 +8587,21 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
                 source.TypeAnnotation.Add(new Annotation { Id = receiver });
             }
         }
-        if (attributes.Int32(slot, MetadataAttributes.DotKtNs + "KotlinContextFunctionTypeAttribute") is int count)
+        if (facts is { ContextCount: > 0 } contextual)
         {
+            var count = contextual.ContextCount;
+            var hasReceiver = source.TypeAnnotation.Any(annotation =>
+                annotation.Id == _names.Class("kotlin.ExtensionFunctionType"));
+            const string prefix = "kotlin.Function";
+            // The KLIB function shape ends in the result and, for a suspend
+            // function, contains one synthetic continuation before it.
+            var visible = source.Argument.Count - 1 - ((source.Flags & SuspendTypeFlag) != 0 ? 1 : 0);
+            if (!source.HasClassName || _names.ClassName(source.ClassName) is not { } function
+                || !function.StartsWith(prefix, StringComparison.Ordinal)
+                || !int.TryParse(function.AsSpan(prefix.Length), out var arity)
+                || arity != source.Argument.Count - 1
+                || count > visible - (hasReceiver ? 1 : 0))
+                throw new InvalidDataException("Slot context count exceeds the visible function arguments");
             var context = _names.Class("kotlin.ContextFunctionTypeParams");
             var structural = source.TypeAnnotation.SingleOrDefault(annotation => annotation.Id == context);
             if (structural is null) source = AsContextFunction(source, count);
@@ -8761,7 +8738,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         // Type.SUSPEND flag. The deserializer reconstructs the source-level
         // suspend function from that shape.
         var result = Named($"kotlin.Function{parameters.Count + (function.Suspend ? 1 : 0)}");
-        result.Flags = function.Suspend ? 1 : 0;
+        result.Flags = function.Suspend ? SuspendTypeFlag : 0;
         if (function.Recv is not null)
             result.TypeAnnotation.Add(new Annotation { Id = _names.Class("kotlin.ExtensionFunctionType") });
         if (function.Ctx is { Length: > 0 })

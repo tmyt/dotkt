@@ -1655,7 +1655,7 @@ one-parameter property it finds.
   Kotlin's `contexts + receiver + params` (it must — that layout IS the `FunctionN` type argument order, and the
   delegate has to match it).
 
-Cross-module, each context slot carries `[KotlinContextParameter]` (see §6) so a consuming Kotlin module restores
+Cross-module, each context slot carries the context-parameter role in `[KotlinSlotMetadata]` (see §6) so a consuming Kotlin module restores
 it AS a context parameter. Without that marker the same physical method would surface as a plain leading value
 parameter and `with(scale) { scaled(5) }` would have to become `scaled(scale, 5)` — a Kotlin **source** break at
 the module boundary, which is the one thing the round-trip metadata exists to prevent.
@@ -1675,9 +1675,9 @@ context. `evaluate { this.n }` returned the context's field instead of the recei
 
 So kotc CAPTURES the arity from FIR before fir2ir drops it (`kotc.frontend.ClrContextFnTypes`, keyed by the
 declaration slot's source range) and carries it as the slot fact `ctxFnType` / `retCtxFnType`. When the selected
-function type lacks the count, bir2cir emits `[KotlinContextFunctionType(N)]`, and dll2klib restores the leading N
+function type lacks the count, bir2cir records it in `[KotlinSlotMetadata]`, and dll2klib restores the leading N
 arguments as contexts in the reference KLIB. The selected type's structural receiver supplies its own annotation;
-`[KotlinExtensionFunctionType]` supplies a receiver only when the selected type does not. The context count is a
+the slot's function-receiver flag supplies a receiver only when the selected type does not. The context count is a
 SLOT fact rather than a field of the type node because a type node is rebuilt by a dozen lowering passes, any of which
 would drop it — the same reason `suspendFnType` is one.
 
@@ -1723,12 +1723,12 @@ runtime.
 | `infix` / `operator` | `[KotlinFunction(Infix\|Operator)]` |
 | `suspend` (a `suspend fun`) | `[KotlinFunction(Suspend)]` (+ `Task<T>`→`T` unwrap) |
 | source function overload priority | `[KotlinFunction(LowPriority=8)]` preserves `@kotlin.internal.LowPriorityInOverloadResolution`; DLL import restores the standard Kotlin function annotation, so source and imported calls use the same frontend priority rule. |
-| a `suspend (…) -> T` **function TYPE** (parameter / return / property / field) | `[KotlinSuspendFunctionType("bir-msgpack/1", bytes)]` carries the structured pre-erasure `fn` node because the CLR slot itself erases to `object`. bir2cir records it, ilemit stamps it, dll2klib reads it, and kotc restores `kotlin.coroutines.SuspendFunctionN`. All four positions are covered by the roundtrip NUnit suite. |
+| a `suspend (…) -> T` **function TYPE** (parameter / return / property / field) | The suspend-function role in `[KotlinSlotMetadata]` carries the structured pre-erasure `fn` node because the CLR slot itself erases to `object`. bir2cir records it, ilemit stamps it, dll2klib reads it, and kotc restores `kotlin.coroutines.SuspendFunctionN`. All four positions are covered by the roundtrip NUnit suite. |
 | top-level functions | `[KotlinFileClass]` on the `<File>Kt` facade → restored as package-level functions. `[KotlinDeclarationIdentity]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Its optional `signatureAllocation: true` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
 | a Kotlin `companion object` | `kotc` preserves only its semantic owner/name; `bir2cir` creates a compiler-reserved nested singleton carrier and stamps `[KotlinCompanion(version, bytes)]` with the source name plus its exact physical owner. `dll2klib` writes the standard KLIB `companion_object_name` and nested-class link from this validated fact; no CLR suffix/name heuristic is used. |
 | `inline` (with a lambda) | `[KotlinInline("bir-msgpack/1", bytes)]` (only for cross-module non-local return; see §3) |
-| a **context parameter** (`context(s: S) fun f()`) | `[KotlinContextParameter]` on the emitted positional parameter — a bare marker. The parameter is physically ordinary (§5i), so without it the consumer would restore a plain leading value parameter and `with(s) { f() }` would stop resolving. Covers functions and property accessors, top-level and member. |
-| an **extension receiver** (`fun T.f()`) | `[KotlinExtensionReceiver]` on the emitted leading positional parameter — a bare marker. The parameter name is only physical spelling and has no semantic role; dll2klib restores a receiver solely from this trusted marker. Covers top-level and member functions and property accessors; companion extensions use their existing association carrier because they have no physical receiver slot. |
+| a **context parameter** (`context(s: S) fun f()`) | The context-parameter role in `[KotlinSlotMetadata]` on the emitted positional parameter. The parameter is physically ordinary (§5i), so without it the consumer would restore a plain leading value parameter and `with(s) { f() }` would stop resolving. Covers functions and property accessors, top-level and member. |
+| an **extension receiver** (`fun T.f()`) | The extension-receiver role in `[KotlinSlotMetadata]` on the emitted leading positional parameter. The parameter name is only physical spelling and has no semantic role. Covers top-level and member functions and property accessors; companion extensions use their existing association carrier because they have no physical receiver slot. |
 | **reference-type nullability** (`String?`) | **.NET's own NRT** `[Nullable]`/`[NullableContext]` (§9) — readable by C# too |
 | `final`/`open`/`abstract` | **none** — ride .NET virtual-ness |
 | source visibility differing from CLR accessibility | `[KotlinTypeVisibility]` and `[KotlinCallableVisibility]` preserve Kotlin visibility independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
@@ -2030,7 +2030,8 @@ continuation genuinely IS `Continuation<Any>`, a resume result genuinely IS `Res
 ## 7c. `Nothing` is a CLR `object` return, and a call to one is TERMINATED where it stands (#197)
 
 `kotlin.Nothing` has no CLR analog — it is the type of an expression that never produces a value — so a
-`fun f(): Nothing` is emitted as a method returning `object`, with `[KotlinNothing]` on the return so a re-consuming
+`fun f(): Nothing` is emitted as a method returning `object`, with a Kotlin source type or a bottom flag in
+`[KotlinSlotMetadata]` on the return so a re-consuming
 DotKt module recovers the Kotlin classifier (§10). The return slot's source type and nullability still
 distinguish `Nothing?` from `Nothing`: a consumer can override a `Nothing?` return and execution can
 continue after the call returns null. Nothing on the CLR side records "this never returns", which matters
@@ -2548,7 +2549,7 @@ Arities 0..22 are the supported surface, and every one of them has exactly one d
 toward the arity, so the practical remedy is to group parameters into a class or pass them as a collection.
 
 **The limit is on delegates, so a `suspend` function type has no arity limit at all.** A suspend type is not a
-delegate: it lowers to an object carrier plus `[KotlinSuspendFunctionType]` (§4), which costs nothing per arity, so
+delegate: it lowers to an object carrier plus the suspend-function role in `[KotlinSlotMetadata]` (§4), which costs nothing per arity, so
 `suspend (…23 params…) -> R` — and `suspend R.(…22 params…) -> R`, receiver included — compiles, emits and
 runs exactly as a two-parameter one does, same-module and across a module boundary. Measured rather than
 assumed: across
@@ -2935,7 +2936,7 @@ invariant constructions is introduced to repair a disagreement. A CLR alias reta
 the extra implementation parameters do not alter the native CLR TypeDef's arity.
 
 The Kotlin surface survives through explicit metadata, which a re-consuming DotKt reader recombines:
-`[KotlinNullableGeneric]` carries the pre-erasure type node of a declaration SLOT, the ordinary `[Nullable(2)]` NRT
+the erased role in `[KotlinSlotMetadata]` carries the pre-erasure type node of a declaration SLOT, the ordinary `[Nullable(2)]` NRT
 byte carries the outer `?`, and `[KotlinSupertypes]` carries the type's pre-erasure supertype EDGES and the upper
 bounds of the type's OWN type parameters — the erased positions with no slot to hang a per-slot carrier on. Without
 that third one a consumer re-imports `class E : Sink<Int?>` as `Sink<Any?>` and `val s: Sink<Int?> = E()` stops
@@ -3140,7 +3141,7 @@ sibling slot may state it outright: with a real `Take(List<object>)` beside the 
 `override fun Take(xs: List<Int?>)` and `override fun Take(ys: List<Any?>)` emit the SAME CLR member. The first is
 the crossing's and is refused; the second fills the sibling and is accepted. They are told apart by the fact this
 erasure recorded on the declaration — at a position it moved, the parameter carries its pre-erasure Kotlin type on
-`[KotlinNullableGeneric]`. Letting the sibling's existence discharge the crossing instead accepted both, and the CLR
+the erased role in `[KotlinSlotMetadata]`. Letting the sibling's existence discharge the crossing instead accepted both, and the CLR
 then bound the emitted body to the `object` slot while a call through `Take(List<int?>)` ran the base
 implementation: a silently wrong answer, which is the outcome this refusal exists to prevent.
 
@@ -3192,7 +3193,7 @@ are true at once, so both are emitted:
 
 That graph is walked on **both sides of a module boundary**. A supertype declared in this compilation hands over its
 slot list; one declared in a *referenced* assembly — including the stdlib, which is where `kotlin.Comparable` lives —
-is read through the same `[KotlinNullableGeneric]` reader the argument axis uses, asked from the other end: every
+is read through the same slot metadata reader the argument axis uses, asked from the other end: every
 override that must fill a slot names its owner and member, so the question is what THAT member declares. The
 MethodImpl then names the CLR slot rather than the Kotlin member, which is how `compareTo` fills
 `System.IComparable.CompareTo`.
@@ -3206,7 +3207,7 @@ overload and make `IntSink().accept("s")` compile.
 The one position where the declaration still moves is a `T?` **nested** in a constructed generic: a base `Box<T?>`
 erases to `Box<object>`, and `Box<object>` and `Box<Nullable<int32>>` are unrelated invariant reified generics that no
 cast converts, so there is no forwarding body to write and the override's own `Box<Int?>` becomes `Box<object>`. Its
-Kotlin type rides `[KotlinNullableGeneric]`, so the surface still reads `Box<Int?>`.
+Kotlin type rides the erased role in `[KotlinSlotMetadata]`, so the surface still reads `Box<Int?>`.
 
 ### A covariant return keeps its narrow member and fills every referenced interface slot
 

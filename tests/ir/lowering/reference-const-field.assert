@@ -1,7 +1,7 @@
 # A metadata/reference build uses the physical CLR string slot and the Constant table without a type carrier
 # or executable initialization.
 +"name":"ANSWER","type":{"t":"fqn","name":"string"},"static":true,"readOnly":true,"constant":{"a":"text","value":"ok"}
-?any(.[] | .fields[]?; .name == "ANSWER" and all(.attrs[]?; .attr.name != "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"))
+?any(.[] | .fields[]?; .name == "ANSWER" and all(.attrs[]?; .attr.name != "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"))
 -"name":"ANSWER","type":{"t":"fqn","name":"kotlin.String"}
 -"init":{"k":"const"
 ?any(.[] | .fields[]?; ir_matches({"name":"NEGATIVE_ZERO","constant":{"a":"f32","bits":-2147483648}}))

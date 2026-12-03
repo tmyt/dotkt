@@ -277,6 +277,7 @@ static class Bir2Cir
                 ExistentialCaptureAlignment.SourceSelfTest();
                 ErasedElementValues.CaptureSourceSelfTest();
                 RoundtripMetadata.RuntimeLinkageSelfTest();
+                SlotMetadataCodecTests.Run();
                 RoundtripMetadata.TypeHeaderSelfTest();
                 RoundtripMetadata.SourceTypeAliasSelfTest();
                 SuspendLiveness.SourceSelfTest();
@@ -1460,7 +1461,10 @@ sealed class Pipeline
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
         RoundtripMetadata.PreferNativeSourceMethodNames(physicalDocuments);
         foreach (var root in physicalDocuments)
+        {
             RoundtripMetadata.FinalizeDeclarationIdentities(root, _options.SubstituteStdlibBuild);
+            RoundtripMetadata.FinalizeSlotMetadata(root);
+        }
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not

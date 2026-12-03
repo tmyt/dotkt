@@ -20,6 +20,7 @@ static class UnsafeCarrierInspector
         using var producerStream = File.OpenRead(producerPath);
         using var producerPe = new PEReader(producerStream);
         var producer = producerPe.GetMetadataReader();
+        var producerAttributes = new MetadataAttributes(producer);
 
         TypeDefinitionHandle Source(string name) => producer.TypeDefinitions.Single(handle =>
             Strip(Name(producer, handle)).Replace('+', '.') == name);
@@ -50,12 +51,8 @@ static class UnsafeCarrierInspector
             if (generic)
             {
                 Require(original.GetGenericParameters().Count == 2, ownerName + ": original method frame lost");
-                var parameter = slot.GetParameters().Select(producer.GetParameter)
-                    .Single(parameter => parameter.SequenceNumber == 1);
-                var sourceType = TypeFact(producer, parameter.GetCustomAttributes(), "KotlinType")!.Value;
-                Require(sourceType.GetProperty("t").GetString() == "tv"
-                    && sourceType.GetProperty("scope").GetString() == "method"
-                    && sourceType.GetProperty("i").GetInt32() == 0,
+                var parameter = slot.GetParameters().Single(handle => producer.GetParameter(handle).SequenceNumber == 1);
+                Require(producerAttributes.Slot(parameter)?.Exact is TypeNode.Tv { Scope: "method", I: 0 },
                     ownerName + ": opaque parameter lost its independent Kotlin source type");
             }
             var slotName = producer.GetString(slot.Name);
@@ -121,7 +118,7 @@ static class UnsafeCarrierInspector
             var name = "roundtrip.nc." + owner;
             var original = producer.GetTypeDefinition(Source(name)).GetMethods()
                 .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == member);
-            var identity = new MetadataAttributes(producer).DeclarationIdentity(original)!.Id;
+            var identity = producerAttributes.DeclarationIdentity(original)!.Id;
             VerifyPath(name, original, handle =>
             {
                 var fact = Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinSourceMethod");

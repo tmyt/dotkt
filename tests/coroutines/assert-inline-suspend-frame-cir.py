@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import type_payloads
+from carrier_inspection import slot_payloads, type_payloads
 
 
 def objects(node):
@@ -92,7 +92,7 @@ parameters = helper_declarations[0]["ctors"][0].get("params", [])
 if len(parameters) != 1 or helper.get("argTypes") != [parameters[0].get("type")]:
     raise SystemExit("CIR: helper application and its selected constructor disagree on the physical collector slot")
 semantic_collector = {"t": "fqn", "name": "CrossinlineGenericCollector", "args": [carrier_t]}
-if kotlin_type(parameters[0]) != semantic_collector:
+if list(slot_payloads([(parameters[0], "attrs", "Parameter")], sys.argv[2]).values()) != [semantic_collector]:
     raise SystemExit("CIR: helper constructor metadata lost caller method#1 to carrier type#0 renumbering")
 collector_slot = parameters[0]["type"]
 if collector_slot.get("t") != "fqn" or collector_slot.get("args"):

@@ -16,6 +16,7 @@
     <Compile Include="$(DotKtSharedIrDirectory)/NullableRepresentationFrame.cs" Link="NullableRepresentationFrame.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/BirJson.cs" Link="BirJson.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/BirCarrier.MessagePack.cs" Link="BirCarrier.MessagePack.cs" />
+    <Compile Include="$(DotKtSharedIrDirectory)/SlotMetadata.cs" Link="SlotMetadata.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/IrMessagePack.cs" Link="IrMessagePack.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/LiteralText.cs" Link="LiteralText.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/../dll2klib/MetadataAttributes.cs" Link="MetadataAttributes.cs" />

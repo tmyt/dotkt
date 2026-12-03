@@ -4,7 +4,7 @@ from carrier_inspection import metadata_attribute
 import json
 import sys
 from cir_operands import operand
-from carrier_inspection import type_payloads
+from carrier_inspection import slot_payloads
 
 
 def nodes(value):
@@ -18,16 +18,13 @@ def nodes(value):
 
 
 def payloads(method, name):
-    return [decoded_types[id(attribute)] if name == "KotlinType"
-            else metadata_attribute(attribute, method)
+    return [metadata_attribute(attribute, method)
             for attribute in method.get("attrs", [])
             if attribute.get("attr", {}).get("name")
             == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 
 
 producer, source, consumer = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:4]]
-decoded_types = type_payloads([node for node in nodes(producer) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[4])
 owner = "roundtrip.capturedgeneric.CapturedContextReader"
 selected = [node for node in nodes(source) if node.get("k") == "callInstance"
             and node.get("ownerType", {}).get("name") == owner + "`2"]
@@ -47,7 +44,8 @@ assert len(slots) == 1
 slot = slots[0]
 assert slot["name"] == method["name"] == "read" and len(slot["typeParams"]) == 2
 assert slot["params"][-1]["type"].get("name") in ("object", "System.Object")
-assert payloads(slot["params"][2], "KotlinType") == [{"t": "tv", "scope": "method", "i": 0}]
+assert list(slot_payloads([(slot["params"][2], "attrs", "Parameter")], sys.argv[4]).values()) == [
+    {"t": "tv", "scope": "method", "i": 0}]
 calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
          and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]
 assert len(calls) == 1

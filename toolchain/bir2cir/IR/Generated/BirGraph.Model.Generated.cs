@@ -274,6 +274,175 @@ internal sealed record BirRoundtripDeclarationIdentity : BirGraphValue
     }
 }
 
+internal sealed record BirPendingSlotMetadata : BirGraphValue
+{
+    public OptionalField<TypeNode> Exact { get; set; }
+    public OptionalField<TypeNode> SuspendFunction { get; set; }
+    public OptionalField<TypeNode> Erased { get; set; }
+    public OptionalField<int> Role { get; set; }
+    public OptionalField<int> ContextCount { get; set; }
+    public OptionalField<bool> Bottom { get; set; }
+    public OptionalField<bool> ReceiverFunction { get; set; }
+    public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
+    {
+        if (Exact.HasValue) { visit("exact", (TypeNode)Exact.Value); }
+        if (SuspendFunction.HasValue) { visit("suspendFunction", (TypeNode)SuspendFunction.Value); }
+        if (Erased.HasValue) { visit("erased", (TypeNode)Erased.Value); }
+    }
+    public override void RewriteOwnTypeFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
+    {
+        if (Exact.HasValue) Exact = OptionalField<TypeNode>.Of(rewrite("exact", BirGenericFrameRole.FrozenSourceFact, Exact.Value));
+        if (SuspendFunction.HasValue) SuspendFunction = OptionalField<TypeNode>.Of(rewrite("suspendFunction", BirGenericFrameRole.FrozenSourceFact, SuspendFunction.Value));
+        if (Erased.HasValue) Erased = OptionalField<TypeNode>.Of(rewrite("erased", BirGenericFrameRole.FrozenSourceFact, Erased.Value));
+    }
+    public override void RewriteOwnFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+        if (Exact.HasValue) Exact = OptionalField<TypeNode>.Of(rewrite("exact", BirGenericFrameRole.FrozenSourceFact, Exact.Value));
+        if (SuspendFunction.HasValue) SuspendFunction = OptionalField<TypeNode>.Of(rewrite("suspendFunction", BirGenericFrameRole.FrozenSourceFact, SuspendFunction.Value));
+        if (Erased.HasValue) Erased = OptionalField<TypeNode>.Of(rewrite("erased", BirGenericFrameRole.FrozenSourceFact, Erased.Value));
+    }
+    public override void RewritePhysicalFieldsInPlace(
+        Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,
+        Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
+        Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
+    {
+        if (Exact.HasValue) Exact = OptionalField<TypeNode>.Of(type("exact", BirPhysicalTypeRole.Structural, Exact.Value));
+        if (SuspendFunction.HasValue) SuspendFunction = OptionalField<TypeNode>.Of(type("suspendFunction", BirPhysicalTypeRole.Structural, SuspendFunction.Value));
+        if (Erased.HasValue) Erased = OptionalField<TypeNode>.Of(type("erased", BirPhysicalTypeRole.Structural, Erased.Value));
+    }
+    public override void VisitStringFields(Action<string> visit)
+    {
+        if (Exact.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Exact.Value, visit); }
+        if (SuspendFunction.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)SuspendFunction.Value, visit); }
+        if (Erased.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Erased.Value, visit); }
+    }
+    public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
+    {
+        if (Exact.HasValue) { BirGraphNameFields.VisitType((TypeNode)Exact.Value, visit); }
+        if (SuspendFunction.HasValue) { BirGraphNameFields.VisitType((TypeNode)SuspendFunction.Value, visit); }
+        if (Erased.HasValue) { BirGraphNameFields.VisitType((TypeNode)Erased.Value, visit); }
+    }
+    public override void VisitChildren(Action<BirGraphValue> visit)
+    {
+    }
+    public override void VisitChildSlots(Action<BirGraphSlot> visit)
+    {
+    }
+    public override void VisitOwnChildSlots(
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+    }
+    public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
+    {
+    };
+    public override BirGraphValue DeepClone() => this with
+    {
+        Exact = Exact.HasValue ? OptionalField<TypeNode>.Of(CopyType(Exact.Value)) : Exact,
+        SuspendFunction = SuspendFunction.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFunction.Value)) : SuspendFunction,
+        Erased = Erased.HasValue ? OptionalField<TypeNode>.Of(CopyType(Erased.Value)) : Erased,
+    };
+    public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
+    {
+        var result = this with
+        {
+            Exact = Exact.HasValue ? OptionalField<TypeNode>.Of(CopyType(Exact.Value)) : Exact,
+            SuspendFunction = SuspendFunction.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFunction.Value)) : SuspendFunction,
+            Erased = Erased.HasValue ? OptionalField<TypeNode>.Of(CopyType(Erased.Value)) : Erased,
+        };
+        born(this, result);
+        return result;
+    }
+    public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
+    {
+        Exact = Exact.HasValue ? OptionalField<TypeNode>.Of(rewrite(Exact.Value)) : Exact,
+        SuspendFunction = SuspendFunction.HasValue ? OptionalField<TypeNode>.Of(rewrite(SuspendFunction.Value)) : SuspendFunction,
+        Erased = Erased.HasValue ? OptionalField<TypeNode>.Of(rewrite(Erased.Value)) : Erased,
+    };
+    public override BirGraphValue RewriteGenericFrame(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
+    {
+        Exact = Exact.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, Exact.Value)) : Exact,
+        SuspendFunction = SuspendFunction.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFunction.Value)) : SuspendFunction,
+        Erased = Erased.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, Erased.Value)) : Erased,
+    };
+    public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
+    {
+        if (Exact.HasValue) Exact = OptionalField<TypeNode>.Of(rewrite(Exact.Value));
+        if (SuspendFunction.HasValue) SuspendFunction = OptionalField<TypeNode>.Of(rewrite(SuspendFunction.Value));
+        if (Erased.HasValue) Erased = OptionalField<TypeNode>.Of(rewrite(Erased.Value));
+    }
+    public override void VisitGenericFrame(
+        Action<BirGenericFrameRole, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+        if (Exact.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)Exact.Value); }
+        if (SuspendFunction.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFunction.Value); }
+        if (Erased.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)Erased.Value); }
+    }
+    public override void RewriteGenericFrameInPlace(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+        if (Exact.HasValue) { Exact = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, Exact.Value)); }
+        if (SuspendFunction.HasValue) { SuspendFunction = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFunction.Value)); }
+        if (Erased.HasValue) { Erased = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, Erased.Value)); }
+    }
+    public override void RewriteRepresentationInPlace(
+        Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
+    {
+        if (Exact.HasValue) { Exact = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, Exact.Value)); }
+        if (SuspendFunction.HasValue) { SuspendFunction = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, SuspendFunction.Value)); }
+        if (Erased.HasValue) { Erased = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, Erased.Value)); }
+    }
+    public override void RewriteOwnershipInPlace(
+        Func<BirOwnershipRole, TypeNode, TypeNode> type,
+        Action<BirOwnershipRole, BirGraphValue> child)
+    {
+        if (Exact.HasValue) { Exact = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Exact.Value)); }
+        if (SuspendFunction.HasValue) { SuspendFunction = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, SuspendFunction.Value)); }
+        if (Erased.HasValue) { Erased = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Erased.Value)); }
+    }
+    public override bool StructurallyEquals(BirGraphValue other)
+        => other is BirPendingSlotMetadata value
+            && EqualField(Exact, value.Exact, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(SuspendFunction, value.SuspendFunction, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(Erased, value.Erased, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(Role, value.Role, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(ContextCount, value.ContextCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(Bottom, value.Bottom, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(ReceiverFunction, value.ReceiverFunction, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
+    public override void WriteJson(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        WriteOptional(writer, "exact", Exact, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "suspendFunction", SuspendFunction, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "erased", Erased, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "role", Role, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "contextCount", ContextCount, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "bottom", Bottom, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "receiverFunction", ReceiverFunction, (writer, value) => { writer.WriteBooleanValue(value); });
+        writer.WriteEndObject();
+    }
+    public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
+    {
+        var result = new JsonObject();
+        if (Exact.IsPresent) result["exact"] = Exact.IsNull ? null : TypeNode.Write(Exact.Value);
+        if (SuspendFunction.IsPresent) result["suspendFunction"] = SuspendFunction.IsNull ? null : TypeNode.Write(SuspendFunction.Value);
+        if (Erased.IsPresent) result["erased"] = Erased.IsNull ? null : TypeNode.Write(Erased.Value);
+        if (Role.IsPresent) result["role"] = Role.IsNull ? null : JsonValue.Create(Role.Value);
+        if (ContextCount.IsPresent) result["contextCount"] = ContextCount.IsNull ? null : JsonValue.Create(ContextCount.Value);
+        if (Bottom.IsPresent) result["bottom"] = Bottom.IsNull ? null : JsonValue.Create(Bottom.Value);
+        if (ReceiverFunction.IsPresent) result["receiverFunction"] = ReceiverFunction.IsNull ? null : JsonValue.Create(ReceiverFunction.Value);
+        projected?.Invoke(this, result);
+        return result;
+    }
+}
+
 internal sealed record BirInnerConstructorFactory : BirGraphValue
 {
     public OptionalField<string> Inner { get; set; }
@@ -11288,6 +11457,7 @@ internal sealed record BirParameter : BirGraphValue
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
+    public OptionalField<BirPendingSlotMetadata> RoundtripSlot { get; set; }
     public OptionalField<TypeNode> FunctionSignatureType { get; set; }
     public OptionalField<TypeNode> KotlinType { get; set; }
     public OptionalField<TypeNode> NullableGeneric { get; set; }
@@ -11325,6 +11495,7 @@ internal sealed record BirParameter : BirGraphValue
         if (DefaultBir.HasValue) { visit("defaultBir", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)DefaultBir.Value!, replacement => DefaultBir = OptionalField<BirDefaultBody>.Of((BirDefaultBody)replacement))); }
         if (SharedCellType.HasValue) SharedCellType = OptionalField<TypeNode>.Of(rewrite("sharedCellType", BirGenericFrameRole.Lexical, SharedCellType.Value));
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit("roundtripSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (FunctionSignatureType.HasValue) FunctionSignatureType = OptionalField<TypeNode>.Of(rewrite("functionSignatureType", BirGenericFrameRole.Lexical, FunctionSignatureType.Value));
         if (NominalParameterSignatureIdentity.HasValue) NominalParameterSignatureIdentity = OptionalField<TypeNode>.Of(rewrite("nominalParameterSignatureIdentity", BirGenericFrameRole.Lexical, NominalParameterSignatureIdentity.Value));
         if (GenericParameterSignatureBounds.HasValue) GenericParameterSignatureBounds = OptionalField<TypeNode[]>.Of(GenericParameterSignatureBounds.Value.Select(item0 => rewrite("genericParameterSignatureBounds", BirGenericFrameRole.Lexical, item0)).ToArray());
@@ -11341,6 +11512,7 @@ internal sealed record BirParameter : BirGraphValue
         if (DefaultBir.HasValue) { child("defaultBir", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)DefaultBir.Value!, replacement => DefaultBir = OptionalField<BirDefaultBody>.Of((BirDefaultBody)replacement))); }
         if (SharedCellType.HasValue) SharedCellType = OptionalField<TypeNode>.Of(type("sharedCellType", BirPhysicalTypeRole.Structural, SharedCellType.Value));
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; child("attrs", BirPhysicalTypeRole.Attributes, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { child("roundtripSlot", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (FunctionSignatureType.HasValue) FunctionSignatureType = OptionalField<TypeNode>.Of(type("functionSignatureType", BirPhysicalTypeRole.Value, FunctionSignatureType.Value));
         if (NominalParameterSignatureIdentity.HasValue) NominalParameterSignatureIdentity = OptionalField<TypeNode>.Of(type("nominalParameterSignatureIdentity", BirPhysicalTypeRole.Structural, NominalParameterSignatureIdentity.Value));
         if (GenericParameterSignatureBounds.HasValue) GenericParameterSignatureBounds = OptionalField<TypeNode[]>.Of(vector("genericParameterSignatureBounds", BirPhysicalTypeRole.Structural, GenericParameterSignatureBounds.Value));
@@ -11380,6 +11552,7 @@ internal sealed record BirParameter : BirGraphValue
         if (Default.HasValue) { visit((BirGraphValue)Default.Value); }
         if (DefaultBir.HasValue) { visit((BirGraphValue)DefaultBir.Value); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { visit((BirGraphValue)item0); } }
+        if (RoundtripSlot.HasValue) { visit((BirGraphValue)RoundtripSlot.Value); }
     }
     public override void VisitChildSlots(Action<BirGraphSlot> visit)
     {
@@ -11387,6 +11560,7 @@ internal sealed record BirParameter : BirGraphValue
         if (Default.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Default.Value!, replacement => Default = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (DefaultBir.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)DefaultBir.Value!, replacement => DefaultBir = OptionalField<BirDefaultBody>.Of((BirDefaultBody)replacement))); }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
     }
     public override void VisitOwnChildSlots(
         Action<string, BirGenericFrameRole, BirGraphSlot> visit)
@@ -11395,6 +11569,7 @@ internal sealed record BirParameter : BirGraphValue
         if (Default.HasValue) { visit("default", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Default.Value!, replacement => Default = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (DefaultBir.HasValue) { visit("defaultBir", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)DefaultBir.Value!, replacement => DefaultBir = OptionalField<BirDefaultBody>.Of((BirDefaultBody)replacement))); }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit("roundtripSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
     }
     public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
     {
@@ -11402,6 +11577,7 @@ internal sealed record BirParameter : BirGraphValue
         Default = Default.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)rewrite((BirGraphValue)Default.Value)) : Default,
         DefaultBir = DefaultBir.HasValue ? OptionalField<BirDefaultBody>.Of((BirDefaultBody)rewrite((BirGraphValue)DefaultBir.Value)) : DefaultBir,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)rewrite((BirGraphValue)item0)).ToArray()) : Attrs,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)rewrite((BirGraphValue)RoundtripSlot.Value)) : RoundtripSlot,
     };
     public override BirGraphValue DeepClone() => this with
     {
@@ -11412,6 +11588,7 @@ internal sealed record BirParameter : BirGraphValue
         SharedCellType = SharedCellType.HasValue ? OptionalField<TypeNode>.Of(CopyType(SharedCellType.Value)) : SharedCellType,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripSlot.Value).DeepClone()) : RoundtripSlot,
         FunctionSignatureType = FunctionSignatureType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FunctionSignatureType.Value)) : FunctionSignatureType,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
@@ -11431,6 +11608,7 @@ internal sealed record BirParameter : BirGraphValue
             SharedCellType = SharedCellType.HasValue ? OptionalField<TypeNode>.Of(CopyType(SharedCellType.Value)) : SharedCellType,
             Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
+            RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripSlot.Value).DeepClone(born)) : RoundtripSlot,
             FunctionSignatureType = FunctionSignatureType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FunctionSignatureType.Value)) : FunctionSignatureType,
             KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
             NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
@@ -11462,6 +11640,7 @@ internal sealed record BirParameter : BirGraphValue
         SharedCellType = SharedCellType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SharedCellType.Value)) : SharedCellType,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value)) : RoundtripSlot,
         FunctionSignatureType = FunctionSignatureType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FunctionSignatureType.Value)) : FunctionSignatureType,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)) : NullableGeneric,
@@ -11489,6 +11668,7 @@ internal sealed record BirParameter : BirGraphValue
         if (SharedCellType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)SharedCellType.Value); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value); }
         if (FunctionSignatureType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)FunctionSignatureType.Value); }
         if (KotlinType.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)KotlinType.Value); }
         if (NullableGeneric.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)NullableGeneric.Value); }
@@ -11507,6 +11687,7 @@ internal sealed record BirParameter : BirGraphValue
         if (SharedCellType.HasValue) { SharedCellType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SharedCellType.Value)); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value); }
         if (FunctionSignatureType.HasValue) { FunctionSignatureType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FunctionSignatureType.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)); }
@@ -11524,6 +11705,7 @@ internal sealed record BirParameter : BirGraphValue
         if (DefaultBir.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)DefaultBir.Value); }
         if (SharedCellType.HasValue) { SharedCellType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, SharedCellType.Value)); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Attributes, (BirGraphValue)item0); } }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, (BirGraphValue)RoundtripSlot.Value); }
         if (FunctionSignatureType.HasValue) { FunctionSignatureType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, FunctionSignatureType.Value)); }
         if (NominalParameterSignatureIdentity.HasValue) { NominalParameterSignatureIdentity = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, NominalParameterSignatureIdentity.Value)); }
         if (GenericParameterSignatureBounds.HasValue) { GenericParameterSignatureBounds = OptionalField<TypeNode[]>.Of(GenericParameterSignatureBounds.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
@@ -11540,6 +11722,7 @@ internal sealed record BirParameter : BirGraphValue
         if (SharedCellType.HasValue) { SharedCellType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, SharedCellType.Value)); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
+        if (RoundtripSlot.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)RoundtripSlot.Value); }
         if (FunctionSignatureType.HasValue) { FunctionSignatureType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, FunctionSignatureType.Value)); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, NullableGeneric.Value)); }
@@ -11560,6 +11743,7 @@ internal sealed record BirParameter : BirGraphValue
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(RoundtripSlot, value.RoundtripSlot, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(FunctionSignatureType, value.FunctionSignatureType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(KotlinType, value.KotlinType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(NullableGeneric, value.NullableGeneric, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -11581,6 +11765,7 @@ internal sealed record BirParameter : BirGraphValue
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "roundtripSlot", RoundtripSlot, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "functionSignatureType", FunctionSignatureType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "kotlinType", KotlinType, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "nullableGeneric", NullableGeneric, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -11604,6 +11789,7 @@ internal sealed record BirParameter : BirGraphValue
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
+        if (RoundtripSlot.IsPresent) result["roundtripSlot"] = RoundtripSlot.IsNull ? null : ((BirGraphValue)RoundtripSlot.Value).ToDom(projected);
         if (FunctionSignatureType.IsPresent) result["functionSignatureType"] = FunctionSignatureType.IsNull ? null : TypeNode.Write(FunctionSignatureType.Value);
         if (KotlinType.IsPresent) result["kotlinType"] = KotlinType.IsNull ? null : JsonValue.Create(TypeNode.ToJson(KotlinType.Value));
         if (NullableGeneric.IsPresent) result["nullableGeneric"] = NullableGeneric.IsNull ? null : JsonValue.Create(TypeNode.ToJson(NullableGeneric.Value));
@@ -12228,6 +12414,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<BirRoundtripDeclarationIdentity> RoundtripDeclarationIdentity { get; set; }
     public OptionalField<SourceBoundsSnapshot> RoundtripMethodBounds { get; set; }
+    public OptionalField<BirPendingSlotMetadata> RoundtripReturnSlot { get; set; }
     public OptionalField<bool> RoundtripSuspend { get; set; }
     public OptionalField<BirInnerConstructorFactory> ExistentialInnerConstructorFactory { get; set; }
     public OptionalField<int[]> SemanticReifiedIndices { get; set; }
@@ -12331,6 +12518,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (InheritedImplementation.HasValue) { visit("inheritedImplementation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedImplementation.Value!, replacement => InheritedImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
         if (_syntheticTypeArgs.HasValue) _syntheticTypeArgs = OptionalField<TypeNode[]>.Of(_syntheticTypeArgs.Value.Select(item0 => rewrite("_syntheticTypeArgs", BirGenericFrameRole.SyntheticApplication, item0)).ToArray());
         if (RoundtripDeclarationIdentity.HasValue) { visit("roundtripDeclarationIdentity", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripDeclarationIdentity.Value!, replacement => RoundtripDeclarationIdentity = OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)replacement))); }
+        if (RoundtripReturnSlot.HasValue) { visit("roundtripReturnSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripReturnSlot.Value!, replacement => RoundtripReturnSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (ExistentialInnerConstructorFactory.HasValue) { visit("existentialInnerConstructorFactory", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)ExistentialInnerConstructorFactory.Value!, replacement => ExistentialInnerConstructorFactory = OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)replacement))); }
         if (SuspendTaskResult.HasValue) SuspendTaskResult = OptionalField<TypeNode>.Of(rewrite("suspendTaskResult", BirGenericFrameRole.Lexical, SuspendTaskResult.Value));
         if (SuspendSourceParams.HasValue) SuspendSourceParams = OptionalField<TypeNode[]>.Of(SuspendSourceParams.Value.Select(item0 => rewrite("suspendSourceParams", BirGenericFrameRole.FrozenSourceFact, item0)).ToArray());
@@ -12361,6 +12549,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (Pos.HasValue) { child("pos", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
         if (_syntheticTypeArgs.HasValue) _syntheticTypeArgs = OptionalField<TypeNode[]>.Of(vector("_syntheticTypeArgs", BirPhysicalTypeRole.Structural, _syntheticTypeArgs.Value));
         if (RoundtripDeclarationIdentity.HasValue) { child("roundtripDeclarationIdentity", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)RoundtripDeclarationIdentity.Value!, replacement => RoundtripDeclarationIdentity = OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)replacement))); }
+        if (RoundtripReturnSlot.HasValue) { child("roundtripReturnSlot", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)RoundtripReturnSlot.Value!, replacement => RoundtripReturnSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (ExistentialInnerConstructorFactory.HasValue) { child("existentialInnerConstructorFactory", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)ExistentialInnerConstructorFactory.Value!, replacement => ExistentialInnerConstructorFactory = OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)replacement))); }
         if (PendingOverrideOwner.HasValue) PendingOverrideOwner = OptionalField<TypeNode>.Of(type("pendingOverrideOwner", BirPhysicalTypeRole.Structural, PendingOverrideOwner.Value));
         if (PendingOverrideReturn.HasValue) PendingOverrideReturn = OptionalField<TypeNode>.Of(type("pendingOverrideReturn", BirPhysicalTypeRole.Structural, PendingOverrideReturn.Value));
@@ -12445,6 +12634,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (Pos.HasValue) { visit((BirGraphValue)Pos.Value); }
         if (InheritedImplementation.HasValue) { visit((BirGraphValue)InheritedImplementation.Value); }
         if (RoundtripDeclarationIdentity.HasValue) { visit((BirGraphValue)RoundtripDeclarationIdentity.Value); }
+        if (RoundtripReturnSlot.HasValue) { visit((BirGraphValue)RoundtripReturnSlot.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { visit((BirGraphValue)ExistentialInnerConstructorFactory.Value); }
         if (KotlinPropertyAccessorCarrier.HasValue) { visit((BirGraphValue)KotlinPropertyAccessorCarrier.Value); }
         if (RetAttrs.HasValue) { foreach (var item0 in RetAttrs.Value) { visit((BirGraphValue)item0); } }
@@ -12465,6 +12655,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (Pos.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
         if (InheritedImplementation.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)InheritedImplementation.Value!, replacement => InheritedImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
         if (RoundtripDeclarationIdentity.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)RoundtripDeclarationIdentity.Value!, replacement => RoundtripDeclarationIdentity = OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)replacement))); }
+        if (RoundtripReturnSlot.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)RoundtripReturnSlot.Value!, replacement => RoundtripReturnSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (ExistentialInnerConstructorFactory.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)ExistentialInnerConstructorFactory.Value!, replacement => ExistentialInnerConstructorFactory = OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)replacement))); }
         if (KotlinPropertyAccessorCarrier.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)KotlinPropertyAccessorCarrier.Value!, replacement => KotlinPropertyAccessorCarrier = OptionalField<EventPropertySourceFacts>.Of((EventPropertySourceFacts)replacement))); }
         if (RetAttrs.HasValue) { for (var index0 = 0; index0 < RetAttrs.Value.Length; index0++) { var at0 = index0; var child0 = RetAttrs.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)RetAttrs.Value[at0]!, replacement => RetAttrs.Value[at0] = (BirAttribute)replacement)); } }
@@ -12486,6 +12677,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (Pos.HasValue) { visit("pos", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
         if (InheritedImplementation.HasValue) { visit("inheritedImplementation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedImplementation.Value!, replacement => InheritedImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
         if (RoundtripDeclarationIdentity.HasValue) { visit("roundtripDeclarationIdentity", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripDeclarationIdentity.Value!, replacement => RoundtripDeclarationIdentity = OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)replacement))); }
+        if (RoundtripReturnSlot.HasValue) { visit("roundtripReturnSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripReturnSlot.Value!, replacement => RoundtripReturnSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (ExistentialInnerConstructorFactory.HasValue) { visit("existentialInnerConstructorFactory", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)ExistentialInnerConstructorFactory.Value!, replacement => ExistentialInnerConstructorFactory = OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)replacement))); }
         if (KotlinPropertyAccessorCarrier.HasValue) { visit("kotlinPropertyAccessorCarrier", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)KotlinPropertyAccessorCarrier.Value!, replacement => KotlinPropertyAccessorCarrier = OptionalField<EventPropertySourceFacts>.Of((EventPropertySourceFacts)replacement))); }
         if (RetAttrs.HasValue) { for (var index0 = 0; index0 < RetAttrs.Value.Length; index0++) { var at0 = index0; var child0 = RetAttrs.Value[at0]; visit("retAttrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)RetAttrs.Value[at0]!, replacement => RetAttrs.Value[at0] = (BirAttribute)replacement)); } }
@@ -12512,6 +12704,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (Pos.HasValue) { child("pos", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
         if (InheritedImplementation.HasValue) { child("inheritedImplementation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedImplementation.Value!, replacement => InheritedImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
         if (RoundtripDeclarationIdentity.HasValue) { child("roundtripDeclarationIdentity", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripDeclarationIdentity.Value!, replacement => RoundtripDeclarationIdentity = OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)replacement))); }
+        if (RoundtripReturnSlot.HasValue) { child("roundtripReturnSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripReturnSlot.Value!, replacement => RoundtripReturnSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (ExistentialInnerConstructorFactory.HasValue) { child("existentialInnerConstructorFactory", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)ExistentialInnerConstructorFactory.Value!, replacement => ExistentialInnerConstructorFactory = OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)replacement))); }
         if (KotlinPropertyAccessorCarrier.HasValue) { child("kotlinPropertyAccessorCarrier", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)KotlinPropertyAccessorCarrier.Value!, replacement => KotlinPropertyAccessorCarrier = OptionalField<EventPropertySourceFacts>.Of((EventPropertySourceFacts)replacement))); }
         if (RetAttrs.HasValue) { for (var index0 = 0; index0 < RetAttrs.Value.Length; index0++) { var at0 = index0; var child0 = RetAttrs.Value[at0]; child("retAttrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)RetAttrs.Value[at0]!, replacement => RetAttrs.Value[at0] = (BirAttribute)replacement)); } }
@@ -12535,6 +12728,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         Pos = Pos.HasValue ? OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)rewrite((BirGraphValue)Pos.Value)) : Pos,
         InheritedImplementation = InheritedImplementation.HasValue ? OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)rewrite((BirGraphValue)InheritedImplementation.Value)) : InheritedImplementation,
         RoundtripDeclarationIdentity = RoundtripDeclarationIdentity.HasValue ? OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)rewrite((BirGraphValue)RoundtripDeclarationIdentity.Value)) : RoundtripDeclarationIdentity,
+        RoundtripReturnSlot = RoundtripReturnSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)rewrite((BirGraphValue)RoundtripReturnSlot.Value)) : RoundtripReturnSlot,
         ExistentialInnerConstructorFactory = ExistentialInnerConstructorFactory.HasValue ? OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)rewrite((BirGraphValue)ExistentialInnerConstructorFactory.Value)) : ExistentialInnerConstructorFactory,
         KotlinPropertyAccessorCarrier = KotlinPropertyAccessorCarrier.HasValue ? OptionalField<EventPropertySourceFacts>.Of((EventPropertySourceFacts)rewrite((BirGraphValue)KotlinPropertyAccessorCarrier.Value)) : KotlinPropertyAccessorCarrier,
         RetAttrs = RetAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(RetAttrs.Value.Select(item0 => (BirAttribute)rewrite((BirGraphValue)item0)).ToArray()) : RetAttrs,
@@ -12560,6 +12754,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         _syntheticTypeArgs = _syntheticTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(_syntheticTypeArgs.Value.Select(item0 => CopyType(item0)).ToArray()) : _syntheticTypeArgs,
         RetSuspendFnTypePre = RetSuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(RetSuspendFnTypePre.Value)) : RetSuspendFnTypePre,
         RoundtripDeclarationIdentity = RoundtripDeclarationIdentity.HasValue ? OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)((BirGraphValue)RoundtripDeclarationIdentity.Value).DeepClone()) : RoundtripDeclarationIdentity,
+        RoundtripReturnSlot = RoundtripReturnSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripReturnSlot.Value).DeepClone()) : RoundtripReturnSlot,
         ExistentialInnerConstructorFactory = ExistentialInnerConstructorFactory.HasValue ? OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)((BirGraphValue)ExistentialInnerConstructorFactory.Value).DeepClone()) : ExistentialInnerConstructorFactory,
         SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
         NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
@@ -12603,6 +12798,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             _syntheticTypeArgs = _syntheticTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(_syntheticTypeArgs.Value.Select(item0 => CopyType(item0)).ToArray()) : _syntheticTypeArgs,
             RetSuspendFnTypePre = RetSuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(RetSuspendFnTypePre.Value)) : RetSuspendFnTypePre,
             RoundtripDeclarationIdentity = RoundtripDeclarationIdentity.HasValue ? OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)((BirGraphValue)RoundtripDeclarationIdentity.Value).DeepClone(born)) : RoundtripDeclarationIdentity,
+            RoundtripReturnSlot = RoundtripReturnSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripReturnSlot.Value).DeepClone(born)) : RoundtripReturnSlot,
             ExistentialInnerConstructorFactory = ExistentialInnerConstructorFactory.HasValue ? OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)((BirGraphValue)ExistentialInnerConstructorFactory.Value).DeepClone(born)) : ExistentialInnerConstructorFactory,
             SemanticReifiedIndices = SemanticReifiedIndices.HasValue ? OptionalField<int[]>.Of(SemanticReifiedIndices.Value.Select(item0 => item0).ToArray()) : SemanticReifiedIndices,
             NullableWitnessIndices = NullableWitnessIndices.HasValue ? OptionalField<int[]>.Of(NullableWitnessIndices.Value.Select(item0 => item0).ToArray()) : NullableWitnessIndices,
@@ -12661,6 +12857,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         _syntheticTypeArgs = _syntheticTypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(_syntheticTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.SyntheticApplication, item0)).ToArray()) : _syntheticTypeArgs,
         RetSuspendFnTypePre = RetSuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, RetSuspendFnTypePre.Value)) : RetSuspendFnTypePre,
         RoundtripDeclarationIdentity = RoundtripDeclarationIdentity.HasValue ? OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripDeclarationIdentity.Value)) : RoundtripDeclarationIdentity,
+        RoundtripReturnSlot = RoundtripReturnSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripReturnSlot.Value)) : RoundtripReturnSlot,
         ExistentialInnerConstructorFactory = ExistentialInnerConstructorFactory.HasValue ? OptionalField<BirInnerConstructorFactory>.Of((BirInnerConstructorFactory)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)ExistentialInnerConstructorFactory.Value)) : ExistentialInnerConstructorFactory,
         SuspendResult = SuspendResult.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendResult.Value)) : SuspendResult,
         SuspendTaskResult = SuspendTaskResult.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendTaskResult.Value)) : SuspendTaskResult,
@@ -12710,6 +12907,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (_syntheticTypeArgs.HasValue) { foreach (var item0 in _syntheticTypeArgs.Value) { type(BirGenericFrameRole.SyntheticApplication, (TypeNode)item0); } }
         if (RetSuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)RetSuspendFnTypePre.Value); }
         if (RoundtripDeclarationIdentity.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripDeclarationIdentity.Value); }
+        if (RoundtripReturnSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripReturnSlot.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)ExistentialInnerConstructorFactory.Value); }
         if (SuspendResult.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendResult.Value); }
         if (SuspendTaskResult.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)SuspendTaskResult.Value); }
@@ -12747,6 +12945,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (_syntheticTypeArgs.HasValue) { _syntheticTypeArgs = OptionalField<TypeNode[]>.Of(_syntheticTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.SyntheticApplication, item0)).ToArray()); }
         if (RetSuspendFnTypePre.HasValue) { RetSuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, RetSuspendFnTypePre.Value)); }
         if (RoundtripDeclarationIdentity.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripDeclarationIdentity.Value); }
+        if (RoundtripReturnSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripReturnSlot.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)ExistentialInnerConstructorFactory.Value); }
         if (SuspendResult.HasValue) { SuspendResult = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendResult.Value)); }
         if (SuspendTaskResult.HasValue) { SuspendTaskResult = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendTaskResult.Value)); }
@@ -12782,6 +12981,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (InheritedImplementation.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.InheritedImplementation, (BirGraphValue)InheritedImplementation.Value); }
         if (_syntheticTypeArgs.HasValue) { _syntheticTypeArgs = OptionalField<TypeNode[]>.Of(_syntheticTypeArgs.Value.Select(item0 => type(BirGenericFrameRole.SyntheticApplication, BirRepresentationRole.Lexical, item0)).ToArray()); }
         if (RoundtripDeclarationIdentity.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, (BirGraphValue)RoundtripDeclarationIdentity.Value); }
+        if (RoundtripReturnSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, (BirGraphValue)RoundtripReturnSlot.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, (BirGraphValue)ExistentialInnerConstructorFactory.Value); }
         if (SuspendTaskResult.HasValue) { SuspendTaskResult = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Return, SuspendTaskResult.Value)); }
         if (SuspendSourceParams.HasValue) { SuspendSourceParams = OptionalField<TypeNode[]>.Of(SuspendSourceParams.Value.Select(item0 => type(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, item0)).ToArray()); }
@@ -12815,6 +13015,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (_syntheticTypeArgs.HasValue) { _syntheticTypeArgs = OptionalField<TypeNode[]>.Of(_syntheticTypeArgs.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
         if (RetSuspendFnTypePre.HasValue) { RetSuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, RetSuspendFnTypePre.Value)); }
         if (RoundtripDeclarationIdentity.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)RoundtripDeclarationIdentity.Value); }
+        if (RoundtripReturnSlot.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)RoundtripReturnSlot.Value); }
         if (ExistentialInnerConstructorFactory.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)ExistentialInnerConstructorFactory.Value); }
         if (SuspendResult.HasValue) { SuspendResult = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendResult.Value)); }
         if (SuspendTaskResult.HasValue) { SuspendTaskResult = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, SuspendTaskResult.Value)); }
@@ -12879,6 +13080,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(RoundtripDeclarationIdentity, value.RoundtripDeclarationIdentity, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(RoundtripMethodBounds, value.RoundtripMethodBounds, (left, right) => left.FrozenText == right.FrozenText)
+            && EqualField(RoundtripReturnSlot, value.RoundtripReturnSlot, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(RoundtripSuspend, value.RoundtripSuspend, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(ExistentialInnerConstructorFactory, value.ExistentialInnerConstructorFactory, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(SemanticReifiedIndices, value.SemanticReifiedIndices, (left, right) => EqualItems(left, right, (left0, right0) => EqualityComparer<int>.Default.Equals(left0, right0)))
@@ -12975,6 +13177,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "roundtripDeclarationIdentity", RoundtripDeclarationIdentity, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "roundtripMethodBounds", RoundtripMethodBounds, (writer, value) => { SourceBoundsSnapshot.Write(writer, value); });
+        WriteOptional(writer, "roundtripReturnSlot", RoundtripReturnSlot, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "roundtripSuspend", RoundtripSuspend, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "existentialInnerConstructorFactory", ExistentialInnerConstructorFactory, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "semanticReifiedIndices", SemanticReifiedIndices, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { writer.WriteNumberValue(item0); } writer.WriteEndArray(); });
@@ -13073,6 +13276,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (RoundtripDeclarationIdentity.IsPresent) result["roundtripDeclarationIdentity"] = RoundtripDeclarationIdentity.IsNull ? null : ((BirGraphValue)RoundtripDeclarationIdentity.Value).ToDom(projected);
         if (RoundtripMethodBounds.IsPresent) result["roundtripMethodBounds"] = RoundtripMethodBounds.IsNull ? null : SourceBoundsSnapshot.ToDom(RoundtripMethodBounds.Value);
+        if (RoundtripReturnSlot.IsPresent) result["roundtripReturnSlot"] = RoundtripReturnSlot.IsNull ? null : ((BirGraphValue)RoundtripReturnSlot.Value).ToDom(projected);
         if (RoundtripSuspend.IsPresent) result["roundtripSuspend"] = RoundtripSuspend.IsNull ? null : JsonValue.Create(RoundtripSuspend.Value);
         if (ExistentialInnerConstructorFactory.IsPresent) result["existentialInnerConstructorFactory"] = ExistentialInnerConstructorFactory.IsNull ? null : ((BirGraphValue)ExistentialInnerConstructorFactory.Value).ToDom(projected);
         if (SemanticReifiedIndices.IsPresent) result["semanticReifiedIndices"] = SemanticReifiedIndices.IsNull ? null : new JsonArray(SemanticReifiedIndices.Value.Select(item0 => (JsonNode?)(JsonValue.Create(item0))).ToArray());
@@ -13512,6 +13716,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<string> AnnotationBackingRole { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
+    public OptionalField<BirPendingSlotMetadata> RoundtripSlot { get; set; }
     public OptionalField<bool> _nativeLocation { get; set; }
     public OptionalField<BirLiteral> Constant { get; set; }
     public OptionalField<TypeNode> KotlinType { get; set; }
@@ -13539,6 +13744,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (Init.HasValue) { visit("init", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Init.Value!, replacement => Init = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
         if (CompanionPropertyAttrs.HasValue) { for (var index0 = 0; index0 < CompanionPropertyAttrs.Value.Length; index0++) { var at0 = index0; var child0 = CompanionPropertyAttrs.Value[at0]; visit("companionPropertyAttrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)CompanionPropertyAttrs.Value[at0]!, replacement => CompanionPropertyAttrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit("roundtripSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (SuspendFnType.HasValue) SuspendFnType = OptionalField<TypeNode>.Of(rewrite("suspendFnType", BirGenericFrameRole.Lexical, SuspendFnType.Value));
         if (Pos.HasValue) { visit("pos", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
     }
@@ -13551,6 +13757,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (Init.HasValue) { child("init", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Init.Value!, replacement => Init = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; child("attrs", BirPhysicalTypeRole.Attributes, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
         if (CompanionPropertyAttrs.HasValue) { for (var index0 = 0; index0 < CompanionPropertyAttrs.Value.Length; index0++) { var at0 = index0; var child0 = CompanionPropertyAttrs.Value[at0]; child("companionPropertyAttrs", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)CompanionPropertyAttrs.Value[at0]!, replacement => CompanionPropertyAttrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { child("roundtripSlot", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (SuspendFnType.HasValue) SuspendFnType = OptionalField<TypeNode>.Of(type("suspendFnType", BirPhysicalTypeRole.Structural, SuspendFnType.Value));
         if (Pos.HasValue) { child("pos", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
     }
@@ -13587,6 +13794,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (Init.HasValue) { visit((BirGraphValue)Init.Value); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { visit((BirGraphValue)item0); } }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { visit((BirGraphValue)item0); } }
+        if (RoundtripSlot.HasValue) { visit((BirGraphValue)RoundtripSlot.Value); }
         if (Pos.HasValue) { visit((BirGraphValue)Pos.Value); }
     }
     public override void VisitChildSlots(Action<BirGraphSlot> visit)
@@ -13594,6 +13802,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (Init.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Init.Value!, replacement => Init = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
         if (CompanionPropertyAttrs.HasValue) { for (var index0 = 0; index0 < CompanionPropertyAttrs.Value.Length; index0++) { var at0 = index0; var child0 = CompanionPropertyAttrs.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)CompanionPropertyAttrs.Value[at0]!, replacement => CompanionPropertyAttrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (Pos.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
     }
     public override void VisitOwnChildSlots(
@@ -13602,6 +13811,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (Init.HasValue) { visit("init", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Init.Value!, replacement => Init = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
         if (CompanionPropertyAttrs.HasValue) { for (var index0 = 0; index0 < CompanionPropertyAttrs.Value.Length; index0++) { var at0 = index0; var child0 = CompanionPropertyAttrs.Value[at0]; visit("companionPropertyAttrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)CompanionPropertyAttrs.Value[at0]!, replacement => CompanionPropertyAttrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit("roundtripSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (Pos.HasValue) { visit("pos", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
     }
     public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
@@ -13609,6 +13819,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         Init = Init.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)rewrite((BirGraphValue)Init.Value)) : Init,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)rewrite((BirGraphValue)item0)).ToArray()) : Attrs,
         CompanionPropertyAttrs = CompanionPropertyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(CompanionPropertyAttrs.Value.Select(item0 => (BirAttribute)rewrite((BirGraphValue)item0)).ToArray()) : CompanionPropertyAttrs,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)rewrite((BirGraphValue)RoundtripSlot.Value)) : RoundtripSlot,
         Pos = Pos.HasValue ? OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)rewrite((BirGraphValue)Pos.Value)) : Pos,
     };
     public override BirGraphValue DeepClone() => this with
@@ -13619,6 +13830,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         CompanionReceiver = CompanionReceiver.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionReceiver.Value)) : CompanionReceiver,
         CompanionPropertyAttrs = CompanionPropertyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(CompanionPropertyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : CompanionPropertyAttrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripSlot.Value).DeepClone()) : RoundtripSlot,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
         NullableFlags = NullableFlags.HasValue ? OptionalField<int[]>.Of(NullableFlags.Value.Select(item0 => item0).ToArray()) : NullableFlags,
@@ -13635,6 +13847,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             CompanionReceiver = CompanionReceiver.HasValue ? OptionalField<TypeNode>.Of(CopyType(CompanionReceiver.Value)) : CompanionReceiver,
             CompanionPropertyAttrs = CompanionPropertyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(CompanionPropertyAttrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : CompanionPropertyAttrs,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
+            RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripSlot.Value).DeepClone(born)) : RoundtripSlot,
             KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
             NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
             NullableFlags = NullableFlags.HasValue ? OptionalField<int[]>.Of(NullableFlags.Value.Select(item0 => item0).ToArray()) : NullableFlags,
@@ -13659,6 +13872,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         CompanionReceiver = CompanionReceiver.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CompanionReceiver.Value)) : CompanionReceiver,
         CompanionPropertyAttrs = CompanionPropertyAttrs.HasValue ? OptionalField<BirAttribute[]>.Of(CompanionPropertyAttrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : CompanionPropertyAttrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value)) : RoundtripSlot,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)) : NullableGeneric,
         SuspendFnType = SuspendFnType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendFnType.Value)) : SuspendFnType,
@@ -13679,6 +13893,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionReceiver.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)CompanionReceiver.Value); }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value); }
         if (KotlinType.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)KotlinType.Value); }
         if (NullableGeneric.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)NullableGeneric.Value); }
         if (SuspendFnType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)SuspendFnType.Value); }
@@ -13694,6 +13909,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionReceiver.HasValue) { CompanionReceiver = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, CompanionReceiver.Value)); }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)); }
         if (SuspendFnType.HasValue) { SuspendFnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, SuspendFnType.Value)); }
@@ -13707,6 +13923,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (Init.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)Init.Value); }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Attributes, (BirGraphValue)item0); } }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Attributes, (BirGraphValue)item0); } }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, (BirGraphValue)RoundtripSlot.Value); }
         if (SuspendFnType.HasValue) { SuspendFnType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, SuspendFnType.Value)); }
         if (Pos.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)Pos.Value); }
     }
@@ -13720,6 +13937,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionReceiver.HasValue) { CompanionReceiver = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, CompanionReceiver.Value)); }
         if (CompanionPropertyAttrs.HasValue) { foreach (var item0 in CompanionPropertyAttrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
+        if (RoundtripSlot.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)RoundtripSlot.Value); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, NullableGeneric.Value)); }
         if (SuspendFnType.HasValue) { SuspendFnType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, SuspendFnType.Value)); }
@@ -13756,6 +13974,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(AnnotationBackingRole, value.AnnotationBackingRole, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(RoundtripSlot, value.RoundtripSlot, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(_nativeLocation, value._nativeLocation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Constant, value.Constant, (left, right) => EqualityComparer<BirLiteral>.Default.Equals(left, right))
             && EqualField(KotlinType, value.KotlinType, (left, right) => TypeNodeDataEquality.Equal(left, right))
@@ -13795,6 +14014,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "annotationBackingRole", AnnotationBackingRole, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "roundtripSlot", RoundtripSlot, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "_nativeLocation", _nativeLocation, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "constant", Constant, (writer, value) => { BirLiteral.WriteJson(writer, value); });
         WriteOptional(writer, "kotlinType", KotlinType, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
@@ -13836,6 +14056,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (AnnotationBackingRole.IsPresent) result["annotationBackingRole"] = AnnotationBackingRole.IsNull ? null : JsonValue.Create(AnnotationBackingRole.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
+        if (RoundtripSlot.IsPresent) result["roundtripSlot"] = RoundtripSlot.IsNull ? null : ((BirGraphValue)RoundtripSlot.Value).ToDom(projected);
         if (_nativeLocation.IsPresent) result["_nativeLocation"] = _nativeLocation.IsNull ? null : JsonValue.Create(_nativeLocation.Value);
         if (Constant.IsPresent) result["constant"] = Constant.IsNull ? null : LiteralToDom(Constant.Value);
         if (KotlinType.IsPresent) result["kotlinType"] = KotlinType.IsNull ? null : JsonValue.Create(TypeNode.ToJson(KotlinType.Value));
@@ -14009,6 +14230,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
+    public OptionalField<BirPendingSlotMetadata> RoundtripSlot { get; set; }
     public OptionalField<TypeNode> KotlinType { get; set; }
     public OptionalField<TypeNode> NullableGeneric { get; set; }
     public OptionalField<string> Get { get; set; }
@@ -14057,6 +14279,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(rewrite("type", BirGenericFrameRole.Lexical, Type.Value));
         if (Overrides.HasValue) { for (var index0 = 0; index0 < Overrides.Value.Length; index0++) { var at0 = index0; var child0 = Overrides.Value[at0]; visit("overrides", BirGenericFrameRole.OverrideDeclaration, new BirGraphSlot(() => (BirGraphValue)Overrides.Value[at0]!, replacement => Overrides.Value[at0] = (BirOverride)replacement)); } }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit("roundtripSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (GetSig.HasValue) GetSig = OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => rewrite("getSig", BirGenericFrameRole.Lexical, item0)).ToArray());
         if (GetRet.HasValue) GetRet = OptionalField<TypeNode>.Of(rewrite("getRet", BirGenericFrameRole.Lexical, GetRet.Value));
         if (SetSig.HasValue) SetSig = OptionalField<TypeNode[]>.Of(SetSig.Value.Select(item0 => rewrite("setSig", BirGenericFrameRole.Lexical, item0)).ToArray());
@@ -14073,6 +14296,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
     {
         if (Type.HasValue) Type = OptionalField<TypeNode>.Of(type("type", BirPhysicalTypeRole.Value, Type.Value));
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; child("attrs", BirPhysicalTypeRole.Attributes, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { child("roundtripSlot", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (GetSig.HasValue) GetSig = OptionalField<TypeNode[]>.Of(vector("getSig", BirPhysicalTypeRole.Value, GetSig.Value));
         if (GetRet.HasValue) GetRet = OptionalField<TypeNode>.Of(type("getRet", BirPhysicalTypeRole.Return, GetRet.Value));
         if (SetSig.HasValue) SetSig = OptionalField<TypeNode[]>.Of(vector("setSig", BirPhysicalTypeRole.Value, SetSig.Value));
@@ -14118,6 +14342,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
     {
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { visit((BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { visit((BirGraphValue)item0); } }
+        if (RoundtripSlot.HasValue) { visit((BirGraphValue)RoundtripSlot.Value); }
         if (Mods.HasValue) { visit((BirGraphValue)Mods.Value); }
         if (Pos.HasValue) { visit((BirGraphValue)Pos.Value); }
     }
@@ -14125,6 +14350,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
     {
         if (Overrides.HasValue) { for (var index0 = 0; index0 < Overrides.Value.Length; index0++) { var at0 = index0; var child0 = Overrides.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)Overrides.Value[at0]!, replacement => Overrides.Value[at0] = (BirOverride)replacement)); } }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (Mods.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Mods.Value!, replacement => Mods = OptionalField<BirModifiers>.Of((BirModifiers)replacement))); }
         if (Pos.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
     }
@@ -14133,6 +14359,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
     {
         if (Overrides.HasValue) { for (var index0 = 0; index0 < Overrides.Value.Length; index0++) { var at0 = index0; var child0 = Overrides.Value[at0]; visit("overrides", BirGenericFrameRole.OverrideDeclaration, new BirGraphSlot(() => (BirGraphValue)Overrides.Value[at0]!, replacement => Overrides.Value[at0] = (BirOverride)replacement)); } }
         if (Attrs.HasValue) { for (var index0 = 0; index0 < Attrs.Value.Length; index0++) { var at0 = index0; var child0 = Attrs.Value[at0]; visit("attrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Attrs.Value[at0]!, replacement => Attrs.Value[at0] = (BirAttribute)replacement)); } }
+        if (RoundtripSlot.HasValue) { visit("roundtripSlot", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripSlot.Value!, replacement => RoundtripSlot = OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)replacement))); }
         if (Mods.HasValue) { visit("mods", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Mods.Value!, replacement => Mods = OptionalField<BirModifiers>.Of((BirModifiers)replacement))); }
         if (Pos.HasValue) { visit("pos", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
     }
@@ -14140,6 +14367,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
     {
         Overrides = Overrides.HasValue ? OptionalField<BirOverride[]>.Of(Overrides.Value.Select(item0 => (BirOverride)rewrite((BirGraphValue)item0)).ToArray()) : Overrides,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)rewrite((BirGraphValue)item0)).ToArray()) : Attrs,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)rewrite((BirGraphValue)RoundtripSlot.Value)) : RoundtripSlot,
         Mods = Mods.HasValue ? OptionalField<BirModifiers>.Of((BirModifiers)rewrite((BirGraphValue)Mods.Value)) : Mods,
         Pos = Pos.HasValue ? OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)rewrite((BirGraphValue)Pos.Value)) : Pos,
     };
@@ -14150,6 +14378,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         Overrides = Overrides.HasValue ? OptionalField<BirOverride[]>.Of(Overrides.Value.Select(item0 => (BirOverride)((BirGraphValue)item0).DeepClone()).ToArray()) : Overrides,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone()).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripSlot.Value).DeepClone()) : RoundtripSlot,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
         GetSig = GetSig.HasValue ? OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => CopyType(item0)).ToArray()) : GetSig,
@@ -14171,6 +14400,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
             Overrides = Overrides.HasValue ? OptionalField<BirOverride[]>.Of(Overrides.Value.Select(item0 => (BirOverride)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Overrides,
             Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Attrs,
             SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(CopyType(SuspendFnTypePre.Value)) : SuspendFnTypePre,
+            RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)((BirGraphValue)RoundtripSlot.Value).DeepClone(born)) : RoundtripSlot,
             KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(CopyType(KotlinType.Value)) : KotlinType,
             NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(CopyType(NullableGeneric.Value)) : NullableGeneric,
             GetSig = GetSig.HasValue ? OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => CopyType(item0)).ToArray()) : GetSig,
@@ -14204,6 +14434,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         Overrides = Overrides.HasValue ? OptionalField<BirOverride[]>.Of(Overrides.Value.Select(item0 => (BirOverride)child(BirGenericFrameRole.OverrideDeclaration, (BirGraphValue)item0)).ToArray()) : Overrides,
         Attrs = Attrs.HasValue ? OptionalField<BirAttribute[]>.Of(Attrs.Value.Select(item0 => (BirAttribute)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Attrs,
         SuspendFnTypePre = SuspendFnTypePre.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)) : SuspendFnTypePre,
+        RoundtripSlot = RoundtripSlot.HasValue ? OptionalField<BirPendingSlotMetadata>.Of((BirPendingSlotMetadata)child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value)) : RoundtripSlot,
         KotlinType = KotlinType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)) : KotlinType,
         NullableGeneric = NullableGeneric.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)) : NullableGeneric,
         GetSig = GetSig.HasValue ? OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : GetSig,
@@ -14233,6 +14464,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { child(BirGenericFrameRole.OverrideDeclaration, (BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { type(BirGenericFrameRole.FrozenSourceFact, (TypeNode)SuspendFnTypePre.Value); }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value); }
         if (KotlinType.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)KotlinType.Value); }
         if (NullableGeneric.HasValue) { type(BirGenericFrameRole.StorageSourceType, (TypeNode)NullableGeneric.Value); }
         if (GetSig.HasValue) { foreach (var item0 in GetSig.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
@@ -14252,6 +14484,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { child(BirGenericFrameRole.OverrideDeclaration, (BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.FrozenSourceFact, SuspendFnTypePre.Value)); }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, (BirGraphValue)RoundtripSlot.Value); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.StorageSourceType, NullableGeneric.Value)); }
         if (GetSig.HasValue) { GetSig = OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
@@ -14270,6 +14503,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Type.HasValue) { Type = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.ValueType, Type.Value)); }
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { child(BirGenericFrameRole.OverrideDeclaration, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Attributes, (BirGraphValue)item0); } }
+        if (RoundtripSlot.HasValue) { child(BirGenericFrameRole.FrozenSourceFact, BirRepresentationRole.Lexical, (BirGraphValue)RoundtripSlot.Value); }
         if (GetSig.HasValue) { GetSig = OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
         if (GetRet.HasValue) { GetRet = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, GetRet.Value)); }
         if (SetSig.HasValue) { SetSig = OptionalField<TypeNode[]>.Of(SetSig.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
@@ -14287,6 +14521,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Overrides.HasValue) { foreach (var item0 in Overrides.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (Attrs.HasValue) { foreach (var item0 in Attrs.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (SuspendFnTypePre.HasValue) { SuspendFnTypePre = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, SuspendFnTypePre.Value)); }
+        if (RoundtripSlot.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)RoundtripSlot.Value); }
         if (KotlinType.HasValue) { KotlinType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, KotlinType.Value)); }
         if (NullableGeneric.HasValue) { NullableGeneric = OptionalField<TypeNode>.Of(type(BirOwnershipRole.FrozenFact, NullableGeneric.Value)); }
         if (GetSig.HasValue) { GetSig = OptionalField<TypeNode[]>.Of(GetSig.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
@@ -14309,6 +14544,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(RoundtripSlot, value.RoundtripSlot, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(KotlinType, value.KotlinType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(NullableGeneric, value.NullableGeneric, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Get, value.Get, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -14337,6 +14573,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "roundtripSlot", RoundtripSlot, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "kotlinType", KotlinType, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "nullableGeneric", NullableGeneric, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "get", Get, (writer, value) => { writer.WriteStringValue(value); });
@@ -14367,6 +14604,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
+        if (RoundtripSlot.IsPresent) result["roundtripSlot"] = RoundtripSlot.IsNull ? null : ((BirGraphValue)RoundtripSlot.Value).ToDom(projected);
         if (KotlinType.IsPresent) result["kotlinType"] = KotlinType.IsNull ? null : JsonValue.Create(TypeNode.ToJson(KotlinType.Value));
         if (NullableGeneric.IsPresent) result["nullableGeneric"] = NullableGeneric.IsNull ? null : JsonValue.Create(TypeNode.ToJson(NullableGeneric.Value));
         if (Get.IsPresent) result["get"] = Get.IsNull ? null : JsonValue.Create(Get.Value);

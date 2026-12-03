@@ -229,9 +229,15 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   retain their logical names; integer signedness/width and raw floating-point bits remain schema-owned facts.
   Dispatch uses the declared codec, never content sniffing or a fallback from one codec to another.
 - Carriers include `KotlinInlineAttribute(string version, byte[] content)` (inline-fn body),
-  `KotlinSuspendFunctionTypeAttribute(string version, byte[] content)` (a `suspend (…) -> T` position's
-  pre-erasure `fn` `Type` shape), and `KotlinConstructorAdapterAttribute(string version, byte[] content)`
-  (an `@ClrTypeAlias` constructor's declaration-authored terminal delegation vector). The latter lets a consuming
+  `KotlinSlotMetadataAttribute(string codec, byte[] content)` (non-native Kotlin declaration-slot facts),
+  and `KotlinConstructorAdapterAttribute(string version, byte[] content)`
+  (an `@ClrTypeAlias` constructor's declaration-authored terminal delegation vector). Slot metadata is attached
+  once to its exact Param (including sequence zero), Property or FieldDef. Its integer-keyed MessagePack record
+  stores the declaration parameter role (0), a local TypeNode pool (1), references for the exact source type (2),
+  pre-erasure suspend function type (3), and nullable-generic erasure (4), plus residual context arity (5),
+  bottom return (6) and function receiver (7) when they are not structural. Distinct roles can point to the same
+  node, but their presence means different things. Native signatures and NRT annotations are independent.
+  A constructor adapter lets a consuming
   `bir2cir` lower an adapter such as `(cause)` to the exact physical `(message,cause)` constructor without recovering
   semantics from a name or choosing a same-arity CLR member. The payload carries
   `{parameters,signature,statements,arguments,terminalSignature}` in BIR vocabulary. `statements` is the ordered
@@ -1019,7 +1025,7 @@ Every identifier in the serialization vocabulary is **lowerCamelCase**, uniforml
   keys themselves): `fqn`, `tv`, `fn`. These are universal 2-3 letter type-tag units, NOT case-hiding
   multiword flattenings; they stay lowercase. (If one ever appears mid-identifier it becomes `Fqn`/`Tv`/`Fn`.)
 - **Documented EXCEPTIONS (different domain, intentionally not lowerCamel):**
-  - **.NET attribute TYPE names** are UpperCamel — `KotlinInlineAttribute`, `KotlinSuspendFunctionTypeAttribute`,
+  - **.NET attribute TYPE names** are UpperCamel — `KotlinInlineAttribute`, `KotlinSlotMetadataAttribute`,
     `KotlinDefaultAttribute` — because they are CLR types and MUST follow the CLR/BCL convention. Their
     *constructor-arg / field* names still follow the lowerCamel rule.
   - **carrier codec tags** use the `type/version` shape — `"bir-json/1"` and `"bir-msgpack/1"` — and are not vocabulary
@@ -1407,10 +1413,9 @@ freshly-emitted BIR + CIR and reddens the gate on any drift.
 **Coverage** = freshly emitted stdlib and application BIR/CIR. `tests/ir/run-schema.sh` drives the structural
 validator, and `make verify` includes the schema and sanity gates.
 
-**Carrier (§0) scope.** The `[KotlinInline]`/`[KotlinSuspendFunctionType]` carriers ride as CLR attributes on the
-emitted assembly, not as document nodes, so they are out of the document walk. Their version is guarded LOUDLY at
-decode time by `bir-common` `BirCarrier.DecodeBody` (an unknown version throws `NotSupportedException` — never a
-silent mis-decode). Round-trip tests exercise consumed carriers end-to-end. The document walk validates
+**Carrier (§0) scope.** The `[KotlinInline]` and `[KotlinSlotMetadata]` payloads ride as CLR attributes on the
+emitted assembly, not as document nodes, so they are out of the document walk. The shared codecs check the
+selected encoding on read. Round-trip tests exercise consumed carriers end-to-end. The document walk validates
 structured IR where it appears in the emitted corpus; it does not unpack and revalidate each assembly
 attribute's encoded body.
 

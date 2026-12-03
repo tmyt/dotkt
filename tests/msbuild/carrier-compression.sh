@@ -90,7 +90,7 @@ def read(configuration):
     return records
 debug,release=read('Debug'),read('Release')
 assert all(r['codec']=='bir-msgpack/1' for r in debug), 'Debug performed carrier compression'
-for kind in ('KotlinInlineAttribute','KotlinDefaultAttribute','KotlinTypeAliasAttribute','KotlinTypeAttribute','KotlinDeclarationIdentityAttribute','KotlinRichEnumAttribute'):
+for kind in ('KotlinInlineAttribute','KotlinDefaultAttribute','KotlinTypeAliasAttribute','KotlinSlotMetadataAttribute','KotlinDeclarationIdentityAttribute','KotlinRichEnumAttribute'):
     assert any(r['name']==kind and r['codec']=='bir-msgpack+deflate/1' for r in release), kind+' missing compression'
 assert any(r['name']=='KotlinDefaultAttribute' and len(r['raw'])<128 and r['codec']=='bir-msgpack/1' for r in release), 'small default lost fallback'
 identity=lambda rows: collections.Counter((r['name'],r['index'],r['raw']) for r in rows)

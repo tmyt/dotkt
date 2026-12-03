@@ -23,7 +23,7 @@ public class OrdinaryParameterSlotAbiTests
         Assert.That(property.SetMethod!.GetParameters()[0].ParameterType, Is.EqualTo(property.PropertyType));
         foreach (var parameter in new[] { property.GetMethod.ReturnParameter, property.SetMethod.GetParameters()[0] })
         {
-            var source = KotlinTypeMetadata.Read(parameter.GetCustomAttributesData());
+            var source = KotlinTypeMetadata.Read(parameter);
             KotlinTypeMetadata.Named(source, "roundtrip.genericvalueinterop.Box");
             Assert.That(source.GetProperty("args").GetArrayLength(), Is.EqualTo(1));
             KotlinTypeMetadata.Named(source.GetProperty("args")[0], "kotlin.String");
