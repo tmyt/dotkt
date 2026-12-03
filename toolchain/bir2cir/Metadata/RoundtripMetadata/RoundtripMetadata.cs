@@ -66,9 +66,7 @@ static partial class RoundtripMetadata
     internal const string AKExtensionCore = Ns + "KotlinExtensionCoreAttribute";
     const string AKStaticCarrier = Ns + "KotlinStaticCarrierAttribute";
     const string AKSuspendResult = Ns + "KotlinSuspendResultAttribute";
-    // The pre-erasure declaration-slot carrier. `internal` because it has a second reader in this assembly:
-    // ForeignNullableGenericCrossing decides which slot a body fills by reading the record back off the minted
-    // attribute, and matching it by an exactly-named FQN is what keeps that read off any other attribute.
+    // TypeDef representation association; declaration slots use SlotMetadata.
     const string AKType         = Ns + "KotlinTypeAttribute";
     const string AKTypeVisibility = Ns + "KotlinTypeVisibilityAttribute";
     const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";

@@ -7,10 +7,13 @@ import subprocess
 
 def slot_payloads(sites, inspector, role="exact"):
     """Read one semantic role from the selected CIR slots, preserving occurrence identity."""
-    attributes = [(attribute, target) for owner, key, target in sites
-                  for attribute in owner.get(key, [])
-                  if attribute.get("attr", {}).get("name") ==
-                  "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"]
+    attributes = []
+    for owner, key, target in sites:
+        matches = [attribute for attribute in owner.get(key, [])
+                   if attribute.get("attr", {}).get("name") ==
+                   "DotKt.Runtime.CompilerServices.KotlinSlotMetadataAttribute"]
+        assert len(matches) <= 1, f"duplicate slot metadata on {target} {owner.get('name')!r}"
+        attributes.extend((attribute, target) for attribute in matches)
     if not attributes:
         return {}
     assert all(len(attribute["args"]) == 2 for attribute, _ in attributes), "invalid slot carrier envelope"

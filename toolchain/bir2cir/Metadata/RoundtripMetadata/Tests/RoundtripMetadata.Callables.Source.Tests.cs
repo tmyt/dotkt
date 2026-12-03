@@ -217,6 +217,27 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("Typed accessor metadata changed selected field presence or values");
         PreparationClockSelfTest(sourceType);
         StructuralFunctionRolesSelfTest();
+        DeclarationRoleAndBottomSelfTest();
+    }
+
+    static void DeclarationRoleAndBottomSelfTest()
+    {
+        var receiver = new BirParameter { Name = "receiver", Type = new TypeNode.Fqn("System.String"), RoundtripMetadataPending = true,
+            Mods = new BirModifiers { ExtensionReceiver = true } };
+        BirFunctionDeclaration Bottom(string name) => new() {
+            Name = name, Ret = new TypeNode.Fqn("System.Object"), RetNothing = true, RoundtripMetadataPending = true,
+        };
+        var fallback = Bottom("fallback");
+        var exact = Bottom("exact") with { RetKotlinType = new TypeNode.Fqn("kotlin.Nothing"), Params = new[] { receiver } };
+        var file = new BirFileDeclaration { Methods = new[] { fallback, exact } };
+        CompleteMetadata(file, runtimeMode: false);
+        FinalizeSlotMetadata(file);
+        if (receiver.Mods.IsPresent || SlotPayload(receiver.Attrs.Value.Single(), SlotMetadataTarget.Parameter)
+                is not { Role: DeclarationSlotRole.ExtensionReceiver, ReceiverFunction: false }
+            || SlotPayload(fallback.RetAttrs.Value.Single(), SlotMetadataTarget.Return) is not { Bottom: true, Exact: null }
+            || SlotPayload(exact.RetAttrs.Value.Single(), SlotMetadataTarget.Return)
+                is not { Bottom: false, Exact: TypeNode.Fqn { Name: "kotlin.Nothing" } })
+            throw new InvalidOperationException("Declaration receiver or exact/bottom return selection did not survive packing");
     }
 
     static void StructuralFunctionRolesSelfTest()
