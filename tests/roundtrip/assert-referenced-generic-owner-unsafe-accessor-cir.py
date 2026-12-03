@@ -50,7 +50,7 @@ assert source["typeParams"] == [
     {"name": "T", "constraints": [{"t": "tv", "scope": "type", "i": 1}]}, {"name": "$nullable0"}]
 original = next(method for method in source["methods"] if method["name"] == "snapshot")
 assert original["ret"] == storage and [param["type"] for param in original["params"]] == [storage]
-assert original["vis"] == "protected" and facts(original, "KotlinCallableVisibility") == [{"visibility": "protected"}]
+assert original["vis"] == "protected" and not facts(original, "KotlinCallableVisibility")
 identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
 carrier = next(item for item in producer["types"]
                if any(fact.get("name") == source_owner for fact in facts(item, "KotlinType")))

@@ -567,7 +567,8 @@ for proj in "${PROJECTS[@]}"; do
 		else
 			echo "  CONSTRUCTOR KIND FAIL"; tail -25 "$ROOT/build/nunit-$name.constructor-kinds.log"; rc=1
 		fi
-		if dotnet "$METADATA_INSPECTOR_DLL" --callable-declaration-visibility "$producer_dll" "$producer_klib" \
+		if dotnet "$METADATA_INSPECTOR_DLL" --callable-declaration-visibility "$producer_dll" \
+			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/ref/RoundtripProducer.dll" "$producer_klib" \
 			>"$ROOT/build/nunit-$name.callable-visibility.log" 2>&1 \
 			&& dotnet "$METADATA_INSPECTOR_DLL" --inherited-callable-visibility \
 				"$dir/obj/$CONFIGURATION/net10.0/klib/PropertyMetadata.klib" \

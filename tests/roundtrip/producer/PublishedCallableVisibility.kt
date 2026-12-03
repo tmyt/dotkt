@@ -93,3 +93,9 @@ open class InheritedVisibilityBase {
 class PublishedChild<T> : InheritedVisibilityBase() {
     inline fun read(block: (Int) -> Int): Int = block(score(secret) + score("abc"))
 }
+
+open class NativeCallableAccess protected constructor() {
+    private fun implementation(): Int = 3
+    protected val property: Int get() = implementation()
+    protected suspend fun asynchronous(): Int = property
+}

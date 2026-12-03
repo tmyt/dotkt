@@ -1454,6 +1454,7 @@ sealed class Pipeline
         {
             RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs);
             RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
+            RoundtripMetadata.PreferNativeCallableVisibility(root);
         }
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 

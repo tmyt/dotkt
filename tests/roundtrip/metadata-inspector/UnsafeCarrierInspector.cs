@@ -39,9 +39,8 @@ static class UnsafeCarrierInspector
             Require(original.GetDeclaringType() == source
                 && (original.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private,
                 ownerName + ": original member is not private");
-            if (!state)
-                Require(Fact(producer, original.GetCustomAttributes(), "KotlinCallableVisibility")?
-                    .GetProperty("visibility").GetString() == "private", ownerName + ": source visibility metadata lost");
+            Require(Fact(producer, original.GetCustomAttributes(), "KotlinCallableVisibility") is null,
+                ownerName + ": native private access was duplicated");
             var slotHandle = producer.GetTypeDefinition(carrier).GetMethods().Single(selectsSlot);
             var slot = producer.GetMethodDefinition(slotHandle);
             Require((slot.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public
