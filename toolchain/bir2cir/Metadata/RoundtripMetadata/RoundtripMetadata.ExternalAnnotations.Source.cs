@@ -29,6 +29,7 @@ static partial class RoundtripMetadata
                 var constructor = references.BoundAttributeConstructor(attribute);
                 if (constructor?.DeclaringType is not { IsGenericType: false } declaring ||
                     declaring.Assembly.GetName().Name != group.Key.Item1 || declaring.FullName != group.Key.Item2 ||
+                    pseudo.Storage != Kind.CustomAttribute && attribute.MemberRef.Value.ParameterTypes.OrEmpty().Any(HasModifier) ||
                     ExternalApplication(attribute, constructor, references, slot, typeToken) is not { } arguments ||
                     pseudo.Storage != Kind.CustomAttribute &&
                     (!NativePseudoAnnotation.IsFrameworkAssembly(group.Key.Item1) ||
@@ -53,6 +54,9 @@ static partial class RoundtripMetadata
             result.AddRange(proven);
         }
         return result.ToArray();
+
+        static bool HasModifier(TypeNode type) => type is TypeNode.Mod ||
+            type is TypeNode.Array array && HasModifier(array.Elem);
     }
 
     static bool ProvesPseudoAnnotation(NativePseudoAnnotation pseudo, BirAttribute attribute, SourceAnnotationArgument[] arguments,
@@ -153,8 +157,7 @@ static partial class RoundtripMetadata
         var fixedArgs = attribute.Args.OrEmpty();
         var fixedTypes = attribute.ArgTypes.OrEmpty();
         var namedArgs = attribute.NamedArgs.OrEmpty();
-        if (parameters.Length != fixedArgs.Length || fixedTypes.Length != fixedArgs.Length ||
-            attribute.MemberRef.Value.ParameterTypes.OrEmpty().Any(HasModifier)) return null;
+        if (parameters.Length != fixedArgs.Length || fixedTypes.Length != fixedArgs.Length) return null;
         var result = new SourceAnnotationArgument[fixedArgs.Length + namedArgs.Length];
         for (var i = 0; i < fixedArgs.Length; i++)
         {
@@ -175,12 +178,6 @@ static partial class RoundtripMetadata
             result[fixedArgs.Length + i] = new(name, value);
         }
         return result;
-
-        // Fixed arguments identify a constructor, not just the value carried
-        // by a selected member. The readback signature decoder requires an
-        // unmodified slot, so prove it on the emitted MemberRef itself.
-        static bool HasModifier(TypeNode type) => type is TypeNode.Mod ||
-            type is TypeNode.Array array && HasModifier(array.Elem);
 
         SourceAnnotationValue Value(Type declared, TypeNode type, IBirAttributeValue encoded)
         {

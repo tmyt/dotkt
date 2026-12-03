@@ -197,7 +197,7 @@ internal sealed partial class AssemblyScanner
     }
 
     private NativeAnnotationValues.Slot[]? NativeAnnotationSlots(MetadataReader reader, BlobHandle signatureHandle,
-        bool external = false)
+        bool external = false, bool ignoreValueModifiers = false)
     {
         var signature = reader.GetBlobReader(signatureHandle);
         var header = signature.ReadSignatureHeader();
@@ -209,7 +209,7 @@ internal sealed partial class AssemblyScanner
         {
             result[index] = NativeAnnotationValues.ReadSlot(ref signature,
                 external ? type => ExternalAnnotationEnum(reader, type) : NativeAnnotationEnum,
-                type => IsAnnotationTypeToken(reader, type));
+                type => IsAnnotationTypeToken(reader, type), ignoreValueModifiers);
             if (!result[index].Supported) return null;
         }
         return signature.RemainingBytes == 0 ? result : null;

@@ -209,7 +209,29 @@ static void WritePropertySlots(string path, string refPack)
     ImplementIndexer(defaultSlot, [integer, integer], 111);
     ImplementIndexer(namedSlot, [integer], 222);
     explicitIndexed.CreateType();
+
+    var attributeBase = context.CoreAssembly.GetType("System.Attribute", throwOnError: true)!;
+    var baseConstructor = attributeBase.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic,
+        binder: null, Type.EmptyTypes, modifiers: null)!;
+    var marker = mod.DefineType("PropertySlots.ConstructorModifier", TypeAttributes.Public).CreateType();
+    var annotation = mod.DefineType("PropertySlots.ModifiedConstructorAttribute", TypeAttributes.Public, attributeBase);
+    // The inaccessible overload has the same underlying blob slot, but not
+    // the same signature or parameter name as the one Kotlin was allowed to select.
+    AddConstructor(MethodAttributes.Family, "wrong", required: true);
+    AddConstructor(MethodAttributes.Public, "value", required: false);
+    annotation.CreateType();
     asm.Save(path);
+
+    void AddConstructor(MethodAttributes access, string name, bool required)
+    {
+        var constructor = annotation.DefineConstructor(access, CallingConventions.Standard, [integer],
+            required ? [[marker]] : null, required ? null : [[marker]]);
+        constructor.DefineParameter(1, ParameterAttributes.None, name);
+        var il = constructor.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Call, baseConstructor);
+        il.Emit(OpCodes.Ret);
+    }
 
     MethodBuilder DeclareIndexer(string name, Type[] indices)
     {
