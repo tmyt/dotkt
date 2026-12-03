@@ -124,12 +124,17 @@ physical-only so it adds no Kotlin supertype or abstract member to a downstream 
 ### Provenance
 
 Full-name equality is not enough to identify these internal carriers: an ordinary C# assembly can declare a
-lookalike. DotKt therefore stamps `[assembly: AssemblyMetadata("DotKt.Compiler", "metadata-v1")]` and stamps each
-embedded carrier definition with `[CompilerGenerated]`. `dll2klib` accepts Kotlin metadata only when both signals are
-present. An unmarked `DotKt.Runtime.CompilerServices.Kotlin*Attribute` is treated as an ordinary third-party attribute
+lookalike. DotKt identifies an assembly by its BCL `[assembly: AssemblyMetadata("DotKt.Compiler", "metadata-v1")]`.
+Each embedded carrier definition also has `[CompilerGenerated]`, and readers check that local definition before
+using an application as Kotlin metadata. The presence of a file facade or its marker type does not identify an
+assembly. An unmarked `DotKt.Runtime.CompilerServices.Kotlin*Attribute` is treated as an ordinary third-party attribute
 and cannot enable Kotlin-only reverse mappings. Artifacts without the current provenance contract are outside the
 supported input set; there is no namespace-only compatibility fallback because it would recreate false-positive
 classification.
+
+`bir2cir` emits only compiler attribute definitions reached by its final physical declarations, including
+assembly attributes, type-token operands and dependencies of retained attribute definitions. A file without
+a materialized CLR facade does not get facade attributes.
 
 Provenance says which carriers may be trusted, not which signatures use the
 Kotlin ABI. A normal Kotlin TypeDef carries the positive `KotlinTypeAbi`

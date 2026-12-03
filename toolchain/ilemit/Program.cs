@@ -129,11 +129,11 @@ static class IlEmit
                 nativeResources, versions, jitDebugging, portablePdbPath: portablePdbPath,
                 deterministic: assemblyOptions?.Deterministic ?? false)
                 .EmitAssembly(declarations);
-            // Both images consume the same reusable typed graph.
+            // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
             if (referenceAssemblyPath != null)
                 new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                     versions: versions, referenceAssemblyPath: referenceAssemblyPath,
-                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(declarations);
+                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(declarations.Select(file => file.ReferenceView()).ToList());
             return 0;
         }
         catch (Exception ex)
@@ -164,6 +164,7 @@ static class IlEmit
                     Methods = [.. first.Methods, .. file.Methods], Fields = [.. first.Fields, .. file.Fields],
                     Properties = Append(first.Properties, file.Properties), Types = [.. first.Types, .. file.Types],
                     AssemblyAttrs = Append(first.AssemblyAttrs, file.AssemblyAttrs),
+                    Attrs = first.Attrs.HasValue ? first.Attrs : file.Attrs,
                 };
             }
             else

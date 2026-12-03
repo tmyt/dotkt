@@ -6,6 +6,7 @@ static class CirFinalizationTests
     internal static void Run()
     {
         MetadataConstructorLiterals();
+        AttributeDefinitionLiveness();
         var delegates = CanonicalDelegateSynthesis.SynthDefsFile();
         var expectedTypes = 2 * (BirTypeLowering.CanonicalDelegateMaxArity - BirTypeLowering.CanonicalDelegateMinArity + 1);
         if (delegates.Types.Length != expectedTypes || delegates.Methods.Length != 0 || delegates.Fields.Length != 0)
@@ -90,7 +91,52 @@ static class CirFinalizationTests
             || !((AttributeArgument.BytesValue)lowered.Methods[0].Attrs.Value[0].Args[0]).Bytes.SequenceEqual(bytes)
             || lowered.Methods[0].TypeParams.Value[0].Constraints.Value[0] != facade)
             throw new InvalidOperationException("CIR executable rewriting missed a body edge or changed signatures/opaque metadata");
-        Console.WriteLine("[typed CIR finalization] self-test OK (canonical delegates, constructor/field/method bodies, frozen metadata, declaration frames)");
+        Console.WriteLine("[typed CIR finalization] self-test OK (canonical delegates, bodies, frozen metadata, attribute definition liveness, frames)");
+    }
+
+    static void AttributeDefinitionLiveness()
+    {
+        CirTypeDeclaration Type(string name) => new() { Kind = CirTypeKind.Class, Name = name };
+        AttributeApplication Attribute(string name) => new(new TypeNode.Fqn(name), [], []);
+        var definitions = new CirFile("definitions", new CirFileDeclaration
+        {
+            FileClass = "", Fields = [], Methods = [],
+            Types = [
+                Type("AssemblyMarker") with { Attrs = new[] { Attribute("DefinitionDependency") } },
+                Type("DefinitionDependency"), Type("LiteralToken"), Type("FacadeMarker"),
+                Type("UnmaterializedFacadeMarker"), Type("ForeignMarker"), Type("SplitDiscardedMarker"),
+                Type("PrivateFieldType"),
+            ],
+        });
+        var declaration = new CirFileDeclaration
+        {
+            FileClass = "NoFacade", Fields = [], Methods = [],
+            Types = [Type("Root") with {
+                Fields = new[] { new CirField { Name = "kept", Vis = "private", Type = new TypeNode.Fqn("PrivateFieldType") } },
+                Methods = new[] { new CirMethod {
+                    Name = "Token", Static = true, Override = false, Virtual = false, Params = [],
+                    Ret = new TypeNode.Fqn("System.Type"),
+                    Body = new ICirStatement[] { new CirReturn {
+                        Value = new CirClassReference { Type = new TypeNode.Fqn("LiteralToken") },
+                    } },
+                } },
+            }],
+            Attrs = new[] { Attribute("UnmaterializedFacadeMarker") },
+            AssemblyAttrs = new[] { Attribute("AssemblyMarker"), Attribute("ForeignMarker") with { AttrExternal = true } },
+        };
+        // A nested CLR owner found in a different file can require materializing a facade.
+        var facade = declaration with { FileClass = "Facade", Types = [], Attrs = new[] { Attribute("FacadeMarker") } };
+        var child = declaration with { FileClass = "Child", Types = [Type("ChildType") with { NestedIn = "Facade" }] };
+        var split = facade with { Attrs = new[] { Attribute("SplitDiscardedMarker") } };
+        List<CirFile> files = [definitions, new("declaration", declaration), new("facade-z", split), new("facade-a", facade), new("child", child)];
+        RoundtripMetadata.PruneAttributeDefinitions(files, definitions);
+        var implementation = files[0].Model;
+        if (!implementation.Types.Select(type => type.Name).SequenceEqual(
+                new[] { "AssemblyMarker", "DefinitionDependency", "LiteralToken", "FacadeMarker", "PrivateFieldType" }) ||
+            !implementation.ReferenceView().Types.Select(type => type.Name).SequenceEqual(
+                new[] { "AssemblyMarker", "DefinitionDependency", "FacadeMarker", "PrivateFieldType" }) ||
+            files[1].Model.Attrs.HasValue || files[2].Model.Attrs.HasValue || !files[3].Model.Attrs.HasValue)
+            throw new InvalidOperationException("Compiler attribute definitions must follow local physical references only");
     }
 
     static void MetadataConstructorLiterals()

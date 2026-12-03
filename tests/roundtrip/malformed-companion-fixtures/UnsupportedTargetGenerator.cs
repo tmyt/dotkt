@@ -12,8 +12,8 @@ var md = new MetadataBuilder();
 md.AddModule(0, S("UnsupportedCompanionExtensionTarget.dll"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
 md.AddAssembly(S("UnsupportedCompanionExtensionTarget"), new Version(1, 0, 0, 0), default, default,
     (AssemblyFlags)0, AssemblyHashAlgorithm.None);
-var runtime = md.AddAssemblyReference(S("System.Runtime"), new Version(10, 0, 0, 0), default, default,
-    (AssemblyFlags)0, default);
+var runtime = md.AddAssemblyReference(S("System.Runtime"), new Version(10, 0, 0, 0), default,
+    md.GetOrAddBlob(Convert.FromHexString("B03F5F7F11D50A3A")), (AssemblyFlags)0, default);
 var objectType = md.AddTypeReference(runtime, S("System"), S("Object"));
 var attributeType = md.AddTypeReference(runtime, S("System"), S("Attribute"));
 var compilerGeneratedType = md.AddTypeReference(runtime, S("System.Runtime.CompilerServices"), S("CompilerGeneratedAttribute"));

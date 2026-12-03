@@ -18,6 +18,7 @@ from bir_messagepack import outputs as bir_messagepack_outputs
 from bir_kotlin_messagepack import outputs as bir_kotlin_messagepack_outputs
 from bir_dom_frontier import outputs as bir_dom_frontier_outputs
 from bir_cir_projection import outputs as bir_cir_projection_outputs
+from cir_reference_walk import generate as cir_reference_walk
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "docs/bir-cir.schema.json"
@@ -766,6 +767,7 @@ def outputs(schema):
         **bir_kotlin_messagepack_outputs(ROOT, definitions),
         **bir_dom_frontier_outputs(ROOT, definitions),
         **bir_cir_projection_outputs(ROOT, definitions, model_type, non_null_field, allows_null),
+        ROOT / "toolchain/bir2cir/IR/Generated/CirTypeReferences.Generated.cs": cir_reference_walk(definitions, model_type, non_null_field),
         ROOT / "toolchain/cir-common/Executable.Model.Generated.cs": executable_model,
         ROOT / "toolchain/bir2cir/IR/Generated/CirBodyRewrite.Generated.cs": declaration_body_rewrite(definitions),
         ROOT / "toolchain/cir-common/Declaration.Model.Generated.cs": declaration_model,

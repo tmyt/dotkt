@@ -74,6 +74,35 @@ if (args.Length == 5 && args[0] == "--declaration-annotations")
     return;
 }
 
+if (args is ["--class-only-carriers", var implementation, var reference])
+{
+    VerifyClassOnlyCarriers(implementation);
+    VerifyClassOnlyCarriers(reference);
+    return;
+}
+
+static void VerifyClassOnlyCarriers(string assembly)
+{
+    using var pe = new PEReader(File.OpenRead(assembly));
+    var metadata = pe.GetMetadataReader();
+    var applications = new HashSet<TypeDefinitionHandle>();
+    foreach (var handle in metadata.CustomAttributes)
+    {
+        var constructor = metadata.GetCustomAttribute(handle).Constructor;
+        if (constructor.Kind == HandleKind.MethodDefinition)
+            applications.Add(metadata.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType());
+    }
+    var compilerNamespace = "DotKt.Runtime.CompilerServices";
+    var carriers = metadata.TypeDefinitions.Where(handle =>
+        metadata.StringComparer.Equals(metadata.GetTypeDefinition(handle).Namespace, compilerNamespace)).ToArray();
+    Require(carriers.Length != 0 && carriers.All(applications.Contains),
+        "class-only assembly must contain only the compiler attributes that it applies");
+    Require(carriers.All(handle => !metadata.StringComparer.Equals(
+        metadata.GetTypeDefinition(handle).Name, "KotlinFileClassAttribute")),
+        "a class-only assembly must not need the facade attribute definition");
+    Console.WriteLine($"{assembly}: {carriers.Length} used compiler attribute definitions, no facade marker");
+}
+
 if (args.Length == 2 && args[0] is "--constructor-kinds" or "--native-constructor-kinds")
 {
     VerifyConstructorKinds(args[1], native: args[0] == "--native-constructor-kinds");
