@@ -2657,24 +2657,10 @@ internal fun BirEmitter.isMetadataRepresentableDefault(p: org.jetbrains.kotlin.i
 	}
 }
 
-/** True if `fn` carries `@KotlinDefault` on ALL its defaulted params — the UNIFORM per-parameter splice source
- *  bir2cir uses to fill an omitted arg POSITIONALLY (Tier-1 and Tier-2 alike). Two consumers read the carrier:
- *  DefaultArgSplice at a cross-module callStatic/callInstance, and InlineSplice STEP 5 at a callInline body splice.
- *  A CONSTRUCTOR carries it too (#235), consumed by DefaultArgSplice at a cross-module `new` (keyed
- *  `<type>|.ctor|<emitted arg count>`). Without the attribute dll2klib would surface the param REQUIRED and the
- *  omission would not even resolve at the consumer's frontend.
- *  This MUST cover Tier-1 too: at a CROSS-MODULE call kotc sees the callee's default as an IrErrorExpression (the
- *  frontend KLIB drops the VALUE) and so cannot tell Tier-1 from Tier-2 — it emits a `defaultArg` placeholder for EVERY
- *  omitted default, which bir2cir can only fill if a `@KotlinDefault` exists for that slot. (Tier-1 params ALSO keep the
- *  native `[Optional]` + `[DefaultParameterValue]` metadata for a C#/VB/F# consumer — unchanged; `@KotlinDefault` is the
- *  kcc-consumer splice source, ref.dll-only, stripped from the runtime build.)
- *
- *  Coverage is every function and constructor with a defaulted regular parameter. This must not be restricted by
- *  dispatch/suspend/inline shape: a metadata reference declaration may deliberately retain a Kotlin frontend type
- *  (`kotlin.Int`) that cannot legally carry an ECMA-335 `int32` constant, so the native constant is not a universal
- *  carrier even for `= 0`. The ref-DLL-only KotlinDefault expression is the uniform source for bir2cir; the runtime
- *  build strips it. The one genuinely-unsafe default SHAPE — one that reads an enclosing-instance (dispatch or outer)
- *  receiver — is poisoned per-expression in [defaultCarrierBir] rather than narrowing declaration coverage. */
+/** Supply the source expression for every defaulted regular parameter, including constructors. A consuming
+ *  kotc sees only default availability and emits a placeholder; bir2cir uses the expression or an equivalent
+ *  CLR constant on the exact physical parameter to fill it. Only bir2cir can decide whether to omit the
+ *  metadata carrier after representation selection: even a Kotlin `= 0` need not inhabit a CLR int32 slot. */
 internal fun BirEmitter.carriesKotlinDefault(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 	fn.parameters.any { it.kind == IrParameterKind.Regular && it.defaultValue != null }
 

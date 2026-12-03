@@ -43,6 +43,15 @@ internal static class DeclarationAnnotationInspector
             Check(value == expected, $"expected {expected} on {type}, got {value}");
         }
 
+        const int hasDefault = 1 << 1;
+        var labelParameters = ClassInKlib("ImportedLabel").Class.Constructor.Single().ValueParameter;
+        Check(labelParameters.Count == 2 && labelParameters.All(parameter => (parameter.Flags & hasDefault) != 0),
+            "KLIB lost native constructor default availability");
+        var extension = fragments.SelectMany(fragment => fragment.Package?.Function
+            .Where(function => Name(fragment, function.Name) == "defaultMetadata") ?? []).Single();
+        Check(extension.ValueParameter.Count == 5 && extension.ValueParameter.All(parameter => (parameter.Flags & hasDefault) != 0),
+            "KLIB lost a native or source-expression default");
+
         var (fragment, klass) = ClassInKlib("AnnotatedDeclaration");
         var (nativeFragment, nativeClass) = ClassInKlib("NativeAnnotationSite");
         Check(nativeClass.ClassAnnotation.Where(annotation => Classifier(nativeFragment, annotation.Id) == Package + ".DeclarationSite")
@@ -194,6 +203,33 @@ internal static class DeclarationAnnotationInspector
             var type = md.GetTypeDefinition(handle);
             return md.GetString(type.Namespace) == Package && md.GetString(type.Name) == name;
         });
+
+        Parameter[] Parameters(string owner, string method) => md.GetTypeDefinition(Find(owner)).GetMethods()
+            .Select(md.GetMethodDefinition).Single(row => md.GetString(row.Name) == method)
+            .GetParameters().Select(md.GetParameter).Where(row => row.SequenceNumber != 0).ToArray();
+        void RequireDefault(Parameter parameter, ConstantTypeCode kind, object? expected)
+        {
+            var handle = parameter.GetDefaultValue();
+            Check(!handle.IsNil && !parameter.GetCustomAttributes().Any(row => AttributeName(row) == "KotlinDefaultAttribute"),
+                $"{Path.GetFileName(path)}: native default on {md.GetString(parameter.Name)} must have only a CLR Constant");
+            var constant = md.GetConstant(handle);
+            Check(constant.TypeCode == kind && Equals(md.GetBlobReader(constant.Value).ReadConstant(kind), expected),
+                $"{Path.GetFileName(path)}: wrong CLR default on {md.GetString(parameter.Name)}");
+        }
+        var ctorDefaults = Parameters("ImportedLabel", ".ctor");
+        RequireDefault(ctorDefaults[0], ConstantTypeCode.String, "default");
+        RequireDefault(ctorDefaults[1], ConstantTypeCode.Int32, 11);
+        var extensionDefaults = Parameters("AnnotationPropertiesKt", "defaultMetadata");
+        Check(extensionDefaults.Length == 6 && extensionDefaults[0].GetDefaultValue().IsNil,
+            "the CLR receiver is not a defaulted Kotlin parameter");
+        RequireDefault(extensionDefaults[1], ConstantTypeCode.String, "tag");
+        RequireDefault(extensionDefaults[2], ConstantTypeCode.Single, 1.25f);
+        RequireDefault(extensionDefaults[3], ConstantTypeCode.NullReference, null);
+        RequireDefault(extensionDefaults[4], ConstantTypeCode.Int32, 1);
+        Check(extensionDefaults[5].GetDefaultValue().IsNil &&
+            extensionDefaults[5].GetCustomAttributes().Count(row => AttributeName(row) == "KotlinDefaultAttribute") == 1,
+            "an expression referring to another argument must keep its Kotlin default");
+
         var annotated = Find("AnnotatedDeclaration`1");
         var definition = md.GetTypeDefinition(annotated);
         var repeats = md.GetCustomAttributes(Find("NativeAnnotationSite")).Where(row => AttributeName(row) == "DeclarationSite")

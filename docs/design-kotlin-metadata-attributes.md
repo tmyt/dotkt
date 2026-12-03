@@ -63,6 +63,9 @@ uses a different spelling. It is not inferred from a mangled name.
 - Read a native import's settings from `ImplMap` and its owning MethodDef. After P/Invoke binding,
   neither source-annotation records nor pre-plugin callable records repeat the raw `DllImport`
   application for that selected declaration.
+- Read a default from the owning Param's CLR Constant when it reconstructs the same value
+  in the same argument slot. Keep the Kotlin expression when it needs evaluation or when the
+  CLR representation does not identify the same default.
 - Preserve source facts that cannot be obtained from a native metadata row. An empty
   field/property association, a changed callable signature, a generic storage substitution, or a
   different source visibility is not evidence that a carrier can be removed.

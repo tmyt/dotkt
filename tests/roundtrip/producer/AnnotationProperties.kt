@@ -66,6 +66,15 @@ class NativeAnnotationSite
 class NativeArrayAnnotationSite
 
 enum class AnnotationChoice { FIRST, SECOND }
+
+fun String.defaultMetadata(
+    tag: String = "tag",
+    fraction: Float = 1.25f,
+    absent: String? = null,
+    choice: AnnotationChoice = AnnotationChoice.SECOND,
+    computed: String = tag + "!"
+): String = "$this:$tag:$fraction:${absent ?: "absent"}:$choice:$computed"
+
 annotation class ImportedChoices(val single: AnnotationChoice, val many: Array<AnnotationChoice>)
 
 @ImportedChoices(AnnotationChoice.SECOND, [AnnotationChoice.FIRST, AnnotationChoice.SECOND])

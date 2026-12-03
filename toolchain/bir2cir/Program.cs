@@ -1449,6 +1449,7 @@ sealed class Pipeline
 
         // Compare against the attributes and declarations that will actually be emitted.
         RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs);
+        RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         foreach (var root in physicalDocuments)
             RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
