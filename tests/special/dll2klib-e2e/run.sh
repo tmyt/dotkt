@@ -468,7 +468,15 @@ dotnet "$ILEMIT_DLL" "$OUT/explicit-slot-il" ExplicitSlotProbe \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$PROPERTY_SLOTS")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-	"$OUT/explicit-slot-cir/explicit-slot-probe.cir.json"
+	--reference-assembly "$OUT/explicit-slot-ref/ExplicitSlotProbe.dll" \
+	"$OUT/explicit-slot-cir/"*.cir.json
+for view in explicit-slot-il explicit-slot-ref; do
+	assembly="$OUT/$view/ExplicitSlotProbe.dll"
+	{ cat "$OUT/consumer-references.rsp"; printf '%s\n' "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$assembly"; } > "$OUT/$view.rsp"
+	dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/$view.rsp"
+	dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" --modified-annotation-constructor \
+		"$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib"
+done
 write_runtimeconfig "$OUT/explicit-slot-il" ExplicitSlotProbe
 jq -e 'any(.types[]; (.name | endswith(".DerivedProperty")) and any(.properties[]?; .name == "Value" and .get == "Value"))' \
     "$OUT/explicit-slot-cir/explicit-slot-probe.cir.json" >/dev/null || die "override lost its selected native accessor name"

@@ -74,6 +74,13 @@ if (args.Length == 5 && args[0] == "--declaration-annotations")
     return;
 }
 
+if (args is ["--modified-annotation-constructor", var modifiedDll, var modifiedKlib])
+{
+    DeclarationAnnotationInspector.VerifyModifiedConstructor(modifiedDll, modifiedKlib);
+    Console.WriteLine("Exact custom-modified attribute constructor roundtrip: OK");
+    return;
+}
+
 if (args.Length == 2 && args[0] is "--constructor-kinds" or "--native-constructor-kinds")
 {
     VerifyConstructorKinds(args[1], native: args[0] == "--native-constructor-kinds");

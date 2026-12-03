@@ -40,11 +40,30 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
             leaves.Add(owner.Scope); leaves.Add(owner.Name);
         }
         var signature = method.DecodeSignature(provider, default(TContext)!);
+        var shape = SignatureKey(signature, includeMethod);
+        return leaves.Count == 0 ? shape : shape + "|" + JsonSerializer.Serialize(leaves);
+    }
+
+    // Compare a selected PE constructor reference to a candidate MethodDef in
+    // the caller's reference universe. Unlike the portable constructor key, this
+    // also compares the return signature and can use resolved nominal identities.
+    internal string ConstructorSignatureKey(MetadataReader reader, EntityHandle handle) =>
+        SignatureKey(handle.Kind switch
+        {
+            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)handle)
+                .DecodeSignature(this, default(TContext)!),
+            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)handle)
+                .DecodeMethodSignature(this, default(TContext)!),
+            _ => throw new ArgumentException("Expected a constructor reference or definition.", nameof(handle)),
+        }, includeReturn: true);
+
+    static string SignatureKey(MethodSignature<string> signature, bool includeReturn)
+    {
         var shape = FormattableString.Invariant($"{signature.Header.RawValue}:{signature.RequiredParameterCount}:")
             + string.Concat(signature.ParameterTypes.Select(slot => FormattableString.Invariant($"{slot.Length}:{slot}")));
-        if (includeMethod)
-            shape = FormattableString.Invariant($"{signature.GenericParameterCount}:{signature.ReturnType.Length}:{signature.ReturnType}:") + shape;
-        return leaves.Count == 0 ? shape : shape + "|" + JsonSerializer.Serialize(leaves);
+        return includeReturn
+            ? FormattableString.Invariant($"{signature.GenericParameterCount}:{signature.ReturnType.Length}:{signature.ReturnType}:") + shape
+            : shape;
     }
 
     internal static (string Scope, string Name) NominalLeaf(MetadataReader md, EntityHandle type) =>
