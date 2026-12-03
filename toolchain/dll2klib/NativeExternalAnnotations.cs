@@ -19,12 +19,12 @@ internal sealed partial class AssemblyScanner
             // The stored scope selected the actual CustomAttribute's original
             // reference. The resolved reference set owns assembly upgrades
             // and type forwarding; they do not change which PE row was selected.
-            if (!_publicTypeCatalog.TryResolveDefinition(_md, member.Parent, out var type, _definitionPath))
+            if (!_publicTypeCatalog.TryResolveDefinition(_md, member.Parent, out var type, _definitionPath, exactAssemblyIdentity: true))
                 break;
 
             // Select the MethodDef before reading value slots. Two CLR
             // constructors can encode identical blobs but differ by a modifier.
-            var signatures = SlotIdentity(_definitionPath);
+            var signatures = SlotIdentity(_definitionPath, exactAssemblyIdentity: true);
             var signature = signatures.ConstructorSignatureKey(_md, attribute.Constructor);
             var definition = type.Reader.GetTypeDefinition(type.Handle);
             var selected = definition.GetMethods().Where(candidate =>

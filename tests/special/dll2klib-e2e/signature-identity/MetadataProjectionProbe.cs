@@ -64,6 +64,48 @@ internal static class MetadataProjectionProbe
         Console.WriteLine("Metadata attribute trust, reader isolation and static ownership: PASS");
         AccessorAssociations(tool);
         SourceOwnership(tool);
+        ExactReferenceFamily(tool);
+    }
+
+    private static void ExactReferenceFamily(Assembly tool)
+    {
+        var core = typeof(object).Assembly;
+        var coreName = core.GetName();
+        var facadePath = Path.Combine(Path.GetDirectoryName(core.Location)!, "System.Runtime.dll");
+        var facadeName = AssemblyName.GetAssemblyName(facadePath);
+        var snapshotType = tool.GetType("ReferenceMetadataSnapshot", true)!;
+        var catalogType = tool.GetType("PublicTypeCatalog", true)!;
+        using var snapshot = (IDisposable)snapshotType.GetMethod("Open")!.Invoke(null, [core.Location])!;
+        using var facade = (IDisposable)snapshotType.GetMethod("Open")!.Invoke(null, [facadePath])!;
+        var snapshots = Array.CreateInstance(snapshotType, 2);
+        snapshots.SetValue(snapshot, 0);
+        snapshots.SetValue(facade, 1);
+        using var catalog = (IDisposable)catalogType.GetMethod("Discover")!.Invoke(null, [snapshots])!;
+        var resolve = catalogType.GetMethod("TryResolveDefinition")!;
+
+        var md = new MetadataBuilder();
+        md.AddModule(0, md.GetOrAddString("SignatureUse"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
+        TypeReferenceHandle Reference(AssemblyName identity, byte[] token)
+        {
+            var assembly = md.AddAssemblyReference(md.GetOrAddString(identity.Name!), new Version(1, 0, 0, 0),
+                default, md.GetOrAddBlob(token), 0, default);
+            return md.AddTypeReference(assembly, md.GetOrAddString("System"), md.GetOrAddString("Object"));
+        }
+        var token = coreName.GetPublicKeyToken()!;
+        var good = Reference(coreName, token);
+        var forwarded = Reference(facadeName, facadeName.GetPublicKeyToken()!);
+        byte[] differentKey = [.. token];
+        differentKey[0] ^= 0xff;
+        var bad = Reference(coreName, differentKey);
+        var blob = new BlobBuilder();
+        new MetadataRootBuilder(md).Serialize(blob, 0, 0);
+        using var metadata = MetadataReaderProvider.FromMetadataImage(blob.ToImmutableArray());
+        var reader = metadata.GetMetadataReader();
+        bool Resolve(TypeReferenceHandle reference) => resolve.Invoke(catalog, [reader, (EntityHandle)reference, null, null, true]) is true;
+        Check(Resolve(good), "signature identity rejected a compile-set version substitution");
+        Check(Resolve(forwarded), "signature identity rejected a signed forwarding assembly");
+        Check(!Resolve(bad), "signature identity accepted a different signing key");
+        Console.WriteLine("Exact signature reference identity allows version substitution, not key substitution: PASS");
     }
 
     private static void AccessorAssociations(Assembly tool)

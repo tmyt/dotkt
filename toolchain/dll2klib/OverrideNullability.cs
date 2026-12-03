@@ -13,8 +13,9 @@ internal sealed partial class AssemblyScanner
         ILookup<string, MethodDefinitionHandle> Virtuals);
     private readonly ConcurrentDictionary<(MetadataReader Reader, TypeDefinitionHandle Owner), ILookup<string, MethodDefinitionHandle>> _virtualIndices = new();
 
-    private RawSignatureTypeProvider SlotIdentity(string? path, ImmutableArray<string> arguments = default) =>
-        new((md, entity) => _publicTypeCatalog.TryResolveDefinition(md, entity, out var def, path)
+    private RawSignatureTypeProvider SlotIdentity(string? path, ImmutableArray<string> arguments = default,
+        bool exactAssemblyIdentity = false) =>
+        new((md, entity) => _publicTypeCatalog.TryResolveDefinition(md, entity, out var def, path, exactAssemblyIdentity)
             ? def.Reader.GetGuid(def.Reader.GetModuleDefinition().Mvid) + ":" + MetadataTokens.GetRowNumber(def.Handle)
             : RawSignatureTypeProvider.ScopedReferenceIdentity(md, (TypeReferenceHandle)entity), arguments);
 

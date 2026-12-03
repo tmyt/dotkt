@@ -197,12 +197,15 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         MetadataReader reader,
         EntityHandle handle,
         out ResolvedTypeDefinition resolved,
-        string? definitionPath = null)
+        string? definitionPath = null,
+        bool exactAssemblyIdentity = false)
     {
         ResolvedTypeDefinition? value = handle.Kind switch
         {
             HandleKind.TypeDefinition => new(reader, (TypeDefinitionHandle)handle, definitionPath),
-            HandleKind.TypeReference => ResolveDefinition(reader, (TypeReferenceHandle)handle),
+            HandleKind.TypeReference => exactAssemblyIdentity
+                ? ResolveExactReference(reader, (TypeReferenceHandle)handle)
+                : ResolveDefinition(reader, (TypeReferenceHandle)handle),
             HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)handle)
                 .DecodeSignature(new DefinitionProvider(this, definitionPath), genericContext: null),
             _ => null,
@@ -266,17 +269,51 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     private ResolvedTypeDefinition? ResolveDefinition(MetadataReader reader, TypeReferenceHandle handle) =>
         ResolveEntry(reader, handle) is { } entry ? ResolveDefinition(entry) : null;
 
+    private ResolvedTypeDefinition? ResolveExactReference(MetadataReader reader, TypeReferenceHandle handle)
+    {
+        if (ResolveEntry(reader, handle) is not { } entry) return null;
+        var scope = reader.GetTypeReference(handle).ResolutionScope;
+        while (scope.Kind == HandleKind.TypeReference)
+            scope = reader.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
+        if (scope.Kind == HandleKind.ModuleDefinition)
+            return ResolveDefinition(entry);
+        if (scope.Kind != HandleKind.AssemblyReference) return null;
+
+        // Normal projection uses the compile set's simple-name catalog. A
+        // signature proof must additionally validate each assembly identity;
+        // the selected set may replace a version, but not its signing key.
+        var root = RootName(entry.MetadataName);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (scope.Kind == HandleKind.AssemblyReference)
+        {
+            var requested = reader.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName();
+            if (requested.Name is not { } name || !_assemblyPaths.TryGetValue(name, out var path) || !visited.Add(path))
+                return null;
+            reader = LoadAssembly(path).Reader;
+            var selected = reader.GetAssemblyDefinition().GetAssemblyName();
+            requested.Version = selected.Version;
+            if (!StringComparer.OrdinalIgnoreCase.Equals(requested.FullName, selected.FullName)) return null;
+            if (path == entry.AssemblyPath) return ResolveDefinition(entry);
+            scope = reader.ExportedTypes.Where(row =>
+                    (reader.GetExportedType(row).Attributes & (TypeAttributes)0x00200000) != 0 &&
+                    ExportedName(reader, row) == root)
+                .Select(row => reader.GetExportedType(row).Implementation).Take(2).ToArray()
+                is [var target] ? target : default;
+        }
+        return null;
+    }
+
     private ResolvedTypeDefinition? ResolveDefinition(PublicTypeCatalogEntry entry)
     {
-        var assembly = _loaded.GetOrAdd(
-            entry.AssemblyPath,
-            static path => new Lazy<LoadedAssembly>(
-                () => new LoadedAssembly(path),
-                LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        var assembly = LoadAssembly(entry.AssemblyPath);
         return assembly.Definitions.TryGetValue(entry.MetadataName, out var definition)
             ? new ResolvedTypeDefinition(assembly.Reader, definition, entry.AssemblyPath)
             : null;
     }
+
+    private LoadedAssembly LoadAssembly(string path) => _loaded.GetOrAdd(path,
+        static file => new Lazy<LoadedAssembly>(() => new LoadedAssembly(file),
+            LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
     private sealed class SurfaceProvider : ISignatureTypeProvider<PublicTypeSurface, ImmutableArray<bool>>
     {
