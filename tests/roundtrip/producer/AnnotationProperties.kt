@@ -62,10 +62,13 @@ annotation class DeclarationSite(val value: String)
 class GenericAnnotationHost<T>
 
 @field:DeclarationSite("relocated ordinary storage")
+@field:ImportedTypes(ImportedLabel("relocated source-only value"), DeprecationLevel.WARNING)
+@field:System.Diagnostics.DebuggerBrowsableAttribute(System.Diagnostics.DebuggerBrowsableState.Never)
+@field:DeclarationSite("relocated last storage")
 companion val AnnotationHost.annotatedStorage: String = "ordinary"
 
 @field:DeclarationSite("relocated generic storage")
-companion var GenericAnnotationHost.annotatedGenericStorage: Int = 1
+companion var GenericAnnotationHost.annotatedStorage: Int = 1
 
 @field:DeclarationSite("relocated const storage")
 companion const val AnnotationHost.annotatedConstStorage: Int = 23
