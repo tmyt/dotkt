@@ -1,5 +1,6 @@
 using static ReferenceMetadataReader;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -70,11 +71,56 @@ sealed partial class ReferenceMetadataIndex
             catch (InvalidDataException error) when (truncateOrdinal && error.InnerException is BadImageFormatException) { }
             finally { File.Delete(file); }
         }
+        AssemblyAndFacadeMarkerIdentity(semantic);
         Console.WriteLine("[TypeNode carrier reference scan] self-test OK (declared codecs, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
+    static void AssemblyAndFacadeMarkerIdentity(TypeNode semantic)
+    {
+        var fixture = Directory.CreateTempSubdirectory("dotkt-provenance-");
+        try
+        {
+            var foreign = Path.Combine(fixture.FullName, "netstandard.dll");
+            var emitter = new PersistedAssemblyBuilder(new AssemblyName("netstandard") { Version = new(1, 0) }, typeof(object).Assembly);
+            var module = emitter.DefineDynamicModule("netstandard");
+            AttributeType("System.Reflection.AssemblyMetadataAttribute", [typeof(string), typeof(string)]);
+            AttributeType("DotKt.Runtime.CompilerServices.KotlinFileClassAttribute", []);
+            emitter.Save(foreign);
+            void AttributeType(string name, Type[] parameters)
+            {
+                var type = module.DefineType(name, TypeAttributes.Public | TypeAttributes.Sealed, typeof(Attribute));
+                var ctor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, parameters);
+                var il = ctor.GetILGenerator();
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes)!);
+                il.Emit(OpCodes.Ret);
+                type.CreateType();
+            }
+            var failures = new List<string>();
+            foreach (var foreignMarker in new[] { false, true })
+            {
+                var stem = foreignMarker ? "ForeignMarker" : "ForeignFacade";
+                var path = Path.Combine(fixture.FullName, stem + ".dll");
+                File.WriteAllBytes(path, CarrierScanImage(stem, TypeNodeCarrier.Codec,
+                    TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, semantic), true, true,
+                    foreignMarker: foreignMarker, foreignFacade: true));
+                using var pe = new PEReader(File.OpenRead(path));
+                if (new MetadataAttributes(pe.GetMetadataReader()).IsDotKtAssembly == foreignMarker)
+                    failures.Add($"{stem}: PE assembly provenance");
+                using var index = Build([typeof(object).Assembly.Location, foreign, path]);
+                var facts = index.Assemblies.Single(assembly => assembly.Path == path).DotKt;
+                var method = facts.MemberBindings.Single(method => method.Name == "Read");
+                if ((method.KotlinReturnType == null) != foreignMarker) failures.Add($"{stem}: reference assembly provenance");
+                if (facts.FileClassOwners.Contains("CarrierScanSubject")) failures.Add($"{stem}: external facade attribute");
+            }
+            if (failures.Count != 0)
+                throw new InvalidOperationException("Non-owning metadata acquired Kotlin authority: " + string.Join(", ", failures));
+        }
+        finally { fixture.Delete(recursive: true); }
+    }
+
     static byte[] CarrierScanImage(string name, string codec, byte[] payload, bool marked, bool generated,
-        bool? truncateOrdinal = null)
+        bool? truncateOrdinal = null, bool foreignMarker = false, bool foreignFacade = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -97,7 +143,11 @@ sealed partial class ReferenceMetadataIndex
         var objectType = CoreType("System", "Object");
         var attributeType = CoreType("System", "Attribute");
         var generatedType = CoreType("System.Runtime.CompilerServices", "CompilerGeneratedAttribute");
-        var markerType = CoreType("System.Reflection", "AssemblyMetadataAttribute");
+        var foreign = foreignMarker || foreignFacade
+            ? metadata.AddAssemblyReference(Text("netstandard"), new Version(1, 0), default, default, default, default)
+            : default;
+        var markerType = metadata.AddTypeReference(foreignMarker ? foreign : core,
+            Text("System.Reflection"), Text("AssemblyMetadataAttribute"));
         var attributeCtor = metadata.AddMemberReference(attributeType, Text(".ctor"), Signature(0x20, 0, 1));
         var generatedCtor = metadata.AddMemberReference(generatedType, Text(".ctor"), Signature(0x20, 0, 1));
         var markerCtor = metadata.AddMemberReference(markerType, Text(".ctor"), Signature(0x20, 2, 1, 0x0e, 0x0e));
@@ -112,27 +162,28 @@ sealed partial class ReferenceMetadataIndex
         }));
         metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, Text("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
-        var fileClass = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            Text("DotKt.Runtime.CompilerServices"), Text("KotlinFileClassAttribute"), attributeType,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         const MethodAttributes ctorFlags = MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
         int AttributeConstructor() => Body(encoder => {
             encoder.LoadArgument(0); encoder.Call(attributeCtor); encoder.OpCode(ILOpCode.Ret);
         });
-        metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"), Signature(0x20, 0, 1),
-            AttributeConstructor(), MetadataTokens.ParameterHandle(1));
-        metadata.AddCustomAttribute(fileClass, generatedCtor, generatedBody);
+        // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
             Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeAttribute"), attributeType,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
             Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(1));
         metadata.AddParameter(ParameterAttributes.None, Text("codec"), 1);
         metadata.AddParameter(ParameterAttributes.None, Text("content"), 2);
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
-        metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed,
+        var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed,
             default, Text("CarrierScanSubject"), objectType,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(3));
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
+        if (foreignFacade)
+        {
+            var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinFileClassAttribute"));
+            var facadeCtor = metadata.AddMemberReference(facade, Text(".ctor"), Signature(0x20, 0, 1));
+            metadata.AddCustomAttribute(subject, facadeCtor, generatedBody);
+        }
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
@@ -157,11 +208,11 @@ sealed partial class ReferenceMetadataIndex
                 return metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
                     Signature(signature), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
             }
-            var enumMarker = EnumAttribute("KotlinBasicEnumAttribute", 4, 0x20, 0, 1);
-            var ordinal = EnumAttribute("KotlinBasicEnumOrdinalAttribute", 5, 0x20, 1, 1, 0x08);
+            var enumMarker = EnumAttribute("KotlinBasicEnumAttribute", 3, 0x20, 0, 1);
+            var ordinal = EnumAttribute("KotlinBasicEnumOrdinalAttribute", 4, 0x20, 1, 1, 0x08);
             var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default,
                 Text("CarrierScanEnum"), CoreType("System", "Enum"),
-                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(6));
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(5));
             metadata.AddCustomAttribute(type, enumMarker, generatedBody);
             metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName,
                 Text("value__"), Signature(0x06, 0x08));

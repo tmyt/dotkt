@@ -202,7 +202,8 @@ internal static class MetadataProjectionProbe
         md.AddModule(0, S("ProjectionProbe"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
         var assembly = md.AddAssembly(S("ProjectionProbe"), new Version(1, 0), default, default, 0,
             AssemblyHashAlgorithm.None);
-        var runtime = md.AddAssemblyReference(S("System.Runtime"), new Version(10, 0), default, default, 0, default);
+        var runtime = md.AddAssemblyReference(S("System.Runtime"), new Version(10, 0), default,
+            B(0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a), 0, default);
         var firstField = MetadataTokens.FieldDefinitionHandle(1);
         var firstMethod = MetadataTokens.MethodDefinitionHandle(1);
         md.AddTypeDefinition(0, default, S("<Module>"), default, firstField, firstMethod);

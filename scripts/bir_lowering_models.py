@@ -150,7 +150,7 @@ def compose_shapes(definitions):
         for target in targets:
             fields = shapes[target]["properties"]
             for name, value in normalize(definitions[key])["properties"].items():
-                if name not in fields:
+                if name not in fields and not value.get("x-dotkt-cir-only"):
                     fields[name] = value
     for key, shape in definitions.items():
         info = shape.get("x-dotkt-model", {}) if isinstance(shape, dict) else {}
@@ -208,7 +208,7 @@ def compose_shapes(definitions):
             info = shapes[target]["x-dotkt-model"]
             explicit = set(info.get("loweringProperties", {})) | set(info.get("loweringSourceFields", []))
             for key, value in normalize(definitions[physical])["properties"].items():
-                if signature(shapes[target]["properties"][key]) != signature(value) and key not in explicit:
+                if not value.get("x-dotkt-cir-only") and signature(shapes[target]["properties"][key]) != signature(value) and key not in explicit:
                     raise ValueError(f"Unaccounted declaration phase type: {target}.{key}")
 
     return shapes
