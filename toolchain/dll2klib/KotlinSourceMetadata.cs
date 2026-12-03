@@ -117,7 +117,13 @@ internal sealed class KotlinSourceMetadata
                 site with { Annotations = RestoreNativeOrder(site, native(record, site, property)),
                     NativeOrder = null, NativeField = null, NativeExternal = null };
         IEnumerable<SourceAnnotationSite> Sites(SourceDeclarationAnnotations record, bool property = false) =>
-            record.Sites.Select(site => Restore(record, site, property));
+            // A property can also have a function-shaped CLR view with the
+            // same declaration ID. It does not own the property's sites.
+            record.Sites.Where(site => site.Site switch {
+                "getter" or "setter" or "setterParameter" or "field" or "delegate" => property,
+                "valueParameter" => !property,
+                _ => true,
+            }).Select(site => Restore(record, site, property));
 
         if (!_classAnnotations.Contains(packageName) && !_fieldAnnotations.Contains(packageName) && _callableAnnotations.Count == 0)
             return;

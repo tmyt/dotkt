@@ -5213,9 +5213,24 @@ internal sealed partial class AssemblyScanner : IDisposable
         MethodDefinitionHandle getter,
         NameTable names)
     {
+        var handle = CSharp14PropertyStorageField(getter);
+        if (handle.IsNil) return;
+        var field = _md.GetFieldDefinition(handle);
+        if ((field.Attributes & FieldAttributes.Literal) != 0 &&
+            CompileTimeValue(field, names) is { } constant)
+        {
+            property.Flags |= (1 << 11) | (1 << 13); // IS_CONST + HAS_CONSTANT
+            property.CompileTimeValue = constant;
+        }
+        if (_attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinLateinitAttribute"))
+            property.Flags |= 1 << 12; // IS_LATEINIT
+    }
+
+    private FieldDefinitionHandle CSharp14PropertyStorageField(MethodDefinitionHandle getter)
+    {
         using var document = _attrs.CarrierDocument(
             getter, MetadataAttributes.DotKtNs + "KotlinPropertyStorageAttribute");
-        if (document is null) return;
+        if (document is null) return default;
         var root = document.RootElement;
         var entries = root.ValueKind == System.Text.Json.JsonValueKind.Object
             ? root.EnumerateObject().ToArray() : [];
@@ -5228,9 +5243,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             string.IsNullOrEmpty(fieldElement.GetString()))
             throw new InvalidDataException("malformed [KotlinPropertyStorage] payload");
         var storageOwnerName = ownerElement.GetString()!;
-        var storageOwners = _md.TypeDefinitions
-            .Where(handle => MetadataTypeName(handle) == storageOwnerName)
-            .ToArray();
+        var storageOwners = ExactTypeDefinitions[storageOwnerName].Take(2).ToArray();
         if (storageOwners.Length != 1)
             throw new InvalidDataException(
                 $"[KotlinPropertyStorage] owner '{storageOwnerName}' resolves {storageOwners.Length} time(s)");
@@ -5247,14 +5260,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             (field.Attributes & FieldAttributes.FieldAccessMask) != FieldAttributes.Private)
             throw new InvalidDataException("[KotlinPropertyStorage] must name private static storage");
 
-        if ((field.Attributes & FieldAttributes.Literal) != 0 &&
-            CompileTimeValue(field, names) is { } constant)
-        {
-            property.Flags |= (1 << 11) | (1 << 13); // IS_CONST + HAS_CONSTANT
-            property.CompileTimeValue = constant;
-        }
-        if (_attrs.Has(fieldHandle, MetadataAttributes.DotKtNs + "KotlinLateinitAttribute"))
-            property.Flags |= 1 << 12; // IS_LATEINIT
+        return fieldHandle;
     }
 
     private KType CSharp14ExtensionReceiver(

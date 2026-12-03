@@ -22,7 +22,9 @@ internal sealed partial class AssemblyScanner
     private Dictionary<string, MethodDefinitionHandle>? _nativeAnnotationMethods;
     private ILookup<(string Package, string Path), TypeDefinitionHandle>? _nativeAnnotationTypes;
     private readonly ConcurrentDictionary<TypeDefinitionHandle, NativeAnnotationValues.EnumDefinition?> _nativeAnnotationEnums = new();
-    private ILookup<string, TypeDefinitionHandle>? _nativeAnnotationLiteralTypes;
+    private ILookup<string, TypeDefinitionHandle>? _exactTypeDefinitions;
+    private ILookup<string, TypeDefinitionHandle> ExactTypeDefinitions =>
+        _exactTypeDefinitions ??= _md.TypeDefinitions.ToLookup(ExactMetadataTypeName, StringComparer.Ordinal);
 
     private void ReadNativeFieldPropertyAnnotations(Property target, TypeDefinitionHandle owner, FieldDefinitionHandle field,
         NameTable names, bool facade = false)
@@ -81,10 +83,14 @@ internal sealed partial class AssemblyScanner
         if (!methods.TryGetValue(id, out var method) || method.IsNil)
             throw new InvalidDataException($"no unambiguous CLR MethodDef for annotation site '{id}'");
         EntityHandle owner = method;
-        if (property && site.Site is "field" or "delegate" && site.NativeField is { } storage)
+        if (property && site.Site is "field" or "delegate")
         {
-            var definition = _md.GetTypeDefinition(_md.GetMethodDefinition(method).GetDeclaringType());
-            owner = definition.GetFields().Single(field => _md.StringComparer.Equals(_md.GetFieldDefinition(field).Name, storage));
+            if (site.NativeField is { } storage)
+            {
+                var definition = _md.GetTypeDefinition(_md.GetMethodDefinition(method).GetDeclaringType());
+                owner = definition.GetFields().Single(field => _md.StringComparer.Equals(_md.GetFieldDefinition(field).Name, storage));
+            }
+            else owner = CSharp14PropertyStorageField(method);
         }
         else if (property && site.Site is "declaration" or "setter" or "setterParameter")
         {
@@ -266,8 +272,7 @@ internal sealed partial class AssemblyScanner
         if (assembly == null || _md.IsAssembly &&
             MatchesLocalTypeTokenAssembly(assembly, _md.GetAssemblyDefinition().GetAssemblyName()))
         {
-            var types = _nativeAnnotationLiteralTypes ??= _md.TypeDefinitions.ToLookup(ExactMetadataTypeName, StringComparer.Ordinal);
-            if (types[type.FullName].Take(2).ToArray() is [var local])
+            if (ExactTypeDefinitions[type.FullName].Take(2).ToArray() is [var local])
                 classifier = NativeAnnotationClassifier(local);
         }
         else

@@ -2287,10 +2287,11 @@ accessors share the same file-facade storage. A trusted `[KotlinExtensionCore]` 
 the standard C# 14 graph remains authoritative for receiver, source name, and declaration kind. On round-trip,
 `dll2klib` projects the core and removes the wrapper-only receiver block from the bare associated classifier.
 
-`const` and `lateinit` are Kotlin facts with no Property-row equivalent. When either applies, the implementation
-getter carries a trusted `[KotlinPropertyStorage]` edge naming its private storage owner and field. `dll2klib` follows that edge
-and reads the ordinary CLR `Literal` / `[KotlinLateinit]` facts from the field; the payload deliberately does not
-repeat the receiver, property name, or member kind already represented by the standard graph.
+`const` and `lateinit` are Kotlin facts with no Property-row equivalent. When either applies, or when declaration
+annotation readback needs the relocated backing field, the implementation getter carries a trusted
+`[KotlinPropertyStorage]` edge naming its exact private storage owner and field. `dll2klib` uses the same edge for
+the CLR `Literal` / `[KotlinLateinit]` facts and native field annotations. The edge does not repeat the receiver,
+property name, or member kind already represented by the standard graph.
 
 Round-trip needs no DotKt-specific encoding for those functions. `dll2klib` validates the attributed graph and
 restores the standard Kotlin shape — the `IS_STATIC_FUNCTION` flag plus a receiver type — so a second module resolves
