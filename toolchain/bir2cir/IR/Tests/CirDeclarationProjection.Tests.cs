@@ -24,7 +24,7 @@ static partial class CirDeclarationProjection
 
     internal static void SelfTest()
     {
-        // Exercise the real producer -> metadata owner -> typed declaration boundary. No emitter is simulated.
+        // Hand prepared source facts to the real metadata owner and typed projection.
         var nested = new TypeNode.Fqn("Physical.Container", [new TypeNode.Fqn("kotlin.collections.List",
             [new TypeNode.Fqn("kotlin.Int")])]);
         var physicalSlot = new TypeNode.Fqn("Physical.Container", [new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList",

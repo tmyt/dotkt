@@ -1386,20 +1386,14 @@ does not make a CLR declaration Kotlin-authored. Consequences:
   `listOf(...)` **unifies** with it, and generic inference / element-member resolution (`h.items.size`) work as in
   the same module. For reified collection positions, the reverse targets are the inverse of the forward table:
   `IReadOnlyList→List`, `IList→MutableList`, `IReadOnlyCollection→Collection`, `ICollection→MutableCollection`,
-  `IEnumerable→Iterable`, `IDictionary→Map`. Where the forward map is many-to-one (`{Collection,Set}→IReadOnlyCollection`;
-  `{Map,MutableMap}→IDictionary`, §5c) the inverse picks the read-only **supertype** — the most permissive param type
-  (a `Map`-typed param accepts both `mapOf(...)` and `mutableMapOf(...)`).
+  `IEnumerable→Iterable`, `IDictionary→Map`. Those mappings describe the native shape, not a replacement
+  for an exact Kotlin slot type. Where multiple Kotlin classifiers share one CLR shape, the physical
+  signature alone cannot distinguish them. Trusted exact slot metadata preserves the Kotlin type,
+  including a nested `Set<T>` versus `Collection<T>`.
 - **A genuine C# assembly's `IReadOnlyList<T>` / `IList<T>` / `IEnumerable<T>` stays a BCL interface** — it was never a
   Kotlin `List`, and it has a DIFFERENT member surface (`.Count`/`.Add`/`.IndexOf` vs Kotlin `.size`/`.add`), so
   façade-free interop keeps direct BCL member access. This is why the reverse map is DotKt-gated and **not** universal
   like `System.Int32→kotlin.Int` (which is safe universally because the CLR type and member surface are identical).
-- **Deliberate lossiness (accepted).** Because the forward map is many-to-one, the reverse cannot recover the original
-  in the collapsed families: a DotKt `fun g(m: MutableMap<K,V>)` surfaces cross-module as a `Map<K,V>` param (and a
-  `MutableMap`/`Set`/`MutableSet` **return** surfaces widened to `Map`/`Collection`/`MutableCollection`). This mirrors
-  Kotlin/JVM's own `MutableMap`→`java.util.Map` erasure hole; the frontend's read-only mutability gate is not
-  reconstructed cross-module. **Disposition: documented, not fixed** — the exact restore would need a per-signature
-  round-trip stamp of the original Kotlin collection identity (a bir2cir `RoundtripMetadata` follow-up). `List`,
-  `MutableList`, and `Map` — the common cases — round-trip precisely.
 
 ### Native CLR enumeration
 

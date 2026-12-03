@@ -28,6 +28,14 @@ fun echoCollection(items: Collection<String>): Collection<String> = items
 fun echoMutableSet(items: MutableSet<String>): MutableSet<String> = items
 fun echoMutableCollection(items: MutableCollection<String>): MutableCollection<String> = items
 
+class NestedCollectionSlots(
+    val set: Crate<Set<String>>,
+    @kotlin.clr.ClrField val collection: Crate<Collection<String>>,
+)
+
+fun routeNested(items: Crate<Set<String>>): Int = 1
+fun routeNested(items: Crate<Collection<String>>): Int = 2
+
 // A member carrier cannot restore these positions: the Kotlin collection identity is part of the declaration edge
 // itself. All three type-level positions share [KotlinSupertypes] with nullable-generic erasure.
 open class CollectionEdge<T>(val value: T)

@@ -84,6 +84,8 @@ import nestedlist.echoSet
 import nestedlist.echoCollection
 import nestedlist.echoMutableSet
 import nestedlist.echoMutableCollection
+import nestedlist.NestedCollectionSlots
+import nestedlist.routeNested
 import nestedlist.CollectionEdge
 import nestedlist.ReadonlyCollectionBase
 import nestedlist.CollectionContract
@@ -501,6 +503,10 @@ class GenericMetadataRoundtripTests {
         ClassicAssert.AreEqual(3, st.value.size)  // 3
         val mb = boxOfMutable(mutableListOf(10, 20))   // Crate<MutableList<Int>> — read/write split preserved
         ClassicAssert.AreEqual(3, useNestedMutable(mb))  // 3  add duplicates v[0] -> [10, 20, 10]
+        val slots = NestedCollectionSlots(Crate<Set<String>>(setOf("x")), Crate<Collection<String>>(listOf("x", "x")))
+        ClassicAssert.AreEqual(1, routeNested(slots.set))
+        ClassicAssert.AreEqual(2, routeNested(slots.collection))
+        ClassicAssert.AreEqual(2, slots.collection.v.size)
         // (the direct `mb.v` generic-member read — the #33 shape — is covered by genmember's p.b/w.items; omitting
         //  it here keeps this method's emitted IL ilverify-clean, since the read-only vs invariant collection
         //  interface of the Root-V collapse would surface a formal-only IList/IReadOnlyCollection variance finding.)
