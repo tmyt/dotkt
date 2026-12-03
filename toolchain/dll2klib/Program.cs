@@ -2473,7 +2473,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         ?? throw new InvalidDataException(
                             $"suspend MethodDef '{_md.GetString(method.Name)}' has no trusted logical-result carrier")
                     : null;
-                var sourceMethodName = KotlinSourceMethodName(methodHandle);
+                var sourceMethodName = _attrs.KotlinSourceMethodName(methodHandle);
                 var isComparableSlot = _attrs.IsDotKtAssembly &&
                     name == "CompareTo" &&
                     sig.ParameterTypes.Length == 1 &&
@@ -2815,7 +2815,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         MetadataTokens.GetRowNumber(accessor.Value.Association) + ":" +
                         string.Join(",", declarationArguments.Select(TypeKey));
                 var sourceName = accessor is null
-                    ? KotlinSourceMethodName(bodyHandle) ??
+                    ? _attrs.KotlinSourceMethodName(bodyHandle) ??
                         SimpleMethodName(declarationReader.GetString(declaration.Name))
                     : SimpleMethodName(declarationReader.GetString(declaration.Name));
                 explicitImplementations.Add(new InheritedDefaultImplementation(
@@ -5519,7 +5519,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var modality = (method.Attributes & MethodAttributes.Abstract) != 0 ? 2
                 : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
             var companion = CompanionExtension(methodHandle, signatures, "function");
-            var sourceMethodName = KotlinSourceMethodName(methodHandle);
+            var sourceMethodName = _attrs.KotlinSourceMethodName(methodHandle);
             var kotlinFlags = _attrs.Int32(
                 methodHandle, MetadataAttributes.DotKtNs + "KotlinFunctionAttribute") ?? 0;
             var function = _sourceMetadata.Callable(declarationIdentity?.Id, names);
@@ -6192,24 +6192,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (carriedNames.Length > 1)
             throw new InvalidDataException("Property accessors carry inconsistent Kotlin source names");
         return carriedNames.Length == 1 ? carriedNames[0] : reader.GetString(property.Name);
-    }
-
-    private string? KotlinSourceMethodName(MethodDefinitionHandle methodHandle)
-    {
-        using var document = _attrs.CarrierDocument(
-            methodHandle, MetadataAttributes.DotKtNs + "KotlinSourceMethodAttribute");
-        if (document is null) return null;
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
-        var hasName = root.TryGetProperty("name", out var nameNode);
-        var hasDeclaration = root.TryGetProperty("sourceDeclaration", out var source);
-        if ((!hasName && !hasDeclaration) || root.EnumerateObject().Count() != (hasName ? 1 : 0) + (hasDeclaration ? 1 : 0) ||
-            hasName && (nameNode.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(nameNode.GetString())))
-            throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
-        if (hasDeclaration && (source.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(source.GetString())))
-            throw new InvalidDataException("malformed [KotlinSourceMethod] source declaration");
-        return hasName ? nameNode.GetString() : _md.GetString(_md.GetMethodDefinition(methodHandle).Name);
     }
 
     private sealed record DeclarationIdentityCarrier(

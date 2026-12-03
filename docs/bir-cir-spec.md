@@ -665,6 +665,8 @@ to its physical MethodDef. A generated override bridge or source-associated ordi
 `sourceDeclaration`, the selected source declaration ID. The binding layer uses that exact association to select the
 existential MethodDef even when the source method has a separately allocated CLR name, and uses the bridge's
 MethodImpl rows when an inherited default must fill an ancestor slot despite an unrelated physical-name collision.
+If the linked source name equals the final CLR name, the carrier omits `name`; readers take it from the owning
+MethodDef. `sourceDeclaration` is never recovered from the CLR name.
 This association survives body stripping; neither consumer derives it from an erased signature, capitalization,
 a method-name table, or a body.
 

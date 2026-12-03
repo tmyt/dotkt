@@ -5,6 +5,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
+using MessagePack;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -72,7 +73,32 @@ sealed partial class ReferenceMetadataIndex
             finally { File.Delete(file); }
         }
         AssemblyAndFacadeMarkerIdentity(semantic);
+        SourceMethodNameReadback();
         Console.WriteLine("[TypeNode carrier reference scan] self-test OK (declared codecs, complete failure boundary, cached provenance and foreign literal fields)");
+    }
+
+    static void SourceMethodNameReadback()
+    {
+        const string declaration = "probe-read";
+        var payload = BirCarrier.EncodeMetadata(declaration, static (ref MessagePackWriter writer, string id) => {
+            writer.WriteMapHeader(1); writer.Write("sourceDeclaration"); writer.Write(id);
+        });
+        var file = Path.Combine(Path.GetTempPath(), "dotkt-source-method-" + Guid.NewGuid().ToString("N") + ".dll");
+        try
+        {
+            File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), BirCarrier.MessagePackV1,
+                payload, marked: true, generated: true, sourceMethod: true));
+            using var index = Build([typeof(object).Assembly.Location, file]);
+            var method = index.Assemblies.Single(assembly => assembly.Path == file).DotKt.MemberBindings
+                .Single(member => member.Owner == "CarrierScanSubject" && member.Name == "Read");
+            using var pe = new PEReader(File.OpenRead(file));
+            var md = pe.GetMetadataReader();
+            var handle = MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff);
+            if (method.SourceMethodName != method.Name || method.SourceMethodDeclaration != declaration ||
+                new MetadataAttributes(md).KotlinSourceMethodName(handle) != method.Name)
+                throw new InvalidOperationException("An ID-only source-method link lost the owning MethodDef name or source declaration ID");
+        }
+        finally { File.Delete(file); }
     }
 
     static void AssemblyAndFacadeMarkerIdentity(TypeNode semantic)
@@ -120,7 +146,7 @@ sealed partial class ReferenceMetadataIndex
     }
 
     static byte[] CarrierScanImage(string name, string codec, byte[] payload, bool marked, bool generated,
-        bool? truncateOrdinal = null, bool foreignMarker = false, bool foreignFacade = false)
+        bool? truncateOrdinal = null, bool foreignMarker = false, bool foreignFacade = false, bool sourceMethod = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -168,7 +194,7 @@ sealed partial class ReferenceMetadataIndex
         });
         // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeAttribute"), attributeType,
+            Text("DotKt.Runtime.CompilerServices"), Text(sourceMethod ? "KotlinSourceMethodAttribute" : "KotlinTypeAttribute"), attributeType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
             Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(1));
@@ -187,7 +213,7 @@ sealed partial class ReferenceMetadataIndex
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
-        metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static, MethodImplAttributes.IL,
+        var read = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static, MethodImplAttributes.IL,
             Text("Read"), Signature(0, 0, 0x1c), Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
@@ -195,8 +221,12 @@ sealed partial class ReferenceMetadataIndex
         var carried = AttributeBody(blob => {
             blob.WriteSerializedString(codec); blob.WriteInt32(payload.Length); blob.WriteBytes(payload);
         });
-        metadata.AddCustomAttribute(result, carrierCtor, carried);
-        metadata.AddCustomAttribute(field, carrierCtor, carried);
+        if (sourceMethod) metadata.AddCustomAttribute(read, carrierCtor, carried);
+        else
+        {
+            metadata.AddCustomAttribute(result, carrierCtor, carried);
+            metadata.AddCustomAttribute(field, carrierCtor, carried);
+        }
         if (truncateOrdinal is { } truncate)
         {
             MethodDefinitionHandle EnumAttribute(string name, int method, params byte[] signature)

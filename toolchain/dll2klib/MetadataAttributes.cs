@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Text.Json;
 using DotKt.Bir;
 
 internal sealed class MetadataAttributes
@@ -279,6 +280,23 @@ internal sealed class MetadataAttributes
         {
             throw new InvalidDataException($"malformed [{name}] carrier: {ex.Message}", ex);
         }
+    }
+
+    internal string? KotlinSourceMethodName(MethodDefinitionHandle method)
+    {
+        using var document = CarrierDocument(method, DotKtNs + "KotlinSourceMethodAttribute");
+        if (document is null) return null;
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
+        var hasName = root.TryGetProperty("name", out var name);
+        var hasDeclaration = root.TryGetProperty("sourceDeclaration", out var declaration);
+        if ((!hasName && !hasDeclaration) || root.EnumerateObject().Count() != (hasName ? 1 : 0) + (hasDeclaration ? 1 : 0) ||
+            hasName && (name.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(name.GetString())))
+            throw new InvalidDataException("malformed [KotlinSourceMethod] payload");
+        if (hasDeclaration && (declaration.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(declaration.GetString())))
+            throw new InvalidDataException("malformed [KotlinSourceMethod] source declaration");
+        return hasName ? name.GetString() : _md.GetString(_md.GetMethodDefinition(method).Name);
     }
 
     // Assembly alias metadata intentionally permits multiple applications: one exact carrier per declaration.
