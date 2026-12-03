@@ -236,6 +236,13 @@ if (args.Length == 3 && args[0] == "--callable-declaration-visibility")
     return;
 }
 
+if (args is ["--native-callable-access", var nativeAccessImpl, var nativeAccessRef, var nativeAccessKlib])
+{
+    CallableVisibilityMetadataInspector.VerifyNativeAccess(nativeAccessImpl, nativeAccessRef, nativeAccessKlib);
+    Console.WriteLine("Callable visibility metadata contains only CLR deltas: OK");
+    return;
+}
+
 if (args.Length == 3 && args[0] == "--reference-callable-visibility")
 {
     CallableVisibilityMetadataInspector.VerifyReference(args[1], args[2]);

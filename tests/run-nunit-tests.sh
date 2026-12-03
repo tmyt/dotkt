@@ -760,7 +760,9 @@ for proj in "${PROJECTS[@]}"; do
 		annotation_project="$ROOT/tests/roundtrip/annotation-reference/AnnotationReference.ktproj"
 		annotation_log="$ROOT/build/nunit-$name.declaration-annotations.log"
 		annotation_obj="${annotation_project%/*}/obj/$CONFIGURATION/net10.0"
+		annotation_impl="${annotation_project%/*}/bin/$CONFIGURATION/net10.0/AnnotationReference.dll"
 		annotation_ref="$annotation_obj/ref/AnnotationReference.dll"
+		annotation_klib="$annotation_obj/annotation-reference-probe/AnnotationReference.klib"
 		annotation_native="$ROOT/tests/roundtrip/property-slot-producer/RoundtripPropertySlot.csproj"
 		annotation_native_v2="$annotation_obj/native-v2"
 		if dotnet build "$annotation_project" -c "$CONFIGURATION" -v:q --nologo >"$annotation_log" 2>&1 && \
@@ -778,7 +780,7 @@ for proj in "${PROJECTS[@]}"; do
 					@"$annotation_obj/annotation-reference-probe.rsp"
 			) >>"$annotation_log" 2>&1 && \
 			dotnet "$METADATA_INSPECTOR_DLL" --declaration-annotations "$producer_dll" \
-				"$annotation_ref" "$producer_klib" "$annotation_obj/annotation-reference-probe/AnnotationReference.klib" \
+				"$annotation_ref" "$producer_klib" "$annotation_klib" \
 				>>"$annotation_log" 2>&1 && ( \
 					out="$dir/obj/$CONFIGURATION/net10.0"; \
 					{ cat "$out/dotkt-reference-klibs.rsp"; printf '\n%s\n' "$consumer_dll"; } >"$out/linked-reference-annotations.rsp"; \
@@ -788,6 +790,11 @@ for proj in "${PROJECTS[@]}"; do
 				) \
 				>>"$annotation_log" 2>&1; then
 			echo "  declaration annotations retain their exact CLR and Kotlin targets across assemblies"
+			if ! dotnet "$METADATA_INSPECTOR_DLL" --native-callable-access "$annotation_impl" "$annotation_ref" "$annotation_klib" \
+				>>"$annotation_log" 2>&1; then
+				echo "  NATIVE CALLABLE ACCESS FAIL"
+				tail -25 "$annotation_log"; rc=1
+			fi
 		else
 			echo "  DECLARATION ANNOTATIONS FAIL"
 			tail -25 "$ROOT/build/nunit-$name.declaration-annotations.log"; rc=1
