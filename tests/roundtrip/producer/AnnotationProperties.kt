@@ -59,6 +59,20 @@ annotation class ImportedSerialTag
 @Repeatable
 annotation class DeclarationSite(val value: String)
 
+class GenericAnnotationHost<T>
+
+@field:DeclarationSite("relocated ordinary storage")
+companion val AnnotationHost.annotatedStorage: String = "ordinary"
+
+@field:DeclarationSite("relocated generic storage")
+companion var GenericAnnotationHost.annotatedGenericStorage: Int = 1
+
+@field:DeclarationSite("relocated const storage")
+companion const val AnnotationHost.annotatedConstStorage: Int = 23
+
+@field:DeclarationSite("relocated lateinit storage")
+companion lateinit var AnnotationHost.annotatedLateinitStorage: String
+
 context(@DeclarationSite("context parameter") prefix: CharSequence)
 fun @receiver:DeclarationSite("extension receiver") String.annotatedExtension(): String = prefix.toString() + this
 

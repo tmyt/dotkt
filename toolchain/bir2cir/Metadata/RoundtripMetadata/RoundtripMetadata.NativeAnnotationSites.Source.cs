@@ -154,8 +154,26 @@ static partial class RoundtripMetadata
                         site = site with { Annotations = WithoutNativeImport(site.Annotations) };
                     if (owner.StorageRow(site.Site) is { } storage)
                     {
-                        var delta = Minimize(site, storage.Attrs.OrEmpty(), HandleKind.FieldDefinition, fieldOwner: owner.Owner);
-                        return delta.NativeOrder != null ? delta with { NativeField = storage.Name.Value } : delta;
+                        var delta = Minimize(site, storage.Field.Attrs.OrEmpty(), HandleKind.FieldDefinition, fieldOwner: storage.Owner);
+                        if (delta.NativeOrder == null) return delta;
+                        var fieldName = storage.Field.Name.Value;
+                        if (ReferenceEquals(storage.Owner, owner.Owner) &&
+                            (storage.Owner != null || ReferenceEquals(storage.File, owner.File)))
+                            return delta with { NativeField = fieldName };
+                        // Relocated companion extension storage lives in a file
+                        // facade. Reuse its existing property-storage link for
+                        // const/lateinit; ordinary storage only needs it when
+                        // at least one annotation can be read from the field.
+                        if (storage.Owner != null || storage.File.FileClass.OrDefault() is not { Length: > 0 } facade ||
+                            storage.Field.Vis.OrDefault() != "private" || !storage.Field.Static.OrDefault())
+                            return site;
+                        var getter = owner.Definition;
+                        if (!HasMarker(getter.Attrs.OrEmpty(), AKPropertyStorage))
+                            StampPropertyStorage(getter, facade, fieldName);
+                        else if (ReadCarrierItem(getter.Attrs.OrEmpty(), AKPropertyStorage, "owner", IrMessagePack.ReadString) != facade ||
+                            ReadCarrierItem(getter.Attrs.OrEmpty(), AKPropertyStorage, "field", IrMessagePack.ReadString) != fieldName)
+                            return site;
+                        return delta;
                     }
                     return owner.Row(site) is { } row
                         ? Minimize(site, row.Attributes, row.Kind, row.Kind == HandleKind.MethodDefinition
@@ -309,15 +327,17 @@ static partial class RoundtripMetadata
         return complete ? native.ToArray() : null;
     }
 
+    sealed record NativeStorageSite(BirFieldDeclaration Field, IBirTypeDeclaration Owner, BirFileDeclaration File);
+
     sealed record NativeCallableSite(BirAttribute[] Method, BirParameter[] Parameters, BirTypeParameter[] TypeParameters,
         BirPropertyDeclaration Property = null, BirFunctionDeclaration Setter = null, bool Accessor = false, bool Inner = false,
-        NullableRepresentationFrame Frame = null, BirFieldDeclaration[] Storage = null, BirFunctionDeclaration Definition = null,
-        IBirTypeDeclaration Owner = null)
+        NullableRepresentationFrame Frame = null, NativeStorageSite[] Storage = null, BirFunctionDeclaration Definition = null,
+        IBirTypeDeclaration Owner = null, BirFileDeclaration File = null)
     {
-        internal BirFieldDeclaration StorageRow(string role)
+        internal NativeStorageSite StorageRow(string role)
         {
             if (role is not ("field" or "delegate") || Storage == null) return null;
-            return Storage.Where(field => field.AnnotationBackingRole.OrDefault() == role)
+            return Storage.Where(site => site.Field.AnnotationBackingRole.OrDefault() == role)
                 .Take(2).ToArray() is [var match] ? match : null;
         }
 
@@ -370,14 +390,22 @@ static partial class RoundtripMetadata
     {
         var result = new Dictionary<string, NativeCallableSite>(StringComparer.Ordinal);
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        var storage = files.SelectMany(file => Fields(file, null, file.Fields.OrEmpty())
+            .Concat(file.Types.OrEmpty().SelectMany(type => Fields(file, type, type.Fields.OrEmpty()))))
+            .ToLookup(site => site.Field.AnnotationBackingGetter.Value, StringComparer.Ordinal);
         foreach (var file in files)
         {
-            Collect(file.Methods.OrEmpty(), file.Properties.OrEmpty(), file.Fields.OrEmpty(), [], false, null);
+            Collect(file, file.Methods.OrEmpty(), file.Properties.OrEmpty(), [], false, null);
             foreach (var type in file.Types.OrEmpty())
-                Collect(type.Methods.OrEmpty(), type.Properties.OrEmpty(), type.Fields.OrEmpty(), type.Ctors.OrEmpty(),
+                Collect(file, type.Methods.OrEmpty(), type.Properties.OrEmpty(), type.Ctors.OrEmpty(),
                     HasMarker(type.Attrs.OrEmpty(), AKInner), type);
         }
         return result;
+
+        IEnumerable<NativeStorageSite> Fields(BirFileDeclaration file, IBirTypeDeclaration type, BirFieldDeclaration[] fields) =>
+            fields.Where(field => field.AnnotationBackingGetter.HasValue && wanted.Contains(field.AnnotationBackingGetter.Value) &&
+                fields.Count(candidate => candidate.Name.OrDefault() == field.Name.OrDefault()) == 1)
+                .Select(field => new NativeStorageSite(field, type, file));
 
         string WantedIdentity(BirAttribute[] attributes) =>
             ReadCarrierItem(attributes, AKDeclarationIdentity, "id", IrMessagePack.ReadString) is { } id &&
@@ -390,11 +418,9 @@ static partial class RoundtripMetadata
             result.Remove(id);
         }
 
-        void Collect(BirFunctionDeclaration[] methods, BirPropertyDeclaration[] properties, BirFieldDeclaration[] fields,
+        void Collect(BirFileDeclaration file, BirFunctionDeclaration[] methods, BirPropertyDeclaration[] properties,
             BirConstructor[] constructors, bool inner, IBirTypeDeclaration declaring)
         {
-            var storage = fields.Where(field => field.AnnotationBackingGetter.HasValue)
-                .ToLookup(field => field.AnnotationBackingGetter.Value, StringComparer.Ordinal);
             foreach (var method in methods)
             {
                 var attributes = method.Attrs.OrEmpty();
@@ -406,9 +432,10 @@ static partial class RoundtripMetadata
                     attributes.Any(attr => attr.Attr.OrDefault() is TypeNode.Fqn { Name: AKPropertyAccessor });
                 Add(id, new(attributes, method.Params.OrEmpty(), method.TypeParams.OrEmpty(),
                     property, property == null ? null : AccessorFor(methods, property, false), accessor,
-                    Frame: frames?.GetValueOrDefault(method), Storage: accessor ? storage[id].Where(field =>
-                        fields.Count(candidate => candidate.Name.OrDefault() == field.Name.OrDefault()) == 1).ToArray() : null,
-                    Definition: method, Owner: declaring));
+                    // Extension cores keep the source getter identity but
+                    // do not own a CLR Property row or its accessor marker.
+                    Frame: frames?.GetValueOrDefault(method), Storage: storage[id].ToArray(),
+                    Definition: method, Owner: declaring, File: file));
             }
             foreach (var constructor in constructors)
                 if (WantedIdentity(constructor.Attrs.OrEmpty()) is { } id)

@@ -7,6 +7,12 @@ using DotKt.Klib.Metadata;
 internal static class DeclarationAnnotationInspector
 {
     const string Package = "roundtrip.annotationproperties";
+    static readonly (string Property, string Value)[] RelocatedSites = [
+        ("annotatedStorage", "relocated ordinary storage"),
+        ("annotatedGenericStorage", "relocated generic storage"),
+        ("annotatedConstStorage", "relocated const storage"),
+        ("annotatedLateinitStorage", "relocated lateinit storage"),
+    ];
 
     internal static void Verify(string dll, string reference, string klib, string referenceKlib)
     {
@@ -210,6 +216,17 @@ internal static class DeclarationAnnotationInspector
         RequireSite(fragment, property.SetterValueParameter.ParameterAnnotation, "setter parameter");
         var delegated = klass.Property.Single(p => Name(fragment, p.Name) == "delegated");
         RequireSite(fragment, delegated.PropertyDelegatedFieldAnnotation, "delegated field");
+        foreach (var (name, value) in RelocatedSites)
+        {
+            var (owner, restored) = fragments.SelectMany(f => f.Package.Property.Select(p => (f, p)))
+                .Single(item => Name(item.f, item.p.Name) == name);
+            RequireSite(owner, restored.PropertyBackingFieldAnnotation, value);
+            if (name == "annotatedConstStorage")
+                Check((restored.Flags & (1 << 11)) != 0 && restored.CompileTimeValue?.IntValue == 23,
+                    "restoring native annotations lost the const storage fact");
+            if (name == "annotatedLateinitStorage")
+                Check((restored.Flags & (1 << 12)) != 0, "restoring native annotations lost the lateinit storage fact");
+        }
         var (tagFragment, tag) = ClassInKlib("ImportedSerialTag");
         RequireSite(tagFragment, tag.ClassAnnotation, "from declaration", "SerializationContract");
         var (enumFragment, enumClass) = ClassInKlib("AnnotatedEntry");
@@ -440,7 +457,8 @@ internal static class DeclarationAnnotationInspector
             .Select(value => ((SourceAnnotationValue.StringValue)value.Arguments.Single().Value).Value).ToHashSet();
         var unexpected = duplicateValues.Intersect(new[] { "constructor", "constructor parameter", "function", "function parameter",
             "function type parameter", "property", "getter", "setter", "setter parameter", "enum entry", "field",
-            "delegated field", "static backing field", "nested own type parameter", "extension receiver", "context parameter" }).ToArray();
+            "delegated field", "static backing field", "nested own type parameter", "extension receiver", "context parameter" }
+            .Concat(RelocatedSites.Select(site => site.Value))).ToArray();
         Check(unexpected.Length == 0, $"CLR annotations duplicated in the Kotlin carrier: {string.Join(", ", unexpected)}");
         var fieldOnly = sourceRecords.Single(record => record.FieldProperty is { PackageName: Package, Name: "FIELD_BACKED" });
         Check(fieldOnly.Sites.Any(site => site is { Site: "declaration", NativeOrder: null, Annotations.Length: 1 }) &&
@@ -476,7 +494,20 @@ internal static class DeclarationAnnotationInspector
         RequireSite(accessors.Setter, "setter");
         RequireSite(md.GetMethodDefinition(accessors.Setter).GetParameters().Single(h => md.GetParameter(h).SequenceNumber == 1), "setter parameter");
         RequireSite(Find("ImportedSerialTag"), "from declaration", "SerializationContract");
-        var staticField = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetFields()
+        var facadeFields = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetFields();
+        var relocatedTags = facadeFields.Select(md.GetFieldDefinition)
+            .Where(field => (field.Attributes & (System.Reflection.FieldAttributes.Static | System.Reflection.FieldAttributes.FieldAccessMask)) ==
+                (System.Reflection.FieldAttributes.Static | System.Reflection.FieldAttributes.Private))
+            .SelectMany(field => field.GetCustomAttributes()).Where(row => AttributeName(row) == "DeclarationSite")
+            .Select(row =>
+            {
+                var blob = md.GetBlobReader(md.GetCustomAttribute(row).Value);
+                Check(blob.ReadUInt16() == 1, "invalid relocated field annotation");
+                return blob.ReadSerializedString();
+            }).ToArray();
+        Check(RelocatedSites.All(site => relocatedTags.Count(tag => tag == site.Value) == 1),
+            "a relocated field must own its CLR attribute exactly once");
+        var staticField = facadeFields
             .Single(handle => md.GetString(md.GetFieldDefinition(handle).Name) == "FIELD_BACKED");
         RequireSite(staticField, "static backing field");
         var enumEntry = md.GetTypeDefinition(Find("AnnotatedEntry")).GetFields()
