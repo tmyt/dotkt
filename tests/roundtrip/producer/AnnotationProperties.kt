@@ -92,6 +92,9 @@ class NativeClassTokenAnnotationSite
 @DeclarationSite("after external")
 class ExternalAnnotationSite
 
+@System.Diagnostics.Tracing.EventAttribute(17, Level = System.Diagnostics.Tracing.EventLevel.Warning)
+fun namedEnumAnnotation() {}
+
 @System.SerializableAttribute
 class NativePseudoSite {
     @field:System.NonSerializedAttribute

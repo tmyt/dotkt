@@ -170,15 +170,19 @@ internal static class NativeAnnotationValues
     }
 
     internal static SourceAnnotationArgument? ReadNamed(ref BlobReader blob,
-        Func<string, SourceAnnotationValue.ClassValue?> typeToken)
+        Func<string, SourceAnnotationValue.ClassValue?> typeToken,
+        Func<bool, string, string, bool, EnumDefinition?> namedEnum)
     {
-        if (blob.ReadByte() is not (0x53 or 0x54)) return null; // field or property
+        var kind = blob.ReadByte();
+        if (kind is not (0x53 or 0x54)) return null; // field or property
         var code = blob.ReadByte();
         var vector = code == (byte)SignatureTypeCode.SZArray;
         if (vector) code = blob.ReadByte();
-        var slot = new Slot(code == 0x51 ? SignatureTypeCode.Object : (SignatureTypeCode)code, vector);
-        if (!slot.Supported || blob.ReadSerializedString() is not { Length: > 0 } name ||
-            Read(slot, ref blob, typeToken) is not { } value) return null;
+        var enumName = code == 0x55 ? blob.ReadSerializedString() : null;
+        if (blob.ReadSerializedString() is not { Length: > 0 } name) return null;
+        var slot = new Slot(code == 0x51 ? SignatureTypeCode.Object : (SignatureTypeCode)code, vector,
+            enumName == null ? null : namedEnum(kind == 0x53, name, enumName, vector));
+        if (!slot.Supported || Read(slot, ref blob, typeToken) is not { } value) return null;
         return new(name, value);
     }
 

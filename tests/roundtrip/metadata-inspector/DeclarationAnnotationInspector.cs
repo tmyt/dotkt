@@ -95,6 +95,13 @@ internal static class DeclarationAnnotationInspector
             Name(externalFragment, obsolete.Argument.Single().Value.StringValue) == "ANNOTATION0001" &&
             Name(externalFragment, last.Argument.Single().Value.StringValue) == "after external",
             "KLIB lost the CLR constructor or named attribute argument, or changed annotation order");
+        var (eventFragment, eventFunction) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
+            .Single(item => Name(item.f, item.fn.Name) == "namedEnumAnnotation");
+        var eventAnnotation = eventFunction.FunctionAnnotation.Single(annotation =>
+            Classifier(eventFragment, annotation.Id) == "System.Diagnostics.Tracing.EventAttribute");
+        var level = eventAnnotation.Argument.Single(argument => Name(eventFragment, argument.NameId) == "Level").Value;
+        Check(Classifier(eventFragment, level.ClassId) == "System.Diagnostics.Tracing.EventLevel" &&
+            Name(eventFragment, level.EnumValueId) == "Warning", "KLIB lost the named CLR enum value");
         var (pseudoFragment, pseudoClass) = ClassInKlib("NativePseudoSite");
         Annotation Pseudo(IEnumerable<Annotation> annotations, string name) =>
             annotations.Single(annotation => Classifier(pseudoFragment, annotation.Id) == name);
@@ -300,6 +307,20 @@ internal static class DeclarationAnnotationInspector
         Check(externalSite is { NativeOrder: [0, -2, -2, 1], Annotations.Length: 0,
             NativeExternal: [{ Type: "System.CLSCompliantAttribute" }, { Type: "System.ObsoleteAttribute" }] },
             "external fixed and named arguments must not be copied into Kotlin metadata");
+        const string eventType = "System.Diagnostics.Tracing.EventAttribute";
+        var eventMethod = md.GetTypeDefinition(Find("AnnotationPropertiesKt")).GetMethods()
+            .Select(md.GetMethodDefinition).Single(method => md.StringComparer.Equals(method.Name, "namedEnumAnnotation"));
+        var eventRow = eventMethod.GetCustomAttributes().Single(handle => AttributeName(handle) == "EventAttribute");
+        var eventBlob = md.GetBlobReader(md.GetCustomAttribute(eventRow).Value);
+        Check(eventBlob.ReadUInt16() == 1 && eventBlob.ReadInt32() == 17 && eventBlob.ReadUInt16() == 1 &&
+            eventBlob.ReadByte() == 0x54 && eventBlob.ReadByte() == 0x55 &&
+            eventBlob.ReadSerializedString() == "System.Diagnostics.Tracing.EventLevel" &&
+            eventBlob.ReadSerializedString() == "Level" && eventBlob.ReadInt32() == 3 && eventBlob.RemainingBytes == 0,
+            "named enum value is missing from the CLR attribute blob");
+        var eventSite = sourceRecords.SelectMany(record => record.Sites)
+            .Single(site => site.NativeExternal?.Any(row => row.Type == eventType) == true);
+        Check(eventSite is { NativeOrder: [-2], Annotations.Length: 0, NativeExternal: [{ Type: eventType }] },
+            "named enum value was duplicated in the Kotlin carrier");
         var pseudoType = Find("NativePseudoSite");
         var pseudoDefinition = md.GetTypeDefinition(pseudoType);
         var pseudoMethod = pseudoDefinition.GetMethods().Select(md.GetMethodDefinition)

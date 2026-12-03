@@ -206,7 +206,8 @@ internal sealed partial class AssemblyScanner
     }
 
     private SourceAnnotation? ReadNativeAnnotation(CustomAttribute attribute, MetadataReader declaringReader,
-        MethodDefinition constructor, SourceClassifier classifier, NativeAnnotationValues.Slot[] slots, bool named = false)
+        MethodDefinition constructor, SourceClassifier classifier, NativeAnnotationValues.Slot[] slots,
+        ResolvedTypeDefinition? namedOwner = null)
     {
         var parameterNames = new string[slots.Length];
         foreach (var row in constructor.GetParameters())
@@ -225,11 +226,13 @@ internal sealed partial class AssemblyScanner
             arguments[i] = new(parameterNames[i], value);
         }
         var count = blob.ReadUInt16();
-        if (!named && count != 0) return null;
+        if (namedOwner == null && count != 0) return null;
         if (count != 0) Array.Resize(ref arguments, slots.Length + count);
         for (var i = 0; i < count; i++)
         {
-            if (NativeAnnotationValues.ReadNamed(ref blob, NativeAnnotationTypeToken) is not { } argument) return null;
+            if (NativeAnnotationValues.ReadNamed(ref blob, NativeAnnotationTypeToken,
+                (field, name, enumName, vector) => NamedAnnotationEnum(namedOwner!, field, name, enumName, vector)) is not { } argument)
+                return null;
             arguments[slots.Length + i] = argument;
         }
         return blob.RemainingBytes == 0 ? new(classifier, arguments) : null;

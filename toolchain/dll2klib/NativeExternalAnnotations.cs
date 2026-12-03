@@ -29,11 +29,56 @@ internal sealed partial class AssemblyScanner
                 NativeAnnotationSlots(type.Reader, candidate.Signature, external: true) is { } parameters &&
                 slots.SequenceEqual(parameters)).Take(2).ToArray();
             if (selected is [var constructor] &&
-                ReadNativeAnnotation(attribute, type.Reader, constructor, ExternalClassifier(type), slots, named: true) is { } decoded)
+                ReadNativeAnnotation(attribute, type.Reader, constructor, ExternalClassifier(type), slots, namedOwner: type) is { } decoded)
                 return decoded;
             break;
         }
         throw new InvalidDataException($"cannot read selected CustomAttribute row {row.Occurrence} for '{row.Type}' in '{row.Assembly}'");
+    }
+
+    private NativeAnnotationValues.EnumDefinition? NamedAnnotationEnum(ResolvedTypeDefinition owner,
+        bool field, string name, string encodedType, bool vector)
+    {
+        // The CLR blob stores an unqualified enum type name. Only the selected
+        // member signature identifies its declaration and assembly.
+        (MetadataReader Reader, BlobHandle Signature)? selected = null;
+        var visited = new HashSet<(MetadataReader, TypeDefinitionHandle)>();
+        for (ResolvedTypeDefinition? type = owner; type != null;)
+        {
+            var reader = type.Reader;
+            if (!visited.Add((reader, type.Handle))) return null;
+            var definition = reader.GetTypeDefinition(type.Handle);
+            var candidates = field
+                ? definition.GetFields().Select(reader.GetFieldDefinition).Where(member =>
+                    reader.StringComparer.Equals(member.Name, name) &&
+                    (member.Attributes & (FieldAttributes.FieldAccessMask | FieldAttributes.Static)) == FieldAttributes.Public)
+                    .Select(member => member.Signature)
+                : definition.GetProperties().Select(reader.GetPropertyDefinition).Where(member =>
+                    reader.StringComparer.Equals(member.Name, name) && member.GetAccessors().Setter is { IsNil: false } setter &&
+                    (reader.GetMethodDefinition(setter).Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) ==
+                        MethodAttributes.Public && IsNamedProperty(reader.GetBlobReader(member.Signature)))
+                    .Select(member => member.Signature);
+            foreach (var signature in candidates)
+            {
+                if (selected != null) return null;
+                selected = (reader, signature);
+            }
+            if (definition.BaseType.IsNil) break;
+            if (!_publicTypeCatalog.TryResolveDefinition(reader, definition.BaseType, out type)) return null;
+        }
+        if (selected is not { } memberSlot) return null;
+        var blob = memberSlot.Reader.GetBlobReader(memberSlot.Signature);
+        var header = blob.ReadSignatureHeader();
+        if (field ? header.Kind != SignatureKind.Field : header.Kind != SignatureKind.Property || blob.ReadCompressedInteger() != 0)
+            return null;
+        var slot = NativeAnnotationValues.ReadSlot(ref blob,
+            handle => NativeSignatureReader.NominalLeaf(memberSlot.Reader, handle).Name == encodedType
+                ? ExternalAnnotationEnum(memberSlot.Reader, handle) : null, static _ => false);
+        return slot.Array == vector && blob.RemainingBytes == 0 ? slot.Enum : null;
+
+        static bool IsNamedProperty(BlobReader signature) =>
+            signature.ReadSignatureHeader() is { Kind: SignatureKind.Property, IsInstance: true } &&
+            signature.ReadCompressedInteger() == 0;
     }
 
     private readonly Dictionary<(MetadataReader, TypeDefinitionHandle), NativeAnnotationValues.EnumDefinition?> _externalAnnotationEnums = new();

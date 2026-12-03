@@ -28,7 +28,7 @@ static partial class RoundtripMetadata
                 var constructor = references.BoundAttributeConstructor(attribute);
                 if (constructor?.DeclaringType is not { IsGenericType: false } declaring ||
                     declaring.Assembly.GetName().Name != group.Key.Item1 || declaring.FullName != group.Key.Item2 ||
-                    ExternalApplication(attribute, constructor.GetParameters(), references, slot, typeToken) is not { } arguments ||
+                    ExternalApplication(attribute, constructor, references, slot, typeToken) is not { } arguments ||
                     pseudo.Storage != Kind.CustomAttribute &&
                     (!NativePseudoAnnotation.IsFrameworkAssembly(group.Key.Item1) ||
                      !ProvesPseudoAnnotation(pseudo, attribute, arguments, method, attributes, explicitLayout)))
@@ -97,10 +97,11 @@ static partial class RoundtripMetadata
             value.PhysicalValue.Value == ((int)System.Runtime.InteropServices.LayoutKind.Explicit).ToString(CultureInfo.InvariantCulture);
     }
 
-    static SourceAnnotationArgument[] ExternalApplication(BirAttribute attribute, ParameterInfo[] parameters,
+    static SourceAnnotationArgument[] ExternalApplication(BirAttribute attribute, ConstructorInfo constructor,
         ReferenceMetadataIndex references, Func<TypeNode, NativeAnnotationValues.Slot> slot,
         Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken)
     {
+        var parameters = constructor.GetParameters();
         var fixedArgs = attribute.Args.OrEmpty();
         var fixedTypes = attribute.ArgTypes.OrEmpty();
         var namedArgs = attribute.NamedArgs.OrEmpty();
@@ -109,32 +110,53 @@ static partial class RoundtripMetadata
         for (var i = 0; i < fixedArgs.Length; i++)
         {
             var parameter = parameters[i];
-            var parameterType = parameter.ParameterType;
-            var element = parameterType.IsSZArray ? parameterType.GetElementType() : parameterType;
-            var enumeration = element.IsEnum ? references.AnnotationEnum(element, ExternalEnum) : null;
-            NativeAnnotationValues.Slot ParameterSlot(TypeNode type) => enumeration == null ? slot(type) :
-                NativeAnnotationValues.PhysicalSlot(type, leaf => leaf is TypeNode.Fqn { Args: null or { Length: 0 } } nominal &&
-                    nominal.Name == element.FullName &&
-                    (nominal.Assembly == null || nominal.Assembly == element.Assembly.GetName().Name) ? enumeration : null);
-            var physical = ParameterSlot(fixedTypes[i]);
-            var declared = ParameterSlot(ReflectionShape(parameterType));
-            if (!declared.Supported || physical != declared ||
-                parameter.Name is not { Length: > 0 } name ||
-                NativeAnnotationValue(physical, TypedCirProjection.ProjectAttributeArgument(fixedArgs[i]), ParameterSlot, typeToken) is not { } value)
+            if (parameter.Name is not { Length: > 0 } name ||
+                Value(parameter.ParameterType, fixedTypes[i], fixedArgs[i]) is not { } value)
                 return null;
             result[i] = new(name, value);
         }
         for (var i = 0; i < namedArgs.Length; i++)
         {
             var named = namedArgs[i];
-            var physical = slot(named.Type.OrDefault());
-            // Enum named arguments also encode their type name. Do not drop
-            // them until that identity has a matching reader.
-            if (!physical.Supported || physical.Enum != null || named.Kind.OrDefault() is not ("field" or "property") ||
+            if (named.Kind.OrDefault() is not ("field" or "property") ||
                 named.Name.OrDefault() is not { Length: > 0 } name ||
-                NativeAnnotationValue(physical, TypedCirProjection.ProjectAttributeArgument(named.Value.Value), slot, typeToken) is not { } value)
+                AnnotationNamedMemberType(constructor.DeclaringType, name, named.Kind.Value == "field") is not { } declared ||
+                Value(declared, named.Type.OrDefault(), named.Value.Value) is not { } value)
                 return null;
             result[fixedArgs.Length + i] = new(name, value);
+        }
+        return result;
+
+        SourceAnnotationValue Value(Type declared, TypeNode type, IBirAttributeValue encoded)
+        {
+            var element = declared.IsSZArray ? declared.GetElementType() : declared;
+            var enumeration = element.IsEnum ? references.AnnotationEnum(element, ExternalEnum) : null;
+            NativeAnnotationValues.Slot Slot(TypeNode shape) => enumeration == null ? slot(shape) :
+                NativeAnnotationValues.PhysicalSlot(shape, leaf => leaf is TypeNode.Fqn { Args: null or { Length: 0 } } nominal &&
+                    nominal.Name == element.FullName &&
+                    (nominal.Assembly == null || nominal.Assembly == element.Assembly.GetName().Name) ? enumeration : null);
+            var physical = Slot(type);
+            return physical.Supported && physical == Slot(ReflectionShape(declared))
+                ? NativeAnnotationValue(physical, TypedCirProjection.ProjectAttributeArgument(encoded), Slot, typeToken) : null;
+        }
+    }
+
+    static Type AnnotationNamedMemberType(Type owner, string name, bool field)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        Type result = null;
+        for (var current = owner; current != null; current = current.BaseType)
+        {
+            var candidates = field
+                ? current.GetFields(flags).Where(member => member.Name == name).Select(member => member.FieldType)
+                : current.GetProperties(flags).Where(member => member.Name == name &&
+                    member.SetMethod is { IsPublic: true, IsStatic: false } && member.GetIndexParameters().Length == 0)
+                    .Select(member => member.PropertyType);
+            foreach (var type in candidates)
+            {
+                if (result != null) return null;
+                result = type;
+            }
         }
         return result;
     }
