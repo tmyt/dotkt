@@ -2454,8 +2454,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     : (method.Attributes & MethodAttributes.Virtual) != 0 && (method.Attributes & MethodAttributes.Final) == 0 ? 1 : 0;
                 var kotlinFlags = isClrDelegate ? 2
                     : _attrs.KotlinMemberFlags(methodHandle);
-                if ((kotlinFlags & KotlinFacadeModality.InheritedPublicDeclaration) != 0) continue;
-                var suspendResult = (kotlinFlags & 4) != 0
+                if ((kotlinFlags & (int)MemberFlags.InheritedPublicDeclaration) != 0) continue;
+                var suspendResult = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                     ? _attrs.KotlinSuspendResult(methodHandle)
                         ?? throw new InvalidDataException(
                             $"suspend MethodDef '{_md.GetString(method.Name)}' has no trusted logical-result carrier")
@@ -3893,7 +3893,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var returnType = SubstituteTypeParameters(signature.ReturnType, inherited.InterfaceArguments);
         var attrs = inherited.Signatures.Attributes;
         kotlinFlags |= attrs.KotlinMemberFlags(declarationHandle);
-        var logicalSuspendReturn = (kotlinFlags & 4) != 0
+        var logicalSuspendReturn = (kotlinFlags & (int)MemberFlags.Suspend) != 0
             ? attrs.KotlinSuspendResult(declarationHandle)
                 ?? throw new InvalidDataException(
                     $"suspend MethodDef '{reader.GetString(declaration.Name)}' has no trusted logical-result carrier")
@@ -4714,7 +4714,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private static void ApplySourceFunctionPriority(Function function, int kotlinFlags, NameTable names)
     {
-        if ((kotlinFlags & 8) == 0) return;
+        if ((kotlinFlags & (int)MemberFlags.LowPriority) == 0) return;
         AddLowPriorityAnnotation(function.FunctionAnnotation, names);
         function.Flags |= 1; // Standard Kotlin HAS_ANNOTATIONS, not another protobuf function flag.
     }
@@ -5069,7 +5069,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                             entry.KotlinImplementation,
                             MetadataAttributes.DotKtNs + "KotlinInlineAttribute")) & ~(1 << 18)) |
                         (1 << 18),
-                    ReturnType = (kotlinFlags & 4) != 0
+                    ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                         ? ProjectReturn(
                             entry.KotlinImplementation, method, signature.ReturnType, names, signatures, context)
                         : declarationIdentity?.ReturnType is TypeNode semanticReturn
@@ -5461,7 +5461,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Flags = Flags.Callable(method.Attributes, modality,
                         kotlinFlags,
                         isInline: _attrs.Has(methodHandle, MetadataAttributes.DotKtNs + "KotlinInlineAttribute")) & ~(1 << 18),
-                    ReturnType = (kotlinFlags & 4) != 0
+                    ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                         ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
                         : declarationIdentity?.ReturnType is TypeNode semanticReturn
                             ? ProjectSemanticReturn(_md, method, semanticReturn, signatures)
@@ -6833,7 +6833,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         // makes delegated `by byref(...)` expose ClrRef<T> as its value.
         if (signatures.ByRefElement(physical) is { } element)
             physical = element;
-        var suspend = (attrs.KotlinMemberFlags(methodHandle) & 4) != 0;
+        var suspend = (attrs.KotlinMemberFlags(methodHandle) & (int)MemberFlags.Suspend) != 0;
         if (suspend)
         {
             var logical = attrs.KotlinSuspendResult(methodHandle)
@@ -7520,13 +7520,13 @@ internal static class Flags
         | (hasEnumEntries ? 1 << 15 : 0) | (isData ? 1 << 10 : 0);
     public static int Callable(MethodAttributes attrs, int modality, int kotlinFlags = 0, bool isInline = false,
         int memberKind = DeclarationMember) =>
-        Visibility(attrs) | (((kotlinFlags & KotlinFacadeModality.Abstract) != 0 ? 2 :
-            (kotlinFlags & KotlinFacadeModality.Open) != 0 ? 1 : modality) << 4)
+        Visibility(attrs) | (((kotlinFlags & (int)MemberFlags.FacadeAbstract) != 0 ? 2 :
+            (kotlinFlags & (int)MemberFlags.FacadeOpen) != 0 ? 1 : modality) << 4)
         | (memberKind << 6)
-        | ((kotlinFlags & 2) != 0 ? 1 << 8 : 0)
-        | ((kotlinFlags & 1) != 0 ? 1 << 9 : 0)
+        | ((kotlinFlags & (int)MemberFlags.Operator) != 0 ? 1 << 8 : 0)
+        | ((kotlinFlags & (int)MemberFlags.Infix) != 0 ? 1 << 9 : 0)
         | (isInline ? 1 << 10 : 0)
-        | ((kotlinFlags & 4) != 0 ? 1 << 13 : 0)
+        | ((kotlinFlags & (int)MemberFlags.Suspend) != 0 ? 1 << 13 : 0)
         // Kotlin 2.4 metadata Flags.IS_STATIC_FUNCTION. This is a frontend fact
         // present in ECMA-335 MethodAttributes, not a CLR call-shape decision.
         | ((attrs & MethodAttributes.Static) != 0 ? 1 << 18 : 0);

@@ -331,6 +331,13 @@ internal sealed class MetadataAttributes
             // Literal lowering facts may use a generated method's realized frame.
             if (facts.SuspendResult is MemberSuspendResult.SourceReturn)
                 DeclarationIdentityCodec.CheckSignatureVariables(result, arity, SourceOwnerArity(method.GetDeclaringType()));
+            if (facts.Bounds is { } bounds)
+            {
+                var ownerArity = SourceOwnerArity(method.GetDeclaringType());
+                foreach (var row in bounds.Values)
+                    foreach (var bound in row)
+                        DeclarationIdentityCodec.CheckSignatureVariables(bound, arity, ownerArity);
+            }
             return facts with { Origin = origin, SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result) };
         }
         catch (Exception ex) when (ex is BadImageFormatException or FormatException)

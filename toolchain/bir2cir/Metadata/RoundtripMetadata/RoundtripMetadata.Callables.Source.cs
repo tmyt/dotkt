@@ -171,15 +171,17 @@ static partial class RoundtripMetadata
             method.KotlinPropertyAccessorCarrier = default;
         }
         var mods = method.Mods.OrDefault();
-        var flags = method.FacadeModalityFlags | (mods?.Infix.OrDefault() == true ? 1 : 0) | (mods?.Operator.OrDefault() == true ? 2 : 0)
-            | (method.RoundtripSuspend.OrDefault() || method.SuspendBridge.OrDefault() ? 4 : 0);
+        var flags = (MemberFlags)method.FacadeModalityFlags;
+        if (mods?.Infix.OrDefault() == true) flags |= MemberFlags.Infix;
+        if (mods?.Operator.OrDefault() == true) flags |= MemberFlags.Operator;
+        if (method.RoundtripSuspend.OrDefault() || method.SuspendBridge.OrDefault()) flags |= MemberFlags.Suspend;
         if (attributes.OrEmpty().Any(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name == SourceLowPriority))
         {
-            flags |= 8;
+            flags |= MemberFlags.LowPriority;
             // Removing only low-priority entries retains an explicitly empty vector.
             attributes = attributes.Value.Where(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name != SourceLowPriority).ToArray();
         }
-        if (flags != 0) method.RoundtripMemberFlags = flags;
+        if (flags != MemberFlags.None) method.RoundtripMemberFlags = (int)flags;
         if (mods?.Inline.OrDefault() == true && method.InlineBir.HasValue)
         {
             attributes = Add(attributes, PlacementCarrier(AKInline, method.InlineBir.Value, ExecutableBirCodec.Codec));

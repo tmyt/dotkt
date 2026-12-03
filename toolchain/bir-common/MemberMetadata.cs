@@ -107,6 +107,8 @@ internal static class MemberMetadataCodec
     {
         if (value.IsEmpty || sourceArity < 0 || (value.Flags & ~SupportedFlags) != 0)
             throw new FormatException("invalid member facts");
+        if ((value.Flags & MemberFlags.Suspend) != 0 && value.SuspendResult is null)
+            throw new FormatException("suspend member has no logical result");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public"))
             throw new FormatException("invalid member visibility");
         if (target != MemberMetadataTarget.Method &&

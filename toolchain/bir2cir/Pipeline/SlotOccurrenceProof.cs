@@ -28,4 +28,4 @@ internal sealed record SlotDeclarationOrigin(
     }
 }
 
-internal sealed record SlotOccurrenceProof(SlotDeclarationOrigin Declaration, SlotSourceOccurrence Slot);
+internal sealed record SlotOccurrenceProof(SlotDeclarationOrigin Declaration, SlotSourceOccurrence Slot, bool LogicalResultOnly = false);

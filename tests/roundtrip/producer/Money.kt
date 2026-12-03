@@ -1,6 +1,6 @@
 // A NON-Comparable class carrying an explicit `operator fun compareTo` (a standalone comparable-by-value
 // type, NOT `: Comparable<T>`): kotc keeps the LOWERCASE `compareTo` name and stamps the REAL operator flag,
-// so `<`/`>` resolve across the reference KLIB purely from the [KotlinFunction] flag. Plus an
+// so `<`/`>` resolve across the reference KLIB from the operator flag in KotlinMemberMetadata. Plus an
 // infix restored the same way.
 package roundtrip.money
 

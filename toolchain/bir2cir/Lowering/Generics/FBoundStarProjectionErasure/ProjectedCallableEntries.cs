@@ -726,8 +726,8 @@ sealed partial class ProjectedCallableEntries
     void MakeExactFacade(IBirTypeDeclaration owner, BirFunctionDeclaration exact,
         BirFunctionDeclaration implementation, ProjectedMethodPlan plan)
     {
-        exact.FacadeModalityFlags = exact.Abstract.OrDefault() ? KotlinFacadeModality.Abstract :
-            exact.ClrFinal.OrDefault() ? 0 : KotlinFacadeModality.Open;
+        exact.FacadeModalityFlags = (int)(exact.Abstract.OrDefault() ? MemberFlags.FacadeAbstract :
+            exact.ClrFinal.OrDefault() ? MemberFlags.None : MemberFlags.FacadeOpen);
         exact.Abstract = false;
         // A generic owner's existential interface may still require the exact
         // signature. A final CLR slot implements it without exposing a second

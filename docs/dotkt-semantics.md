@@ -2532,7 +2532,7 @@ both stdlib builds; ilemit does not synthesize the family out of band. `dll2klib
 by resolving the TypeRef against the stdlib TypeDef and decoding the delegate's actual `Invoke` signature. The stdlib
 still produces no projected KLIB of its own; keeping it in the reference catalog is distinct from projecting its
 Kotlin surface.
-The family deliberately needs no `[KotlinFunction]` marker: that attribute describes Kotlin declarations, whereas
+The family deliberately needs no `[KotlinMemberMetadata]`: that record describes Kotlin declarations, whereas
 delegate restoration is the canonical function-family rule; arbitrary CLR delegates retain their nominal identity
 under §8e instead.
 

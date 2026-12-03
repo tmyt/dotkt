@@ -410,7 +410,7 @@
       <_DotKtCir Include="$(DotKtIntermediateCirPath)/*.cir.$(_DotKtCirFormat)" />
       <!-- The [Kotlin*] round-trip metadata attributes bir2cir supplies and ilemit stamps so this library round-trips (is consumable AS
            KOTLIN by another .ktproj — [KotlinFileClass] restores a file facade's statics as top-level functions,
-           [KotlinFunction] restores infix/operator/suspend, etc.) use per-assembly DotKt-owned carrier definitions.
+           [KotlinMemberMetadata] restores infix/operator/suspend, etc.) use per-assembly DotKt-owned carrier definitions.
            NRT System.Runtime.CompilerServices.Nullable* constructors resolve from
            the target BCL rather than being embedded. So no
            DotKt.Runtime reference is needed (that pre-stdlib runtime DLL is retired). -->

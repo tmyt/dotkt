@@ -2373,13 +2373,9 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	// Kotlin visibility; bir2cir authors caller-side UnsafeAccessors for valid file-private edges split across TypeDefs.
 	val declaredVis = if (isAnySlot) "public" else visOf(fn)
 	val vis = declaredVis
-	// Kotlin modifiers with no .NET analog -> stamped as [KotlinFunction] by ilemit so a consuming Kotlin module
-	// can restore them (infix/operator call resolution). `final/open/abstract` ride .NET virtual-ness already.
-	// Structured modifiers (spec §2.1): `mods.inline` = ilemit stamps [KotlinInlineBody] with this body (this method
-	// def IS the body) so a consuming module can splice it — the only way a cross-module non-local `return` through
-	// the lambda works. `mods.infix/operator` -> [KotlinFunction]. `mods.suspend` = the neutral coroutine FACT: kotc
-	// does NO coroutine lowering (body emits plainly; suspend calls carry `"suspendCall":true`), the await/state-
-	// machine/Task-ABI lowering is a DEFERRED downstream layer; `resultType` (its Kotlin result type) rides alongside.
+	// Carry Kotlin modifiers into BIR. bir2cir decides which need member metadata and which CLR expresses natively.
+	// Inline bodies needed across modules use KotlinInline. Suspend is a source fact: kotc emits the body,
+	// its Kotlin result type and suspend call facts; bir2cir owns state-machine and Task-ABI lowering.
 	val mods = functionModifiers(fn, isInlineWithLambda(fn))
 	// Return nullability (`fun f(): String?`) rides the `ret` type node (`{t:nullable,of:...}` from the uniform
 	// birType) — the decl-level `retNullable` flag is RETIRED. bir2cir/ilemit derive .NET NRT from the type node.

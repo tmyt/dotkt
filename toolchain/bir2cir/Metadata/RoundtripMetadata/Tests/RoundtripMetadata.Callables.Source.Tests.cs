@@ -135,7 +135,7 @@ static partial class RoundtripMetadata
             Mods = new BirModifiers { Context = true }, Attrs = new[] { user } };
         var method = new BirFunctionDeclaration { RoundtripMetadataPending = true, Name = "physical",
             Attrs = new[] { user, HeaderMarker(SourceLowPriority) }, RetAttrs = new[] { user },
-            RoundtripSuspend = true, Mods = new BirModifiers { Infix = true, Operator = true },
+            RoundtripSuspend = true, SuspendResult = sourceType, Mods = new BirModifiers { Infix = true, Operator = true },
             RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
                 DeclarationId = "method", DeclarationSourceName = "source", DeclarationSemanticSignature = source,
                 DeclarationSignatureAllocation = false, SemanticReifiedIndices = Array.Empty<int>(), NullableWitnessIndices = new[] { 0 },
