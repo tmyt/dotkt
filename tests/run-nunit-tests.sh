@@ -759,9 +759,17 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		annotation_project="$ROOT/tests/roundtrip/annotation-reference/AnnotationReference.ktproj"
 		annotation_log="$ROOT/build/nunit-$name.declaration-annotations.log"
+		annotation_obj="${annotation_project%/*}/obj/$CONFIGURATION/net10.0"
+		annotation_ref="$annotation_obj/ref/AnnotationReference.dll"
 		if dotnet build "$annotation_project" -c "$CONFIGURATION" -v:q --nologo >"$annotation_log" 2>&1 && \
+			(
+				cp "$annotation_obj/dotkt-reference-klibs.rsp" "$annotation_obj/annotation-reference-probe.rsp"
+				printf '\n%s\n' "$annotation_ref" >>"$annotation_obj/annotation-reference-probe.rsp"
+				dotnet "$ROOT/build/dll2klib-bin/dll2klib.dll" --out "$annotation_obj/annotation-reference-probe" \
+					@"$annotation_obj/annotation-reference-probe.rsp"
+			) >>"$annotation_log" 2>&1 && \
 			dotnet "$METADATA_INSPECTOR_DLL" --declaration-annotations "$producer_dll" \
-				"${annotation_project%/*}/obj/$CONFIGURATION/net10.0/ref/AnnotationReference.dll" "$producer_klib" \
+				"$annotation_ref" "$producer_klib" "$annotation_obj/annotation-reference-probe/AnnotationReference.klib" \
 				>>"$annotation_log" 2>&1; then
 			echo "  declaration annotations retain their exact CLR and Kotlin targets across assemblies"
 		else

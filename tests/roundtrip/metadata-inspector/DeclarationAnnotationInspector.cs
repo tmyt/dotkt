@@ -1,16 +1,23 @@
 using System.IO.Compression;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 internal static class DeclarationAnnotationInspector
 {
     const string Package = "roundtrip.annotationproperties";
 
-    internal static void Verify(string dll, string reference, string klib)
+    internal static void Verify(string dll, string reference, string klib, string referenceKlib)
     {
         VerifyPhysical(dll);
         VerifyPhysical(reference);
+        VerifyKlib(klib);
+        if (referenceKlib != klib) VerifyKlib(referenceKlib);
+    }
+
+    private static void VerifyKlib(string klib)
+    {
         using var zip = ZipFile.OpenRead(klib);
         var fragments = zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
             .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); }).ToArray();
@@ -37,6 +44,16 @@ internal static class DeclarationAnnotationInspector
         }
 
         var (fragment, klass) = ClassInKlib("AnnotatedDeclaration");
+        var (nativeFragment, nativeClass) = ClassInKlib("NativeAnnotationSite");
+        Check(nativeClass.ClassAnnotation.Where(annotation => Classifier(nativeFragment, annotation.Id) == Package + ".DeclarationSite")
+            .Select(annotation => Name(nativeFragment, annotation.Argument.Single().Value.StringValue))
+            .SequenceEqual(new[] { "first native class", "second native class" }), "KLIB changed native repeatable annotation order");
+        var (arrayFragment, arrayClass) = ClassInKlib("NativeArrayAnnotationSite");
+        var array = arrayClass.ClassAnnotation.Single(annotation => Classifier(arrayFragment, annotation.Id) == Package + ".ImportedArrays");
+        Check(Name(arrayFragment, array.Argument.Single(arg => Name(arrayFragment, arg.NameId) == "names")
+            .Value.ArrayElement.Single().StringValue) == "native array", "KLIB lost a native string-array argument");
+        Check(array.Argument.Single(arg => Name(arrayFragment, arg.NameId) == "counts").Value.ArrayElement
+            .Select(element => element.IntValue).SequenceEqual(new long[] { 7, 9 }), "KLIB lost native int-array arguments");
         RequireSite(fragment, klass.ClassAnnotation, "class");
         RequireSite(fragment, klass.TypeParameter.Single().TypeParameterAnnotation, "class type parameter");
         var constructor = klass.Constructor.Single();
@@ -99,6 +116,34 @@ internal static class DeclarationAnnotationInspector
         });
         var annotated = Find("AnnotatedDeclaration`1");
         var definition = md.GetTypeDefinition(annotated);
+        var repeats = md.GetCustomAttributes(Find("NativeAnnotationSite")).Where(row => AttributeName(row) == "DeclarationSite")
+            .Select(row =>
+            {
+                var value = md.GetBlobReader(md.GetCustomAttribute(row).Value);
+                Check(value.ReadUInt16() == 1, "invalid CLR annotation");
+                return value.ReadSerializedString();
+            });
+        Check(repeats.SequenceEqual(new[] { "first native class", "second native class" }), "CLR changed repeatable annotation order");
+        var arrayRow = md.GetCustomAttributes(Find("NativeArrayAnnotationSite")).Single(row => AttributeName(row) == "ImportedArrays");
+        var array = md.GetBlobReader(md.GetCustomAttribute(arrayRow).Value);
+        Check(array.ReadUInt16() == 1 && array.ReadInt32() == 1 && array.ReadSerializedString() == "native array" &&
+            array.ReadInt32() == 2 && array.ReadInt32() == 7 && array.ReadInt32() == 9 && array.ReadUInt16() == 0,
+            "CLR custom attribute lost its array arguments");
+        var sourceRecords = md.GetAssemblyDefinition().GetCustomAttributes()
+            .Where(handle => AttributeName(handle) == "KotlinSourceAnnotationsAttribute")
+            .Select(handle =>
+            {
+                var blob = md.GetBlobReader(md.GetCustomAttribute(handle).Value);
+                Check(blob.ReadUInt16() == 1, "invalid source annotation carrier");
+                var codec = blob.ReadSerializedString()!;
+                var content = blob.ReadBytes(blob.ReadInt32());
+                return BirCarrier.DecodeBody(codec, content,
+                    SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
+            }).ToArray();
+        Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package, Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" }),
+            "native class annotation was duplicated in the Kotlin carrier");
+        var annotatedSites = sourceRecords.Single(record => record.Classifier is { PackageName: Package, Name: "AnnotatedDeclaration" }).Sites;
+        Check(annotatedSites is [{ Site: "typeParameter" }], "generic class annotation must not be stored beside the type-parameter site");
         RequireSite(annotated, "class");
         RequireSite(definition.GetGenericParameters().First(), "class type parameter");
         var ctor = definition.GetMethods().Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == ".ctor");

@@ -68,9 +68,9 @@ if (args.Length == 2 && args[0] == "--dsl-marker-values")
     return;
 }
 
-if (args.Length == 4 && args[0] == "--declaration-annotations")
+if (args.Length == 5 && args[0] == "--declaration-annotations")
 {
-    DeclarationAnnotationInspector.Verify(args[1], args[2], args[3]);
+    DeclarationAnnotationInspector.Verify(args[1], args[2], args[3], args[4]);
     return;
 }
 

@@ -80,6 +80,38 @@ static partial class RoundtripMetadata
             || remaining[1].DeclarationId != "different-declaration"
             || remaining[1].Sites.Single().Annotations.Single().Classifier.PackageName != "System.Runtime.InteropServices")
             throw new InvalidOperationException("Native import must replace the source annotation only on the exact imported declaration");
-        Console.WriteLine("[typed typealias freeze] self-test OK (carrier bytes, declaration order, presence and source consumption)");
+        NativeTypeAnnotationSelfTest();
+        Console.WriteLine("[typed source metadata freeze] self-test OK (carrier bytes, native annotation sites, declaration order and source consumption)");
+    }
+
+    private static void NativeTypeAnnotationSelfTest()
+    {
+        var parameterType = new TypeNode.Fqn("System.String");
+        var marker = HeaderMarker(KotlinTypeAbiAttribute);
+        var classifier = new SourceClassifier("sample", [], "Label");
+        var label = new BirClassDefinition {
+            Name = "sample.Label", Base = new TypeNode.Fqn("System.Attribute"), Attrs = new[] { marker },
+            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = parameterType } } } },
+        };
+        BirClassDefinition Owner(string name) => new() {
+            Name = "sample." + name, Attrs = new[] { marker, new BirAttribute {
+                Attr = new TypeNode.Fqn("sample.Label"), ArgTypes = new TypeNode[] { parameterType },
+                Args = new IBirAttributeValue[] { new BirAttributeLiteral {
+                    Type = parameterType, Value = new BirLiteral.TextLiteral("emitted"),
+                } },
+            } },
+        };
+        SourceDeclarationAnnotations Recorded(string owner, string value) => new(
+            [new SourceAnnotationSite("declaration", [new(classifier, [new("value", new SourceAnnotationValue.StringValue(false, value))])])],
+            Classifier: new("sample", [], owner));
+        var updated = Recorded("Changed", "before plugin");
+        var file = new BirFileDeclaration {
+            Types = new IBirTypeDeclaration[] { label, Owner("Same"), Owner("Changed"), Owner("Injected") },
+            DeclarationAnnotations = new[] { Recorded("Same", "emitted"), updated },
+        };
+        PreferNativeTypeAnnotations(new[] { file });
+        if (file.DeclarationAnnotations.Value is not [var kept, { Classifier.Name: "Injected", Sites: [{ Site: "declaration", Annotations.Length: 0 }] }]
+            || !ReferenceEquals(kept, updated))
+            throw new InvalidOperationException("Native annotation elision changed pre-plugin source semantics");
     }
 }

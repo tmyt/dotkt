@@ -51,6 +51,10 @@ internal sealed class KotlinSourceMetadata
 
     public IEnumerable<string> Packages => _declarations.Select(declaration => declaration.PackageName);
 
+    internal bool HasClassDeclarationAnnotations(SourceClassifier owner) =>
+        _classAnnotations[owner.PackageName].Any(record =>
+            SourceMetadataDataEquality.Equal(record.Classifier, owner) && record.Sites.Any(site => site.Site == "declaration"));
+
     // K2 needs to resolve the annotation type and any containing classifiers without making them accessible APIs.
     public Dictionary<TypeDefinitionHandle, string> HiddenAnnotationDependencies(MetadataReader reader,
         Func<TypeDefinitionHandle, (string Package, IReadOnlyList<string> Chain)> classifier)
@@ -328,7 +332,7 @@ internal sealed class KotlinSourceMetadata
         return result;
     }
 
-    static Annotation ReadAnnotation(SourceAnnotation source, NameTable names)
+    internal static Annotation ReadAnnotation(SourceAnnotation source, NameTable names)
     {
         var result = new Annotation { Id = Classifier(source.Classifier, names) };
         foreach (var argument in source.Arguments)

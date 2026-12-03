@@ -27,7 +27,7 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | ordinary function-containing declaration slot | identity-preserving delegate carrier, possibly nested inside a generic type | no | `[KotlinType(version, bytes)]` preserves the source slot before representation changes |
 | suspend function type | object state-machine carrier | no | `[KotlinSuspendFunctionType(version, bytes)]` preserves the source function type |
 | `typealias` | no CLR TypeDef | no | assembly-level `[KotlinTypeAlias(version, bytes)]` preserves the actualized declaration, source visibility, parameters, types, and annotations |
-| Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | not generally: CLR has different sites and constant forms | assembly-level `[KotlinSourceAnnotations(version, bytes)]` preserves frontend declaration annotations independently of CLR placement; plugin callable source records carry annotations for their own signatures |
+| Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | yes when the source application and target can be recovered exactly | `[KotlinSourceAnnotations(version, bytes)]` preserves source-only sites or facts; plugin callable source records preserve their own source signatures |
 | plugin-transformed function | transformed MethodDef | no | assembly-level `[KotlinSourceCallable(version, bytes)]` carries the source signature for Kotlin callers, keyed by the transformed declaration ID |
 | plugin-transformed property getter | getter MethodDef on the CLR property | no | the same assembly attribute carries the Kotlin property signature and accessor annotations, keyed by the transformed getter ID |
 | named/default `companion object` | compiler-reserved singleton carrier, nested in a non-generic owner and hoisted beside a generic one | no; CLR nesting does not record the source companion association/name | `[KotlinCompanion(version, bytes)]` on the physical carrier type |
@@ -67,14 +67,12 @@ uses a different spelling. It is not inferred from a mangled name.
   field/property association, a changed callable signature, a generic storage substitution, or a
   different source visibility is not evidence that a carrier can be removed.
 
-Ordinary declaration annotations still use the source-annotation carrier for Kotlin import even
-when the same application is published as a CLR `CustomAttribute`. The target design is to make
-the native application authoritative when the exact Kotlin site, classifier and every argument
-can be reconstructed losslessly. Keep a source delta for non-native sites or source-only
-differences, including pre-plugin applications that differ from the physical result. This requires
-moving the proof of equivalence to the physical projection; filtering every annotation of a
-particular class in the frontend would silently lose applications whose site or arguments cannot
-be expressed in CLR metadata. `SOURCE`-retained applications belong in neither representation.
+For a top-level Kotlin type, ordinary same-module annotations with scalar or vector arguments
+can be recovered from the CLR constructor and custom-attribute rows. bir2cir omits the
+declaration site only when the complete Kotlin annotation sequence matches what those rows
+represent. Otherwise that source site remains authoritative, including an empty site when
+a plugin only adds physical applications. Other Kotlin sites and nonrepresentable arguments
+continue to use source metadata. `SOURCE`-retained applications belong in neither representation.
 
 The attributes are **compiler-EMBEDDED per-assembly** as internal `DotKt.Runtime.CompilerServices.*` types (like csc's
 own `NullableAttribute`/`IsReadOnlyAttribute`) — there is **no referenced `DotKt.Runtime` DLL** (that runtime is

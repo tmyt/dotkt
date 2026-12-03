@@ -53,7 +53,15 @@ annotation class ImportedSerialTag
 @Target(AnnotationTarget.CLASS, AnnotationTarget.CONSTRUCTOR, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY,
     AnnotationTarget.FIELD, AnnotationTarget.PROPERTY_GETTER, AnnotationTarget.PROPERTY_SETTER,
     AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.TYPE_PARAMETER)
+@Repeatable
 annotation class DeclarationSite(val value: String)
+
+@DeclarationSite("first native class")
+@DeclarationSite("second native class")
+class NativeAnnotationSite
+
+@ImportedArrays(["native array"], intArrayOf(7, 9))
+class NativeArrayAnnotationSite
 
 @DeclarationSite("class")
 class AnnotatedDeclaration<@DeclarationSite("class type parameter") T>
