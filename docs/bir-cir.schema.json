@@ -1793,7 +1793,8 @@
         "underlying": { "$ref": "#/$defs/type" },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/cirEnumEntry" } },
         "params": { "type": "array", "items": { "$ref": "#/$defs/cirParameter" } }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
-        "retAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } }
+        "retAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
+        "implementationOnly": { "type": "boolean", "x-dotkt-cir-only": true }
       }, "required": ["name", "kind"], "additionalProperties": false
     },
     "cirTypeParameter": {

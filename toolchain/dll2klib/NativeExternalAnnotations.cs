@@ -19,20 +19,21 @@ internal sealed partial class AssemblyScanner
             // The stored scope selected the actual CustomAttribute's original
             // reference. The resolved reference set owns assembly upgrades
             // and type forwarding; they do not change which PE row was selected.
-            if (!_publicTypeCatalog.TryResolveDefinition(_md, member.Parent, out var type, _definitionPath) ||
-                NativeAnnotationSlots(_md, member.Signature, external: true) is not { } slots)
+            if (!_publicTypeCatalog.TryResolveDefinition(_md, member.Parent, out var type, _definitionPath, exactAssemblyIdentity: true))
                 break;
 
-            // The supported slots represent an exact CLR signature here:
-            // primitives, scoped enums, vectors, and System.Type. No Kotlin conversion is
-            // used to pick an overload or its Param names.
+            // Select the MethodDef before reading value slots. Two CLR
+            // constructors can encode identical blobs but differ by a modifier.
+            var signatures = SlotIdentity(_definitionPath, exactAssemblyIdentity: true);
+            var signature = signatures.ConstructorSignatureKey(_md, attribute.Constructor);
             var definition = type.Reader.GetTypeDefinition(type.Handle);
-            var selected = definition.GetMethods().Select(type.Reader.GetMethodDefinition).Where(candidate =>
-                type.Reader.StringComparer.Equals(candidate.Name, ".ctor") &&
-                NativeAnnotationSlots(type.Reader, candidate.Signature, external: true) is { } parameters &&
-                slots.SequenceEqual(parameters)).Take(2).ToArray();
+            var selected = definition.GetMethods().Where(candidate =>
+                type.Reader.StringComparer.Equals(type.Reader.GetMethodDefinition(candidate).Name, ".ctor") &&
+                signatures.ConstructorSignatureKey(type.Reader, candidate) == signature).Take(2).ToArray();
             if (selected is [var constructor] &&
-                ReadNativeAnnotation(attribute, type.Reader, constructor, ExternalClassifier(type), slots, namedOwner: type) is { } decoded)
+                NativeAnnotationSlots(_md, member.Signature, external: true, ignoreValueModifiers: true) is { } slots &&
+                ReadNativeAnnotation(attribute, type.Reader, type.Reader.GetMethodDefinition(constructor),
+                    ExternalClassifier(type), slots, namedOwner: type) is { } decoded)
                 return decoded;
             break;
         }
@@ -76,7 +77,7 @@ internal sealed partial class AssemblyScanner
             return null;
         var slot = NativeAnnotationValues.ReadSlot(ref blob,
             handle => NativeSignatureReader.NominalLeaf(memberSlot.Reader, handle).Name == encodedType
-                ? ExternalAnnotationEnum(memberSlot.Reader, handle) : null, static _ => false, namedValue: true);
+                ? ExternalAnnotationEnum(memberSlot.Reader, handle) : null, static _ => false, ignoreValueModifiers: true);
         return slot.Array == vector && blob.RemainingBytes == 0 ? slot.Enum : null;
 
         static bool IsNamedProperty(BlobReader signature) =>

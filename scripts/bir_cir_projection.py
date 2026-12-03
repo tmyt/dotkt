@@ -102,6 +102,7 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
             lines += [f"        return new {target}", "        {"]
             for name, field in shape["properties"].items():
                 if name == "k" and info.get("domain") == "cirExecutable": continue
+                if field.get("x-dotkt-cir-only"): continue
                 member = name[0].upper() + name[1:]
                 source_field = "value." + member
                 if name not in source["properties"]:

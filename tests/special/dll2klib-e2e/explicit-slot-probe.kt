@@ -37,6 +37,9 @@ import Probe.PublicAndExplicitIndexerCarrier
 import Probe.PublicAndExplicitEventCarrier
 import kotlin.clr.clrEvent
 
+@PropertySlots.ModifiedConstructorAttribute(42)
+class ModifiedAnnotationSite
+
 class KotlinReimplementation : ExplicitReimplementationBase(), IReimplementedSlot {
     override fun M(): Int = 7
 }

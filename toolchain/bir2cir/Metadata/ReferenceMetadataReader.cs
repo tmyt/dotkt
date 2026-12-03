@@ -297,10 +297,8 @@ static class ReferenceMetadataReader
             try { types = asm.GetTypes(); }
             catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).Cast<Type>().ToArray(); }
 
-            // DotKt ownership is provenance, not a namespace/type-name guess. ilemit stamps the versioned assembly
-            // marker and bir2cir emits a [CompilerGenerated] metadata carrier; require BOTH, matching dll2klib's
-            // classifier. A third-party C# assembly may legally define a full-name lookalike and must remain on the
-            // ordinary CLR metadata path (including custom awaitables and BCL collection signatures).
+            // Assembly provenance comes from the assembly marker, even if no file facade exists.
+            // Each Kotlin ABI owner still has to publish its own trusted declaration marker.
             var dotKtAuthored = IsDotKtEmittedAssembly(asm);
             var kotlinAbiOwners = dotKtAuthored ? types.Where(type => OwnsKotlinAbi(type, asm)).ToHashSet() : [];
             var implementationTypes = dotKtAuthored ? types.Where(type =>
@@ -592,8 +590,8 @@ static class ReferenceMetadataReader
                     }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     if (HasAttribute(type.GetCustomAttributesData(), RestrictsSuspensionAttr)) metadata.RestrictsSuspensionTypes.Add(ownerFqn);
-                    var isFileClass = HasAttribute(type.GetCustomAttributesData(), KotlinFileClassAttr);
-                    if (dotKtAuthored && isFileClass)
+                    var isFileClass = dotKtAuthored && HasTrustedMarker(type, asm, KotlinFileClassAttr);
+                    if (isFileClass)
                         metadata.FileClassOwners.Add(StripGenericArity(DottedFqn(ownerFqn)));
                     if (dotKtAuthored)
                         IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
@@ -1204,14 +1202,12 @@ static class ReferenceMetadataReader
     {
         try
         {
-            var marked = asm.GetCustomAttributesData().Any(c =>
+            return asm.GetCustomAttributesData().Any(c =>
                 c.AttributeType.FullName == DotKtAssemblyMarkerAttr
+                && MetadataAttributes.IsAssemblyMarkerScope(c.AttributeType.Assembly.GetName())
                 && c.ConstructorArguments.Count == 2
                 && c.ConstructorArguments[0].Value as string == DotKtAssemblyMarkerKey
                 && c.ConstructorArguments[1].Value as string == DotKtAssemblyMarkerValue);
-            var carrier = asm.GetType(KotlinFileClassAttr, throwOnError: false, ignoreCase: false);
-            return marked && carrier != null && carrier.GetCustomAttributesData()
-                .Any(c => c.AttributeType.FullName == CompilerGeneratedAttr);
         }
         catch
         {

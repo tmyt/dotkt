@@ -19,8 +19,8 @@ using DotKt.Cir;
 // retNullableFlags/nullableFlags (DeclNullableFlags), retSuspendFnType/suspendFnType (BirTypeLowering's suspend-fn-type
 // erasure records the pre-erasure shape as this fact), readOnly, and the S1 `inlineBir` carrier string.
 //
-// The DotKt.Runtime.CompilerServices.* carrier defs are emitted ONCE per assembly as a DEDICATED synthetic CIR file
-// (SynthDefsFile). The standard NullableAttribute/NullableContextAttribute types are target-BCL declarations and each
+// The referenced DotKt.Runtime.CompilerServices.* carrier defs are emitted once per assembly in a synthetic CIR file.
+// The standard NullableAttribute/NullableContextAttribute types are target-BCL declarations and each
 // application is marked external; duplicating those TypeDefs in every output would create a second CLR authority.
 //
 // Attribute ordering and fact consumption belong to CompleteMetadata in Callables.Source.cs and StampTypeHeaders

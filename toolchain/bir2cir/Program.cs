@@ -1500,10 +1500,11 @@ sealed class Pipeline
             physicalDefinitions.Add(new CirFile(BottomCollectionNativeViews.OutputName, nativeViews));
         }
 
-        // #71 S2: emit the embedded round-trip attribute-class defs ONCE per assembly, as a dedicated synthetic CIR
+        // Model the round-trip attribute-class candidates once per assembly in a synthetic CIR
         // file (glob-sorted first via the `000-` prefix so its TypeDefs precede the user types, minimizing dump churn).
         // Alias declarations also survive in a stdlib runtime assembly; projection still excludes that assembly
         // by its explicit stdlib marker. Runtime twins also keep representation-type associations and rich-enum API maps.
+        CirFile roundtripDefinitions = null;
         if (!_options.SubstituteStdlibBuild || runtimeRepresentationTypes || localRichEnums.Count != 0 || hasAssemblyAttributes)
         {
             const string synthName = "000-dotkt-roundtrip-attrs.cir.json";
@@ -1515,7 +1516,8 @@ sealed class Pipeline
             if (fixedMemberTable != null) attributeDefinitions = attributeDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
-            physicalDefinitions.Insert(0, new CirFile(synthName, attributeDefinitions));
+            roundtripDefinitions = new CirFile(synthName, attributeDefinitions);
+            physicalDefinitions.Insert(0, roundtripDefinitions);
         }
 
         // These declarations already own physical CIR. Include their names in
@@ -1536,6 +1538,7 @@ sealed class Pipeline
             if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));
         }
+        if (roundtripDefinitions != null) RoundtripMetadata.PruneAttributeDefinitions(files, roundtripDefinitions);
         return files;
     }
 

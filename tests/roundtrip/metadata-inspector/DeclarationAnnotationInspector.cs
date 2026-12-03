@@ -49,12 +49,7 @@ internal static class DeclarationAnnotationInspector
                 return name == token.FullName && StringComparer.OrdinalIgnoreCase.Equals(scope, token.AssemblyName.FullName);
             }), "attribute-only referenced type has no CLR dependency edge");
         }
-
-        using var zip = ZipFile.OpenRead(klib);
-        var (fragment, klass) = zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
-            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
-            .SelectMany(fragment => fragment.Class.Select(klass => (fragment, klass)))
-            .Single(item => Classifier(item.fragment, item.klass.FqName) == consumer + "." + site);
+        var (fragment, klass) = FindClassInKlib(klib, consumer + "." + site);
         var annotation = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == consumer + ".ReferenceClassTokens");
         Check(annotation.Argument.Select(argument => Classifier(fragment, argument.Value.ClassId))
             .SequenceEqual(new[] { Package + ".GenericToken", Package + ".GenericTokenOuter.Nested" }),
@@ -64,6 +59,40 @@ internal static class DeclarationAnnotationInspector
         Check(nested.Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class &&
             qualified[nested.ParentQualifiedName].Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class,
             "KLIB lost the referenced type's Kotlin enclosing classifier");
+    }
+
+    internal static void VerifyModifiedConstructor(string dll, string klib)
+    {
+        const string owner = "explicitslotprobe.ModifiedAnnotationSite";
+        const string attribute = "PropertySlots.ModifiedConstructorAttribute";
+        using var pe = new PEReader(File.OpenRead(dll));
+        var md = pe.GetMetadataReader();
+        var type = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == owner);
+        var row = md.GetCustomAttributes(type).Select(md.GetCustomAttribute).Single(item =>
+            item.Constructor.Kind == HandleKind.MemberReference &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMemberReference((MemberReferenceHandle)item.Constructor).Parent).Name == attribute);
+        var signature = NativeSignatureReader.Declaration(md, row.Constructor);
+        Check(signature.ParameterTypes is [TypeNode.Mod { Req: false, M: TypeNode.Fqn { Name: "PropertySlots.ConstructorModifier" } }] &&
+            md.GetBlobBytes(row.Value).AsSpan().SequenceEqual(new byte[] { 1, 0, 42, 0, 0, 0, 0, 0 }),
+            "CLR CustomAttribute lost the selected constructor or its fixed value");
+        var site = SourceRecords(md).Single(record => record.Classifier is {
+            PackageName: "explicitslotprobe", Name: "ModifiedAnnotationSite"
+        }).Sites.Single();
+        Check(site is { NativeOrder: [-2], Annotations.Length: 0, NativeExternal: [{ Type: attribute, Occurrence: 0 }] },
+            "custom-modified CLR argument was copied to Kotlin metadata");
+        var (fragment, klass) = FindClassInKlib(klib, owner);
+        var argument = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute).Argument.Single();
+        Check(fragment.Strings.String[argument.NameId] == "value" && argument.Value.IntValue == 42,
+            "KLIB did not read the argument name and value from the selected CLR constructor");
+    }
+
+    private static (PackageFragment Fragment, Class Class) FindClassInKlib(string klib, string name)
+    {
+        using var zip = ZipFile.OpenRead(klib);
+        return zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .SelectMany(fragment => fragment.Class.Select(klass => (fragment, klass)))
+            .Single(item => Classifier(item.fragment, item.klass.FqName) == name);
     }
 
     private static string Classifier(PackageFragment fragment, int id)

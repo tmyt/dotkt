@@ -792,6 +792,12 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  DECLARATION ANNOTATIONS FAIL"
 			tail -25 "$ROOT/build/nunit-$name.declaration-annotations.log"; rc=1
 		fi
+		class_only="$ROOT/tests/roundtrip/default-property-slot-producer"
+		if ! dotnet "$METADATA_INSPECTOR_DLL" --class-only-carriers \
+			"$class_only/bin/$CONFIGURATION/net10.0/RoundtripDefaultPropertySlot.dll" \
+			"$class_only/obj/$CONFIGURATION/net10.0/ref/RoundtripDefaultPropertySlot.dll"; then
+			echo "  CLASS-ONLY COMPILER ATTRIBUTE DEFINITIONS FAIL"; rc=1
+		fi
 		if dotnet "$METADATA_INSPECTOR_DLL" --dsl-marker-values "$producer_klib" && \
 			bash "$ROOT/tests/roundtrip/run-import-negative.sh" "$producer_klib" \
 			>"$ROOT/build/nunit-$name.import-negative.log" 2>&1; then
