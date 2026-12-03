@@ -48,9 +48,13 @@ static partial class RoundtripMetadata
         }
         var rawImport = new SourceAnnotation(new("System.Runtime.InteropServices", [], "DllImportAttribute"), []);
         var unrelated = new SourceAnnotation(new("sample", [], "DllImportAttribute"), []);
+        var parameterMarker = new SourceAnnotation(new("sample", [], "ParameterMarker"), []);
         SourceDeclarationAnnotations Annotations(string id, params SourceAnnotation[] apps) =>
             new([new SourceAnnotationSite("declaration", apps)], DeclarationId: id);
         var native = new BirFileDeclaration {
+            SourceCallables = new[] { new SourceCallable("import-with-sibling", "imported", 0,
+                [], [], [], [new SourceValueParameter("source", 0, expanded, [parameterMarker])],
+                expanded, [rawImport, unrelated], []) },
             DeclarationAnnotations = new[] {
                 Annotations("import-only", rawImport),
                 Annotations("import-with-sibling", rawImport, unrelated),
@@ -58,7 +62,15 @@ static partial class RoundtripMetadata
             },
         };
         FreezeSourceDeclarations(native, new HashSet<string> { "import-only", "import-with-sibling" });
-        var remaining = native.AssemblyAttrs.Value.Select(attribute =>
+        var callableAttribute = native.AssemblyAttrs.Value.Single(attribute => AttributeName(attribute) == AKSourceCallable);
+        var projected = BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
+            ((BirOpaqueBytes)callableAttribute.Args.Value[1]).Bytes.Value,
+            SourceMetadataJson.ReadCallable, SourceMetadataMessagePack.ReadCallable);
+        if (projected.DeclarationId != "import-with-sibling"
+            || !SourceMetadataDataEquality.Equal(projected.Annotations.Single(), unrelated)
+            || !SourceMetadataDataEquality.Equal(projected.ValueParameters.Single().Annotations.Single(), parameterMarker))
+            throw new InvalidOperationException("Pre-plugin import metadata must retain unrelated declaration and parameter annotations");
+        var remaining = native.AssemblyAttrs.Value.Where(attribute => AttributeName(attribute) == AKSourceAnnotations).Select(attribute =>
             BirCarrier.DecodeBody(BirCarrier.MessagePackV1,
                 ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value,
                 SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations)).ToArray();
