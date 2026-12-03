@@ -32,6 +32,23 @@ internal static class DeclarationAnnotationInspector
         var md = pe.GetMetadataReader();
         Check(!SourceRecords(md).Any(record => record.Classifier is { PackageName: consumer, Name: site }),
             "referenced classifier was copied into the source annotation carrier");
+        var target = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == consumer + "." + site);
+        var native = md.GetCustomAttributes(target).Select(md.GetCustomAttribute).Single(attribute =>
+            attribute.Constructor.Kind == HandleKind.MethodDefinition &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()).Name
+                == consumer + ".ReferenceClassTokens");
+        var blob = md.GetBlobReader(native.Value);
+        Check(blob.ReadUInt16() == 1, "invalid CLR annotation on referenced class tokens");
+        for (var i = 0; i < 2; i++)
+        {
+            Check(blob.ReadByte() == 0x50, "CLR annotation did not retain the boxed type token");
+            var token = System.Reflection.Metadata.TypeName.Parse(blob.ReadSerializedString()!);
+            Check(token.AssemblyName != null && md.TypeReferences.Any(handle =>
+            {
+                var (scope, name) = NativeSignatureReader.NominalLeaf(md, handle);
+                return name == token.FullName && StringComparer.OrdinalIgnoreCase.Equals(scope, token.AssemblyName.FullName);
+            }), "attribute-only referenced type has no CLR dependency edge");
+        }
 
         using var zip = ZipFile.OpenRead(klib);
         var (fragment, klass) = zip.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
@@ -42,6 +59,11 @@ internal static class DeclarationAnnotationInspector
         Check(annotation.Argument.Select(argument => Classifier(fragment, argument.Value.ClassId))
             .SequenceEqual(new[] { Package + ".GenericToken", Package + ".GenericTokenOuter.Nested" }),
             "KLIB lost the linked declaration from another assembly");
+        var qualified = fragment.QualifiedNames.QualifiedName;
+        var nested = qualified[annotation.Argument[1].Value.ClassId];
+        Check(nested.Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class &&
+            qualified[nested.ParentQualifiedName].Kind == QualifiedNameTable.Types.QualifiedName.Types.Kind.Class,
+            "KLIB lost the referenced type's Kotlin enclosing classifier");
     }
 
     private static string Classifier(PackageFragment fragment, int id)
@@ -137,7 +159,8 @@ internal static class DeclarationAnnotationInspector
             multipleTokens.Select(value => (Classifier(classTokenFragment, value.ClassId), value.ArrayDimensionCount))
                 .SequenceEqual(new[] { (Package + ".AnnotationChoice", 0), ("kotlin.String", 0),
                     (Package + ".NestedAnnotationOwner.NestedTarget", 1), ("kotlin.IntArray", 0),
-                    (Package + ".GenericToken", 0), (Package + ".GenericTokenOuter.Nested", 0) }),
+                    (Package + ".GenericToken", 0), (Package + ".GenericTokenOuter.Nested", 0),
+                    (Package + ".GenericTokenOuter.Captured", 0) }),
             "KLIB lost native class tokens or their declaring type identity");
         var (unlinkedFragment, unlinkedClass) = ClassInKlib("UnlinkedClassTokenAnnotationSite");
         var unlinked = unlinkedClass.ClassAnnotation.Single(annotation =>
@@ -422,7 +445,7 @@ internal static class DeclarationAnnotationInspector
         var classToken = md.GetBlobReader(md.GetCustomAttribute(classTokenRow).Value);
         Check(classToken.ReadUInt16() == 1 && classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString() == Package + ".NestedAnnotationOwner+NestedTarget" &&
-            classToken.ReadInt32() == 6 && classToken.ReadByte() == 0x50 &&
+            classToken.ReadInt32() == 7 && classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString() == Package + ".AnnotationChoice" && classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString()?.StartsWith("System.String, ", StringComparison.Ordinal) == true &&
             classToken.ReadByte() == 0x50 &&
@@ -430,7 +453,7 @@ internal static class DeclarationAnnotationInspector
             classToken.ReadByte() == 0x50 &&
             classToken.ReadSerializedString()?.StartsWith("System.Int32[], ", StringComparison.Ordinal) == true,
             "CLR custom attribute lost its class-literal tokens");
-        foreach (var expected in new[] { Package + ".GenericToken", Package + ".GenericTokenOuter.Nested" })
+        foreach (var expected in new[] { Package + ".GenericToken", Package + ".GenericTokenOuter.Nested", Package + ".GenericTokenOuter.Captured" })
         {
             Check(classToken.ReadByte() == 0x50, "CLR custom attribute did not store a type token");
             var token = System.Reflection.Metadata.TypeName.Parse(classToken.ReadSerializedString()!);

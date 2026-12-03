@@ -104,11 +104,14 @@ class NativeEnumAnnotationSite
 annotation class ImportedClassTokens(val single: KClass<*>, val many: Array<KClass<*>>)
 
 class GenericToken<T>
-class GenericTokenOuter<T> { class Nested<U> }
+class GenericTokenOuter<T> {
+    class Nested<U>
+    inner class Captured<U>
+}
 
 @ImportedClassTokens(NestedAnnotationOwner.NestedTarget::class,
     [AnnotationChoice::class, String::class, Array<NestedAnnotationOwner.NestedTarget>::class, IntArray::class,
-        GenericToken::class, GenericTokenOuter.Nested::class])
+        GenericToken::class, GenericTokenOuter.Nested::class, GenericTokenOuter.Captured::class])
 class NativeClassTokenAnnotationSite
 
 @ImportedClassTokens(kotlin.collections.List::class, [System.Collections.Generic.List::class])

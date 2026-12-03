@@ -288,7 +288,7 @@ internal sealed partial class AssemblyScanner
             // The serialized Type identifies its defining assembly even when
             // that assembly is not the module containing the CustomAttribute.
             if (_publicTypeCatalog.ResolveScopedDefinition(assembly.Name, type.FullName) is { } external &&
-                MatchesLocalTypeTokenAssembly(assembly, external.Reader.GetAssemblyDefinition().GetAssemblyName()))
+                MatchesSelectedTypeTokenAssembly(assembly, external.Reader.GetAssemblyDefinition().GetAssemblyName()))
                 classifier = LinkedNativeAnnotationClassifier(external.Reader,
                     SignatureDecoderSeeds.Attributes(external.Reader), external.Handle);
             if (classifier == null) return (NativeAnnotationValues.IsPrimitiveAssembly(assembly.Name)
@@ -328,6 +328,14 @@ internal sealed partial class AssemblyScanner
         var expectedKey = (token.Flags & AssemblyNameFlags.PublicKey) != 0
             ? owner.GetPublicKey() : owner.GetPublicKeyToken();
         return token.PublicKeyOrToken.AsSpan().SequenceEqual(expectedKey.AsSpan());
+    }
+
+    private static bool MatchesSelectedTypeTokenAssembly(AssemblyNameInfo token, AssemblyName selected)
+    {
+        // The compile reference set can select another AssemblyVersion of
+        // the same assembly. It cannot select another signing identity.
+        var requested = new AssemblyName(token.FullName) { Version = selected.Version };
+        return StringComparer.OrdinalIgnoreCase.Equals(requested.FullName, selected.FullName);
     }
 
     private NativeAnnotationValues.EnumDefinition? NativeAnnotationEnum(EntityHandle type)
