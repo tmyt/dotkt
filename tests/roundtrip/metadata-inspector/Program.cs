@@ -74,6 +74,12 @@ if (args.Length == 5 && args[0] == "--declaration-annotations")
     return;
 }
 
+if (args is ["--linked-reference-annotations", var linkedDll, var linkedKlib])
+{
+    DeclarationAnnotationInspector.VerifyLinkedReferences(linkedDll, linkedKlib);
+    return;
+}
+
 if (args.Length == 2 && args[0] is "--constructor-kinds" or "--native-constructor-kinds")
 {
     VerifyConstructorKinds(args[1], native: args[0] == "--native-constructor-kinds");

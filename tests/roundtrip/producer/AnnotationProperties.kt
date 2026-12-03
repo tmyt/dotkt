@@ -103,9 +103,16 @@ class NativeEnumAnnotationSite
 
 annotation class ImportedClassTokens(val single: KClass<*>, val many: Array<KClass<*>>)
 
+class GenericToken<T>
+class GenericTokenOuter<T> { class Nested<U> }
+
 @ImportedClassTokens(NestedAnnotationOwner.NestedTarget::class,
-    [AnnotationChoice::class, String::class, Array<NestedAnnotationOwner.NestedTarget>::class, IntArray::class])
+    [AnnotationChoice::class, String::class, Array<NestedAnnotationOwner.NestedTarget>::class, IntArray::class,
+        GenericToken::class, GenericTokenOuter.Nested::class])
 class NativeClassTokenAnnotationSite
+
+@ImportedClassTokens(kotlin.collections.List::class, [System.Collections.Generic.List::class])
+class UnlinkedClassTokenAnnotationSite
 
 @ImportedClassTokens(System.Globalization.CultureInfo::class,
     [System.Environment.SpecialFolder::class, Array<System.Uri>::class])

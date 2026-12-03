@@ -298,6 +298,27 @@ internal sealed class MetadataAttributes
         return result;
     }
 
+    internal (string Token, string Declaration, string Name)? ClassifierIdentity(TypeDefinitionHandle owner)
+    {
+        const string name = DotKtNs + "KotlinClassifierIdentityAttribute";
+        if (!DefinesTrustedCarrier(name)) return null;
+        var links = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
+            .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
+        if (links is not [var link]) return null;
+        try
+        {
+            var blob = _md.GetBlobReader(link.Value);
+            if (blob.ReadUInt16() != 1 ||
+                blob.ReadSerializedString() is not { } token ||
+                blob.ReadSerializedString() is not { } declaration ||
+                blob.ReadSerializedString() is not { } sourceName ||
+                blob.ReadByte() != 0 || blob.ReadUInt16() != 0 || blob.RemainingBytes != 0)
+                return null;
+            return (token, declaration, sourceName);
+        }
+        catch (BadImageFormatException) { return null; }
+    }
+
     public TypeNode? CarrierType(EntityHandle owner, string name)
     {
         var attr = Find(owner, name);
