@@ -29,6 +29,19 @@ class PanelBuilder(private val base: Int) {
 
 val defaultPanel: Panel.() -> Unit = { margin = 9 }
 
+fun echoReceiver(block: Panel.() -> Int): Panel.() -> Int = block
+
+interface ReceiverDefault {
+    fun bounceReceiver(block: Panel.() -> Int): Panel.() -> Int
+}
+
+private interface HiddenReceiverDefault : ReceiverDefault {
+    override fun bounceReceiver(block: Panel.() -> Int): Panel.() -> Int = block
+}
+
+@Suppress("EXPOSED_SUPER_CLASS")
+class InheritedReceiverDefault : HiddenReceiverDefault
+
 fun overloadedReceiver(
     label: String,
     configure: Panel.() -> Unit = {},

@@ -23,6 +23,55 @@ const int IsInfixFunctionFlag = 1 << 9;
 // names. Star-projection existential association is metadata-authoritative and does not depend on this spelling.
 const string HoistedMarker = "$companion$";
 
+if (args is ["--klib-function-roles", var rolesKlib])
+{
+    using var archive = ZipFile.OpenRead(rolesKlib);
+    var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .ToArray();
+    Check("applyPanel", f => f.ValueParameter.Single().Type, receiver: true, contexts: 0);
+    Check("echoReceiver", f => f.ValueParameter.Single().Type, receiver: true, contexts: 0);
+    Check("echoReceiver", f => f.ReturnType, receiver: true, contexts: 0);
+    Check("makeCtxFn", f => f.ReturnType, receiver: true, contexts: 1);
+    Check("evaluatePlain", f => f.ValueParameter.Single().Type, receiver: false, contexts: 1);
+    Check("evaluateRecv", f => f.ValueParameter.Single().Type, receiver: true, contexts: 1);
+    var (inheritedFragment, inherited) = fragments
+        .SelectMany(f => f.Class.Where(c => QualifiedName(f, c.FqName) == "roundtrip.receiverfunctions.InheritedReceiverDefault")
+            .SelectMany(c => c.Function).Select(fn => (Fragment: f, Function: fn)))
+        .Single(row => String(row.Fragment, row.Function.Name) == "bounceReceiver");
+    CheckRoles(inheritedFragment, inherited.ValueParameter.Single().Type, receiver: true, contexts: 0,
+        position: "InheritedReceiverDefault.bounceReceiver parameter");
+    CheckRoles(inheritedFragment, inherited.ReturnType, receiver: true, contexts: 0,
+        position: "InheritedReceiverDefault.bounceReceiver return");
+    var (panelFragment, preset) = fragments
+        .SelectMany(f => f.Class.Where(c => QualifiedName(f, c.FqName) == "roundtrip.receiverfunctions.PanelBuilder")
+            .SelectMany(c => c.Property).Select(p => (Fragment: f, Property: p)))
+        .Single(row => String(row.Fragment, row.Property.Name) == "preset");
+    CheckRoles(panelFragment, preset.ReturnType, receiver: true, contexts: 0, position: "PanelBuilder.preset");
+    Console.WriteLine("Function type roles roundtrip once at each checked Kotlin type position: OK");
+    return;
+
+    void Check(string name, Func<Function, DotKt.Klib.Metadata.Type> select, bool receiver, int contexts)
+    {
+        var (fragment, function) = fragments.Where(f => f.Package != null)
+            .SelectMany(f => f.Package.Function.Select(fn => (Fragment: f, Function: fn)))
+            .Single(row => String(row.Fragment, row.Function.Name) == name);
+        CheckRoles(fragment, select(function), receiver, contexts, name);
+    }
+
+    static void CheckRoles(PackageFragment fragment, DotKt.Klib.Metadata.Type type, bool receiver, int contexts, string position)
+    {
+        var receivers = type.TypeAnnotation.Count(a => QualifiedName(fragment, a.Id) == "kotlin.ExtensionFunctionType");
+        Require(receivers == (receiver ? 1 : 0), $"{position}: unexpected extension-receiver annotation count {receivers}");
+        var contextRows = type.TypeAnnotation.Where(a => QualifiedName(fragment, a.Id) == "kotlin.ContextFunctionTypeParams").ToArray();
+        Require(contextRows.Length == (contexts == 0 ? 0 : 1), $"{position}: unexpected context annotation count {contextRows.Length}");
+        if (contexts == 0) return;
+        var argument = contextRows[0].Argument.Single();
+        Require(String(fragment, argument.NameId) == "count" && argument.Value.IntValue == contexts,
+            $"{position}: wrong function context count");
+    }
+}
+
 if (args.Length == 2 && args[0] == "--data-consumer-accessors")
 {
     DataIdentityMetadataInspector.VerifyConsumerAccessors(args[1]);

@@ -3993,10 +3993,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             : signatures.FromTypeNode(carrierName == "KotlinNullableGenericAttribute"
                 ? StripOuterNullability(exact, signatures)
                 : exact);
-        if (attrs.Has(slot, MetadataAttributes.DotKtNs + "KotlinExtensionFunctionTypeAttribute"))
-            result = signatures.AsExtensionFunction(result);
-        if (attrs.Int32(slot, MetadataAttributes.DotKtNs + "KotlinContextFunctionTypeAttribute") is int contextCount)
-            result = signatures.AsContextFunction(result, contextCount);
+        result = signatures.ApplyFunctionTypeRoles(attrs, slot, result);
         var bytes = attrs.Nullability(slot);
         var contextByte = NullableContext(reader, attrs, contextOwner);
         if (signatures.ProjectsKotlinAbi && contextByte == 0) contextByte = 1;
@@ -7144,10 +7141,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             : signatures.FromTypeNode(carrierName == "KotlinNullableGenericAttribute"
                 ? StripOuterNullability(exact, signatures)
                 : exact);
-        if (_attrs.Has(slot, MetadataAttributes.DotKtNs + "KotlinExtensionFunctionTypeAttribute"))
-            result = signatures.AsExtensionFunction(result);
-        if (_attrs.Int32(slot, MetadataAttributes.DotKtNs + "KotlinContextFunctionTypeAttribute") is int contextCount)
-            result = signatures.AsContextFunction(result, contextCount);
+        result = signatures.ApplyFunctionTypeRoles(_attrs, slot, result);
         var bytes = _attrs.Nullability(slot);
         var contextByte = NullableContext(contextOwner);
         // A Kotlin slot defaults to non-null; a native signature is read as
@@ -8685,14 +8679,31 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         return copy;
     }
 
-    public KType AsExtensionFunction(KType source)
+    internal KType ApplyFunctionTypeRoles(MetadataAttributes attributes, EntityHandle slot, KType source)
     {
-        var copy = source.Clone();
-        copy.TypeAnnotation.Add(new Annotation { Id = _names.Class("kotlin.ExtensionFunctionType") });
-        return copy;
+        // FromFunction may already have written these two type roles.
+        // The slot markers only supply roles absent from that selected type.
+        if (attributes.Has(slot, MetadataAttributes.DotKtNs + "KotlinExtensionFunctionTypeAttribute"))
+        {
+            var receiver = _names.Class("kotlin.ExtensionFunctionType");
+            if (!source.TypeAnnotation.Any(annotation => annotation.Id == receiver))
+            {
+                source = source.Clone();
+                source.TypeAnnotation.Add(new Annotation { Id = receiver });
+            }
+        }
+        if (attributes.Int32(slot, MetadataAttributes.DotKtNs + "KotlinContextFunctionTypeAttribute") is int count)
+        {
+            var context = _names.Class("kotlin.ContextFunctionTypeParams");
+            var structural = source.TypeAnnotation.SingleOrDefault(annotation => annotation.Id == context);
+            if (structural is null) source = AsContextFunction(source, count);
+            else if (structural.Argument.Single().Value.IntValue != count)
+                throw new InvalidDataException("Slot context count disagrees with its function type");
+        }
+        return source;
     }
 
-    public KType AsContextFunction(KType source, int count)
+    private KType AsContextFunction(KType source, int count)
     {
         var copy = source.Clone();
         var annotation = new Annotation { Id = _names.Class("kotlin.ContextFunctionTypeParams") };
