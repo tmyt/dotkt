@@ -91,6 +91,53 @@ internal static class RepresentationTypeMetadataInspector
             var implemented = authoredPhysical.GetInterfaceImplementations().Select(metadata.GetInterfaceImplementation).ToArray();
             Require(implemented.Length == 1, "authored representation acquired an unexpected physical interface");
             RequireRuntimeTypeReference(metadata, implemented[0].Interface, runtimeIdentity);
+            var scalar = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+                .Single(type => TypeName(metadata, type) == Package + ".ScalarTypeSlots");
+            void NoTypeCarrier(CustomAttributeHandleCollection attrs, string slot) =>
+                Require(!attrs.Select(metadata.GetCustomAttribute).Any(attribute => AttributeName(metadata, attribute) == Association),
+                    "the native scalar signature is duplicated on " + slot);
+            foreach (var method in scalar.GetMethods().Select(metadata.GetMethodDefinition))
+                foreach (var parameter in method.GetParameters().Select(metadata.GetParameter))
+                    NoTypeCarrier(parameter.GetCustomAttributes(), metadata.GetString(method.Name) + ":" + parameter.SequenceNumber);
+            foreach (var field in scalar.GetFields().Select(metadata.GetFieldDefinition))
+                NoTypeCarrier(field.GetCustomAttributes(), metadata.GetString(field.Name));
+            foreach (var property in scalar.GetProperties().Select(metadata.GetPropertyDefinition))
+                NoTypeCarrier(property.GetCustomAttributes(), metadata.GetString(property.Name));
+            MethodDefinition ScalarMethod(string name) => scalar.GetMethods().Select(metadata.GetMethodDefinition)
+                .Single(method => metadata.StringComparer.Equals(method.Name, name));
+            var constructor = ScalarMethod(".ctor");
+            var scalarSignature = metadata.GetBlobReader(constructor.Signature);
+            Require(scalarSignature.ReadSignatureHeader().IsInstance && scalarSignature.ReadCompressedInteger() == 2 &&
+                scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.Void &&
+                scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.Int32 &&
+                scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.String && scalarSignature.RemainingBytes == 0,
+                "scalar constructor signature changed");
+            var text = constructor.GetParameters().Select(metadata.GetParameter).Single(row => row.SequenceNumber == 2);
+            var annotation = text.GetCustomAttributes().Select(metadata.GetCustomAttribute).Single(attribute =>
+                AttributeName(metadata, attribute) == "System.Runtime.CompilerServices.NullableAttribute");
+            var nullable = metadata.GetBlobReader(annotation.Value);
+            Require(nullable.ReadUInt16() == 1 && nullable.ReadByte() == 2 && nullable.ReadUInt16() == 0,
+                "String? constructor parameter lost its native nullable flag");
+            scalarSignature = metadata.GetBlobReader(ScalarMethod("total").Signature);
+            Require(scalarSignature.ReadSignatureHeader().IsInstance && scalarSignature.ReadCompressedInteger() == 1,
+                "nullable-value signature changed");
+            for (var slot = 0; slot < 2; ++slot)
+                Require(scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance &&
+                    scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle &&
+                    Name(metadata, scalarSignature.ReadTypeHandle()) == "System.Nullable`1" &&
+                    scalarSignature.ReadCompressedInteger() == 1 && scalarSignature.ReadSignatureTypeCode() == SignatureTypeCode.Int32,
+                    "Int? is not a CLR Nullable<int32> signature");
+            Require(scalarSignature.RemainingBytes == 0, "unexpected nullable-value signature tail");
+
+            foreach (var fieldName in new[] { "SCALAR_UNSIGNED", "SCALAR_CHARACTER" })
+            {
+                var field = metadata.FieldDefinitions.Select(metadata.GetFieldDefinition)
+                    .Single(row => metadata.StringComparer.Equals(row.Name, fieldName));
+                NoTypeCarrier(field.GetCustomAttributes(), fieldName);
+                var constant = metadata.GetConstant(field.GetDefaultValue());
+                Require(constant.TypeCode == (fieldName == "SCALAR_UNSIGNED" ? ConstantTypeCode.UInt32 : ConstantTypeCode.Char),
+                    "scalar Constant storage changed: " + fieldName);
+            }
         }
 
         using var archive = ZipFile.OpenRead(klibPath);
@@ -129,6 +176,24 @@ internal static class RepresentationTypeMetadataInspector
         var native = Function("nativeRepresentation");
         Require(new[] { native.ValueParameter[0].Type, native.ReturnType }.All(type => type.HasClassName
             && QualifiedName(fragment, type.ClassName) == "System.Version"), "unannotated nominal classifier changed");
+        var scalarSlots = fragment.Class.Single(type => QualifiedName(fragment, type.FqName) == Package + ".ScalarTypeSlots");
+        void Scalar(DotKt.Klib.Metadata.Type type, string classifier, bool nullable) =>
+            Require(type.HasClassName && QualifiedName(fragment, type.ClassName) == classifier &&
+                type.Nullable == nullable && !type.HasFlexibleTypeCapabilitiesId, "incorrect projected scalar: " + classifier);
+        foreach (var parameter in scalarSlots.Constructor.Single().ValueParameter)
+        {
+            var count = fragment.Strings.String[parameter.Name] == "count";
+            Scalar(parameter.Type, count ? "kotlin.Int" : "kotlin.String", nullable: !count);
+        }
+        Scalar(scalarSlots.Property.Single(property => fragment.Strings.String[property.Name] == "count").ReturnType, "kotlin.Int", false);
+        Scalar(scalarSlots.Property.Single(property => fragment.Strings.String[property.Name] == "text").ReturnType, "kotlin.String", true);
+        Scalar(scalarSlots.Property.Single(property => fragment.Strings.String[property.Name] == "fraction").ReturnType, "kotlin.Float", false);
+        var total = scalarSlots.Function.Single(function => fragment.Strings.String[function.Name] == "total");
+        Scalar(total.ValueParameter.Single().Type, "kotlin.Int", true);
+        Scalar(total.ReturnType, "kotlin.Int", true);
+        var identity = scalarSlots.Function.Single(function => fragment.Strings.String[function.Name] == "identity");
+        Scalar(identity.ValueParameter.Single().Type, "kotlin.Any", true);
+        Scalar(identity.ReturnType, "kotlin.Any", true);
 
         var nodes = Objects(JsonNode.Parse(File.ReadAllText(birPath))).ToArray();
         Require(!nodes.Any(node => node["t"]?.GetValue<string>() == "fqn"

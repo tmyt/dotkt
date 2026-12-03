@@ -26,3 +26,12 @@ fun <T : CharSequence> boundedRepresentation(value: T): T = value
 class RepresentationBox<T : CharSequence>(val value: T)
 fun boxedRepresentation(value: RepresentationBox<*>): Any? = value.value
 fun nativeRepresentation(value: System.Version): System.Version = value
+
+const val SCALAR_UNSIGNED: UInt = 0xf1000001u
+const val SCALAR_CHARACTER: Char = '\u03a9'
+
+class ScalarTypeSlots(val count: Int, var text: String?) {
+    @kotlin.clr.ClrField var fraction: Float = 1.25f
+    fun total(extra: Int?): Int? = extra?.let { count + it }
+    fun identity(value: Any?): Any? = value
+}
