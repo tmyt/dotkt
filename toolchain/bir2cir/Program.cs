@@ -1450,6 +1450,8 @@ sealed class Pipeline
             if (root.Types.HasValue)
                 root.Types = root.Types.Value.Where(type => !externalCanonicalTypes.Contains(TypedCirProjection.TypeName(type))).ToArray();
 
+        foreach (var root in physicalDocuments) RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs);
+
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not
         // reach CIR — so the check consumes it, and it can only do that once every file has been lowered and read.

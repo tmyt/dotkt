@@ -41,4 +41,15 @@ class RepresentationTypeTests {
         check(receiver.select(textOnce(), native) === native)
         check(evaluations == 2 && receiver.value == 17)
     }
+
+    @TestAttribute
+    fun scalarSlotsKeepClrValuesAndKotlinNullability() {
+        val slots = ScalarTypeSlots(5, null)
+        check(slots.count == 5 && slots.text == null)
+        slots.text = "value"
+        check(slots.text == "value" && slots.fraction == 1.25f)
+        slots.fraction = 2.5f
+        check(slots.fraction == 2.5f)
+        check(slots.total(null) == null && slots.total(7) == 12)
+    }
 }
