@@ -40,6 +40,25 @@ static partial class RoundtripMetadata
     public static void PreserveTypeVisibility(IBirTypeDeclaration type) => type.Attrs = type.Attrs.OrEmpty()
         .Append(PlacementCarrier(AKTypeVisibility, VisibilityContent(type.Vis.Value))).ToArray();
 
+    internal static void PreferNativeTypeVisibility(IReadOnlyList<BirFileDeclaration> files)
+    {
+        var internalVisibility = VisibilityContent("internal");
+        foreach (var file in files)
+        foreach (var type in file.Types.OrEmpty())
+        {
+            // Only an authored nested TypeDef has an unambiguous CLR representation of Kotlin internal.
+            if (!type.NestedIn.HasValue || type.Vis.OrDefault() != "internal" || type.Generated.OrDefault()) continue;
+            var attributes = type.Attrs.OrEmpty();
+            if (!attributes.Any(attribute =>
+                attribute.Attr.OrDefault() is TypeNode.Fqn { Name: KotlinTypeAbiAttribute, Assembly: null })) continue;
+            var retained = attributes.Where(attribute =>
+                attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: AKTypeVisibility, Assembly: null } ||
+                attribute.Args.OrEmpty() is not [BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } },
+                    BirOpaqueBytes { Bytes.HasValue: true } body] || !body.Bytes.Value.AsSpan().SequenceEqual(internalVisibility)).ToArray();
+            if (retained.Length != attributes.Length) type.Attrs = retained;
+        }
+    }
+
     internal static void StampPropertyStorage(BirFunctionDeclaration getter, string owner, string field)
         => getter.Attrs = getter.Attrs.OrEmpty().Append(PlacementCarrier(AKPropertyStorage, PropertyStorageContent(owner, field))).ToArray();
 

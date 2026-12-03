@@ -22,6 +22,8 @@ internal static class DeclarationAnnotationInspector
         VerifyPhysical(reference);
         VerifyKlib(klib);
         if (referenceKlib != klib) VerifyKlib(referenceKlib);
+        TypeVisibilityMetadataInspector.VerifyNativeInternal(dll, klib);
+        TypeVisibilityMetadataInspector.VerifyNativeInternal(reference, referenceKlib);
     }
 
     internal static void VerifyLinkedReferences(string dll, string klib)

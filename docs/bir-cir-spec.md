@@ -177,6 +177,8 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   MessagePack payload is `{visibility}` in Kotlin visibility vocabulary. dll2klib retains
   an internal classifier in the dependency KLIB with Kotlin internal visibility: IR plugins can
   inspect its declaration, while ordinary non-friend Kotlin source cannot access it.
+  An authored nested classifier with CLR `NestedAssembly` access needs no carrier for `internal`.
+  Top-level `NotPublic` cannot distinguish Kotlin `internal` from `private`.
   Ordinary CLR declarations without this carrier retain their ECMA-335 accessibility projection.
 - `KotlinCallableVisibilityAttribute(string version, byte[] content)` carries `{visibility}` in Kotlin
   vocabulary on MethodDefs and FieldDefs, including private backing storage. bir2cir captures non-public

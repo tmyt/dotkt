@@ -1440,6 +1440,7 @@ sealed class Pipeline
         foreach (var (root, _) in physicalRoots) TypedProtectedRegions.Apply(root, refs);
         if (!_options.SubstituteStdlibBuild)
             foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampImplementationTypes(root);
+        RoundtripMetadata.PreferNativeTypeVisibility(physicalDocuments);
 
         // Canonical runtime synthetics were useful as module-wide representation templates, but an application does
         // not emit their TypeDefs. Remove those declarations from CIR so its local/external ownership is literal:
