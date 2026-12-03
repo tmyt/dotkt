@@ -47,6 +47,23 @@ static partial class RoundtripMetadata
             type is TypeNode.Fqn { Assembly: null, Args: null or { Length: 0 } } nominal
             ? enums.GetValueOrDefault(nominal.Name) : null;
         NativeAnnotationValues.Slot Slot(TypeNode type) => NativeAnnotationValues.PhysicalSlot(type, EnumFor);
+        SourceAnnotationValue.ClassValue TypeToken(TypeNode type)
+        {
+            var dimensions = 0;
+            while (type is TypeNode.Array { Rank: 1, SzArray: true } vector)
+            {
+                dimensions++;
+                type = vector.Elem;
+            }
+            if (type is not TypeNode.Fqn { Args: null or { Length: 0 } } nominal) return null;
+            SourceClassifier classifier = null;
+            if (nominal.Assembly == null && types[nominal.Name].Take(2).ToArray() is [var local])
+                classifier = owners.GetValueOrDefault(local);
+            else if (nominal.Assembly == null || NativeAnnotationValues.IsPrimitiveAssembly(nominal.Assembly))
+                return NativeAnnotationValues.PrimitiveClassToken(nominal.Name, dimensions);
+            return classifier != null && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
+                ? new(false, classifier, dimensions) : null;
+        }
         var annotations = types.SelectMany(group => group).OfType<BirClassDefinition>()
             .Where(type => owners.ContainsKey(type)
                 && type.Base.OrDefault() is TypeNode.Fqn { Name: "System.Attribute" }
@@ -55,7 +72,7 @@ static partial class RoundtripMetadata
                 && type.Ctors.Value[0].Params.OrEmpty().All(parameter => Slot(parameter.Type.OrDefault()).Supported))
             .ToDictionary(type => type.Name.Value, type => new NativeAnnotationDefinition(owners[type], type), StringComparer.Ordinal);
         SourceAnnotation[] Applications(BirAttribute[] attributes, HandleKind kind, out bool candidate) =>
-            NativeApplications(attributes, annotations, kind, Slot, out candidate);
+            NativeApplications(attributes, annotations, kind, Slot, TypeToken, out candidate);
         var callableIds = annotations.Count == 0 ? [] : files.SelectMany(file => file.DeclarationAnnotations.OrEmpty())
             .Select(record => record.DeclarationId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var callables = callableIds.Count == 0 ? [] : NativeCallableSites(files, callableIds, frames);
@@ -233,7 +250,8 @@ static partial class RoundtripMetadata
 
     static SourceAnnotation[] NativeApplications(BirAttribute[] attributes,
         IReadOnlyDictionary<string, NativeAnnotationDefinition> annotations, HandleKind owner,
-        Func<TypeNode, NativeAnnotationValues.Slot> slot, out bool candidate)
+        Func<TypeNode, NativeAnnotationValues.Slot> slot, Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken,
+        out bool candidate)
     {
         candidate = false;
         if (annotations.Count == 0 || attributes.Length == 0) return [];
@@ -258,7 +276,7 @@ static partial class RoundtripMetadata
             {
                 var parameter = parameters[index];
                 var value = NativeAnnotationValue(slot(parameter.Type.Value),
-                    TypedCirProjection.ProjectAttributeArgument(arguments[index]), slot);
+                    TypedCirProjection.ProjectAttributeArgument(arguments[index]), slot, typeToken);
                 if (value == null || parameter.Name.OrDefault() is not { Length: > 0 } name) break;
                 values[index] = new(name, value);
             }
@@ -418,7 +436,7 @@ static partial class RoundtripMetadata
     }
 
     static SourceAnnotationValue NativeAnnotationValue(NativeAnnotationValues.Slot slot, A argument,
-        Func<TypeNode, NativeAnnotationValues.Slot> slotFor)
+        Func<TypeNode, NativeAnnotationValues.Slot> slotFor, Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken)
     {
         if (!slot.Array) return Element(argument);
         if (argument is not A.ArrayValue array) return null;
@@ -427,6 +445,8 @@ static partial class RoundtripMetadata
 
         SourceAnnotationValue Element(A item)
         {
+            if (slot.Element is SignatureTypeCode.Object or NativeAnnotationValues.ClassToken)
+                return item is A.TypeValue { Type: { } token } ? typeToken(token) : null;
             if (slot.Enum is not { } enumeration) return NativeAnnotationValues.Scalar(slot.Element, ScalarAttributeValue(item));
             if (item is not A.EnumValue { Type: { } type } value || slotFor(type).Enum != enumeration) return null;
             var physical = value.PhysicalValue != null && value.Underlying != null

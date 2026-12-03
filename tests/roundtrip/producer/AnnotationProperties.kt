@@ -1,5 +1,7 @@
 package roundtrip.annotationproperties
 
+import kotlin.reflect.KClass
+
 annotation class ImportedLabel(val value: String = "default", val code: Int = 11)
 @ImportedLabel(code = 17) class ProducerDefaultLabel
 annotation class ImportedArrays(val names: Array<String>, val counts: IntArray)
@@ -68,6 +70,12 @@ annotation class ImportedChoices(val single: AnnotationChoice, val many: Array<A
 
 @ImportedChoices(AnnotationChoice.SECOND, [AnnotationChoice.FIRST, AnnotationChoice.SECOND])
 class NativeEnumAnnotationSite
+
+annotation class ImportedClassTokens(val single: KClass<*>, val many: Array<KClass<*>>)
+
+@ImportedClassTokens(NestedAnnotationOwner.NestedTarget::class,
+    [AnnotationChoice::class, String::class, Array<NestedAnnotationOwner.NestedTarget>::class, IntArray::class])
+class NativeClassTokenAnnotationSite
 
 @DeclarationSite("before source-only")
 @ImportedTypes(ImportedLabel("mixed nested"), DeprecationLevel.WARNING)

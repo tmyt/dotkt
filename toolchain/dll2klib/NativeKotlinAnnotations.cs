@@ -18,6 +18,7 @@ internal sealed partial class AssemblyScanner
     private Dictionary<string, MethodDefinitionHandle>? _nativeAnnotationMethods;
     private ILookup<(string Package, string Path), TypeDefinitionHandle>? _nativeAnnotationTypes;
     private readonly Dictionary<TypeDefinitionHandle, NativeAnnotationValues.EnumDefinition?> _nativeAnnotationEnums = new();
+    private ILookup<string, TypeDefinitionHandle>? _nativeAnnotationLiteralTypes;
 
     private void ReadNativeFieldPropertyAnnotations(Property target, TypeDefinitionHandle owner, FieldDefinitionHandle field,
         NameTable names, bool facade = false)
@@ -193,12 +194,44 @@ internal sealed partial class AssemblyScanner
         var arguments = new SourceAnnotationArgument[count];
         for (var i = 0; i < count; i++)
         {
-            var slot = NativeAnnotationValues.ReadSlot(ref signature, NativeAnnotationEnum);
-            if (string.IsNullOrEmpty(parameterNames[i]) || NativeAnnotationValues.Read(slot, ref blob) is not { } value) return null;
+            var slot = NativeAnnotationValues.ReadSlot(ref signature, NativeAnnotationEnum, IsAnnotationTypeToken);
+            if (string.IsNullOrEmpty(parameterNames[i]) ||
+                NativeAnnotationValues.Read(slot, ref blob, NativeAnnotationTypeToken) is not { } value) return null;
             arguments[i] = new(parameterNames[i], value);
         }
         return signature.RemainingBytes == 0 && blob.ReadUInt16() == 0 && blob.RemainingBytes == 0
             ? new(classifier, arguments) : null;
+    }
+
+    private bool IsAnnotationTypeToken(EntityHandle type) =>
+        type.Kind == HandleKind.TypeReference && IsSystemType(type, "System", "Type") &&
+        _md.GetTypeReference((TypeReferenceHandle)type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
+        NativeAnnotationValues.IsPrimitiveAssembly(_md.GetString(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name));
+
+    private SourceAnnotationValue.ClassValue? NativeAnnotationTypeToken(string value)
+    {
+        if (!TypeName.TryParse(value, out var type)) return null;
+        var dimensions = 0;
+        var assembly = type.AssemblyName;
+        while (type.IsSZArray)
+        {
+            dimensions++;
+            type = type.GetElementType();
+        }
+        if (!type.IsSimple) return null;
+        SourceClassifier? classifier = null;
+        if (assembly == null || _md.IsAssembly &&
+            (assembly.FullName == _md.GetAssemblyDefinition().GetAssemblyName().FullName ||
+             assembly.Version == null && assembly.PublicKeyOrToken.IsDefaultOrEmpty && assembly.Name == AssemblySimpleName(_md)))
+        {
+            var types = _nativeAnnotationLiteralTypes ??= _md.TypeDefinitions.ToLookup(ExactMetadataTypeName, StringComparer.Ordinal);
+            if (types[type.FullName].Take(2).ToArray() is [var local])
+                classifier = NativeAnnotationClassifier(local);
+        }
+        else if (NativeAnnotationValues.IsPrimitiveAssembly(assembly.Name))
+            return NativeAnnotationValues.PrimitiveClassToken(type.FullName, dimensions);
+        return classifier != null && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
+            ? new(false, classifier, dimensions) : null;
     }
 
     private NativeAnnotationValues.EnumDefinition? NativeAnnotationEnum(EntityHandle type)

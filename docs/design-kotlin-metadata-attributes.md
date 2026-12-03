@@ -67,8 +67,10 @@ uses a different spelling. It is not inferred from a mangled name.
   field/property association, a changed callable signature, a generic storage substitution, or a
   different source visibility is not evidence that a carrier can be removed.
 
-Ordinary same-module annotations with scalar, vector, or unambiguous native enum arguments can be recovered from
-CLR constructor and CustomAttribute rows. A matching ordinary type declaration site has
+Ordinary same-module annotations with scalar, vector, unambiguous native enum, or resolvable
+class-literal arguments can be recovered from CLR constructor and CustomAttribute rows. Class
+literals use the serialized CLR type token, including its declaring type and array nesting.
+A matching ordinary type declaration site has
 no sideband; member sites use their declaration ID and native row associations. The sparse
 source record refers to the native applications it can recover and stores only residual
 applications in their original Kotlin order. Generic and value parameters use the owning

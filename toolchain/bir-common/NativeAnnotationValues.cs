@@ -63,9 +63,13 @@ internal static class NativeAnnotationValues
             ? new SourceAnnotationValue.EnumValue(false, Classifier, entry) : null;
     }
 
+    // 0x50 is the ECMA custom-attribute encoding for a System.Type token.
+    internal const SignatureTypeCode ClassToken = (SignatureTypeCode)0x50;
+
     internal readonly record struct Slot(SignatureTypeCode Element, bool Array = false, EnumDefinition? Enum = null)
     {
-        internal bool Supported => Enum != null || Element is >= SignatureTypeCode.Boolean and <= SignatureTypeCode.String;
+        internal bool Supported => Enum != null || Element is >= SignatureTypeCode.Boolean and <= SignatureTypeCode.String
+            or SignatureTypeCode.Object or ClassToken;
     }
 
     internal static Slot PhysicalSlot(TypeNode? type, Func<TypeNode, EnumDefinition?> enumeration)
@@ -76,7 +80,8 @@ internal static class NativeAnnotationValues
         return new(code, vector, element != null && code == SignatureTypeCode.Invalid ? enumeration(element) : null);
     }
 
-    internal static Slot ReadSlot(ref BlobReader signature, Func<EntityHandle, EnumDefinition?> enumeration)
+    internal static Slot ReadSlot(ref BlobReader signature, Func<EntityHandle, EnumDefinition?> enumeration,
+        Func<EntityHandle, bool> isTypeToken)
     {
         var vector = false;
         var code = signature.ReadSignatureTypeCode();
@@ -85,8 +90,9 @@ internal static class NativeAnnotationValues
             vector = true;
             code = signature.ReadSignatureTypeCode();
         }
-        return code == SignatureTypeCode.TypeHandle
-            ? new(SignatureTypeCode.Invalid, vector, enumeration(signature.ReadTypeHandle())) : new(code, vector);
+        if (code != SignatureTypeCode.TypeHandle) return new(code, vector);
+        var handle = signature.ReadTypeHandle();
+        return isTypeToken(handle) ? new(ClassToken, vector) : new(SignatureTypeCode.Invalid, vector, enumeration(handle));
     }
 
     internal static SignatureTypeCode EnumStorage(string name) =>
@@ -109,6 +115,8 @@ internal static class NativeAnnotationValues
             "float" or "System.Single" => SignatureTypeCode.Single,
             "double" or "System.Double" => SignatureTypeCode.Double,
             "string" or "System.String" => SignatureTypeCode.String,
+            "object" or "System.Object" => SignatureTypeCode.Object,
+            "System.Type" => ClassToken,
             _ => SignatureTypeCode.Invalid,
         } : SignatureTypeCode.Invalid;
 
@@ -130,23 +138,66 @@ internal static class NativeAnnotationValues
         _ => null,
     };
 
-    internal static SourceAnnotationValue? Read(Slot slot, ref BlobReader blob)
+    internal static SourceAnnotationValue.ClassValue? PrimitiveClassToken(string name, int dimensions)
+    {
+        var type = ScalarCode(new TypeNode.Fqn(name)) switch
+        {
+            SignatureTypeCode.Boolean => "Boolean",
+            SignatureTypeCode.Char => "Char",
+            SignatureTypeCode.SByte => "Byte",
+            SignatureTypeCode.Byte => "UByte",
+            SignatureTypeCode.Int16 => "Short",
+            SignatureTypeCode.UInt16 => "UShort",
+            SignatureTypeCode.Int32 => "Int",
+            SignatureTypeCode.UInt32 => "UInt",
+            SignatureTypeCode.Int64 => "Long",
+            SignatureTypeCode.UInt64 => "ULong",
+            SignatureTypeCode.Single => "Float",
+            SignatureTypeCode.Double => "Double",
+            SignatureTypeCode.String => "String",
+            SignatureTypeCode.Object => "Any",
+            _ => null,
+        };
+        if (type == null) return null;
+        if (dimensions > 0 && type is not ("String" or "Any"))
+        {
+            // The innermost native primitive vector is projected as a Kotlin
+            // primitive array; outer reference-vector layers stay dimensions.
+            type += "Array";
+            dimensions--;
+        }
+        return new(false, new("kotlin", [], type), dimensions);
+    }
+
+    internal static bool IsSimpleMetadataPath(SourceClassifier classifier) =>
+        classifier.OwnerPath.Append(classifier.Name).Prepend(classifier.PackageName)
+            .All(segment => segment.IndexOfAny(['[', ']', '+', ',', '&', '*', '\\']) < 0);
+
+    internal static bool IsPrimitiveAssembly(string? name) =>
+        name is "System.Runtime" or "System.Private.CoreLib" or "mscorlib" or "netstandard";
+
+    internal static SourceAnnotationValue? Read(Slot slot, ref BlobReader blob,
+        Func<string, SourceAnnotationValue.ClassValue?> typeToken)
     {
         if (!slot.Supported) return null;
-        if (!slot.Array) return ReadElement(slot, ref blob);
+        if (!slot.Array) return ReadElement(slot, ref blob, typeToken);
         var count = blob.ReadInt32();
         if (count < 0 || count > blob.RemainingBytes - 2) return null;
         var values = new SourceAnnotationValue[count];
         for (var index = 0; index < values.Length; index++)
         {
-            if (ReadElement(slot, ref blob) is not { } value) return null;
+            if (ReadElement(slot, ref blob, typeToken) is not { } value) return null;
             values[index] = value;
         }
         return new SourceAnnotationValue.ArrayValue(false, values);
     }
 
-    private static SourceAnnotationValue? ReadElement(Slot slot, ref BlobReader blob)
+    private static SourceAnnotationValue? ReadElement(Slot slot, ref BlobReader blob,
+        Func<string, SourceAnnotationValue.ClassValue?> typeToken)
     {
+        if (slot.Element == SignatureTypeCode.Object && blob.ReadByte() != (byte)ClassToken) return null;
+        if (slot.Element is SignatureTypeCode.Object or ClassToken)
+            return blob.ReadSerializedString() is { } name ? typeToken(name) : null;
         var value = ReadScalar(slot.Enum?.Storage ?? slot.Element, ref blob);
         return slot.Enum is { } enumeration
             ? value is IFormattable number ? enumeration.Value(number.ToString(null, CultureInfo.InvariantCulture)) : null

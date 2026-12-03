@@ -63,6 +63,16 @@ internal static class DeclarationAnnotationInspector
             Name(choiceFragment, single.EnumValueId) == "SECOND" &&
             many.Select(value => Name(choiceFragment, value.EnumValueId)).SequenceEqual(new[] { "FIRST", "SECOND" }),
             "KLIB lost native enum arguments or their classifier");
+        var (classTokenFragment, classTokenClass) = ClassInKlib("NativeClassTokenAnnotationSite");
+        var classTokens = classTokenClass.ClassAnnotation.Single(annotation =>
+            Classifier(classTokenFragment, annotation.Id) == Package + ".ImportedClassTokens");
+        var singleToken = classTokens.Argument.Single(arg => Name(classTokenFragment, arg.NameId) == "single").Value;
+        var multipleTokens = classTokens.Argument.Single(arg => Name(classTokenFragment, arg.NameId) == "many").Value.ArrayElement;
+        Check(Classifier(classTokenFragment, singleToken.ClassId) == Package + ".NestedAnnotationOwner.NestedTarget" &&
+            multipleTokens.Select(value => (Classifier(classTokenFragment, value.ClassId), value.ArrayDimensionCount))
+                .SequenceEqual(new[] { (Package + ".AnnotationChoice", 0), ("kotlin.String", 0),
+                    (Package + ".NestedAnnotationOwner.NestedTarget", 1), ("kotlin.IntArray", 0) }),
+            "KLIB lost native class tokens or their declaring type identity");
         var (mixedFragment, mixedClass) = ClassInKlib("MixedAnnotationSite");
         var mixed = mixedClass.ClassAnnotation.Where(annotation => Classifier(mixedFragment, annotation.Id) is
             Package + ".DeclarationSite" or Package + ".ImportedTypes").ToArray();
@@ -159,6 +169,19 @@ internal static class DeclarationAnnotationInspector
         Check(choice.ReadUInt16() == 1 && choice.ReadInt32() == 1 && choice.ReadInt32() == 2 &&
             choice.ReadInt32() == 0 && choice.ReadInt32() == 1 && choice.ReadUInt16() == 0,
             "CLR custom attribute lost its scalar or array enum arguments");
+        var classTokenRow = md.GetCustomAttributes(Find("NativeClassTokenAnnotationSite"))
+            .Single(row => AttributeName(row) == "ImportedClassTokens");
+        var classToken = md.GetBlobReader(md.GetCustomAttribute(classTokenRow).Value);
+        Check(classToken.ReadUInt16() == 1 && classToken.ReadByte() == 0x50 &&
+            classToken.ReadSerializedString() == Package + ".NestedAnnotationOwner+NestedTarget" &&
+            classToken.ReadInt32() == 4 && classToken.ReadByte() == 0x50 &&
+            classToken.ReadSerializedString() == Package + ".AnnotationChoice" && classToken.ReadByte() == 0x50 &&
+            classToken.ReadSerializedString()?.StartsWith("System.String, ", StringComparison.Ordinal) == true &&
+            classToken.ReadByte() == 0x50 &&
+            classToken.ReadSerializedString()?.StartsWith(Package + ".NestedAnnotationOwner+NestedTarget[], ", StringComparison.Ordinal) == true &&
+            classToken.ReadByte() == 0x50 &&
+            classToken.ReadSerializedString()?.StartsWith("System.Int32[], ", StringComparison.Ordinal) == true &&
+            classToken.ReadUInt16() == 0, "CLR custom attribute lost its class-literal tokens");
         var sourceRecords = md.GetAssemblyDefinition().GetCustomAttributes()
             .Where(handle => AttributeName(handle) == "KotlinSourceAnnotationsAttribute")
             .Select(handle =>
@@ -171,7 +194,7 @@ internal static class DeclarationAnnotationInspector
                     SourceMetadataJson.ReadDeclarationAnnotations, SourceMetadataMessagePack.ReadDeclarationAnnotations);
             }).ToArray();
         Check(!sourceRecords.Any(record => record.Classifier is { PackageName: Package,
-            Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite" }),
+            Name: "NativeAnnotationSite" or "NativeArrayAnnotationSite" or "NativeEnumAnnotationSite" or "NativeClassTokenAnnotationSite" }),
             "native class annotation was duplicated in the Kotlin carrier");
         var nested = md.GetTypeDefinition(Find("NestedAnnotationOwner")).GetNestedTypes()
             .Single(handle => TypeName(handle) == "NestedTarget");
