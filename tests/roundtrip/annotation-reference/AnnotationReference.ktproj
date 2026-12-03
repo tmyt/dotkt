@@ -7,7 +7,7 @@
   <ItemGroup>
     <KotlinCompile Include="../producer/AnnotationProperties.kt" />
     <KotlinCompile Include="../producer/AnnotationOtherPackage.kt" />
-    <KotlinCompile Include="../producer/SourceMethodName.kt" />
     <ProjectReference Include="../property-slot-producer/RoundtripPropertySlot.csproj" />
+    <KotlinCompile Include="../producer/SourceMethodName.kt" />
   </ItemGroup>
 </Project>
