@@ -53,7 +53,7 @@ internal readonly record struct NativePseudoAnnotation(NativePseudoAnnotation.Ki
     // The leading FieldMarshal value uses the CLI compressed unsigned encoding.
     internal static bool ValidMarshalCode(int value) => value is >= 0 and <= 0x1fffffff;
 
-    internal (SignatureTypeCode Code, string? Enum)? NamedIntegral(int value, string name) => (Storage, value, name) switch
+    internal (SignatureTypeCode Code, string? Enum)? NamedOperand(int value, string name) => (Storage, value, name) switch
     {
         (Kind.Layout, _, "CharSet") => (SignatureTypeCode.Int32, Interop + "CharSet"),
         (Kind.Layout, (int)LayoutKind.Sequential or (int)LayoutKind.Explicit, "Pack" or "Size") => (SignatureTypeCode.Int32, null),
@@ -66,6 +66,8 @@ internal readonly record struct NativePseudoAnnotation(NativePseudoAnnotation.Ki
             (SignatureTypeCode.Int32, null),
         (Kind.Marshal, (int)UnmanagedType.SafeArray, "SafeArraySubType") =>
             (SignatureTypeCode.Int32, Interop + "VarEnum"),
+        (Kind.Marshal, (int)UnmanagedType.CustomMarshaler, "MarshalType" or "MarshalCookie") =>
+            (SignatureTypeCode.String, null),
         _ => null,
     };
 

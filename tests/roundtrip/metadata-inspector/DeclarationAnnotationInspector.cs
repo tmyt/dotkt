@@ -7,6 +7,7 @@ using DotKt.Klib.Metadata;
 internal static class DeclarationAnnotationInspector
 {
     const string Package = "roundtrip.annotationproperties";
+    const string MarshalerType = "RoundtripPropertyInterop.NativeAnnotationMarshaler, RoundtripPropertySlot";
 
     internal static void Verify(string dll, string reference, string klib, string referenceKlib)
     {
@@ -169,6 +170,22 @@ internal static class DeclarationAnnotationInspector
             "named marshalling arguments did not survive via the descriptor");
         Check(fixedSize.Count == 2 && Name(pseudoFragment, fixedSize[1].NameId) == "SizeConst" && fixedSize[1].Value.IntValue == 4,
             "default descriptor operands were restored as explicit named arguments");
+        void CheckCustomMarshal(IEnumerable<Annotation> annotations, string? cookie, params string[] names)
+        {
+            var arguments = Pseudo(annotations, "System.Runtime.InteropServices.MarshalAsAttribute").Argument;
+            Check(Name(pseudoFragment, arguments[0].Value.EnumValueId) == "CustomMarshaler" &&
+                arguments.Skip(1).Select(argument => Name(pseudoFragment, argument.NameId)).SequenceEqual(names) &&
+                Name(pseudoFragment, arguments.Single(argument => Name(pseudoFragment, argument.NameId) == "MarshalType")
+                    .Value.StringValue) == MarshalerType &&
+                (cookie == null || Name(pseudoFragment, arguments.Single(argument =>
+                    Name(pseudoFragment, argument.NameId) == "MarshalCookie").Value.StringValue) == cookie),
+                "KLIB lost a custom-marshaler operand, its explicit presence, or its source order");
+        }
+        var customProperty = pseudoClass.Property.Single(item => Name(pseudoFragment, item.Name) == "customStorage");
+        CheckCustomMarshal(customProperty.PropertyBackingFieldAnnotation, "記号🙂", "MarshalType", "MarshalCookie");
+        var customParameters = pseudoClass.Function.Single(item => Name(pseudoFragment, item.Name) == "annotateCustomMarshaler").ValueParameter;
+        CheckCustomMarshal(customParameters[0].ParameterAnnotation, null, "MarshalType");
+        CheckCustomMarshal(customParameters[1].ParameterAnnotation, "", "MarshalCookie", "MarshalType");
         var (importFragment, import) = fragments.SelectMany(f => f.Package.Function.Select(fn => (f, fn)))
             .Single(item => Name(item.f, item.fn.Name) == "nativePseudoImport");
         Check(import.FunctionAnnotation.Any(annotation => Classifier(importFragment, annotation.Id) ==
@@ -418,8 +435,10 @@ internal static class DeclarationAnnotationInspector
         var sizedArray = pseudoDefinition.GetMethods().Select(md.GetMethodDefinition)
             .Single(method => md.StringComparer.Equals(method.Name, "annotateSizedArray"))
             .GetParameters().Select(md.GetParameter).Where(row => row.SequenceNumber is 1 or 3).ToArray();
-        var pseudoField = pseudoDefinition.GetFields().Select(md.GetFieldDefinition).Single();
-        var pseudoGetter = md.GetMethodDefinition(md.GetPropertyDefinition(pseudoDefinition.GetProperties().Single()).GetAccessors().Getter);
+        var pseudoField = pseudoDefinition.GetFields().Select(md.GetFieldDefinition).Single(field => field.GetMarshallingDescriptor().IsNil);
+        var dataProperty = pseudoDefinition.GetProperties().Select(md.GetPropertyDefinition)
+            .Single(property => md.StringComparer.Equals(property.Name, "data"));
+        var pseudoGetter = md.GetMethodDefinition(dataProperty.GetAccessors().Getter);
 #pragma warning disable SYSLIB0050 // Inspect legacy CLR flags without using a formatter.
         Check((pseudoDefinition.Attributes & System.Reflection.TypeAttributes.Serializable) != 0 &&
             (pseudoField.Attributes & System.Reflection.FieldAttributes.NotSerialized) != 0 &&
@@ -432,6 +451,18 @@ internal static class DeclarationAnnotationInspector
             md.GetBlobBytes(sizedArray[1].GetMarshallingDescriptor()) is [0x2a, 0x50, 0, 4, 0],
             "CLR metadata did not record the pseudo-attribute flags and LPWStr descriptor");
 #pragma warning restore SYSLIB0050
+        void CheckCustomDescriptor(BlobHandle handle, string cookie)
+        {
+            var blob = md.GetBlobReader(handle);
+            Check(blob.ReadCompressedInteger() == 0x2c && blob.ReadCompressedInteger() == 0 &&
+                blob.ReadCompressedInteger() == 0 && blob.ReadUTF8(blob.ReadCompressedInteger()) == MarshalerType &&
+                blob.ReadUTF8(blob.ReadCompressedInteger()) == cookie && blob.RemainingBytes == 0,
+                "the native descriptor does not carry the custom-marshaler strings");
+        }
+        var customField = pseudoDefinition.GetFields().Select(md.GetFieldDefinition).Single(field => !field.GetMarshallingDescriptor().IsNil);
+        CheckCustomDescriptor(customField.GetMarshallingDescriptor(), "記号🙂");
+        foreach (var row in Parameters("NativePseudoSite", "annotateCustomMarshaler"))
+            CheckCustomDescriptor(row.GetMarshallingDescriptor(), "");
         Check(!sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations).Any(annotation =>
             annotation.Classifier.Name is "SerializableAttribute" or "NonSerializedAttribute" or "SpecialNameAttribute" or "InAttribute" or
                 "MethodImplAttribute" or "MarshalAsAttribute"), "CLR pseudo-attribute values were duplicated in Kotlin metadata");

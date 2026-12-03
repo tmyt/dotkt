@@ -111,12 +111,18 @@ class NativeNamedSingleByteAnnotationSite
 @System.Diagnostics.Tracing.EventAttribute(17, Level = System.Diagnostics.Tracing.EventLevel.Warning)
 fun namedEnumAnnotation() {}
 
+private const val MARSHALER_TYPE = "RoundtripPropertyInterop.NativeAnnotationMarshaler, RoundtripPropertySlot"
+
 @System.SerializableAttribute
 class NativePseudoSite {
     @field:System.NonSerializedAttribute
     @field:System.Runtime.InteropServices.FieldOffsetAttribute(4)
     @get:System.Runtime.CompilerServices.SpecialNameAttribute
     var data: String = ""
+
+    @field:System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.CustomMarshaler,
+        MarshalType = MARSHALER_TYPE, MarshalCookie = "記号🙂")
+    var customStorage: String = ""
 
     @System.Runtime.CompilerServices.MethodImplAttribute
     fun annotate(
@@ -135,6 +141,13 @@ class NativePseudoSite {
         @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPArray,
             SizeConst = 4) fixedSize: ByteArray
     ): Int = input.size + count + fixedSize.size
+
+    fun annotateCustomMarshaler(
+        @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.CustomMarshaler,
+            MarshalType = MARSHALER_TYPE) absentCookie: String,
+        @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.CustomMarshaler,
+            MarshalCookie = "", MarshalType = MARSHALER_TYPE) emptyCookie: String
+    ): String = absentCookie + emptyCookie
 }
 
 @System.Runtime.InteropServices.DllImportAttribute("annotation_probe")

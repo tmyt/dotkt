@@ -241,15 +241,41 @@ static partial class RoundtripMetadata
             while (index < native.Length && (used[index] || !SourceMetadataDataEquality.Equal(application, native[index]))) ++index;
             if (index != native.Length) { order[i] = index; used[index] = true; continue; }
             var other = 0;
+            SourceExternalAnnotationRow selected = null;
             while (other < external.Length &&
-                (usedExternal[other] || !SourceMetadataDataEquality.Equal(application, external[other].Annotation))) ++other;
+                (usedExternal[other] || (selected = MatchExternalApplication(application, external[other])) == null)) ++other;
             if (other == external.Length) { order[i] = -1; remainder.Add(application); }
-            else { order[i] = -2; usedExternal[other] = true; externalRows.Add(external[other].Row); }
+            else { order[i] = -2; usedExternal[other] = true; externalRows.Add(selected); }
         }
         return remainder.Count == order.Length ? source : source with {
             Annotations = remainder.ToArray(), NativeOrder = order,
             NativeExternal = externalRows.Count == 0 ? null : externalRows.ToArray(),
         };
+    }
+
+    static SourceExternalAnnotationRow MatchExternalApplication(SourceAnnotation source,
+        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation) native)
+    {
+        if (SourceMetadataDataEquality.Equal(source, native.Annotation)) return native.Row;
+        if (native.Row.PseudoNamedArguments is not { } names || source.Arguments.Length != native.Annotation.Arguments.Length)
+            return null;
+
+        // A pseudo-attribute descriptor stores named operands in its own
+        // fixed order. Recover their values by name and record source order.
+        var arguments = native.Annotation.Arguments.ToArray();
+        var first = arguments.Length - names.Length;
+        var sourceOrder = new string[names.Length];
+        for (var i = 0; i < names.Length; i++)
+        {
+            var name = source.Arguments[first + i].Name;
+            var index = Array.IndexOf(names, name);
+            if (index < 0) return null;
+            arguments[first + i] = native.Annotation.Arguments[first + index];
+            sourceOrder[i] = name;
+        }
+        return sourceOrder.Distinct(StringComparer.Ordinal).Count() == names.Length &&
+            SourceMetadataDataEquality.Equal(source, native.Annotation with { Arguments = arguments })
+            ? native.Row with { PseudoNamedArguments = sourceOrder } : null;
     }
 
     sealed record NativeAnnotationDefinition(SourceClassifier Classifier, BirClassDefinition Type);

@@ -40,13 +40,22 @@ internal sealed partial class AssemblyScanner
         NativePseudoAnnotation pseudo, int fixedValue, string[]? names)
     {
         if (names == null) return [];
-        var marshal = pseudo.Storage == Kind.Marshal ? ReadMarshalOperands(owner, fixedValue) : null;
+        var customMarshaler = pseudo.Storage == Kind.Marshal && fixedValue == (int)UnmanagedType.CustomMarshaler;
+        var marshal = pseudo.Storage == Kind.Marshal && !customMarshaler ? ReadMarshalOperands(owner, fixedValue) : null;
+        var strings = customMarshaler ? ReadCustomMarshalerStrings(owner) : null;
         var result = new SourceAnnotationArgument[names.Length];
         for (var i = 0; i < names.Length; i++)
         {
             var name = names[i];
-            if (pseudo.NamedIntegral(fixedValue, name) is not { } slot ||
-                (pseudo.Storage == Kind.Layout ? ReadLayoutOperand((TypeDefinitionHandle)owner, name)
+            if (pseudo.NamedOperand(fixedValue, name) is not { } slot) return null;
+            if (slot.Code == SignatureTypeCode.String)
+            {
+                var text = name == "MarshalType" ? strings?.Type : strings?.Cookie;
+                if (text == null) return null;
+                result[i] = new(name, new SourceAnnotationValue.StringValue(false, text));
+                continue;
+            }
+            if ((pseudo.Storage == Kind.Layout ? ReadLayoutOperand((TypeDefinitionHandle)owner, name)
                     : marshal?.GetValueOrDefault(name)) is not { } value ||
                 !pseudo.ValidNamedIntegral(name, value)) return null;
             var argument = slot.Enum is { } enumName
@@ -113,6 +122,26 @@ internal sealed partial class AssemblyScanner
     private BlobHandle MarshalDescriptor(EntityHandle owner) => owner.Kind == HandleKind.FieldDefinition
         ? _md.GetFieldDefinition((FieldDefinitionHandle)owner).GetMarshallingDescriptor()
         : _md.GetParameter((ParameterHandle)owner).GetMarshallingDescriptor();
+
+    private (string Type, string Cookie)? ReadCustomMarshalerStrings(EntityHandle owner)
+    {
+        var descriptor = MarshalDescriptor(owner);
+        if (descriptor.IsNil) return null;
+        var blob = _md.GetBlobReader(descriptor);
+        if (blob.ReadCompressedInteger() != (int)UnmanagedType.CustomMarshaler ||
+            blob.ReadCompressedInteger() != 0 || blob.ReadCompressedInteger() != 0)
+            return null;
+        // The producer writes empty GUID and native-type slots, then
+        // two length-prefixed UTF-8 strings. Argument-name selection, not
+        // the encoded empty cookie, decides whether the user supplied it.
+        var type = ReadText(ref blob);
+        var cookie = ReadText(ref blob);
+        return type is { Length: > 0 } && cookie != null && blob.RemainingBytes == 0
+            ? (type, cookie) : null;
+
+        static string? ReadText(ref BlobReader blob) =>
+            blob.TryReadCompressedInteger(out var length) && length <= blob.RemainingBytes ? blob.ReadUTF8(length) : null;
+    }
 
     private Dictionary<string, int?>? ReadMarshalOperands(EntityHandle owner, int expected)
     {
