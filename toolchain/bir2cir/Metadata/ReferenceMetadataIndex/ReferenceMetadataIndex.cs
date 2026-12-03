@@ -2160,6 +2160,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return name == null ? null : _universe.ResolveType(name, 0, throwOnAmbiguity: false);
     }
 
+    internal bool ResolvesToCoreType(string name, string scope)
+    {
+        if (_universe.CoreType(name) is not { } core) return false;
+        var selected = scope == null
+            ? _universe.ResolveType(name, 0, throwOnAmbiguity: false)
+            : _universe.ResolveTypeIn(name, scope);
+        return selected == core;
+    }
+
     Type ProbeNetType(string fqn, int genericArity) => _universe.ResolveType(fqn, genericArity);
 
     internal bool ReferenceNameOccupied(string name, int arity) =>

@@ -40,5 +40,14 @@ class RepresentationTypeTests {
         check(receiver.echo(custom) === custom)
         check(receiver.select(textOnce(), native) === native)
         check(evaluations == 2 && receiver.value == 17)
+        val slots = ScalarTypeSlots(5, null)
+        check(slots.count == 5 && slots.text == null)
+        slots.text = "value"
+        check(slots.text == "value" && slots.fraction == 1.25f)
+        slots.fraction = 2.5f
+        check(slots.fraction == 2.5f)
+        check(slots.total(null) == null && slots.total(7) == 12)
+        check(slots.identity(null) == null && slots.identity(slots) === slots)
+        check(SCALAR_UNSIGNED.toLong() == 0xf1000001L && SCALAR_CHARACTER.code == 0x03a9)
     }
 }

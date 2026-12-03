@@ -1451,7 +1451,10 @@ sealed class Pipeline
         RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         foreach (var root in physicalDocuments)
+        {
+            RoundtripMetadata.PreferNativeScalarTypes(root, emittedLocalTypes, refs);
             RoundtripMetadata.FreezeSourceDeclarations(root, nativeImports);
+        }
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
