@@ -1438,6 +1438,13 @@ class V:
                         self.err(f, p, f"{key} are a BIR root declaration fact and must be consumed before CIR")
                     validate_source_declarations(key, val, p, lambda where, message: self.err(f, where, message))
                     continue
+                if key in ("annotationBackingGetter", "annotationBackingRole"):
+                    getter = o.get("annotationBackingGetter")
+                    site = o.get("annotationBackingRole")
+                    if (role != "field" or not f.endswith(".bir.json") or
+                            not isinstance(getter, str) or not getter or site not in ("field", "delegate")):
+                        self.err(f, p, "a backing annotation association needs a BIR field, getter ID, and field or delegate site")
+                    continue
                 child_role = "signature" if role == "signature" and "t" in o else None
                 if key == "ctors" and (path == "" or is_type_decl):
                     child_role = "constructor"
@@ -1445,6 +1452,8 @@ class V:
                     child_role = "declaration"
                 elif key == "properties" and (path == "" or is_type_decl):
                     child_role = "property"
+                elif key == "fields" and (path == "" or is_type_decl):
+                    child_role = "field"
                 elif role == "property" and key in ("getSig", "setSig"):
                     child_role = "signature"
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
