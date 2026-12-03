@@ -109,7 +109,7 @@ sealed partial class Emitter
         {
             if (ctor == null) throw new ArgumentException("attribute constructor was not found");
             if (parameterTypes.Length != args.Length) throw new ArgumentException("attribute argument count does not match constructor");
-            return new EncodedAttribute(ctor, EncodeAttributeBlob(parameterTypes, args, namedArgs));
+            return new EncodedAttribute(ctor, EncodeAttributeBlob(parameterTypes, args, namedArgs, _mod));
         }
         catch (Exception ex) when (ex is NotSupportedException || ex is ArgumentException)
         {
@@ -176,19 +176,20 @@ sealed partial class Emitter
 
     // II.23.3: prolog, fixed arguments in constructor order, then zero named arguments. Parameter Types come from the
     // same target universe as the constructor; only their ECMA element kind is inspected, never their host identity.
-    static byte[] EncodeAttributeBlob(Type[] parameterTypes, object[] args, NamedAttributeArg[] namedArgs)
+    static byte[] EncodeAttributeBlob(Type[] parameterTypes, object[] args, NamedAttributeArg[] namedArgs,
+        ModuleBuilder module = null)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
         writer.Write((ushort)1);
-        for (var i = 0; i < args.Length; i++) WriteAttributeValue(writer, parameterTypes[i], args[i]);
+        for (var i = 0; i < args.Length; i++) WriteAttributeValue(writer, parameterTypes[i], args[i], module);
         writer.Write((ushort)namedArgs.Length);
         foreach (var named in namedArgs)
         {
             writer.Write(named.Field ? (byte)0x53 : (byte)0x54); // FIELD / PROPERTY
             WriteFieldOrPropType(writer, named.Type);
             WriteSerString(writer, named.Name);
-            WriteAttributeValue(writer, named.Type, named.Value);
+            WriteAttributeValue(writer, named.Type, named.Value, module);
         }
         writer.Flush();
         return stream.ToArray();
@@ -233,7 +234,7 @@ sealed partial class Emitter
             _ => throw new NotSupportedException($"custom attribute scalar type '{type}' is not supported"),
         };
 
-    static void WriteAttributeValue(BinaryWriter writer, Type type, object value)
+    static void WriteAttributeValue(BinaryWriter writer, Type type, object value, ModuleBuilder module)
     {
         if (IsAttributeEnumType(type))
         {
@@ -262,7 +263,7 @@ sealed partial class Emitter
             if (value == null) { writer.Write(-1); return; }
             if (value is not Array values) throw new ArgumentException($"custom attribute value is not an array for {type}");
             writer.Write(values.Length);
-            foreach (var item in values) WriteAttributeValue(writer, element, item);
+            foreach (var item in values) WriteAttributeValue(writer, element, item, module);
             return;
         }
 
@@ -282,11 +283,11 @@ sealed partial class Emitter
             case "System.Double": writer.Write(Convert.ToDouble(value)); return;
             case "System.String": WriteSerString(writer, (string)value); return;
             case "System.Type":
-                WriteSerString(writer, value is Type t ? AttributeTypeName(t) : (string)value);
+                WriteSerString(writer, value is Type t ? AttributeTypeName(t, module) : (string)value);
                 return;
             case "System.Object" when value is Type token:
                 writer.Write((byte)0x50); // Boxed CLASS token, ECMA-335 II.23.3.
-                WriteSerString(writer, AttributeTypeName(token));
+                WriteSerString(writer, AttributeTypeName(token, module));
                 return;
             default:
                 throw new NotSupportedException($"custom attribute fixed argument type '{type}' is not supported");
@@ -295,7 +296,32 @@ sealed partial class Emitter
 
     // A local TypeDef is resolved in the assembly carrying the custom attribute. Its
     // TypeBuilder has no AssemblyQualifiedName until the assembly is persisted.
-    static string AttributeTypeName(Type type) => type is TypeBuilder ? type.FullName : type.AssemblyQualifiedName;
+    static string AttributeTypeName(Type type, ModuleBuilder module)
+    {
+        if (type is TypeBuilder) return type.FullName;
+        // The blob stores a type as a string, but the selected CLR type still
+        // creates a dependency, even if no signature or body uses it.
+        if (module != null) RecordAttributeTypeReferences(module, type);
+        return type.AssemblyQualifiedName;
+    }
+
+    static void RecordAttributeTypeReferences(ModuleBuilder module, Type type)
+    {
+        // Root nominal references, not a compound TypeSpec: its local
+        // TypeBuilder operands may not have been assigned tokens yet.
+        if (type.HasElementType)
+        {
+            RecordAttributeTypeReferences(module, type.GetElementType());
+            return;
+        }
+        if (type.IsGenericType && !type.IsGenericTypeDefinition)
+        {
+            RecordAttributeTypeReferences(module, type.GetGenericTypeDefinition());
+            foreach (var argument in type.GetGenericArguments()) RecordAttributeTypeReferences(module, argument);
+            return;
+        }
+        if (type is not TypeBuilder && !type.IsGenericParameter) module.GetTypeMetadataToken(type);
+    }
 
     static bool IsAttributeEnumType(Type type) =>
         type.IsEnum || type is TypeBuilder && type.BaseType?.FullName == "System.Enum";
