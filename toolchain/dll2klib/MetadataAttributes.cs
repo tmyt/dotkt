@@ -44,8 +44,7 @@ internal sealed class MetadataAttributes
         }
     }
 
-    public bool IsDotKtAssembly => _dotKtAssembly &&
-        _trustedCarriers.Contains(DotKtNs + "KotlinFileClassAttribute");
+    public bool IsDotKtAssembly => _dotKtAssembly;
 
     public bool IsStandardLibrary => _standardLibrary;
 
@@ -381,8 +380,11 @@ internal sealed class MetadataAttributes
         return new(name);
     }
 
-    private bool HasAssemblyMarker()
-        => HasAssemblyMetadata("DotKt.Compiler", "metadata-v1");
+    private bool HasAssemblyMarker() =>
+        HasAssemblyMetadata("DotKt.Compiler", "metadata-v1", type =>
+            type.Kind == HandleKind.TypeReference &&
+            _md.GetTypeReference((TypeReferenceHandle)type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
+            NativeAnnotationValues.IsPrimitiveAssembly(_md.GetString(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name)));
 
     internal bool HasStandardLibraryMarker(Func<EntityHandle, bool>? markerType = null) =>
         HasAssemblyMetadata("DotKt.LibraryKind", "stdlib", markerType);

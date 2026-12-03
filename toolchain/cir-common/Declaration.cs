@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
 
@@ -29,6 +30,14 @@ public sealed partial record CirFileDeclaration
     CirField[] ICirContainer.DeclaredFields => Fields;
     CirProperty[] ICirContainer.DeclaredProperties => Properties.OrEmpty();
 
+    public static HashSet<string> MaterializedFileClasses(IReadOnlyList<CirFileDeclaration> files)
+    {
+        var enclosing = files.SelectMany(file => file.Types)
+            .Where(type => type.NestedIn.HasValue).Select(type => type.NestedIn.Value)
+            .ToHashSet(StringComparer.Ordinal);
+        return files.Where(file => file.Methods.Length != 0 || file.Fields.Length != 0 || enclosing.Contains(file.FileClass))
+            .Select(file => file.FileClass).ToHashSet(StringComparer.Ordinal);
+    }
 }
 
 public sealed partial record CirTypeDeclaration

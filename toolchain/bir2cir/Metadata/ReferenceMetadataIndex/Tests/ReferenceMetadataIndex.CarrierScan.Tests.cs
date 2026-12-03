@@ -112,19 +112,14 @@ sealed partial class ReferenceMetadataIndex
         }));
         metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, Text("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
-        var fileClass = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            Text("DotKt.Runtime.CompilerServices"), Text("KotlinFileClassAttribute"), attributeType,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         const MethodAttributes ctorFlags = MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
         int AttributeConstructor() => Body(encoder => {
             encoder.LoadArgument(0); encoder.Call(attributeCtor); encoder.OpCode(ILOpCode.Ret);
         });
-        metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"), Signature(0x20, 0, 1),
-            AttributeConstructor(), MetadataTokens.ParameterHandle(1));
-        metadata.AddCustomAttribute(fileClass, generatedCtor, generatedBody);
+        // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
             Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeAttribute"), attributeType,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
             Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(1));
         metadata.AddParameter(ParameterAttributes.None, Text("codec"), 1);
@@ -132,7 +127,7 @@ sealed partial class ReferenceMetadataIndex
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
         metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed,
             default, Text("CarrierScanSubject"), objectType,
-            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(3));
+            MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
@@ -157,11 +152,11 @@ sealed partial class ReferenceMetadataIndex
                 return metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
                     Signature(signature), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
             }
-            var enumMarker = EnumAttribute("KotlinBasicEnumAttribute", 4, 0x20, 0, 1);
-            var ordinal = EnumAttribute("KotlinBasicEnumOrdinalAttribute", 5, 0x20, 1, 1, 0x08);
+            var enumMarker = EnumAttribute("KotlinBasicEnumAttribute", 3, 0x20, 0, 1);
+            var ordinal = EnumAttribute("KotlinBasicEnumOrdinalAttribute", 4, 0x20, 1, 1, 0x08);
             var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default,
                 Text("CarrierScanEnum"), CoreType("System", "Enum"),
-                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(6));
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(5));
             metadata.AddCustomAttribute(type, enumMarker, generatedBody);
             metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName,
                 Text("value__"), Signature(0x06, 0x08));
