@@ -54,10 +54,27 @@ sealed partial class ReferenceMetadataIndex
         // is irrelevant and must not acquire authority through error handling.
         Scan("unsupported-type-carrier", new byte[] { 0xc1 }, false, true, false);
         Scan("unsupported-type-carrier", new byte[] { 0xc1 }, true, false, false);
+        foreach (var truncateOrdinal in new[] { false, true })
+        {
+            var file = Path.Combine(Path.GetTempPath(), "dotkt-enum-scan-" + Guid.NewGuid().ToString("N") + ".dll");
+            try
+            {
+                File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), TypeNodeCarrier.Codec,
+                    TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, semantic), true, true, truncateOrdinal));
+                var index = Build(new[] { typeof(object).Assembly.Location, file });
+                if (truncateOrdinal || !index.TryKotlinBasicEnum("CarrierScanEnum", out var data)
+                    || !data.Entries.Select(entry => (entry.Name, entry.PhysicalValue))
+                        .SequenceEqual(new[] { ("First", "40"), ("Second", "-3") }))
+                    throw new InvalidOperationException("Reference scan lost Kotlin enum order or swallowed a bad ordinal");
+            }
+            catch (InvalidDataException error) when (truncateOrdinal && error.InnerException is BadImageFormatException) { }
+            finally { File.Delete(file); }
+        }
         Console.WriteLine("[TypeNode carrier reference scan] self-test OK (declared codecs, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
-    static byte[] CarrierScanImage(string name, string codec, byte[] payload, bool marked, bool generated)
+    static byte[] CarrierScanImage(string name, string codec, byte[] payload, bool marked, bool generated,
+        bool? truncateOrdinal = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -129,6 +146,37 @@ sealed partial class ReferenceMetadataIndex
         });
         metadata.AddCustomAttribute(result, carrierCtor, carried);
         metadata.AddCustomAttribute(field, carrierCtor, carried);
+        if (truncateOrdinal is { } truncate)
+        {
+            MethodDefinitionHandle EnumAttribute(string name, int method, params byte[] signature)
+            {
+                var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
+                    Text("DotKt.Runtime.CompilerServices"), Text(name), attributeType,
+                    MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(method));
+                metadata.AddCustomAttribute(type, generatedCtor, generatedBody);
+                return metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
+                    Signature(signature), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
+            }
+            var enumMarker = EnumAttribute("KotlinBasicEnumAttribute", 4, 0x20, 0, 1);
+            var ordinal = EnumAttribute("KotlinBasicEnumOrdinalAttribute", 5, 0x20, 1, 1, 0x08);
+            var type = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default,
+                Text("CarrierScanEnum"), CoreType("System", "Enum"),
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(6));
+            metadata.AddCustomAttribute(type, enumMarker, generatedBody);
+            metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName,
+                Text("value__"), Signature(0x06, 0x08));
+            void Entry(string name, int position, int value, bool malformed)
+            {
+                var literal = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static |
+                    FieldAttributes.Literal | FieldAttributes.HasDefault,
+                    Text(name), Signature(0x06, 0x11, checked((byte)(MetadataTokens.GetRowNumber(type) << 2))));
+                metadata.AddConstant(literal, value);
+                metadata.AddCustomAttribute(literal, ordinal,
+                    malformed ? Signature(1, 0) : AttributeBody(blob => blob.WriteInt32(position)));
+            }
+            Entry("Second", 1, -3, truncate);
+            Entry("First", 0, 40, false);
+        }
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
             new MetadataRootBuilder(metadata), il, flags: CorFlags.ILOnly).Serialize(image);

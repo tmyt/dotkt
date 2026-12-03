@@ -2708,7 +2708,7 @@
     },
     "clrEnumFact": {
       "type": "object",
-      "$comment": "BIR-only @ClrEnum source contract. kotc has validated the restricted declaration and carries its exact Kotlin integral parameter type here; bir2cir consumes it into an exact CLR underlying type and ordered basicEnum carrier.",
+      "$comment": "BIR-only @ClrEnum source contract. kotc carries the validated Kotlin integral parameter type; bir2cir consumes it into CLR enum storage and preserves Kotlin declaration order separately.",
       "properties": { "underlying": { "$ref": "#/$defs/type" } },
       "required": ["underlying"],
       "additionalProperties": false
