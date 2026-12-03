@@ -115,7 +115,7 @@ internal sealed class KotlinSourceMetadata
         SourceAnnotationSite Restore(SourceDeclarationAnnotations record, SourceAnnotationSite site, bool property = false) =>
             site.NativeOrder == null ? site :
                 site with { Annotations = RestoreNativeOrder(site, native(record, site, property)),
-                    NativeOrder = null, NativeField = null, NativeExternal = null };
+                    NativeOrder = null, NativeField = null, NativeExternal = null, NativeArgumentOrders = null };
         IEnumerable<SourceAnnotationSite> Sites(SourceDeclarationAnnotations record, bool property = false) =>
             // A property can also have a function-shaped CLR view with the
             // same declaration ID. It does not own the property's sites.
@@ -253,6 +253,28 @@ internal sealed class KotlinSourceMetadata
         }
         if (offset != site.Annotations.Length || externalOffset != externalCount || used.Count + externalCount == 0)
             throw new InvalidDataException("native annotation order does not describe the source site");
+        var previousPosition = -1;
+        foreach (var permutation in site.NativeArgumentOrders ?? [])
+        {
+            var position = permutation.Position;
+            if ((uint)position >= (uint)restored.Length || position <= previousPosition || order[position] == -1)
+                throw new InvalidDataException("invalid native annotation argument order position");
+            var annotation = restored[position];
+            if (permutation.Indices.Length != annotation.Arguments.Length)
+                throw new InvalidDataException("native annotation argument order does not describe the CLR row");
+            var arguments = new SourceAnnotationArgument[permutation.Indices.Length];
+            var seen = new bool[arguments.Length];
+            for (var i = 0; i < arguments.Length; i++)
+            {
+                var index = permutation.Indices[i];
+                if ((uint)index >= (uint)arguments.Length || seen[index])
+                    throw new InvalidDataException("invalid native annotation argument permutation");
+                arguments[i] = annotation.Arguments[index];
+                seen[index] = true;
+            }
+            restored[position] = annotation with { Arguments = arguments };
+            previousPosition = position;
+        }
         return restored;
     }
 

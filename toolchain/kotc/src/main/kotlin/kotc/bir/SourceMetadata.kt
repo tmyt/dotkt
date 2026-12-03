@@ -31,7 +31,13 @@ data class SourceAnnotationSite(
     val annotations: List<SourceAnnotation>,
     val nativeOrder: List<Int>? = null,
     val nativeField: String? = null,
-    val nativeExternal: List<SourceExternalAnnotationRow>? = null
+    val nativeExternal: List<SourceExternalAnnotationRow>? = null,
+    val nativeArgumentOrders: List<SourceAnnotationArgumentOrder>? = null
+)
+
+data class SourceAnnotationArgumentOrder(
+    val position: Int,
+    val indices: List<Int>
 )
 
 data class SourceExternalAnnotationRow(

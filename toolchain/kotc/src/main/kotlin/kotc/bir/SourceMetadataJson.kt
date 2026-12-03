@@ -112,6 +112,29 @@ internal object SourceMetadataJson {
             }
             sb.append(']')
         }
+        value.nativeArgumentOrders?.let { child ->
+            sb.append(",\"nativeArgumentOrders\":")
+            sb.append('[')
+            child.forEachIndexed { index, item ->
+                if (index > 0) sb.append(',')
+                writeSourceAnnotationArgumentOrder(item, sb)
+            }
+            sb.append(']')
+        }
+        sb.append('}')
+    }
+
+    private fun writeSourceAnnotationArgumentOrder(value: SourceAnnotationArgumentOrder, sb: StringBuilder) {
+        sb.append('{')
+        sb.append("\"position\":")
+        sb.append(value.position)
+        sb.append(",\"indices\":")
+        sb.append('[')
+        value.indices.forEachIndexed { index, item ->
+            if (index > 0) sb.append(',')
+            sb.append(item)
+        }
+        sb.append(']')
         sb.append('}')
     }
 

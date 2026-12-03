@@ -274,7 +274,7 @@ static partial class RoundtripMetadata
     }
 
     static SourceAnnotationSite MinimizeSite(SourceAnnotationSite source, SourceAnnotation[] native,
-        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation)[] external)
+        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute)[] external)
     {
         native ??= [];
         if (native.Length + external.Length == 0 || source.Annotations.Length == 0) return source;
@@ -283,27 +283,76 @@ static partial class RoundtripMetadata
         var order = new int[source.Annotations.Length];
         var remainder = new List<SourceAnnotation>();
         var externalRows = new List<SourceExternalAnnotationRow>();
+        List<SourceAnnotationArgumentOrder> argumentOrders = null;
         for (var i = 0; i < order.Length; ++i)
         {
             var application = source.Annotations[i];
             var index = 0;
+            int[] permutation = null;
             while (index < native.Length && (used[index] || !SourceMetadataDataEquality.Equal(application, native[index]))) ++index;
-            if (index != native.Length) { order[i] = index; used[index] = true; continue; }
+            if (index == native.Length)
+            {
+                index = 0;
+                while (index < native.Length &&
+                    (used[index] || !TryNativeArgumentPermutation(application, native[index], out permutation))) ++index;
+            }
+            if (index != native.Length)
+            {
+                order[i] = index;
+                used[index] = true;
+                if (permutation != null) (argumentOrders ??= []).Add(new(i, permutation));
+                continue;
+            }
             var other = 0;
             SourceExternalAnnotationRow selected = null;
             while (other < external.Length &&
                 (usedExternal[other] || (selected = MatchExternalApplication(application, external[other])) == null)) ++other;
+            if (other == external.Length)
+            {
+                other = 0;
+                while (other < external.Length && (usedExternal[other] || !external[other].CustomAttribute ||
+                    !TryNativeArgumentPermutation(application, external[other].Annotation, out permutation))) ++other;
+                if (other < external.Length) selected = external[other].Row;
+            }
             if (other == external.Length) { order[i] = -1; remainder.Add(application); }
-            else { order[i] = -2; usedExternal[other] = true; externalRows.Add(selected); }
+            else
+            {
+                order[i] = -2;
+                usedExternal[other] = true;
+                externalRows.Add(selected);
+                if (permutation != null) (argumentOrders ??= []).Add(new(i, permutation));
+            }
         }
         return remainder.Count == order.Length ? source : source with {
             Annotations = remainder.ToArray(), NativeOrder = order,
             NativeExternal = externalRows.Count == 0 ? null : externalRows.ToArray(),
+            NativeArgumentOrders = argumentOrders?.ToArray(),
         };
     }
 
+    static bool TryNativeArgumentPermutation(SourceAnnotation source, SourceAnnotation native, out int[] permutation)
+    {
+        permutation = null;
+        if (source.Arguments.Length < 2 || source.Arguments.Length != native.Arguments.Length ||
+            !SourceMetadataDataEquality.Equal(source.Classifier, native.Classifier)) return false;
+        var indices = new Dictionary<string, int>(native.Arguments.Length, StringComparer.Ordinal);
+        for (var index = 0; index < native.Arguments.Length; index++)
+            if (!indices.TryAdd(native.Arguments[index].Name, index)) return false;
+
+        var order = new int[source.Arguments.Length];
+        for (var index = 0; index < order.Length; index++)
+        {
+            var argument = source.Arguments[index];
+            if (!indices.Remove(argument.Name, out var physical) ||
+                !SourceMetadataDataEquality.Equal(argument, native.Arguments[physical])) return false;
+            order[index] = physical;
+        }
+        permutation = order;
+        return true;
+    }
+
     static SourceExternalAnnotationRow MatchExternalApplication(SourceAnnotation source,
-        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation) native)
+        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute) native)
     {
         if (SourceMetadataDataEquality.Equal(source, native.Annotation)) return native.Row;
         if (native.Row.PseudoArgumentOrder is not { } names || source.Arguments.Length != names.Length)

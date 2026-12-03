@@ -195,6 +195,7 @@ public static class SourceMetadataMessagePack
         int[]? nativeOrder = default;
         string? nativeField = default;
         SourceExternalAnnotationRow[]? nativeExternal = default;
+        SourceAnnotationArgumentOrder[]? nativeArgumentOrders = default;
         for (var i = 0; i < count; i++)
         {
             switch (ReadText(ref reader))
@@ -227,18 +228,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 64UL);
                     nativeExternal = ReadArray(ref reader, ReadSourceExternalAnnotationRow);
                     break;
+                case "nativeArgumentOrders":
+                    Seen(ref seen, 128UL);
+                    nativeArgumentOrders = ReadArray(ref reader, ReadSourceAnnotationArgumentOrder);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 9UL) != 9UL) throw new FormatException();
         reader.Depth--;
-        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField, nativeExternal);
+        return new SourceAnnotationSite(site!, annotations!, index, name, nativeOrder, nativeField, nativeExternal, nativeArgumentOrders);
     }
 
     private static void WriteSourceAnnotationSite(ref MessagePackWriter writer, SourceAnnotationSite value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1) + (value.NativeOrder is null ? 0 : 1) + (value.NativeField is null ? 0 : 1) + (value.NativeExternal is null ? 0 : 1));
+        writer.WriteMapHeader(2 + (value.Index is null ? 0 : 1) + (value.Name is null ? 0 : 1) + (value.NativeOrder is null ? 0 : 1) + (value.NativeField is null ? 0 : 1) + (value.NativeExternal is null ? 0 : 1) + (value.NativeArgumentOrders is null ? 0 : 1));
         writer.Write("site");
         IrMessagePack.WriteString(ref writer, value.Site);
         if (value.Index is { } index)
@@ -282,6 +287,57 @@ public static class SourceMetadataMessagePack
             {
                 WriteSourceExternalAnnotationRow(ref writer, item, depth + 2);
             }
+        }
+        if (value.NativeArgumentOrders is { } nativeArgumentOrders)
+        {
+            writer.Write("nativeArgumentOrders");
+            if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
+            writer.WriteArrayHeader(nativeArgumentOrders.Length);
+            foreach (var item in nativeArgumentOrders)
+            {
+                WriteSourceAnnotationArgumentOrder(ref writer, item, depth + 2);
+            }
+        }
+    }
+
+    private static SourceAnnotationArgumentOrder ReadSourceAnnotationArgumentOrder(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        int position = default;
+        int[]? indices = default;
+        for (var i = 0; i < count; i++)
+        {
+            switch (ReadText(ref reader))
+            {
+                case "position":
+                    Seen(ref seen, 1UL);
+                    position = reader.ReadInt32();
+                    break;
+                case "indices":
+                    Seen(ref seen, 2UL);
+                    indices = ReadArray(ref reader, static (ref MessagePackReader item) => item.ReadInt32());
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        if ((seen & 3UL) != 3UL) throw new FormatException();
+        reader.Depth--;
+        return new SourceAnnotationArgumentOrder(position, indices!);
+    }
+
+    private static void WriteSourceAnnotationArgumentOrder(ref MessagePackWriter writer, SourceAnnotationArgumentOrder value, int depth)
+    {
+        if (depth >= BirJson.MaxDepth) throw new FormatException();
+        writer.WriteMapHeader(2);
+        writer.Write("position");
+        writer.Write(value.Position);
+        writer.Write("indices");
+        if (depth + 1 >= BirJson.MaxDepth) throw new FormatException();
+        writer.WriteArrayHeader(value.Indices.Length);
+        foreach (var item in value.Indices)
+        {
+            writer.Write(item);
         }
     }
 

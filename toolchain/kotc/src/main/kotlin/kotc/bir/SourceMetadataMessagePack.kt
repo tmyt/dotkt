@@ -76,7 +76,7 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourceAnnotationSite(value: SourceAnnotationSite, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.index == null) 0 else 1) + (if (value.name == null) 0 else 1) + (if (value.nativeOrder == null) 0 else 1) + (if (value.nativeField == null) 0 else 1) + (if (value.nativeExternal == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.index == null) 0 else 1) + (if (value.name == null) 0 else 1) + (if (value.nativeOrder == null) 0 else 1) + (if (value.nativeField == null) 0 else 1) + (if (value.nativeExternal == null) 0 else 1) + (if (value.nativeArgumentOrders == null) 0 else 1))
         packer.packString("site")
         MessagePackText.write(packer, value.site)
         value.index?.let { child ->
@@ -112,6 +112,27 @@ internal object SourceMetadataMessagePack {
             child.forEach { item ->
                 writeSourceExternalAnnotationRow(item, packer, depth + 2)
             }
+        }
+        value.nativeArgumentOrders?.let { child ->
+            packer.packString("nativeArgumentOrders")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            child.forEach { item ->
+                writeSourceAnnotationArgumentOrder(item, packer, depth + 2)
+            }
+        }
+    }
+
+    private fun writeSourceAnnotationArgumentOrder(value: SourceAnnotationArgumentOrder, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2)
+        packer.packString("position")
+        packer.packInt(value.position)
+        packer.packString("indices")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.indices.size)
+        value.indices.forEach { item ->
+            packer.packInt(item)
         }
     }
 

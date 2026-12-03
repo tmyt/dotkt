@@ -41,7 +41,19 @@
         },
         "nativeField": {"type": "string", "minLength": 1,
           "description": "The exact CLR field name for a backing or delegate site on the property's declaring type. A declaration-ID field site with nativeOrder and no nativeField instead follows the getter's storage association."},
-        "nativeExternal": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/externalAnnotationRow"}}
+        "nativeExternal": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/externalAnnotationRow"}},
+        "nativeArgumentOrders": {
+          "description": "Non-identity argument permutations for ordinary native applications, indexed by output position in nativeOrder.",
+          "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/annotationArgumentOrder"}
+        }
+      }
+    },
+    "annotationArgumentOrder": {
+      "x-dotkt-model": {"name": "SourceAnnotationArgumentOrder"},
+      "type": "object", "additionalProperties": false, "required": ["position", "indices"],
+      "properties": {
+        "position": {"type": "integer", "minimum": 0},
+        "indices": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}}
       }
     },
     "externalAnnotationRow": {
