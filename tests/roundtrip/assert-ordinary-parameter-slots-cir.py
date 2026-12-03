@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A source/native shared implementation forwards to its selected physical declaration, not itself."""
-from carrier_inspection import metadata_record
+from carrier_inspection import metadata_attribute
 import json
 import sys
 
@@ -16,7 +16,7 @@ def nodes(value):
 
 
 def facts(method, name):
-    return [metadata_record(attr["args"]) for attr in method.get("attrs", [])
+    return [metadata_attribute(attr, method) for attr in method.get("attrs", [])
             if attr.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 
 

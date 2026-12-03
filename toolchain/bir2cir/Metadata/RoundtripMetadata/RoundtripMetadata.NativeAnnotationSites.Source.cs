@@ -454,7 +454,7 @@ static partial class RoundtripMetadata
                 case "declaration" when !Accessor:
                 case "getter" when Accessor: return (Method, HandleKind.MethodDefinition);
                 case "setter" when Setter != null: return (Setter.Attrs.OrEmpty(), HandleKind.MethodDefinition);
-                case "typeParameter" when !Accessor && (!HasFrame(Method, AKDeclarationIdentity) ||
+                case "typeParameter" when !Accessor && (Definition?.RoundtripDeclarationIdentity.OrDefault()?.NullableRepresentationFrame.HasValue != true ||
                     Frame != null && site.Index is int index && (uint)index < (uint)Frame.SourceArity &&
                     Frame.SourcePosition(index) == index):
                     return TypeParameters.ElementAtOrDefault(site.Index.Value) is { } type
@@ -462,9 +462,9 @@ static partial class RoundtripMetadata
                 case "valueParameter" when !Accessor:
                 case "contextParameter" when !Accessor:
                 case "receiver" when !Accessor:
-                    return Parameter(site, Parameters, Method, Inner);
+                    return Parameter(site, Parameters, WitnessCount(Definition), Inner);
                 case "setterParameter" when Setter != null:
-                    var parameters = SemanticAnnotationParameters(Setter.Params.OrEmpty(), Setter.Attrs.OrEmpty(), false);
+                    var parameters = SemanticAnnotationParameters(Setter.Params.OrEmpty(), WitnessCount(Setter), false);
                     return parameters.LastOrDefault() is { } value ? (value.Attrs.OrEmpty(), HandleKind.Parameter) : null;
                 default: return null;
             }
@@ -472,9 +472,9 @@ static partial class RoundtripMetadata
     }
 
     static (BirAttribute[] Attributes, HandleKind Kind)? Parameter(SourceAnnotationSite site, BirParameter[] parameters,
-        BirAttribute[] method, bool inner)
+        int witnesses, bool inner)
     {
-        var selected = SemanticAnnotationParameters(parameters, method, inner).Where(parameter => site.Site switch {
+        var selected = SemanticAnnotationParameters(parameters, witnesses, inner).Where(parameter => site.Site switch {
             "receiver" => HasMarker(parameter.Attrs.OrEmpty(), AKExtReceiver),
             "contextParameter" => HasMarker(parameter.Attrs.OrEmpty(), AKCtxParam),
             _ => !HasMarker(parameter.Attrs.OrEmpty(), AKExtReceiver) && !HasMarker(parameter.Attrs.OrEmpty(), AKCtxParam),
@@ -482,11 +482,12 @@ static partial class RoundtripMetadata
         return selected == null ? null : (selected.Attrs.OrEmpty(), HandleKind.Parameter);
     }
 
-    static IEnumerable<BirParameter> SemanticAnnotationParameters(BirParameter[] parameters, BirAttribute[] method, bool inner)
+    static int WitnessCount(BirFunctionDeclaration method) =>
+        method?.RoundtripDeclarationIdentity.OrDefault()?.NullableWitnessIndices.OrEmpty().Length ?? 0;
+
+    static IEnumerable<BirParameter> SemanticAnnotationParameters(BirParameter[] parameters, int witnesses, bool inner)
     {
         var start = inner ? 1 : 0;
-        var witnesses = ReadCarrierItem(method, AKDeclarationIdentity, "nullableWitness",
-            static (ref MessagePackReader reader) => reader.ReadArrayHeader());
         return parameters.Skip(start).Take(parameters.Length - start - witnesses);
     }
 
@@ -512,8 +513,8 @@ static partial class RoundtripMetadata
                 fields.Count(candidate => candidate.Name.OrDefault() == field.Name.OrDefault()) == 1)
                 .Select(field => new NativeStorageSite(field, type, file));
 
-        string WantedIdentity(BirAttribute[] attributes) =>
-            ReadCarrierItem(attributes, AKDeclarationIdentity, "id", IrMessagePack.ReadString) is { } id &&
+        string WantedIdentity(BirRoundtripDeclarationIdentity identity) =>
+            identity?.DeclarationId.OrDefault() is { } id &&
             wanted.Contains(id) && !ambiguous.Contains(id) ? id : null;
 
         void Add(string id, NativeCallableSite site)
@@ -529,7 +530,7 @@ static partial class RoundtripMetadata
             foreach (var method in methods)
             {
                 var attributes = method.Attrs.OrEmpty();
-                if (WantedIdentity(attributes) is not { } id) continue;
+                if (WantedIdentity(method.RoundtripDeclarationIdentity.OrDefault()) is not { } id) continue;
                 var matches = properties.Where(property => property.Get.OrDefault() == method.Name.OrDefault() &&
                     ReferenceEquals(AccessorFor(methods, property, true), method)).Take(2).ToArray();
                 var property = matches.Length == 1 ? matches[0] : null;
@@ -543,7 +544,7 @@ static partial class RoundtripMetadata
                     Definition: method, Owner: declaring, File: file));
             }
             foreach (var constructor in constructors)
-                if (WantedIdentity(constructor.Attrs.OrEmpty()) is { } id)
+                if (WantedIdentity(constructor.RoundtripDeclarationIdentity.OrDefault()) is { } id)
                     Add(id, new(constructor.Attrs.OrEmpty(), constructor.Params.OrEmpty(), [], Inner: inner));
         }
     }
@@ -575,8 +576,6 @@ static partial class RoundtripMetadata
 
     static T ReadCarrierItem<T>(IEnumerable<BirAttribute> attributes, string carrier, string key, CarrierItemReader<T> read)
     {
-        // StampIdentity has already attached the semantic identity to the
-        // final MethodDef. Read that fact rather than matching source names.
         foreach (var attribute in attributes)
         {
             if (attribute.Attr.OrDefault() is not TypeNode.Fqn type || type.Name != carrier ||

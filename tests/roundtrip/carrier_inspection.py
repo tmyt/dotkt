@@ -29,7 +29,7 @@ def executable_payload(attribute, inspector):
 
 _record_reader = None
 
-def metadata_record(arguments, inspector=None):
+def metadata_record(arguments, inspector=None, declaration=None):
     """Read declaration records with the production codec; reuse one inspector per fixture."""
     global _record_reader
     if _record_reader is None:
@@ -41,5 +41,14 @@ def metadata_record(arguments, inspector=None):
             _record_reader.wait()
         atexit.register(finish)
     request = [arguments[0]["value"], arguments[1]["bytes"]]
+    if declaration is not None:
+        request.extend((str(len(declaration.get("typeParams", []))), str(declaration.get("name") in (None, ".ctor"))))
     print(json.dumps(request), file=_record_reader.stdin, flush=True)
     return json.loads(_record_reader.stdout.readline())
+
+
+def metadata_attribute(attribute, owner, inspector=None):
+    declaration = owner if attribute["attr"]["name"] == (
+        "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute"
+    ) else None
+    return metadata_record(attribute["args"], inspector, declaration)

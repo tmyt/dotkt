@@ -121,8 +121,7 @@ static class UnsafeCarrierInspector
             var name = "roundtrip.nc." + owner;
             var original = producer.GetTypeDefinition(Source(name)).GetMethods()
                 .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == member);
-            var identity = Fact(producer, producer.GetMethodDefinition(original).GetCustomAttributes(), "KotlinDeclarationIdentity")!
-                .Value.GetProperty("id").GetString();
+            var identity = new MetadataAttributes(producer).DeclarationIdentity(original)!.Id;
             VerifyPath(name, original, handle =>
             {
                 var fact = Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinSourceMethod");

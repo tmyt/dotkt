@@ -13,7 +13,6 @@ using DotKt.Cir;
 static partial class DeclarationSignatureIdentity
 {
     internal const string AllocatedKey = "declarationSignatureAllocation";
-    internal const string AllocationMetadataKey = "signatureAllocation";
     static readonly Dictionary<string, BirClassDefinition> Markers = new(StringComparer.Ordinal);
     static readonly HashSet<(bool Required, string Owner, int Arity)> ReferencedModifiers = new();
     static readonly Dictionary<string, List<(BirMethodImpl Descriptor, bool IsInterface)>> PhysicalSlots = new(StringComparer.Ordinal);

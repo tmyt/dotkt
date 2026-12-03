@@ -13,15 +13,10 @@ internal static class NullableFrameMetadata
         return Read(document, reader.GetTypeDefinition(handle).GetGenericParameters().Count);
     }
 
-    public static NullableRepresentationFrame? MethodFrame(MetadataReader reader, MetadataAttributes attributes,
+    public static NullableRepresentationFrame? MethodFrame(MetadataAttributes attributes,
         MethodDefinitionHandle handle)
     {
-        if (handle.IsNil) return null;
-        using var document = attributes.CarrierDocument(handle, MetadataAttributes.DotKtNs + "KotlinDeclarationIdentityAttribute");
-        var frame = Read(document, reader.GetMethodDefinition(handle).GetGenericParameters().Count);
-        if (frame is not null && !document!.RootElement.TryGetProperty("signature", out _))
-            throw new InvalidDataException("Nullable representation frame requires original Kotlin signature");
-        return frame;
+        return attributes.DeclarationIdentity(handle)?.NullableFrame;
     }
 
     private static NullableRepresentationFrame? Read(JsonDocument? document, int physicalArity)

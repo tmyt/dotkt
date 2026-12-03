@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import metadata_record, type_payloads
+from carrier_inspection import metadata_attribute, type_payloads
 from cir_operands import operand
 
 
@@ -24,7 +24,7 @@ def payload(method, short_name):
                if a["attr"].get("name") == "DotKt.Runtime.CompilerServices." + short_name]
     assert len(matches) == 1, (method["name"], short_name, len(matches))
     return decoded_types[id(matches[0])] if short_name == "KotlinSuspendResultAttribute" else \
-        metadata_record(matches[0]["args"], sys.argv[2])
+        metadata_attribute(matches[0], method, sys.argv[2])
 
 
 if len(sys.argv) != 3:

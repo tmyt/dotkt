@@ -1,0 +1,273 @@
+#nullable enable
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using MessagePack;
+
+namespace DotKt.Bir;
+
+internal sealed record DeclarationIdentityMetadata(
+    string Id,
+    string? DistinctName = null,
+    bool SignatureAllocated = false,
+    bool? ConstructorPrimary = null,
+    DeclarationIdentitySignature? Signature = null,
+    int[]? Reified = null,
+    int[]? NullableWitness = null,
+    int[]? ReflectedWitness = null,
+    NullableRepresentationFrame? NullableFrame = null);
+
+internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeNode ReturnType);
+
+internal static class DeclarationIdentityCodec
+{
+    internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute";
+    internal const int CodecArgument = 0;
+    private const string HashPrefix = "dotkt-declaration-v1:";
+
+    internal static byte[] Encode(DeclarationIdentityMetadata value) => BirCarrier.EncodeMetadata(value, Write);
+
+    private static void Write(ref MessagePackWriter writer, DeclarationIdentityMetadata value)
+    {
+        writer.WriteMapHeader(1 + (value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
+            + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature is null ? 0 : 1)
+            + (value.Reified is null ? 0 : 1) + (value.NullableWitness is null ? 0 : 1)
+            + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1));
+        writer.Write(0);
+        WriteId(ref writer, value.Id);
+        if (value.DistinctName is { } name) { writer.Write(1); IrMessagePack.WriteString(ref writer, name); }
+        if (value.SignatureAllocated) { writer.Write(2); writer.Write(true); }
+        if (value.ConstructorPrimary is bool primary) { writer.Write(3); writer.Write(primary); }
+        if (value.Signature is { } signature)
+        {
+            writer.Write(4);
+            writer.WriteMapHeader(2);
+            writer.Write("params");
+            writer.WriteArrayHeader(signature.Parameters.Length);
+            foreach (var parameter in signature.Parameters) TypeNodeMessagePack.Write(ref writer, parameter);
+            writer.Write("ret");
+            TypeNodeMessagePack.Write(ref writer, signature.ReturnType);
+        }
+        if (value.Reified is { } reified) { writer.Write(5); WriteIndices(ref writer, reified); }
+        if (value.NullableWitness is { } witness) { writer.Write(6); WriteIndices(ref writer, witness); }
+        if (value.ReflectedWitness is { } reflected) { writer.Write(7); WriteIndices(ref writer, reflected); }
+        if (value.NullableFrame is { } frame) { writer.Write(8); WriteFrame(ref writer, frame); }
+    }
+
+    internal static DeclarationIdentityMetadata Decode(string codec, byte[] content, int physicalArity, bool constructor)
+    {
+        try
+        {
+            var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
+            var count = reader.ReadMapHeader();
+            if (count is < 1 or > 9) throw new FormatException("invalid field count");
+            string? id = null, name = null;
+            bool allocated = false;
+            bool? primary = null;
+            DeclarationIdentitySignature? signature = null;
+            int[]? reified = null, witness = null, reflected = null;
+            NullableRepresentationFrame? frame = null;
+            var seen = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var key = reader.ReadInt32();
+                if (key is < 0 or > 8 || (seen & (1 << key)) != 0)
+                    throw new FormatException("unknown or duplicate field");
+                seen |= 1 << key;
+                switch (key)
+                {
+                    case 0: id = ReadId(ref reader); break;
+                    case 1: name = NonemptyString(ref reader); break;
+                    case 2: if (!(allocated = reader.ReadBoolean())) throw new FormatException("allocation must be true"); break;
+                    case 3: primary = reader.ReadBoolean(); break;
+                    case 4: signature = ReadSignature(ref reader); break;
+                    case 5: reified = ReadIndices(ref reader); break;
+                    case 6: witness = ReadIndices(ref reader); break;
+                    case 7: reflected = ReadIndices(ref reader); break;
+                    case 8: frame = ReadFrame(ref reader, physicalArity); break;
+                }
+            }
+            if (id is null || !reader.End) throw new FormatException("missing identity or trailing data");
+            if (primary.HasValue && !constructor || constructor && frame is not null)
+                throw new FormatException("constructor facts used on the wrong declaration");
+            if (signature is null && (frame is not null || witness is { Length: > 0 }))
+                throw new FormatException("method frame and witnesses require the original Kotlin signature");
+            var sourceArity = frame?.SourceArity ?? physicalArity;
+            CheckIndices(reified, sourceArity);
+            CheckIndices(witness, sourceArity);
+            CheckIndices(reflected, sourceArity);
+            if (reflected is { Length: > 0 } && (witness is null || reflected.Except(witness).Any()))
+                throw new FormatException("reflected type witness has no method argument");
+            if (signature is { } semantic)
+            {
+                CheckMethodVariables(semantic.ReturnType, sourceArity);
+                foreach (var parameter in semantic.Parameters) CheckMethodVariables(parameter, sourceArity);
+            }
+            return new(id, name, allocated, primary, signature, reified, witness, reflected, frame);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
+            or OverflowException or NotSupportedException or EndOfStreamException or MessagePackSerializationException)
+        {
+            throw new InvalidDataException("malformed [KotlinDeclarationIdentity] payload: " + ex.Message, ex);
+        }
+    }
+
+    internal static void WriteId(ref MessagePackWriter writer, string value)
+    {
+        if (value.Length == 0) throw new FormatException("empty identity");
+        if (value.Length == HashPrefix.Length + 64 && value.StartsWith(HashPrefix, StringComparison.Ordinal))
+        {
+            Span<byte> digits = stackalloc byte[32];
+            var hex = value.AsSpan(HashPrefix.Length);
+            var i = 0;
+            for (; i < digits.Length; i++)
+            {
+                var high = HexDigit(hex[2 * i]);
+                var low = HexDigit(hex[2 * i + 1]);
+                if (high < 0 || low < 0) break;
+                digits[i] = (byte)((high << 4) | low);
+            }
+            if (i == digits.Length) { writer.Write(digits); return; }
+        }
+        IrMessagePack.WriteString(ref writer, value);
+    }
+
+    internal static string ReadId(ref MessagePackReader reader)
+    {
+        if (reader.NextMessagePackType != MessagePackType.Binary) return NonemptyString(ref reader);
+        if (reader.ReadBytes() is not { Length: 32 } bytes) throw new FormatException("invalid binary identity width");
+        Span<byte> digest = stackalloc byte[32];
+        bytes.CopyTo(digest);
+        return HashPrefix + Convert.ToHexStringLower(digest);
+    }
+
+    private static int HexDigit(char c) => c is >= '0' and <= '9' ? c - '0' : c is >= 'a' and <= 'f' ? c - 'a' + 10 : -1;
+
+    private static string NonemptyString(ref MessagePackReader reader) =>
+        IrMessagePack.ReadString(ref reader) is { Length: > 0 } value ? value : throw new FormatException("empty text");
+
+    private static DeclarationIdentitySignature ReadSignature(ref MessagePackReader reader)
+    {
+        if (reader.ReadMapHeader() != 2) throw new FormatException("invalid semantic signature");
+        TypeNode[]? parameters = null;
+        TypeNode? result = null;
+        for (var i = 0; i < 2; i++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "params" when parameters is null:
+                    parameters = new TypeNode[ReadArrayCount(ref reader)];
+                    for (var j = 0; j < parameters.Length; j++) parameters[j] = TypeNodeMessagePack.Read(ref reader);
+                    break;
+                case "ret" when result is null:
+                    result = TypeNodeMessagePack.Read(ref reader);
+                    break;
+                default: throw new FormatException("invalid semantic signature field");
+            }
+        }
+        return new(parameters!, result!);
+    }
+
+    private static int ReadArrayCount(ref MessagePackReader reader)
+    {
+        var count = reader.ReadArrayHeader();
+        if (count > reader.Sequence.Length - reader.Consumed) throw new FormatException("invalid array length");
+        return count;
+    }
+
+    internal static int[] ReadIndices(ref MessagePackReader reader)
+    {
+        var result = new int[ReadArrayCount(ref reader)];
+        for (var i = 0; i < result.Length; i++) result[i] = reader.ReadInt32();
+        return result;
+    }
+
+    internal static void WriteIndices(ref MessagePackWriter writer, IReadOnlyList<int> values)
+    {
+        writer.WriteArrayHeader(values.Count);
+        foreach (var value in values) writer.Write(value);
+    }
+
+    private static void CheckIndices(int[]? values, int arity)
+    {
+        if (values is not null && (values.Any(i => i < 0 || i >= arity) || values.Distinct().Count() != values.Length))
+            throw new FormatException("invalid source parameter index");
+    }
+
+    private static void CheckMethodVariables(TypeNode? type, int arity)
+    {
+        switch (type)
+        {
+            case TypeNode.Tv { Scope: "method" } variable when (uint)variable.I >= (uint)arity:
+                throw new FormatException("semantic signature uses a variable outside the source method frame");
+            case TypeNode.Fqn { Args: { } arguments }:
+                foreach (var argument in arguments) CheckMethodVariables(argument, arity);
+                break;
+            case TypeNode.Fn function:
+                CheckMethodVariables(function.Ret, arity);
+                CheckMethodVariables(function.Recv, arity);
+                foreach (var parameter in function.Params) CheckMethodVariables(parameter, arity);
+                if (function.Ctx is { } contexts)
+                    foreach (var context in contexts) CheckMethodVariables(context, arity);
+                break;
+            case TypeNode.FnPtr pointer:
+                // A generic pointer signature has its own method binder.
+                var pointerArity = pointer.GenericArity > 0 ? pointer.GenericArity : arity;
+                CheckMethodVariables(pointer.Ret, pointerArity);
+                foreach (var parameter in pointer.Params) CheckMethodVariables(parameter, pointerArity);
+                break;
+            case TypeNode.Mod modifier:
+                CheckMethodVariables(modifier.M, arity);
+                CheckMethodVariables(modifier.Of, arity);
+                break;
+            case TypeNode.Array array: CheckMethodVariables(array.Elem, arity); break;
+            case TypeNode.ByRef reference: CheckMethodVariables(reference.Of, arity); break;
+            case TypeNode.Ptr pointer: CheckMethodVariables(pointer.Of, arity); break;
+            case TypeNode.Nullable nullable: CheckMethodVariables(nullable.Of, arity); break;
+            case TypeNode.Oblivious oblivious: CheckMethodVariables(oblivious.Of, arity); break;
+            case TypeNode.Projection projection: CheckMethodVariables(projection.Of, arity); break;
+        }
+    }
+
+    private static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)
+    {
+        var count = reader.ReadMapHeader();
+        if (count is < 5 or > 7) throw new FormatException("invalid representation frame");
+        int? source = null;
+        int[]? nullable = null, storage = null, nullableStorage = null, element = null, nullableElement = null, order = null;
+        for (var i = 0; i < count; i++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "sourceArity" when !source.HasValue: source = reader.ReadInt32(); break;
+                case "nullable" when nullable is null: nullable = ReadIndices(ref reader); break;
+                case "storage" when storage is null: storage = ReadIndices(ref reader); break;
+                case "nullableStorage" when nullableStorage is null: nullableStorage = ReadIndices(ref reader); break;
+                case "element" when element is null: element = ReadIndices(ref reader); break;
+                case "nullableElement" when nullableElement is null: nullableElement = ReadIndices(ref reader); break;
+                case "order" when order is null: order = ReadIndices(ref reader); break;
+                default: throw new FormatException("unknown or duplicate representation frame field");
+            }
+        }
+        if (source is null || nullable is null || storage is null || nullableStorage is null || order is null
+            || source < 0 || order.Length != physicalArity
+            || source + (long)nullable.Length + storage.Length + nullableStorage.Length
+                + (element?.Length ?? 0) + (nullableElement?.Length ?? 0) != physicalArity)
+            throw new FormatException("Nullable representation frame disagrees with declared CLR generic arity");
+        return new(source.Value, nullable, order, storage, nullableStorage, element, nullableElement);
+    }
+
+    internal static void WriteFrame(ref MessagePackWriter writer, NullableRepresentationFrame frame)
+    {
+        writer.WriteMapHeader(5 + (frame.ElementIndices.Count > 0 ? 1 : 0) + (frame.NullableElementIndices.Count > 0 ? 1 : 0));
+        writer.Write("sourceArity"); writer.Write(frame.SourceArity);
+        writer.Write("nullable"); WriteIndices(ref writer, frame.NullableIndices);
+        writer.Write("storage"); WriteIndices(ref writer, frame.StorageIndices);
+        writer.Write("nullableStorage"); WriteIndices(ref writer, frame.NullableStorageIndices);
+        if (frame.ElementIndices.Count > 0) { writer.Write("element"); WriteIndices(ref writer, frame.ElementIndices); }
+        if (frame.NullableElementIndices.Count > 0) { writer.Write("nullableElement"); WriteIndices(ref writer, frame.NullableElementIndices); }
+        writer.Write("order"); WriteIndices(ref writer, frame.PhysicalOrder);
+    }
+}

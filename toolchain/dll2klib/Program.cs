@@ -1584,9 +1584,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute",
             HandleKind.TypeDefinition);
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinDeclarationIdentityAttribute",
-            HandleKind.MethodDefinition);
+        _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinTypeParameterBoundsAttribute",
             HandleKind.MethodDefinition);
@@ -4022,7 +4020,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         GenericContext context,
         ImmutableArray<KType> interfaceArguments)
     {
-        var nullableFrame = NullableFrameMetadata.MethodFrame(reader, signatures.Attributes, methodHandle);
+        var nullableFrame = NullableFrameMetadata.MethodFrame(signatures.Attributes, methodHandle);
         foreach (var parameterHandle in method.GetGenericParameters())
         {
             var parameter = reader.GetGenericParameter(parameterHandle);
@@ -4121,7 +4119,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
-        IReadOnlySet<int>? semanticReified)
+        IReadOnlyCollection<int>? semanticReified)
     {
         foreach (var gpHandle in SourceMethodParameters(methodHandle))
         {
@@ -5352,7 +5350,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
-        IReadOnlySet<int>? semanticReified)
+        IReadOnlyCollection<int>? semanticReified)
     {
         foreach (var gpHandle in SourceMethodParameters(methodHandle))
         {
@@ -6196,14 +6194,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         string Name,
         IReadOnlyList<TypeNode>? Parameters,
         TypeNode? ReturnType,
-        IReadOnlySet<int> SemanticReifiedTypeParameterIndices,
-        IReadOnlySet<int> NullableWitnessTypeParameterIndices,
+        IReadOnlyList<int> SemanticReifiedTypeParameterIndices,
+        IReadOnlyList<int> NullableWitnessTypeParameterIndices,
         NullableRepresentationFrame? NullableFrame,
         bool? ConstructorPrimary);
 
     private IEnumerable<GenericParameterHandle> SourceMethodParameters(MethodDefinitionHandle methodHandle)
     {
-        var frame = NullableFrameMetadata.MethodFrame(_md, _attrs, methodHandle);
+        var frame = NullableFrameMetadata.MethodFrame(_attrs, methodHandle);
         foreach (var parameter in _md.GetMethodDefinition(methodHandle).GetGenericParameters())
             if (frame is null || _md.GetGenericParameter(parameter).Index < frame.SourceArity)
                 yield return parameter;
@@ -6211,76 +6209,12 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private DeclarationIdentityCarrier? KotlinDeclarationIdentityCarrier(MethodDefinitionHandle methodHandle)
     {
-        using var document = _attrs.CarrierDocument(
-            methodHandle, MetadataAttributes.DotKtNs + "KotlinDeclarationIdentityAttribute");
-        if (document is null) return null;
-        var root = document.RootElement;
-        var propertyCount = root.ValueKind == JsonValueKind.Object ? root.EnumerateObject().Count() : 0;
-        if (propertyCount is < 1 or > 9 ||
-            !root.TryGetProperty("id", out var idNode) || idNode.ValueKind != JsonValueKind.String ||
-            root.TryGetProperty("name", out var nameNode) && nameNode.ValueKind != JsonValueKind.String ||
-            root.EnumerateObject().Any(property => property.Name is not (
-                "id" or "name" or "signature" or "reified" or "nullableWitness" or "reflectedWitness" or NullableRepresentationFrame.MetadataKey or "signatureAllocation" or "constructorPrimary")) ||
-            root.TryGetProperty("constructorPrimary", out var primaryNode)
-                && primaryNode.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
-            root.TryGetProperty("signatureAllocation", out var allocationNode)
-                && allocationNode.ValueKind != JsonValueKind.True ||
-            root.TryGetProperty("signature", out var signatureNode) && signatureNode.ValueKind != JsonValueKind.Object ||
-            root.TryGetProperty("reified", out var reifiedNode) && reifiedNode.ValueKind != JsonValueKind.Array ||
-            root.TryGetProperty("nullableWitness", out var witnessNode)
-                && witnessNode.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("malformed [KotlinDeclarationIdentity] payload");
-        var id = idNode.GetString();
-        var name = nameNode.ValueKind == JsonValueKind.Undefined
-            ? _md.GetString(_md.GetMethodDefinition(methodHandle).Name)
-            : nameNode.GetString();
-        bool? constructorPrimary = root.TryGetProperty("constructorPrimary", out primaryNode) ? primaryNode.GetBoolean() : null;
-        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name))
-            throw new InvalidDataException("empty [KotlinDeclarationIdentity] payload");
-        NullableRepresentationFrame? nullableFrame = null;
-        if (root.TryGetProperty(NullableRepresentationFrame.MetadataKey, out var frameNode))
-        {
-            nullableFrame = NullableRepresentationFrame.Read(System.Text.Json.Nodes.JsonNode.Parse(frameNode.GetRawText())!);
-            if (nullableFrame.PhysicalArity != _md.GetMethodDefinition(methodHandle).GetGenericParameters().Count)
-                throw new InvalidDataException("Nullable representation frame disagrees with MethodDef generic arity");
-        }
-        var sourceArity = nullableFrame?.SourceArity ?? _md.GetMethodDefinition(methodHandle).GetGenericParameters().Count;
-        var reified = root.TryGetProperty("reified", out reifiedNode)
-            ? reifiedNode.EnumerateArray().Select(index => index.ValueKind == JsonValueKind.Number
-                && index.TryGetInt32(out var value) && value >= 0
-                ? value
-                : throw new InvalidDataException("malformed [KotlinDeclarationIdentity] reified index"))
-                .ToHashSet()
-            : new HashSet<int>();
-        if (reified.Any(index => index >= sourceArity))
-            throw new InvalidDataException("[KotlinDeclarationIdentity] reified index exceeds method generic arity");
-        var nullableWitness = root.TryGetProperty("nullableWitness", out witnessNode)
-            ? witnessNode.EnumerateArray().Select(index => index.ValueKind == JsonValueKind.Number
-                && index.TryGetInt32(out var value) && value >= 0
-                ? value
-                : throw new InvalidDataException(
-                    "malformed [KotlinDeclarationIdentity] nullable-witness index"))
-                .ToHashSet()
-            : new HashSet<int>();
-        if (nullableWitness.Any(index =>
-            index >= sourceArity))
-            throw new InvalidDataException(
-                "[KotlinDeclarationIdentity] nullable-witness index exceeds method generic arity");
-        if (!root.TryGetProperty("signature", out signatureNode))
-        {
-            if (nullableWitness.Count != 0 || nullableFrame is not null)
-                throw new InvalidDataException(
-                    "[KotlinDeclarationIdentity] nullable-witness indices require a semantic signature");
-            return new DeclarationIdentityCarrier(id, name, null, null, reified, nullableWitness, nullableFrame, constructorPrimary);
-        }
-        if (signatureNode.EnumerateObject().Count() != 2 ||
-            !signatureNode.TryGetProperty("params", out var paramsNode) || paramsNode.ValueKind != JsonValueKind.Array ||
-            !signatureNode.TryGetProperty("ret", out var retNode) || TypeNode.Read(retNode) is not { } returnType)
-            throw new InvalidDataException("malformed [KotlinDeclarationIdentity] semantic signature");
-        var parameters = paramsNode.EnumerateArray().Select(parameter =>
-            TypeNode.Read(parameter) ?? throw new InvalidDataException(
-                "malformed [KotlinDeclarationIdentity] semantic parameter type")).ToArray();
-        return new DeclarationIdentityCarrier(id, name, parameters, returnType, reified, nullableWitness, nullableFrame, constructorPrimary);
+        if (_attrs.DeclarationIdentity(methodHandle) is not { } identity) return null;
+        return new DeclarationIdentityCarrier(identity.Id,
+            identity.DistinctName ?? _md.GetString(_md.GetMethodDefinition(methodHandle).Name),
+            identity.Signature?.Parameters, identity.Signature?.ReturnType,
+            identity.Reified ?? [], identity.NullableWitness ?? [],
+            identity.NullableFrame, identity.ConstructorPrimary);
     }
 
     /// `isStatic` is the caller's, because the two call sites read it from different places: a CLASS member accessor
@@ -8259,7 +8193,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     public KType GetGenericMethodParameter(GenericContext genericContext, int index)
     {
         var variable = new TypeNode.Tv("method", index);
-        var frame = NullableFrameMetadata.MethodFrame(_md, _attrs, genericContext.Method);
+        var frame = NullableFrameMetadata.MethodFrame(_attrs, genericContext.Method);
         return FromTypeNode(frame?.SemanticVariable(variable) ?? variable);
     }
     public KType GetGenericTypeParameter(GenericContext genericContext, int index)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pin selected source-default identities and their exact inherited native MethodImpl obligations."""
-from carrier_inspection import metadata_record
+from carrier_inspection import metadata_attribute
 import json
 import sys
 
@@ -16,7 +16,7 @@ def objects(node):
 
 
 def carriers(method, name):
-    return [metadata_record(attribute["args"])
+    return [metadata_attribute(attribute, method)
             for attribute in method.get("attrs", [])
             if attribute.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 

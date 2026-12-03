@@ -22,8 +22,42 @@ internal static class DeclarationAnnotationInspector
         VerifyPhysical(reference);
         VerifyKlib(klib);
         if (referenceKlib != klib) VerifyKlib(referenceKlib);
+        VerifyWitnessSite(dll, klib);
         TypeVisibilityMetadataInspector.VerifyNativeInternal(dll, klib);
         TypeVisibilityMetadataInspector.VerifyNativeInternal(reference, referenceKlib);
+    }
+
+    internal static void VerifyWitnessSite(string dll, string klib)
+    {
+        const string name = "orderedWitnessCheck";
+        const string value = "before hidden witnesses";
+        using var pe = new PEReader(File.OpenRead(dll));
+        var md = pe.GetMetadataReader();
+        var method = md.MethodDefinitions.Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
+        var identity = new MetadataAttributes(md).DeclarationIdentity(method)!;
+        Check(identity.NullableWitness is [0, 1] && identity.ReflectedWitness is [1], "unexpected hidden witness frame");
+        var slots = md.GetMethodDefinition(method).GetParameters().Select(md.GetParameter)
+            .Where(parameter => parameter.SequenceNumber > 0).ToArray();
+        var source = slots.Single(parameter => parameter.SequenceNumber == 1);
+        var attr = source.GetCustomAttributes().Select(md.GetCustomAttribute).Single(row =>
+            row.Constructor.Kind == HandleKind.MethodDefinition &&
+            NativeSignatureReader.NominalLeaf(md, md.GetMethodDefinition((MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name ==
+                Package + ".DeclarationSite");
+        var blob = md.GetBlobReader(attr.Value);
+        Check(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == value, "incorrect physical annotation site");
+        Check(!SourceRecords(md).Where(record => record.DeclarationId == identity.Id).SelectMany(record => record.Sites)
+            .SelectMany(site => site.Annotations).Any(annotation => annotation.Classifier is { PackageName: Package, Name: "DeclarationSite" }),
+            "native annotation duplicated in the Kotlin delta");
+
+        using var archive = ZipFile.OpenRead(klib);
+        var fragment = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
+            .Select(entry => { using var stream = entry.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+            .Single(item => item.FqName == "roundtrip.suspendwitness");
+        var table = fragment.Strings.String;
+        var parameters = fragment.Package.Function.Single(function => table[function.Name] == name).ValueParameter;
+        Check(parameters.Count == 2 && table[parameters[0].Name] == "first", "witnesses changed the Kotlin argument list");
+        var restored = parameters[0].ParameterAnnotation.Single(a => Classifier(fragment, a.Id) == Package + ".DeclarationSite");
+        Check(table[restored.Argument.Single().Value.StringValue] == value, "annotation did not restore to its Kotlin parameter");
     }
 
     internal static void VerifyLinkedReferences(string dll, string klib)
@@ -429,7 +463,7 @@ internal static class DeclarationAnnotationInspector
         {
             var original = md.GetTypeDefinition(sourceBox).GetMethods()
                 .Single(method => md.GetString(md.GetMethodDefinition(method).Name) == physical);
-            var id = MethodFact(original, "KotlinDeclarationIdentityAttribute")["id"]!.GetValue<string>();
+            var id = new MetadataAttributes(md).DeclarationIdentity(original)!.Id;
             var link = md.GetTypeDefinition(carrierBox).GetMethods()
                 .Select(method => (Name: md.GetString(md.GetMethodDefinition(method).Name),
                     Handle: md.GetCustomAttributes(method).SingleOrDefault(handle => AttributeName(handle) == "KotlinSourceMethodAttribute")))
@@ -441,8 +475,6 @@ internal static class DeclarationAnnotationInspector
                 : link.Name != source && link.Payload["name"]?.GetValue<string>() == source,
                 $"{Path.GetFileName(path)}: incorrect source name delta for {source}");
         }
-        System.Text.Json.Nodes.JsonNode MethodFact(MethodDefinitionHandle method, string name) =>
-            ReadFact(md.GetCustomAttributes(method).Single(handle => AttributeName(handle) == name));
         System.Text.Json.Nodes.JsonNode ReadFact(CustomAttributeHandle handle)
         {
             var blob = md.GetBlobReader(md.GetCustomAttribute(handle).Value);

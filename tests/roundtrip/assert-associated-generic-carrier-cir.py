@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A same-named generic slot consumes the selected source ID without reopening its signature."""
-from carrier_inspection import metadata_record
+from carrier_inspection import metadata_attribute
 import json
 import sys
 from cir_operands import operand
@@ -19,7 +19,7 @@ def nodes(value):
 
 def payloads(method, name):
     return [decoded_types[id(attribute)] if name == "KotlinType"
-            else metadata_record(attribute["args"])
+            else metadata_attribute(attribute, method)
             for attribute in method.get("attrs", [])
             if attribute.get("attr", {}).get("name")
             == "DotKt.Runtime.CompilerServices." + name + "Attribute"]

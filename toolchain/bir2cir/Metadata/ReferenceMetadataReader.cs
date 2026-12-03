@@ -109,7 +109,6 @@ static class ReferenceMetadataReader
     const string KotlinPropertyAccessorAttr = "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute";
     const string KotlinSourceMethodAttr = "DotKt.Runtime.CompilerServices.KotlinSourceMethodAttribute";
     const string KotlinInnerConstructorFactoryAttr = "DotKt.Runtime.CompilerServices.KotlinInnerConstructorFactoryAttribute";
-    const string KotlinDeclarationIdentityAttr = "DotKt.Runtime.CompilerServices.KotlinDeclarationIdentityAttribute";
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
     const string KotlinExtensionCoreAttr = "DotKt.Runtime.CompilerServices.KotlinExtensionCoreAttribute";
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
@@ -971,9 +970,7 @@ static class ReferenceMetadataReader
             HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedConstructor, HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedMethod, HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(
-            KotlinDeclarationIdentityAttr,
-            HandleKind.MethodDefinition);
+        attrs.ValidateDeclarationIdentities();
         attrs.ValidateCarrierTargets(
             KotlinLateinitStateAttr,
             HandleKind.MethodDefinition);
@@ -1005,7 +1002,6 @@ static class ReferenceMetadataReader
                 using (attrs.CarrierDocument(method, KotlinPropertyAccessorAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinSourceMethodAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinInnerConstructorFactoryAttr)) { }
-                using (attrs.CarrierDocument(method, KotlinDeclarationIdentityAttr)) { }
             }
             foreach (var field in type.GetFields())
                 using (attrs.CarrierDocument(field, KotlinCompanionExtensionAttr)) { }
@@ -2073,89 +2069,29 @@ static class ReferenceMetadataReader
 
     internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
     {
-        var payload = CarrierJsonOf(declaration.GetCustomAttributesData(),
-            declaration.DeclaringType?.Assembly, KotlinDeclarationIdentityAttr) as JsonObject;
-        if (payload == null) return null;
-        return ParseDeclarationIdentityPayload(payload,
-            declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0, declaration.Name);
-    }
-
-    internal static DeclarationIdentityPayloadInfo ParseDeclarationIdentityPayload(JsonObject payload, int methodGenericArity,
-        string physicalName = null)
-    {
-        var name = physicalName;
-        if (payload.Count is < 1 or > 9 ||
-            payload["id"] is not JsonValue idValue || !idValue.TryGetValue<string>(out var id) ||
-            payload.ContainsKey("name") && (payload["name"] is not JsonValue nameValue || !nameValue.TryGetValue(out name))
-            || payload.Any(kv => kv.Key is not ("id" or "name" or "signature" or "reified" or "nullableWitness" or "reflectedWitness" or NullableRepresentationFrame.MetadataKey or DeclarationSignatureIdentity.AllocationMetadataKey or "constructorPrimary"))
-            || payload.ContainsKey("constructorPrimary") &&
-                (payload["constructorPrimary"] is not JsonValue primary || !primary.TryGetValue<bool>(out _))
-            || payload[DeclarationSignatureIdentity.AllocationMetadataKey] is JsonNode allocation
-                && (allocation is not JsonValue allocationValue || !allocationValue.TryGetValue<bool>(out var allocated) || !allocated)
-            || payload["signature"] is JsonNode signature && signature is not JsonObject
-            || payload["reified"] is JsonNode reifiedNode && reifiedNode is not JsonArray
-            || payload["nullableWitness"] is JsonNode witnessNode && witnessNode is not JsonArray
-            || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name))
-            throw new InvalidDataException(
-                $"malformed [KotlinDeclarationIdentity] payload: {payload.ToJsonString()}");
-        var nullableFrame = payload[NullableRepresentationFrame.MetadataKey] is JsonNode frameNode
-            ? ReadNullableFrame(frameNode, methodGenericArity) : null;
-        if (nullableFrame != null && payload["signature"] == null)
-            throw new InvalidDataException("Nullable representation frame requires original Kotlin signature");
-        var sourceArity = nullableFrame?.SourceArity ?? methodGenericArity;
-        var reified = payload["reified"] is JsonArray reifiedArray
-            ? reifiedArray.Select(node => node is JsonValue value && value.TryGetValue<int>(out var index) && index >= 0
-                ? index
-                : throw new InvalidDataException("malformed [KotlinDeclarationIdentity] reified index"))
-                .ToArray()
-            : Array.Empty<int>();
-        if (reified.Distinct().Count() != reified.Length)
-            throw new InvalidDataException("duplicate [KotlinDeclarationIdentity] reified index");
-        if (reified.Any(index => index >= sourceArity))
-            throw new InvalidDataException("[KotlinDeclarationIdentity] reified index exceeds method generic arity");
-        var nullableWitness = payload["nullableWitness"] is JsonArray witnessArray
-            ? witnessArray.Select(node => node is JsonValue value && value.TryGetValue<int>(out var index) && index >= 0
-                ? index
-                : throw new InvalidDataException(
-                    "malformed [KotlinDeclarationIdentity] nullable-witness index"))
-                .ToArray()
-            : Array.Empty<int>();
-        if (nullableWitness.Distinct().Count() != nullableWitness.Length)
-            throw new InvalidDataException("duplicate [KotlinDeclarationIdentity] nullable-witness index");
-        if (nullableWitness.Any(index => index >= sourceArity))
-            throw new InvalidDataException(
-                "[KotlinDeclarationIdentity] nullable-witness index exceeds method generic arity");
-        TypeNode[] semanticParams = null;
-        TypeNode semanticReturn = null;
-        if (payload["signature"] is JsonObject semanticSignature)
-        {
-            if (semanticSignature.Count != 2
-                || semanticSignature.Any(kv => kv.Key is not ("params" or "ret"))
-                || semanticSignature["params"] is not JsonArray parameters
-                || semanticSignature["ret"] is not JsonNode returnType)
-                throw new InvalidDataException(
-                    $"malformed [KotlinDeclarationIdentity] semantic signature: {semanticSignature.ToJsonString()}");
-            try
-            {
-                semanticParams = parameters.Select(parameter => parameter == null
-                        ? throw new FormatException("null parameter type")
-                        : TypeNode.Parse(parameter.ToJsonString()))
-                    .ToArray();
-                semanticReturn = TypeNode.Parse(returnType.ToJsonString());
-            }
-            catch (Exception ex) when (ex is FormatException or InvalidOperationException
-                or KeyNotFoundException or JsonException)
-            {
-                throw new InvalidDataException(
-                    $"malformed [KotlinDeclarationIdentity] semantic signature: {semanticSignature.ToJsonString()}", ex);
-            }
-        }
-        var reflected = payload["reflectedWitness"]?.AsArray().Select(index => index.GetValue<int>()).ToArray();
-        if (reflected != null && reflected.Except(nullableWitness).Any())
-            throw new InvalidDataException("Reflected type witness has no method argument");
-        return new DeclarationIdentityPayloadInfo(
-            id, name, semanticParams, semanticReturn, reified, nullableWitness, nullableFrame,
-            payload[DeclarationSignatureIdentity.AllocationMetadataKey]?.GetValue<bool>() == true, reflected);
+        var assembly = declaration.DeclaringType?.Assembly;
+        if (!IsDotKtEmittedAssembly(assembly)) return null;
+        var carriers = declaration.GetCustomAttributesData().Where(candidate =>
+            candidate.AttributeType.FullName == DeclarationIdentityCodec.AttributeName &&
+            candidate.AttributeType.Assembly == assembly &&
+            HasAttribute(candidate.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).Take(2).ToArray();
+        if (carriers.Length == 0) return null;
+        if (carriers.Length != 1) throw new InvalidDataException("duplicate trusted [KotlinDeclarationIdentity] carriers");
+        var carrier = carriers[0];
+        if (carrier.ConstructorArguments.Count != 2 || carrier.NamedArguments.Count != 0
+            || carrier.ConstructorArguments[0].ArgumentType.FullName != "System.String"
+            || carrier.ConstructorArguments[1].ArgumentType.FullName != "System.Byte[]"
+            || carrier.ConstructorArguments[0].Value is not string codec)
+            throw new InvalidDataException("expected (string, byte[]) [KotlinDeclarationIdentity] carrier");
+        byte[] content;
+        try { content = ReadByteArrayArg(carrier.ConstructorArguments[1]); }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or NullReferenceException)
+        { throw new InvalidDataException("malformed trusted [KotlinDeclarationIdentity] content", ex); }
+        var identity = DeclarationIdentityCodec.Decode(codec, content,
+            declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0, declaration.Name == ".ctor");
+        return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
+            identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
+            identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
     }
 
     internal static NullableRepresentationFrame ReadNullableFrame(JsonNode node, int physicalArity)

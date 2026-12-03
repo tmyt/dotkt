@@ -1,10 +1,16 @@
 package roundtrip.suspendwitness
 
 import kotlin.coroutines.*
+import kotlin.reflect.typeOf
+import roundtrip.annotationproperties.DeclarationSite
 
 suspend inline fun <A, reified T> importedTypeCheck(unused: A, item: Any?): Boolean = item is T
 
 suspend inline fun <A, reified T> witnessFreeCheck(unused: A): Boolean = true
+
+suspend inline fun <reified A, reified B> orderedWitnessCheck(
+    @DeclarationSite("before hidden witnesses") first: Any?, second: Any?,
+): Boolean = first is A && second is B && typeOf<B>().isMarkedNullable
 
 suspend inline fun <A, reified T> Any?.importedExtensionCheck(unused: A): Boolean = this is T
 
