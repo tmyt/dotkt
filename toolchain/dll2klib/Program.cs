@@ -736,7 +736,7 @@ internal sealed record InnerCatalogEntry(
     int[] SemanticArgumentOrder,
     string DefinitionPath);
 
-// A TypeRef does not carry custom attributes. Resolve KotlinInner only through the exact TypeDef in the complete
+// A TypeRef does not carry custom attributes. Resolve the captured inner width through the defining TypeDef in the
 // batch reference universe, keyed by assembly + arity-bearing metadata path. This lets assembly B re-export
 // A.Outer<T>.Inner<U> in a signature without leaking the CLR capture prefix into B's projected KLIB.
 internal sealed class InnerReferenceCatalog
@@ -4098,7 +4098,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         SignatureDecoder signatures,
         GenericContext context)
     {
-        // [KotlinValue] authenticates this as a DotKt value-class declaration. Its one
+        // The trusted Value flag identifies the source value-class declaration. Its one
         // declared instance field is the underlying value; static fields are unrelated
         // implementation details. Preserve the Kotlin property name independently of
         // constructor visibility/order so FIR need not reconstruct it from a projected

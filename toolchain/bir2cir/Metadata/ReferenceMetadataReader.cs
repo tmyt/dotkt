@@ -102,9 +102,6 @@ static class ReferenceMetadataReader
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
-    // The round-trip marker RoundtripMetadata stamps on every `value`/inline class. It REPLACES the old
-    // `kotlin.jvm.JvmInline` key: the 2.4.0 frontend no longer materializes @JvmInline into the IR (OptionalExpectation
-    // `expect` with no non-JVM actual), so value-ness now rides `mods.value` -> this synthetic attribute on the ref/rt DLL.
     const string RestrictsSuspensionAttr = "kotlin.coroutines.RestrictsSuspension";
 
     /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
@@ -578,8 +575,8 @@ static class ReferenceMetadataReader
                         IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
                     IndexCSharp14StaticExtensionMembers(type, ownerFqn, metadata, dotKtAuthored);
 
-                    // A source value class's single
-                    // instance backing field IS the erased value. Record that property's GETTER + the field's CLR conv
+                    // A source value class's single instance backing field is the erased value.
+                    // Record that property's getter and the field's CLR conversion
                     // token so the semantic property getter collapses to `conv(<recv>)`. NARROWED to EXACTLY ONE instance field
                     // — a value class has precisely one property/backing field, so requiring a single field picks the
                     // correct underlying type (and refuses to erase off an arbitrary FirstOrDefault if the shape is

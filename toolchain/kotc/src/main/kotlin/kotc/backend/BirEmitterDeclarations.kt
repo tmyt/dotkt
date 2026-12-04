@@ -583,8 +583,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 	val visibility = sourceVisOf(iface).takeUnless { it == "public" }
 	val ifaces = sourceInterfaceSuperTypes(iface)
 	// Round-trip class-nature facts (Kotlin, not CLR) as structured `mods` (spec §2.1): `fun interface` (SAM) and
-	// `sealed` — carried so a re-consuming Kotlin module can restore them (ilemit stamps [KotlinFunInterface]/
-	// [KotlinSealed]; a plain CLR interface loses both).
+	// `sealed` — carry these source modifiers so a re-consuming Kotlin module can restore them.
 	val mods = classModifiers(fnIface = iface.isFun, sealed = iface.modality == Modality.SEALED)
 	return BirInterfaceDefinition(typeName(iface), null, ifaces, staticFields, emptyList(), methods, allIfaceProps,
 		sourceAttributes(iface.annotations), semanticOwner = semanticOwner, vis = visibility, mods = mods,
@@ -2057,7 +2056,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	val semanticOwner = semanticTypeOwner(klass)
 	val outerTypeParamCount = if (captureEnclosingGenerics) liftedOwnerTps.size else innerEnclosingTypeParams(klass).size
 	// Round-trip: a Kotlin `sealed` class lowers to a CLR abstract class (loses the sealed modality) — carry the fact
-	// so a re-consuming Kotlin module restores `sealed` (ilemit stamps [KotlinSealed]). `value` (inline class) is
+	// so a re-consuming Kotlin module restores `sealed`. `value` (inline class) is
 	// likewise carried as a mod — the 2.4.0 frontend no longer surfaces its `@JvmInline` annotation, so this modifier
 	// is bir2cir's sole value-class signal for the erase-to-underlying lowering (see classModifiers).
 	val mods = classModifiers(

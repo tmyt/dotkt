@@ -110,7 +110,7 @@ sealed partial class ReferenceMetadataIndex
             || !TryReferenceTypeShapeValue(new TypeNode.Fqn(name), out var inner)
             || !TryReferenceTypeShapeValue(new TypeNode.Fqn(SourceHierarchyName(outerName)), out var outer))
             throw new InvalidOperationException($"Referenced inner type '{name}' has no declaring owner shape");
-        // KotlinInner owns capture membership even when there are no representation companions.
+        // The recorded inner width owns capture membership even without representation companions.
         // Recurse through its declared owner to preserve multi-level [own..., outer...] ordering.
         var enclosing = SourceHierarchyFrame(outerName)
             ?? new NullableRepresentationFrame(outer.TypeParamCount, Array.Empty<int>());

@@ -150,9 +150,10 @@ Provenance says which carriers may be trusted, not which signatures use the
 Kotlin ABI. A normal Kotlin TypeDef carries the authored role in `[KotlinTypeMetadata]`
 in both the reference and implementation DLL. Generated implementation
 TypeDefs carry a distinct role so their internal ABI is not inferred from an
-ordinary user-visible CLR attribute. Other flags are independent of the role;
-their presence alone does not confer Kotlin ABI ownership.
-Representations and file facades retain their specific identity facts.
+ordinary user-visible CLR attribute. The flags are independent of the role:
+`ConstructedDispatch` explicitly denotes a physical Kotlin ABI view even if
+the role is absent. Other flags alone do not confer ownership. Representations
+and file facades retain their specific identity facts.
 `@ClrClass` declarations publish only ordinary CLR metadata. Both readers use
 the declaration that owns a signature to choose its projection, so a CLR
 property of type `IList<T>` is not restored as a Kotlin collection merely
