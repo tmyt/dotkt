@@ -181,7 +181,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
 
     static Type TryType(Assembly assembly, string name)
     {
-        try { return assembly.GetType(name, throwOnError: false); }
+        try { return ExactReferenceTypeName.Find(assembly, name); }
         catch { return null; }
     }
 

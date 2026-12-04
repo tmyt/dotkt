@@ -65,7 +65,7 @@ sealed class TargetReferenceUniverse : IDisposable
         foreach (var assembly in _typeCandidates.For(fullName))
         {
             Type type;
-            try { type = assembly.GetType(fullName, throwOnError: false, ignoreCase: false); }
+            try { type = ExactReferenceTypeName.Find(assembly, fullName); }
             catch (Exception ex)
             {
                 throw new InvalidOperationException(
@@ -131,7 +131,7 @@ sealed class TargetReferenceUniverse : IDisposable
             throw new InvalidOperationException(
                 $"target assembly owner '{assemblyName}' for type '{fullName}' matched {assemblies.Length} compile references");
         Type type;
-        try { type = assemblies[0].GetType(fullName, throwOnError: false, ignoreCase: false); }
+        try { type = ExactReferenceTypeName.Find(assemblies[0], fullName); }
         catch (Exception ex)
         {
             throw new InvalidOperationException(

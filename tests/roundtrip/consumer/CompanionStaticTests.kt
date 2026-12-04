@@ -180,6 +180,8 @@ class CompanionStaticRoundtripTests {
         assertEquals("real-companion", Counter.label)
         assertTrue(Counter.Companion === Counter.Companion)
         assertFalse(Counter.label == Counter.TAG)
+        assertEquals(42, ` ExactCompanionOwner`.value())
+        assertEquals(17, ExactCompanionOwner.value())
     }
 
     @TestAttribute
