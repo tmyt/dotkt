@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
 - Preserve context function types on `@ClrField` declarations across DLLs (#2214).
 - Preserve whitespace in CLR type names when calling companions across DLLs (#2237).
 - Consolidate projected invocation plans and exact inner-constructor links into member metadata without changing CLR calls or Kotlin imports (#2228).

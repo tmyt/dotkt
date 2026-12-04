@@ -30,7 +30,7 @@ static class ReflectedKotlinType
     static readonly TypeNode String = new TypeNode.Fqn("kotlin.String"), Boolean = new TypeNode.Fqn("kotlin.Boolean"),
         Classifier = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.reflect.KClassifier")),
         KType = new TypeNode.Fqn("kotlin.reflect.KType"), Projection = new TypeNode.Fqn("kotlin.reflect.KTypeProjection");
-    internal static BirFileDeclaration Apply(BirFileDeclaration root, SourceHelperBinder helpers)
+    internal static BirFileDeclaration Apply(BirFileDeclaration root, SourceHelperBinder helpers, ReferenceMetadataIndex references)
     {
         BirGraphValue Lower(BirGraphValue node)
         {
@@ -41,7 +41,7 @@ static class ReflectedKotlinType
             });
             if (node is BirClassReference { Type.Value: TypeNode.Fn { Reflective: true, Suspend: false } } literal)
                 literal.Type = ReflectiveCallableClassifier();
-            if (node is BirClassReference reference) BindKnownLiteral(reference);
+            if (node is BirClassReference reference) BindKnownLiteral(reference, references);
             return node switch {
                 BirReflectedParameter parameter => (BirGraphValue)Declared(parameter, helpers, value => value),
                 BirReflectedType reflected => (BirGraphValue)Value(reflected.Operand.Value, helpers,
@@ -54,13 +54,22 @@ static class ReflectedKotlinType
 
     // Defaults and inline bodies may acquire their source type in the consumer.
     // Physical typeof operands never carry this source-literal fact.
-    internal static void BindKnownLiteral(BirClassReference reference)
+    internal static void BindKnownLiteral(BirClassReference reference, ReferenceMetadataIndex references)
     {
         if (!reference.ReifiedLiteral.HasValue || KotlinTypeWitness.Variable(reference.Type.Value) != null) return;
         if (CollectionLiteral(reference.Type.Value) is { } token) {
             reference.Type = token;
             reference.ReifiedLiteral = default;
-        } else if (!reference.ReifiedLiteral.Value) reference.ReifiedLiteral = default;
+        }
+        else if (!reference.ReifiedLiteral.Value)
+        {
+            // An authored CLR generic class literal denotes the open declaration,
+            // not the physical storage for a value with star-projected arguments.
+            if (reference.DeclaringAssembly.OrDefault() is { } assembly && reference.Type.Value is TypeNode.Fqn classifier)
+                reference.Type = references.OpenNativeClassLiteral(classifier, assembly);
+            reference.DeclaringAssembly = default;
+            reference.ReifiedLiteral = default;
+        }
     }
 
     internal static IBirExpression[] Projections(BirReflectedType reflected, SourceHelperBinder helpers,

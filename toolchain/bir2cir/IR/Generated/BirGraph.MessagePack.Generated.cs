@@ -21252,14 +21252,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         ulong seen = 0;
         OptionalField<TypeNode> field0 = default;
         OptionalField<bool> field1 = default;
-        OptionalField<TypeNode> field2 = default;
-        OptionalField<bool> field3 = default;
+        OptionalField<string> field2 = default;
+        OptionalField<TypeNode> field3 = default;
         OptionalField<bool> field4 = default;
+        OptionalField<bool> field5 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "classRef") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 6); if (IrMessagePack.ReadString(ref reader) != "classRef") throw new FormatException(); break;
                 case "type":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
@@ -21268,17 +21269,21 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "suspendFnTypePre":
+                case "declaringAssembly":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "suspendFnTypePre":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
                 case "kotlinClassifierRef":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "definitionToken":
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "definitionToken":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 default: throw new FormatException();
             }
@@ -21288,16 +21293,17 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         {
             Type = field0,
             ReifiedLiteral = field1,
-            SuspendFnTypePre = field2,
-            KotlinClassifierRef = field3,
-            DefinitionToken = field4,
+            DeclaringAssembly = field2,
+            SuspendFnTypePre = field3,
+            KotlinClassifierRef = field4,
+            DefinitionToken = field5,
         };
     }
 
     internal static void WriteBirClassReference(ref MessagePackWriter writer, BirClassReference value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.ReifiedLiteral.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.KotlinClassifierRef.IsPresent ? 1 : 0) + (value.DefinitionToken.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Type.IsPresent ? 1 : 0) + (value.ReifiedLiteral.IsPresent ? 1 : 0) + (value.DeclaringAssembly.IsPresent ? 1 : 0) + (value.SuspendFnTypePre.IsPresent ? 1 : 0) + (value.KotlinClassifierRef.IsPresent ? 1 : 0) + (value.DefinitionToken.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("classRef");
         if (value.Type.IsPresent)
@@ -21316,6 +21322,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 writer.Write(value.ReifiedLiteral.Value);
+            }
+        }
+        if (value.DeclaringAssembly.IsPresent)
+        {
+            writer.Write("declaringAssembly");
+            if (value.DeclaringAssembly.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.DeclaringAssembly.Value);
             }
         }
         if (value.SuspendFnTypePre.IsPresent)

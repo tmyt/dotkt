@@ -1421,6 +1421,10 @@ class V:
                         self.err(f, p, "externalMember belongs to a BIR member call and must be consumed before CIR")
                     self.external_member_binding(f, p, val)
                     continue
+                if key == "declaringAssembly":
+                    if not f.endswith(".bir.json") or o.get("k") != "classRef" or not isinstance(val, str) or not val:
+                        self.err(f, p, "declaringAssembly must be a non-empty scope on a BIR class literal")
+                    continue
                 if key == "defaultBir":
                     if (not f.endswith(".bir.json") or not isinstance(val, dict)
                             or set(val) != {"index", "body"}

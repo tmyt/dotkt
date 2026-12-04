@@ -14,3 +14,18 @@ public sealed class NativeAnnotationArgumentsAttribute(AnnotationChoice choice) 
     public AnnotationChoice Choice { get; } = choice;
     public byte[] Bytes { get; set; } = [];
 }
+
+public static class NativeClassLiteralProbe
+{
+    public static bool MatchesDefinitions(object framework, object user, object nested, object local, object current) =>
+        ReferenceEquals(framework, typeof(System.Collections.Generic.List<>)) &&
+        ReferenceEquals(user, typeof(InheritedGenericOwners.GenericBridge<>)) &&
+        ReferenceEquals(nested, typeof(NativeLiteralOuter<>.Leaf)) &&
+        local is Type localType && current is Type currentType && localType.Assembly == currentType.Assembly;
+}
+
+public class NativeLiteralOuter<T>
+{
+    public class Leaf { }
+    internal class Leaf<U> { }
+}
