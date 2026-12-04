@@ -112,6 +112,12 @@ static partial class RoundtripMetadata
         {
             foreach (var field in fields)
             {
+                // A direct immutable static field is initialized by its own file type's .cctor.
+                // ReadOnly alone also describes a var with a restricted setter and cannot prove this.
+                if (topLevel && field.Static.OrDefault() && field.StorageReadOnly.OrDefault()
+                    && field.Init.HasValue && !field.Constant.IsPresent && !field.Const.OrDefault())
+                    field.InitOnly = true;
+                field.StorageReadOnly = default;
                 if (!field.RoundtripMetadataPending.OrDefault()) continue;
                 field.RoundtripMetadataPending = default;
                 if (runtimeMode)
@@ -124,7 +130,7 @@ static partial class RoundtripMetadata
                 var attributes = field.Attrs;
                 field.NullableGeneric = default;
                 field.KotlinType = default;
-                if ((!topLevel || field.CompanionReceiver.HasValue) && field.ReadOnly.OrDefault()
+                if (field.ReadOnly.OrDefault()
                     && field.Vis.OrDefault() is (null or "public" or "protected" or "protectedInternal")
                     && !field.InitOnly.OrDefault() && !field.Constant.IsPresent)
                     field.RoundtripMemberFlags = (int)MemberFlags.ReadOnly;

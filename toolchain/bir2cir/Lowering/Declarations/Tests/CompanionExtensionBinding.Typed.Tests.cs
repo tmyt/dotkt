@@ -25,7 +25,7 @@ static partial class CompanionExtensionBinding
         var field = new BirFieldDeclaration {
             Name = "state", Type = integer, Init = initializer, CompanionReceiver = receiver,
             CompanionSourceName = "state", CompanionMemberKind = "field", CompanionPropertyMutable = true,
-            CompanionSetterVisibility = "private", CompanionStorageReadOnly = false,
+            CompanionSetterVisibility = "private", StorageReadOnly = false,
             CompanionGetterDeclarationId = "state-get", CompanionSetterDeclarationId = "state-set", Vis = "public",
         };
         var read = new BirExpressionStatement { Expr = new BirStaticFieldGet {

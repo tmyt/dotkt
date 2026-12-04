@@ -5394,7 +5394,7 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 17);
                     field17 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "companionStorageReadOnly":
+                case "storageReadOnly":
                     Seen(ref seen, 1UL << 18);
                     field18 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
@@ -5506,7 +5506,7 @@ internal static partial class BirGraphJson
             CompanionMemberKind = field15,
             CompanionSourceName = field16,
             CompanionPropertyMutable = field17,
-            CompanionStorageReadOnly = field18,
+            StorageReadOnly = field18,
             CompanionSetterVisibility = field19,
             CompanionGetterExplicitClrName = field20,
             CompanionSetterExplicitClrName = field21,

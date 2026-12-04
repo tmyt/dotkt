@@ -1121,7 +1121,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				companionReceiver = companionReceiver, companionMemberKind = companionReceiver?.let { "field" },
 				companionSourceName = companionReceiver?.let { p.name.asString() },
 				companionPropertyMutable = companionReceiver?.let { p.isVar },
-				companionStorageReadOnly = companionReceiver?.let { !p.isVar || p.isDelegated },
+				storageReadOnly = if (companionReceiver != null) !p.isVar || p.isDelegated
+					else true.takeIf { isClrField(p) && !p.isVar && bf.isFinal && !routed && !p.isDelegated },
 				companionSetterVisibility = if (companionReceiver != null && p.isVar) p.setter?.let { visOf(it) } ?: visOf(p) else null,
 				companionGetterExplicitClrName = getterExplicitName, companionSetterExplicitClrName = setterExplicitName,
 				companionGetterDeclarationId = getterId, companionSetterDeclarationId = setterId,

@@ -1195,12 +1195,12 @@ class V:
                 for companion_key in ("kotlinCompanion", "companionCaptureOwner", "externalCompanionOwner",
                                       "companionReceiver", "companionSourceName", "companionMemberKind",
                                       "companionPropertyMutable", "companionSetterVisibility",
-                                      "companionStorageReadOnly", "companionGetterExplicitClrName",
+                                      "companionGetterExplicitClrName",
                                       "companionSetterExplicitClrName", "companionGetterDeclarationId",
                                       "companionSetterDeclarationId"):
                     if companion_key in o:
                         self.err(f, path, f"{companion_key} is a BIR companion fact and must be consumed before CIR")
-                for property_key in ("propertyName", "propertyAccessor", "propertyAssociation", "kotlinAccessors",
+                for property_key in ("propertyName", "propertyAccessor", "propertyAssociation", "kotlinAccessors", "storageReadOnly",
                                      "kotlinPropertyAccessorCarrier", "physicalSlotBridge",
                                      "inheritedImplementation", "inheritedDefaultAccessors",
                                      "inheritedDefaultMethods", "inheritedClassMethods"):
