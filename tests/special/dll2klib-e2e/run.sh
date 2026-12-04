@@ -317,7 +317,7 @@ for consumer_klib in "$OUT/consumer-klib"/*.klib; do
 done
 
 # The only classpath metadata for Probe.Widget is the packed KLIB.
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" \
+"$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
 	-no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/bir"
 grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
@@ -503,14 +503,15 @@ cp "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll" "$OUT/conversi
 	|| die "return-only conversion selection changed"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/conversion-il/ConversionShapesConsumer.dll" "$OUT/conversion-il/ConversionShapes.dll"
 
-dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$compile_refs" "$OUT/bir/consumer.bir.json"
+dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$compile_refs" \
+	"$OUT/bir/consumer.bir.json" "$OUT/bir/ClosedKotlinSlots.bir.json"
 grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"
 dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-	"$OUT/cir/consumer.cir.json"
+	"$OUT/cir/consumer.cir.json" "$OUT/cir/ClosedKotlinSlots.cir.json"
 write_runtimeconfig "$OUT/il" Consumer
 cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/il/"
 
@@ -531,6 +532,18 @@ grep -q '"k": "clrStatic"' "$OUT/cir/consumer.cir.json" \
 if grep -q '"_resolvedMethodTypeParams"' "$OUT/cir/consumer.cir.json"; then
 	die "bir2cir leaked its resolved-method constraint carrier into CIR"
 fi
+
+# An explicit implementation can be callable through its interface even when the independent KLIB slot is wrong.
+# Inspect that declaration's logical types directly, rather than testing only Kotlin call resolution.
+closed_slots="$OUT/ClosedKotlinSlots.dll"
+dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" --closed-kotlin-slots \
+	"$OUT/il/Consumer.dll" "$STDLIB_RT_DLL" "$DOTNET_REFPACK_DIR" "$closed_slots"
+mapfile -t closed_slot_refs < "$OUT/consumer-references.rsp"
+printf '%s\n' "${closed_slot_refs[@]}" "$STDLIB_RT_DLL" "$OUT/il/Consumer.dll" "$closed_slots" \
+	> "$OUT/closed-slot-references.rsp"
+dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/closed-slot-references.rsp"
+dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
+	--closed-kotlin-slots "$OUT/consumer-klib/ClosedKotlinSlots.klib"
 
 bash "$ROOT/tests/special/dll2klib-e2e/verify-ir.sh" "$OUT"
 

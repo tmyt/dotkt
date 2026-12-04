@@ -2441,7 +2441,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     getter.Declaration,
                     method,
                     SubstituteTypeParameters(signature.ReturnType, getter.InterfaceArguments),
-                    getter.Signatures);
+                    getter.Signatures, ownerArguments: getter.InterfaceArguments);
             }
             else
             {
@@ -2455,7 +2455,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         setter.Reader.GetParameter(handle).SequenceNumber == signature.ParameterTypes.Length),
                     SubstituteTypeParameters(signature.ParameterTypes[^1], setter.InterfaceArguments),
                     setter.Declaration,
-                    setter.Signatures);
+                    setter.Signatures, ownerArguments: setter.InterfaceArguments);
             }
             var inheritedVisibleMember = !propertyNames.Contains(propertyName)
                 ? InheritedVisibleClassMember(def, propertyName, names, signatures, typeContext)
@@ -2576,7 +2576,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 parameterHandle,
                 physicalHandler,
                 inherited.Declaration,
-                inherited.Signatures);
+                inherited.Signatures, ownerArguments: inherited.InterfaceArguments);
             var eventType = inherited.Signatures.NamedType("kotlin.clr.ClrEvent");
             eventType.Argument.Add(new KType.Types.Argument
             {
@@ -3317,7 +3317,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         MethodDefinitionHandle methodHandle,
         MethodDefinition method,
         KType physical,
-        SignatureDecoder signatures, IReadOnlySet<int>? valueOwnerParameters = null)
+        SignatureDecoder signatures, IReadOnlySet<int>? valueOwnerParameters = null,
+        ImmutableArray<KType> ownerArguments = default)
     {
         var returnHandle = method.GetParameters()
             .FirstOrDefault(handle => reader.GetParameter(handle).SequenceNumber == 0);
@@ -3328,7 +3329,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             physical,
             methodHandle,
             signatures,
-            flowContract: true, valueOwnerParameters: valueOwnerParameters);
+            flowContract: true, valueOwnerParameters: valueOwnerParameters, ownerArguments: ownerArguments);
     }
 
     private IEnumerable<ValueParameter> InheritedParameters(
@@ -3339,7 +3340,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures,
         ImmutableArray<KType> substitutedDeclarationTypes = default,
-        ImmutableArray<SignatureDecoder> argumentSignatures = default, IReadOnlySet<int>? valueOwnerParameters = null)
+        ImmutableArray<SignatureDecoder> argumentSignatures = default, IReadOnlySet<int>? valueOwnerParameters = null,
+        ImmutableArray<KType> ownerArguments = default)
     {
         var rows = method.GetParameters()
             .Select(handle => (Handle: handle, Row: reader.GetParameter(handle)))
@@ -3370,7 +3372,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             var name = entry.Row.Name.IsNil ? $"arg{i}" : reader.GetString(entry.Row.Name);
             var type = ProjectInheritedType(
                 reader, entry.Handle, types[i], methodHandle, signatures,
-                outerNullabilityOnly: outerNullabilityOnly, argumentSignatures: argumentDecoder, valueOwnerParameters: valueOwnerParameters);
+                outerNullabilityOnly: outerNullabilityOnly, argumentSignatures: argumentDecoder,
+                valueOwnerParameters: valueOwnerParameters, ownerArguments: ownerArguments);
             var value = new ValueParameter
             {
                 Name = names.String(string.IsNullOrEmpty(name) ? $"arg{i}" : name),
@@ -3422,7 +3425,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ? SubstituteTypeParameters(
                     ProjectSemanticReturn(reader, declaration, suspendReturn, inherited.Signatures), inherited.InterfaceArguments)
                 : ProjectInheritedReturn(
-                    reader, declarationHandle, declaration, returnType, inherited.Signatures, valueOwnerParameters),
+                    reader, declarationHandle, declaration, returnType, inherited.Signatures, valueOwnerParameters,
+                    inherited.InterfaceArguments),
             ValueParameter = {
                 InheritedParameters(
                     reader,
@@ -3432,7 +3436,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     names,
                     inherited.Signatures,
                     !argumentSignatures.IsDefault ? signature.ParameterTypes : default,
-                    argumentSignatures, valueOwnerParameters)
+                    argumentSignatures, valueOwnerParameters, inherited.InterfaceArguments)
             },
         };
         AddInheritedMethodTypeParameters(
@@ -3462,11 +3466,13 @@ internal sealed partial class AssemblyScanner : IDisposable
         bool flowContract = false,
         bool outerNullabilityOnly = false,
         SignatureDecoder? argumentSignatures = null,
-        bool preserveDecodedNullable = false, IReadOnlySet<int>? valueOwnerParameters = null)
+        bool preserveDecodedNullable = false, IReadOnlySet<int>? valueOwnerParameters = null,
+        ImmutableArray<KType> ownerArguments = default)
     {
         var attrs = signatures.Attributes;
         return ProjectSlot(attrs, slot, physical, NullableContext(reader, attrs, contextOwner), signatures,
-            flowContract, outerNullabilityOnly, argumentSignatures, preserveDecodedNullable, valueOwnerParameters);
+            flowContract, outerNullabilityOnly, argumentSignatures, preserveDecodedNullable, valueOwnerParameters,
+            ownerArguments);
     }
 
     private void AddInheritedMethodTypeParameters(
@@ -6408,7 +6414,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private static KType ProjectSlot(MetadataAttributes attrs, EntityHandle slot, KType physical, byte contextByte,
         SignatureDecoder signatures, bool flowContract, bool outerNullabilityOnly = false,
         SignatureDecoder? argumentSignatures = null, bool preserveDecodedNullable = false,
-        IReadOnlySet<int>? valueOwnerParameters = null)
+        IReadOnlySet<int>? valueOwnerParameters = null, ImmutableArray<KType> ownerArguments = default)
     {
         var facts = attrs.Slot(slot);
         var result = facts switch
@@ -6438,6 +6444,10 @@ internal sealed partial class AssemblyScanner : IDisposable
             _ when outerNullabilityOnly => (argumentSignatures ?? signatures).ApplyOuterNullability(result, bytes, contextByte, valueOwnerParameters),
             _ => signatures.ApplyNullability(result, bytes, contextByte, preserveDecodedNullable, valueOwnerParameters),
         };
+        // A Kotlin type override is decoded in its declaring owner's frame. The physical fallback
+        // has already been closed by the caller; substituting it again could capture a caller variable.
+        if (!ownerArguments.IsDefaultOrEmpty && facts is ({ Exact: not null } or { SuspendFunction: not null } or { Erased: not null }))
+            result = SubstituteTypeParameters(result, ownerArguments);
         if (flowContract && attrs.Has(slot, MetadataAttributes.MaybeNull, requireTrust: false))
             result = signatures.AsPlatform(result);
         else if (flowContract && attrs.Has(slot, MetadataAttributes.NotNull, requireTrust: false))

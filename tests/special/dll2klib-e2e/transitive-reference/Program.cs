@@ -1,6 +1,36 @@
 using System.Reflection;
 using System.Reflection.Emit;
 
+if (args is ["--closed-kotlin-slots", var contract, var kotlinRuntime, var refPack, var destination])
+{
+    using var context = new MetadataLoadContext(new PathAssemblyResolver(
+        Directory.EnumerateFiles(refPack, "*.dll").Concat([contract, kotlinRuntime])), "System.Runtime");
+    var core = context.CoreAssembly!;
+    var face = context.LoadFromAssemblyPath(contract).GetType("slotcontract.Bound`1", throwOnError: true)!
+        .MakeGenericType(core.GetType("System.String", throwOnError: true)!);
+    var fixture = new PersistedAssemblyBuilder(new AssemblyName("ClosedKotlinSlots"), core);
+    var explicitType = fixture.DefineDynamicModule("ClosedKotlinSlots")
+        .DefineType("slotcontract.foreign.Explicit", TypeAttributes.Public);
+    explicitType.DefineDefaultConstructor(MethodAttributes.Public);
+    explicitType.AddInterfaceImplementation(face);
+    // Bind the actual MethodImpl declarations, including the producer's generated carrier slots.
+    var ordinal = 0;
+    foreach (var slot in face.GetInterfaces().Prepend(face).SelectMany(owner => owner.GetMethods()))
+    {
+        var parameters = slot.GetParameters();
+        var body = explicitType.DefineMethod("Slot" + ordinal++, MethodAttributes.Private | MethodAttributes.Virtual |
+            MethodAttributes.Final | MethodAttributes.HideBySig | MethodAttributes.NewSlot,
+            slot.ReturnType, parameters.Select(parameter => parameter.ParameterType).ToArray());
+        var bodyIl = body.GetILGenerator();
+        bodyIl.Emit(parameters.Length == 0 ? OpCodes.Ldnull : OpCodes.Ldarg_1);
+        bodyIl.Emit(OpCodes.Ret);
+        explicitType.DefineMethodOverride(body, slot);
+    }
+    explicitType.CreateType();
+    fixture.Save(destination);
+    return;
+}
+
 var output = Path.GetFullPath(args[0]);
 var assembly = new PersistedAssemblyBuilder(
     new AssemblyName("TransitiveSlotProbe"),
