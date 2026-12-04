@@ -109,7 +109,10 @@ static partial class CompanionExtensionBinding
             field.AnnotationBackingGetter = field.CompanionGetterDeclarationId;
             field.AnnotationBackingRole = "field";
         }
-        if (isConst || field.Lateinit.OrDefault()) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
+        // Lateinit and the state query belong to the selected getter. A
+        // storage edge is needed only to read a native constant or, later,
+        // to recover native annotations from the relocated field.
+        if (isConst) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
         if (mutable) parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
             new BirExpressionStatement { Expr = new BirStaticFieldSet {
                 OwnerType = new TypeNode.Fqn(owner), Name = backing, Value = new BirLocal { Name = "value" },

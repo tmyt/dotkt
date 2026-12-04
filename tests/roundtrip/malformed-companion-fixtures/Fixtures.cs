@@ -41,7 +41,7 @@ namespace DotKt.Runtime.CompilerServices
 #endif
     )]
 #endif
-    public sealed class KotlinCompanionExtensionAttribute(string version, byte[] content) : Attribute
+    public sealed class KotlinMemberMetadataAttribute(string version, byte[] content) : Attribute
     {
         public string Version { get; } = version;
         public byte[] Content { get; } = content;
@@ -57,14 +57,14 @@ namespace DotKt.Runtime.CompilerServices
 namespace Fixture
 {
 #if COMPANION_EXTENSION_WRONG_TARGET
-    [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
+    [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
             128
         })]
     public sealed class WrongCompanionExtensionTarget;
 #elif COMPANION_EXTENSION_PROPERTY_TARGET
     public sealed class WrongCompanionExtensionPropertyTarget
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
             128
         })]
         public static int Value => 1;
@@ -75,13 +75,13 @@ namespace Fixture
     [DotKt.Runtime.CompilerServices.KotlinFileClass]
     public sealed class FileFacade
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
 #if SPECIAL_NAME_COMPANION_EXTENSION
-            131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
+            129,8,131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
             109,101,173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,
             101,163,98,97,100,164,107,105,110,100,163,103,101,116
 #else
-            131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
+            129,8,131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
             109,101,173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,
             101,163,98,97,100,164,107,105,110,100,168,102,117,110,99,116,105,111,110
 #endif
@@ -99,8 +99,8 @@ namespace Fixture
 #elif NON_FILE_COMPANION_EXTENSION_METHOD
     public sealed class Owner
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
-            131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
+            129,8,131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
             109,101,173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,
             101,163,98,97,100,164,107,105,110,100,168,102,117,110,99,116,105,111,110
         })]
@@ -112,8 +112,8 @@ namespace Fixture
     [DotKt.Runtime.CompilerServices.KotlinFileClass]
     public sealed class FileFacade
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
-            131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
+            129,8,131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
             109,101,173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,
             101,163,98,97,100,164,107,105,110,100,168,102,117,110,99,116,105,111,110
         })]
@@ -129,8 +129,8 @@ namespace Fixture
     [DotKt.Runtime.CompilerServices.KotlinFileClass]
     public sealed class FileFacade
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
-            131,168,114,101,99,101,105,118,101,114,131,161,116,163,102,113,110,164,110,97,
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
+            129,8,131,168,114,101,99,101,105,118,101,114,131,161,116,163,102,113,110,164,110,97,
             109,101,173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,97,114,103,
             115,145,130,161,116,163,102,113,110,164,110,97,109,101,173,107,111,116,108,105,
             110,46,83,116,114,105,110,103,164,110,97,109,101,163,98,97,100,164,107,105,
@@ -138,11 +138,19 @@ namespace Fixture
         })]
         public static int Bad() => 1;
     }
+#elif DETACHED_PARTIAL_PROPERTY_MEMBER
+    public sealed class Owner
+    {
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
+            0x81, 0x05, 0x81, 0xa4, (byte)'n', (byte)'a', (byte)'m', (byte)'e', 0xa1, (byte)'p'
+        })]
+        private static int Detached() => 1;
+    }
 #elif MALFORMED_PRIVATE_COMPANION_EXTENSION
     [DotKt.Runtime.CompilerServices.KotlinFileClass]
     public sealed class FileFacade
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
             128
         })]
         private static int Bad() => 1;
@@ -153,8 +161,8 @@ namespace Fixture
     [DotKt.Runtime.CompilerServices.KotlinFileClass]
     public sealed class FileFacade
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
-            131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
+            129,8,131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
             109,101,173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,
             101,163,98,97,100,164,107,105,110,100,168,102,117,110,99,116,105,111,110
         })]
@@ -166,8 +174,8 @@ namespace Fixture
     [DotKt.Runtime.CompilerServices.KotlinFileClass]
     public sealed class FileFacade
     {
-        [DotKt.Runtime.CompilerServices.KotlinCompanionExtension("bir-msgpack/1", new byte[] {
-            131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
+        [DotKt.Runtime.CompilerServices.KotlinMemberMetadata("bir-msgpack/1", new byte[] {
+            129,8,131,168,114,101,99,101,105,118,101,114,130,161,116,163,102,113,110,164,110,97,
             109,101,173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,
             101,163,98,97,100,164,107,105,110,100,165,102,105,101,108,100
         })]

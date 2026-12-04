@@ -255,7 +255,7 @@ STR_OK = {
     "companionReceiver",                         # #382: the Kotlin type a COMPANION EXTENSION (`companion fun C.f()`)
                                                  # is associated with, stashed by kotc as a canonical-JSON string so the
                                                  # CLR type-lowering passes leave the KOTLIN identity untouched.
-                                                 # RoundtripMetadata carrier-encodes it into [KotlinCompanionExtension]
+                                                 # RoundtripMetadata preserves it in the residual companion-extension field
                                                  # for dll2klib. A payload, NOT a value-type slot.
     "companionSourceName", "companionMemberKind", # #382: BIR-only source declaration identity and explicit
                                                  # function/get/set/field role. bir2cir selects a collision-free physical

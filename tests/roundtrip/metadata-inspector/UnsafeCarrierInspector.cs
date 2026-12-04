@@ -12,6 +12,13 @@ static class UnsafeCarrierInspector
 {
     const string Prefix = "DotKt.Runtime.CompilerServices.";
 
+    internal static (string Name, string Kind)? PropertyRole(MetadataAttributes attributes, MethodDefinitionHandle method)
+    {
+        if (attributes.Member(method)?.Accessor is { } source)
+            return (source.Name!, source.Kind!);
+        return attributes.NativePropertyAccessor(method) is { } native ? (native.Name, native.Kind) : null;
+    }
+
     public static void Verify(string consumerPath, string producerPath)
     {
         using var consumerStream = File.OpenRead(consumerPath);
@@ -94,22 +101,14 @@ static class UnsafeCarrierInspector
             var getter = property.GetAccessors().Getter;
             Require(!getter.IsNil, name + ": private source property lost its MethodSemantics getter");
             var propertySlots = producer.GetTypeDefinition(Carrier(name)).GetMethods()
-                .Select(handle => Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinPropertyAccessor"))
-                .Where(fact => fact?.GetProperty("name").GetString() == "secret").Select(fact => fact!.Value).ToArray();
-            Require(propertySlots.Length == 1 && propertySlots[0].GetProperty("kind").GetString() == "get",
-                name + ": private readonly property has an ambiguous carrier association");
-            var association = propertySlots[0].GetProperty("association").GetString();
-            Require(!string.IsNullOrEmpty(association) && producer.GetTypeDefinition(Carrier(name)).GetMethods()
-                .Count(handle => Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinPropertyAccessor")?
-                    .GetProperty("association").GetString() == association) == 1,
-                name + ": carrier property association is missing or shared by an unrelated member");
-            VerifyPath(name, getter, handle =>
-            {
-                var fact = Fact(producer, producer.GetMethodDefinition(handle).GetCustomAttributes(), "KotlinPropertyAccessor");
-                return fact?.GetProperty("name").GetString() == "secret"
-                    && fact.Value.GetProperty("kind").GetString() == "get"
-                    && fact.Value.GetProperty("association").GetString() == association;
-            });
+                .Where(handle => PropertyRole(producerAttributes, handle)?.Name == "secret").ToArray();
+            Require(propertySlots.Length == 1 && PropertyRole(producerAttributes, propertySlots[0]) == ("secret", "get"),
+                name + ": private readonly property lost its unique getter association");
+            if (producerAttributes.Member(propertySlots[0])?.Accessor?.Association is { } association)
+                Require(producer.GetTypeDefinition(Carrier(name)).GetMethods()
+                    .Count(handle => producerAttributes.Member(handle)?.Accessor?.Association == association) == 1,
+                    name + ": carrier property association is shared by an unrelated member");
+            VerifyPath(name, getter, handle => handle == propertySlots[0]);
         }
         foreach (var (owner, member, generic) in new[] {
                      ("GenericPrivateMethodDefaultOwner", "identity", true),
@@ -132,10 +131,10 @@ static class UnsafeCarrierInspector
         const string lateinit = "roundtrip.lateinitstorage.LateinitBox";
         var valueGetter = producer.GetTypeDefinition(Source(lateinit)).GetProperties()
             .Select(producer.GetPropertyDefinition).Single(p => producer.GetString(p.Name) == "value").GetAccessors().Getter;
-        var edge = Fact(producer, producer.GetMethodDefinition(valueGetter).GetCustomAttributes(), "KotlinLateinitState")!.Value;
-        Require(edge.GetProperty("owner").GetString() == lateinit && !edge.GetProperty("static").GetBoolean(),
+        var edge = producerAttributes.Member(valueGetter)?.LateinitState;
+        Require(edge is { Owner: lateinit, Static: false },
             "lateinit getter lost its exact instance state edge");
-        var stateName = edge.GetProperty("method").GetString();
+        var stateName = edge!.Method;
         var query = producer.GetTypeDefinition(Source(lateinit)).GetMethods()
             .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == stateName);
         VerifyPath(lateinit, query, handle =>

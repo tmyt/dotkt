@@ -193,16 +193,16 @@ static partial class RoundtripMetadata
                             return delta with { NativeField = fieldName };
                         // Relocated companion extension storage lives in a file
                         // facade. Reuse its existing property-storage link for
-                        // const/lateinit; ordinary storage only needs it when
+                        // const; other storage only needs it when
                         // at least one annotation can be read from the field.
                         if (storage.Owner != null || storage.File.FileClass.OrDefault() is not { Length: > 0 } facade ||
                             storage.Field.Vis.OrDefault() != "private" || !storage.Field.Static.OrDefault())
                             return site;
                         var getter = owner.Definition;
-                        if (!HasMarker(getter.Attrs.OrEmpty(), AKPropertyStorage))
+                        if (getter.RoundtripPropertyPlacement.OrDefault()?.StorageOwner.HasValue != true)
                             StampPropertyStorage(getter, facade, fieldName);
-                        else if (ReadCarrierItem(getter.Attrs.OrEmpty(), AKPropertyStorage, "owner", IrMessagePack.ReadString) != facade ||
-                            ReadCarrierItem(getter.Attrs.OrEmpty(), AKPropertyStorage, "field", IrMessagePack.ReadString) != fieldName)
+                        else if (getter.RoundtripPropertyPlacement.Value.StorageOwner.Value != facade ||
+                            getter.RoundtripPropertyPlacement.Value.StorageField.Value != fieldName)
                             return site;
                         return delta;
                     }
@@ -248,7 +248,7 @@ static partial class RoundtripMetadata
         return fields.Where(field => field.Name.OrDefault() == property.Name &&
             field.Vis.OrDefault("public") is "public" or "protected" or "protectedInternal" &&
             !field.CompanionReceiver.HasValue &&
-            !HasMarker(field.Attrs.OrEmpty(), AKCompanionExt)).Take(2).ToArray() is [var field] ? (field, owner) : null;
+            !field.RoundtripCompanionExtension.HasValue).Take(2).ToArray() is [var field] ? (field, owner) : null;
     }
 
     static (BirAttribute[] Attributes, HandleKind Kind)? TypeRow(IBirTypeDeclaration type, SourceAnnotationSite site,
@@ -535,7 +535,7 @@ static partial class RoundtripMetadata
                     ReferenceEquals(AccessorFor(methods, property, true), method)).Take(2).ToArray();
                 var property = matches.Length == 1 ? matches[0] : null;
                 var accessor = matches.Length != 0 || method.PropertyAccessor.HasValue || method.EventProperty.HasValue ||
-                    attributes.Any(attr => attr.Attr.OrDefault() is TypeNode.Fqn { Name: AKPropertyAccessor });
+                    method.KotlinPropertyAccessorCarrier.HasValue;
                 Add(id, new(attributes, method.Params.OrEmpty(), method.TypeParams.OrEmpty(),
                     property, property == null ? null : AccessorFor(methods, property, false), accessor,
                     // Extension cores keep the source getter identity but
@@ -549,7 +549,7 @@ static partial class RoundtripMetadata
         }
     }
 
-    static BirFunctionDeclaration AccessorFor(BirFunctionDeclaration[] methods, BirPropertyDeclaration property, bool get)
+    static BirFunctionDeclaration AccessorFor(IEnumerable<BirFunctionDeclaration> methods, BirPropertyDeclaration property, bool get)
     {
         var name = (get ? property.Get : property.Set).OrDefault();
         var signature = (get ? property.GetSig : property.SetSig).OrDefault();

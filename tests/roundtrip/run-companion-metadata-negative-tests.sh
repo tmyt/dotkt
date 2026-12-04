@@ -119,54 +119,54 @@ run_rejected bir2cir "$INSTANCE_STATIC_MEMBER" 'contains an instance declaration
 
 build_fixture InstanceCompanionExtensionMethod INSTANCE_COMPANION_EXTENSION_METHOD
 INSTANCE_EXTENSION_METHOD="$WORK/InstanceCompanionExtensionMethod/bin/InstanceCompanionExtensionMethod.dll"
-run_rejected dll2klib "$INSTANCE_EXTENSION_METHOD" 'KotlinCompanionExtension.*static method'
-run_rejected bir2cir "$INSTANCE_EXTENSION_METHOD" 'malformed trusted.*KotlinCompanionExtension.*method'
+run_rejected dll2klib "$INSTANCE_EXTENSION_METHOD" 'KotlinMemberMetadata.*static method'
+run_rejected bir2cir "$INSTANCE_EXTENSION_METHOD" 'malformed trusted.*KotlinMemberMetadata.*method'
 
 build_fixture InstanceCompanionExtensionField INSTANCE_COMPANION_EXTENSION_FIELD
 INSTANCE_EXTENSION_FIELD="$WORK/InstanceCompanionExtensionField/bin/InstanceCompanionExtensionField.dll"
-run_rejected dll2klib "$INSTANCE_EXTENSION_FIELD" 'KotlinCompanionExtension.*static field'
-run_rejected bir2cir "$INSTANCE_EXTENSION_FIELD" 'malformed trusted.*KotlinCompanionExtension.*field'
+run_rejected dll2klib "$INSTANCE_EXTENSION_FIELD" 'KotlinMemberMetadata.*static field'
+run_rejected bir2cir "$INSTANCE_EXTENSION_FIELD" 'malformed trusted.*KotlinMemberMetadata.*field'
 
 build_fixture WrongTargetCompanionExtension COMPANION_EXTENSION_WRONG_TARGET
 WRONG_TARGET_EXTENSION="$WORK/WrongTargetCompanionExtension/bin/WrongTargetCompanionExtension.dll"
-run_rejected dll2klib "$WRONG_TARGET_EXTENSION" 'KotlinCompanionExtension.*MethodDefinition or FieldDefinition.*TypeDefinition'
-run_rejected bir2cir "$WRONG_TARGET_EXTENSION" 'KotlinCompanionExtension.*MethodDefinition or FieldDefinition.*TypeDefinition'
+run_rejected dll2klib "$WRONG_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
+run_rejected bir2cir "$WRONG_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
 
 build_fixture WrongPropertyTargetCompanionExtension COMPANION_EXTENSION_PROPERTY_TARGET
 WRONG_PROPERTY_TARGET_EXTENSION="$WORK/WrongPropertyTargetCompanionExtension/bin/WrongPropertyTargetCompanionExtension.dll"
-run_rejected dll2klib "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinCompanionExtension.*MethodDefinition or FieldDefinition.*PropertyDefinition'
-run_rejected bir2cir "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinCompanionExtension.*MethodDefinition or FieldDefinition.*PropertyDefinition'
+run_rejected dll2klib "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
+run_rejected bir2cir "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
 
 build_fixture NonFileCompanionExtensionMethod NON_FILE_COMPANION_EXTENSION_METHOD
 NON_FILE_EXTENSION_METHOD="$WORK/NonFileCompanionExtensionMethod/bin/NonFileCompanionExtensionMethod.dll"
-run_rejected dll2klib "$NON_FILE_EXTENSION_METHOD" 'KotlinCompanionExtension.*static method.*file facade'
-run_rejected bir2cir "$NON_FILE_EXTENSION_METHOD" 'malformed trusted.*KotlinCompanionExtension.*method'
+run_rejected dll2klib "$NON_FILE_EXTENSION_METHOD" 'KotlinMemberMetadata.*static method.*file facade'
+run_rejected bir2cir "$NON_FILE_EXTENSION_METHOD" 'malformed trusted.*KotlinMemberMetadata.*method'
 
 build_fixture SpecialNameCompanionExtension SPECIAL_NAME_COMPANION_EXTENSION
 SPECIAL_NAME_EXTENSION="$WORK/SpecialNameCompanionExtension/bin/SpecialNameCompanionExtension.dll"
-run_rejected dll2klib "$SPECIAL_NAME_EXTENSION" 'KotlinCompanionExtension.*ordinary static method'
-run_rejected bir2cir "$SPECIAL_NAME_EXTENSION" 'malformed trusted.*KotlinCompanionExtension.*method'
+run_rejected dll2klib "$SPECIAL_NAME_EXTENSION" 'KotlinMemberMetadata.*ordinary static method'
+run_rejected bir2cir "$SPECIAL_NAME_EXTENSION" 'malformed trusted.*KotlinMemberMetadata.*method'
 
 build_fixture ConstructorCompanionExtension CONSTRUCTOR_COMPANION_EXTENSION
 CONSTRUCTOR_EXTENSION="$WORK/ConstructorCompanionExtension/bin/ConstructorCompanionExtension.dll"
-run_rejected dll2klib "$CONSTRUCTOR_EXTENSION" 'KotlinCompanionExtension.*static method'
-run_rejected bir2cir "$CONSTRUCTOR_EXTENSION" 'malformed trusted.*KotlinCompanionExtension.*constructor'
+run_rejected dll2klib "$CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*invalid companion extension facts'
+run_rejected bir2cir "$CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*invalid companion extension facts'
 
 build_fixture StaticConstructorCompanionExtension STATIC_CONSTRUCTOR_COMPANION_EXTENSION
 STATIC_CONSTRUCTOR_EXTENSION="$WORK/StaticConstructorCompanionExtension/bin/StaticConstructorCompanionExtension.dll"
-run_rejected dll2klib "$STATIC_CONSTRUCTOR_EXTENSION" 'KotlinCompanionExtension.*ordinary static method'
-run_rejected bir2cir "$STATIC_CONSTRUCTOR_EXTENSION" 'malformed trusted.*KotlinCompanionExtension.*constructor'
+run_rejected dll2klib "$STATIC_CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*type initializer'
+run_rejected bir2cir "$STATIC_CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*type initializer'
 
 build_fixture NamedArgumentCompanionExtension NAMED_ARGUMENT_COMPANION_EXTENSION
 NAMED_ARGUMENT_EXTENSION="$WORK/NamedArgumentCompanionExtension/bin/NamedArgumentCompanionExtension.dll"
-run_rejected dll2klib "$NAMED_ARGUMENT_EXTENSION" 'malformed.*KotlinCompanionExtension.*carrier named arguments'
-run_rejected bir2cir "$NAMED_ARGUMENT_EXTENSION" 'malformed.*KotlinCompanionExtension.*carrier named arguments'
+run_rejected dll2klib "$NAMED_ARGUMENT_EXTENSION" 'malformed.*KotlinMemberMetadata.*carrier named arguments'
+run_rejected bir2cir "$NAMED_ARGUMENT_EXTENSION" 'malformed.*KotlinMemberMetadata.*carrier named arguments'
 
 UNSUPPORTED_TARGET_EXTENSION="$WORK/UnsupportedCompanionExtensionTarget.dll"
 dotnet run --project "$ROOT/tests/roundtrip/malformed-companion-fixtures/UnsupportedTargetGenerator.csproj" \
     -v:q -- "$UNSUPPORTED_TARGET_EXTENSION"
-run_rejected dll2klib "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinCompanionExtension.*MethodDefinition or FieldDefinition.*InterfaceImplementation'
-run_rejected bir2cir "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinCompanionExtension.*MethodDefinition or FieldDefinition.*InterfaceImplementation'
+run_rejected dll2klib "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
+run_rejected bir2cir "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
 
 UNSUPPORTED_TARGET_STATIC="$WORK/UnsupportedStaticCarrierTarget.dll"
 dotnet run --project "$ROOT/tests/roundtrip/malformed-companion-fixtures/UnsupportedTargetGenerator.csproj" \
@@ -176,12 +176,17 @@ run_rejected bir2cir "$UNSUPPORTED_TARGET_STATIC" 'KotlinStaticCarrier.*TypeDefi
 
 build_fixture MalformedPrivateCompanionExtension MALFORMED_PRIVATE_COMPANION_EXTENSION
 MALFORMED_PRIVATE_EXTENSION="$WORK/MalformedPrivateCompanionExtension/bin/MalformedPrivateCompanionExtension.dll"
-run_rejected dll2klib "$MALFORMED_PRIVATE_EXTENSION" 'malformed.*KotlinCompanionExtension.*payload'
-run_rejected bir2cir "$MALFORMED_PRIVATE_EXTENSION" 'malformed.*KotlinCompanionExtension.*payload'
+run_rejected dll2klib "$MALFORMED_PRIVATE_EXTENSION" 'malformed.*KotlinMemberMetadata.*payload'
+run_rejected bir2cir "$MALFORMED_PRIVATE_EXTENSION" 'malformed.*KotlinMemberMetadata.*payload'
 
 build_fixture ParameterizedCompanionExtension PARAMETERIZED_COMPANION_EXTENSION
 PARAMETERIZED_EXTENSION="$WORK/ParameterizedCompanionExtension/bin/ParameterizedCompanionExtension.dll"
-run_rejected dll2klib "$PARAMETERIZED_EXTENSION" 'malformed.*KotlinCompanionExtension.*payload'
-run_rejected bir2cir "$PARAMETERIZED_EXTENSION" 'companion-extension receiver is not a bare classifier type'
+run_rejected dll2klib "$PARAMETERIZED_EXTENSION" 'KotlinMemberMetadata.*invalid companion extension facts'
+run_rejected bir2cir "$PARAMETERIZED_EXTENSION" 'KotlinMemberMetadata.*invalid companion extension facts'
+
+build_fixture DetachedPartialPropertyMember DETACHED_PARTIAL_PROPERTY_MEMBER
+DETACHED_PROPERTY="$WORK/DetachedPartialPropertyMember/bin/DetachedPartialPropertyMember.dll"
+run_rejected dll2klib "$DETACHED_PROPERTY" 'KotlinMemberMetadata.*without an exact native edge'
+run_rejected bir2cir "$DETACHED_PROPERTY" 'KotlinMemberMetadata.*without an exact native edge'
 
 echo "malformed companion/static/rich-enum trusted carriers rejected consistently by dll2klib + bir2cir: OK"

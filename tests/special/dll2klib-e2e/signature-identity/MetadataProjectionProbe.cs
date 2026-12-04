@@ -133,11 +133,12 @@ internal static class MetadataProjectionProbe
         var image = new BlobBuilder();
         new MetadataRootBuilder(md).Serialize(image, 0, 0);
         using var provider = MetadataReaderProvider.FromMetadataImage(image.ToImmutableArray());
-        var index = tool.GetType("AssemblyScanner", true)!.GetMethod("IndexPropertyAccessorAssociations",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        var associations = (IReadOnlyDictionary<MethodDefinitionHandle, (string Name, int Kind)?>)
-            index.Invoke(null, [provider.GetMetadataReader(), owner])!;
-        Check(associations.Count == 2 && associations[getter] is null && associations[setter] == ("A", 2),
+        var attributeType = tool.GetType("MetadataAttributes", true)!;
+        var attributes = Activator.CreateInstance(attributeType, provider.GetMetadataReader())!;
+        var association = attributeType.GetMethod("NativePropertyAccessor", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        (PropertyDefinitionHandle Row, string Name, string Kind)? Read(MethodDefinitionHandle method) =>
+            ((PropertyDefinitionHandle Row, string Name, string Kind)?)association.Invoke(attributes, [method]);
+        Check(Read(getter) is null && Read(setter) == (MetadataTokens.PropertyDefinitionHandle(1), "A", "set"),
             "a third property resurrected an ambiguous getter or poisoned an independent setter");
         Console.WriteLine("Property accessor ambiguity stays unresolved after further rows: PASS");
     }

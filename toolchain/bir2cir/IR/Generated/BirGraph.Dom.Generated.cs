@@ -81,6 +81,50 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirPendingPropertyPlacement ReadBirPendingPropertyPlacement(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "storageOwner": break;
+                case "storageField": break;
+                case "stateOwner": break;
+                case "stateMethod": break;
+                case "stateStatic": break;
+                case "extensionCore": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirPendingPropertyPlacement at {source.GetPath()}");
+            }
+        return new BirPendingPropertyPlacement
+        {
+            StorageOwner = Field<string>(fields, "storageOwner", value => value!.GetValue<string>()),
+            StorageField = Field<string>(fields, "storageField", value => value!.GetValue<string>()),
+            StateOwner = Field<string>(fields, "stateOwner", value => value!.GetValue<string>()),
+            StateMethod = Field<string>(fields, "stateMethod", value => value!.GetValue<string>()),
+            StateStatic = Field<bool>(fields, "stateStatic", value => value!.GetValue<bool>()),
+            ExtensionCore = Field<string>(fields, "extensionCore", value => value!.GetValue<string>()),
+        };
+    }
+
+    internal static BirPendingCompanionExtension ReadBirPendingCompanionExtension(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "receiver": break;
+                case "name": break;
+                case "kind": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirPendingCompanionExtension at {source.GetPath()}");
+            }
+        return new BirPendingCompanionExtension
+        {
+            Receiver = Field<TypeNode>(fields, "receiver", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
+            Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
+        };
+    }
+
     internal static BirPendingSlotMetadata ReadBirPendingSlotMetadata(JsonNode source)
     {
         var fields = source.AsObject();
@@ -1987,6 +2031,8 @@ internal static class BirGraphDom
                 case "kotlinPropertyAccessorCarrier": break;
                 case "signatureOverrideDeclarations": break;
                 case "reflectedWitnessIndices": break;
+                case "roundtripPropertyPlacement": break;
+                case "roundtripCompanionExtension": break;
                 case "retAttrs": break;
                 case "clrFinal": break;
                 case "specialName": break;
@@ -2088,6 +2134,8 @@ internal static class BirGraphDom
             KotlinPropertyAccessorCarrier = Field<EventPropertySourceFacts>(fields, "kotlinPropertyAccessorCarrier", value => ReadEventPropertySourceFacts(value!)),
             SignatureOverrideDeclarations = Field<string[]>(fields, "signatureOverrideDeclarations", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<string>()).ToArray()),
             ReflectedWitnessIndices = Field<int[]>(fields, "reflectedWitnessIndices", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
+            RoundtripPropertyPlacement = Field<BirPendingPropertyPlacement>(fields, "roundtripPropertyPlacement", value => ReadBirPendingPropertyPlacement(value!)),
+            RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!)),
             RetAttrs = Field<BirAttribute[]>(fields, "retAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             ClrFinal = Field<bool>(fields, "clrFinal", value => value!.GetValue<bool>()),
             SpecialName = Field<bool>(fields, "specialName", value => value!.GetValue<bool>()),
@@ -2208,6 +2256,8 @@ internal static class BirGraphDom
                 case "constant": break;
                 case "kotlinType": break;
                 case "nullableGeneric": break;
+                case "roundtripMemberFlags": break;
+                case "roundtripCompanionExtension": break;
                 case "nullableFlags": break;
                 case "suspendFnType": break;
                 case "pos": break;
@@ -2250,6 +2300,8 @@ internal static class BirGraphDom
             Constant = Field<BirLiteral>(fields, "constant", value => BirLiteral.Read(value), semanticNull: true),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
+            RoundtripMemberFlags = Field<int>(fields, "roundtripMemberFlags", value => value!.GetValue<int>()),
+            RoundtripCompanionExtension = Field<BirPendingCompanionExtension>(fields, "roundtripCompanionExtension", value => ReadBirPendingCompanionExtension(value!)),
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),

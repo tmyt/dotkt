@@ -33,8 +33,6 @@ internal sealed class CSharp14ExtensionCatalog
     private const string ExtensionAttribute = "System.Runtime.CompilerServices.ExtensionAttribute";
     private const string ExtensionMarkerAttribute = "System.Runtime.CompilerServices.ExtensionMarkerAttribute";
     private const string CompilerGeneratedAttribute = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
-    private const string KotlinExtensionCoreAttribute =
-        "DotKt.Runtime.CompilerServices.KotlinExtensionCoreAttribute";
 
     private readonly Dictionary<TypeDefinitionHandle, Container> _containers;
     private readonly HashSet<TypeDefinitionHandle> _infrastructure;
@@ -230,17 +228,7 @@ internal sealed class CSharp14ExtensionCatalog
         MethodDefinitionHandle declarationHandle,
         MethodDefinitionHandle wrapperHandle)
     {
-        using var document = attrs.CarrierDocument(wrapperHandle, KotlinExtensionCoreAttribute);
-        if (document is null) return wrapperHandle;
-        var root = document.RootElement;
-        var entries = root.ValueKind == System.Text.Json.JsonValueKind.Object
-            ? root.EnumerateObject().ToArray() : [];
-        if (entries.Length != 1 ||
-            !root.TryGetProperty("name", out var nameElement) ||
-            nameElement.ValueKind != System.Text.Json.JsonValueKind.String ||
-            string.IsNullOrEmpty(nameElement.GetString()))
-            throw Malformed(md, groupHandle, "malformed trusted Kotlin extension-core edge");
-        var name = nameElement.GetString()!;
+        if (attrs.Member(wrapperHandle)?.ExtensionCore is not { } name) return wrapperHandle;
         var matches = md.GetTypeDefinition(containerHandle).GetMethods()
             .Where(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name)
             .Where(handle => CoreSignatureMatches(md, groupHandle, declarationHandle, containerHandle, handle))

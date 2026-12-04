@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native location/proof roles remain exact without changing ordinary Kotlin storage."""
-from carrier_inspection import metadata_record, member_payloads
+from carrier_inspection import member_payloads, property_accessors
 import json
 import sys
 
@@ -15,22 +15,16 @@ def nodes(value):
             yield from nodes(child)
 
 
-def facts(declaration, attribute):
-    return [metadata_record(item["args"])
-            for item in declaration.get("attrs", [])
-            if item.get("attr", {}).get("name")
-            == "DotKt.Runtime.CompilerServices." + attribute + "Attribute"]
-
-
 producer, native, dependent = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:]]
 cell = "roundtrip.constructorcarrier.ExportedNativeCell"
 definition = next(item for item in producer["types"] if item["name"] == cell)
 field = next(item for item in definition["fields"] if item["name"] == "value")
 assert field["type"] == {"t": "tv", "scope": "type", "i": 0}
 carrier = next(item for item in producer["types"] if item["name"] == cell + "$star")
+accessors = property_accessors(carrier)
 getter = next(item for item in carrier["methods"]
               if {"name": "value", "kind": "get", "association": cell + ":field:value"}
-              in facts(item, "KotlinPropertyAccessor"))
+              == accessors[id(item)])
 replace = next(item for item in native["methods"] if item["name"] == "replaceExportedField")
 assert replace["params"][0]["type"] == {"t": "fqn", "name": carrier["name"]}
 call, = (item for item in nodes(replace["body"])

@@ -34,9 +34,6 @@ static partial class RoundtripMetadata
     internal const string KotlinTypeAbiAttribute = Ns + "KotlinTypeAbiAttribute";
     internal const string KotlinImplementationTypeAttribute = Ns + "KotlinImplementationTypeAttribute";
     const string AKInline       = Ns + "KotlinInlineAttribute";
-    const string AKReadOnly     = Ns + "KotlinReadOnlyAttribute";
-    const string AKLateinit     = Ns + "KotlinLateinitAttribute";
-    const string AKLateinitState = Ns + "KotlinLateinitStateAttribute";
     const string AKFunInterface = Ns + "KotlinFunInterfaceAttribute";
     const string AKConstructedDispatch = Ns + "KotlinConstructedDispatchAttribute";
     const string AKSealed       = Ns + "KotlinSealedAttribute";
@@ -52,16 +49,12 @@ static partial class RoundtripMetadata
     const string AKBasicEnum    = Ns + "KotlinBasicEnumAttribute";
     const string AKBasicEnumOrdinal = Ns + "KotlinBasicEnumOrdinalAttribute";
     const string AKCompanion    = Ns + "KotlinCompanionAttribute";
-    const string AKCompanionExt = Ns + "KotlinCompanionExtensionAttribute";
-    const string AKPropertyAccessor = Ns + "KotlinPropertyAccessorAttribute";
     const string AKInnerConstructorFactory = Ns + "KotlinInnerConstructorFactoryAttribute";
     internal const string AKProjectedConstructor = Ns + "KotlinProjectedConstructorAttribute";
     internal const string AKProjectedMethod = Ns + "KotlinProjectedMethodAttribute";
     internal const string AKManagedReferenceContract = Ns + "KotlinManagedReferenceContractAttribute";
     const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
     const string AKConstructorAdapter = Ns + "KotlinConstructorAdapterAttribute";
-    internal const string AKPropertyStorage = Ns + "KotlinPropertyStorageAttribute";
-    internal const string AKExtensionCore = Ns + "KotlinExtensionCoreAttribute";
     const string AKStaticCarrier = Ns + "KotlinStaticCarrierAttribute";
     // TypeDef representation association; declaration slots use SlotMetadata.
     const string AKType         = Ns + "KotlinTypeAttribute";
@@ -99,28 +92,6 @@ static partial class RoundtripMetadata
     // ---------------------------------------------------------------------------------------------------------------
     // ATTRIBUTE-INSTANCE builders (a CIR `attrs` entry {attr, args:[…]} routed through ilemit's generic BuildCab).
     // ---------------------------------------------------------------------------------------------------------------
-
-    // The standard C# 14 Property graph carries receiver/name/accessor shape but cannot say that a private storage
-    // field is Kotlin `const` or `lateinit`. Storage stays on the source file facade so every receiver observes the
-    // original one-.cctor initialization order; this narrow edge names that physical owner/slot while dll2klib reads
-    // the CLR Literal/[KotlinLateinit] facts from the field instead of duplicating them in another payload.
-    internal static void StampPropertyStorage(JsonObject getter, string owner, string fieldName) =>
-        Append(getter, Marker(AKPropertyStorage, StringArg(BirCarrier.MessagePackV1),
-            BytesArg(Convert.ToBase64String(PropertyStorageContent(owner, fieldName)))));
-
-    // Lexically legal producer defaults can transport an initialization query into another assembly. Bind the
-    // selected Kotlin getter to its private state accessor explicitly; the consumer never reconstructs storage.
-    internal static void StampLateinitState(JsonObject getter, string owner, string method, bool isStatic) =>
-        Append(getter, Marker(AKLateinitState, StringArg(BirCarrier.MessagePackV1),
-            BytesArg(Convert.ToBase64String(LateinitStateContent(owner, method, isStatic)))));
-
-    // A generic C# 14 extension implementation must carry the receiver block's CLR method parameters. Kotlin's
-    // declaration does not: its associated classifier is bare and contributes no callable type parameters. This
-    // trusted edge points from the standard Roslyn-shaped wrapper to the non-generic-container core that dll2klib and
-    // Kotlin call sites use. Names and receiver identity continue to come exclusively from the standard graph.
-    internal static void StampExtensionCore(JsonObject wrapper, string coreName) =>
-        Append(wrapper, Marker(AKExtensionCore, StringArg(BirCarrier.MessagePackV1),
-            BytesArg(Convert.ToBase64String(ExtensionCoreContent(coreName)))));
 
     static JsonObject Marker(string attr, params JsonObject[] args)
     {
@@ -207,9 +178,6 @@ static partial class RoundtripMetadata
             AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
             AttrClass(AKInline, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(DefaultBirCarrier.AttributeName, Ctor(Param("System.Int32"), Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKReadOnly, Ctor()),
-            AttrClass(AKLateinit, Ctor()),
-            AttrClass(AKLateinitState, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKFunInterface, Ctor()),
             AttrClass(AKConstructedDispatch, Ctor()),
             AttrClass(AKSealed, Ctor()),
@@ -222,16 +190,12 @@ static partial class RoundtripMetadata
             AttrClass(AKBasicEnum, Ctor()), // Kotlin order is recorded on each native enum field
             AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))), // declaration ordinal on each Kotlin basic-enum literal
             AttrClass(AKCompanion, Ctor(Param("System.String"), Param(ByteArrayType()))), // #275 — source companion owner/name/representation
-            AttrClass(AKCompanionExt, Ctor(Param("System.String"), Param(ByteArrayType()))), // #382 — a companion extension's associated Kotlin type
-            AttrClass(AKPropertyAccessor, Ctor(Param("System.String"), Param(ByteArrayType()))), // method-generic Kotlin property accessor association
             AttrClass(AKInnerConstructorFactory, Ctor(Param("System.String"), Param(ByteArrayType()))), // existential outer -> exact inner constructor
             AttrClass(AKManagedReferenceContract, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKProjectedConstructor, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKProjectedMethod, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))), // #395 — frontend callable identity + source name
             AttrClass(AKConstructorAdapter, Ctor(Param("System.String"), Param(ByteArrayType()))), // alias ctor declaration -> terminal physical delegation
-            AttrClass(AKPropertyStorage, Ctor(Param("System.String"), Param(ByteArrayType()))), // C# 14 property getter -> Kotlin-only storage facts
-            AttrClass(AKExtensionCore, Ctor(Param("System.String"), Param(ByteArrayType()))), // generic C# wrapper -> Kotlin semantic core
             AttrClass(AKStaticCarrier, Ctor(Param("System.String"), Param(ByteArrayType()))), // one physical static surface for a generic Kotlin owner
             AttrClass(SlotMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),         // compiler-synthesized CLR type -> original Kotlin TypeNode

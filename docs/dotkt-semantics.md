@@ -2279,14 +2279,14 @@ receivers. The extension container itself owns neither fields nor Property rows,
 For a generic associated classifier, C# needs receiver-block type parameters on the source-named executable wrapper
 so `GenericTag<string>.of()` can infer the closed receiver. Kotlin has no such callable type parameters: its bare
 `GenericTag.of()` call targets a receiverless semantic core. The wrapper forwards to that core, and both property
-accessors share the same file-facade storage. A trusted `[KotlinExtensionCore]` edge connects the two physical methods;
+accessors share the same file-facade storage. A trusted member-metadata edge connects the two physical methods;
 the standard C# 14 graph remains authoritative for receiver, source name, and declaration kind. On round-trip,
 `dll2klib` projects the core and removes the wrapper-only receiver block from the bare associated classifier.
 
-`const` and `lateinit` are Kotlin facts with no Property-row equivalent. When either applies, or when declaration
-annotation readback needs the relocated backing field, the implementation getter carries a trusted
-`[KotlinPropertyStorage]` edge naming its exact private storage owner and field. `dll2klib` uses the same edge for
-the CLR `Literal` / `[KotlinLateinit]` facts and native field annotations. The edge does not repeat the receiver,
+The Property row carries neither `const` nor `lateinit`. For a constant or when declaration annotation
+readback needs the relocated backing field, the implementation getter carries a trusted
+storage edge in `KotlinMemberMetadata` naming its exact private storage owner and field. `dll2klib` follows it for
+the CLR `Literal` and native field annotations, and reads the `Lateinit` flag on the getter itself. The edge does not repeat the receiver,
 property name, or member kind already represented by the standard graph.
 
 Round-trip needs no DotKt-specific encoding for those functions. `dll2klib` validates the attributed graph and
@@ -2296,7 +2296,7 @@ is copied onto both the executable and signature declaration. Like any extension
 (same package, or `import`ed by name).
 
 This is an incremental migration: suspend functions and context-parameter properties still use the trusted
-`[KotlinCompanionExtension]` facade representation. The context
+companion-extension member metadata on a file facade. The context
 case remains staged because its same-named accessor overloads require CIR Property edges to identify a full method
 signature rather than only an accessor name. Subsequent increments move those remaining shapes and then remove that
 internal ABI rather than retaining a compatibility path.

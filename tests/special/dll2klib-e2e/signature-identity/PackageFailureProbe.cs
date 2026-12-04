@@ -35,7 +35,7 @@ internal static class PackageFailureProbe
             }
             var serial = Error(1);
             var parallel = Error(4);
-            if (serial != parallel || !serial.Contains("invalid [KotlinPropertyAccessor] role"))
+            if (serial != parallel || !serial.Contains("invalid property accessor facts"))
                 throw new Exception("serial/parallel package failure selection differs: " + serial + parallel);
             Console.WriteLine("Package failures retain sorted selection and do not publish outputs: PASS");
         }
@@ -49,7 +49,7 @@ internal static class PackageFailureProbe
             typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)])!,
             ["DotKt.Compiler", "metadata-v1"]));
         var module = assembly.DefineDynamicModule("CurrentPayloadFailures");
-        var carrier = module.DefineType("DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute",
+        var carrier = module.DefineType("DotKt.Runtime.CompilerServices.KotlinMemberMetadataAttribute",
             TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
         carrier.SetCustomAttribute(new CustomAttributeBuilder(
             typeof(CompilerGeneratedAttribute).GetConstructor(Type.EmptyTypes)!, []));
@@ -67,12 +67,9 @@ internal static class PackageFailureProbe
         {
             var type = module.DefineType(name + ".Bad", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
             var method = type.DefineMethod("Run", MethodAttributes.Public | MethodAttributes.Static, typeof(void), Type.EmptyTypes);
-            // These are two different failures in package projection, not
-            // in the shared declaration-metadata admission step.
-            var bytes = MessagePack.MessagePackSerializer.ConvertFromJson(new JsonObject {
-                ["name"] = "item", ["kind"] = name == "A" ? "bad" : "get",
-                ["association"] = name == "A" ? "item" : "",
-            }.ToJsonString());
+            var accessor = name == "A" ? new JsonObject { ["kind"] = "bad" } :
+                new JsonObject { ["association"] = "item" };
+            byte[] bytes = [0x81, 0x05, ..MessagePack.MessagePackSerializer.ConvertFromJson(accessor.ToJsonString())];
             method.SetCustomAttribute(new CustomAttributeBuilder(constructor, [version, bytes]));
             method.GetILGenerator().Emit(OpCodes.Ret);
             type.CreateType();

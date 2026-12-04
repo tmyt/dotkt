@@ -225,10 +225,6 @@ public class BidirectionalTests
         Assert.That(wrappers.All(method => method.IsGenericMethodDefinition &&
             method.GetGenericArguments().Length == 1), Is.True,
             "the C# implementation wrappers must carry the receiver block parameter");
-        Assert.That(wrappers.All(method => method.GetCustomAttributesData().Any(attribute =>
-            attribute.AttributeType.FullName ==
-                "DotKt.Runtime.CompilerServices.KotlinExtensionCoreAttribute")), Is.True,
-            "every generic wrapper must explicitly name its Kotlin semantic core");
 
         var refLikeWrapper = assembly.GetTypes()
             .Where(type => type.DeclaringType is null && type.IsAbstract && type.IsSealed)

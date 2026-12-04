@@ -51,7 +51,41 @@ static class MemberMetadataCodecTests
         }), method);
         RequireReject(() => decoded.SuspendResult.Resolve(null), "missing own signature");
         RequireReject(() => decoded.Origin.ResolveName("physical", null), "missing own name");
+
+        var receiver = new TypeNode.Fqn("Probe.Receiver");
+        var property = new MemberMetadata(MemberFlags.Lateinit,
+            Accessor: new("current", "get", "p1", "p0", "Changed", Inherited: true),
+            Storage: new("Holder", "storage"), LateinitState: new("Holder", "get_state", false),
+            CompanionExtension: new(receiver, "current", "get"), ExtensionCore: "get_source");
+        Require(Roundtrip(property, method) == property, "property delta and explicit instance state query");
+        var partial = new MemberMetadata(Accessor: new(Association: "p0"));
+        Require(Roundtrip(partial, method) == partial, "unresolved native property association");
+        Require(partial.Accessor.Resolve("clr", "get") == new MemberPropertyAccessor("clr", "get", "p0"),
+            "exact native role and name with retained source association");
+        Require(new MemberPropertyAccessor(Name: "source").Resolve("clr", "set") == new MemberPropertyAccessor("source", "set"),
+            "only the distinct source name is carried");
+        RequireReject(() => partial.Accessor.Resolve(null, null), "missing exact edge for partial accessor");
+        RequireReject(() => new MemberPropertyAccessor(Event: "Changed").Resolve("clr", "set"), "event on native setter");
+        var noStorage = new MemberMetadata(MemberFlags.Lateinit);
+        Require(Roundtrip(noStorage, method) == noStorage, "lateinit flag independent of storage and query");
+        var field = new MemberMetadata(MemberFlags.ReadOnly, CompanionExtension: new(receiver, "value", "field"));
+        Require(Roundtrip(field, MemberMetadataTarget.Field) == field, "read-only extension field");
+        Reject(MemberMetadataCodec.Encode(field, MemberMetadataTarget.Field), method);
+        Reject(MemberMetadataCodec.Encode(property, method), MemberMetadataTarget.Field);
+        RequireReject(() => MemberMetadataCodec.Encode(property with { Accessor = new(Kind: "set", Event: "Changed") },
+            method), "event association on a setter");
+        Reject(Pack(static (ref MessagePackWriter writer) => {
+            writer.WriteMapHeader(1); writer.Write(5); writer.WriteMapHeader(2);
+            writer.Write("association"); writer.Write("p0"); writer.Write("association"); writer.Write("p1");
+        }), method);
+        Reject(Pack(static (ref MessagePackWriter writer) => {
+            writer.WriteMapHeader(1); writer.Write(7); writer.WriteMapHeader(2);
+            writer.Write("owner"); writer.Write("Holder"); writer.Write("method"); writer.Write("get_state");
+        }), method);
     }
+
+    private static MemberMetadata Roundtrip(MemberMetadata value, MemberMetadataTarget target) =>
+        MemberMetadataCodec.Decode(TypeNodeCarrier.Codec, MemberMetadataCodec.Encode(value, target), target);
 
     private delegate void WriteBody(ref MessagePackWriter writer);
     private static byte[] Pack(WriteBody write) => BirCarrier.EncodeMetadata(write,

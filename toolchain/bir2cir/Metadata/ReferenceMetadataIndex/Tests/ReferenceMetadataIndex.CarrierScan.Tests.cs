@@ -76,7 +76,8 @@ sealed partial class ReferenceMetadataIndex
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
-    sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false, bool WrongTarget = false);
+    sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,
+        bool WrongTarget = false, int NativePropertyRows = 0);
 
     static void MemberMetadataReadback()
     {
@@ -109,6 +110,24 @@ sealed partial class ReferenceMetadataIndex
             Reject([0x81, 0x04, 0x00], new()); // Own return reference, no own signature.
             Reject(good, new(Duplicate: true));
             Reject(good, new(WrongTarget: true));
+
+            var renamed = MemberMetadataCodec.Encode(new MemberMetadata(Accessor: new(Name: "source")),
+                MemberMetadataTarget.Method);
+            Write(renamed, new(NativePropertyRows: 1));
+            using (var index = Build([typeof(object).Assembly.Location, file]))
+            {
+                var method = index.Assemblies.Single(assembly => assembly.Path == file).DotKt.MemberBindings
+                    .Single(row => row.Owner == "CarrierScanSubject" && row.Name == "Read");
+                using var pe = new PEReader(File.OpenRead(file));
+                var attributes = new MetadataAttributes(pe.GetMetadataReader());
+                var handle = MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff);
+                if (attributes.Member(handle)?.Accessor != new MemberPropertyAccessor("source", "get")
+                    || method is not { SourcePropertyName: "source", AssociatedPropertyName: "Physical", AccessorKind: "get",
+                        PropertyAssociation: null })
+                    throw new InvalidOperationException("Property delta did not use the unique native relationship");
+            }
+            Reject(renamed, new(Private: true));
+            Reject(renamed, new(NativePropertyRows: 2)); // Two distinct rows, not one edge with the same spelling.
         }
         finally { File.Delete(file); }
 
@@ -254,6 +273,15 @@ sealed partial class ReferenceMetadataIndex
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
+        if (member?.NativePropertyRows is > 0)
+        {
+            for (var index = 0; index < member.NativePropertyRows; index++)
+            {
+                var property = metadata.AddProperty(PropertyAttributes.None, Text("Physical"), Signature(0x08, 0, 0x1c));
+                if (index == 0) metadata.AddPropertyMap(subject, property);
+                metadata.AddMethodSemantics(property, MethodSemanticsAttributes.Getter, read);
+            }
+        }
         var carried = AttributeBody(blob => {
             blob.WriteSerializedString(codec); blob.WriteInt32(payload.Length); blob.WriteBytes(payload);
         });
