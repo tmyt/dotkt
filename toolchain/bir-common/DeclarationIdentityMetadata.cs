@@ -233,7 +233,7 @@ internal static class DeclarationIdentityCodec
         }
     }
 
-    private static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)
+    internal static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)
     {
         var count = reader.ReadMapHeader();
         if (count is < 5 or > 7) throw new FormatException("invalid representation frame");

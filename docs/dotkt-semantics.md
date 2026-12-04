@@ -110,7 +110,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   declaration emitted by DotKt, `bir2cir` adds a compiler-generated non-generic existential interface implemented by
   every `G<T...>` closure. For an exported declaration the interface is emitted eagerly as declaration ABI, preserves object identity, supports
   arbitrary arity and mixed masks such as `Pair<*, String>`, and is hidden when the DLL is re-imported. Trusted
-  `[KotlinType]` metadata records the semantic owner and projected declaration types; the carrier's allocated CLR
+  `KotlinTypeMetadata` records the semantic owner and slot metadata preserves projected declaration types; the carrier's allocated CLR
   name has no meaning and is chosen collision-free. A named function-local class can also need this interface:
   for example, the result of `if (flag) Local(1) else Local("text")` still refers to the original object.
   Its interface stays in the class's lexical access scope and retains its Kotlin reflection identity, but
@@ -246,7 +246,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   expressible in that frame, not extra invariant owner arguments. If projection removes every owner dependency, the
   ordinary erased interface can forward the reference directly. Checks occur after argument evaluation and before
   dispatch, preserving aliases, exceptional writes and virtual dispatch without boxing pointers, reflection argument
-  arrays or copy-back storage. Trusted `KotlinManagedReferenceContract` metadata preserves the exact edge across DLLs;
+  arrays or copy-back storage. The managed-reference fact in `KotlinTypeMetadata` preserves the exact edge across DLLs;
   the interface is not a Kotlin supertype or an alternative user-facing reference type.
   Constructors can be reached through legal declaration-site variance: widening `G<String>` to `G<Any>` does not
   widen the actual constructor's `ref string` location to `ref object`. A mismatching factory contract therefore
@@ -1381,7 +1381,7 @@ back** to `kotlin.collections.*` only for Kotlin ABI declarations in an assembly
 The readers validate the declaration's own carrier separately; matching a namespace or attribute full name
 does not make a CLR declaration Kotlin-authored. Consequences:
 
-- **A DotKt library's `fun f(xs: List<String>)`** carries its original Kotlin type in `[KotlinType]` while the
+- **A DotKt library's `fun f(xs: List<String>)`** carries its original Kotlin type in `KotlinSlotMetadata` while the
   ordinary value slot is `object`. dll2klib restores `List<String>` from that trusted source carrier, so a consumer's
   `listOf(...)` **unifies** with it, and generic inference / element-member resolution (`h.items.size`) work as in
   the same module. For reified collection positions, the reverse targets are the inverse of the forward table:
@@ -2664,7 +2664,7 @@ tell the two apart by name. Both ends implement the same rule — `dll2klib` see
 that hold no byte, `bir2cir` skips it when it writes the array — so `Pair<Unit, String?>` is `[1, 2]` and its `?`
 survives the round trip. A C# consumer reading such an NRT signature counts one position too few. Nullable Unit
 in DotKt declaration signatures (including nested types) instead retains its exact source type through the
-`KotlinType` carrier, so DLL-to-KLIB import restores `Unit?` without changing this NRT byte convention.
+`KotlinSlotMetadata` carrier, so DLL-to-KLIB import restores `Unit?` without changing this NRT byte convention.
 
 The public **suspend Task bridge return** is a separate boundary: its Unit reference positions do occupy NRT bytes
 for CLR consumers. In particular, `suspend fun f(): Unit?` exports `Task<kotlin.Unit?>` with `[Nullable({1,2})]`;
@@ -2937,13 +2937,13 @@ the extra implementation parameters do not alter the native CLR TypeDef's arity.
 
 The Kotlin surface survives through explicit metadata, which a re-consuming DotKt reader recombines:
 the erased role in `[KotlinSlotMetadata]` carries the pre-erasure type node of a declaration SLOT, the ordinary `[Nullable(2)]` NRT
-byte carries the outer `?`, and `[KotlinSupertypes]` carries the type's pre-erasure supertype EDGES and the upper
+byte carries the outer `?`, and `KotlinTypeMetadata` carries the type's pre-erasure supertype edges and the upper
 bounds of the type's OWN type parameters — the erased positions with no slot to hang a per-slot carrier on. Without
 that third one a consumer re-imports `class E : Sink<Int?>` as `Sink<Any?>` and `val s: Sink<Int?> = E()` stops
 compiling, and `class Box<T : Sink<Int?>>` re-imports with the erased physical bound unless the carrier restores it,
 so `Box<BadSink>` can fail at the wrong layer. Both are Kotlin source breaks rather than internal ones. Method
 type-parameter bounds are preserved separately in `[KotlinMemberMetadata]`. Type frames travel in
-`[KotlinSupertypes]`, while method frames and original signatures travel in `[KotlinDeclarationIdentity]`.
+the hierarchy in `KotlinTypeMetadata`, while method frames and original signatures travel in `KotlinDeclarationIdentity`.
 `dll2klib` consumes those facts to hide companions and restore source variables, rather than deriving a frame from
 parameter names or CLR arity. A class type parameter's ordinary CLR constraint rows are projected directly: an unmoved
 `class Box<T : Sink<String>>` retains that bound, while the carrier replaces only bounds whose Kotlin type arguments

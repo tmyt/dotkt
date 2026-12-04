@@ -183,7 +183,7 @@ public static partial class IrSanity
     // and `Array<String>` vs `int[]` would fall to the catch-all and be accepted — while (a) restates, for a reader,
     // an acceptance the catch-all already gives (a `tv` is neither `Fqn` nor `Fn`, so nothing refutes it). Physical
     // existential names deliberately have no semantic meaning here: the lowering that introduces one must rewrite or
-    // drop the stamp, and trusted [KotlinType] metadata alone records its source relation. The `tests/ir/selftest`
+    // drop the stamp, and trusted type metadata alone records its source relation. The `tests/ir/selftest`
     // fixtures pin (b), (c), the arity guard in (f), and the two refutations (d)/(e) unlock.
     //
     // TWO LIMITS, stated because they bound what a green gate means. (1) `CanonName` knows the PRIMITIVE vocabulary

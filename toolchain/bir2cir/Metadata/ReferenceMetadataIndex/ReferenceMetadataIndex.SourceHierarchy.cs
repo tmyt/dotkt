@@ -76,18 +76,17 @@ sealed partial class ReferenceMetadataIndex
                 args = frame.OrdinaryArguments(args);
             return new TypeNode.Fqn(SourceHierarchyName(named.Name), args?.Select(arg => Restore(arg, source)).ToArray());
         }
-        baseType = physical.SourceFacts?["base"] is JsonNode sourceBase
-            ? Restore(TypeJson.Read(sourceBase), source: true) as TypeNode.Fqn
+        baseType = physical.SourceFacts?.Base is { } sourceBase
+            ? Restore(sourceBase, source: true) as TypeNode.Fqn
             : Restore(physical.Base, source: false) as TypeNode.Fqn;
-        var replaced = (physical.SourceFacts?["interfaceAliasTargets"] as JsonObject)?.Select(target => (string)target.Value)
+        var replaced = physical.SourceFacts?.InterfaceAliasTargets?.Values
             .ToHashSet(StringComparer.Ordinal);
         var restored = physical.Interfaces.Where(edge => replaced == null || !replaced.Contains(edge.Name)
                 && !(edge.Args is { Length: > 0 } args && replaced.Contains(edge.Name + "`" + args.Length)))
             .Select(edge => (TypeNode.Fqn)Restore(edge, source: false)).ToList();
-        if (physical.SourceFacts?["interfaces"] is JsonArray sourceInterfaces)
-            foreach (var sourceInterface in sourceInterfaces)
+        if (physical.SourceFacts is { } facts && !facts.Interfaces.IsDefaultOrEmpty)
+            foreach (var sourceType in facts.Interfaces)
             {
-                var sourceType = TypeJson.Read(sourceInterface);
                 if (sourceType is TypeNode.Fn) continue; // function values are not nominal CLR interface edges
                 var edge = (TypeNode.Fqn)Restore(sourceType, source: true);
                 restored.RemoveAll(candidate => candidate.Name == edge.Name);

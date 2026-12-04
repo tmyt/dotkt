@@ -44,7 +44,7 @@ sealed partial class ReferenceMetadataIndex
         });
         index._referenceTypeShapesByPhysicalOwner[innerName] = new ReferenceTypeShape(
             3, "class", expectedBase, Array.Empty<TypeNode.Fqn>(),
-            new JsonObject { ["base"] = TypeJson.Write(sourceBase) });
+            new TypeHierarchyMetadata(Base: sourceBase));
         if (!index.TryReferenceSourceTypeShape(new TypeNode.Fqn(innerName), out _, out restoredBase, out _)
             || restoredBase != expectedBase)
             throw new InvalidOperationException("Source hierarchy reordered an already-source carrier edge");
@@ -102,7 +102,7 @@ sealed partial class ReferenceMetadataIndex
             new TypeNode.Nullable(new TypeNode.Tv("type", 1)),
         });
         index._referenceTypeShapesByPhysicalOwner[nullableName] = new ReferenceTypeShape(
-            3, "class", null, Array.Empty<TypeNode.Fqn>(), new JsonObject { ["base"] = TypeJson.Write(carrierBase) });
+            3, "class", null, Array.Empty<TypeNode.Fqn>(), new TypeHierarchyMetadata(Base: carrierBase));
         if (!index.TryReferenceSourceTypeShape(new TypeNode.Fqn(nullableName), out var sourceArity, out var nullableBase, out _)
             || sourceArity != 2 || nullableBase != new TypeNode.Fqn("probe.Holder`1", new TypeNode[] {
                 new TypeNode.Nullable(new TypeNode.Tv("type", 0)),

@@ -38,7 +38,7 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | `lateinit var` | typed CLR property plus private object storage and checked getter | no; CLR metadata has no `lateinit` modifier | `Lateinit` flag on the selected getter, including an extension core, not on the field |
 | lexical lateinit initialization query transported by a producer-owned default argument | a private boolean state accessor, independent of the checked getter | no; a consuming compiler cannot infer private storage from a getter body or layout | `KotlinMemberMetadata` key 7 on the selected getter carries `{owner,method,static}` |
 | companion-block statics on generic `G<T>` | members of one compiler-generated, public, non-generic CLR carrier | CLR statics on `G<T>` would be duplicated per closed type and a bare generic owner is not a legal MemberRef parent | `[KotlinStaticCarrier(version, bytes)]` on the carrier names semantic `G`; `dll2klib` merges its declarations back into `G` |
-| a generic owner's member or inner-constructor factory with an owner-dependent managed-reference parameter | a dedicated invariant interface retaining the pointee's required owner frame | no; the ordinary erased carrier cannot transport a managed pointer as `object` | `[KotlinManagedReferenceContract(version, bytes)]` on the operational interface carries `{owner, declaration, slots, invoke}`; `declaration` identifies the source member or constructor, `slots` maps generic positions to the source owner's physical positions, and `invoke` names the static forwarding MethodDef. Factory slots retain their explicit selection in `KotlinMemberMetadata` key 10. This is not a Kotlin supertype and is omitted by `dll2klib` |
+| a generic owner's member or inner-constructor factory with an owner-dependent managed-reference parameter | a dedicated invariant interface retaining the pointee's required owner frame | no; the ordinary erased carrier cannot transport a managed pointer as `object` | `KotlinTypeMetadata` key 8 carries `{owner, declaration?, slots, invoke}`; `declaration` identifies the source member or constructor when present, `slots` maps generic positions to the source owner's physical positions, and `invoke` names the static forwarding MethodDef. Factory slots retain their explicit selection in `KotlinMemberMetadata` key 10. This is not a Kotlin supertype and is omitted by `dll2klib` |
 | inner constructor reached through an existential outer | generated factory slot on an erased or managed-reference operational interface | no; closing generic arguments or lowering function types can collapse distinct declaration descriptors | `KotlinMemberMetadata` key 10 carries `{inner, declaration, typeArgs}`. `declaration` is the exact frontend-selected constructor ID; `typeArgs` maps inner-owned arguments to the factory method frame. Consumers do not reselect from erased or closed parameter types. |
 | inline function body needed for cross-module lambda/non-local-return splicing | ordinary method | no | `[KotlinInline("bir-msgpack/1", content)]` |
 | `@ClrTypeAlias` constructor whose Kotlin delegation ends at a different physical signature | the selected physical CLR constructor | no; the alias TypeDef/body is absent from the runtime twin | `[KotlinConstructorAdapter(version, bytes)]` on the reference constructor, carrying the declaration parameter vector, terminal arguments, and terminal signature |
@@ -247,7 +247,7 @@ carrier when it has an open `Nullable(Tv)` anywhere, or a possibly-value `X?` in
 and restores `List<Any?>`, a DIFFERENT Kotlin type a consumer's own `List<Int?>` cannot bind to. A direct `Int?`
 HEAD is deliberately not eligible: it keeps its `System.Nullable<int32>` and reads back without help.
 
-### `[KotlinSupertypes]` — the edge a per-slot carrier cannot reach
+### `KotlinTypeMetadata` hierarchy — the edge a per-slot carrier cannot reach
 
 A SUPERTYPE ARGUMENT erases like any other reified argument, and it is the one erased position with no declaration
 slot to hang a carrier on. Left unrestored it is a **Kotlin SOURCE break**, not an internal one: a consumer that
@@ -258,13 +258,14 @@ TYPE-LEVEL carrier:
 
 | carrier | rides | payload |
 |---|---|---|
-| `[KotlinSupertypes(version, bytes)]` | the type's `attrs` | `{base?, interfaces?, bounds?, nullableFrame?, variances?}`; source TypeNodes, generic representation correspondence, and variance deltas |
+| `KotlinTypeMetadata` key 4 | TypeDef | the exact Kotlin TypeNode represented by a physical declaration |
+| `KotlinTypeMetadata` key 5 | TypeDef | `{base?, interfaces?, interfaceAliasTargets?, bounds?, variances?, nullableFrame?}`; source edges and generic deltas |
 
 The payload is the same opaque TypeNode encoding every other carrier uses, so no new format is introduced; `bounds`
 maps a TYPE parameter's index to the pre-erasure list of that parameter's upper bounds, which erase for the same
 reason and are lost the same way. Each member is recorded only where the erasure actually moved that position — an
-edge it did not touch is not on the carrier, so the consumer's own projection decisions for it stand — and an
-ordinary type carries nothing at all. dll2klib reads these facts back (`RestoreErasedSupertypes`): `base` replaces
+edge it did not touch is not in the hierarchy record, so the consumer's own projection decisions for it stand — and an
+ordinary type with no deltas has no hierarchy section. dll2klib reads these facts back (`RestoreErasedSupertypes`): `base` replaces
 the single base edge by its declaration role; `interfaces` corrects projected edges by Kotlin classifier identity;
 `bounds` is applied to the type parameter at that index. Physical representation arity does not select source facts.
 
@@ -348,7 +349,7 @@ not a reconstructed CLR classifier, without teaching dll2klib which transform pr
 
 ### Declaration-owned generic representation frames
 
-`nullableFrame` records the source/physical generic correspondence on a type's `KotlinSupertypes` payload
+`nullableFrame` records the source/physical generic correspondence in `KotlinTypeMetadata` key 5
 or a method's `KotlinDeclarationIdentity` payload. Its current fields are `sourceArity`, `nullable`, `storage`,
 `nullableStorage`, and `order`, with `element` and `nullableElement` when a Kotlin list construction needs
 those witnesses. The companion arrays contain sorted, distinct source indices. Canonical slots are ordinary

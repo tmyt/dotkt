@@ -545,7 +545,7 @@ class GenericMetadataRoundtripTests {
         check(arrayRow[0] === leaf)
     }
 
-    // [KotlinSupertypes] must restore base, interface and class-bound positions, and must merge with the earlier
+    // Source hierarchy metadata must restore base, interface and class-bound positions and merge with the earlier
     // nullable-generic producer when both rewrites touch the same edge.
     @TestAttribute
     fun collectionIdentityOnTypeEdgesRoundTrips() {
@@ -733,7 +733,7 @@ class GenericMetadataRoundtripTests {
         ClassicAssert.AreEqual("referenced-nested", nested.value)
         ClassicAssert.AreEqual("copy", nestedCopied.tag)
 
-        // One physical existential serves every projection mask, while [KotlinType] preserves the concrete second
+        // One physical existential serves every projection mask, while type metadata preserves the concrete second
         // argument. Re-import must therefore keep second() statically String rather than degrading the whole slot.
         val mixed: MixedBox<*, String> = mixedBox()
         val second: String = mixed.second()

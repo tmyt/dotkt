@@ -65,7 +65,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly HashSet<string> _conflictingRichEnums = new(StringComparer.Ordinal);
     readonly Dictionary<string, BasicEnumMetadata> _basicEnums = new(StringComparer.Ordinal);
     readonly HashSet<string> _conflictingBasicEnums = new(StringComparer.Ordinal);
-    // Trusted [KotlinType(G<*,...>)] on a compiler-generated non-generic interface is the explicit existential ABI
+    // A trusted G<*,...> representation on a compiler-generated non-generic interface is the explicit existential ABI
     // relation. No physical-name suffix participates in recognition.
     readonly Dictionary<string, string> _existentialPhysicalBySemanticOwner = new(StringComparer.Ordinal);
     readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, string Invoke)>> _managedReferenceContracts = new(StringComparer.Ordinal);
@@ -2364,7 +2364,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal TypeNode.Fqn ExistentialSourceType(string carrier) =>
         IsExistentialPhysicalOwner(carrier) && ResolveRefType(carrier, 0) is {} declaration
-            ? KotlinTypeOf(declaration.GetCustomAttributesData(), declaration.Assembly) as TypeNode.Fqn : null;
+            ? TypeFacts(declaration)?.Representation as TypeNode.Fqn : null;
     public bool TryKotlinRichEnumStaticApis(string ownerFqn, out string values, out string valueOf)
     {
         if (TryKotlinRichEnum(ownerFqn, out var metadata))
@@ -2807,7 +2807,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // signature mentions an owner type parameter cannot reuse the Kotlin name: on G<object> the erased bridge would
     // collide with the real closed-generic slot, so FBoundStarProjectionErasure gives it an unspeakable physical name.
     //
-    // This is reference metadata, not a spelling guess: the trusted type-level [KotlinType(G<*,...>)] relation names
+    // This is reference metadata, not a spelling guess: the trusted type representation names
     // the emitted existential owner, then select a unique name+arity slot from its actual
     // member table.  The caller retains the Kotlin vocabulary until bir2cir asks this index for the
     // concrete CIR owner/member pair. The index must consume the source-member/property carrier on that MethodDef;
@@ -3123,7 +3123,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // Recover the physical CLR signature hidden behind a KotlinType-restored existential surface. dll2klib correctly
+    // Recover the physical CLR signature hidden behind the restored existential surface. dll2klib correctly
     // presents `G<*>` to the frontend, but calls in CIR must use the referenced DLL's actual existential slots.
     // Require a unique declaration by staticness/name/generic-arity/parameter-count and require that at least one
     // signature position names a provenance-verified existential owner.
@@ -3503,10 +3503,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || parameters == null || index >= parameters.Length
             || parameters[index] is not (TypeNode.Tv or TypeNode.Nullable { Of: TypeNode.Tv })) return null;
         if (!HasDotKtOwner(ownerName) || !TryReferenceTypeShapeValue(new TypeNode.Fqn(ownerName), out var shape)) return null;
-        var ownerFacts = shape.SourceFacts == null ? null : SourceTypeFacts.ReadFrozenText(shape.SourceFacts.ToJsonString());
+        var ownerFacts = shape.SourceFacts;
         var owner = new ErasedElementValues.BoundDeclaration(ownerFacts?.NullableFrame,
             OwnerTypeParametersInPhysicalFrame(ownerName)?.Select(parameter => parameter.Constraints.OrEmpty()).ToArray() ?? [],
-            ownerFacts?.Bounds);
+            ownerFacts?.Bounds?.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()));
         var method = new ErasedElementValues.BoundDeclaration(member.NullableFrame,
             member.MethodTypeParams?.Select(parameter => parameter.Constraints.OrEmpty()).ToArray() ?? [],
             member.SemanticMethodTypeParams?.Select((parameter, boundIndex) => (boundIndex, parameter.Constraints.OrEmpty()))
@@ -4202,7 +4202,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Resolve the exact cross-module ABI boundary produced by
     // UncheckedGenericCastReturnErasure: the referenced CLR method physically returns Object while its trusted
-    // [KotlinType] return carrier records the source-level generic type variable.  The caller supplies the already
+    // KotlinSlotMetadata records the source-level generic return variable. The caller supplies the already
     // attributed file-class/member owner plus method shape; an ambiguous overload is deliberately not guessed.
     // The returned node is the DECLARATION type (normally a method/type Tv), which the call-side pass substitutes with
     // the call's owner/type arguments before accepting the frontend's `sty` as the CIR result conversion.
@@ -5798,13 +5798,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         MustRejectFrame(() => ReadIdentity(framePayload, 1));
         MustRejectFrame(() => ReadIdentity(framePayload with { Reified = [1] }, 2));
         MustRejectFrame(() => ReadIdentity(framePayload with { Signature = null }, 2));
-        if (!SameFrame(ReadNullableFrame(nullableFrame.ToJson(), 2), nullableFrame))
+        static NullableRepresentationFrame ReadTypeFrame(NullableRepresentationFrame frame, int arity) =>
+            TypeMetadataCodec.Decode(BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: frame))), arity).Hierarchy.NullableFrame;
+        if (!SameFrame(ReadTypeFrame(nullableFrame, 2), nullableFrame))
             throw new InvalidOperationException("Type frame metadata reader lost explicit correspondence");
         var storageFrame = new NullableRepresentationFrame(1, new[] { 0 }, storageIndices: new[] { 0 },
             nullableStorageIndices: new[] { 0 });
         var storagePayload = framePayload with { NullableFrame = storageFrame };
         if (!SameFrame(ReadIdentity(storagePayload, 4).NullableFrame, storageFrame)
-            || !SameFrame(ReadNullableFrame(storageFrame.ToJson(), 4), storageFrame))
+            || !SameFrame(ReadTypeFrame(storageFrame, 4), storageFrame))
             throw new InvalidOperationException("Reference metadata reader lost storage representation correspondence");
         if (SameFrame(new NullableRepresentationFrame(2, Array.Empty<int>(), storageIndices: new[] { 0 }),
             new NullableRepresentationFrame(2, Array.Empty<int>(), storageIndices: new[] { 1 })))
@@ -5960,7 +5963,7 @@ sealed class ReferenceDotKtMetadata
 // a cross-module call site must know "is this referenced callee suspend?" (its CLR shape is the Task<T> kickoff).
 // NO consumer reads it yet — bundle 6 wires it.
 sealed record ReferenceTypeShape(int TypeParamCount, string Kind, TypeNode.Fqn Base, TypeNode.Fqn[] Interfaces,
-    JsonObject SourceFacts = null, Type NativeDeclaration = null);
+    TypeHierarchyMetadata SourceFacts = null, Type NativeDeclaration = null);
 
 // The outcome of looking for one member at one owner (#86 D1). `NotDeclared` is the ONLY one that lets the search
 // continue to the supertypes: a member declared at this level is the declaration the call binds to whether or not it

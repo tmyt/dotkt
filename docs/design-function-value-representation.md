@@ -49,7 +49,7 @@ See [dotkt-semantics.md §8e](dotkt-semantics.md#8e-a-net-delegate-is-a-nominal-
 ## Metadata and layer ownership
 
 `kotc` preserves source function types. `bir2cir` selects carriers and adapters and records the original
-function-containing declaration slots in `KotlinType` metadata before changing their representation.
+function-containing declaration slots in `KotlinSlotMetadata` before changing their representation.
 `ilemit` emits concrete CIR only. `dll2klib` restores the source signatures from the metadata, including
 nested/nullable functions, receiver/context functions, and generic containers. Inline and default
 payloads retain the same source facts.

@@ -79,7 +79,8 @@ sealed partial class ReferenceMetadataIndex
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,
         bool WrongTarget = false, int NativePropertyRows = 0);
-    sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false);
+    sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false, bool ContractInterface = false,
+        GenericParameterAttributes Variance = GenericParameterAttributes.None);
 
     static void TypeMetadataReadback()
     {
@@ -98,6 +99,21 @@ sealed partial class ReferenceMetadataIndex
             Reject(expected, new(Duplicate: true));
             Reject(expected, new(WrongTarget: true));
             Reject(expected with { InnerCaptured = 1 }, new());
+            Reject(expected with { Hierarchy = new(NullableFrame: new(1, [0])) }, new());
+
+            var contract = new TypeMetadata(KotlinTypeRole.Implementation,
+                ManagedReference: new("SemanticOwner", null, [3], "Read"));
+            var generatedInterface = new TypeScanOptions(ContractInterface: true);
+            Write(contract, generatedInterface);
+            using (var index = Build([typeof(object).Assembly.Location, file]))
+            {
+                var metadata = index.Assemblies.Single(assembly => assembly.Path == file).DotKt;
+                var relation = metadata.ManagedReferenceContracts["SemanticOwner"].Single();
+                if (relation.Declaration != null || relation.Invoke != "Read" || !relation.Slots.SequenceEqual(new[] { 3 }))
+                    throw new InvalidOperationException("Managed-reference view changed invocation identity or owner-relative slot");
+            }
+            Reject(contract, generatedInterface with { Variance = GenericParameterAttributes.Covariant });
+            Reject(contract with { ManagedReference = contract.ManagedReference with { Invoke = "Missing" } }, generatedInterface);
         }
         finally { File.Delete(file); }
 
@@ -318,9 +334,16 @@ sealed partial class ReferenceMetadataIndex
         metadata.AddParameter(ParameterAttributes.None, Text("codec"), 1);
         metadata.AddParameter(ParameterAttributes.None, Text("content"), 2);
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
-        var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed,
-            default, Text("CarrierScanSubject"), objectType,
+        var contractInterface = typeMetadata?.ContractInterface == true;
+        var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract |
+            (contractInterface ? TypeAttributes.Interface : TypeAttributes.Sealed),
+            default, Text(contractInterface ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
+        if (contractInterface)
+        {
+            metadata.AddGenericParameter(subject, typeMetadata!.Variance, Text("T"), 0);
+            metadata.AddCustomAttribute(subject, generatedCtor, generatedBody);
+        }
         if (foreignFacade)
         {
             var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeMetadataAttribute"));

@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -28,19 +27,6 @@ internal static class KotlinTypeMetadata
         Assert.That(type, Is.Not.Null, "method lost its logical suspend result");
         return Json(type!);
     }
-
-    internal static JsonElement Read(IEnumerable<CustomAttributeData> attributes, string carrier)
-    {
-        var attribute = attributes.Single(value =>
-            value.AttributeType.FullName == "DotKt.Runtime.CompilerServices." + carrier);
-        var codec = (string)attribute.ConstructorArguments[0].Value!;
-        Assert.That(codec, Is.EqualTo(TypeNodeCarrier.Codec));
-        return Json(TypeNodeCarrier.Decode(codec, Content(attribute)));
-    }
-
-    private static byte[] Content(CustomAttributeData attribute) =>
-        ((IEnumerable<CustomAttributeTypedArgument>)attribute.ConstructorArguments[1].Value!)
-            .Select(value => (byte)value.Value!).ToArray();
 
     private static JsonElement Json(TypeNode type)
     {

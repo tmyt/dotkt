@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using DotKt.Bir;
@@ -43,6 +44,7 @@ static partial class RoundtripMetadata
         };
         var contract = new BirInterfaceDefinition {
             Name = "Probe.Contract", Kind = "interface", RoundtripTypeHeaderPending = true, Generated = true,
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.ConstructedDispatch),
             Mods = new BirModifiers { Fun = true }, ManagedReferenceContract = contractFact,
             KotlinType = new TypeNode.Fqn("Probe.Source", new TypeNode[] { new TypeNode.Star() }),
@@ -67,6 +69,7 @@ static partial class RoundtripMetadata
         var methods = owner.Methods.Value;
         var entries = enumeration.Entries.Value;
         StampTypeHeaders(file, runtimeMode: false);
+        if (!HasRepresentationTypeAssociations(file)) throw new InvalidOperationException("Typed representation inventory missed the staged header result");
         if (!ReferenceEquals(file.Types.Value, types) || !ReferenceEquals(owner.Methods.Value, methods)
             || !ReferenceEquals(methods[0], member) || !ReferenceEquals(enumeration.Entries.Value, entries)
             || !ReferenceEquals(entries[0], entry) || !ReferenceEquals(owner.Attrs.Value[1], user)
@@ -79,16 +82,19 @@ static partial class RoundtripMetadata
         var typeCarrier = TypeMetadataCodec.AttributeName;
         StampImplementationTypes(file);
         foreach (var type in types) FinalizeTypeMetadata(type, runtimeMode: false);
-        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", AKStaticCarrier, AKSupertypes, typeCarrier);
+        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", AKStaticCarrier, typeCarrier);
         ExpectNames(companion.Attrs.Value, ANullableCtx, AKCompanion, typeCarrier);
-        ExpectNames(contract.Attrs.Value, ANullableCtx, AKManagedReferenceContract, AKType, typeCarrier);
+        ExpectNames(contract.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(rich.Attrs.Value, ANullableCtx, AKRichEnum, AKEnumRuntimeApi, typeCarrier);
         ExpectNames(value.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(enumeration.Attrs.Value, AKBasicEnum, typeCarrier);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
-        ExpectTypeMetadata(owner, new(KotlinTypeRole.Authored, KotlinTypeFlags.Sealed, InnerCaptured: 1));
+        ExpectTypeMetadata(owner, new(KotlinTypeRole.Authored, KotlinTypeFlags.Sealed, InnerCaptured: 1,
+            Hierarchy: source.MergeVariances(new Dictionary<int, string> { [0] = "out" }).ToHierarchyMetadata()));
         ExpectTypeMetadata(companion, new(KotlinTypeRole.Authored, KotlinTypeFlags.Object));
-        ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch));
+        ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch,
+            Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
+            ManagedReference: new("Probe.Source", null, [1], "$ref$invoke")));
         ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value));
         ExpectTypeMetadata(rich, new(KotlinTypeRole.Authored));
         ExpectTypeMetadata(enumeration, new(KotlinTypeRole.Authored));
@@ -96,14 +102,10 @@ static partial class RoundtripMetadata
         if (!context.AttrExternal.OrDefault() || context.AttrAssembly.Value != "System.Runtime"
             || context.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } })
             throw new InvalidOperationException("Typed type headers lost external nullability");
-        ExpectPayload(owner, AKSupertypes, source.MergeVariances(new Dictionary<int, string> { [0] = "out" }).FrozenText);
         ExpectPayload(owner, AKStaticCarrier, """{"owner":"Probe.Source"}""");
         ExpectPayload(companion, AKCompanion, """{"kind":"nested","owner":"Probe.Owner","name":"Named","visibility":"public","physicalOwner":"Probe.Owner","physicalOwnerArity":2}""");
-        ExpectPayload(contract, AKManagedReferenceContract, """{"owner":"Probe.Source","declaration":null,"invoke":"$ref$invoke","slots":[1]}""");
-        ExpectPayload(contract, AKType, TypeNode.ToJson(new TypeNode.Fqn("Probe.Source", new TypeNode[] { new TypeNode.Star() })));
         ExpectBasicEnumMarker(enumeration);
         ExpectPayload(rich, AKRichEnum, """{"entries":[],"name":"name","ordinal":"ordinal","values":"values","valueOf":"valueOf"}""");
-        if (!HasRepresentationTypeAssociations(file)) throw new InvalidOperationException("Typed representation association inventory missed the header result");
         var companionOnly = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Attrs = new[] { HeaderMarker(RuntimeCompanionAttribute) } },
         } };
@@ -125,17 +127,29 @@ static partial class RoundtripMetadata
         var zero = new TypeMetadata(InnerCaptured: 0);
         var payload = TypeMetadataCodec.Encode(zero);
         if (!payload.SequenceEqual(new byte[] { 0x81, 3, 0 }) ||
-            TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, payload) != zero)
+            TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, payload, physicalArity: 0) != zero)
             throw new InvalidOperationException("An inner type with zero captured parameters lost its explicit width");
+        var hierarchy = new TypeHierarchyMetadata(
+            Bounds: ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>.Empty.Add(0, []),
+            NullableFrame: new NullableRepresentationFrame(1, [0], [1, 0]));
+        var type = new TypeMetadata(Representation: new TypeNode.Fqn("Probe.Facet"), Hierarchy: hierarchy);
+        var decoded = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, TypeMetadataCodec.Encode(type), physicalArity: 2);
+        if (decoded.Hierarchy?.Bounds is not { Count: 1 } bounds || bounds[0].IsDefault || bounds[0].Length != 0 ||
+            !decoded.Hierarchy.NullableFrame.PhysicalOrder.SequenceEqual(new[] { 1, 0 }) || decoded.Representation != type.Representation)
+            throw new InvalidOperationException("A retained empty bound row lost its source-frame meaning");
         foreach (var malformed in new byte[][] {
             [0x80], [0x82, 0, 1, 0, 2], [0x81, 0, 4], [0x81, 1, 0x40],
             [0x81, 3, 0xff], [0x81, 0, 1, 0], [0x81, 4, 0], [0x81, 3],
         })
         {
-            try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, malformed); }
+            try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, malformed, physicalArity: 0); }
             catch (InvalidDataException) { continue; }
             throw new InvalidOperationException("Malformed current type metadata was accepted");
         }
+        var bad = TypeMetadataCodec.Encode(type with { Hierarchy = hierarchy with { Bounds = hierarchy.Bounds.Add(1, []) } });
+        try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, bad, physicalArity: 2); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("A bound row addressed a companion slot instead of a source parameter");
     }
 
     static void DeferredVarianceSelfTest()
@@ -143,9 +157,11 @@ static partial class RoundtripMetadata
         var frame = new NullableRepresentationFrame(2, [], [1, 0]);
         var source = SourceTypeFacts.Empty.MergeNullableFrame(frame)
             .MergeVariances(new Dictionary<int, string> { [0] = "out", [1] = "in" });
-        var owner = new BirInterfaceDefinition { Name = "Probe.Reordered", Kind = "interface" };
+        var owner = new BirInterfaceDefinition { Name = "Probe.Reordered", Kind = "interface",
+            RoundtripTypeFacts = new(KotlinTypeRole.Authored, Hierarchy: source.ToHierarchyMetadata()) };
         var pending = new PendingTypeVariance();
-        if (!pending.Defer(owner, source) || !pending.TryGetFrame(owner, out var retainedFrame) || retainedFrame != frame)
+        pending.Defer(owner);
+        if (!pending.IsDeferred(owner) || owner.RoundtripTypeFacts.Hierarchy.NullableFrame != frame)
             throw new InvalidOperationException("Deferred type facts lost the annotation frame");
         var physical = new CirTypeDeclaration {
             Name = owner.Name.Value, Kind = CirTypeKind.Interface,
@@ -156,12 +172,20 @@ static partial class RoundtripMetadata
         var attribute = result.Types[0].Attrs.Value.Single();
         var codec = (AttributeArgument.TextValue)attribute.Args[0];
         var content = (AttributeArgument.BytesValue)attribute.Args[1];
-        var expected = SourceTypeFacts.Empty.MergeNullableFrame(frame)
-            .MergeVariances(new Dictionary<int, string> { [0] = "out" });
-        if (attribute.Attr != new TypeNode.Fqn(AKSupertypes) ||
+        var expected = new TypeMetadata(KotlinTypeRole.Authored, Hierarchy: SourceTypeFacts.Empty.MergeNullableFrame(frame)
+            .MergeVariances(new Dictionary<int, string> { [0] = "out" }).ToHierarchyMetadata());
+        if (attribute.Attr != new TypeNode.Fqn(TypeMetadataCodec.AttributeName) || owner.RoundtripTypeFacts != null ||
             !BirCarrier.LogicalMessagePack(codec.Value, content.Bytes).AsSpan().SequenceEqual(
-                BirCarrier.EncodeMetadata(expected, SourceTypeFacts.WriteMetadata)))
+                TypeMetadataCodec.Encode(expected)))
             throw new InvalidOperationException("Variance delta did not use the actual mapped source slot");
+        owner.RoundtripTypeFacts = new(KotlinTypeRole.Authored, Hierarchy: SourceTypeFacts.Empty
+            .MergeVariances(new Dictionary<int, string> { [0] = "in" }).ToHierarchyMetadata());
+        pending.Defer(owner);
+        var reduced = pending.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } },
+            new CirFileDeclaration { FileClass = "Probe.File", Types = [physical], Fields = [], Methods = [] }, release: false);
+        var bytes = (AttributeArgument.BytesValue)reduced.Types[0].Attrs.Value.Single().Args[1];
+        if (TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, bytes.Bytes, physicalArity: 2) != new TypeMetadata(KotlinTypeRole.Authored))
+            throw new InvalidOperationException("Removing redundant hierarchy must retain other type facts");
     }
 
     static void RuntimeTypeHeaderSelfTest(BirAttribute user, BirRichEnumDeclaration richFact)
@@ -184,8 +208,9 @@ static partial class RoundtripMetadata
                 Entries = new[] { new BirBasicEnumCarrierEntry { Name = "A", Ordinal = 0, PhysicalValue = "7" } } } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { representation, rich, empty, late, enumeration } };
         StampTypeHeaders(file, runtimeMode: true);
+        if (!HasRepresentationTypeAssociations(file)) throw new InvalidOperationException("Runtime inventory missed roleless representation");
         foreach (var type in file.Types.Value) FinalizeTypeMetadata(type, runtimeMode: true);
-        ExpectNames(representation.Attrs.Value, "Probe.UserAttribute", AKType);
+        ExpectNames(representation.Attrs.Value, "Probe.UserAttribute", TypeMetadataCodec.AttributeName);
         ExpectNames(rich.Attrs.Value, AKRichEnum, AKEnumRuntimeApi, TypeMetadataCodec.AttributeName);
         ExpectNames(late.Attrs.OrEmpty());
         ExpectNames(enumeration.Attrs.Value, AKBasicEnum, TypeMetadataCodec.AttributeName);
@@ -193,8 +218,8 @@ static partial class RoundtripMetadata
         ExpectTypeMetadata(empty, new(KotlinTypeRole.Authored));
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
         ExpectBasicEnumMarker(enumeration);
-        ExpectPayload(representation, AKType, TypeNode.ToJson(new TypeNode.Fqn("Probe.Source")));
-        if (!ReferenceEquals(representation.Attrs.Value[0], user) || !HasRepresentationTypeAssociations(file)
+        ExpectTypeMetadata(representation, new(Representation: new TypeNode.Fqn("Probe.Source")));
+        if (!ReferenceEquals(representation.Attrs.Value[0], user)
             || representation.KotlinType.IsPresent || rich.RichEnum.IsPresent
             || rich.EnumRich.IsPresent || rich.KotlinCompanion.IsPresent || rich.StaticCarrier.IsPresent
             || enumeration.BasicEnum.IsPresent || enumeration.RoundtripTypeHeaderPending.IsPresent
@@ -214,7 +239,8 @@ static partial class RoundtripMetadata
         if (type.RoundtripTypeFacts is not null ||
             attribute.Args.Value is not [BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: var codec } },
                 BirOpaqueBytes { Bytes.Value: var bytes }] ||
-            TypeMetadataCodec.Decode(codec, bytes) != expected)
+            !TypeMetadataCodec.Encode(TypeMetadataCodec.Decode(codec, bytes,
+                type.TypeParams.OrEmpty().Length + type.CapturedTypeParams.OrEmpty().Length)).AsSpan().SequenceEqual(TypeMetadataCodec.Encode(expected)))
             throw new InvalidOperationException("Type header did not consume and publish exact type metadata");
     }
 
@@ -228,16 +254,6 @@ static partial class RoundtripMetadata
     static void ExpectPayload(IBirTypeDeclaration type, string carrier, string expected)
     {
         var attribute = type.Attrs.Value.Single(value => value.Attr.Value == new TypeNode.Fqn(carrier));
-        if (carrier == AKType)
-        {
-            var expectedType = TypeNode.Parse(expected);
-            if (attribute.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: TypeNodeCarrier.Codec } }
-                || attribute.Args.Value[1] is not BirOpaqueBytes typeBytes
-                || TypeNodeCarrier.Decode(TypeNodeCarrier.Codec, typeBytes.Bytes.Value) != expectedType
-                || !typeBytes.Bytes.Value.SequenceEqual(TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, expectedType)))
-                throw new InvalidOperationException("Typed representation header changed its binary TypeNode payload");
-            return;
-        }
         if (attribute.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } }
             || attribute.Args.Value[1] is not BirOpaqueBytes bytes || !System.Text.Json.Nodes.JsonNode.DeepEquals(BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, bytes.Bytes.Value), System.Text.Json.Nodes.JsonNode.Parse(expected)))
             throw new InvalidOperationException("Typed type header changed a metadata carrier's payload bytes");

@@ -59,10 +59,9 @@ internal sealed class MetadataAttributes
 
     public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
         && ((TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
-                or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch)))
+                or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation is not null))
             || Has(owner, DotKtNs + "KotlinCompanionAttribute")
-            || Has(owner, DotKtNs + "KotlinStaticCarrierAttribute")
-            || Has(owner, DotKtNs + "KotlinTypeAttribute"));
+            || Has(owner, DotKtNs + "KotlinStaticCarrierAttribute"));
 
     public bool DefinesTrustedCarrier(string name) => _dotKtAssembly && _trustedCarriers.Contains(name);
 
@@ -98,9 +97,16 @@ internal sealed class MetadataAttributes
         try
         {
             if (ReadStructuralPayload(owner, TypeMetadataCodec.AttributeName) is not { } payload) return null;
-            var facts = TypeMetadataCodec.Decode(payload.Codec, payload.Content);
-            if (facts.InnerCaptured > _md.GetTypeDefinition(owner).GetGenericParameters().Count)
-                throw new BadImageFormatException("inner captured prefix exceeds the physical type frame");
+            var definition = _md.GetTypeDefinition(owner);
+            var parameters = definition.GetGenericParameters();
+            var facts = TypeMetadataCodec.Decode(payload.Codec, payload.Content, parameters.Count);
+            if (facts.ManagedReference is { } contract &&
+                ((definition.Attributes & TypeAttributes.Interface) == 0 ||
+                 !Has(owner, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false) ||
+                 parameters.Any(handle => (_md.GetGenericParameter(handle).Attributes & GenericParameterAttributes.VarianceMask) != 0) ||
+                 definition.GetMethods().Select(_md.GetMethodDefinition).Count(method =>
+                     _md.StringComparer.Equals(method.Name, contract.Invoke) && (method.Attributes & MethodAttributes.Static) != 0) != 1))
+                throw new BadImageFormatException("managed-reference contract requires its exact invoker on a generated invariant interface");
             return facts;
         }
         catch (BadImageFormatException ex)
@@ -517,7 +523,7 @@ internal sealed class MetadataAttributes
     }
 
     private int SourceOwnerArity(TypeDefinitionHandle handle) => _sourceOwnerArities.GetOrAdd(handle, owner =>
-        NullableFrameMetadata.TypeFrame(_md, this, owner)?.SourceArity
+        NullableFrameMetadata.TypeFrame(this, owner)?.SourceArity
         ?? _md.GetTypeDefinition(owner).GetGenericParameters().Count);
 
     private MethodDefinitionHandle[] IndexSlotParameterOwners()
@@ -589,9 +595,8 @@ internal sealed class MetadataAttributes
         }
     }
 
-    // A carrier whose payload is a declaration map rather than a single TypeNode — e.g. [KotlinSupertypes], whose body is
-    // `{base?, interfaces?, bounds?}` of pre-erasure nodes. Same envelope and same opaque encoding as every other
-    // carrier; only the shape inside differs, which is why it is decoded here rather than through `CarrierType`.
+    // A compiler-owned map still read by its named carrier, such as companion placement.
+    // The shared envelope does not supply the domain schema.
     public System.Text.Json.JsonDocument? CarrierDocument(EntityHandle owner, string name)
     {
         if (owner.IsNil || !DefinesTrustedCarrier(name)) return null;
@@ -658,20 +663,6 @@ internal sealed class MetadataAttributes
             return (token, declaration, sourceName);
         }
         catch (BadImageFormatException) { return null; }
-    }
-
-    public TypeNode? CarrierType(EntityHandle owner, string name)
-    {
-        var attr = Find(owner, name);
-        if (attr?.StringValue is not { } version || attr.BytesValue is not { } bytes) return null;
-        try
-        {
-            return TypeNodeCarrier.Decode(version, bytes);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidDataException($"malformed [{name}] carrier: {ex.Message}", ex);
-        }
     }
 
     public byte[]? Nullability(EntityHandle owner)

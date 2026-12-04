@@ -37,7 +37,7 @@ fun routeNested(items: Crate<Set<String>>): Int = 1
 fun routeNested(items: Crate<Collection<String>>): Int = 2
 
 // A member carrier cannot restore these positions: the Kotlin collection identity is part of the declaration edge
-// itself. All three type-level positions share [KotlinSupertypes] with nullable-generic erasure.
+// itself. All three type-level positions share source hierarchy metadata with nullable-generic erasure.
 open class CollectionEdge<T>(val value: T)
 class ReadonlyCollectionBase : CollectionEdge<List<String>>(listOf("base edge"))
 

@@ -1,6 +1,9 @@
 #nullable enable
 using System;
+using System.Collections.Immutable;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection.Metadata;
 using MessagePack;
 
@@ -19,18 +22,39 @@ internal sealed record TypeMetadata(
     KotlinTypeRole Role = KotlinTypeRole.None,
     KotlinTypeFlags Flags = KotlinTypeFlags.None,
     string? Visibility = null,
-    int? InnerCaptured = null)
+    int? InnerCaptured = null,
+    TypeNode? Representation = null,
+    TypeHierarchyMetadata? Hierarchy = null,
+    ManagedReferenceTypeMetadata? ManagedReference = null)
 {
     internal bool IsEmpty => Role == KotlinTypeRole.None && Flags == KotlinTypeFlags.None &&
-        Visibility is null && InnerCaptured is null;
+        Visibility is null && InnerCaptured is null && Representation is null && Hierarchy is null && ManagedReference is null;
     internal bool HasFlag(KotlinTypeFlags flag) => (Flags & flag) != 0;
 }
+
+internal sealed record TypeHierarchyMetadata(
+    TypeNode? Base = null,
+    ImmutableArray<TypeNode> Interfaces = default,
+    ImmutableSortedDictionary<string, string>? InterfaceAliasTargets = null,
+    ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? Bounds = null,
+    ImmutableSortedDictionary<int, string>? Variances = null,
+    NullableRepresentationFrame? NullableFrame = null)
+{
+    // A bound row with no entries is significant even when the other facts are absent.
+    internal int PartCount => (Base is null ? 0 : 1) + (Interfaces.IsDefaultOrEmpty ? 0 : 1) +
+        (InterfaceAliasTargets is { Count: > 0 } ? 1 : 0) + (Bounds is { Count: > 0 } ? 1 : 0) +
+        (Variances is { Count: > 0 } ? 1 : 0) + (NullableFrame is null ? 0 : 1);
+}
+
+// Parameter i of the physical interface uses slot Slots[i] of the semantic owner.
+// Synthetic contracts need not correspond to a source declaration ID.
+internal sealed record ManagedReferenceTypeMetadata(string Owner, string? Declaration, ImmutableArray<int> Slots, string Invoke);
 
 internal static class TypeMetadataCodec
 {
     internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinTypeMetadataAttribute";
     internal const HandleKind Target = HandleKind.TypeDefinition;
-    private const int Role = 0, Flags = 1, Visibility = 2, InnerCaptured = 3;
+    private const int Role = 0, Flags = 1, Visibility = 2, InnerCaptured = 3, Representation = 4, Hierarchy = 5, ManagedReference = 8;
     private const KotlinTypeFlags SupportedFlags = KotlinTypeFlags.Data | KotlinTypeFlags.Object |
         KotlinTypeFlags.Sealed | KotlinTypeFlags.Value | KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch;
 
@@ -44,29 +68,44 @@ internal static class TypeMetadataCodec
     {
         writer.WriteMapHeader((value.Role != KotlinTypeRole.None ? 1 : 0) +
             (value.Flags != KotlinTypeFlags.None ? 1 : 0) + (value.Visibility is null ? 0 : 1) +
-            (value.InnerCaptured.HasValue ? 1 : 0));
+            (value.InnerCaptured.HasValue ? 1 : 0) + (value.Representation is null ? 0 : 1) +
+            (value.Hierarchy is null ? 0 : 1) + (value.ManagedReference is null ? 0 : 1));
         if (value.Role != KotlinTypeRole.None) { writer.Write(Role); writer.Write((int)value.Role); }
         if (value.Flags != KotlinTypeFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
         if (value.Visibility is { } visibility) { writer.Write(Visibility); IrMessagePack.WriteString(ref writer, visibility); }
         if (value.InnerCaptured is int width) { writer.Write(InnerCaptured); writer.Write(width); }
+        if (value.Representation is { } representation) { writer.Write(Representation); TypeNodeMessagePack.Write(ref writer, representation); }
+        if (value.Hierarchy is { } hierarchy) { writer.Write(Hierarchy); WriteHierarchy(ref writer, hierarchy); }
+        if (value.ManagedReference is { } reference)
+        {
+            writer.Write(ManagedReference);
+            writer.WriteMapHeader(reference.Declaration is null ? 3 : 4);
+            writer.Write("owner"); IrMessagePack.WriteString(ref writer, reference.Owner);
+            if (reference.Declaration is { } id) { writer.Write("declaration"); DeclarationIdentityCodec.WriteId(ref writer, id); }
+            writer.Write("slots"); DeclarationIdentityCodec.WriteIndices(ref writer, reference.Slots);
+            writer.Write("invoke"); IrMessagePack.WriteString(ref writer, reference.Invoke);
+        }
     }
 
-    internal static TypeMetadata Decode(string codec, byte[] content)
+    internal static TypeMetadata Decode(string codec, byte[] content, int physicalArity)
     {
         try
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count < 1 || count > InnerCaptured + 1) throw new FormatException("invalid field count");
+            if (count is < 1 or > 7) throw new FormatException("invalid field count");
             var role = KotlinTypeRole.None;
             var flags = KotlinTypeFlags.None;
             string? visibility = null;
             int? innerCaptured = null;
+            TypeNode? representation = null;
+            TypeHierarchyMetadata? hierarchy = null;
+            ManagedReferenceTypeMetadata? managedReference = null;
             var seen = 0;
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < Role or > InnerCaptured || (seen & (1 << key)) != 0)
+                if (key is not (>= Role and <= Hierarchy or ManagedReference) || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
@@ -81,11 +120,16 @@ internal static class TypeMetadataCodec
                         break;
                     case Visibility: visibility = IrMessagePack.ReadString(ref reader); break;
                     case InnerCaptured: innerCaptured = reader.ReadInt32(); break;
+                    case Representation: representation = TypeNodeMessagePack.Read(ref reader); break;
+                    case Hierarchy: hierarchy = ReadHierarchy(ref reader, physicalArity); break;
+                    case ManagedReference: managedReference = ReadManagedReference(ref reader); break;
                 }
             }
             if (!reader.End) throw new FormatException("trailing type data");
-            var value = new TypeMetadata(role, flags, visibility, innerCaptured);
+            var value = new TypeMetadata(role, flags, visibility, innerCaptured, representation, hierarchy, managedReference);
             Validate(value);
+            if (innerCaptured > physicalArity || managedReference is not null && managedReference.Slots.Length != physicalArity)
+                throw new FormatException("type metadata does not match the physical generic frame");
             return value;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
@@ -95,6 +139,131 @@ internal static class TypeMetadataCodec
         }
     }
 
+    private static void WriteHierarchy(ref MessagePackWriter writer, TypeHierarchyMetadata value)
+    {
+        writer.WriteMapHeader(value.PartCount);
+        if (value.Base is { } parent) { writer.Write("base"); TypeNodeMessagePack.Write(ref writer, parent); }
+        if (!value.Interfaces.IsDefaultOrEmpty) { writer.Write("interfaces"); WriteTypes(ref writer, value.Interfaces); }
+        if (value.InterfaceAliasTargets is { Count: > 0 } aliases)
+        {
+            writer.Write("interfaceAliasTargets"); writer.WriteMapHeader(aliases.Count);
+            foreach (var (source, target) in aliases) { IrMessagePack.WriteString(ref writer, source); IrMessagePack.WriteString(ref writer, target); }
+        }
+        if (value.Bounds is { Count: > 0 } bounds)
+        {
+            writer.Write("bounds"); writer.WriteMapHeader(bounds.Count);
+            foreach (var (index, constraint) in bounds) { WriteIndex(ref writer, index); WriteTypes(ref writer, constraint); }
+        }
+        if (value.Variances is { Count: > 0 } variances)
+        {
+            writer.Write("variances"); writer.WriteMapHeader(variances.Count);
+            foreach (var (index, variance) in variances) { WriteIndex(ref writer, index); IrMessagePack.WriteString(ref writer, variance); }
+        }
+        if (value.NullableFrame is { } frame)
+        {
+            writer.Write(NullableRepresentationFrame.MetadataKey);
+            DeclarationIdentityCodec.WriteFrame(ref writer, frame);
+        }
+    }
+
+    private static TypeHierarchyMetadata ReadHierarchy(ref MessagePackReader reader, int physicalArity)
+    {
+        var count = reader.ReadMapHeader();
+        if (count is < 1 or > 6) throw new FormatException("invalid hierarchy field count");
+        TypeNode? parent = null;
+        ImmutableArray<TypeNode> interfaces = default;
+        ImmutableSortedDictionary<string, string>? aliases = null;
+        ImmutableSortedDictionary<int, ImmutableArray<TypeNode>>? bounds = null;
+        ImmutableSortedDictionary<int, string>? variances = null;
+        NullableRepresentationFrame? frame = null;
+        for (var i = 0; i < count; i++)
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "base" when parent is null: parent = TypeNodeMessagePack.Read(ref reader); break;
+                case "interfaces" when interfaces.IsDefault: interfaces = ReadTypes(ref reader, allowEmpty: false); break;
+                case "interfaceAliasTargets" when aliases is null:
+                    var items = reader.ReadMapHeader();
+                    if (items < 1 || items > (reader.Sequence.Length - reader.Consumed) / 2)
+                        throw new FormatException("invalid interface alias count");
+                    var builder = ImmutableSortedDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+                    for (var j = 0; j < items; j++)
+                        if (!builder.TryAdd(ReadText(ref reader), ReadText(ref reader)))
+                            throw new FormatException("duplicate interface alias target");
+                    aliases = builder.ToImmutable();
+                    break;
+                case "bounds" when bounds is null:
+                    bounds = ReadIndexed(ref reader, physicalArity,
+                        static (ref MessagePackReader r) => ReadTypes(ref r, allowEmpty: true)); break;
+                case "variances" when variances is null:
+                    variances = ReadIndexed(ref reader, physicalArity, ReadText); break;
+                case NullableRepresentationFrame.MetadataKey when frame is null:
+                    frame = DeclarationIdentityCodec.ReadFrame(ref reader, physicalArity); break;
+                default: throw new FormatException("unknown or duplicate hierarchy field");
+            }
+        var sourceArity = frame?.SourceArity ?? physicalArity;
+        if (bounds?.Keys.Any(i => i >= sourceArity) == true || variances?.Keys.Any(i => i >= sourceArity) == true)
+            throw new FormatException("hierarchy row index outside source frame");
+        return new(parent, interfaces, aliases, bounds, variances, frame);
+    }
+
+    private delegate T ReadValue<T>(ref MessagePackReader reader);
+
+    private static ImmutableSortedDictionary<int, T> ReadIndexed<T>(ref MessagePackReader reader, int physicalArity, ReadValue<T> read)
+    {
+        var count = reader.ReadMapHeader();
+        if (count < 1 || count > physicalArity) throw new FormatException("invalid hierarchy row count");
+        var builder = ImmutableSortedDictionary.CreateBuilder<int, T>();
+        for (var i = 0; i < count; i++)
+        {
+            var key = IrMessagePack.ReadString(ref reader);
+            if (!int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ||
+                index >= physicalArity || key != index.ToString(CultureInfo.InvariantCulture) || builder.ContainsKey(index))
+                throw new FormatException("invalid or duplicate hierarchy row index");
+            builder.Add(index, read(ref reader));
+        }
+        return builder.ToImmutable();
+    }
+
+    private static string ReadText(ref MessagePackReader reader) => IrMessagePack.ReadString(ref reader) is { Length: > 0 } value
+        ? value : throw new FormatException("empty type metadata text");
+
+    private static void WriteIndex(ref MessagePackWriter writer, int index) => writer.Write(index.ToString(CultureInfo.InvariantCulture));
+
+    private static void WriteTypes(ref MessagePackWriter writer, ImmutableArray<TypeNode> types)
+    {
+        writer.WriteArrayHeader(types.Length);
+        foreach (var type in types) TypeNodeMessagePack.Write(ref writer, type);
+    }
+
+    private static ImmutableArray<TypeNode> ReadTypes(ref MessagePackReader reader, bool allowEmpty)
+    {
+        var count = reader.ReadArrayHeader();
+        if (!allowEmpty && count == 0 || count > reader.Sequence.Length - reader.Consumed)
+            throw new FormatException("invalid hierarchy type vector length");
+        var result = ImmutableArray.CreateBuilder<TypeNode>(count);
+        for (var i = 0; i < count; i++) result.Add(TypeNodeMessagePack.Read(ref reader));
+        return result.MoveToImmutable();
+    }
+
+    private static ManagedReferenceTypeMetadata ReadManagedReference(ref MessagePackReader reader)
+    {
+        var count = reader.ReadMapHeader();
+        if (count is < 3 or > 4) throw new FormatException("invalid managed-reference contract field count");
+        string? owner = null, declaration = null, invoke = null;
+        int[]? slots = null;
+        for (var i = 0; i < count; i++)
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
+                case "declaration" when declaration is null: declaration = DeclarationIdentityCodec.ReadId(ref reader); break;
+                case "slots" when slots is null: slots = DeclarationIdentityCodec.ReadIndices(ref reader); break;
+                case "invoke" when invoke is null: invoke = IrMessagePack.ReadString(ref reader); break;
+                default: throw new FormatException("unknown or duplicate managed-reference contract field");
+            }
+        if (owner is null || slots is null || invoke is null) throw new FormatException("incomplete managed-reference contract");
+        return new(owner, declaration, ImmutableArray.CreateRange(slots), invoke);
+    }
+
     private static void Validate(TypeMetadata value)
     {
         if (value.IsEmpty || value.Role is < KotlinTypeRole.None or > KotlinTypeRole.FileFacade ||
@@ -102,5 +271,14 @@ internal static class TypeMetadataCodec
             throw new FormatException("invalid type facts");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public" or "protectedInternal"))
             throw new FormatException("invalid type visibility");
+        if (value.Hierarchy is { } hierarchy && (hierarchy.PartCount == 0 || hierarchy.NullableFrame is { RequiresMetadata: false } ||
+            hierarchy.Bounds?.Any(pair => pair.Key < 0 || pair.Value.IsDefault) == true ||
+            hierarchy.Variances?.Any(pair => pair.Key < 0 || pair.Value is not ("in" or "out")) == true ||
+            hierarchy.InterfaceAliasTargets?.Any(pair => pair.Key.Length == 0 || string.IsNullOrEmpty(pair.Value)) == true))
+            throw new FormatException("invalid type hierarchy");
+        if (value.ManagedReference is { } reference &&
+            (string.IsNullOrEmpty(reference.Owner) || string.IsNullOrEmpty(reference.Invoke) || reference.Declaration is "" ||
+             reference.Slots.IsDefaultOrEmpty || reference.Slots.Any(slot => slot < 0) || reference.Slots.Distinct().Count() != reference.Slots.Length))
+            throw new FormatException("invalid managed-reference contract");
     }
 }

@@ -51,7 +51,7 @@ static partial class FBoundStarProjectionErasure
             && refs.ResolveRefType(owner.Name, owner.Args?.Length ?? 0) != null;
 
 
-    // The physical name is intentionally not an ABI oracle: trusted [KotlinType] metadata carries the relation.
+    // The physical name is not an ABI oracle: the trusted type representation record carries the relation.
     // Allocate against every TypeDef in the emission unit so a user declaration (including a backtick identifier)
     // can never collide with the compiler carrier. The sorted walk makes the chosen suffix deterministic.
     static HashSet<string> AllocateCarrierNameState(IReadOnlyDictionary<string, Owner> owners, IEnumerable<string> declaredNames)

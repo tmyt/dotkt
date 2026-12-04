@@ -28,7 +28,7 @@ internal sealed class SourceInterfaceViews
                 if (attributes.Find(handle, "kotlin.clr.ClrTypeAlias")?.StringValue is not { } target) continue;
                 // Ref declarations retain their declared source name. A representation carrier, when present,
                 // authoritatively supplies a different semantic classifier instead.
-                var semantic = attributes.CarrierType(handle, MetadataAttributes.DotKtNs + "KotlinTypeAttribute");
+                var semantic = attributes.TypeFacts(handle)?.Representation;
                 if (semantic is not null && semantic is not TypeNode.Fqn { Args: null or { Length: 0 } }) continue;
                 var source = (semantic as TypeNode.Fqn)?.Name ?? Name(input.Reader, definition);
                 if (source != target)

@@ -3,14 +3,12 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
-using System.Text.Json;
 using DotKt.Bir;
 
 // A private source member can be reached through its compiler-authored value carrier without a caller-side
 // UnsafeAccessor. Pin the complete replacement path, not merely a smaller count of accessors.
 static class UnsafeCarrierInspector
 {
-    const string Prefix = "DotKt.Runtime.CompilerServices.";
 
     internal static (string Name, string Kind)? PropertyRole(MetadataAttributes attributes, MethodDefinitionHandle method)
     {
@@ -34,8 +32,7 @@ static class UnsafeCarrierInspector
         TypeDefinitionHandle Carrier(string name) => producer.TypeDefinitions.Single(handle =>
         {
             if ((producer.GetTypeDefinition(handle).Attributes & TypeAttributes.Interface) == 0) return false;
-            var fact = TypeFact(producer, producer.GetTypeDefinition(handle).GetCustomAttributes(), "KotlinType");
-            return fact?.GetProperty("name").GetString() == name;
+            return producerAttributes.TypeFacts(handle)?.Representation is TypeNode.Fqn source && source.Name == name;
         });
 
         void VerifyPath(string ownerName, MethodDefinitionHandle originalHandle,
@@ -155,34 +152,6 @@ static class UnsafeCarrierInspector
         else Require(blob.ReadSignatureTypeCode() == (state ? SignatureTypeCode.Boolean : SignatureTypeCode.Object),
             "carrier result does not match its physical value/state contract");
         Require(blob.RemainingBytes == 0, "carrier signature has unaccounted physical slots");
-    }
-
-    static JsonElement? TypeFact(MetadataReader md, CustomAttributeHandleCollection attrs, string name) =>
-        Fact(md, attrs, name, (codec, bytes) =>
-        {
-            Require(codec == TypeNodeCarrier.Codec, "unexpected TypeNode metadata codec");
-            return JsonDocument.Parse(TypeNode.ToJson(TypeNodeCarrier.Decode(codec, bytes)));
-        });
-
-    static JsonElement? Fact(MetadataReader md, CustomAttributeHandleCollection attrs, string name,
-        Func<string, byte[], JsonDocument>? decode = null)
-    {
-        var selected = attrs.Select(md.GetCustomAttribute).Where(attr =>
-        {
-            var owner = attr.Constructor.Kind == HandleKind.MemberReference
-                ? md.GetMemberReference((MemberReferenceHandle)attr.Constructor).Parent
-                : md.GetMethodDefinition((MethodDefinitionHandle)attr.Constructor).GetDeclaringType();
-            return Name(md, owner) == Prefix + name + "Attribute";
-        }).ToArray();
-        if (selected.Length == 0) return null;
-        Require(selected.Length == 1, "duplicate metadata fact " + name);
-        var blob = md.GetBlobReader(selected[0].Value);
-        Require(blob.ReadUInt16() == 1, "unexpected metadata prolog");
-        var codec = blob.ReadSerializedString();
-        var bytes = blob.ReadBytes(blob.ReadInt32());
-        Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected metadata arguments");
-        using var document = decode == null ? JsonSerializer.SerializeToDocument(BirCarrier.DecodeMetadata(codec!, bytes)) : decode(codec!, bytes);
-        return document.RootElement.Clone();
     }
 
     static bool Member(MetadataReader md, MemberReferenceHandle handle, string owner, string name)

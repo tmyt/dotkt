@@ -20,13 +20,7 @@ def objects(node):
 
 
 def kotlin_type(declaration):
-    attributes = [
-        item for item in declaration.get("attrs", [])
-        if item.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"
-    ]
-    if len(attributes) != 1:
-        raise SystemExit(f"CIR: expected one KotlinType carrier, got {len(attributes)}")
-    return decoded_types[id(attributes[0])]
+    return decoded_types[id(declaration)]
 
 
 if len(sys.argv) != 3:
@@ -35,8 +29,7 @@ if len(sys.argv) != 3:
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
-decoded_types = type_payloads([node for node in objects(root) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[2])
+decoded_types = type_payloads(root["types"], sys.argv[2])
 
 state_machines = [
     item

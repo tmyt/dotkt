@@ -8,7 +8,7 @@ using DotKt.Klib.Metadata;
 internal static class RepresentationTypeMetadataInspector
 {
     const string Package = "roundtrip.representationtypes";
-    const string Association = "DotKt.Runtime.CompilerServices.KotlinTypeAttribute";
+    const string Association = TypeMetadataCodec.AttributeName;
     const string Source = "kotlin.CharSequence";
 
     internal static void Verify(string referencePath, string runtimePath, string producerPath, string klibPath, string birPath)
@@ -34,10 +34,10 @@ internal static class RepresentationTypeMetadataInspector
             var blob = metadata.GetBlobReader(attributes[0].Value);
             Require(blob.ReadUInt16() == 1, "association envelope changed");
             var codec = blob.ReadSerializedString();
-            Require(codec == TypeNodeCarrier.Codec, "association did not use the selected TypeNode codec");
+            Require(codec is BirCarrier.MessagePackV1 or BirCarrier.MessagePackDeflateV1, "association did not use the selected MessagePack codec");
             var length = blob.ReadInt32();
             Require(length >= 0 && length <= blob.RemainingBytes - 2, "association payload length changed");
-            var source = TypeNodeCarrier.Decode(codec!, blob.ReadBytes(length));
+            var source = TypeMetadataCodec.Decode(codec!, blob.ReadBytes(length), declaration.GetGenericParameters().Count).Representation;
             Require(source is TypeNode.Fqn { Name: Source, Args: null, Classifier: null },
                 "association does not preserve the exact Kotlin classifier");
             Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected association arguments");

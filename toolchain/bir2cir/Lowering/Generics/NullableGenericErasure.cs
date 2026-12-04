@@ -53,7 +53,7 @@ using DotKt.Bir;
 static partial class NullableGenericErasure
 {
     // Opaque pass-local hand-off consumed by RoundtripMetadata. Method type-parameter constraints belong to their
-    // MethodDef, so they cannot ride the type-level KotlinSupertypes carrier used for class parameters.
+    // MethodDef, so they cannot ride the type hierarchy used for class parameters.
     internal const string MethodTypeParameterBoundsPre = "methodTypeParameterBoundsPre";
 
     // WHERE a type sits, which is the whole of the erasure rule.

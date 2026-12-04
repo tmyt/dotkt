@@ -22,7 +22,7 @@ using DotKt.Bir;
 //
 // KNOWN DIVERGENCES from that reader, both older than the value-type rule above and both narrow:
 //   * an ordinary-declaration FUNCTION TYPE writes ONE byte here while the reader walks the delegate's type arguments, so
-//     `(String?) -> String?` does not round-trip through these bytes (it rides its `[KotlinType]` carrier instead);
+//     `(String?) -> String?` does not round-trip through these bytes (it rides its slot type metadata instead);
 //   * `Compute` emits nothing unless some position is NULLABLE, so an all-oblivious type writes no attribute and
 //     reimports under the declaration's `[NullableContext(1)]` as non-null.
 static class NullableFlags

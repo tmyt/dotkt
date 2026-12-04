@@ -13,7 +13,7 @@ using DotKt.Bir.Lowering;
 //   use(value)
 //
 // must not throw for a value-type T when the nullable slot is null and `value` is never consumed.  Represent such a
-// method physically as returning object and preserve its source-level T return in [KotlinType].  Calls normally keep
+// method physically as returning object and preserve its source-level T return in KotlinSlotMetadata. Calls normally keep
 // their logical return hint and therefore narrow immediately.  The important deferred-use form — a Tv local directly
 // initialized by the call — keeps both the call result and local as object; existing CIR argument/return/cast coercions
 // narrow it at the first real typed consumer.

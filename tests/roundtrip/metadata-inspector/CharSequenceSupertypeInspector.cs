@@ -1,20 +1,20 @@
 using System.IO.Compression;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Text.Json;
 using System.Text.Json.Nodes;
+using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 internal static class CharSequenceSupertypeInspector
 {
     const string Package = "roundtrip.charsequencesupertypes";
-    const string Carrier = "KotlinSupertypesAttribute";
 
     public static void Verify(string dllPath, string klibPath)
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
+        var facts = new MetadataAttributes(md);
         using var archive = ZipFile.OpenRead(klibPath);
         var fragments = archive.Entries.Where(entry => entry.FullName.EndsWith(".knm", StringComparison.Ordinal))
             .Select(entry => { using var input = entry.Open(); return PackageFragment.Parser.ParseFrom(input); }).ToArray();
@@ -37,23 +37,10 @@ internal static class CharSequenceSupertypeInspector
             ("MixedText", Fqn(Package + ".PairSlot", character.DeepClone(),
                 new JsonObject { ["t"] = "nullable", ["of"] = Fqn("kotlin.Int") }), false) })
         {
-            var definition = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(type =>
-                md.GetString(type.Namespace) == Package && md.GetString(type.Name) == typeName);
-            var carriers = definition.GetCustomAttributes().Select(md.GetCustomAttribute).Where(attribute =>
-                attribute.Constructor.Kind == HandleKind.MethodDefinition &&
-                md.GetString(md.GetTypeDefinition(md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor)
-                    .GetDeclaringType()).Name) == Carrier).ToArray();
-            Require(carriers.Length == 1, typeName + ": expected one merged supertype carrier");
-            var blob = md.GetBlobReader(carriers[0].Value);
-            Require(blob.ReadUInt16() == 1, "wrong carrier envelope");
-        var codec = blob.ReadSerializedString() ?? throw new InvalidDataException("missing metadata codec");
-            var length = blob.ReadInt32();
-            Require(length >= 0 && length <= blob.RemainingBytes - 2, "invalid carrier length");
-            using var document = JsonSerializer.SerializeToDocument(DotKt.Bir.BirCarrier.DecodeMetadata(codec, blob.ReadBytes(length)));
-            Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "unexpected carrier arguments");
-            var source = isBase ? document.RootElement.GetProperty("base")
-                : document.RootElement.GetProperty("interfaces").EnumerateArray().Single();
-            Require(JsonNode.DeepEquals(JsonNode.Parse(source.GetRawText()), edge), typeName + ": source edge changed");
+            var definition = Definition(typeName);
+            var hierarchy = facts.TypeFacts(definition)?.Hierarchy ?? throw new InvalidDataException(typeName + ": missing type hierarchy");
+            var source = isBase ? hierarchy.Base : hierarchy.Interfaces.Single();
+            Require(source is not null && JsonNode.DeepEquals(JsonNode.Parse(TypeNode.ToJson(source)), edge), typeName + ": source edge changed");
             var klass = fragment.Class.Single(klass => Name(fragment, klass.FqName) == Package + "." + typeName);
             Require((klass.Flags & 14) == 6, typeName + ": public visibility changed");
             var projected = klass.Supertype.Single(type => type.HasClassName &&
@@ -65,15 +52,16 @@ internal static class CharSequenceSupertypeInspector
         // above are reconstructed from an exact Kotlin TypeNode and must have no platform bounds.
         VerifyType(fragment, control.Supertype.Single(type => type.HasClassName &&
             Name(fragment, type.ClassName) == Package + ".Slot"), Fqn(Package + ".Slot", Fqn("kotlin.String")), false);
-        var unchanged = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(type =>
-            md.GetString(type.Namespace) == Package && md.GetString(type.Name) == "UnchangedText");
-        Require(!unchanged.GetCustomAttributes().Select(md.GetCustomAttribute).Any(attribute =>
-            attribute.Constructor.Kind == HandleKind.MethodDefinition &&
-            md.GetString(md.GetTypeDefinition(md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor)
-                .GetDeclaringType()).Name) == Carrier), "unchanged edge acquired a correction carrier");
+        Require(facts.TypeFacts(Definition("UnchangedText")) is { Role: KotlinTypeRole.Authored, Hierarchy: null },
+            "unchanged edge acquired a hierarchy delta or lost its role");
         var mixed = fragment.Class.Single(klass => Name(fragment, klass.FqName) == Package + ".MixedText");
         VerifyType(fragment, mixed.Supertype.Single(type => type.HasClassName &&
             Name(fragment, type.ClassName) == Package + ".Marker"), Fqn(Package + ".Marker", Fqn("kotlin.String")), false);
+
+        TypeDefinitionHandle Definition(string name) => md.TypeDefinitions.Single(handle => {
+            var type = md.GetTypeDefinition(handle);
+            return md.StringComparer.Equals(type.Namespace, Package) && md.StringComparer.Equals(type.Name, name);
+        });
     }
 
     static void VerifyType(PackageFragment fragment, DotKt.Klib.Metadata.Type actual, JsonNode expected,

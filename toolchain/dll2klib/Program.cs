@@ -1556,9 +1556,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         _attrs = new MetadataAttributes(md);
         _sourceMetadata = new KotlinSourceMetadata(md, _attrs);
         _sourceViews = sourceViews;
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute",
-            HandleKind.TypeDefinition);
         _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateSlots();
         _attrs.ValidateMembers();
@@ -1608,16 +1605,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             foreach (var handle in md.TypeDefinitions)
             {
-                using var referenceContract = _attrs.CarrierDocument(handle,
-                    MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute");
-                if (referenceContract is not null || _attrs.TypeFacts(handle)?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true)
+                var facts = _attrs.TypeFacts(handle);
+                if (facts?.ManagedReference is not null || facts?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true)
                 {
                     _existentialCarriers.Add(handle);
                     continue;
                 }
                 if (!_attrs.Has(handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false)
-                    || _attrs.CarrierType(handle, MetadataAttributes.DotKtNs + "KotlinTypeAttribute")
-                        is not TypeNode.Fqn { Args: { Length: > 0 } args } semantic
+                    || facts?.Representation is not TypeNode.Fqn { Args: { Length: > 0 } args } semantic
                     || !args.All(arg => arg is TypeNode.Star))
                     continue;
                 var carrier = md.GetTypeDefinition(handle);
@@ -2149,7 +2144,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         var typeParameterIds = new Dictionary<GenericParameterHandle, int>();
         var retainedTypeParameters = new Dictionary<GenericParameterHandle, TypeParameter>();
-        var nullableTypeFrame = NullableFrameMetadata.TypeFrame(_md, _attrs, handle);
+        var nullableTypeFrame = NullableFrameMetadata.TypeFrame(_attrs, handle);
         var capturedSourceIndices = Enumerable.Range(0, capturedOuterTypeParameters.GetValueOrDefault())
             .Select(index => nullableTypeFrame is null ? (int?)index : nullableTypeFrame.SourceIndex(index))
             .Where(index => index.HasValue).Select(index => index!.Value).ToHashSet();
@@ -2224,8 +2219,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     .Where(method => !method.IsNil);
             }))
             .ToHashSet();
-        using var sourceSupertypes = _attrs.CarrierDocument(handle, MetadataAttributes.DotKtNs + "KotlinSupertypesAttribute");
-        var aliasTargets = InterfaceAliasTargets(sourceSupertypes);
+        var sourceSupertypes = _attrs.TypeFacts(handle)?.Hierarchy;
+        var aliasTargets = sourceSupertypes?.InterfaceAliasTargets;
         void AddProjectedInterfaces()
         {
             var implementedInterfaces = ProjectedPublicInterfaces(def, names, signatures, typeContext, aliasTargets: aliasTargets).ToList();
@@ -3224,17 +3219,12 @@ internal sealed partial class AssemblyScanner : IDisposable
     // edge is omitted from Kotlin, walk through it and retain every reachable public interface with its constructed
     // arguments substituted. Otherwise `C : hidden H`, `H : public I` loses the valid CLR `C <: I` relation merely
     // because C# happens to emit a redundant C -> I row while another producer does not.
-    private static Dictionary<string, string>? InterfaceAliasTargets(JsonDocument? sourceFacts) =>
-        sourceFacts is not null && sourceFacts.RootElement.TryGetProperty("interfaceAliasTargets", out var targets)
-            ? targets.EnumerateObject().ToDictionary(binding => binding.Name, binding => binding.Value.GetString()!, StringComparer.Ordinal)
-            : null;
-
     private IEnumerable<KType> ProjectedPublicInterfaces(
         TypeDefinition definition,
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
-        bool includePublicAncestors = false, Dictionary<string, string>? aliasTargets = null,
+        bool includePublicAncestors = false, IReadOnlyDictionary<string, string>? aliasTargets = null,
         Action<KType, ResolvedTypeDefinition>? publicDefinition = null)
     {
         var projected = new Dictionary<string, KType>(StringComparer.Ordinal);
@@ -3252,8 +3242,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
         return projected.Values;
 
-        static bool Replaced(MetadataReader reader, EntityHandle row, Dictionary<string, string>? bindings) =>
-            bindings is not null && NativeSignatureReader.Type(reader, row) is TypeNode.Fqn face && bindings.ContainsValue(face.Name);
+        static bool Replaced(MetadataReader reader, EntityHandle row, IReadOnlyDictionary<string, string>? bindings) =>
+            bindings is not null && NativeSignatureReader.Type(reader, row) is TypeNode.Fqn face && bindings.Values.Contains(face.Name, StringComparer.Ordinal);
 
         void Visit(
             MetadataReader reader,
@@ -3299,13 +3289,13 @@ internal sealed partial class AssemblyScanner : IDisposable
             // Flatten a hidden interface's accessible parents using its own Kotlin declaration.
             // A replacement on the child must never suppress a different application inherited
             // through that parent. MethodImpl matching still sees the physical CLR interfaces.
-            using var parentFacts = includePublicAncestors ? null
+            var parentFacts = includePublicAncestors ? null
                 : (IsCurrentAssembly(resolved.Reader) ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader))
-                    .CarrierDocument(resolved.Handle, MetadataAttributes.DotKtNs + "KotlinSupertypesAttribute");
-            var parentAliases = InterfaceAliasTargets(parentFacts);
-            if (parentAliases is not null)
-                foreach (var edge in parentFacts!.RootElement.GetProperty("interfaces").EnumerateArray())
-                    if (TypeNode.Read(edge) is TypeNode.Fqn source && parentAliases.ContainsKey(source.Name))
+                    .TypeFacts(resolved.Handle)?.Hierarchy;
+            var parentAliases = parentFacts?.InterfaceAliasTargets;
+            if (parentAliases is not null && !parentFacts!.Interfaces.IsDefaultOrEmpty)
+                foreach (var edge in parentFacts.Interfaces)
+                    if (edge is TypeNode.Fqn source && parentAliases.ContainsKey(source.Name))
                     {
                         var inherited = SubstituteTypeParameters(inheritedSignatures.FromTypeNode(source), arguments);
                         projected.TryAdd(TypeKey(inherited), inherited);
@@ -3334,17 +3324,15 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (!_publicTypeCatalog.TryResolveDefinition(reader, entity, out var resolved)) return false;
         var attributes = IsCurrentAssembly(resolved.Reader)
             ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader);
-        using var contract = attributes.CarrierDocument(resolved.Handle,
-            MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute");
-        if (contract is not null || attributes.TypeFacts(resolved.Handle)?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true) return true;
+        var facts = attributes.TypeFacts(resolved.Handle);
+        if (facts?.ManagedReference is not null || facts?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true) return true;
         // Referenced existential views carry the same explicit source-type
         // metadata as local views; their physical parents are not source edges.
         var definition = resolved.Reader.GetTypeDefinition(resolved.Handle);
         return (definition.Attributes & TypeAttributes.Interface) != 0
             && definition.GetGenericParameters().Count == 0
             && attributes.Has(resolved.Handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false)
-            && attributes.CarrierType(resolved.Handle, MetadataAttributes.DotKtNs + "KotlinTypeAttribute")
-                is TypeNode.Fqn { Args: { Length: > 0 } args }
+            && facts?.Representation is TypeNode.Fqn { Args: { Length: > 0 } args }
             && args.All(argument => argument is TypeNode.Star);
     }
 
@@ -6755,7 +6743,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     // attribute to carry its Kotlin type. Left erased, a consumer re-imports `E : Sink<Any?>` and `val s:
     // Sink<Int?> = E()` no longer compiles: a Kotlin SOURCE break, which is the one thing an internal
     // representation decision may not spend. The producer therefore states the edges it erased on a type-level
-    // `[KotlinSupertypes]` carrier, and they are put back here.
+    // type hierarchy metadata, and they are put back here.
     //
     // The base edge has one declaration-owned role, independent of its physical classifier or generic arity.
     // Restore it in that role: nullable representation frames can add CLR parameters, and an authoritative Kotlin
@@ -6773,27 +6761,25 @@ internal sealed partial class AssemblyScanner : IDisposable
     // approximation of that same list, so retaining any of them beside the carrier can publish a false stronger bound.
     // CLR GenericParam flags provide the variance unless a source delta exists: classes cannot express source
     // variance on CLR, and a physical interface signature may require an invariant parameter as well.
-    private void RestoreErasedSupertypes(System.Text.Json.JsonDocument? doc, Class result, SignatureDecoder signatures,
+    private void RestoreErasedSupertypes(TypeHierarchyMetadata? hierarchy, Class result, SignatureDecoder signatures,
         NameTable names, IReadOnlySet<int> capturedSourceIndices, int? projectedBaseIndex)
     {
-        if (doc is null) return;
+        if (hierarchy is null) return;
         var pre = new List<KType>();
-        if (doc.RootElement.TryGetProperty("base", out var b) && TypeNode.Read(b) is { } bn)
+        if (hierarchy.Base is { } parent)
         {
-            var sourceBase = signatures.FromTypeNode(bn);
+            var sourceBase = signatures.FromTypeNode(parent);
             if (projectedBaseIndex is int index) result.Supertype[index] = sourceBase;
             else result.Supertype.Insert(0, sourceBase);
         }
-        if (doc.RootElement.TryGetProperty("interfaces", out var ifs) &&
-            ifs.ValueKind == System.Text.Json.JsonValueKind.Array)
-            foreach (var i in ifs.EnumerateArray())
-                if (TypeNode.Read(i) is { } n)
-                {
-                    var source = signatures.FromTypeNode(n);
-                    if (!signatures.IsCompilerOwnedSlotCarrier(source)) pre.Add(source);
-                }
-        RestoreErasedBounds(doc, result, signatures, capturedSourceIndices);
-        RestoreKotlinVariances(doc, result, capturedSourceIndices);
+        if (!hierarchy.Interfaces.IsDefaultOrEmpty)
+            foreach (var edge in hierarchy.Interfaces)
+            {
+                var source = signatures.FromTypeNode(edge);
+                if (!signatures.IsCompilerOwnedSlotCarrier(source)) pre.Add(source);
+            }
+        RestoreErasedBounds(hierarchy, result, signatures, capturedSourceIndices);
+        RestoreKotlinVariances(hierarchy, result, capturedSourceIndices);
         if (pre.Count == 0) return;
         for (var i = 0; i < result.Supertype.Count; i++)
         {
@@ -6812,26 +6798,19 @@ internal sealed partial class AssemblyScanner : IDisposable
                 result.Supertype.Add(source);
     }
 
-    private static void RestoreErasedBounds(System.Text.Json.JsonDocument doc, Class result,
+    private static void RestoreErasedBounds(TypeHierarchyMetadata hierarchy, Class result,
         SignatureDecoder signatures, IReadOnlySet<int> capturedSourceIndices)
     {
-        if (!doc.RootElement.TryGetProperty("bounds", out var bounds)) return;
-        if (bounds.ValueKind != System.Text.Json.JsonValueKind.Object || !bounds.EnumerateObject().Any())
-            throw new InvalidDataException("malformed [KotlinSupertypes] bounds");
-        var seen = new HashSet<int>();
-        foreach (var entry in bounds.EnumerateObject())
+        if (hierarchy.Bounds is not { } bounds) return;
+        foreach (var (index, restoredNodes) in bounds)
         {
-            if (!int.TryParse(entry.Name, out var index) || index < 0 || !seen.Add(index)
-                || entry.Value.ValueKind != System.Text.Json.JsonValueKind.Array)
-                throw new InvalidDataException("malformed [KotlinSupertypes] bound entry");
-            var restoredNodes = entry.Value.EnumerateArray().Select(TypeNode.Read).ToArray();
             // Empty is an explicit source fact, not an absent carrier: replace any physical-only bounds too.
             // Carrier keys are Kotlin source indices, not positions in the CLR
             // enclosing prefix (which may include nullable companion slots).
             // Exclude precisely the source declarations owned by the outer class.
             if (capturedSourceIndices.Contains(index)) continue;
             var parameter = result.TypeParameter.FirstOrDefault(p => p.Id == index)
-                ?? throw new InvalidDataException("[KotlinSupertypes] bound index exceeds type generic arity");
+                ?? throw new InvalidDataException("[KotlinTypeMetadata] bound index has no projected source parameter");
             var restored = restoredNodes.Select(signatures.FromTypeNode).ToArray();
             // NullableGenericErasure records the parameter's WHOLE source constraint list when any constraint moves.
             // The CLR rows are only its physical approximation: merging leaves an erased `object` row beside a
@@ -6842,28 +6821,16 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
     }
 
-    private static void RestoreKotlinVariances(System.Text.Json.JsonDocument doc, Class result,
+    private static void RestoreKotlinVariances(TypeHierarchyMetadata hierarchy, Class result,
         IReadOnlySet<int> capturedSourceIndices)
     {
-        if (!doc.RootElement.TryGetProperty("variances", out var variances)) return;
-        if (variances.ValueKind != System.Text.Json.JsonValueKind.Object || !variances.EnumerateObject().Any())
-            throw new InvalidDataException("malformed [KotlinSupertypes] variances");
-        var seen = new HashSet<int>();
-        foreach (var entry in variances.EnumerateObject())
+        if (hierarchy.Variances is not { } variances) return;
+        foreach (var (index, direction) in variances)
         {
-            if (!int.TryParse(entry.Name, out var index) || index < 0 || !seen.Add(index)
-                || entry.Value.ValueKind != System.Text.Json.JsonValueKind.String)
-                throw new InvalidDataException("malformed [KotlinSupertypes] variance entry");
-            var variance = entry.Value.GetString() switch
-            {
-                "out" => TypeParameter.Types.Variance.Out,
-                "in" => TypeParameter.Types.Variance.In,
-                _ => throw new InvalidDataException("unknown [KotlinSupertypes] variance"),
-            };
             if (capturedSourceIndices.Contains(index)) continue;
             var parameter = result.TypeParameter.FirstOrDefault(candidate => candidate.Id == index)
-                ?? throw new InvalidDataException("[KotlinSupertypes] variance index exceeds type generic arity");
-            parameter.Variance = variance;
+                ?? throw new InvalidDataException("[KotlinTypeMetadata] variance index has no projected source parameter");
+            parameter.Variance = direction == "out" ? TypeParameter.Types.Variance.Out : TypeParameter.Types.Variance.In;
         }
     }
 
@@ -7996,7 +7963,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     public KType GetGenericTypeParameter(GenericContext genericContext, int index)
     {
         var variable = new TypeNode.Tv("type", index);
-        var frame = NullableFrameMetadata.TypeFrame(_md, _attrs, genericContext.Type);
+        var frame = NullableFrameMetadata.TypeFrame(_attrs, genericContext.Type);
         return FromTypeNode(frame?.SemanticVariable(variable) ?? variable);
     }
     public KType GetModifiedType(KType modifier, KType unmodifiedType, bool isRequired) => unmodifiedType;
@@ -8126,17 +8093,18 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             _semanticCompanionTypes.Add(semantic);
             return semantic;
         }
-        if (SourceTypeFromDefinition(reader, handle) is { } sourceType)
-            return sourceType;
+        var typeFacts = SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle);
+        if (typeFacts?.Representation is { } representation)
+            return FromTypeNode(representation);
         if (_delegateDefinitions.ContainsKey(name) && IsCanonicalLocalFunctionDelegate(name)
             && !def.GetGenericParameters().Any())
             return DecodeDelegate(handle);
         var result = rawTypeKind == (byte)SignatureTypeKind.Class
             ? Platform(className)
             : MarkValueTypeIfStated(rawTypeKind, Named(className));
-        var nullableFrame = NullableFrameMetadata.TypeFrame(reader, _attrs, handle);
+        var nullableFrame = typeFacts?.Hierarchy?.NullableFrame;
         if (nullableFrame is not null) _nullableTypeFrames[result] = nullableFrame;
-        if (_attrs.TypeFacts(handle)?.InnerCaptured is int capturedOuter)
+        if (typeFacts?.InnerCaptured is int capturedOuter)
             _semanticInnerTypes[result] = nullableFrame is null
                 ? InnerReferenceCatalog.SemanticArgumentOrder(reader, handle)
                 : SemanticInnerArgumentOrder(nullableFrame, capturedOuter);
@@ -8201,8 +8169,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     }
 
     private KType? SourceTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle) =>
-        SignatureDecoderSeeds.Attributes(reader).CarrierType(
-            handle, MetadataAttributes.DotKtNs + "KotlinTypeAttribute") is { } source
+        SignatureDecoderSeeds.Attributes(reader).TypeFacts(handle)?.Representation is { } source
             ? FromTypeNode(source) : null;
 
     private KType? SourceTypeFromReference(MetadataReader reader, TypeReferenceHandle handle) =>
@@ -8215,7 +8182,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         if (definition.DefinitionPath is null)
             throw new InvalidDataException("Resolved external type requires its definition path");
         var attributes = SignatureDecoderSeeds.Attributes(definition.Reader);
-        var frame = NullableFrameMetadata.TypeFrame(definition.Reader, attributes, definition.Handle);
+        var frame = NullableFrameMetadata.TypeFrame(attributes, definition.Handle);
         if (frame is null) return;
         _nullableTypeFrames[type] = frame;
         if (attributes.TypeFacts(definition.Handle)?.InnerCaptured is int capturedOuter)
@@ -8234,7 +8201,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     {
         if (_attrs.TypeFacts(owner)?.InnerCaptured is not int capturedOuter)
             return arguments;
-        var frame = NullableFrameMetadata.TypeFrame(_md, _attrs, owner);
+        var frame = NullableFrameMetadata.TypeFrame(_attrs, owner);
         var order = frame is null
             ? InnerReferenceCatalog.SemanticArgumentOrder(_md, owner)
             : SemanticInnerArgumentOrder(frame, capturedOuter);

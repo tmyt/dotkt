@@ -1,5 +1,5 @@
 // A bounded generic star projection has no direct invariant CLR representation. bir2cir emits a non-generic
-// existential interface for StarKey<*>, while [KotlinType] must restore the original projection when this DLL is
+// existential interface for StarKey<*>, while type metadata must restore the original projection when this DLL is
 // consumed as Kotlin. Without the carrier, StarOwner.key and isConcreteStarKey's parameter re-import as Any?.
 package starprojection
 
@@ -162,7 +162,7 @@ fun referencedUseSiteCallable(
 ): String = transform(value).read()
 
 // @ClrTypeAlias owners cannot acquire the nominal existential carrier used by Kotlin-emitted generic TypeDefs.
-// Their projected declaration slots use the opaque physical ABI while [KotlinType] preserves these source types.
+// Their projected declaration slots use the opaque physical ABI while type metadata preserves these source types.
 fun referencedAliasProjectionInsert(
     destination: MutableList<in String>,
     value: String,
