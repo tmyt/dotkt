@@ -16,3 +16,11 @@ fun stringFieldBox(): Any = FieldBox("native")
 fun intFieldBox(): Any = FieldBox(42)
 fun nullableFieldBox(): Any = FieldBox<Int?>(null)
 fun writeRestrictedField(box: RestrictedFieldBox<in String>, value: String) { box.value = value }
+
+@ClrField val topLevelReadOnly: Int = initialValue()
+@ClrField var topLevelWritable: Int = 40
+@ClrField var topLevelRestricted: Int = 41
+    private set
+
+private fun initialValue(): Int = 42
+fun writeTopLevelRestricted(value: Int) { topLevelRestricted = value }

@@ -6,6 +6,11 @@ import fieldprojection.ReadonlyFieldBox
 import fieldprojection.RestrictedFieldBox
 import fieldprojection.readField
 import fieldprojection.writeRestrictedField
+import fieldprojection.topLevelReadOnly
+import fieldprojection.topLevelWritable
+import fieldprojection.topLevelRestricted
+import fieldprojection.writeTopLevelRestricted
+import kotlin.clr.byref
 
 class ReferencedProjectedClrFieldTests {
     @TestAttribute fun referencedStarFieldReadsPreserveNativeInstantiations() {
@@ -39,6 +44,13 @@ class ReferencedProjectedClrFieldTests {
         writeRestrictedField(restricted, "after")
         val restrictedView: RestrictedFieldBox<*> = restricted
         check(restrictedView.value == "after")
+
+        check(topLevelReadOnly == 42)
+        check(System.Threading.Volatile.Read(byref(topLevelReadOnly)) == 42)
+        topLevelWritable = 43
+        check(topLevelWritable == 43)
+        writeTopLevelRestricted(44)
+        check(topLevelRestricted == 44)
     }
 
     @TestAttribute fun referencedDeclarationSiteVarianceReadsTheNativeField() {

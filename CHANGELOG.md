@@ -13,6 +13,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Reuse the CLR backing-field annotations of companion extensions instead of storing their values twice (#2189).
 - Preserve retained Kotlin declaration annotations across DLL imports, including deprecation, opt-in, DSL markers, and annotations used by compiler plugins; emit representable CLR attributes at their actual sites (#2176).
 - CLR types with a declared default indexed property use that property for Kotlin bracket access; other indexed properties retain their named CLR accessors (#2178).
+- Preserve read-only top-level `@ClrField` properties across DLLs (#2184).
 
 ## 0.9.37 (2026-12-02)
 

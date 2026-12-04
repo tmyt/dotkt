@@ -43,6 +43,7 @@ interface Slot<T> { var <R> Cell<R>.item: T }
 interface IntSlot : Slot<Int> { abstract override var <R> Cell<R>.item: Int }
 interface Tagged : IntSlot
 inline fun supplied(get: () -> Int): Int = get() + 1
+@kotlin.clr.ClrField val readOnlyField: Int = 42
 EOF
 cat > "$lib/WhitespaceOwner.kt" <<'EOF'
 // Both readers must accept this declaration's link even when the consumer
@@ -155,12 +156,27 @@ foreach (var handle in md.MethodDefinitions)
 
 using var implementation = File.OpenRead(args[1]);
 using var implementationPe = new PEReader(implementation);
+if (FieldReadOnlyCarrier(md) != FieldReadOnlyCarrier(implementationPe.GetMetadataReader()))
+    throw new Exception("The field's Kotlin read-only metadata changed across reference stripping.");
 var refPlacement = Placement(md);
 var implPlacement = Placement(implementationPe.GetMetadataReader());
 if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribute") != 2 ||
     !implPlacement.Any(row => row.Attribute == "KotlinTypeMetadataAttribute") ||
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
+
+static string FieldReadOnlyCarrier(MetadataReader reader)
+{
+    var field = reader.FieldDefinitions.Select(reader.GetFieldDefinition)
+        .Single(row => reader.GetString(row.Name) == "readOnlyField");
+    if ((field.Attributes & (System.Reflection.FieldAttributes.InitOnly | System.Reflection.FieldAttributes.Literal)) != 0)
+        throw new Exception("The field lost its CLR addressable storage.");
+    var carrier = field.GetCustomAttributes().Select(reader.GetCustomAttribute).Single(row =>
+        row.Constructor.Kind == HandleKind.MethodDefinition &&
+        reader.GetString(reader.GetTypeDefinition(reader.GetMethodDefinition(
+            (MethodDefinitionHandle)row.Constructor).GetDeclaringType()).Name) == "KotlinMemberMetadataAttribute");
+    return Convert.ToHexString(reader.GetBlobBytes(carrier.Value));
+}
 
 static (string Type, string Attribute, string Blob)[] Placement(MetadataReader reader)
 {
