@@ -38,10 +38,8 @@ static partial class RoundtripMetadata
     internal const string RuntimeAliasedCompanionAttribute = Ns + "KotlinAliasedCompanionInstanceAttribute";
     const string AKBasicEnum    = Ns + "KotlinBasicEnumAttribute";
     const string AKBasicEnumOrdinal = Ns + "KotlinBasicEnumOrdinalAttribute";
-    const string AKCompanion    = Ns + "KotlinCompanionAttribute";
     const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
     const string AKConstructorAdapter = Ns + "KotlinConstructorAdapterAttribute";
-    const string AKStaticCarrier = Ns + "KotlinStaticCarrierAttribute";
     const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";
     const string AKSourceCallable = Ns + "KotlinSourceCallableAttribute";
     const string AKSourceAnnotations = Ns + "KotlinSourceAnnotationsAttribute";
@@ -156,10 +154,8 @@ static partial class RoundtripMetadata
             AttrClass(AKRichEnum, Ctor(Param("System.String"), Param(ByteArrayType()))), // explicit rich-enum entry/API map
             AttrClass(AKBasicEnum, Ctor()), // Kotlin order is recorded on each native enum field
             AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))), // declaration ordinal on each Kotlin basic-enum literal
-            AttrClass(AKCompanion, Ctor(Param("System.String"), Param(ByteArrayType()))), // #275 — source companion owner/name/representation
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))), // #395 — frontend callable identity + source name
             AttrClass(AKConstructorAdapter, Ctor(Param("System.String"), Param(ByteArrayType()))), // alias ctor declaration -> terminal physical delegation
-            AttrClass(AKStaticCarrier, Ctor(Param("System.String"), Param(ByteArrayType()))), // one physical static surface for a generic Kotlin owner
             AttrClass(SlotMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
         };
         if (runtimeOnly) types = new[] { AssemblySourceAttribute(AKTypeAlias), AssemblySourceAttribute(AKSourceAnnotations),

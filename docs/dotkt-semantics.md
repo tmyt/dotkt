@@ -1725,7 +1725,7 @@ runtime.
 | source function overload priority | The low-priority flag in `[KotlinMemberMetadata]` preserves `@kotlin.internal.LowPriorityInOverloadResolution`; DLL import restores the standard Kotlin function annotation, so source and imported calls use the same frontend priority rule. |
 | a `suspend (…) -> T` **function TYPE** (parameter / return / property / field) | The suspend-function role in `[KotlinSlotMetadata]` carries the structured pre-erasure `fn` node because the CLR slot itself erases to `object`. bir2cir records it, ilemit stamps it, dll2klib reads it, and kotc restores `kotlin.coroutines.SuspendFunctionN`. All four positions are covered by the roundtrip NUnit suite. |
 | top-level functions | The file-facade role in `[KotlinTypeMetadata]` on the `<File>Kt` facade restores its package-level functions. `[KotlinDeclarationIdentity]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Its optional `signatureAllocation: true` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
-| a Kotlin `companion object` | `kotc` preserves only its semantic owner/name; `bir2cir` creates a compiler-reserved nested singleton carrier and stamps `[KotlinCompanion(version, bytes)]` with the source name plus its exact physical owner. `dll2klib` writes the standard KLIB `companion_object_name` and nested-class link from this validated fact; no CLR suffix/name heuristic is used. |
+| a Kotlin `companion object` | `kotc` preserves its semantic declaration; `bir2cir` creates a singleton carrier with source owner/name/visibility in `KotlinTypeMetadata` and links it using the physical owner's `KotlinCompanionInstance` attribute. `dll2klib` validates the exact link and writes the standard KLIB `companion_object_name` and nested-class link; no CLR suffix/name heuristic is used. |
 | `inline` (with a lambda) | `[KotlinInline("bir-msgpack/1", bytes)]` (only for cross-module non-local return; see §3) |
 | a **context parameter** (`context(s: S) fun f()`) | The context-parameter role in `[KotlinSlotMetadata]` on the emitted positional parameter. The parameter is physically ordinary (§5i), so without it the consumer would restore a plain leading value parameter and `with(s) { f() }` would stop resolving. Covers functions and property accessors, top-level and member. |
 | an **extension receiver** (`fun T.f()`) | The extension-receiver role in `[KotlinSlotMetadata]` on the emitted leading positional parameter. The parameter name is only physical spelling and has no semantic role. Covers top-level and member functions and property accessors; companion extensions use their existing association carrier because they have no physical receiver slot. |
@@ -2185,12 +2185,12 @@ DotKt LSP/IDE integration) must install the same CLR language-version settings. 
 of the CLR target configuration is not an authoritative analyzer for a `.ktproj` and may diagnose these direct static
 declarations as unavailable.
 
-A companion restored from a DotKt assembly is a different declaration. A DotKt producer stamps an explicit
-`[KotlinCompanion]` carrier: every source companion retains its singleton value, supertypes, instance
-members, and source name (`Companion`/`Factory`/`Key`). A same-named ordinary nested class remains a separate
-classifier. `dll2klib` only creates these DotKt companion links from the trusted carrier; it never infers one from a
-physical type suffix or naming convention. The carrier also preserves semantic visibility and the exact CLR metadata
-owner identity (`+` for true nested types); source-invisible associations are validated but omitted from public KLIB
+A companion restored from a DotKt assembly is a different declaration. The producer records its Kotlin identity and
+visibility in `KotlinTypeMetadata` on the carrier. The owning TypeDef links to that carrier via
+`KotlinCompanionInstance`. The source companion retains its singleton value, supertypes, instance members, and
+source name (`Companion`/`Factory`/`Key`); a same-named ordinary nested class remains a separate classifier.
+`dll2klib` resolves and checks the exact local link, never inferring one from a physical type suffix.
+Source-invisible associations are validated but omitted from public KLIB
 projection. Lifted-carrier occurrences in method and property signatures are restored to the exact standard KLIB nested
 companion classifier, so a companion used only as a parameter or return type remains source-resolvable cross-module.
 
@@ -2225,8 +2225,8 @@ constructors, `init` blocks and extensions *inside* a companion block.
 Storage is initialized in the **type initializer**, not in any constructor, which is what "initialized before the
 class is first used" means. A companion-block property on an enum class initializes after the entry singletons.
 
-A real `companion object` stays what it was (§7a): its own nested carrier type with a singleton value, restored
-through the `[KotlinCompanion]` carrier. A class may declare both, and they remain structurally distinct — the
+A real `companion object` stays what it was (§7a): its own singleton carrier, restored from the companion link and
+source metadata. A class may declare both, and they remain structurally distinct — the
 block's members are statics of the outer type, while the object's members belong semantically to the carrier.
 An object `const val` is the physical exception required by CLR metadata: it is a static literal field on that
 carrier, but dll2klib clears the physical static bit when restoring the ordinary companion-member declaration.

@@ -18,6 +18,7 @@ internal sealed class MetadataAttributes
     internal const string NotNull = "System.Diagnostics.CodeAnalysis.NotNullAttribute";
     internal const string KotlinBasicEnum = DotKtNs + "KotlinBasicEnumAttribute";
     internal const string KotlinBasicEnumOrdinal = DotKtNs + "KotlinBasicEnumOrdinalAttribute";
+    internal const string KotlinCompanionInstance = DotKtNs + "KotlinCompanionInstanceAttribute";
 
     private readonly MetadataReader _md;
     private readonly bool _dotKtAssembly;
@@ -31,11 +32,13 @@ internal sealed class MetadataAttributes
     private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
     private readonly ConcurrentDictionary<TypeDefinitionHandle, int> _sourceOwnerArities = new();
     private readonly Lazy<MethodDefinitionHandle[]> _slotParameterOwners;
+    private readonly Lazy<IReadOnlyDictionary<TypeDefinitionHandle, CompanionAssociation>> _companions;
 
     public MetadataAttributes(MetadataReader md)
     {
         _md = md;
         _slotParameterOwners = new(IndexSlotParameterOwners);
+        _companions = new(IndexCompanionAssociations);
         _dotKtAssembly = HasAssemblyMarker();
         _standardLibrary = HasStandardLibraryMarker();
         if (_dotKtAssembly)
@@ -59,10 +62,9 @@ internal sealed class MetadataAttributes
     public bool IsStandardLibrary => _standardLibrary;
 
     public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
-        && ((TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
-                or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation is not null))
-            || Has(owner, DotKtNs + "KotlinCompanionAttribute")
-            || Has(owner, DotKtNs + "KotlinStaticCarrierAttribute"));
+        && TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
+            or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) ||
+            facts.Representation is not null || facts.Companion is not null || facts.Statics is not null);
 
     public bool DefinesTrustedCarrier(string name) => _dotKtAssembly && _trustedCarriers.Contains(name);
 
@@ -78,6 +80,133 @@ internal sealed class MetadataAttributes
         return _types.Where(pair => pair.Value is not null)
             .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
     }
+
+    internal sealed record CompanionAssociation(
+        TypeDefinitionHandle Owner, FieldDefinitionHandle Singleton, CompanionTypeMetadata Facts);
+
+    internal IReadOnlyDictionary<TypeDefinitionHandle, CompanionAssociation> CompanionAssociations => _companions.Value;
+
+    internal bool HasCompanionInstanceLink(TypeDefinitionHandle owner) =>
+        DefinesTrustedCarrier(KotlinCompanionInstance) && _md.GetCustomAttributes(owner)
+            .Select(_md.GetCustomAttribute).Any(row => IsExactTrustedCarrier(row, KotlinCompanionInstance)
+                && IsCompanionLinkConstructor(row.Constructor));
+
+    private IReadOnlyDictionary<TypeDefinitionHandle, CompanionAssociation> IndexCompanionAssociations()
+    {
+        var result = new Dictionary<TypeDefinitionHandle, CompanionAssociation>();
+        if (!DefinesTrustedCarrier(TypeMetadataCodec.AttributeName)) return result;
+        ValidateTypeMetadata();
+        var claims = _types.Where(pair => pair.Value?.Companion is not null)
+            .ToDictionary(pair => pair.Key, pair => pair.Value!.Companion!);
+        if (claims.Count == 0) return result;
+
+        // A forward link names an actual CLR TypeDef. Do not key this join by
+        // the separately recorded Kotlin owner, or by a generated CLR suffix.
+        var names = _md.TypeDefinitions.ToLookup(handle => NativeSignatureReader.NominalLeaf(_md, handle).Name,
+            StringComparer.Ordinal);
+        var ownersByCarrier = new Dictionary<TypeDefinitionHandle, TypeDefinitionHandle>();
+        var physicalOwners = new HashSet<TypeDefinitionHandle>();
+        var semanticOwners = new HashSet<string>(StringComparer.Ordinal);
+        var linkCounts = new Dictionary<TypeDefinitionHandle, int>();
+        foreach (var handle in _md.CustomAttributes)
+        {
+            var row = _md.GetCustomAttribute(handle);
+            if (row.Parent.Kind != HandleKind.TypeDefinition || !IsExactTrustedCarrier(row, KotlinCompanionInstance))
+                continue;
+            var owner = (TypeDefinitionHandle)row.Parent;
+            linkCounts[owner] = linkCounts.GetValueOrDefault(owner) + 1;
+            var carrier = CompanionLinkTarget(row, names);
+            if (!claims.TryGetValue(carrier, out var facts)) continue;
+            if (!ownersByCarrier.TryAdd(carrier, owner) || !physicalOwners.Add(owner) || !semanticOwners.Add(facts.Owner))
+                throw MalformedCompanion("multiple companion claims for the same owner or carrier");
+        }
+
+        // Projection interns source names in carrier TypeDef order, not the
+        // order of the forward attributes on their owners.
+        foreach (var (carrier, facts) in claims.OrderBy(pair => MetadataTokens.GetRowNumber(pair.Key)))
+        {
+            if (!ownersByCarrier.TryGetValue(carrier, out var owner))
+                throw MalformedCompanion($"no exact local CompanionInstance link for '{facts.Owner}.{facts.Name}'");
+            if (linkCounts[owner] != 1)
+                throw MalformedCompanion($"multiple CompanionInstance links on owner '{facts.Owner}'");
+            result.Add(carrier, new(owner, ValidateCompanionShape(carrier, owner), facts));
+        }
+        return result;
+    }
+
+    private TypeDefinitionHandle CompanionLinkTarget(CustomAttribute row, ILookup<string, TypeDefinitionHandle> names)
+    {
+        // An unrelated runtime-only record is not a source claim. A record
+        // that cannot identify its exact local target does not satisfy T6.
+        try
+        {
+            if (!IsCompanionLinkConstructor(row.Constructor)) return default;
+            var value = _md.GetBlobReader(row.Value);
+            if (value.ReadUInt16() != 1 || value.ReadSerializedString() is not { } serialized ||
+                value.ReadUInt16() != 0 || value.RemainingBytes != 0 ||
+                !TypeName.TryParse(serialized, out var name, new TypeNameParseOptions { MaxNodes = int.MaxValue }) ||
+                !name.IsSimple || name.AssemblyName is not null)
+                return default;
+            return names[name.FullName].Take(2).ToArray() is [var local] ? local : default;
+        }
+        catch (BadImageFormatException) { return default; }
+    }
+
+    private bool IsCompanionLinkConstructor(EntityHandle handle)
+    {
+        if (handle.Kind != HandleKind.MethodDefinition) return false;
+        var method = _md.GetMethodDefinition((MethodDefinitionHandle)handle);
+        if (!_md.StringComparer.Equals(method.Name, ".ctor")) return false;
+        var signature = _md.GetBlobReader(method.Signature);
+        if (signature.ReadSignatureHeader().RawValue != 0x20 || signature.ReadCompressedInteger() != 1 ||
+            signature.ReadSignatureTypeCode() != SignatureTypeCode.Void || signature.ReadByte() != 0x12 ||
+            signature.ReadTypeHandle() is not { Kind: HandleKind.TypeReference } type || signature.RemainingBytes != 0)
+            return false;
+        var reference = _md.GetTypeReference((TypeReferenceHandle)type);
+        return _md.StringComparer.Equals(reference.Namespace, "System") && _md.StringComparer.Equals(reference.Name, "Type") &&
+            reference.ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
+            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName());
+    }
+
+    private FieldDefinitionHandle ValidateCompanionShape(TypeDefinitionHandle carrier, TypeDefinitionHandle owner)
+    {
+        var definition = _md.GetTypeDefinition(carrier);
+        var declaring = definition.GetDeclaringType();
+        var visibility = definition.Attributes & TypeAttributes.VisibilityMask;
+        if (_md.GetTypeDefinition(owner).GetGenericParameters().Count != 0)
+        {
+            if (!declaring.IsNil || visibility != TypeAttributes.Public)
+                throw MalformedCompanion("companion of a generic owner must be a public top-level type");
+        }
+        else
+        {
+            if (declaring != owner)
+                throw MalformedCompanion("companion of a non-generic owner must be an ordinary nested type of that owner");
+            if (visibility != TypeAttributes.NestedPublic)
+                throw MalformedCompanion("nested companion must have NestedPublic visibility");
+        }
+        if (definition.GetGenericParameters().Count != 0)
+            throw MalformedCompanion("companion must declare no generic parameters");
+        if (TypeFacts(carrier)?.HasFlag(KotlinTypeFlags.Object) != true)
+            throw MalformedCompanion("companion requires the Kotlin object flag");
+        return definition.GetFields().Where(IsInstance).Take(2).ToArray() is [var singleton] ? singleton
+            : throw MalformedCompanion("companion requires one public static self-typed $INSTANCE field");
+
+        bool IsInstance(FieldDefinitionHandle handle)
+        {
+            var field = _md.GetFieldDefinition(handle);
+            if (!_md.StringComparer.Equals(field.Name, "$INSTANCE") ||
+                (field.Attributes & (FieldAttributes.Static | FieldAttributes.FieldAccessMask)) !=
+                    (FieldAttributes.Static | FieldAttributes.Public))
+                return false;
+            var signature = _md.GetBlobReader(field.Signature);
+            return signature.ReadSignatureHeader().RawValue == 0x06 && signature.ReadByte() == 0x12 &&
+                signature.ReadTypeHandle() == (EntityHandle)carrier && signature.RemainingBytes == 0;
+        }
+    }
+
+    private static InvalidDataException MalformedCompanion(string cause) =>
+        new("malformed [KotlinTypeMetadata] companion: " + cause);
 
     internal void ValidateTypeMetadata()
     {

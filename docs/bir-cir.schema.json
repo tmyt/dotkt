@@ -2825,7 +2825,7 @@
         },
         "staticCarrier": {
           "type": "object",
-          "$comment": "bir2cir-only explicit association on the non-generic physical carrier of a generic Kotlin owner's companion-block static surface. RoundtripMetadata consumes it into trusted [KotlinStaticCarrier]; dll2klib merges the carrier declarations back into owner.",
+          "$comment": "bir2cir-only explicit association on the non-generic physical carrier of a generic Kotlin owner's companion-block static surface. RoundtripMetadata consumes it into KotlinTypeMetadata key 7; dll2klib merges the carrier declarations back into owner.",
           "properties": { "owner": { "type": "string" } },
           "required": ["owner"],
           "additionalProperties": false

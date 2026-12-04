@@ -15,20 +15,10 @@ namespace DotKt.Runtime.CompilerServices
 
     [CompilerGenerated]
     [AttributeUsage(AttributeTargets.Class)]
-    public sealed class KotlinCompanionAttribute(string version, byte[] content) : Attribute
+    public sealed class KotlinCompanionInstanceAttribute(Type carrier) : Attribute
     {
-        public string Version { get; } = version;
-        public byte[] Content { get; } = content;
+        public Type Carrier { get; } = carrier;
     }
-
-    [CompilerGenerated]
-    [AttributeUsage(AttributeTargets.Class)]
-    public sealed class KotlinStaticCarrierAttribute(string version, byte[] content) : Attribute
-    {
-        public string Version { get; } = version;
-        public byte[] Content { get; } = content;
-    }
-
     [CompilerGenerated]
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class KotlinRichEnumAttribute(string version, byte[] content) : Attribute
@@ -183,100 +173,60 @@ namespace Fixture
         })]
         public int Bad;
     }
-#elif EXTRA_STATIC_CARRIER_PAYLOAD
+#elif EXTRA_STATIC_CARRIER_PAYLOAD || INSTANCE_STATIC_CARRIER_MEMBER || NON_PUBLIC_STATIC_CARRIER || NON_GENERIC_STATIC_CARRIER
+#if NON_GENERIC_STATIC_CARRIER
+    public sealed class StaticOwner;
+#else
     public sealed class StaticOwner<T>;
+#endif
 
     [CompilerGenerated]
-    [DotKt.Runtime.CompilerServices.KotlinStaticCarrier("bir-msgpack/1", new byte[] {
-            130,165,111,119,110,101,114,179,70,105,120,116,117,114,101,46,83,116,97,116,
-            105,99,79,119,110,101,114,170,117,110,101,120,112,101,99,116,101,100,195
-        })]
-    public static class StaticCarrier;
-#elif INSTANCE_STATIC_CARRIER_MEMBER
-    public sealed class StaticOwner<T>;
-
-    [CompilerGenerated]
-    [DotKt.Runtime.CompilerServices.KotlinStaticCarrier("bir-msgpack/1", new byte[] {
-            129,165,111,119,110,101,114,179,70,105,120,116,117,114,101,46,83,116,97,116,
-            105,99,79,119,110,101,114
-        })]
+#if EXTRA_STATIC_CARRIER_PAYLOAD
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+        129, 7, 130, 165, 111, 119, 110, 101, 114, 179, 70, 105, 120, 116, 117, 114, 101, 46, 83, 116, 97, 116,
+        105, 99, 79, 119, 110, 101, 114, 170, 117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 195
+    })]
+#else
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+        129, 7, 129, 165, 111, 119, 110, 101, 114, 179, 70, 105, 120, 116, 117, 114, 101, 46, 83, 116, 97, 116,
+        105, 99, 79, 119, 110, 101, 114
+    })]
+#endif
+#if INSTANCE_STATIC_CARRIER_MEMBER
     public sealed class StaticCarrier
     {
         public int Bad() => 1;
     }
 #elif NON_PUBLIC_STATIC_CARRIER
-    public sealed class StaticOwner<T>;
-
-    [CompilerGenerated]
-    [DotKt.Runtime.CompilerServices.KotlinStaticCarrier("bir-msgpack/1", new byte[] {
-            129,165,111,119,110,101,114,179,70,105,120,116,117,114,101,46,83,116,97,116,
-            105,99,79,119,110,101,114
-        })]
     internal static class StaticCarrier;
-#elif NON_GENERIC_STATIC_CARRIER
-    public sealed class StaticOwner;
-
-    // The payload is structurally valid, but only a generic semantic owner may require non-generic CLR storage.
-    [CompilerGenerated]
-    [DotKt.Runtime.CompilerServices.KotlinStaticCarrier("bir-msgpack/1", new byte[] {
-            129,165,111,119,110,101,114,179,70,105,120,116,117,114,101,46,83,116,97,116,
-            105,99,79,119,110,101,114
-        })]
+#else
     public static class StaticCarrier;
+#endif
 #elif GENERIC_OWNER_NESTED_CARRIER
-    // A generic owner cannot host the single companion singleton: CLR static storage is per closed constructed type,
-    // so a carrier claiming to be NESTED in one is malformed however well-formed it looks otherwise.
-    public class GenericOwner<T> where T : struct
-    {
-        [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 1, 2 })]
-        [DotKt.Runtime.CompilerServices.KotlinCompanion("bir-msgpack/1", new byte[] {
-            134,164,107,105,110,100,166,110,101,115,116,101,100,165,111,119,110,101,114,180,
-            70,105,120,116,117,114,101,46,71,101,110,101,114,105,99,79,119,110,101,114,
-            164,110,97,109,101,169,67,111,109,112,97,110,105,111,110,170,118,105,115,105,
-            98,105,108,105,116,121,166,112,117,98,108,105,99,173,112,104,121,115,105,99,
-            97,108,79,119,110,101,114,180,70,105,120,116,117,114,101,46,71,101,110,101,
-            114,105,99,79,119,110,101,114,178,112,104,121,115,105,99,97,108,79,119,110,
-            101,114,65,114,105,116,121,1
-        })]
-        public sealed class Carrier
-        {
-            public static readonly Carrier XINSTANCE = new();
-        }
-    }
-#elif NESTED_SIDECAR_CARRIER
-    // A hoisted carrier's whole point is to leave its generic owner, so one that is still nested inside it would
-    // reintroduce the per-instantiation singleton the metadata claims does not exist.
+    // A generic owner cannot host the single Kotlin companion singleton.
+    [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(GenericOwner<>.Carrier))]
     public class GenericOwner<T>
     {
-        [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 1, 2 })]
-        [DotKt.Runtime.CompilerServices.KotlinCompanion("bir-msgpack/1", new byte[] {
-            134,164,107,105,110,100,167,115,105,100,101,99,97,114,165,111,119,110,101,114,
-            180,70,105,120,116,117,114,101,46,71,101,110,101,114,105,99,79,119,110,101,
-            114,164,110,97,109,101,169,67,111,109,112,97,110,105,111,110,170,118,105,115,
-            105,98,105,108,105,116,121,166,112,117,98,108,105,99,173,112,104,121,115,105,
-            99,97,108,79,119,110,101,114,180,70,105,120,116,117,114,101,46,71,101,110,
-            101,114,105,99,79,119,110,101,114,178,112,104,121,115,105,99,97,108,79,119,
-            110,101,114,65,114,105,116,121,1
+        [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+            130, 1, 2, 6, 131, 165, 111, 119, 110, 101, 114, 180, 70, 105, 120, 116, 117, 114, 101, 46, 71, 101,
+            110, 101, 114, 105, 99, 79, 119, 110, 101, 114, 164, 110, 97, 109, 101, 169, 67, 111, 109, 112, 97, 110,
+            105, 111, 110, 170, 118, 105, 115, 105, 98, 105, 108, 105, 116, 121, 166, 112, 117, 98, 108, 105, 99
         })]
         public sealed class Carrier
         {
             public static readonly Carrier XINSTANCE = new();
         }
     }
-#elif NON_GENERIC_SIDECAR_CARRIER
-    // Hoisting is the answer to a generic owner alone. A non-generic owner keeps its nested carrier, so a sidecar
-    // claim over one is a representation that no compiler run produces.
-    public sealed class Owner;
-
-    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 1, 2 })]
-    [DotKt.Runtime.CompilerServices.KotlinCompanion("bir-msgpack/1", new byte[] {
-            134,164,107,105,110,100,167,115,105,100,101,99,97,114,165,111,119,110,101,114,
-            173,70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,101,169,
-            67,111,109,112,97,110,105,111,110,170,118,105,115,105,98,105,108,105,116,121,
-            166,112,117,98,108,105,99,173,112,104,121,115,105,99,97,108,79,119,110,101,
-            114,173,70,105,120,116,117,114,101,46,79,119,110,101,114,178,112,104,121,115,
-            105,99,97,108,79,119,110,101,114,65,114,105,116,121,0
-        })]
+#elif DUPLICATE_COMPANION_LINK
+    [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(Carrier))]
+    public class Owner<T>;
+    [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(Carrier))]
+    public class OtherOwner<T>;
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+        130, 1, 2, 6, 131, 165, 111, 119, 110, 101, 114, 173, 70, 105, 120, 116, 117, 114, 101, 46, 79, 119,
+        110, 101, 114, 164, 110, 97, 109, 101, 169, 67, 111, 109, 112, 97, 110, 105, 111, 110, 170, 118, 105, 115,
+        105, 98, 105, 108, 105, 116, 121, 166, 112, 117, 98, 108, 105, 99
+    })]
     public sealed class Carrier
     {
         public static readonly Carrier XINSTANCE = new();
@@ -324,35 +274,32 @@ namespace Fixture
         [CompilerGenerated]
         public static RichEnum valueOf<T>(string name) => FIRST;
     }
-#elif NON_PUBLIC_CARRIER
+#else
+#if WRONG_COMPANION_OWNER
+    [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(Owner.Carrier))]
+    public class OtherOwner;
+#elif !MISSING_COMPANION_LINK
+    [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(Owner.Carrier))]
+#endif
     public class Owner
     {
-        [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 1, 2 })]
-        [DotKt.Runtime.CompilerServices.KotlinCompanion("bir-msgpack/1", new byte[] {
-            134,164,107,105,110,100,166,110,101,115,116,101,100,165,111,119,110,101,114,173,
-            70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,101,169,67,
-            111,109,112,97,110,105,111,110,170,118,105,115,105,98,105,108,105,116,121,166,
-            112,117,98,108,105,99,173,112,104,121,115,105,99,97,108,79,119,110,101,114,
-            173,70,105,120,116,117,114,101,46,79,119,110,101,114,178,112,104,121,115,105,
-            99,97,108,79,119,110,101,114,65,114,105,116,121,0
+        [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+            130, 1, 2, 6, 131, 165, 111, 119, 110, 101, 114, 173, 70, 105, 120, 116, 117, 114, 101, 46, 79, 119,
+            110, 101, 114, 164, 110, 97, 109, 101, 169, 67, 111, 109, 112, 97, 110, 105, 111, 110, 170, 118, 105, 115,
+            105, 98, 105, 108, 105, 116, 121, 166, 112, 117, 98, 108, 105, 99
         })]
+#if NON_PUBLIC_CARRIER
         protected sealed class Carrier
+#else
+        public sealed class Carrier
+#endif
         {
+#if WRONG_COMPANION_SINGLETON
+            public static readonly object XINSTANCE = new();
+#else
             public static readonly Carrier XINSTANCE = new();
+#endif
         }
     }
-#else
-    public sealed class Owner;
-
-    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 1, 2 })]
-    [DotKt.Runtime.CompilerServices.KotlinCompanion("bir-msgpack/1", new byte[] {
-            134,164,107,105,110,100,166,110,101,115,116,101,100,165,111,119,110,101,114,173,
-            70,105,120,116,117,114,101,46,79,119,110,101,114,164,110,97,109,101,169,67,
-            111,109,112,97,110,105,111,110,170,118,105,115,105,98,105,108,105,116,121,166,
-            112,117,98,108,105,99,173,112,104,121,115,105,99,97,108,79,119,110,101,114,
-            173,70,105,120,116,117,114,101,46,79,119,110,101,114,178,112,104,121,115,105,
-            99,97,108,79,119,110,101,114,65,114,105,116,121,0
-        })]
-    public sealed class Carrier;
 #endif
 }

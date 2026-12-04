@@ -34,8 +34,9 @@ static partial class RoundtripMetadata
         };
         var companion = new BirClassDefinition {
             Name = "Probe.Owner.Named", Kind = "class", RoundtripTypeHeaderPending = true,
+            RoundtripTypeFacts = new TypeMetadata(Visibility: "internal"),
             Mods = new BirModifiers { Object = true }, CompanionCarrier = new BirCompanionCarrier {
-                Kind = "nested", Owner = "Probe.Owner", Name = "Named", Visibility = "public",
+                Kind = "nested", Owner = "Probe.Owner", Name = "Named", Visibility = "internal",
                 PhysicalOwner = "Probe.Owner", PhysicalOwnerArity = 2,
             },
         };
@@ -82,16 +83,18 @@ static partial class RoundtripMetadata
         var typeCarrier = TypeMetadataCodec.AttributeName;
         StampImplementationTypes(file);
         foreach (var type in types) FinalizeTypeMetadata(type, runtimeMode: false);
-        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", AKStaticCarrier, typeCarrier);
-        ExpectNames(companion.Attrs.Value, ANullableCtx, AKCompanion, typeCarrier);
+        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", typeCarrier);
+        ExpectNames(companion.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(contract.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(rich.Attrs.Value, ANullableCtx, AKRichEnum, AKEnumRuntimeApi, typeCarrier);
         ExpectNames(value.Attrs.Value, ANullableCtx, typeCarrier);
         ExpectNames(enumeration.Attrs.Value, AKBasicEnum, typeCarrier);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
         ExpectTypeMetadata(owner, new(KotlinTypeRole.Authored, KotlinTypeFlags.Sealed, InnerCaptured: 1,
-            Hierarchy: source.MergeVariances(new Dictionary<int, string> { [0] = "out" }).ToHierarchyMetadata()));
-        ExpectTypeMetadata(companion, new(KotlinTypeRole.Authored, KotlinTypeFlags.Object));
+            Hierarchy: source.MergeVariances(new Dictionary<int, string> { [0] = "out" }).ToHierarchyMetadata(),
+            Statics: new("Probe.Source")));
+        ExpectTypeMetadata(companion, new(KotlinTypeRole.Authored, KotlinTypeFlags.Object,
+            Companion: new("Probe.Owner", "Named", "internal")));
         ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch,
             Representation: new TypeNode.Fqn("Probe.Source", [new TypeNode.Star()]),
             ManagedReference: new("Probe.Source", null, [1], "$ref$invoke")));
@@ -102,8 +105,6 @@ static partial class RoundtripMetadata
         if (!context.AttrExternal.OrDefault() || context.AttrAssembly.Value != "System.Runtime"
             || context.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } })
             throw new InvalidOperationException("Typed type headers lost external nullability");
-        ExpectPayload(owner, AKStaticCarrier, """{"owner":"Probe.Source"}""");
-        ExpectPayload(companion, AKCompanion, """{"kind":"nested","owner":"Probe.Owner","name":"Named","visibility":"public","physicalOwner":"Probe.Owner","physicalOwnerArity":2}""");
         ExpectBasicEnumMarker(enumeration);
         ExpectPayload(rich, AKRichEnum, """{"entries":[],"name":"name","ordinal":"ordinal","values":"values","valueOf":"valueOf"}""");
         var companionOnly = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {

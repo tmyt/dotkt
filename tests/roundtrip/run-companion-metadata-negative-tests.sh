@@ -49,43 +49,31 @@ build_fixture() {
         -p:OutputPath="$out/bin/"
 }
 
-build_fixture MalformedCompanionCarrier ''
-NON_NESTED="$WORK/MalformedCompanionCarrier/bin/MalformedCompanionCarrier.dll"
-run_rejected dll2klib "$NON_NESTED" 'ordinary nested'
-run_rejected bir2cir "$NON_NESTED" 'ordinary nested'
-
-BAD_NAME="$WORK/MalformedCompanionCarrier/bin/BadSemanticNameCarrier.dll"
-cp "$NON_NESTED" "$BAD_NAME"
-# Replace the exact MessagePack fixstr key/value; preserve both encoded lengths.
+build_fixture ValidCompanionCarrier ''
+VALID="$WORK/ValidCompanionCarrier/bin/ValidCompanionCarrier.dll"
+sed -i 's/XINSTANCE/$INSTANCE/g' "$VALID"
+BAD_NAME="$WORK/ValidCompanionCarrier/bin/BadSemanticNameCarrier.dll"
+cp "$VALID" "$BAD_NAME"
+# Keep the encoded string length unchanged and break only the current T6 name.
 LC_ALL=C sed -i 's/\xa4name\xa9Companion/\xa4name\xa9Bad.Name!/g' "$BAD_NAME"
-run_rejected dll2klib "$BAD_NAME" 'semantic name segment'
-run_rejected bir2cir "$BAD_NAME" 'semantic owner/name'
+run_rejected dll2klib "$BAD_NAME" 'KotlinTypeMetadata.*companion'
+run_rejected bir2cir "$BAD_NAME" 'KotlinTypeMetadata.*companion'
 
-build_fixture NonPublicCompanionCarrier NON_PUBLIC_CARRIER
-NON_PUBLIC="$WORK/NonPublicCompanionCarrier/bin/NonPublicCompanionCarrier.dll"
-# C# cannot spell '$' in an identifier. Keep the fixture otherwise structurally valid and make the same-length
-# metadata-string substitution so an implementation that wrongly accepts NestedFamily reaches the singleton check.
-sed -i 's/XINSTANCE/$INSTANCE/g' "$NON_PUBLIC"
-run_rejected dll2klib "$NON_PUBLIC" 'NestedPublic visibility'
-run_rejected bir2cir "$NON_PUBLIC" 'NestedPublic visibility'
-
-build_fixture GenericOwnerNestedCompanionCarrier GENERIC_OWNER_NESTED_CARRIER
-GENERIC_OWNER_NESTED="$WORK/GenericOwnerNestedCompanionCarrier/bin/GenericOwnerNestedCompanionCarrier.dll"
-sed -i 's/XINSTANCE/$INSTANCE/g' "$GENERIC_OWNER_NESTED"
-run_rejected dll2klib "$GENERIC_OWNER_NESTED" 'non-generic physical owner'
-run_rejected bir2cir "$GENERIC_OWNER_NESTED" 'non-generic physical owner'
-
-build_fixture NestedSidecarCompanionCarrier NESTED_SIDECAR_CARRIER
-NESTED_SIDECAR="$WORK/NestedSidecarCompanionCarrier/bin/NestedSidecarCompanionCarrier.dll"
-sed -i 's/XINSTANCE/$INSTANCE/g' "$NESTED_SIDECAR"
-run_rejected dll2klib "$NESTED_SIDECAR" 'must be a top-level type'
-run_rejected bir2cir "$NESTED_SIDECAR" 'must be a top-level type'
-
-build_fixture NonGenericSidecarCompanionCarrier NON_GENERIC_SIDECAR_CARRIER
-NON_GENERIC_SIDECAR="$WORK/NonGenericSidecarCompanionCarrier/bin/NonGenericSidecarCompanionCarrier.dll"
-sed -i 's/XINSTANCE/$INSTANCE/g' "$NON_GENERIC_SIDECAR"
-run_rejected dll2klib "$NON_GENERIC_SIDECAR" 'requires a generic physical owner'
-run_rejected bir2cir "$NON_GENERIC_SIDECAR" 'requires a generic physical owner'
+for fixture in \
+    'WrongOwner:WRONG_COMPANION_OWNER:ordinary nested type of that owner' \
+    'MissingLink:MISSING_COMPANION_LINK:no exact local CompanionInstance link' \
+    'DuplicateLink:DUPLICATE_COMPANION_LINK:multiple companion claims' \
+    'NonPublic:NON_PUBLIC_CARRIER:NestedPublic visibility' \
+    'WrongSingleton:WRONG_COMPANION_SINGLETON:self-typed' \
+    'GenericNested:GENERIC_OWNER_NESTED_CARRIER:public top-level type'
+do
+    IFS=: read -r name define expected <<< "$fixture"
+    build_fixture "$name" "$define"
+    dll="$WORK/$name/bin/$name.dll"
+    sed -i 's/XINSTANCE/$INSTANCE/g' "$dll"
+    run_rejected dll2klib "$dll" "$expected"
+    run_rejected bir2cir "$dll" "$expected"
+done
 
 build_fixture NonGenericStaticCarrier NON_GENERIC_STATIC_CARRIER
 NON_GENERIC_STATIC="$WORK/NonGenericStaticCarrier/bin/NonGenericStaticCarrier.dll"
@@ -109,8 +97,8 @@ run_rejected bir2cir "$RICH_ENUM_GENERIC_API_DLL" 'KotlinRichEnum.*values/valueO
 
 build_fixture ExtraStaticCarrierPayload EXTRA_STATIC_CARRIER_PAYLOAD
 EXTRA_STATIC_PAYLOAD="$WORK/ExtraStaticCarrierPayload/bin/ExtraStaticCarrierPayload.dll"
-run_rejected dll2klib "$EXTRA_STATIC_PAYLOAD" 'KotlinStaticCarrier payload contains an unexpected property'
-run_rejected bir2cir "$EXTRA_STATIC_PAYLOAD" 'malformed trusted.*KotlinStaticCarrier'
+run_rejected dll2klib "$EXTRA_STATIC_PAYLOAD" 'KotlinTypeMetadata.*static placement'
+run_rejected bir2cir "$EXTRA_STATIC_PAYLOAD" 'KotlinTypeMetadata.*static placement'
 
 build_fixture InstanceStaticCarrierMember INSTANCE_STATIC_CARRIER_MEMBER
 INSTANCE_STATIC_MEMBER="$WORK/InstanceStaticCarrierMember/bin/InstanceStaticCarrierMember.dll"
@@ -171,8 +159,8 @@ run_rejected bir2cir "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinMemberMetadata.*Meth
 UNSUPPORTED_TARGET_STATIC="$WORK/UnsupportedStaticCarrierTarget.dll"
 dotnet run --project "$ROOT/tests/roundtrip/malformed-companion-fixtures/UnsupportedTargetGenerator.csproj" \
     -v:q -- "$UNSUPPORTED_TARGET_STATIC" static
-run_rejected dll2klib "$UNSUPPORTED_TARGET_STATIC" 'KotlinStaticCarrier.*TypeDefinition.*InterfaceImplementation'
-run_rejected bir2cir "$UNSUPPORTED_TARGET_STATIC" 'KotlinStaticCarrier.*TypeDefinition.*InterfaceImplementation'
+run_rejected dll2klib "$UNSUPPORTED_TARGET_STATIC" 'KotlinTypeMetadata.*TypeDefinition.*InterfaceImplementation'
+run_rejected bir2cir "$UNSUPPORTED_TARGET_STATIC" 'KotlinTypeMetadata.*TypeDefinition.*InterfaceImplementation'
 
 build_fixture MalformedPrivateCompanionExtension MALFORMED_PRIVATE_COMPANION_EXTENSION
 MALFORMED_PRIVATE_EXTENSION="$WORK/MalformedPrivateCompanionExtension/bin/MalformedPrivateCompanionExtension.dll"

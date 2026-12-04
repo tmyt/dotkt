@@ -29,27 +29,31 @@ var fileAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Seale
     S("DotKt.Runtime.CompilerServices"), S("KotlinTypeMetadataAttribute"), attributeType, firstField, firstMethod);
 var fileCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
     MethodImplAttributes.Runtime, S(".ctor"), Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05), 0, MetadataTokens.ParameterHandle(1));
-var companionAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-    S("DotKt.Runtime.CompilerServices"),
-    S(staticCarrier ? "KotlinStaticCarrierAttribute" : "KotlinMemberMetadataAttribute"), attributeType,
-    firstField, MetadataTokens.MethodDefinitionHandle(2));
-var companionCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
-    MethodImplAttributes.Runtime, S(".ctor"), Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05), 0,
-    MetadataTokens.ParameterHandle(1));
+var carrierCtor = fileCtor;
+if (!staticCarrier)
+{
+    var companionAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
+        S("DotKt.Runtime.CompilerServices"), S("KotlinMemberMetadataAttribute"), attributeType,
+        firstField, MetadataTokens.MethodDefinitionHandle(2));
+    carrierCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
+        MethodImplAttributes.Runtime, S(".ctor"), Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05), 0,
+        MetadataTokens.ParameterHandle(1));
+    md.AddCustomAttribute(companionAttr, noArgCtor, Attr(_ => { }));
+}
+var afterConstructors = MetadataTokens.MethodDefinitionHandle(staticCarrier ? 2 : 3);
 var iface = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract,
-    S("Fixture"), S("I"), default, firstField, MetadataTokens.MethodDefinitionHandle(3));
+    S("Fixture"), S("I"), default, firstField, afterConstructors);
 var implementation = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-    S("Fixture"), S("Implementation"), objectType, firstField, MetadataTokens.MethodDefinitionHandle(3));
+    S("Fixture"), S("Implementation"), objectType, firstField, afterConstructors);
 var interfaceImpl = md.AddInterfaceImplementation(implementation, iface);
 
 md.AddCustomAttribute(MetadataTokens.EntityHandle(TableIndex.Assembly, 1), assemblyMetadataCtor,
     Attr(blob => { SerString(blob, "DotKt.Compiler"); SerString(blob, "metadata-v1"); }));
 md.AddCustomAttribute(fileAttr, noArgCtor, Attr(_ => { }));
-md.AddCustomAttribute(companionAttr, noArgCtor, Attr(_ => { }));
-md.AddCustomAttribute(interfaceImpl, companionCtor, Attr(blob => {
+md.AddCustomAttribute(interfaceImpl, carrierCtor, Attr(blob => {
     SerString(blob, "bir-msgpack/1");
     byte[] payload = staticCarrier
-        ? [0x81, 0xa5, .."owner"u8, 0xb6, .."Fixture.Implementation"u8]
+        ? [0x81, 7, 0x81, 0xa5, .."owner"u8, 0xb6, .."Fixture.Implementation"u8]
         : [0x83, 0xa8, .."receiver"u8, 0x82, 0xa1, .."t"u8, 0xa3, .."fqn"u8,
            0xa4, .."name"u8, 0xb6, .."Fixture.Implementation"u8, 0xa4, .."name"u8, 0xa3, .."bad"u8,
            0xa4, .."kind"u8, 0xa8, .."function"u8];

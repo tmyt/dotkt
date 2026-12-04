@@ -179,15 +179,13 @@ internal sealed partial class AssemblyScanner
         TypeDefinitionHandle handle, bool followStaticOwner = false)
     {
         var definition = reader.GetTypeDefinition(handle);
-        if (attrs.TypeFacts(handle)?.Role != KotlinTypeRole.Authored ||
-            attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute") ||
-            attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinCompanionAttribute") ||
-            attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinCompanionInstanceAttribute")) return null;
+        if (attrs.TypeFacts(handle) is not { Role: KotlinTypeRole.Authored, Companion: null, Statics: null } facts ||
+            attrs.HasCompanionInstanceLink(handle)) return null;
         // Use the actual DeclaringType row, not the display names after the
         // consumer has applied arity disambiguation.
         var name = reader.GetString(definition.Name);
         var arity = definition.GetGenericParameters().Count -
-            (attrs.TypeFacts(handle)?.InnerCaptured ?? 0);
+            (facts.InnerCaptured ?? 0);
         if (arity != 0)
         {
             var suffix = FormattableString.Invariant($"`{arity}");

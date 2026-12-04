@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exact selected top-level identities govern deferred unchecked generic results."""
-from carrier_inspection import metadata_record
+from carrier_inspection import type_payloads
 import json
 import sys
 
@@ -116,11 +116,7 @@ assert static_call["ret"] == {"t": "fqn", "name": "object"}, static_call
 carriers = [owner for owner in cir["types"] if owner["name"] == static_call["owner"]["name"]]
 assert len(carriers) == 1 and not carriers[0].get("typeParams"), carriers
 carrier = carriers[0]
-relations = [attr for attr in carrier["attrs"]
-             if attr["attr"]["name"] == "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute"]
-assert len(relations) == 1, carrier
-assert relations[0]["args"][0]["value"] == "bir-msgpack/1", relations
-relation = metadata_record(relations[0]["args"])
+relation = type_payloads([carrier], facet="statics")[id(carrier)]
 assert relation["owner"] == source_owners[0]["name"], relation
 physical_static = [method for method in carrier["methods"] if method["name"] == static_call["method"]]
 assert len(physical_static) == 1 and physical_static[0]["static"], physical_static

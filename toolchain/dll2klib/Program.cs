@@ -950,116 +950,12 @@ internal sealed record CompanionCatalogEntry(
     string DefinitionPath,
     string SemanticClassifier);
 
-internal static class CompanionMetadataSyntax
-{
-    private static readonly char[] ForbiddenSegmentCharacters = ['.', '/', '\\', '<', '>', ':', '[', ']', '$'];
-
-    public static bool IsSegment(string value) =>
-        value.Length != 0 && value.IndexOfAny(ForbiddenSegmentCharacters) < 0 &&
-        !value.Any(char.IsControl);
-
-    public static bool IsQualifiedName(string value) =>
-        value.Split('.', StringSplitOptions.None).All(IsSegment);
-
-    public static bool IsCarrierKind(string value) => value is "nested" or "sidecar";
-}
-
-// The one physical shape check for a trusted [KotlinCompanion] carrier, shared by the reference catalog and the
-// projecting scanner so both accept exactly the same metadata. A carrier is NESTED in its physical owner when that
-// owner is non-generic, and HOISTED to a top-level sidecar when it is generic: CLR static storage belongs to each
-// closed constructed type, so a nested carrier of a generic owner would hold one singleton per instantiation instead
-// of the single one its Kotlin declaration means. Neither shape declares generic parameters of its own.
-internal static class CompanionCarrierShape
-{
-    public static FieldDefinitionHandle Validate(
-        MetadataReader md,
-        MetadataAttributes attrs,
-        TypeDefinitionHandle carrierHandle,
-        TypeDefinitionHandle ownerHandle,
-        string kind,
-        int physicalOwnerArity,
-        string carrierName,
-        string ownerName,
-        string claimedPhysicalOwner)
-    {
-        var carrier = md.GetTypeDefinition(carrierHandle);
-        if (kind == "sidecar")
-        {
-            if (physicalOwnerArity == 0)
-                throw new InvalidDataException(
-                    $"hoisted Kotlin companion carrier '{carrierName}' requires a generic physical owner");
-            if (!carrier.GetDeclaringType().IsNil)
-                throw new InvalidDataException(
-                    $"hoisted Kotlin companion carrier '{carrierName}' must be a top-level type");
-            if ((carrier.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.Public)
-                throw new InvalidDataException(
-                    $"hoisted Kotlin companion carrier '{carrierName}' must be public");
-        }
-        else
-        {
-            if (physicalOwnerArity != 0)
-                throw new InvalidDataException(
-                    $"nested Kotlin companion carrier '{carrierName}' requires a non-generic physical owner");
-            if (carrier.GetDeclaringType() != ownerHandle)
-                throw new InvalidDataException(
-                    $"nested Kotlin companion carrier '{carrierName}' must be an ordinary nested type of its " +
-                    $"physical owner '{ownerName}' (metadata claimed '{claimedPhysicalOwner}')");
-            if ((carrier.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.NestedPublic)
-                throw new InvalidDataException(
-                    $"nested Kotlin companion carrier '{carrierName}' must have NestedPublic visibility");
-        }
-        if (carrier.GetGenericParameters().Count != 0)
-            throw new InvalidDataException(
-                $"Kotlin companion carrier '{carrierName}' must declare no generic parameters");
-        if (attrs.TypeFacts(carrierHandle)?.HasFlag(KotlinTypeFlags.Object) != true)
-            throw new InvalidDataException($"Kotlin companion carrier '{carrierName}' requires the Kotlin object flag");
-        var instances = carrier.GetFields()
-            .Where(fieldHandle => IsExactSingletonInstanceField(md, carrierHandle, fieldHandle))
-            .ToArray();
-        if (instances.Length != 1)
-            throw new InvalidDataException(
-                $"Kotlin companion carrier '{carrierName}' requires one public static self-typed $INSTANCE field");
-        return instances[0];
-    }
-
-    private static bool IsExactSingletonInstanceField(
-        MetadataReader md,
-        TypeDefinitionHandle carrierHandle,
-        FieldDefinitionHandle fieldHandle)
-    {
-        var field = md.GetFieldDefinition(fieldHandle);
-        if (md.GetString(field.Name) != "$INSTANCE" ||
-            (field.Attributes & FieldAttributes.Static) == 0 ||
-            (field.Attributes & FieldAttributes.FieldAccessMask) != FieldAttributes.Public)
-            return false;
-        var context = new GenericContext(
-            carrierHandle,
-            default,
-            ImmutableDictionary<GenericParameterHandle, int>.Empty);
-        var actual = field.DecodeProjectedSignature(RawSignatureTypeProvider.Instance, context);
-        var expected = RawSignatureTypeProvider.Instance.GetTypeFromDefinition(
-            md, carrierHandle, rawTypeKind: 0x12); // ELEMENT_TYPE_CLASS
-        return StringComparer.Ordinal.Equals(actual, expected);
-    }
-}
-
 // A TypeRef carries only the CLR carrier identity. Recovering its Kotlin companion identity therefore requires the
 // compiler-owned carrier on the referenced TypeDef. Build that trusted relation once from the complete resolved
 // reference set and give every worker the same exact (assembly identity, metadata name) catalog. No CLR suffix or
 // source-name convention participates in the lookup.
 internal sealed class CompanionReferenceCatalog
 {
-    private sealed record Carrier(
-        string Kind,
-        string Owner,
-        string Name,
-        string Visibility,
-        string PhysicalOwner,
-        int PhysicalOwnerArity);
-    private sealed record Association(Carrier Carrier, TypeDefinitionHandle Owner);
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader,
-        Dictionary<TypeDefinitionHandle, Association>> Associations = new();
-
     private readonly Dictionary<string, CompanionCatalogEntry> _entries;
     private readonly IReadOnlyDictionary<string, CompanionCatalogEntry[]> _classifierEntries;
 
@@ -1097,9 +993,9 @@ internal sealed class CompanionReferenceCatalog
         {
             var path = assembly.Path;
             var md = assembly.Reader;
-            foreach (var (handle, association) in Associations.GetValue(md, DiscoverAssociations))
+            foreach (var (handle, association) in SignatureDecoderSeeds.Attributes(md).CompanionAssociations)
             {
-                var (carrier, owner) = association;
+                var (owner, _, carrier) = association;
                 if (carrier.Visibility is not ("public" or "protected") ||
                     !PublicTypeCatalog.HasProjectedVisibility(md, owner) || !PublicTypeCatalog.HasProjectedVisibility(md, handle))
                     continue;
@@ -1173,7 +1069,7 @@ internal sealed class CompanionReferenceCatalog
     private static string Key(string assemblyIdentity, string metadataName) =>
         assemblyIdentity + "\0" + metadataName;
 
-    private static string[] SourceClasses(Carrier carrier, string package)
+    private static string[] SourceClasses(CompanionTypeMetadata carrier, string package)
     {
         var relativeOwner = package.Length == 0
             ? carrier.Owner
@@ -1184,84 +1080,19 @@ internal sealed class CompanionReferenceCatalog
         return relativeOwner.Split('.').Append(carrier.Name).ToArray();
     }
 
-    private static Dictionary<TypeDefinitionHandle, Association> DiscoverAssociations(MetadataReader md)
-    {
-        var associations = new Dictionary<TypeDefinitionHandle, Association>();
-        var attrs = SignatureDecoderSeeds.Attributes(md);
-        // Foreign assemblies cannot carry this metadata. Do not index their TypeDefs.
-        if (!attrs.IsDotKtAssembly) return associations;
-        var physicalTypes = md.TypeDefinitions
-            .GroupBy(handle => (PhysicalName(md, handle), md.GetTypeDefinition(handle).GetGenericParameters().Count))
-            .ToDictionary(group => group.Key, group => group.ToArray());
-        var claimedOwners = new HashSet<TypeDefinitionHandle>();
-        var semanticOwners = new Dictionary<string, TypeDefinitionHandle>(StringComparer.Ordinal);
-        foreach (var handle in md.TypeDefinitions)
-        {
-            if (ReadCarrier(attrs, handle) is not { } carrier) continue;
-            if (!physicalTypes.TryGetValue((carrier.PhysicalOwner, carrier.PhysicalOwnerArity), out var owners) ||
-                owners.Length != 1)
-                throw new InvalidDataException(
-                    $"Kotlin companion owner '{carrier.PhysicalOwner}' arity {carrier.PhysicalOwnerArity} " +
-                    $"resolved to {(owners is null ? 0 : owners.Length)} physical types");
-            var owner = owners[0];
-            CompanionCarrierShape.Validate(
-                md, attrs, handle, owner, carrier.Kind, carrier.PhysicalOwnerArity,
-                DefinitionName(md, handle), DefinitionName(md, owner), carrier.PhysicalOwner);
-            if (!claimedOwners.Add(owner))
-                throw new InvalidDataException($"multiple Kotlin companion carriers name owner '{carrier.Owner}'");
-            if (!semanticOwners.TryAdd(carrier.Owner, owner) && semanticOwners[carrier.Owner] != owner)
-                throw new InvalidDataException(
-                    $"multiple physical types claim Kotlin companion owner '{carrier.Owner}'");
-            associations.Add(handle, new Association(carrier, owner));
-        }
-        return associations;
-    }
-
     internal static string? DefinitionSourceName(MetadataReader md, TypeDefinitionHandle handle) =>
-        Associations.GetValue(md, DiscoverAssociations).TryGetValue(handle, out var association)
-            ? association.Carrier.Owner + "." + association.Carrier.Name : null;
+        SignatureDecoderSeeds.Attributes(md).CompanionAssociations.TryGetValue(handle, out var association)
+            ? association.Facts.Owner + "." + association.Facts.Name : null;
 
     internal static TypeDefinitionHandle DefinitionSourceOwner(MetadataReader md, TypeDefinitionHandle handle) =>
-        Associations.GetValue(md, DiscoverAssociations).GetValueOrDefault(handle)?.Owner ?? default;
+        SignatureDecoderSeeds.Attributes(md).CompanionAssociations.GetValueOrDefault(handle)?.Owner ?? default;
 
     internal static (string Package, string[] Classes)? DefinitionSourcePath(MetadataReader md, TypeDefinitionHandle handle)
     {
-        if (!Associations.GetValue(md, DiscoverAssociations).TryGetValue(handle, out var association)) return null;
+        if (!SignatureDecoderSeeds.Attributes(md).CompanionAssociations.TryGetValue(handle, out var association))
+            return null;
         var package = SignatureDecoderSeeds.DefinitionKotlinPackage(md, association.Owner);
-        return (package, SourceClasses(association.Carrier, package));
-    }
-
-    private static Carrier? ReadCarrier(MetadataAttributes attrs, TypeDefinitionHandle handle)
-    {
-        using var doc = attrs.CarrierDocument(handle, MetadataAttributes.DotKtNs + "KotlinCompanionAttribute");
-        if (doc is null) return null;
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("kind", out var kindNode) || kindNode.ValueKind != JsonValueKind.String ||
-            !root.TryGetProperty("name", out var nameNode) || nameNode.ValueKind != JsonValueKind.String)
-            throw new InvalidDataException("malformed [KotlinCompanion] carrier: expected kind and name strings");
-        var kind = kindNode.GetString()!;
-        var name = nameNode.GetString()!;
-        if (!CompanionMetadataSyntax.IsCarrierKind(kind) || !CompanionMetadataSyntax.IsSegment(name))
-            throw new InvalidDataException(
-                "malformed [KotlinCompanion] carrier: invalid kind or semantic name segment");
-        if (!root.TryGetProperty("owner", out var ownerNode) || ownerNode.ValueKind != JsonValueKind.String ||
-            ownerNode.GetString() is not string owner || !CompanionMetadataSyntax.IsQualifiedName(owner))
-            throw new InvalidDataException(
-                "malformed [KotlinCompanion] carrier: owner must be a non-empty qualified semantic name");
-        if (!root.TryGetProperty("physicalOwner", out var physicalOwnerNode) ||
-            physicalOwnerNode.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(physicalOwnerNode.GetString()) ||
-            !root.TryGetProperty("physicalOwnerArity", out var arityNode) ||
-            arityNode.ValueKind != JsonValueKind.Number || !arityNode.TryGetInt32(out var arity) || arity < 0)
-            throw new InvalidDataException(
-                "malformed [KotlinCompanion] carrier: physicalOwner and physicalOwnerArity are required");
-        if (!root.TryGetProperty("visibility", out var visibilityNode) ||
-            visibilityNode.ValueKind != JsonValueKind.String ||
-            visibilityNode.GetString() is not string visibility ||
-            visibility is not ("public" or "internal" or "private" or "protected" or "protectedInternal"))
-            throw new InvalidDataException("malformed [KotlinCompanion] carrier: invalid visibility");
-        return new Carrier(
-            kind, owner, name, visibility, physicalOwnerNode.GetString()!, arity);
+        return (package, SourceClasses(association.Facts, package));
     }
 
     private static string DefinitionName(MetadataReader md, TypeDefinitionHandle handle)
@@ -1272,22 +1103,6 @@ internal sealed class CompanionReferenceCatalog
         if (!parent.IsNil) return DefinitionName(md, parent) + "+" + simple;
         var ns = md.GetString(def.Namespace);
         return string.IsNullOrEmpty(ns) ? simple : ns + "." + simple;
-    }
-
-    private static string PhysicalName(MetadataReader md, TypeDefinitionHandle handle)
-    {
-        var def = md.GetTypeDefinition(handle);
-        var simple = StripArity(md.GetString(def.Name));
-        var parent = def.GetDeclaringType();
-        if (!parent.IsNil) return PhysicalName(md, parent) + "+" + simple;
-        var ns = md.GetString(def.Namespace);
-        return string.IsNullOrEmpty(ns) ? simple : ns + "." + simple;
-    }
-
-    private static string StripArity(string name)
-    {
-        var tick = name.IndexOf('`');
-        return tick < 0 ? name : name[..tick];
     }
 
     private static string ReferenceName(MetadataReader md, TypeReferenceHandle handle)
@@ -1444,14 +1259,6 @@ internal sealed class ArityNames
 
 internal sealed partial class AssemblyScanner : IDisposable
 {
-    private sealed record CompanionCarrier(
-        string Kind,
-        string Owner,
-        string Name,
-        string Visibility,
-        string PhysicalOwner,
-        int PhysicalOwnerArity);
-
     private sealed record RichEnumEntryCarrier(string Name, string Field);
 
     private sealed record RichEnumCarrier(
@@ -1523,17 +1330,15 @@ internal sealed partial class AssemblyScanner : IDisposable
     private readonly CompanionReferenceCatalog _companionCatalog;
     private readonly InnerReferenceCatalog _innerCatalog;
     private readonly PublicTypeCatalog _publicTypeCatalog;
-    private readonly Dictionary<TypeDefinitionHandle, CompanionCarrier> _companionCarriers = new();
+    private readonly Dictionary<TypeDefinitionHandle, CompanionTypeMetadata> _companionCarriers = new();
     private readonly HashSet<TypeDefinitionHandle> _physicalCompanionCarriers = new();
     private readonly HashSet<TypeDefinitionHandle> _existentialCarriers = new();
     private readonly Dictionary<TypeDefinitionHandle, TypeDefinitionHandle> _genericStaticCarriers = new();
     private readonly Dictionary<TypeDefinitionHandle, TypeDefinitionHandle> _genericStaticCarrierByOwner = new();
     private readonly HashSet<TypeDefinitionHandle> _protectedStaticNested = new();
     private readonly Dictionary<TypeDefinitionHandle, TypeDefinitionHandle> _liftedCompanions = new();
-    private readonly Dictionary<TypeDefinitionHandle, CompanionCarrier> _companionsByOwner = new();
     private readonly HashSet<FieldDefinitionHandle> _singletonInstanceFields = new();
     private readonly Dictionary<TypeDefinitionHandle, string> _semanticOwnerNames = new();
-    private readonly HashSet<TypeDefinitionHandle> _validatedCompanionOwners = new();
     private readonly Dictionary<string, TypeDefinitionHandle> _localDefinitions;
     private readonly CSharp14ExtensionCatalog _csharp14Extensions;
     private readonly SignatureDecoderSeeds _signatureSeeds;
@@ -1553,16 +1358,13 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         _definitionPath = Path.GetFullPath(definitionPath);
         _md = md;
-        _attrs = new MetadataAttributes(md);
+        _attrs = SignatureDecoderSeeds.Attributes(md);
         _sourceMetadata = new KotlinSourceMetadata(md, _attrs);
         _sourceViews = sourceViews;
         _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateSlots();
         _attrs.ValidateMembers();
         _attrs.ValidateTypeMetadata();
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute",
-            HandleKind.TypeDefinition);
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinRichEnumAttribute",
             HandleKind.TypeDefinition);
@@ -1578,13 +1380,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         _publicTypeCatalog = publicTypeCatalog;
         _signatureSeeds = SignatureDecoderSeeds.Discover(md, arityNames);
         _csharp14Extensions = CSharp14ExtensionCatalog.Discover(pe, md, _attrs);
-        var physicalTypes = md.TypeDefinitions
-            .Select(handle => (
-                Handle: handle,
-                Name: MetadataTypeName(handle),
-                Arity: md.GetTypeDefinition(handle).GetGenericParameters().Count))
-            .GroupBy(x => (x.Name, x.Arity))
-            .ToDictionary(g => g.Key, g => g.Select(x => x.Handle).ToArray());
         var semanticTypeRows = md.TypeDefinitions
             .Select(handle => (
                 Handle: handle,
@@ -1627,29 +1422,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                 _existentialCarriers.Add(handle);
             }
         }
-        var semanticOwners = new Dictionary<string, TypeDefinitionHandle>(StringComparer.Ordinal);
-        foreach (var handle in md.TypeDefinitions)
+        foreach (var (handle, association) in _attrs.CompanionAssociations)
         {
-            if (ReadCompanionCarrier(handle) is not { } carrier) continue;
-            if (!physicalTypes.TryGetValue((carrier.PhysicalOwner, carrier.PhysicalOwnerArity), out var matches) ||
-                matches.Length != 1)
-                throw new InvalidDataException(
-                    $"Kotlin companion owner '{carrier.PhysicalOwner}' arity {carrier.PhysicalOwnerArity} " +
-                    $"resolved to {(matches is null ? 0 : matches.Length)} physical types");
-            var ownerHandle = matches[0];
-            _singletonInstanceFields.Add(CompanionCarrierShape.Validate(
-                md, _attrs, handle, ownerHandle, carrier.Kind, carrier.PhysicalOwnerArity,
-                MetadataTypeName(handle), MetadataTypeName(ownerHandle), carrier.PhysicalOwner));
-
-            // Validate uniqueness before the visibility filter. Two private/internal carrier claims are just as
-            // malformed as two public claims; skipping them first would make the projection silently accept an
-            // ambiguous compiler-owned association.
-            if (!_validatedCompanionOwners.Add(ownerHandle))
-                throw new InvalidDataException($"multiple Kotlin companion carriers name owner '{carrier.Owner}'");
-            if (!semanticOwners.TryAdd(carrier.Owner, ownerHandle) &&
-                semanticOwners[carrier.Owner] != ownerHandle)
-                throw new InvalidDataException(
-                    $"multiple physical types claim Kotlin companion owner '{carrier.Owner}'");
+            var (ownerHandle, singleton, carrier) = association;
+            _singletonInstanceFields.Add(singleton);
             // The validated carrier is also the authoritative semantic identity of its public owner. Record that
             // fact even when the association itself is private/internal and therefore source-invisible: a class
             // nested below a generic owner is physically lifted with `$`, and projecting that physical spelling
@@ -1667,24 +1443,13 @@ internal sealed partial class AssemblyScanner : IDisposable
                 !PublicTypeCatalog.HasProjectedVisibility(md, ownerHandle) || !PublicTypeCatalog.HasProjectedVisibility(md, handle))
                 continue;
             _companionCarriers.Add(handle, carrier);
-            if (!_companionsByOwner.TryAdd(ownerHandle, carrier))
-                throw new InvalidDataException($"multiple Kotlin companion carriers name owner '{carrier.Owner}'");
             _liftedCompanions.Add(ownerHandle, handle);
         }
 
         foreach (var handle in md.TypeDefinitions)
         {
-            using var payload = _attrs.CarrierDocument(
-                handle, MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute");
-            if (payload == null) continue;
-            if (payload.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
-                payload.RootElement.EnumerateObject().Any(property => property.Name is not ("owner" or "protectedNested")))
-                throw new InvalidDataException("KotlinStaticCarrier payload contains an unexpected property");
-            if (!payload.RootElement.TryGetProperty("owner", out var ownerElement) ||
-                ownerElement.ValueKind != System.Text.Json.JsonValueKind.String ||
-                ownerElement.GetString() is not string ownerName || string.IsNullOrEmpty(ownerName))
-                throw new InvalidDataException(
-                    "KotlinStaticCarrier payload requires a non-empty string 'owner'");
+            if (_attrs.TypeFacts(handle)?.Statics is not { } statics) continue;
+            var ownerName = statics.Owner;
             var definition = md.GetTypeDefinition(handle);
             if ((definition.Attributes & TypeAttributes.VisibilityMask) is not (TypeAttributes.Public or TypeAttributes.NestedPublic))
                 throw new InvalidDataException(
@@ -1697,14 +1462,14 @@ internal sealed partial class AssemblyScanner : IDisposable
                 throw new InvalidDataException(
                     $"malformed KotlinStaticCarrier '{MetadataTypeName(handle)}' for '{ownerName}'");
             ValidateGenericStaticCarrierMembers(handle);
-            if (payload.RootElement.TryGetProperty("protectedNested", out var protectedNested))
+            if (!statics.ProtectedNested.IsDefault)
             {
-                foreach (var name in protectedNested.EnumerateArray().Select(item => item.GetString()))
+                foreach (var name in statics.ProtectedNested)
                 {
-                    var child = definition.GetNestedTypes().Single(candidate =>
-                        StripArity(md.GetString(md.GetTypeDefinition(candidate).Name)) == name);
-                    if (!_protectedStaticNested.Add(child))
-                        throw new InvalidDataException("duplicate protected static nested classifier");
+                    var matches = definition.GetNestedTypes().Where(candidate =>
+                        StripArity(md.GetString(md.GetTypeDefinition(candidate).Name)) == name).Take(2).ToArray();
+                    if (matches is not [var child] || !_protectedStaticNested.Add(child))
+                        throw new InvalidDataException($"invalid protected static nested classifier '{name}'");
                 }
             }
             if (!_genericStaticCarriers.TryAdd(handle, ownerMatches[0]) ||
@@ -1863,49 +1628,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 return new Fragment(packageName, fragment);
             return null;
         }
-    }
-
-    private CompanionCarrier? ReadCompanionCarrier(TypeDefinitionHandle handle)
-    {
-        using var doc = _attrs.CarrierDocument(
-            handle, MetadataAttributes.DotKtNs + "KotlinCompanionAttribute");
-        if (doc is null) return null;
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("kind", out var kindNode) ||
-            kindNode.ValueKind != JsonValueKind.String ||
-            !root.TryGetProperty("name", out var nameNode) ||
-            nameNode.ValueKind != JsonValueKind.String)
-            throw new InvalidDataException("malformed [KotlinCompanion] carrier: expected kind and name strings");
-        var kind = kindNode.GetString()!;
-        var name = nameNode.GetString()!;
-        if (!CompanionMetadataSyntax.IsCarrierKind(kind) || !CompanionMetadataSyntax.IsSegment(name))
-            throw new InvalidDataException(
-                "malformed [KotlinCompanion] carrier: invalid kind or semantic name segment");
-        string? owner = null;
-        if (root.TryGetProperty("owner", out var ownerNode))
-        {
-            if (ownerNode.ValueKind != JsonValueKind.String)
-                throw new InvalidDataException("malformed [KotlinCompanion] carrier: owner must be a string");
-            owner = ownerNode.GetString();
-        }
-        if (owner is null || !CompanionMetadataSyntax.IsQualifiedName(owner))
-            throw new InvalidDataException(
-                "malformed [KotlinCompanion] carrier: owner must be a non-empty qualified semantic name");
-        if (!root.TryGetProperty("physicalOwner", out var physicalOwnerNode) ||
-            physicalOwnerNode.ValueKind != JsonValueKind.String ||
-            string.IsNullOrEmpty(physicalOwnerNode.GetString()) ||
-            !root.TryGetProperty("physicalOwnerArity", out var arityNode) ||
-            arityNode.ValueKind != JsonValueKind.Number ||
-            !arityNode.TryGetInt32(out var arity) || arity < 0)
-            throw new InvalidDataException(
-                "malformed [KotlinCompanion] carrier: physicalOwner and physicalOwnerArity are required");
-        if (!root.TryGetProperty("visibility", out var visibilityNode) ||
-            visibilityNode.ValueKind != JsonValueKind.String ||
-            visibilityNode.GetString() is not string visibility ||
-            visibility is not ("public" or "internal" or "private" or "protected" or "protectedInternal"))
-            throw new InvalidDataException("malformed [KotlinCompanion] carrier: invalid visibility");
-        return new CompanionCarrier(kind, owner!, name, visibility, physicalOwnerNode.GetString()!, arity);
     }
 
     private RichEnumCarrier? ReadRichEnumCarrier(TypeDefinitionHandle handle)
@@ -2623,7 +2345,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         foreach (var fieldHandle in def.GetFields())
         {
-            // Suppress the exact ABI singleton slot validated from [KotlinCompanion], not a declaration selected by
+            // Suppress the exact ABI singleton slot validated from the companion association, not a declaration selected by
             // source name. A companion may legally declare `val INSTANCE: Int`; that property must survive beside
             // the compiler-reserved self slot `$INSTANCE`.
             if (_singletonInstanceFields.Contains(fieldHandle)) continue;
@@ -7551,9 +7273,8 @@ internal sealed record SignatureDecoderSeeds(
         var carriers = new Dictionary<TypeDefinitionHandle, string>();
         foreach (var handle in reader.TypeDefinitions)
         {
-            using var payload = attrs.CarrierDocument(handle, MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute");
-            if (payload?.RootElement.TryGetProperty("owner", out var owner) == true)
-                carriers.Add(handle, owner.GetString()!);
+            if (attrs.TypeFacts(handle)?.Statics is { } statics)
+                carriers.Add(handle, statics.Owner);
         }
         if (carriers.Count == 0) return [];
         string SourceName(TypeDefinitionHandle handle)

@@ -16,10 +16,11 @@ using DotKt.Cir;
 static class ReferenceMetadataReader
 {
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
-        IReadOnlyDictionary<int, TypeMetadata> Types)
+        IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions)
     {
         internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
-            ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty);
+            ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty,
+            ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty);
     }
 
     static readonly ConditionalWeakTable<Module, ModuleMetadata> ModuleFacts = new();
@@ -81,20 +82,13 @@ static class ReferenceMetadataReader
         string Values,
         string ValueOf);
 
-    sealed class MalformedTrustedCompanionException : Exception
-    {
-        public MalformedTrustedCompanionException(string message, Exception inner = null) : base(message, inner) { }
-    }
-
     sealed class MalformedTrustedStaticCarrierException : Exception
     {
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
     }
 
     const string KotlinInlineAttr = "DotKt.Runtime.CompilerServices.KotlinInlineAttribute";
-    const string KotlinCompanionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
-    const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
     const string KotlinRichEnumAttr = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
     const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
@@ -275,7 +269,7 @@ static class ReferenceMetadataReader
             // Assembly provenance comes from the assembly marker, even if no file facade exists.
             // Each Kotlin ABI owner still has to publish its own trusted declaration marker.
             var dotKtAuthored = IsDotKtEmittedAssembly(asm);
-            var kotlinAbiOwners = dotKtAuthored ? types.Where(type => OwnsKotlinAbi(type, asm)).ToHashSet() : [];
+            var kotlinAbiOwners = dotKtAuthored ? types.Where(OwnsKotlinAbi).ToHashSet() : [];
             var implementationTypes = dotKtAuthored ? types.Where(type =>
                 TypeFacts(type)?.Role == KotlinTypeRole.Implementation).ToHashSet() : [];
             // Compiler-generated implementation TypeDefs remain on the
@@ -288,7 +282,7 @@ static class ReferenceMetadataReader
             var singletonCompanionCarriers = new Dictionary<string, string>(StringComparer.Ordinal);
             var companionSourcePaths = new Dictionary<Type, string>();
             var companionRepresentations = dotKtAuthored
-                ? ValidateCompanionCarriers(types, asm, out singletonCompanionCarriers,
+                ? ProjectCompanionAssociations(types, singletonCompanionCarriers,
                     metadata.CompanionCarrierByPhysicalOwner,
                     metadata.CompanionSourceNameByPhysicalOwner,
                     metadata.CompanionPhysicalOwnerBySemanticType,
@@ -300,9 +294,9 @@ static class ReferenceMetadataReader
             var semanticOwnerByStaticCarrier = new Dictionary<string, string>(StringComparer.Ordinal);
             if (dotKtAuthored)
                 foreach (var carrierType in types)
-                    if (TrustedStaticCarrierPayload(carrierType, asm) is JsonObject payload)
+                    if (TypeFacts(carrierType)?.Statics is { } statics)
                         semanticOwnerByStaticCarrier.Add(StripGenericArity(DottedFqn(carrierType.FullName ?? carrierType.Name)),
-                            StripGenericArity(DottedFqn(payload["owner"].GetValue<string>())));
+                            StripGenericArity(DottedFqn(statics.Owner)));
 
             string StaticNestedSourceName(Type type)
             {
@@ -321,20 +315,27 @@ static class ReferenceMetadataReader
                     .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
                 foreach (var carrierType in types)
                 {
-                    var payload = TrustedStaticCarrierPayload(carrierType, asm);
-                    if (payload == null) continue;
-                    var owner = payload["owner"].GetValue<string>();
+                    if (TypeFacts(carrierType)?.Statics is not { } statics) continue;
+                    var owner = statics.Owner;
                     var physical = StripGenericArity(DottedFqn(carrierType.FullName ?? carrierType.Name));
                     if (!carrierType.IsPublic && !carrierType.IsNestedPublic)
                         throw new MalformedTrustedStaticCarrierException(
                             $"trusted [KotlinStaticCarrier] '{carrierType.FullName}' must be public");
-                    if (string.IsNullOrEmpty(owner) || carrierType.IsGenericType ||
+                    if (carrierType.IsGenericType ||
                         !HasAttribute(carrierType.GetCustomAttributesData(), CompilerGeneratedAttr) ||
                         !bySemanticName.TryGetValue(StripGenericArity(DottedFqn(owner)), out var semanticTypes) ||
                         semanticTypes.Length != 1 || !semanticTypes[0].IsGenericTypeDefinition)
                         throw new MalformedTrustedStaticCarrierException(
                             $"malformed trusted [KotlinStaticCarrier] on '{carrierType.FullName}'");
                     ValidateStaticCarrierMembers(carrierType);
+                    if (!statics.ProtectedNested.IsDefault)
+                    {
+                        var children = carrierType.GetNestedTypes(BindingFlags.Public);
+                        foreach (var name in statics.ProtectedNested)
+                            if (children.Count(type => StripGenericArity(type.Name) == name) != 1)
+                                throw new MalformedTrustedStaticCarrierException(
+                                    $"protected nested classifier '{name}' of '{carrierType.FullName}' is not a unique public declaration");
+                    }
                     var semanticOwner = StripGenericArity(DottedFqn(owner));
                     if (!metadata.GenericStaticCarrierBySemanticOwner.TryAdd(semanticOwner, physical))
                         throw new MalformedTrustedStaticCarrierException(
@@ -869,7 +870,6 @@ static class ReferenceMetadataReader
                                 : null));
                     }
                 }
-                catch (MalformedTrustedCompanionException) { throw; }
                 catch (MalformedTrustedStaticCarrierException) { throw; }
                 catch (InvalidDataException) { throw; }
                 catch (Exception ex)
@@ -878,7 +878,6 @@ static class ReferenceMetadataReader
                 }
             }
         }
-        catch (MalformedTrustedCompanionException) { throw; }
         catch (MalformedTrustedStaticCarrierException) { throw; }
         catch (InvalidDataException) { throw; }
         catch (Exception ex)
@@ -910,16 +909,12 @@ static class ReferenceMetadataReader
         attrs.ValidateDeclarationIdentities();
         moduleFacts = ReadModuleFacts(attrs);
         attrs.ValidateCarrierTargets(
-            KotlinStaticCarrierAttr,
-            HandleKind.TypeDefinition);
-        attrs.ValidateCarrierTargets(
             KotlinRichEnumAttr,
             HandleKind.TypeDefinition);
         attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnum, HandleKind.TypeDefinition);
         attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnumOrdinal, HandleKind.FieldDefinition);
         foreach (var typeHandle in reader.TypeDefinitions)
         {
-            using (attrs.CarrierDocument(typeHandle, KotlinStaticCarrierAttr)) { }
             using (attrs.CarrierDocument(typeHandle, KotlinRichEnumAttr)) { }
             if (attrs.ReadBasicEnum(typeHandle) is { } basicEnum)
                 enums.Add(MetadataTokens.GetToken(typeHandle), new BasicEnumMetadata(basicEnum.Underlying,
@@ -1132,199 +1127,45 @@ static class ReferenceMetadataReader
         }
     }
 
-    static Dictionary<Type, bool> ValidateCompanionCarriers(
-        Type[] types,
-        Assembly assembly,
-        out Dictionary<string, string> singletonCompanionCarriers,
+    static Dictionary<Type, bool> ProjectCompanionAssociations(
+        Type[] types, Dictionary<string, string> singletonCompanionCarriers,
         Dictionary<string, string> companionCarriersByPhysicalOwner,
         Dictionary<string, string> companionSourceNamesByPhysicalOwner,
         Dictionary<string, string> companionPhysicalOwnerBySemanticType,
         Dictionary<string, string> companionSemanticOwnerByCarrier,
         Dictionary<Type, string> companionSourcePaths)
     {
-        var physicalTypes = types
-            .GroupBy(t => (Name: PhysicalMetadataName(t), Arity: DeclaredGenericArity(t)))
-            .ToDictionary(g => g.Key, g => g.ToArray());
-        var semanticOwners = new Dictionary<string, Type>(StringComparer.Ordinal);
-        var claimedPhysicalOwners = new HashSet<Type>();
         var result = new Dictionary<Type, bool>();
-        singletonCompanionCarriers = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var carrierType in types)
+        foreach (var group in types.GroupBy(type => type.Module))
         {
-            CustomAttributeData carrierAttribute;
-            try
+            var associations = ModuleFacts.GetValue(group.Key, ReadModuleFacts).Companions;
+            if (associations.Count == 0) continue;
+            var typesByToken = group.ToDictionary(type => type.MetadataToken);
+            foreach (var carrierType in group)
             {
-                var carrierAttributes = carrierType.GetCustomAttributesData().Where(c =>
-                    c.AttributeType.FullName == KotlinCompanionAttr &&
-                    c.AttributeType.Assembly == assembly &&
-                    HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr))
-                    .ToArray();
-                if (carrierAttributes.Length > 1)
-                    throw new MalformedTrustedCompanionException(
-                        $"duplicate trusted [KotlinCompanion] carriers on '{carrierType.FullName}'");
-                carrierAttribute = carrierAttributes.SingleOrDefault();
-            }
-            catch (MalformedTrustedCompanionException) { throw; }
-            catch (Exception ex)
-            {
-                throw new MalformedTrustedCompanionException(
-                    $"could not inspect trusted [KotlinCompanion] on '{carrierType.FullName}'", ex);
-            }
-            if (carrierAttribute == null) continue;
+                if (!associations.TryGetValue(carrierType.MetadataToken, out var association)) continue;
+                if (!typesByToken.TryGetValue(MetadataTokens.GetToken(association.Owner), out var ownerType))
+                    throw new InvalidDataException("could not correlate the validated companion owner with its declaring module");
+                var facts = association.Facts;
+                var physicalCarrier = carrierType.FullName ?? carrierType.Name;
+                var semanticOwner = StripGenericArity(facts.Owner);
+                companionSemanticOwnerByCarrier.Add(StripGenericArity(DottedFqn(physicalCarrier)), semanticOwner);
+                companionSourcePaths.Add(carrierType, facts.Owner + "." + facts.Name);
 
-            JsonObject payload;
-            try
-            {
-                if (carrierAttribute.ConstructorArguments.Count != 2 ||
-                    carrierAttribute.ConstructorArguments[0].Value is not string version)
-                    throw new FormatException("expected (version, byte[]) constructor arguments");
-                if (carrierAttribute.NamedArguments.Count != 0)
-                    throw new FormatException("named arguments are forbidden");
-                payload = BirCarrier.DecodeMetadata(version, ReadByteArrayArg(carrierAttribute.ConstructorArguments[1]))
-                    as JsonObject ?? throw new FormatException("payload must be an object");
-            }
-            catch (Exception ex)
-            {
-                throw new MalformedTrustedCompanionException(
-                    $"malformed trusted [KotlinCompanion] on '{carrierType.FullName}': {ex.Message}", ex);
-            }
-
-            string RequiredString(string property)
-            {
-                if (payload[property] is not JsonValue value ||
-                    !value.TryGetValue<string>(out var text) || string.IsNullOrEmpty(text))
-                    throw new MalformedTrustedCompanionException(
-                        $"malformed trusted [KotlinCompanion] on '{carrierType.FullName}': '{property}' must be a non-empty string");
-                return text;
-            }
-            var kind = RequiredString("kind");
-            var owner = RequiredString("owner");
-            var name = RequiredString("name");
-            var visibility = RequiredString("visibility");
-            var physicalOwner = RequiredString("physicalOwner");
-            if (kind is not ("nested" or "sidecar"))
-                throw new MalformedTrustedCompanionException(
-                    $"malformed trusted [KotlinCompanion] on '{carrierType.FullName}': invalid kind '{kind}'");
-            if (!IsSemanticQualifiedName(owner) || !IsSemanticNameSegment(name))
-                throw new MalformedTrustedCompanionException(
-                    $"malformed trusted [KotlinCompanion] on '{carrierType.FullName}': invalid semantic owner/name");
-            if (visibility is not ("public" or "internal" or "private" or "protected" or "protectedInternal"))
-                throw new MalformedTrustedCompanionException(
-                    $"malformed trusted [KotlinCompanion] on '{carrierType.FullName}': invalid visibility '{visibility}'");
-            if (payload["physicalOwnerArity"] is not JsonValue arityValue ||
-                !arityValue.TryGetValue<int>(out var physicalOwnerArity) || physicalOwnerArity < 0)
-                throw new MalformedTrustedCompanionException(
-                    $"malformed trusted [KotlinCompanion] on '{carrierType.FullName}': invalid physicalOwnerArity");
-            if (!physicalTypes.TryGetValue((physicalOwner, physicalOwnerArity), out var ownerMatches) ||
-                ownerMatches.Length != 1)
-                throw new MalformedTrustedCompanionException(
-                    $"trusted [KotlinCompanion] owner '{physicalOwner}' arity {physicalOwnerArity} resolved to " +
-                    $"{(ownerMatches is null ? 0 : ownerMatches.Length)} physical types");
-            var ownerType = ownerMatches[0];
-            if (!claimedPhysicalOwners.Add(ownerType))
-                throw new MalformedTrustedCompanionException(
-                    $"multiple trusted [KotlinCompanion] carriers name owner '{owner}'");
-            if (!semanticOwners.TryAdd(owner, ownerType) && semanticOwners[owner] != ownerType)
-                throw new MalformedTrustedCompanionException(
-                    $"multiple physical types claim Kotlin companion owner '{owner}'");
-
-            // A companion is nested in its physical owner exactly when that owner is non-generic; a generic owner's
-            // carrier is hoisted beside it so the singleton cannot multiply across closed instantiations. Either way
-            // the carrier itself declares no generic slot, so one `$INSTANCE` exists per Kotlin companion.
-            if (kind == "sidecar")
-            {
-                if (physicalOwnerArity == 0)
-                    throw new MalformedTrustedCompanionException(
-                        "hoisted trusted [KotlinCompanion] requires a generic physical owner");
-                if (carrierType.DeclaringType != null)
-                    throw new MalformedTrustedCompanionException(
-                        "hoisted trusted [KotlinCompanion] must be a top-level type");
-                if (!carrierType.IsPublic)
-                    throw new MalformedTrustedCompanionException(
-                        "hoisted trusted [KotlinCompanion] carrier must be public");
-            }
-            else
-            {
-                if (physicalOwnerArity != 0)
-                    throw new MalformedTrustedCompanionException(
-                        "nested trusted [KotlinCompanion] requires a non-generic physical owner");
-                if (carrierType == ownerType || carrierType.DeclaringType != ownerType)
-                    throw new MalformedTrustedCompanionException(
-                        "nested trusted [KotlinCompanion] must be an ordinary nested type of its physical owner");
-                if (!carrierType.IsNestedPublic)
-                    throw new MalformedTrustedCompanionException(
-                        "nested trusted [KotlinCompanion] carrier must have NestedPublic visibility");
-            }
-            if (carrierType.GetGenericArguments().Length != 0)
-                throw new MalformedTrustedCompanionException(
-                    "trusted [KotlinCompanion] carrier must declare no generic parameters");
-            if (TypeFacts(carrierType)?.HasFlag(KotlinTypeFlags.Object) != true)
-                throw new MalformedTrustedCompanionException(
-                    "trusted [KotlinCompanion] requires the trusted Kotlin object flag");
-            FieldInfo[] instances;
-            try
-            {
-                instances = carrierType.GetFields(BindingFlags.Public | BindingFlags.NonPublic |
-                    BindingFlags.Static | BindingFlags.DeclaredOnly)
-                    .Where(f => f.Name == "$INSTANCE" && f.IsPublic && IsOpenSelfType(f.FieldType, carrierType))
-                    .ToArray();
-            }
-            catch (Exception ex)
-            {
-                throw new MalformedTrustedCompanionException(
-                    $"could not validate [KotlinCompanion] carrier '{carrierType.FullName}'", ex);
-            }
-            if (instances.Length != 1)
-                throw new MalformedTrustedCompanionException(
-                    "trusted [KotlinCompanion] requires one public static self-typed $INSTANCE field");
-
-            companionSemanticOwnerByCarrier.Add(
-                StripGenericArity(DottedFqn(carrierType.FullName ?? carrierType.Name)),
-                StripGenericArity(owner));
-            companionSourcePaths.Add(carrierType, owner + "." + name);
-
-            // Private/internal companions do not participate in downstream call binding. Public and protected
-            // companions do; the carrier remains public enough for lifted helper types while the payload restores
-            // Kotlin visibility. Every carrier was still validated above so malformed compiler-owned metadata cannot
-            // silently alter the scan.
-            if (visibility is "public" or "protected" &&
-                IsPubliclyVisible(ownerType) && IsPubliclyVisible(carrierType))
-            {
+                // All claims were checked in the PE. Only accessible ones
+                // participate in downstream member binding.
+                if (facts.Visibility is not ("public" or "protected") ||
+                    !IsPubliclyVisible(ownerType) || !IsPubliclyVisible(carrierType)) continue;
+                var physicalOwner = StripGenericArity(DottedFqn(ExactPhysicalMetadataName(ownerType)));
                 result.Add(carrierType, false);
-                var semanticType = StripGenericArity(owner) + ".<companion:" + name + ">";
-                companionPhysicalOwnerBySemanticType.Add(semanticType,
-                    carrierType.FullName ?? carrierType.Name);
-                singletonCompanionCarriers.Add(
-                    StripGenericArity(owner),
-                    carrierType.FullName ?? carrierType.Name);
-                companionCarriersByPhysicalOwner.Add(
-                    StripGenericArity(DottedFqn(physicalOwner)),
-                    carrierType.FullName ?? carrierType.Name);
-                companionSourceNamesByPhysicalOwner.Add(
-                    StripGenericArity(DottedFqn(physicalOwner)), name);
+                companionPhysicalOwnerBySemanticType.Add(semanticOwner + ".<companion:" + facts.Name + ">", physicalCarrier);
+                singletonCompanionCarriers.Add(semanticOwner, physicalCarrier);
+                companionCarriersByPhysicalOwner.Add(physicalOwner, physicalCarrier);
+                companionSourceNamesByPhysicalOwner.Add(physicalOwner, facts.Name);
             }
         }
         return result;
     }
-
-    static bool IsOpenSelfType(Type fieldType, Type carrierType)
-    {
-        if (!carrierType.IsGenericTypeDefinition) return fieldType == carrierType;
-        if (!fieldType.IsGenericType || fieldType.GetGenericTypeDefinition() != carrierType) return false;
-        var args = fieldType.GetGenericArguments();
-        return args.Length == carrierType.GetGenericArguments().Length &&
-            args.Select((arg, index) => arg.IsGenericParameter &&
-                arg.DeclaringMethod == null && arg.GenericParameterPosition == index).All(x => x);
-    }
-
-    static readonly char[] ForbiddenSemanticNameCharacters = ['.', '/', '\\', '<', '>', ':', '[', ']', '$'];
-
-    static bool IsSemanticNameSegment(string value) =>
-        value.Length != 0 && value.IndexOfAny(ForbiddenSemanticNameCharacters) < 0 &&
-        !value.Any(char.IsControl);
-
-    static bool IsSemanticQualifiedName(string value) =>
-        value.Split('.', StringSplitOptions.None).All(IsSemanticNameSegment);
 
     static bool HasTrustedMarker(Type type, Assembly assembly, string marker) =>
         type.GetCustomAttributesData().Any(c => c.AttributeType.FullName == marker &&
@@ -1349,10 +1190,10 @@ static class ReferenceMetadataReader
 
         SourceClassifier Path(Type type, bool allowStaticCarrier)
         {
-            var staticOwner = allowStaticCarrier ? TrustedStaticCarrierPayload(type, assembly)?["owner"]?.GetValue<string>() : null;
+            var facts = TypeFacts(type);
+            var staticOwner = allowStaticCarrier ? facts?.Statics?.Owner : null;
             if (staticOwner == null &&
-                (TypeFacts(type)?.Role != KotlinTypeRole.Authored ||
-                 HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute") ||
+                (facts is not { Role: KotlinTypeRole.Authored, Companion: null } ||
                  HasTrustedMarker(type, assembly, RoundtripMetadata.RuntimeCompanionAttribute)))
                 return null;
             var simple = staticOwner == null ? StripGenericArity(type.Name) : staticOwner[(staticOwner.LastIndexOf('.') + 1)..];
@@ -1367,32 +1208,15 @@ static class ReferenceMetadataReader
         }
     }
 
-    static bool OwnsKotlinAbi(Type type, Assembly assembly) =>
-        (TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
-            || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation != null))
-        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute")
-        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute");
+    static bool OwnsKotlinAbi(Type type) =>
+        TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
+            || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation != null
+            || facts.Companion is not null || facts.Statics is not null);
 
     static bool IsPubliclyVisible(Type type) => type.IsNested
         ? (type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamORAssem) &&
             type.DeclaringType != null && IsPubliclyVisible(type.DeclaringType)
         : type.IsPublic;
-
-    static int DeclaredGenericArity(Type type)
-    {
-        if (!type.IsGenericType) return 0;
-        var total = type.GetGenericArguments().Length;
-        var inherited = type.DeclaringType is { IsGenericType: true } parent
-            ? parent.GetGenericArguments().Length : 0;
-        return total - inherited;
-    }
-
-    static string PhysicalMetadataName(Type type)
-    {
-        var simple = StripGenericArity(type.Name);
-        if (type.DeclaringType != null) return PhysicalMetadataName(type.DeclaringType) + "+" + simple;
-        return string.IsNullOrEmpty(type.Namespace) ? simple : type.Namespace + "." + simple;
-    }
 
     internal static string ExactPhysicalMetadataName(Type type)
     {
@@ -1460,7 +1284,8 @@ static class ReferenceMetadataReader
         ModuleFacts.GetValue(type.Module, ReadModuleFacts).Types.GetValueOrDefault(type.MetadataToken);
 
     static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
-        new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable());
+        new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
+            attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value));
 
     // Most modules were seeded by reference admission. A later exact
     // lookup can arrive via a resolved declaration outside that scan.
@@ -2061,48 +1886,6 @@ static class ReferenceMetadataReader
             throw new InvalidDataException(
                 $"malformed [KotlinRichEnum] on '{type.FullName}': compiler-generated values/valueOf APIs are missing or ambiguous");
         return new RichEnumMetadata(entryFields, nameField, ordinalField, values, valueOf);
-    }
-
-    static JsonObject TrustedStaticCarrierPayload(Type carrierType, Assembly declaringAssembly)
-    {
-        try
-        {
-            var attrs = carrierType.GetCustomAttributesData().Where(c =>
-                c.AttributeType.FullName == KotlinStaticCarrierAttr &&
-                c.AttributeType.Assembly == declaringAssembly &&
-                HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr))
-                .ToArray();
-            if (attrs.Length == 0) return null;
-            if (attrs.Length != 1)
-                throw new FormatException("expected exactly one trusted attribute");
-            var attr = attrs[0];
-            if (attr.ConstructorArguments.Count != 2 ||
-                attr.ConstructorArguments[0].Value is not string version)
-                throw new FormatException("expected (version, byte[]) constructor arguments");
-            if (attr.NamedArguments.Count != 0)
-                throw new FormatException("named arguments are forbidden");
-            if (BirCarrier.DecodeMetadata(version, ReadByteArrayArg(attr.ConstructorArguments[1])) is not JsonObject payload ||
-                payload.Any(pair => pair.Key is not ("owner" or "protectedNested")) || payload["owner"] is not JsonValue ownerValue ||
-                !ownerValue.TryGetValue<string>(out var owner) || string.IsNullOrEmpty(owner))
-                throw new FormatException("expected a non-empty string 'owner'");
-            if (payload["protectedNested"] is JsonNode protectedNode)
-            {
-                if (protectedNode is not JsonArray names || names.Any(name =>
-                    name is not JsonValue value || !value.TryGetValue<string>(out var text) || string.IsNullOrEmpty(text))
-                    || names.Select(name => name.GetValue<string>()).Distinct(StringComparer.Ordinal).Count() != names.Count)
-                    throw new FormatException("expected distinct protected nested classifier names");
-                foreach (var name in names.Select(name => name.GetValue<string>()))
-                    if (carrierType.GetNestedTypes(BindingFlags.Public).Count(type => StripGenericArity(type.Name) == name) != 1)
-                        throw new FormatException("protected nested classifier is not a unique public declaration");
-            }
-            return payload;
-        }
-        catch (MalformedTrustedStaticCarrierException) { throw; }
-        catch (Exception ex)
-        {
-            throw new MalformedTrustedStaticCarrierException(
-                $"malformed trusted [KotlinStaticCarrier] on '{carrierType.FullName}'", ex);
-        }
     }
 
     static void ValidateStaticCarrierMembers(Type carrierType)
