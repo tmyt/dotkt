@@ -1116,6 +1116,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly,
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 				isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
+				ctxFnType = fieldContextFunctionCount(p),
 				annotationBackingGetter = annotationGetter,
 				annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" },
 				companionReceiver = companionReceiver, companionMemberKind = companionReceiver?.let { "field" },

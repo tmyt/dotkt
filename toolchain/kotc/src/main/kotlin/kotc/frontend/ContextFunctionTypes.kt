@@ -48,7 +48,9 @@ object ClrContextFnTypes {
 	 *  the key, so a lookup can tell its own entry from a neighbour's — see [resolve]. */
 	private data class Slot(val end: Int, val count: Int)
 
-	/** "<p|r>|<file path>|<offset>" -> the slot recorded at that offset. Entries live for ONE pipeline execution;
+	private enum class SlotKind { Parameter, Return, Property }
+
+	/** "<slot kind>|<file path>|<offset>" -> the slot recorded at that offset. Entries live for ONE pipeline execution;
 	 *  [reset] clears them before a module's sessions are walked. */
 	private val byKey = java.util.concurrent.ConcurrentHashMap<String, Slot>()
 
@@ -57,14 +59,12 @@ object ClrContextFnTypes {
 	 *  and [resolve] consults it before trusting any value. */
 	private val poisoned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-	/** RETURN-position slots are keyed in their own namespace (`r|` vs `p|`), so a parameter and a declaration that
-	 *  share an offset cannot share an entry — `fun f(g: context(A) () -> Int): context(B) () -> Int` on one line is
-	 *  two positions whose ranges overlap, and the tag is what keeps them apart. */
-	private fun key(file: String, offset: Int, ret: Boolean) = (if (ret) "r|" else "p|") + file + "|" + offset
+	/** A property's type and its getter's return are distinct source occurrences, even when the getter ends the property. */
+	private fun key(file: String, offset: Int, kind: SlotKind) = "$kind|$file|$offset"
 
-	private fun put(file: String, offset: Int, ret: Boolean, slot: Slot) {
+	private fun put(file: String, offset: Int, kind: SlotKind, slot: Slot) {
 		if (offset < 0 || slot.count <= 0) return
-		val k = key(file, offset, ret)
+		val k = key(file, offset, kind)
 		if (k in poisoned) return
 		val prior = byKey.putIfAbsent(k, slot)
 		if (prior != null && prior != slot) {
@@ -84,11 +84,10 @@ object ClrContextFnTypes {
 	// Recording the start as a SECOND key (an earlier shape of this) bought nothing for lookups and created the one
 	// way two slots could share a key: source ranges are HALF-OPEN, so a declaration's end offset IS its neighbour's
 	// start offset whenever no character separates them, and `fun a(): context(A) () -> Unit { … }val b: context(B, C)
-	// () -> Unit = {}` is legal Kotlin. With the start key gone, a slot's key is its own end and nothing else writes
-	// there — except a declaration and its own generated accessor, which share a range AND an arity.
-	fun record(file: String, start: Int, end: Int, contextCount: Int) = put(file, end, false, Slot(end, contextCount))
+	// () -> Unit = {}` is legal Kotlin. The end identifies the occurrence within its declaration kind.
+	fun record(file: String, start: Int, end: Int, contextCount: Int) = put(file, end, SlotKind.Parameter, Slot(end, contextCount))
 
-	fun recordReturn(file: String, start: Int, end: Int, contextCount: Int) = put(file, end, true, Slot(end, contextCount))
+	fun recordReturn(file: String, start: Int, end: Int, contextCount: Int) = put(file, end, SlotKind.Return, Slot(end, contextCount))
 
 	/** Clear every recorded fact. `ClrContextFnTypes` is an object, so its map would otherwise live as long as the
 	 *  JVM: a HOSTED kotc (a Gradle-daemon-style long-lived process) could read an entry a PREVIOUS compilation left
@@ -101,22 +100,23 @@ object ClrContextFnTypes {
 	}
 
 	/** 0 when this slot is not a context function type — the overwhelmingly common case. */
-	fun contextCountAt(file: String?, start: Int, end: Int): Int = resolve(file, start, end, ret = false)
+	fun contextCountAt(file: String?, start: Int, end: Int): Int = resolve(file, start, end, SlotKind.Parameter)
 
-	fun returnContextCountAt(file: String?, start: Int, end: Int): Int = resolve(file, start, end, ret = true)
+	fun returnContextCountAt(file: String?, start: Int, end: Int): Int = resolve(file, start, end, SlotKind.Return)
 
-	/** Look this slot's END offset up in its own (`p|`/`r|`) namespace. `start` is accepted for symmetry with the
+	fun propertyContextCountAt(file: String?, start: Int, end: Int): Int = resolve(file, start, end, SlotKind.Property)
+
+	/** Look this slot's END offset up in its own namespace. `start` is accepted for symmetry with the
 	 *  recording side and deliberately unused — see [record] for why the end is the only offset keyed by.
 	 *
 	 *  A poisoned key yields NO fact rather than a diagnostic. Two slots that end together cannot be told apart, and
 	 *  the alternatives are: hand over one of the two arities (a wrong restored type at a consumer), stop the compile
 	 *  (a crash on source the frontend accepted, which this project does not do), or carry nothing. Carrying nothing
-	 *  degrades that slot to a plain function type — the same outcome as every other position the carrier does not
-	 *  reach — so that is what it does. With the declaration-only walk in [capture] no two recorded slots are
-	 *  co-terminal, so this is not expected to arise; it is handled rather than assumed away. */
-	private fun resolve(file: String?, @Suppress("UNUSED_PARAMETER") start: Int, end: Int, ret: Boolean): Int {
+	 *  degrades that slot to a plain function type. The declaration-only walk and separate slot kinds keep
+	 *  legitimately co-terminal properties and getter returns distinct. */
+	private fun resolve(file: String?, @Suppress("UNUSED_PARAMETER") start: Int, end: Int, kind: SlotKind): Int {
 		if (file == null) return 0
-		return byKey[key(file, end, ret)]?.count ?: 0
+		return byKey[key(file, end, kind)]?.count ?: 0
 	}
 
 	/** Record every context-function-type slot the module DECLARES. Called from each frontend pipeline right after
@@ -151,8 +151,7 @@ object ClrContextFnTypes {
 					p.source?.let { record(path, it.startOffset, it.endOffset, ctxCount(p.returnTypeRef.coneTypeOrNull)) }
 			}
 			is FirProperty -> {
-				// The property's own TYPE answers for its getter (the backend falls back to the property's range).
-				d.source?.let { recordReturn(path, it.startOffset, it.endOffset, ctxCount(d.returnTypeRef.coneTypeOrNull)) }
+				d.source?.let { put(path, it.endOffset, SlotKind.Property, Slot(it.endOffset, ctxCount(d.returnTypeRef.coneTypeOrNull))) }
 				d.getter?.let { walkDeclaration(path, it) }
 				d.setter?.let { walkDeclaration(path, it) }
 			}
