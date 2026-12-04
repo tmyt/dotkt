@@ -19,7 +19,7 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     const string CarrierMark = "$star";
-    internal const int InnerFactoryBottomTypeArgument = -1;
+    internal const int InnerFactoryBottomTypeArgument = MemberInnerFactory.BottomTypeArgument;
     internal const string ErasedInnerConstraintKey = "erasedInnerConstraints";
     internal const string SourceMemberKey = "existentialSourceMember";
     internal const string InnerConstructorFactoryKey = "existentialInnerConstructorFactory";

@@ -12,7 +12,7 @@ static partial class RoundtripMetadata
             AKInline or AKType or MemberMetadataCodec.AttributeName
                 or AKTypeAlias or AKSourceCallable or AKSourceAnnotations or AKConstructorAdapter or AKRichEnum
                 or AKTypeVisibility or AKSupertypes
-                or AKManagedReferenceContract or AKInnerConstructorFactory or AKProjectedConstructor or AKProjectedMethod
+                or AKManagedReferenceContract
                 or AKCompanion or AKStaticCarrier => 0,
             DefaultBirCarrier.AttributeName => 1,
             AKDeclarationIdentity => DeclarationIdentityCodec.CodecArgument,

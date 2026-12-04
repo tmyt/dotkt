@@ -35,7 +35,7 @@ source_method = next(method for method in physical["methods"]
                      if any(identity.get("name", method["name"]) == "get" for identity in payloads(method, "KotlinDeclarationIdentity")))
 identity = payloads(source_method, "KotlinDeclarationIdentity")[0]["id"]
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
-members = member_payloads(carrier["methods"])
+members = member_payloads(carrier)
 slots = [method for method in carrier["methods"]
          if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == identity]
 assert len(slots) == 1

@@ -51,6 +51,7 @@ static partial class RoundtripMetadata
                     method.RetKotlinType = default;
                     method.SuspendResult = default;
                     method.ExistentialInnerConstructorFactory = default;
+                    method.RoundtripInvocationPlan = null;
                     method.KotlinPropertyAccessorCarrier = default;
                     // An authored suspend key preserves a mods object made
                     // empty by DropModifier, regardless of the scalar's value.
@@ -159,11 +160,6 @@ static partial class RoundtripMetadata
     static void StampMethodMetadata(BirFunctionDeclaration method)
     {
         var attributes = method.Attrs;
-        if (method.ExistentialInnerConstructorFactory.HasValue)
-        {
-            attributes = Add(attributes, HeaderCarrier(AKInnerConstructorFactory, method.ExistentialInnerConstructorFactory.Value, EmbeddedBirMessagePack.WriteBirInnerConstructorFactory));
-            method.ExistentialInnerConstructorFactory = default;
-        }
         var mods = method.Mods.OrDefault();
         var flags = (MemberFlags)method.FacadeModalityFlags;
         if (method.Lateinit.OrDefault()) flags |= MemberFlags.Lateinit;
@@ -200,11 +196,11 @@ static partial class RoundtripMetadata
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null)
     {
-        Methods(file.Methods.OrEmpty(), []);
+        Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
-            Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty());
+            Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type));
             Fields(type.Fields.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())
             {
@@ -220,7 +216,7 @@ static partial class RoundtripMetadata
         }
         FinalizeNonMethodSlotMetadata(file);
 
-        void Methods(BirFunctionDeclaration[] methods, BirTypeParameter[] ownerFrame)
+        void Methods(BirFunctionDeclaration[] methods, BirTypeParameter[] ownerFrame, int physicalOwnerArity)
         {
             foreach (var method in methods)
             {
@@ -229,7 +225,7 @@ static partial class RoundtripMetadata
                 method.Attrs = Add(method.Attrs, IdentityAttribute(record));
                 var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
                     ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
-                FinalizeMethodMetadata(method, ownerFrame, record, runtimeMode, accessor);
+                FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor);
                 FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
             }

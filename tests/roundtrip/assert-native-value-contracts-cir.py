@@ -86,7 +86,7 @@ proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
          "args": [{"t": "fqn", "name": "System.String"}]}
 bridge_owner = next(item for item in native["types"] if item["name"].endswith(".GenericNativeProofBridge"))
 bridge_carrier = next(item for item in native["types"] if item["name"] == bridge_owner["name"] + "$star")
-members = member_payloads(bridge_carrier["methods"])
+members = member_payloads(bridge_carrier)
 slot = next(item for item in bridge_carrier["methods"]
             if (origin := members.get(id(item), {}).get("origin", {})).get("name") == "checked"
             and origin.get("sourceDeclaration"))

@@ -38,8 +38,8 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | `lateinit var` | typed CLR property plus private object storage and checked getter | no; CLR metadata has no `lateinit` modifier | `Lateinit` flag on the selected getter, including an extension core, not on the field |
 | lexical lateinit initialization query transported by a producer-owned default argument | a private boolean state accessor, independent of the checked getter | no; a consuming compiler cannot infer private storage from a getter body or layout | `KotlinMemberMetadata` key 7 on the selected getter carries `{owner,method,static}` |
 | companion-block statics on generic `G<T>` | members of one compiler-generated, public, non-generic CLR carrier | CLR statics on `G<T>` would be duplicated per closed type and a bare generic owner is not a legal MemberRef parent | `[KotlinStaticCarrier(version, bytes)]` on the carrier names semantic `G`; `dll2klib` merges its declarations back into `G` |
-| a generic owner's member or inner-constructor factory with an owner-dependent managed-reference parameter | a dedicated invariant interface retaining the pointee's required owner frame | no; the ordinary erased carrier cannot transport a managed pointer as `object` | `[KotlinManagedReferenceContract(version, bytes)]` on the operational interface carries `{owner, declaration, slots, invoke}`; `declaration` identifies the source member or constructor, `slots` maps generic positions to the source owner's physical positions, and `invoke` names the static forwarding MethodDef. Factory slots retain their explicit `[KotlinInnerConstructorFactory]` selection metadata. This is not a Kotlin supertype and is omitted by `dll2klib` |
-| inner constructor reached through an existential outer | generated factory slot on an erased or managed-reference operational interface | no; closing generic arguments or lowering function types can collapse distinct declaration descriptors | `[KotlinInnerConstructorFactory(version, bytes)]` carries `{inner, declaration, typeArgs}`. `declaration` is the exact frontend-selected constructor ID; `typeArgs` maps inner-owned arguments to the factory method frame. Consumers do not reselect from erased or closed parameter types. |
+| a generic owner's member or inner-constructor factory with an owner-dependent managed-reference parameter | a dedicated invariant interface retaining the pointee's required owner frame | no; the ordinary erased carrier cannot transport a managed pointer as `object` | `[KotlinManagedReferenceContract(version, bytes)]` on the operational interface carries `{owner, declaration, slots, invoke}`; `declaration` identifies the source member or constructor, `slots` maps generic positions to the source owner's physical positions, and `invoke` names the static forwarding MethodDef. Factory slots retain their explicit selection in `KotlinMemberMetadata` key 10. This is not a Kotlin supertype and is omitted by `dll2klib` |
+| inner constructor reached through an existential outer | generated factory slot on an erased or managed-reference operational interface | no; closing generic arguments or lowering function types can collapse distinct declaration descriptors | `KotlinMemberMetadata` key 10 carries `{inner, declaration, typeArgs}`. `declaration` is the exact frontend-selected constructor ID; `typeArgs` maps inner-owned arguments to the factory method frame. Consumers do not reselect from erased or closed parameter types. |
 | inline function body needed for cross-module lambda/non-local-return splicing | ordinary method | no | `[KotlinInline("bir-msgpack/1", content)]` |
 | `@ClrTypeAlias` constructor whose Kotlin delegation ends at a different physical signature | the selected physical CLR constructor | no; the alias TypeDef/body is absent from the runtime twin | `[KotlinConstructorAdapter(version, bytes)]` on the reference constructor, carrying the declaration parameter vector, terminal arguments, and terminal signature |
 | Kotlin `val` backed by a **`@ClrField` public field** | public field | yes if the field is CLI `initonly` or `literal`; no if it remains CLR-writable | `ReadOnly` flag on the writable field only (see [design-clr-property-model.md](design-clr-property-model.md)) |
@@ -270,21 +270,21 @@ Variance comes from the selected CLR `GenericParam` flags unless the source slot
 source slot with the final physical flag using the declaration frame. `variances` keeps only differences, such as
 Kotlin class covariance or an interface whose physical signatures require a CLR-invariant parameter.
 
-The static factory for a projected Kotlin constructor carries `KotlinProjectedConstructor`.
-Its metadata records the number of primary CLR slots, the captured outer prefix, and, in factory
+The static factory for a projected Kotlin constructor carries a `factory` invocation plan in
+`KotlinMemberMetadata` key 11. It records the number of primary CLR slots, the captured outer prefix, and, in factory
 slot order, the primary slot, required interface bound (in the owner's binder), and native-argument
 requirement of each extra slot. The reference assembly retains this relation. The consumer selects
 the factory by declaration identity and matches the named bound against its shipped MethodDef's
 constraint rows; their order is not a contract. This does not add a source constructor to the KLIB.
 
-A projected generic method carries `KotlinProjectedMethod` on its physical MethodDef. Its
-MessagePack record's `facets` array identifies the primary CLR method parameter for each appended interface
+A projected generic method carries a `method` invocation plan in the same key on its physical MethodDef.
+Its `facets` array identifies the primary CLR method parameter for each appended interface
 witness, in projected-entry order. Next, `nativeArguments` lists the primary parameter indices whose
 actual CLR type arguments must be preserved inside native generic containers. Their slots carry the
 constraints of those CLR constructions, including dependencies between their arguments, rather than
 the primary Kotlin class witness. Finally, location slots are identified by `addresses`,
 the zero-based operand indices whose actual managed pointees supply the invariant CLR arguments.
-These slots describe storage, not class or interface proofs. Its declaring owner and method keep separate binders. The
+These slots describe storage, not class or interface proofs. The declaring owner and method keep separate binders. The
 mapping comes from the selected reference declaration; the constraints come from the shipped
 projected MethodDef. The consumer does not reconstruct extra slots from the exact forwarder.
 

@@ -12,7 +12,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
     // Each value-capable slot carries a reference-only choice and independent
     // upper witnesses for its nominal and material inputs. Those inputs need
     // not denote the same CLR type for star-projected Kotlin arguments.
-    internal const int WeakWitnessWidth = 3;
+    internal const int WeakWitnessWidth = MemberInvocationPlan.Method.WeakWitnessWidth;
     internal int PrimaryArity => Parameters.Length - Facets.Length - NativeIndices.Length - AddressOperands.Length - WeakWitnessWidth * ReferenceIndices.Length;
 
     internal int ReferencePosition(int primary) => Array.IndexOf(ReferenceIndices, primary) is var i && i >= 0

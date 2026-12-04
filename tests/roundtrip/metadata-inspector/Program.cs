@@ -225,10 +225,12 @@ if (args is ["--decode-member-carriers"])
         var name = request[2].GetString()!;
         var arity = request[3].GetInt32();
         var constructor = name == ".ctor";
-        var identity = request.GetArrayLength() == 5 ? DeclarationIdentityCodec.Decode(request[4][0].GetString()!,
+        var identity = request[4].ValueKind != JsonValueKind.Null ? DeclarationIdentityCodec.Decode(request[4][0].GetString()!,
             Convert.FromBase64String(request[4][1].GetString()!), arity, constructor) : null;
+        var frame = request[5];
         var member = MemberMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!),
-            constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method, identity?.NullableFrame?.SourceArity ?? arity);
+            constructor ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method, identity?.NullableFrame?.SourceArity ?? arity,
+            new(arity, frame[0].GetInt32(), frame[1].GetInt32(), frame[2].GetBoolean()));
         var record = new JsonObject { ["flags"] = (int)member.Flags };
         if (member.Visibility is { } visibility) record["visibility"] = visibility;
         if (member.Origin is { } origin)

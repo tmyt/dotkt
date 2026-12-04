@@ -39,7 +39,7 @@ physical_type = next(item for item in producer["types"] if item["name"] == owner
 body = next(method for method in physical_type["methods"]
             if any(identity.get("id") == selected["declarationId"]
                    for identity in carriers(method, "KotlinDeclarationIdentity")))
-members = member_payloads(physical_type["methods"])
+members = member_payloads(physical_type)
 bridges = [method for method in physical_type["methods"]
            if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == selected["declarationId"]]
 assert len(bridges) == 1
@@ -72,7 +72,7 @@ source_methods = [method for method in source_interface["methods"]
 assert len(source_methods) == 1
 source_id = carriers(source_methods[0], "KotlinDeclarationIdentity")[0]["id"]
 source_contract = next(item for item in consumer["types"] if item["name"] == source_carrier["name"])
-source_members = member_payloads(source_contract["methods"])
+source_members = member_payloads(source_contract)
 source_slots = [method for method in source_contract["methods"]
                 if source_members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == source_id]
 assert len(source_slots) == 1

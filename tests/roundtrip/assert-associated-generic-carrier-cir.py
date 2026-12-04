@@ -38,7 +38,7 @@ assert facts["nullableFrame"]["sourceArity"] == 1
 assert facts["signature"]["params"][2] == {"t": "tv", "scope": "method", "i": 0}
 assert facts["signature"]["params"][1]["name"].replace("+", ".") == "kotlin.coroutines.CoroutineContext.Element"
 carrier = next(item for item in producer["types"] if item["name"] == owner + "$star")
-members = member_payloads(carrier["methods"], sys.argv[4])
+members = member_payloads(carrier, sys.argv[4])
 slots = [item for item in carrier["methods"]
          if members.get(id(item), {}).get("origin", {}).get("sourceDeclaration") == identity]
 assert len(slots) == 1
