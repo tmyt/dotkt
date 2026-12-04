@@ -66,6 +66,9 @@ internal readonly record struct NativePseudoAnnotation(NativePseudoAnnotation.Ki
             (SignatureTypeCode.Int32, null),
         (Kind.Marshal, (int)UnmanagedType.SafeArray, "SafeArraySubType") =>
             (SignatureTypeCode.Int32, Interop + "VarEnum"),
+        (Kind.Marshal, (int)UnmanagedType.SafeArray, "SafeArrayUserDefinedSubType") or
+        (Kind.Marshal, (int)UnmanagedType.CustomMarshaler, "MarshalTypeRef") =>
+            (NativeAnnotationValues.ClassToken, null),
         (Kind.Marshal, (int)UnmanagedType.CustomMarshaler, "MarshalType" or "MarshalCookie") =>
             (SignatureTypeCode.String, null),
         _ => null,

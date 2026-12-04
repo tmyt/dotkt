@@ -102,6 +102,13 @@ static partial class RoundtripMetadata
                 pseudo.NamedOperand(fixedValue, name) is not { } selected)
                 return false;
             var physical = TypedCirProjection.ProjectAttributeArgument(argument.Value.Value);
+            if (selected.Code == NativeAnnotationValues.ClassToken)
+            {
+                // ExternalApplication already checked that the selected CLR member and this exact token
+                // can restore the Kotlin classifier. Here we account for the descriptor's storage rules.
+                if (physical is not A.TypeValue) return false;
+                continue;
+            }
             if (selected.Code == SignatureTypeCode.String)
             {
                 if (physical is not A.TextValue { Value: { } text } || !IsWellFormedUtf16(text) ||
@@ -119,7 +126,11 @@ static partial class RoundtripMetadata
             };
             if (value is not int known || !pseudo.ValidNamedIntegral(name, known)) return false;
         }
-        return !seen.Contains("MarshalCookie") || seen.Contains("MarshalType");
+        // Both custom-marshaler type selectors share one physical string. When both were supplied,
+        // the selected string does not recover the overridden source class literal.
+        if (seen.Contains("MarshalType") && seen.Contains("MarshalTypeRef")) return false;
+        if (seen.Contains("SafeArrayUserDefinedSubType") && !seen.Contains("SafeArraySubType")) return false;
+        return !seen.Contains("MarshalCookie") || seen.Contains("MarshalType") || seen.Contains("MarshalTypeRef");
 
         // The native descriptor is UTF-8. Do not elide a source value that
         // would be replaced during its encoding.
@@ -172,7 +183,7 @@ static partial class RoundtripMetadata
             var named = namedArgs[i];
             if (named.Kind.OrDefault() is not ("field" or "property") ||
                 named.Name.OrDefault() is not { Length: > 0 } name ||
-                AnnotationNamedMemberType(constructor.DeclaringType, name, named.Kind.Value == "field") is not { } declared ||
+                ClrMemberResolution.AnnotationNamedMemberType(constructor.DeclaringType, name, named.Kind.Value == "field") is not { } declared ||
                 Value(declared, named.Type.OrDefault(), named.Value.Value) is not { } value)
                 return null;
             result[fixedArgs.Length + i] = new(name, value);
@@ -191,26 +202,6 @@ static partial class RoundtripMetadata
             return physical.Supported && physical == Slot(ReflectionShape(declared))
                 ? NativeAnnotationValue(physical, TypedCirProjection.ProjectAttributeArgument(encoded), Slot, typeToken) : null;
         }
-    }
-
-    static Type AnnotationNamedMemberType(Type owner, string name, bool field)
-    {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        Type result = null;
-        for (var current = owner; current != null; current = current.BaseType)
-        {
-            var candidates = field
-                ? current.GetFields(flags).Where(member => member.Name == name).Select(member => member.FieldType)
-                : current.GetProperties(flags).Where(member => member.Name == name &&
-                    member.SetMethod is { IsPublic: true, IsStatic: false } && member.GetIndexParameters().Length == 0)
-                    .Select(member => member.PropertyType);
-            foreach (var type in candidates)
-            {
-                if (result != null) return null;
-                result = type;
-            }
-        }
-        return result;
     }
 
     static TypeNode ReflectionShape(Type type) => type.IsSZArray

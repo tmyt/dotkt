@@ -255,6 +255,13 @@ internal sealed partial class AssemblyScanner
 
     private static bool IsAnnotationTypeToken(MetadataReader reader, EntityHandle type)
     {
+        if (type.Kind == HandleKind.TypeDefinition)
+        {
+            var definition = reader.GetTypeDefinition((TypeDefinitionHandle)type);
+            return reader.IsAssembly && NativeAnnotationValues.IsPrimitiveAssembly(reader.GetString(reader.GetAssemblyDefinition().Name)) &&
+                definition.GetDeclaringType().IsNil && reader.StringComparer.Equals(definition.Namespace, "System") &&
+                reader.StringComparer.Equals(definition.Name, "Type");
+        }
         if (type.Kind != HandleKind.TypeReference) return false;
         var reference = reader.GetTypeReference((TypeReferenceHandle)type);
         return reader.StringComparer.Equals(reference.Namespace, "System") && reader.StringComparer.Equals(reference.Name, "Type") &&

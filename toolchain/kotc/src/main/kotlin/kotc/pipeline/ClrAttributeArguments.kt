@@ -1,3 +1,5 @@
+@file:OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
+
 package kotc.pipeline
 
 import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
@@ -9,13 +11,20 @@ import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirExpressionChecker
 import org.jetbrains.kotlin.fir.analysis.diagnostics.FirErrors
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
+import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
 import org.jetbrains.kotlin.fir.expressions.FirAnnotationCall
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
+import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
+import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
 
 internal class ClrAttributeArguments(session: FirSession) : FirAdditionalCheckersExtension(session) {
     object Registrar : FirExtensionRegistrar() {
@@ -26,6 +35,24 @@ internal class ClrAttributeArguments(session: FirSession) : FirAdditionalChecker
 
     override val expressionCheckers = object : ExpressionCheckers() {
         override val annotationCallCheckers = setOf(NamedMemberChecker)
+        override val qualifiedAccessExpressionCheckers = setOf(AnnotationOnlyConstructorChecker)
+    }
+
+    private object AnnotationOnlyConstructorChecker : FirExpressionChecker<FirQualifiedAccessExpression>(MppCheckerKind.Common) {
+        private val external = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
+        private val annotationOnly = Name.identifier("annotationOnly")
+
+        context(context: CheckerContext, reporter: DiagnosticReporter)
+        override fun check(expression: FirQualifiedAccessExpression) {
+            // Annotation calls are a distinct FIR node. This checks both ordinary calls and callable references.
+            val constructor = (expression.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol as? FirConstructorSymbol
+                ?: return
+            val flag = constructor.fir.getAnnotationByClassId(external, context.session)?.findArgumentByName(annotationOnly)
+            if ((flag as? FirLiteralExpression)?.value == true) {
+                reporter.reportOn(expression.source, FirErrors.UNSUPPORTED,
+                    "This CLR attribute argument form is only available in an annotation application")
+            }
+        }
     }
 
     private object NamedMemberChecker : FirExpressionChecker<FirAnnotationCall>(MppCheckerKind.Common) {

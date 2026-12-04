@@ -50,6 +50,13 @@ internal sealed partial class AssemblyScanner
         {
             var name = names[i];
             if (pseudo.NamedOperand(fixedValue, name) is not { } slot) return null;
+            if (slot.Code == NativeAnnotationValues.ClassToken)
+            {
+                var token = name == "MarshalTypeRef" ? strings?.Type : ReadSafeArrayTypeOperand(owner);
+                if (token == null || NativeAnnotationTypeToken(token) is not { } literal) return null;
+                result[i] = new(name, literal);
+                continue;
+            }
             if (slot.Code == SignatureTypeCode.String)
             {
                 var text = name == "MarshalType" ? strings?.Type : strings?.Cookie;
@@ -136,14 +143,24 @@ internal sealed partial class AssemblyScanner
         // The producer writes empty GUID and native-type slots, then
         // two length-prefixed UTF-8 strings. Argument-name selection, not
         // the encoded empty cookie, decides whether the user supplied it.
-        var type = ReadText(ref blob);
-        var cookie = ReadText(ref blob);
+        var type = ReadMarshalText(ref blob);
+        var cookie = ReadMarshalText(ref blob);
         return type is { Length: > 0 } && cookie != null && blob.RemainingBytes == 0
             ? (type, cookie) : null;
-
-        static string? ReadText(ref BlobReader blob) =>
-            blob.TryReadCompressedInteger(out var length) && length <= blob.RemainingBytes ? blob.ReadUTF8(length) : null;
     }
+
+    private string? ReadSafeArrayTypeOperand(EntityHandle owner)
+    {
+        var descriptor = MarshalDescriptor(owner);
+        if (descriptor.IsNil) return null;
+        var blob = _md.GetBlobReader(descriptor);
+        if (blob.ReadCompressedInteger() != (int)UnmanagedType.SafeArray ||
+            !blob.TryReadCompressedInteger(out var subtype) || !NativePseudoAnnotation.ValidMarshalCode(subtype)) return null;
+        return ReadMarshalText(ref blob) is { Length: > 0 } token && blob.RemainingBytes == 0 ? token : null;
+    }
+
+    private static string? ReadMarshalText(ref BlobReader blob) =>
+        blob.TryReadCompressedInteger(out var length) && length <= blob.RemainingBytes ? blob.ReadUTF8(length) : null;
 
     private Dictionary<string, int?>? ReadMarshalOperands(EntityHandle owner, int expected)
     {
@@ -182,7 +199,7 @@ internal sealed partial class AssemblyScanner
             case UnmanagedType.SafeArray:
                 if (blob.RemainingBytes != 0) result["SafeArraySubType"] = blob.ReadCompressedInteger();
                 // The remaining serialized type token describes a different
-                // operand; only the enum slot is selected here.
+                // operand; the Type operand has its own reader.
                 return result;
         }
         return blob.RemainingBytes == 0 ? result : null;
