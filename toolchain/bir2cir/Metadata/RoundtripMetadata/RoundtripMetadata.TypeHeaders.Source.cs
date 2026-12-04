@@ -5,7 +5,6 @@ using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
-using MessagePack;
 
 static partial class RoundtripMetadata
 {
@@ -98,7 +97,7 @@ static partial class RoundtripMetadata
         type.RoundtripTypeFacts = null;
         if (runtimeMode)
             value = new TypeMetadata(value.Role == KotlinTypeRole.Authored ? value.Role : KotlinTypeRole.None,
-                value.Flags & KotlinTypeFlags.Data, Representation: value.Representation);
+                value.Flags & KotlinTypeFlags.Data, Representation: value.Representation, RichEntries: value.RichEntries);
         if (!value.IsEmpty) AppendHeader(type, TypeMetadataAttribute(value));
     }
 
@@ -112,11 +111,6 @@ static partial class RoundtripMetadata
             new BirAttributeLiteral { Type = new TypeNode.Fqn(argumentType), Value = new BirLiteral.IntegerLiteral(value) },
         },
     };
-
-    delegate void GraphFactWriter<T>(ref MessagePackWriter writer, T value, int depth);
-    static BirAttribute HeaderCarrier<T>(string name, T fact, GraphFactWriter<T> write)
-        => PlacementCarrier(name, BirCarrier.EncodeMetadata(fact,
-            (ref MessagePackWriter writer, T value) => write(ref writer, value, 0)));
 
     static void StampTypeHeader(IBirTypeDeclaration type, PendingTypeVariance typeVariance)
     {
@@ -202,7 +196,10 @@ static partial class RoundtripMetadata
 
     static void StampRichEnumHeader(IBirTypeDeclaration type, BirRichEnumDeclaration fact)
     {
-        AppendHeader(type, HeaderCarrier(AKRichEnum, fact, EmbeddedBirMessagePack.WriteBirRichEnumDeclaration));
+        type.RoundtripTypeFacts = TypeRecord(type) with {
+            RichEntries = fact.Entries.Value.Select(entry => new RichEnumEntryMetadata(
+                entry.Name.Value, entry.Field.Value == entry.Name.Value ? null : entry.Field.Value)).ToImmutableArray(),
+        };
         // Runtime reflection needs only these four selected member names. Do not
         // introduce a runtime dependency on the compiler's BIR codec or inflater.
         var text = new TypeNode.Fqn("System.String");

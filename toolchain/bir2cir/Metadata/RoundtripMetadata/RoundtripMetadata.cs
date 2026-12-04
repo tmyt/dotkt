@@ -27,22 +27,21 @@ using DotKt.Cir;
 // in TypeHeaders.Source.cs. Their direct tests cover the distinct slot-prefix orders and return-vector replacement.
 static partial class RoundtripMetadata
 {
-    const string Ns = "DotKt.Runtime.CompilerServices.";
+    const string Ns = CompilerCarrierCatalog.Namespace;
     const string ClrNs = "System.Runtime.CompilerServices.";
     const string SourceLowPriority = "kotlin.internal.LowPriorityInOverloadResolution";
-    const string AKInline       = Ns + "KotlinInlineAttribute";
-    const string AKEnumRuntimeApi = Ns + "KotlinEnumRuntimeApiAttribute";
-    const string AKRichEnum     = Ns + "KotlinRichEnumAttribute";
-    internal const string RuntimeClassifierAttribute = Ns + "KotlinClassifierIdentityAttribute";
-    internal const string RuntimeCompanionAttribute = Ns + "KotlinCompanionInstanceAttribute";
-    internal const string RuntimeAliasedCompanionAttribute = Ns + "KotlinAliasedCompanionInstanceAttribute";
-    const string AKBasicEnum    = Ns + "KotlinBasicEnumAttribute";
-    const string AKBasicEnumOrdinal = Ns + "KotlinBasicEnumOrdinalAttribute";
+    const string AKInline = CompilerCarrierCatalog.Inline;
+    const string AKEnumRuntimeApi = CompilerCarrierCatalog.EnumRuntimeApi;
+    internal const string RuntimeClassifierAttribute = CompilerCarrierCatalog.ClassifierIdentity;
+    internal const string RuntimeCompanionAttribute = CompilerCarrierCatalog.CompanionInstance;
+    internal const string RuntimeAliasedCompanionAttribute = CompilerCarrierCatalog.AliasedCompanionInstance;
+    const string AKBasicEnum = CompilerCarrierCatalog.BasicEnum;
+    const string AKBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
     const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
-    const string AKConstructorAdapter = Ns + "KotlinConstructorAdapterAttribute";
-    const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";
-    const string AKSourceCallable = Ns + "KotlinSourceCallableAttribute";
-    const string AKSourceAnnotations = Ns + "KotlinSourceAnnotationsAttribute";
+    const string AKConstructorAdapter = CompilerCarrierCatalog.ConstructorAdapter;
+    const string AKTypeAlias = CompilerCarrierCatalog.TypeAlias;
+    const string AKSourceCallable = CompilerCarrierCatalog.SourceCallable;
+    const string AKSourceAnnotations = CompilerCarrierCatalog.SourceAnnotations;
     const string ANullable      = ClrNs + "NullableAttribute";
     const string ANullableCtx   = ClrNs + "NullableContextAttribute";
 
@@ -127,8 +126,6 @@ static partial class RoundtripMetadata
             Vis = "public", Params = parameters, BaseArgs = Array.Empty<ICirExpression>(),
             BaseCtorRef = baseConstructor, Body = [],
         };
-        CirTypeDeclaration AssemblySourceAttribute(string name) =>
-            SourceAttributeDefinition(name, refs, Ctor(Param("System.String"), Param(ByteArrayType())));
         // The runtime checks assignability to the emitted classifier interface
         // for erased array stores. The declaration token must retain its actual
         // interface implementations even if no static cast demands them.
@@ -137,53 +134,39 @@ static partial class RoundtripMetadata
             [new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes")],
             [new AttributeArgument.Int32Value((int)System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.Interfaces)],
             AttrExternal: true, AttrAssembly: "System.Runtime"), refs);
-        var classifier = AttrClass(RuntimeClassifierAttribute, Ctor(Param("System.Type"),
-            Param("System.Type") with { Attrs = new[] { interfaces } }, Param("System.String"), Param("System.Boolean")));
-        var types = new CirTypeDeclaration[]
+        var mode = runtimeOnly ? CarrierMode.Runtime : CarrierMode.Ordinary;
+        var types = CompilerCarrierCatalog.Definitions.Where(definition => (definition.Mode & mode) != 0).Select(definition =>
         {
-            AssemblySourceAttribute(AKTypeAlias),
-            AssemblySourceAttribute(AKSourceCallable),
-            AssemblySourceAttribute(AKSourceAnnotations),
-            AttrClass(MemberMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(TypeMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            classifier,
-            AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
-            AttrClass(AKInline, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(DefaultBirCarrier.AttributeName, Ctor(Param("System.Int32"), Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKEnumRuntimeApi, Ctor(Param("System.String"), Param("System.String"), Param("System.String"), Param("System.String"))),
-            AttrClass(AKRichEnum, Ctor(Param("System.String"), Param(ByteArrayType()))), // explicit rich-enum entry/API map
-            AttrClass(AKBasicEnum, Ctor()), // Kotlin order is recorded on each native enum field
-            AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))), // declaration ordinal on each Kotlin basic-enum literal
-            AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))), // #395 — frontend callable identity + source name
-            AttrClass(AKConstructorAdapter, Ctor(Param("System.String"), Param(ByteArrayType()))), // alias ctor declaration -> terminal physical delegation
-            AttrClass(SlotMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
-        };
-        if (runtimeOnly) types = new[] { AssemblySourceAttribute(AKTypeAlias), AssemblySourceAttribute(AKSourceAnnotations),
-            SourceAttributeDefinition(RuntimeAliasedCompanionAttribute, refs, Ctor(Param("System.Type"), Param("System.Type"))),
-            classifier,
-            AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
-            AssemblySourceAttribute(AKSourceCallable),
-            AttrClass(TypeMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKEnumRuntimeApi, Ctor(Param("System.String"), Param("System.String"), Param("System.String"), Param("System.String"))),
-            AttrClass(AKRichEnum, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKBasicEnum, Ctor()),
-            AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))) };
+            var parameters = definition.Arguments.Select(argument => argument switch {
+                CarrierArgument.String => Param("System.String"),
+                CarrierArgument.Bytes => Param(ByteArrayType()),
+                CarrierArgument.Int32 => Param("System.Int32"),
+                CarrierArgument.Type => Param("System.Type"),
+                CarrierArgument.Boolean => Param("System.Boolean"),
+                _ => throw new InvalidOperationException("Unknown compiler carrier parameter"),
+            }).ToArray();
+            if (definition.TrimInterfacesSlot >= 0)
+                parameters[definition.TrimInterfacesSlot] = parameters[definition.TrimInterfacesSlot] with { Attrs = new[] { interfaces } };
+            var constructor = Ctor(parameters);
+            return definition.Sites == CarrierSite.Assembly
+                ? SourceAttributeDefinition(definition, refs, constructor)
+                : AttrClass(definition.Name, constructor);
+        }).ToArray();
         return new CirFileDeclaration
         {
             FileClass = "", Methods = [], Fields = [], Types = types,
         };
     }
 
-    static CirTypeDeclaration SourceAttributeDefinition(string name, ReferenceMetadataIndex refs, CirConstructor constructor)
+    static CirTypeDeclaration SourceAttributeDefinition(CompilerCarrier definition, ReferenceMetadataIndex refs, CirConstructor constructor)
     {
         var usage = new AttributeApplication(new TypeNode.Fqn("System.AttributeUsageAttribute"),
             [new TypeNode.Fqn("System.AttributeTargets")], [new AttributeArgument.Int32Value(1)],
             AttrExternal: true, AttrAssembly: "System.Runtime", NamedArgs: [
-                new NamedAttributeArgument("property", "AllowMultiple", new TypeNode.Fqn("System.Boolean"), new AttributeArgument.BooleanValue(true)),
+                new NamedAttributeArgument("property", "AllowMultiple", new TypeNode.Fqn("System.Boolean"), new AttributeArgument.BooleanValue(definition.Repeated)),
                 new NamedAttributeArgument("property", "Inherited", new TypeNode.Fqn("System.Boolean"), new AttributeArgument.BooleanValue(false)),
             ]);
-        return AttrClass(name, constructor) with {
+        return AttrClass(definition.Name, constructor) with {
             Attrs = new[] { ClrMemberResolution.BindFrameworkAttribute(usage, refs) },
         };
     }

@@ -1259,20 +1259,6 @@ internal sealed class ArityNames
 
 internal sealed partial class AssemblyScanner : IDisposable
 {
-    private sealed record RichEnumEntryCarrier(string Name, string Field);
-
-    private sealed record RichEnumCarrier(
-        IReadOnlyList<RichEnumEntryCarrier> Entries,
-        string Name,
-        string Ordinal,
-        string Values,
-        string ValueOf);
-
-    private sealed record ValidatedRichEnumCarrier(
-        IReadOnlyDictionary<FieldDefinitionHandle, string> EntryNames,
-        IReadOnlySet<FieldDefinitionHandle> SyntheticFields,
-        IReadOnlySet<MethodDefinitionHandle> SyntheticMethods);
-
     private sealed record ProjectedFunction(
         MethodDefinitionHandle Handle,
         Function Declaration,
@@ -1365,11 +1351,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         _attrs.ValidateSlots();
         _attrs.ValidateMembers();
         _attrs.ValidateTypeMetadata();
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinRichEnumAttribute",
-            HandleKind.TypeDefinition);
-        _attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnum, HandleKind.TypeDefinition);
-        _attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnumOrdinal, HandleKind.FieldDefinition);
+        _ = _attrs.RichEnums;
         ValidateKotlinExtensionReceiverCarriers();
         _arityNames = arityNames;
         _hiddenAnnotationDependencies = _sourceMetadata.HiddenAnnotationDependencies(md, KotlinDefinitionPath);
@@ -1630,167 +1612,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
     }
 
-    private RichEnumCarrier? ReadRichEnumCarrier(TypeDefinitionHandle handle)
-    {
-        using var doc = _attrs.CarrierDocument(
-            handle, MetadataAttributes.DotKtNs + "KotlinRichEnumAttribute");
-        if (doc is null) return null;
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("malformed [KotlinRichEnum] carrier: expected an object");
-        var properties = root.EnumerateObject().Select(property => property.Name).ToArray();
-        if (properties.Length != 5 || properties.Distinct(StringComparer.Ordinal).Count() != 5 ||
-            !properties.ToHashSet(StringComparer.Ordinal).SetEquals(["entries", "name", "ordinal", "values", "valueOf"]))
-            throw new InvalidDataException(
-                "malformed [KotlinRichEnum] carrier: expected exactly entries, name, ordinal, values, and valueOf");
-        if (!root.TryGetProperty("name", out var nameFieldNode) ||
-            nameFieldNode.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(nameFieldNode.GetString()) ||
-            !root.TryGetProperty("ordinal", out var ordinalFieldNode) ||
-            ordinalFieldNode.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(ordinalFieldNode.GetString()) ||
-            !root.TryGetProperty("values", out var valuesNode) ||
-            valuesNode.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(valuesNode.GetString()) ||
-            !root.TryGetProperty("valueOf", out var valueOfNode) ||
-            valueOfNode.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(valueOfNode.GetString()) ||
-            !root.TryGetProperty("entries", out var entriesNode) ||
-            entriesNode.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException(
-                "malformed [KotlinRichEnum] carrier: entries must be an array and physical member names must be strings");
-        var entries = new List<RichEnumEntryCarrier>();
-        var sourceNames = new HashSet<string>(StringComparer.Ordinal);
-        var physicalNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entryNode in entriesNode.EnumerateArray())
-        {
-            if (entryNode.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException(
-                    "malformed [KotlinRichEnum] carrier: each entry must be an object");
-            var entryProperties = entryNode.EnumerateObject().Select(property => property.Name).ToArray();
-            if (entryProperties.Length != 2 || entryProperties.Distinct(StringComparer.Ordinal).Count() != 2 ||
-                !entryProperties.ToHashSet(StringComparer.Ordinal).SetEquals(["name", "field"]) ||
-                !entryNode.TryGetProperty("name", out var nameNode) || nameNode.ValueKind != JsonValueKind.String ||
-                !entryNode.TryGetProperty("field", out var fieldNode) || fieldNode.ValueKind != JsonValueKind.String ||
-                string.IsNullOrEmpty(nameNode.GetString()) || string.IsNullOrEmpty(fieldNode.GetString()))
-                throw new InvalidDataException(
-                    "malformed [KotlinRichEnum] carrier: each entry requires exactly non-empty name and field strings");
-            var name = nameNode.GetString()!;
-            var field = fieldNode.GetString()!;
-            if (!sourceNames.Add(name) || !physicalNames.Add(field))
-                throw new InvalidDataException(
-                    "malformed [KotlinRichEnum] carrier: entry names and physical fields must be unique");
-            entries.Add(new RichEnumEntryCarrier(name, field));
-        }
-        var nameField = nameFieldNode.GetString()!;
-        var ordinalField = ordinalFieldNode.GetString()!;
-        if (!physicalNames.Add(nameField) || !physicalNames.Add(ordinalField))
-            throw new InvalidDataException(
-                "malformed [KotlinRichEnum] carrier: physical fields must be distinct");
-        return new RichEnumCarrier(
-            entries, nameField, ordinalField, valuesNode.GetString()!, valueOfNode.GetString()!);
-    }
-
-    private ValidatedRichEnumCarrier ValidateRichEnumCarrier(
-        TypeDefinitionHandle handle,
-        TypeDefinition def,
-        RichEnumCarrier carrier,
-        int projectedSelfName,
-        NameTable names,
-        SignatureDecoder signatures,
-        GenericContext context)
-    {
-        if (def.GetGenericParameters().Count != 0 ||
-            (def.Attributes & TypeAttributes.Interface) != 0 ||
-            IsSystemType(def.BaseType, "System", "ValueType") ||
-            IsSystemType(def.BaseType, "System", "Enum"))
-            throw new InvalidDataException(
-                $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': expected a non-generic reference class");
-
-        MethodDefinitionHandle RequireSyntheticMethod(string physicalName, bool isValues)
-        {
-            var matches = new List<MethodDefinitionHandle>();
-            foreach (var methodHandle in def.GetMethods())
-            {
-                var method = _md.GetMethodDefinition(methodHandle);
-                if (_md.GetString(method.Name) != physicalName ||
-                    (method.Attributes & (MethodAttributes.Public | MethodAttributes.Static)) !=
-                        (MethodAttributes.Public | MethodAttributes.Static) ||
-                    !_attrs.Has(methodHandle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
-                        requireTrust: false))
-                    continue;
-                var signature = method.DecodeProjectedSignature(signatures, context);
-                var shapeMatches = signature.GenericParameterCount == 0 && (isValues
-                    ? signature.ParameterTypes.Length == 0 &&
-                        signatures.ArrayElement(signature.ReturnType) is { } element &&
-                        IsSelfType(element, projectedSelfName)
-                    : signature.ParameterTypes.Length == 1 &&
-                        signature.ParameterTypes[0].HasClassName &&
-                        names.ClassName(signature.ParameterTypes[0].ClassName) == "kotlin.String" &&
-                        IsSelfType(signature.ReturnType, projectedSelfName));
-                if (shapeMatches) matches.Add(methodHandle);
-            }
-            if (matches.Count != 1)
-                throw new InvalidDataException(
-                    $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': " +
-                    $"physical API '{physicalName}' has {matches.Count} matching declarations");
-            return matches[0];
-        }
-
-        var entryNames = new Dictionary<FieldDefinitionHandle, string>();
-        foreach (var entry in carrier.Entries)
-        {
-            var fields = def.GetFields().Where(fieldHandle =>
-                _md.GetString(_md.GetFieldDefinition(fieldHandle).Name) == entry.Field).ToArray();
-            if (fields.Length != 1)
-                throw new InvalidDataException(
-                    $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': " +
-                    $"physical entry field '{entry.Field}' has {fields.Length} declarations");
-            var field = _md.GetFieldDefinition(fields[0]);
-            var required = FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.InitOnly;
-            var fieldType = field.DecodeProjectedSignature(signatures, context);
-            if ((field.Attributes & required) != required ||
-                (field.Attributes & FieldAttributes.Literal) != 0 ||
-                !IsSelfType(fieldType, projectedSelfName))
-                throw new InvalidDataException(
-                    $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': " +
-                    $"entry field '{entry.Field}' must be public static initonly and self-typed");
-            entryNames.Add(fields[0], entry.Name);
-        }
-        FieldDefinitionHandle RequireMetadataField(string physicalName, string expectedType)
-        {
-            var fields = def.GetFields().Where(fieldHandle =>
-                _md.GetString(_md.GetFieldDefinition(fieldHandle).Name) == physicalName).ToArray();
-            if (fields.Length != 1)
-                throw new InvalidDataException(
-                    $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': " +
-                    $"metadata field '{physicalName}' has {fields.Length} declarations");
-            var field = _md.GetFieldDefinition(fields[0]);
-            var fieldType = field.DecodeProjectedSignature(signatures, context);
-            var required = FieldAttributes.Public | FieldAttributes.InitOnly;
-            if ((field.Attributes & required) != required ||
-                (field.Attributes & (FieldAttributes.Static | FieldAttributes.Literal)) != 0 ||
-                !fieldType.HasClassName || names.ClassName(fieldType.ClassName) != expectedType)
-                throw new InvalidDataException(
-                    $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': " +
-                    $"metadata field '{physicalName}' must be public instance initonly and {expectedType}-typed");
-            return fields[0];
-        }
-        var syntheticFields = new HashSet<FieldDefinitionHandle>
-        {
-            RequireMetadataField(carrier.Name, "kotlin.String"),
-            RequireMetadataField(carrier.Ordinal, "kotlin.Int"),
-        };
-        if (syntheticFields.Count != 2)
-            throw new InvalidDataException(
-                $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': metadata fields must be distinct");
-        var syntheticMethods = new HashSet<MethodDefinitionHandle>
-        {
-            RequireSyntheticMethod(carrier.Values, isValues: true),
-            RequireSyntheticMethod(carrier.ValueOf, isValues: false),
-        };
-        if (syntheticMethods.Count != 2)
-            throw new InvalidDataException(
-                $"malformed [KotlinRichEnum] carrier on '{MetadataTypeName(handle)}': values and valueOf must be distinct");
-        return new ValidatedRichEnumCarrier(entryNames, syntheticFields, syntheticMethods);
-    }
-
     private Class ReadClass(
         TypeDefinitionHandle handle,
         TypeDefinition def,
@@ -1811,7 +1632,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var isInterface = isClrDelegate || (def.Attributes & TypeAttributes.Interface) != 0;
         var isEnum = IsSystemType(def.BaseType, "System", "Enum");
         var isFlagsEnum = isEnum && IsExactSystemFlagsEnum(handle, def);
-        var richEnumCarrier = ReadRichEnumCarrier(handle);
+        var richEnumCarrier = _attrs.RichEnums.GetValueOrDefault(handle);
         var basicEnum = _attrs.ReadBasicEnum(handle);
         var isKotlinRichEnum = richEnumCarrier is not null;
         if (basicEnum is not null && !isEnum)
@@ -1906,8 +1727,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         var attributeNamedArguments = isAnnotation
             ? ProjectAttributeNamedArguments(handle, def, names, signatures, typeContext)
             : Array.Empty<AttributeNamedArgument>();
-        var validatedRichEnum = richEnumCarrier is null ? null : ValidateRichEnumCarrier(
-            handle, def, richEnumCarrier, result.FqName, names, signatures, typeContext);
         foreach (var (gpHandle, parameter) in retainedTypeParameters)
         {
             var gp = _md.GetGenericParameter(gpHandle);
@@ -2060,7 +1879,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             // A CLR delegate is one nominal callable type in Kotlin. Its runtime constructor and implementation
             // methods are physical machinery; publish only the Invoke contract as the fun interface's operator.
             if (isClrDelegate && clrMethodName != "Invoke") continue;
-            if (validatedRichEnum?.SyntheticMethods.Contains(methodHandle) == true) continue;
+            if (methodHandle == richEnumCarrier?.ValuesMethod || methodHandle == richEnumCarrier?.ValueOfMethod)
+                continue;
             // Compiler implementation methods (local functions, state-machine helpers, bridges) are executable CLR
             // details, not Kotlin declarations. Their MethodDefs stay in the assembly but never re-enter the source
             // API on round-trip.
@@ -2163,7 +1983,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         Name = names.String(sourceMethodName ?? (isComparableSlot ? "compareTo" : name)),
                         Flags = Flags.Callable(method.Attributes, modalityForMethod,
                             kotlinFlags,
-                            isInline: _attrs.Has(methodHandle, MetadataAttributes.DotKtNs + "KotlinInlineAttribute")),
+                            isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Inline)),
                         ReturnType = suspendResult is TypeNode logicalSuspendReturn
                             ? ProjectSemanticReturn(_md, method, logicalSuspendReturn, signatures)
                             : declarationIdentity?.ReturnType is TypeNode semanticReturn
@@ -2343,18 +2163,23 @@ internal sealed partial class AssemblyScanner : IDisposable
             propertyNames.Add(name);
         }
 
+        var richEntries = richEnumCarrier is null ? null : new EnumEntry[richEnumCarrier.Entries.Length];
+        var richEntryIndices = richEnumCarrier?.Entries.Select((row, index) => (row.Field, index))
+            .ToDictionary(row => row.Field, row => row.index);
         foreach (var fieldHandle in def.GetFields())
         {
             // Suppress the exact ABI singleton slot validated from the companion association, not a declaration selected by
             // source name. A companion may legally declare `val INSTANCE: Int`; that property must survive beside
             // the compiler-reserved self slot `$INSTANCE`.
             if (_singletonInstanceFields.Contains(fieldHandle)) continue;
-            if (validatedRichEnum?.EntryNames.TryGetValue(fieldHandle, out var richEnumEntryName) == true)
+            if (richEntryIndices?.TryGetValue(fieldHandle, out var entryIndex) == true)
             {
-                result.EnumEntry.Add(new EnumEntry { Name = names.String(richEnumEntryName) });
+                // Intern at the physical row as before, but publish in Kotlin declaration order.
+                richEntries![entryIndex] = new EnumEntry { Name = names.String(richEnumCarrier!.Entries[entryIndex].Entry.Name) };
                 continue;
             }
-            if (validatedRichEnum?.SyntheticFields.Contains(fieldHandle) == true) continue;
+            if (fieldHandle == richEnumCarrier?.NameField || fieldHandle == richEnumCarrier?.OrdinalField)
+                continue;
             var field = _md.GetFieldDefinition(fieldHandle);
             if (!IsPublicOrProtected(field.Attributes)) continue;
             var name = _md.GetString(field.Name);
@@ -2404,6 +2229,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             propertyNames.Add(name);
             fieldNames.Add(name);
         }
+
+        if (richEntries is not null) result.EnumEntry.AddRange(richEntries);
 
         // ECMA MethodImpl rows are the physical form of explicit interface
         // implementations. Kotlin still needs the public interface member on
@@ -3549,7 +3376,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Name = names.String(string.IsNullOrEmpty(name) ? $"arg{i}" : name),
                 Type = type,
                 Flags = (entry.Row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
-                    attrs.Has(entry.Handle, "DotKt.Runtime.CompilerServices.KotlinDefaultAttribute")
+                    attrs.Has(entry.Handle, CompilerCarrierCatalog.Default)
                         ? 1 << 1
                         : 0,
             };
@@ -4749,7 +4576,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         kotlinFlags,
                         isInline: _attrs.Has(
                             entry.KotlinImplementation,
-                            MetadataAttributes.DotKtNs + "KotlinInlineAttribute")) & ~(1 << 18)) |
+                            CompilerCarrierCatalog.Inline)) & ~(1 << 18)) |
                         (1 << 18),
                     ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                         ? ProjectReturn(
@@ -5127,7 +4954,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Name = names.String(companion?.Name ?? sourceMethodName ?? name),
                     Flags = Flags.Callable(method.Attributes, modality,
                         kotlinFlags,
-                        isInline: _attrs.Has(methodHandle, MetadataAttributes.DotKtNs + "KotlinInlineAttribute")) & ~(1 << 18),
+                        isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Inline)) & ~(1 << 18),
                     ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                         ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
                         : declarationIdentity?.ReturnType is TypeNode semanticReturn
@@ -6823,7 +6650,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ? ProjectType(entry.Handle, types[i], methodHandle, names, signatures, context)
                 : ProjectSemanticType(_attrs, entry.Handle, semanticTypes[i], signatures);
             var flags = (row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
-                _attrs.Has(entry.Handle, "DotKt.Runtime.CompilerServices.KotlinDefaultAttribute") ? 1 << 1 : 0;
+                _attrs.Has(entry.Handle, CompilerCarrierCatalog.Default) ? 1 << 1 : 0;
             var value = new ValueParameter
             {
                 Name = names.String(string.IsNullOrEmpty(name) ? $"arg{i}" : name),

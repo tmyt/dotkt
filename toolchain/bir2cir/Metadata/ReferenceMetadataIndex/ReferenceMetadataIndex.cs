@@ -2403,23 +2403,39 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     public bool TryKotlinRichEnumStaticApi(
-        string ownerFqn, string sourceMemberName, int paramCount, out string physicalMemberName)
+        string ownerFqn, string sourceMemberName, int paramCount, out string physicalMemberName, out MethodInfo declaration)
     {
         if (TryKotlinRichEnum(ownerFqn, out var metadata))
         {
             if (paramCount == 0 && sourceMemberName == "values")
             {
                 physicalMemberName = metadata.Values;
+                declaration = ResolveRichEnumDeclaration(metadata.Declaration, valueOf: false);
                 return true;
             }
             if (paramCount == 1 && sourceMemberName == "valueOf")
             {
                 physicalMemberName = metadata.ValueOf;
+                declaration = ResolveRichEnumDeclaration(metadata.Declaration, valueOf: true);
                 return true;
             }
         }
         physicalMemberName = null;
+        declaration = null;
         return false;
+    }
+
+    MethodInfo ResolveRichEnumDeclaration(RichEnumDeclaration selected, bool valueOf)
+    {
+        if (selected is null) return null;
+        // The scan owns the selected row, not reflection objects from its
+        // short-lived load context. Reopen that exact MethodDef in our universe.
+        var owner = ResolveRefTypeIn(selected.Owner, selected.Assembly);
+        if (owner?.Module.ModuleVersionId != selected.ModuleVersion)
+            throw new InvalidOperationException($"Cannot locate the selected rich enum declaration in '{selected.Assembly}'");
+        var token = valueOf ? selected.ValueOfToken : selected.ValuesToken;
+        return owner.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Single(method => method.MetadataToken == token);
     }
 
     public bool TryKotlinRichEnumEntryField(string ownerFqn, string entryName, out string physicalField)
@@ -5368,14 +5384,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var owner in new[] { "UniqueInternalRich", "IdenticalRich" })
                 if (!index.TryKotlinRichEnumStaticApis(owner, out var values, out var parse)
                     || values != first.Values || parse != first.ValueOf
-                    || !index.TryKotlinRichEnumStaticApi(owner, "valueOf", 1, out var api) || api != first.ValueOf
+                    || !index.TryKotlinRichEnumStaticApi(owner, "valueOf", 1, out var api, out _) || api != first.ValueOf
                     || !index.TryKotlinRichEnumEntryField(owner, "FIRST", out var field) || field != "firstField"
                     || !index.TryKotlinRichEnumInstanceFields(owner, out var name, out var ordinal)
                     || name != first.Name || ordinal != first.Ordinal)
                     throw new InvalidOperationException("Rich-enum indexing lost unambiguous producer metadata");
             Func<string, bool>[] queries = {
                 owner => index.TryKotlinRichEnumStaticApis(owner, out _, out _),
-                owner => index.TryKotlinRichEnumStaticApi(owner, "values", 0, out _),
+                owner => index.TryKotlinRichEnumStaticApi(owner, "values", 0, out _, out _),
                 owner => index.TryKotlinRichEnumEntryField(owner, "FIRST", out _),
                 owner => index.TryKotlinRichEnumInstanceFields(owner, out _, out _),
             };

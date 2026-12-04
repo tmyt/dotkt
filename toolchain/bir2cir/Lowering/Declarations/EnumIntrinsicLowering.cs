@@ -14,7 +14,7 @@ using DotKt.Cir;
 //   enumValueOf<T>(name)                -> rich enum: callStatic <T>.valueOf(name)      ; basic/gp: {k:enumParse,type:T,arg}
 //
 // RICH vs BASIC comes from an explicit producer fact: local BIR carries `enumRich:true`, while a referenced producer
-// carries trusted [KotlinRichEnum]. EnumValueLowering resolves the semantic values node to declaration-ordered
+// carries rich entries and the selected CLR API. EnumValueLowering resolves the semantic values node to declaration-ordered
 // physical tables or the ordered runtime helper for a generic parameter. No values()/valueOf() name/signature
 // convention is used to classify a referenced owner.
 //

@@ -10,7 +10,7 @@ using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 const string Ns = "roundtrip.dispatchsurface.";
-const string RichEnumAttribute = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
+const string EnumRuntimeApi = "DotKt.Runtime.CompilerServices.KotlinEnumRuntimeApiAttribute";
 const string BasicEnumAttribute = "DotKt.Runtime.CompilerServices.KotlinBasicEnumAttribute";
 // Kotlin 2.4 metadata Flags.IS_STATIC_FUNCTION.
 const int IsStaticFunctionFlag = 1 << 18;
@@ -413,6 +413,20 @@ if (args.Length == 6 && args[0] == "--imported-enum-literals")
 {
     ImportedEnumLiteralInspector.Verify(args[1], args[2], args[3], args[4], args[5]);
     Console.WriteLine("native enum literal PE / KLIB / Kotlin BIR / physical CIR / consumer Param constants: OK");
+    return;
+}
+
+if (args is ["--rich-enum-entry-order", var orderKlib])
+{
+    using var archive = ZipFile.OpenRead(orderKlib);
+    using var input = archive.Entries.Single(file => file.FullName.EndsWith("/package_Fixture/0_Fixture.knm")).Open();
+    var fragment = PackageFragment.Parser.ParseFrom(input);
+    var declaration = Class(fragment, "Fixture.OrderedRichEnum");
+    Require(declaration.EnumEntry.Select(entry => String(fragment, entry.Name)).SequenceEqual(["SECOND", "FIRST"]),
+        "rich enum entries did not preserve Kotlin order and names");
+    Require(!declaration.Property.Any(property => String(fragment, property.Name) is "SlotTwo" or "CaseName" or "CaseIndex") &&
+        !declaration.Function.Any(method => String(fragment, method.Name) is "Cases" or "ParseCase"),
+        "selected rich enum implementation members leaked through projection");
     return;
 }
 
@@ -1936,25 +1950,23 @@ static void VerifyOwnershipDll(string path)
     // metadata. A metadata-only prefetch intentionally makes PE section data unavailable.
     using var pe = new PEReader(stream);
     var md = pe.GetMetadataReader();
-    var richEnumAttributeDefinition = md.TypeDefinitions.Single(h => DefinitionName(md, h) == RichEnumAttribute);
+    var richEnumAttributeDefinition = md.TypeDefinitions.Single(h => DefinitionName(md, h) == EnumRuntimeApi);
     Require(HasAttribute(md, richEnumAttributeDefinition,
             "System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
-        "KotlinRichEnumAttribute is not a compiler-generated trusted carrier definition");
+        "KotlinEnumRuntimeApiAttribute is not a compiler-generated trusted carrier definition");
     var richEnum = md.TypeDefinitions.Single(h =>
         StripArities(DefinitionName(md, h)) == "roundtrip.ownership.OwnedRichEnum");
     var richEnumDefinition = md.GetTypeDefinition(richEnum);
-    using (var carrier = CarrierDocument(md, richEnum, RichEnumAttribute))
-    {
-        var root = carrier.RootElement;
-        var entries = root.GetProperty("entries").EnumerateArray().ToArray();
-        Require(entries.Length == 1 && entries[0].GetProperty("name").GetString() == "FIRST" &&
-                entries[0].GetProperty("field").GetString() == "FIRST" &&
-                root.GetProperty("name").GetString() == "__name" &&
-                root.GetProperty("ordinal").GetString() == "__ordinal" &&
-                root.GetProperty("values").GetString() == "values" &&
-                root.GetProperty("valueOf").GetString() == "valueOf",
-            "producer DLL lost the explicit rich-enum member map");
-    }
+    var typeFacts = new MetadataAttributes(md);
+    Require(typeFacts.TypeFacts(richEnum)?.RichEntries is [{ Name: "FIRST", Field: null }],
+        "producer DLL lost its rich-enum entry or duplicated the physical spelling");
+    var apiAttribute = richEnumDefinition.GetCustomAttributes().Select(md.GetCustomAttribute)
+        .Single(attribute => AttributeName(md, attribute) == EnumRuntimeApi);
+    var apiArgs = md.GetBlobReader(apiAttribute.Value);
+    Require(apiArgs.ReadUInt16() == 1 && apiArgs.ReadSerializedString() == "__name" &&
+            apiArgs.ReadSerializedString() == "__ordinal" && apiArgs.ReadSerializedString() == "values" &&
+            apiArgs.ReadSerializedString() == "valueOf" && apiArgs.ReadUInt16() == 0 && apiArgs.RemainingBytes == 0,
+        "producer DLL lost the selected rich-enum CLR API");
     var richEntryField = richEnumDefinition.GetFields().Single(field =>
         md.GetString(md.GetFieldDefinition(field).Name) == "FIRST");
     Require((md.GetFieldDefinition(richEntryField).Attributes &
@@ -1981,7 +1993,6 @@ static void VerifyOwnershipDll(string path)
     var owner = md.TypeDefinitions.Single(h => StripArities(DefinitionName(md, h)) == "roundtrip.ownership.Owner");
     var ownerDef = md.GetTypeDefinition(owner);
     var ownerChildren = ownerDef.GetNestedTypes().ToArray();
-    var typeFacts = new MetadataAttributes(md);
     var staticOwner = md.TypeDefinitions.Single(h => typeFacts.TypeFacts(h)?.Statics?.Owner == "roundtrip.ownership.Owner");
     Require(md.GetTypeDefinition(staticOwner).GetGenericParameters().Count == 0,
         "generic Owner's static carrier captures an unrelated type parameter");
@@ -3080,14 +3091,6 @@ static void VerifyVolatileMethod(string path, string typeSuffix, string methodNa
         ?? Array.Empty<byte>();
     Require(ContainsVolatileFieldAccess(il),
         $"{DefinitionName(md, type)}.{methodName} omitted volatile. on a CLR field access");
-}
-
-static JsonDocument CarrierDocument(
-    MetadataReader md,
-    TypeDefinitionHandle handle,
-    string attributeName)
-{
-    return DecodeCarrierDocument(md, md.GetTypeDefinition(handle).GetCustomAttributes(), attributeName);
 }
 
 static void VerifyThrowableSourceIdentity(string dllPath, string klibPath)

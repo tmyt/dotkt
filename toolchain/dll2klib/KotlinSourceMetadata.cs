@@ -9,11 +9,11 @@ using KValue = DotKt.Klib.Metadata.Annotation.Types.Argument.Types.Value;
 // Source declaration facts, not CLR signature decoding or executable generic frames.
 internal sealed class KotlinSourceMetadata
 {
-    const string AliasAttribute = MetadataAttributes.DotKtNs + "KotlinTypeAliasAttribute";
+    const string AliasAttribute = CompilerCarrierCatalog.TypeAlias;
     readonly IReadOnlyList<SourceTypeAlias> _declarations;
-    const string CallableAttribute = MetadataAttributes.DotKtNs + "KotlinSourceCallableAttribute";
+    const string CallableAttribute = CompilerCarrierCatalog.SourceCallable;
     readonly IReadOnlyDictionary<string, SourceCallable> _callables;
-    const string SourceAnnotationsAttribute = MetadataAttributes.DotKtNs + "KotlinSourceAnnotationsAttribute";
+    const string SourceAnnotationsAttribute = CompilerCarrierCatalog.SourceAnnotations;
     readonly ILookup<string, SourceDeclarationAnnotations> _classAnnotations;
     readonly ILookup<string, SourceDeclarationAnnotations> _fieldAnnotations;
     readonly IReadOnlyDictionary<string, SourceDeclarationAnnotations> _callableAnnotations;
@@ -21,9 +21,7 @@ internal sealed class KotlinSourceMetadata
 
     public KotlinSourceMetadata(MetadataReader reader, MetadataAttributes attributes)
     {
-        attributes.ValidateCarrierTargets(AliasAttribute, HandleKind.AssemblyDefinition);
-        attributes.ValidateCarrierTargets(CallableAttribute, HandleKind.AssemblyDefinition);
-        attributes.ValidateCarrierTargets(SourceAnnotationsAttribute, HandleKind.AssemblyDefinition);
+        attributes.ValidateCompilerCarriers();
         var annotations = (reader.IsAssembly
             ? attributes.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001), SourceAnnotationsAttribute)
                 .Select(payload => BirCarrier.DecodeBody(payload.Codec, payload.Content,

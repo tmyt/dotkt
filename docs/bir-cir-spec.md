@@ -550,7 +550,8 @@ suspend captures, not Type slots, and must be consumed before CIR. The schema ga
 Rich Kotlin enums are also phase-owned. kotc records `enumRich:true` on the root `types[]` class declaration beside
 one exact `richEnum` map: `entries` maps each non-empty Kotlin entry name to its non-empty physical singleton field,
 and `name`, `ordinal`, `values`, and `valueOf` name the four required physical members. The entry map may be empty.
-bir2cir consumes the pair into `[KotlinRichEnum]` metadata; neither fact may survive into CIR or appear on any
+bir2cir consumes the pair into TypeMetadata key 9 (source entry order and divergent field names) and the
+`[KotlinEnumRuntimeApi]` member link; neither staging fact may survive into CIR or appear on any
 non-declaration object.
 
 Kotlin property accessors follow the same phase ownership (#397). In BIR, each accessor declaration carries the

@@ -8,15 +8,7 @@ static partial class RoundtripMetadata
     // contracts. Do not infer a carrier from an arbitrary attribute's arguments.
     // All source capture/rewriting is complete before the physical projection
     // invokes this boundary. Nested opaque bytes remain byte-for-byte intact.
-    internal static int CarrierCodecSlot(string name) => name switch {
-            AKInline or MemberMetadataCodec.AttributeName
-                or AKTypeAlias or AKSourceCallable or AKSourceAnnotations or AKConstructorAdapter or AKRichEnum
-                or TypeMetadataCodec.AttributeName => 0,
-            DefaultBirCarrier.AttributeName => 1,
-            AKDeclarationIdentity => DeclarationIdentityCodec.CodecArgument,
-            SlotMetadataCodec.AttributeName => SlotMetadataCodec.CodecArgument,
-            _ => -1,
-        };
+    internal static int CarrierCodecSlot(string name) => CompilerCarrierCatalog.Find(name)?.CodecSlot ?? -1;
 
     internal static AttributeApplication SelectCarrierTransport(AttributeApplication attribute, bool release)
     {

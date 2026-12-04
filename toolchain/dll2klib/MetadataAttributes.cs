@@ -11,20 +11,23 @@ using DotKt.Toolchain;
 
 internal sealed class MetadataAttributes
 {
-    internal const string DotKtNs = "DotKt.Runtime.CompilerServices.";
+    internal const string DotKtNs = CompilerCarrierCatalog.Namespace;
     internal const string Nullable = "System.Runtime.CompilerServices.NullableAttribute";
     internal const string NullableContext = "System.Runtime.CompilerServices.NullableContextAttribute";
     internal const string MaybeNull = "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
     internal const string NotNull = "System.Diagnostics.CodeAnalysis.NotNullAttribute";
-    internal const string KotlinBasicEnum = DotKtNs + "KotlinBasicEnumAttribute";
-    internal const string KotlinBasicEnumOrdinal = DotKtNs + "KotlinBasicEnumOrdinalAttribute";
-    internal const string KotlinCompanionInstance = DotKtNs + "KotlinCompanionInstanceAttribute";
+    internal const string KotlinBasicEnum = CompilerCarrierCatalog.BasicEnum;
+    internal const string KotlinBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
+    internal const string KotlinEnumRuntimeApi = CompilerCarrierCatalog.EnumRuntimeApi;
+    internal const string KotlinCompanionInstance = CompilerCarrierCatalog.CompanionInstance;
 
     private readonly MetadataReader _md;
     private readonly bool _dotKtAssembly;
     private readonly bool _standardLibrary;
-    private readonly HashSet<string> _trustedCarriers = new(StringComparer.Ordinal);
-    private readonly HashSet<TypeDefinitionHandle> _trustedCarrierDefinitions = new();
+    private readonly Dictionary<string, TypeDefinitionHandle> _trustedCarriers = new(StringComparer.Ordinal);
+    private readonly Dictionary<TypeDefinitionHandle, CompilerCarrier> _trustedCarrierDefinitions = new();
+    private readonly ConcurrentDictionary<EntityHandle, CompilerCarrier?> _carrierConstructors = new();
+    private readonly Lazy<bool> _carrierAdmissions;
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
     private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
     private readonly ConcurrentDictionary<TypeDefinitionHandle, TypeMetadata?> _types = new();
@@ -33,12 +36,15 @@ internal sealed class MetadataAttributes
     private readonly ConcurrentDictionary<TypeDefinitionHandle, int> _sourceOwnerArities = new();
     private readonly Lazy<MethodDefinitionHandle[]> _slotParameterOwners;
     private readonly Lazy<IReadOnlyDictionary<TypeDefinitionHandle, CompanionAssociation>> _companions;
+    private readonly Lazy<IReadOnlyDictionary<TypeDefinitionHandle, RichEnumAssociation>> _richEnums;
 
     public MetadataAttributes(MetadataReader md)
     {
         _md = md;
         _slotParameterOwners = new(IndexSlotParameterOwners);
         _companions = new(IndexCompanionAssociations);
+        _richEnums = new(IndexRichEnums);
+        _carrierAdmissions = new(CheckCarrierAdmissions);
         _dotKtAssembly = HasAssemblyMarker();
         _standardLibrary = HasStandardLibraryMarker();
         if (_dotKtAssembly)
@@ -47,11 +53,13 @@ internal sealed class MetadataAttributes
             {
                 var def = md.GetTypeDefinition(handle);
                 var name = FullName(def.Namespace, def.Name);
-                if (name.StartsWith(DotKtNs, StringComparison.Ordinal) &&
-                    Has(handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false))
+                if (CompilerCarrierCatalog.Find(name) is { } carrier && def.GetDeclaringType().IsNil &&
+                    _md.StringComparer.Equals(def.Namespace, DotKtNs[..^1]) &&
+                    HasFrameworkCompilerGenerated(handle))
                 {
-                    _trustedCarriers.Add(name);
-                    _trustedCarrierDefinitions.Add(handle);
+                    if (!_trustedCarriers.TryAdd(name, handle))
+                        throw new InvalidDataException($"duplicate trusted [{name}] TypeDef");
+                    _trustedCarrierDefinitions.Add(handle, carrier);
                 }
             }
         }
@@ -66,7 +74,44 @@ internal sealed class MetadataAttributes
             or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) ||
             facts.Representation is not null || facts.Companion is not null || facts.Statics is not null);
 
-    public bool DefinesTrustedCarrier(string name) => _dotKtAssembly && _trustedCarriers.Contains(name);
+    public bool DefinesTrustedCarrier(string name) => _trustedCarriers.ContainsKey(name);
+
+    internal void ValidateCompilerCarriers() => _ = _carrierAdmissions.Value;
+
+    private bool CheckCarrierAdmissions()
+    {
+        if (_trustedCarrierDefinitions.Count == 0) return true;
+        var seen = new HashSet<(EntityHandle, string)>();
+        foreach (var handle in _md.CustomAttributes)
+        {
+            var row = _md.GetCustomAttribute(handle);
+            if (CarrierConstructor(row.Constructor) is not { } carrier) continue;
+            if (row.Parent.IsNil || !MetadataTokens.TryGetTableIndex(row.Parent.Kind, out var table) ||
+                MetadataTokens.GetRowNumber(row.Parent) > _md.GetTableRowCount(table))
+                throw new InvalidDataException($"trusted [{carrier.Name}] has a missing metadata target");
+            var site = CarrierTarget(row.Parent);
+            if ((carrier.Sites & site) == 0)
+                throw new InvalidDataException($"trusted [{carrier.Name}] must annotate {carrier.Sites}, not {row.Parent.Kind}");
+            if (!carrier.Repeated && !seen.Add((row.Parent, carrier.Name)))
+                throw new InvalidDataException($"duplicate trusted [{carrier.Name}] carriers");
+        }
+        return true;
+    }
+
+    private CarrierSite CarrierTarget(EntityHandle site) => site.Kind switch
+    {
+        HandleKind.AssemblyDefinition => CarrierSite.Assembly,
+        HandleKind.TypeDefinition => CarrierSite.Type,
+        HandleKind.MethodDefinition => _md.GetString(_md.GetMethodDefinition((MethodDefinitionHandle)site).Name) switch {
+            ".ctor" => CarrierSite.Constructor, ".cctor" => 0, _ => CarrierSite.Method,
+        },
+        HandleKind.Parameter => _md.GetParameter((ParameterHandle)site).SequenceNumber == 0
+            ? CarrierSite.Return : CarrierSite.Parameter,
+        HandleKind.FieldDefinition => (_md.GetFieldDefinition((FieldDefinitionHandle)site).Attributes & FieldAttributes.Literal) != 0
+            ? CarrierSite.LiteralField : CarrierSite.Field,
+        HandleKind.PropertyDefinition => CarrierSite.Property,
+        _ => 0,
+    };
 
     internal TypeMetadata? TypeFacts(TypeDefinitionHandle owner)
     {
@@ -86,10 +131,135 @@ internal sealed class MetadataAttributes
 
     internal IReadOnlyDictionary<TypeDefinitionHandle, CompanionAssociation> CompanionAssociations => _companions.Value;
 
+    internal sealed record RichEnumAssociation(
+        ImmutableArray<(RichEnumEntryMetadata Entry, FieldDefinitionHandle Field)> Entries,
+        string Name, string Ordinal, string Values, string ValueOf,
+        FieldDefinitionHandle NameField, FieldDefinitionHandle OrdinalField,
+        MethodDefinitionHandle ValuesMethod, MethodDefinitionHandle ValueOfMethod);
+
+    internal IReadOnlyDictionary<TypeDefinitionHandle, RichEnumAssociation> RichEnums => _richEnums.Value;
+
+    private IReadOnlyDictionary<TypeDefinitionHandle, RichEnumAssociation> IndexRichEnums()
+    {
+        var result = new Dictionary<TypeDefinitionHandle, RichEnumAssociation>();
+        if (!DefinesTrustedCarrier(TypeMetadataCodec.AttributeName) && !DefinesTrustedCarrier(KotlinEnumRuntimeApi))
+            return result;
+        ValidateTypeMetadata();
+        var apis = new Dictionary<TypeDefinitionHandle, CustomAttribute>();
+        foreach (var attributeHandle in _md.CustomAttributes)
+        {
+            var attribute = _md.GetCustomAttribute(attributeHandle);
+            if (!IsExactTrustedCarrier(attribute, KotlinEnumRuntimeApi)) continue;
+            apis.Add((TypeDefinitionHandle)attribute.Parent, attribute);
+        }
+        foreach (var (owner, facts) in _types)
+        {
+            if (facts is null || facts.RichEntries.IsDefault) continue;
+            if (!apis.Remove(owner, out var api))
+                throw MalformedRichEnum($"missing EnumRuntimeApi on '{DefinitionName(owner)}'");
+            result.Add(owner, ResolveRichEnum(owner, facts.RichEntries, api));
+        }
+        if (apis.Count != 0)
+            throw MalformedRichEnum($"EnumRuntimeApi without rich entries on '{DefinitionName(apis.Keys.First())}'");
+        return result;
+    }
+
+    private RichEnumAssociation ResolveRichEnum(TypeDefinitionHandle owner, ImmutableArray<RichEnumEntryMetadata> entries,
+        CustomAttribute api)
+    {
+        var definition = _md.GetTypeDefinition(owner);
+        try
+        {
+            var baseType = definition.BaseType;
+            if (definition.GetGenericParameters().Count != 0 || (definition.Attributes & TypeAttributes.Interface) != 0 ||
+                baseType.IsNil || IsFrameworkType(baseType, "ValueType") || IsFrameworkType(baseType, "Enum") ||
+                ExactBareMarkerCount(owner, KotlinBasicEnum) != 0)
+                throw new BadImageFormatException("expected a non-generic reference class, not a basic enum");
+            var blob = _md.GetBlobReader(api.Value);
+            if (blob.ReadUInt16() != 1) throw new BadImageFormatException("EnumRuntimeApi prolog");
+            var name = ReadName(ref blob);
+            var ordinal = ReadName(ref blob);
+            var values = ReadName(ref blob);
+            var valueOf = ReadName(ref blob);
+            if (blob.ReadUInt16() != 0 || blob.RemainingBytes != 0)
+                throw new BadImageFormatException("EnumRuntimeApi named arguments");
+
+            var fields = definition.GetFields().ToLookup(handle => _md.GetString(_md.GetFieldDefinition(handle).Name),
+                StringComparer.Ordinal);
+            FieldDefinitionHandle RequireField(string physical, string role, bool entry, SignatureTypeCode primitive = default)
+            {
+                if (fields[physical].Take(2).ToArray() is not [var handle])
+                    throw new BadImageFormatException($"{role} field '{physical}' is missing or ambiguous");
+                var field = _md.GetFieldDefinition(handle);
+                var required = FieldAttributes.Public | FieldAttributes.InitOnly | (entry ? FieldAttributes.Static : 0);
+                var signature = _md.GetBlobReader(field.Signature);
+                if ((field.Attributes & (FieldAttributes.FieldAccessMask | FieldAttributes.InitOnly |
+                        FieldAttributes.Static | FieldAttributes.Literal)) != required ||
+                    signature.ReadSignatureHeader().RawValue != 0x06 ||
+                    !(entry ? ReadSelf(ref signature) : ReadEnumScalar(ref signature, primitive)) ||
+                    signature.RemainingBytes != 0)
+                    throw new BadImageFormatException($"{role} field '{physical}' has the wrong CLR shape");
+                return handle;
+            }
+            bool ReadSelf(ref BlobReader signature) =>
+                signature.ReadByte() == 0x12 && signature.ReadTypeHandle() == (EntityHandle)owner;
+
+            MethodDefinitionHandle RequireMethod(string physical, bool vector)
+            {
+                bool Matches(MethodDefinitionHandle handle)
+                {
+                    var method = _md.GetMethodDefinition(handle);
+                    if (!_md.StringComparer.Equals(method.Name, physical) ||
+                        (method.Attributes & (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) !=
+                            (MethodAttributes.Public | MethodAttributes.Static) ||
+                        method.GetGenericParameters().Count != 0 ||
+                        !HasFrameworkCompilerGenerated(handle))
+                        return false;
+                    var signature = _md.GetBlobReader(method.Signature);
+                    return signature.ReadSignatureHeader().RawValue == 0 &&
+                        signature.ReadCompressedInteger() == (vector ? 0 : 1) &&
+                        (!vector || signature.ReadSignatureTypeCode() == SignatureTypeCode.SZArray) &&
+                        ReadSelf(ref signature) &&
+                        (vector || ReadEnumScalar(ref signature, SignatureTypeCode.String)) && signature.RemainingBytes == 0;
+                }
+                return definition.GetMethods().Where(Matches).Take(2).ToArray() is [var method] ? method :
+                    throw new BadImageFormatException($"physical API '{physical}' is missing or ambiguous");
+            }
+
+            return new(entries.Select(entry => (entry, RequireField(entry.PhysicalField, "entry", entry: true))).ToImmutableArray(),
+                name, ordinal, values, valueOf, RequireField(name, "name", entry: false, SignatureTypeCode.String),
+                RequireField(ordinal, "ordinal", entry: false, SignatureTypeCode.Int32),
+                RequireMethod(values, vector: true), RequireMethod(valueOf, vector: false));
+        }
+        catch (BadImageFormatException ex)
+        {
+            throw MalformedRichEnum($"'{DefinitionName(owner)}': {ex.Message}", ex);
+        }
+
+        static string ReadName(ref BlobReader blob) => blob.ReadSerializedString() is { Length: > 0 } name ? name :
+            throw new BadImageFormatException("expected a non-empty name in EnumRuntimeApi");
+    }
+
+    private static InvalidDataException MalformedRichEnum(string cause, Exception? inner = null) =>
+        new("malformed rich enum [KotlinTypeMetadata / KotlinEnumRuntimeApi]: " + cause, inner);
+
+    private bool ReadEnumScalar(ref BlobReader signature, SignatureTypeCode primitive)
+    {
+        var code = signature.ReadByte();
+        if (code == (byte)primitive) return true;
+        // The stdlib reference image stores the Kotlin nominal scalar classes.
+        // Its runtime twin and ordinary applications use substituted CLR scalars.
+        if (!IsStandardLibrary || code != 0x12 ||
+            signature.ReadTypeHandle() is not { Kind: HandleKind.TypeDefinition } handle)
+            return false;
+        var type = _md.GetTypeDefinition((TypeDefinitionHandle)handle);
+        return type.GetDeclaringType().IsNil && _md.StringComparer.Equals(type.Namespace, "kotlin") &&
+            _md.StringComparer.Equals(type.Name, primitive == SignatureTypeCode.String ? "String" : "Int");
+    }
+
     internal bool HasCompanionInstanceLink(TypeDefinitionHandle owner) =>
         DefinesTrustedCarrier(KotlinCompanionInstance) && _md.GetCustomAttributes(owner)
-            .Select(_md.GetCustomAttribute).Any(row => IsExactTrustedCarrier(row, KotlinCompanionInstance)
-                && IsCompanionLinkConstructor(row.Constructor));
+            .Select(_md.GetCustomAttribute).Any(row => IsExactTrustedCarrier(row, KotlinCompanionInstance));
 
     private IReadOnlyDictionary<TypeDefinitionHandle, CompanionAssociation> IndexCompanionAssociations()
     {
@@ -140,7 +310,6 @@ internal sealed class MetadataAttributes
         // that cannot identify its exact local target does not satisfy T6.
         try
         {
-            if (!IsCompanionLinkConstructor(row.Constructor)) return default;
             var value = _md.GetBlobReader(row.Value);
             if (value.ReadUInt16() != 1 || value.ReadSerializedString() is not { } serialized ||
                 value.ReadUInt16() != 0 || value.RemainingBytes != 0)
@@ -152,22 +321,6 @@ internal sealed class MetadataAttributes
             return names[serialized].Take(2).ToArray() is [var local] ? local : default;
         }
         catch (BadImageFormatException) { return default; }
-    }
-
-    private bool IsCompanionLinkConstructor(EntityHandle handle)
-    {
-        if (handle.Kind != HandleKind.MethodDefinition) return false;
-        var method = _md.GetMethodDefinition((MethodDefinitionHandle)handle);
-        if (!_md.StringComparer.Equals(method.Name, ".ctor")) return false;
-        var signature = _md.GetBlobReader(method.Signature);
-        if (signature.ReadSignatureHeader().RawValue != 0x20 || signature.ReadCompressedInteger() != 1 ||
-            signature.ReadSignatureTypeCode() != SignatureTypeCode.Void || signature.ReadByte() != 0x12 ||
-            signature.ReadTypeHandle() is not { Kind: HandleKind.TypeReference } type || signature.RemainingBytes != 0)
-            return false;
-        var reference = _md.GetTypeReference((TypeReferenceHandle)type);
-        return _md.StringComparer.Equals(reference.Namespace, "System") && _md.StringComparer.Equals(reference.Name, "Type") &&
-            reference.ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName());
     }
 
     private FieldDefinitionHandle ValidateCompanionShape(TypeDefinitionHandle carrier, TypeDefinitionHandle owner)
@@ -213,13 +366,12 @@ internal sealed class MetadataAttributes
     internal void ValidateTypeMetadata()
     {
         const string name = TypeMetadataCodec.AttributeName;
+        ValidateCompilerCarriers();
         if (!DefinesTrustedCarrier(name)) return;
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
             if (!IsExactTrustedCarrier(row, name)) continue;
-            if (row.Parent.Kind != TypeMetadataCodec.Target)
-                throw new InvalidDataException($"trusted [{name}] must annotate a TypeDefinition metadata target, not {row.Parent.Kind}");
             _ = TypeFacts((TypeDefinitionHandle)row.Parent);
         }
     }
@@ -336,10 +488,6 @@ internal sealed class MetadataAttributes
 
     private (string Underlying, (string Name, int Ordinal, string PhysicalValue)[] Entries) ReadMarkedBasicEnum(TypeDefinitionHandle handle)
     {
-        var marker = _md.GetCustomAttributes(handle).Select(_md.GetCustomAttribute)
-            .Single(attribute => IsExactTrustedCarrier(attribute, KotlinBasicEnum));
-        if (AttributeConstructorSignature(marker.Constructor) is not [0x20, 0, 1])
-            throw new InvalidDataException("[KotlinBasicEnum] requires a parameterless constructor");
         var type = _md.GetTypeDefinition(handle);
         var fields = type.GetFields().ToArray();
         var value = fields.SingleOrDefault(fieldHandle =>
@@ -372,8 +520,6 @@ internal sealed class MetadataAttributes
                 .Where(attribute => IsExactTrustedCarrier(attribute, KotlinBasicEnumOrdinal)).ToArray();
             if (ordinals.Length != 1)
                 throw new InvalidDataException("each [KotlinBasicEnum] literal requires exactly one trusted ordinal");
-            if (AttributeConstructorSignature(ordinals[0].Constructor) is not [0x20, 1, 1, 0x08])
-                throw new InvalidDataException("[KotlinBasicEnumOrdinal] requires an Int32 constructor argument");
             var position = _md.GetBlobReader(ordinals[0].Value);
             if (position.ReadUInt16() != 1) throw new BadImageFormatException("Invalid Kotlin enum ordinal prolog");
             var index = position.ReadInt32();
@@ -407,11 +553,6 @@ internal sealed class MetadataAttributes
             throw new InvalidDataException("Kotlin enum entries must have unique names, ordinal positions, and values");
         return (underlying, ordered);
     }
-
-    private ReadOnlySpan<byte> AttributeConstructorSignature(EntityHandle constructor) =>
-        _md.GetBlobContent(constructor.Kind == HandleKind.MethodDefinition
-            ? _md.GetMethodDefinition((MethodDefinitionHandle)constructor).Signature
-            : _md.GetMemberReference((MemberReferenceHandle)constructor).Signature).AsSpan();
 
     // Return the exact metadata type handles behind matching custom-attribute applications. A name alone is not
     // enough for contracts such as [System.Flags]: an input assembly may define a same-FQN lookalike. The projection
@@ -452,20 +593,6 @@ internal sealed class MetadataAttributes
         return result;
     }
 
-    public void ValidateCarrierTargets(string name, params HandleKind[] allowedTargets)
-    {
-        if (!DefinesTrustedCarrier(name)) return;
-        var allowed = allowedTargets.ToHashSet();
-        foreach (var handle in _md.CustomAttributes)
-        {
-            var attribute = _md.GetCustomAttribute(handle);
-            if (IsExactTrustedCarrier(attribute, name) && !allowed.Contains(attribute.Parent.Kind))
-                throw new InvalidDataException(
-                    $"trusted [{name}] must annotate a {string.Join(" or ", allowedTargets)} metadata target, " +
-                    $"not {attribute.Parent.Kind}");
-        }
-    }
-
     internal DeclarationIdentityMetadata? DeclarationIdentity(MethodDefinitionHandle method)
     {
         if (method.IsNil || !DefinesTrustedCarrier(DeclarationIdentityCodec.AttributeName)) return null;
@@ -493,6 +620,7 @@ internal sealed class MetadataAttributes
 
     internal void ValidateMembers()
     {
+        ValidateCompilerCarriers();
         if (!DefinesTrustedCarrier(MemberMetadataCodec.AttributeName)) return;
         foreach (var handle in _md.CustomAttributes)
         {
@@ -602,13 +730,12 @@ internal sealed class MetadataAttributes
 
     internal void ValidateSlots()
     {
+        ValidateCompilerCarriers();
         if (!DefinesTrustedCarrier(SlotMetadataCodec.AttributeName)) return;
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
             if (!IsExactTrustedCarrier(row, SlotMetadataCodec.AttributeName)) continue;
-            if (!SlotMetadataCodec.IsSlot(row.Parent.Kind))
-                throw new InvalidDataException("trusted [KotlinSlotMetadata] must annotate a Param, Property or FieldDef");
             _ = Slot(row.Parent);
         }
     }
@@ -643,17 +770,7 @@ internal sealed class MetadataAttributes
             .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
         if (rows.Length == 0) return null;
         if (rows.Length != 1) throw new InvalidDataException($"duplicate trusted [{name}] carriers");
-        var attribute = rows[0];
-        var constructorName = attribute.Constructor.Kind switch
-        {
-            HandleKind.MethodDefinition => _md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).Name,
-            HandleKind.MemberReference => _md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Name,
-            _ => throw new BadImageFormatException("invalid compiler carrier constructor"),
-        };
-        if (!_md.StringComparer.Equals(constructorName, ".ctor")
-            || AttributeConstructorSignature(attribute.Constructor) is not [0x20, 2, 1, 0x0e, 0x1d, 0x05])
-            throw new BadImageFormatException("expected (string, byte[]) compiler carrier constructor");
-        var payload = Decode(name, attribute.Value);
+        var payload = Decode(name, rows[0].Value);
         return (payload.StringValue!, payload.BytesValue!);
     }
 
@@ -695,15 +812,21 @@ internal sealed class MetadataAttributes
     internal void ValidateDeclarationIdentities()
     {
         const string name = DeclarationIdentityCodec.AttributeName;
+        ValidateCompilerCarriers();
         if (!DefinesTrustedCarrier(name)) return;
         foreach (var handle in _md.CustomAttributes)
         {
             var row = _md.GetCustomAttribute(handle);
             if (!IsExactTrustedCarrier(row, name)) continue;
-            if (row.Parent.Kind != HandleKind.MethodDefinition)
-                throw new InvalidDataException($"trusted [{name}] must annotate a MethodDefinition metadata target, not {row.Parent.Kind}");
             _ = DeclarationIdentity((MethodDefinitionHandle)row.Parent);
         }
+    }
+
+    internal IReadOnlyDictionary<int, DeclarationIdentityMetadata> ReadIdentityTable()
+    {
+        ValidateDeclarationIdentities();
+        return _identities.Where(pair => pair.Value is not null)
+            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
     }
 
     private DeclarationIdentityMetadata? ReadIdentity(MethodDefinitionHandle method)
@@ -716,20 +839,6 @@ internal sealed class MetadataAttributes
         var attribute = rows[0];
         try
         {
-            var (signature, constructorName) = attribute.Constructor.Kind switch
-            {
-                HandleKind.MethodDefinition => MethodConstructor((MethodDefinitionHandle)attribute.Constructor),
-                HandleKind.MemberReference => MemberConstructor((MemberReferenceHandle)attribute.Constructor),
-                _ => throw new BadImageFormatException("invalid compiler carrier constructor"),
-            };
-            var constructor = _md.GetBlobReader(signature);
-            var header = constructor.ReadSignatureHeader();
-            if (_md.GetString(constructorName) != ".ctor" || header.RawValue != 0x20
-                || constructor.ReadCompressedInteger() != 2 || constructor.ReadSignatureTypeCode() != SignatureTypeCode.Void
-                || constructor.ReadSignatureTypeCode() != SignatureTypeCode.String
-                || constructor.ReadSignatureTypeCode() != SignatureTypeCode.SZArray
-                || constructor.ReadSignatureTypeCode() != SignatureTypeCode.Byte || constructor.RemainingBytes != 0)
-                throw new BadImageFormatException("expected (string, byte[]) compiler carrier constructor");
             var payload = Decode(name, attribute.Value);
             var declaration = _md.GetMethodDefinition(method);
             return DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!,
@@ -738,43 +847,6 @@ internal sealed class MetadataAttributes
         catch (BadImageFormatException e)
         {
             throw new InvalidDataException($"malformed [{name}] carrier: {e.Message}", e);
-        }
-
-        (BlobHandle Signature, StringHandle Name) MethodConstructor(MethodDefinitionHandle handle)
-        {
-            var row = _md.GetMethodDefinition(handle);
-            return (row.Signature, row.Name);
-        }
-        (BlobHandle Signature, StringHandle Name) MemberConstructor(MemberReferenceHandle handle)
-        {
-            var row = _md.GetMemberReference(handle);
-            return (row.Signature, row.Name);
-        }
-    }
-
-    // A compiler-owned map still read by its named carrier, such as companion placement.
-    // The shared envelope does not supply the domain schema.
-    public System.Text.Json.JsonDocument? CarrierDocument(EntityHandle owner, string name)
-    {
-        if (owner.IsNil || !DefinesTrustedCarrier(name)) return null;
-        var exact = _md.GetCustomAttributes(owner)
-            .Select(_md.GetCustomAttribute)
-            .Where(ca => IsExactTrustedCarrier(ca, name))
-            .ToArray();
-        if (exact.Length == 0) return null;
-        if (exact.Length != 1)
-            throw new InvalidDataException($"duplicate trusted [{name}] carriers");
-        try
-        {
-            var attr = Decode(name, exact[0].Value);
-            if (attr.StringValue is not { } version || attr.BytesValue is not { } bytes)
-                throw new BadImageFormatException("expected (version, byte[]) carrier arguments");
-            var body = BirCarrier.DecodeMetadata(version, bytes);
-            return System.Text.Json.JsonSerializer.SerializeToDocument(body, DotKt.Bir.BirJson.Writer);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidDataException($"malformed [{name}] carrier: {ex.Message}", ex);
         }
     }
 
@@ -801,9 +873,31 @@ internal sealed class MetadataAttributes
         return result;
     }
 
+    // Copy only admitted carrier envelopes while the PE is open. The
+    // executable payload is decoded at its existing consumption point.
+    internal IReadOnlyDictionary<(int Token, string Name), Attr> ReadExecutableCarrierTable()
+    {
+        ValidateCompilerCarriers();
+        var result = new Dictionary<(int, string), Attr>();
+        if (!DefinesTrustedCarrier(CompilerCarrierCatalog.Inline) && !DefinesTrustedCarrier(CompilerCarrierCatalog.Default)
+            && !DefinesTrustedCarrier(CompilerCarrierCatalog.ConstructorAdapter)) return result;
+        foreach (var handle in _md.CustomAttributes)
+        {
+            var row = _md.GetCustomAttribute(handle);
+            var name = CarrierConstructor(row.Constructor)?.Name;
+            if (name is CompilerCarrierCatalog.Inline or CompilerCarrierCatalog.Default or CompilerCarrierCatalog.ConstructorAdapter)
+            {
+                try { result.Add((MetadataTokens.GetToken(row.Parent), name), Decode(name, row.Value)); }
+                catch (BadImageFormatException ex)
+                { throw new InvalidDataException($"malformed [{name}] carrier: {ex.Message}", ex); }
+            }
+        }
+        return result;
+    }
+
     internal (string Token, string Declaration, string Name)? ClassifierIdentity(TypeDefinitionHandle owner)
     {
-        const string name = DotKtNs + "KotlinClassifierIdentityAttribute";
+        const string name = CompilerCarrierCatalog.ClassifierIdentity;
         if (!DefinesTrustedCarrier(name)) return null;
         var links = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
             .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
@@ -860,9 +954,9 @@ internal sealed class MetadataAttributes
                 throw new BadImageFormatException("ExtensionMarker named arguments");
             return new(name, StringValue: marker);
         }
-        if (name.StartsWith(DotKtNs, StringComparison.Ordinal))
+        if (CompilerCarrierCatalog.Find(name) is { CodecSlot: >= 0 } carrier)
         {
-            int? parameterIndex = name == DotKtNs + "KotlinDefaultAttribute" ? reader.ReadInt32() : null;
+            int? parameterIndex = carrier.CodecSlot == 1 ? reader.ReadInt32() : null;
             var version = reader.ReadSerializedString();
             var count = reader.ReadInt32();
             if (version is null || count < 0 || count > reader.RemainingBytes - 2)
@@ -939,20 +1033,96 @@ internal sealed class MetadataAttributes
     private bool IsExactTrustedCarrier(CustomAttribute attribute, string expectedName)
     {
         if (!DefinesTrustedCarrier(expectedName)) return false;
-        var definition = AttributeTypeDefinition(attribute.Constructor);
-        return !definition.IsNil && _trustedCarrierDefinitions.Contains(definition) &&
-            AttributeTypeName(attribute.Constructor) == expectedName;
+        return CarrierConstructor(attribute.Constructor)?.Name == expectedName;
     }
 
-    private TypeDefinitionHandle AttributeTypeDefinition(EntityHandle constructor)
+    private CompilerCarrier? CarrierConstructor(EntityHandle handle) =>
+        _trustedCarrierDefinitions.Count != 0 ? _carrierConstructors.GetOrAdd(handle, ResolveCarrierConstructor) : null;
+
+    private CompilerCarrier? ResolveCarrierConstructor(EntityHandle handle)
     {
-        if (constructor.Kind == HandleKind.MethodDefinition)
-            return _md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType();
-        if (constructor.Kind != HandleKind.MemberReference) return default;
-        var parent = _md.GetMemberReference((MemberReferenceHandle)constructor).Parent;
-        return parent.Kind == HandleKind.TypeDefinition
-            ? (TypeDefinitionHandle)parent
-            : default;
+        if (handle.Kind == HandleKind.MethodDefinition)
+        {
+            var method = _md.GetMethodDefinition((MethodDefinitionHandle)handle);
+            if (!_trustedCarrierDefinitions.TryGetValue(method.GetDeclaringType(), out var carrier)) return null;
+            return IsConstructor(method, carrier) ? carrier :
+                throw new InvalidDataException($"malformed [{carrier.Name}] constructor");
+        }
+        if (handle.Kind != HandleKind.MemberReference) return null;
+        var reference = _md.GetMemberReference((MemberReferenceHandle)handle);
+        var owner = LocalCarrierType(reference.Parent);
+        if (!_trustedCarrierDefinitions.TryGetValue(owner, out var descriptor)) return null;
+        if (!_md.StringComparer.Equals(reference.Name, ".ctor") || !MatchesSignature(reference.Signature, descriptor) ||
+            _md.GetTypeDefinition(owner).GetMethods().Where(method => IsConstructor(_md.GetMethodDefinition(method), descriptor))
+                .Take(2).Count() != 1)
+            throw new InvalidDataException($"malformed [{descriptor.Name}] constructor reference: expected one exact local .ctor");
+        return descriptor;
+    }
+
+    private TypeDefinitionHandle LocalCarrierType(EntityHandle handle)
+    {
+        if (handle.Kind == HandleKind.TypeDefinition) return (TypeDefinitionHandle)handle;
+        if (handle.Kind != HandleKind.TypeReference) return default;
+        var reference = _md.GetTypeReference((TypeReferenceHandle)handle);
+        if (reference.ResolutionScope.Kind != HandleKind.ModuleDefinition ||
+            !_md.StringComparer.Equals(reference.Namespace, DotKtNs[..^1]) ||
+            !_trustedCarriers.TryGetValue(FullName(reference.Namespace, reference.Name), out var local))
+            return default;
+        if (MetadataTokens.GetRowNumber(reference.ResolutionScope) != 1)
+            throw new InvalidDataException($"malformed [{DefinitionName(local)}] constructor reference: missing local ModuleDef");
+        return local;
+    }
+
+    private bool IsConstructor(MethodDefinition method, CompilerCarrier descriptor) =>
+        _md.StringComparer.Equals(method.Name, ".ctor") && (method.Attributes & MethodAttributes.Static) == 0 &&
+        MatchesSignature(method.Signature, descriptor);
+
+    private bool MatchesSignature(BlobHandle handle, CompilerCarrier descriptor)
+    {
+        var signature = _md.GetBlobReader(handle);
+        if (signature.ReadSignatureHeader().RawValue != 0x20 ||
+            signature.ReadCompressedInteger() != descriptor.Arguments.Length ||
+            signature.ReadSignatureTypeCode() != SignatureTypeCode.Void) return false;
+        foreach (var argument in descriptor.Arguments)
+        {
+            var matches = argument switch
+            {
+                CarrierArgument.String => signature.ReadSignatureTypeCode() == SignatureTypeCode.String,
+                CarrierArgument.Bytes => signature.ReadSignatureTypeCode() == SignatureTypeCode.SZArray &&
+                                         signature.ReadSignatureTypeCode() == SignatureTypeCode.Byte,
+                CarrierArgument.Boolean => signature.ReadSignatureTypeCode() == SignatureTypeCode.Boolean,
+                CarrierArgument.Int32 => signature.ReadSignatureTypeCode() == SignatureTypeCode.Int32,
+                CarrierArgument.Type => signature.ReadByte() == 0x12 &&
+                                        IsFrameworkType(signature.ReadTypeHandle(), "Type"),
+                _ => false,
+            };
+            if (!matches) return false;
+        }
+        return signature.RemainingBytes == 0;
+    }
+
+    private bool HasFrameworkCompilerGenerated(EntityHandle owner)
+    {
+        foreach (var handle in _md.GetCustomAttributes(owner))
+        {
+            var row = _md.GetCustomAttribute(handle);
+            if (row.Constructor.Kind != HandleKind.MemberReference) continue;
+            var ctor = _md.GetMemberReference((MemberReferenceHandle)row.Constructor);
+            if (!IsFrameworkType(ctor.Parent, "CompilerGeneratedAttribute", "System.Runtime.CompilerServices") ||
+                !_md.StringComparer.Equals(ctor.Name, ".ctor")) continue;
+            if (_md.GetBlobContent(ctor.Signature).AsSpan() is [0x20, 0, 1] &&
+                _md.GetBlobContent(row.Value).AsSpan() is [1, 0, 0, 0]) return true;
+        }
+        return false;
+    }
+
+    private bool IsFrameworkType(EntityHandle handle, string name, string ns = "System")
+    {
+        if (handle.Kind != HandleKind.TypeReference) return false;
+        var reference = _md.GetTypeReference((TypeReferenceHandle)handle);
+        return _md.StringComparer.Equals(reference.Namespace, ns) && _md.StringComparer.Equals(reference.Name, name) &&
+            reference.ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
+            IsAssemblyMarkerScope(_md.GetAssemblyReference((AssemblyReferenceHandle)scope).GetAssemblyName());
     }
 
     private EntityHandle AttributeType(EntityHandle constructor)

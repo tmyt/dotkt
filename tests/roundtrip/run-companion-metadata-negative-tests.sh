@@ -97,15 +97,24 @@ NON_PUBLIC_STATIC="$WORK/NonPublicStaticCarrier/bin/NonPublicStaticCarrier.dll"
 run_rejected dll2klib "$NON_PUBLIC_STATIC" 'KotlinStaticCarrier.*must be public'
 run_rejected bir2cir "$NON_PUBLIC_STATIC" 'KotlinStaticCarrier.*must be public'
 
-build_fixture RichEnumMissingField RICH_ENUM_MISSING_FIELD
-RICH_ENUM_MISSING_FIELD_DLL="$WORK/RichEnumMissingField/bin/RichEnumMissingField.dll"
-run_rejected dll2klib "$RICH_ENUM_MISSING_FIELD_DLL" 'KotlinRichEnum.*entry field.*MISSING'
-run_rejected bir2cir "$RICH_ENUM_MISSING_FIELD_DLL" 'KotlinRichEnum.*entry field.*MISSING'
+for fixture in \
+    'RichEnumMissingField:RICH_ENUM_MISSING_FIELD:rich enum.*entry field.*MISSING' \
+    'RichEnumGenericApi:RICH_ENUM_GENERIC_API:rich enum.*physical API.*missing or ambiguous' \
+    'RichEnumMissingApi:RICH_ENUM_MISSING_API:rich enum.*missing EnumRuntimeApi' \
+    'RichEnumMissingEntries:RICH_ENUM_MISSING_ENTRIES:rich enum.*EnumRuntimeApi without rich entries'
+do
+    IFS=: read -r name define expected <<< "$fixture"
+    build_fixture "$name" "$define"
+    run_rejected dll2klib "$WORK/$name/bin/$name.dll" "$expected"
+    run_rejected bir2cir "$WORK/$name/bin/$name.dll" "$expected"
+done
 
-build_fixture RichEnumGenericApi RICH_ENUM_GENERIC_API
-RICH_ENUM_GENERIC_API_DLL="$WORK/RichEnumGenericApi/bin/RichEnumGenericApi.dll"
-run_rejected dll2klib "$RICH_ENUM_GENERIC_API_DLL" 'KotlinRichEnum.*physical API.*0 matching'
-run_rejected bir2cir "$RICH_ENUM_GENERIC_API_DLL" 'KotlinRichEnum.*values/valueOf APIs.*missing or ambiguous'
+if [[ $# == 1 ]]; then
+    build_fixture RichEnumOrder RICH_ENUM_ORDER
+    run_probe dll2klib "$WORK/RichEnumOrder/bin/RichEnumOrder.dll"
+    run_probe bir2cir "$WORK/RichEnumOrder/bin/RichEnumOrder.dll"
+    dotnet "$1" --rich-enum-entry-order "$WORK/klib/RichEnumOrder.klib"
+fi
 
 build_fixture ExtraStaticCarrierPayload EXTRA_STATIC_CARRIER_PAYLOAD
 EXTRA_STATIC_PAYLOAD="$WORK/ExtraStaticCarrierPayload/bin/ExtraStaticCarrierPayload.dll"
@@ -129,13 +138,13 @@ run_rejected bir2cir "$INSTANCE_EXTENSION_FIELD" 'malformed trusted.*KotlinMembe
 
 build_fixture WrongTargetCompanionExtension COMPANION_EXTENSION_WRONG_TARGET
 WRONG_TARGET_EXTENSION="$WORK/WrongTargetCompanionExtension/bin/WrongTargetCompanionExtension.dll"
-run_rejected dll2klib "$WRONG_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
-run_rejected bir2cir "$WRONG_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
+run_rejected dll2klib "$WRONG_TARGET_EXTENSION" 'KotlinMemberMetadata.*must annotate.*TypeDefinition'
+run_rejected bir2cir "$WRONG_TARGET_EXTENSION" 'KotlinMemberMetadata.*must annotate.*TypeDefinition'
 
 build_fixture WrongPropertyTargetCompanionExtension COMPANION_EXTENSION_PROPERTY_TARGET
 WRONG_PROPERTY_TARGET_EXTENSION="$WORK/WrongPropertyTargetCompanionExtension/bin/WrongPropertyTargetCompanionExtension.dll"
-run_rejected dll2klib "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
-run_rejected bir2cir "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
+run_rejected dll2klib "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinMemberMetadata.*must annotate.*PropertyDefinition'
+run_rejected bir2cir "$WRONG_PROPERTY_TARGET_EXTENSION" 'KotlinMemberMetadata.*must annotate.*PropertyDefinition'
 
 build_fixture NonFileCompanionExtensionMethod NON_FILE_COMPANION_EXTENSION_METHOD
 NON_FILE_EXTENSION_METHOD="$WORK/NonFileCompanionExtensionMethod/bin/NonFileCompanionExtensionMethod.dll"
@@ -154,8 +163,8 @@ run_rejected bir2cir "$CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*invalid com
 
 build_fixture StaticConstructorCompanionExtension STATIC_CONSTRUCTOR_COMPANION_EXTENSION
 STATIC_CONSTRUCTOR_EXTENSION="$WORK/StaticConstructorCompanionExtension/bin/StaticConstructorCompanionExtension.dll"
-run_rejected dll2klib "$STATIC_CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*type initializer'
-run_rejected bir2cir "$STATIC_CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*type initializer'
+run_rejected dll2klib "$STATIC_CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*must annotate.*MethodDefinition'
+run_rejected bir2cir "$STATIC_CONSTRUCTOR_EXTENSION" 'KotlinMemberMetadata.*must annotate.*MethodDefinition'
 
 build_fixture NamedArgumentCompanionExtension NAMED_ARGUMENT_COMPANION_EXTENSION
 NAMED_ARGUMENT_EXTENSION="$WORK/NamedArgumentCompanionExtension/bin/NamedArgumentCompanionExtension.dll"
@@ -165,14 +174,32 @@ run_rejected bir2cir "$NAMED_ARGUMENT_EXTENSION" 'malformed.*KotlinMemberMetadat
 UNSUPPORTED_TARGET_EXTENSION="$WORK/UnsupportedCompanionExtensionTarget.dll"
 dotnet run --project "$ROOT/tests/roundtrip/malformed-companion-fixtures/UnsupportedTargetGenerator.csproj" \
     -v:q -- "$UNSUPPORTED_TARGET_EXTENSION"
-run_rejected dll2klib "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
-run_rejected bir2cir "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinMemberMetadata.*MethodDef or FieldDef'
+run_rejected dll2klib "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinMemberMetadata.*must annotate.*InterfaceImplementation'
+run_rejected bir2cir "$UNSUPPORTED_TARGET_EXTENSION" 'KotlinMemberMetadata.*must annotate.*InterfaceImplementation'
 
 UNSUPPORTED_TARGET_STATIC="$WORK/UnsupportedStaticCarrierTarget.dll"
 dotnet run --project "$ROOT/tests/roundtrip/malformed-companion-fixtures/UnsupportedTargetGenerator.csproj" \
     -v:q -- "$UNSUPPORTED_TARGET_STATIC" static
-run_rejected dll2klib "$UNSUPPORTED_TARGET_STATIC" 'KotlinTypeMetadata.*TypeDefinition.*InterfaceImplementation'
-run_rejected bir2cir "$UNSUPPORTED_TARGET_STATIC" 'KotlinTypeMetadata.*TypeDefinition.*InterfaceImplementation'
+run_rejected dll2klib "$UNSUPPORTED_TARGET_STATIC" 'KotlinTypeMetadata.*must annotate.*InterfaceImplementation'
+run_rejected bir2cir "$UNSUPPORTED_TARGET_STATIC" 'KotlinTypeMetadata.*must annotate.*InterfaceImplementation'
+
+# A matched constructor on a provably local type must reach the target check.
+# A missing/mismatched local definition must fail before that check; a foreign
+# lookalike with the same name as a trusted local definition must be ignored.
+for variant in type-def module-ref missing wrong-signature foreign-ref missing-site missing-module; do
+    dll="$WORK/CarrierCtor-$variant.dll"
+    dotnet run --project "$ROOT/tests/roundtrip/malformed-companion-fixtures/UnsupportedTargetGenerator.csproj" \
+        -v:q -- "$dll" "$variant"
+    for tool in dll2klib bir2cir; do
+        case "$variant" in
+            type-def|module-ref) run_rejected "$tool" "$dll" 'KotlinTypeMetadata.*must annotate.*InterfaceImplementation' ;;
+            missing|wrong-signature) run_rejected "$tool" "$dll" 'KotlinTypeMetadata.*expected one exact local .ctor' ;;
+            foreign-ref) run_probe "$tool" "$dll" ;;
+            missing-site) run_rejected "$tool" "$dll" 'KotlinBasicEnum.*missing metadata target' ;;
+            missing-module) run_rejected "$tool" "$dll" 'KotlinBasicEnum.*missing local ModuleDef' ;;
+        esac
+    done
+done
 
 build_fixture MalformedPrivateCompanionExtension MALFORMED_PRIVATE_COMPANION_EXTENSION
 MALFORMED_PRIVATE_EXTENSION="$WORK/MalformedPrivateCompanionExtension/bin/MalformedPrivateCompanionExtension.dll"
