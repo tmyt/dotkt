@@ -30,14 +30,14 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | Kotlin declaration annotation | a CLR custom attribute at the corresponding site when the application is representable | yes when the source application and target can be recovered exactly | `[KotlinSourceAnnotations(version, bytes)]` preserves source-only sites or facts; plugin callable source records preserve their own source signatures |
 | plugin-transformed function | transformed MethodDef | no | assembly-level `[KotlinSourceCallable(version, bytes)]` carries the source signature for Kotlin callers, keyed by the transformed declaration ID |
 | plugin-transformed property getter | getter MethodDef on the CLR property | no | the same assembly attribute carries the Kotlin property signature, keyed by the transformed getter ID; accessor annotations use normal declaration annotation sites |
-| named/default `companion object` | compiler-reserved singleton carrier, nested in a non-generic owner and hoisted beside a generic one | no; CLR nesting does not record the source companion association/name | `[KotlinCompanion(version, bytes)]` on the physical carrier type |
+| named/default `companion object` | compiler-reserved singleton carrier, nested in a non-generic owner and hoisted beside a generic one | physical owner: yes, from the existing companion-instance link; source identity and visibility: no | `KotlinTypeMetadata` key 6 carries `{owner,name,visibility}` on the physical carrier |
 | `class C { companion { … } }` member | a real static member of `C` | **yes** — a CLR static member IS the shape (`IS_STATIC_FUNCTION`/`IS_STATIC_PROPERTY`) | (none) |
 | `companion fun C.foo()` / ordinary `companion val C.bar` | released C# 14 static extension-member graph; a generic receiver additionally uses a source-named CLR wrapper plus an unspeakable receiverless Kotlin core | receiver/name/kind: **yes**, from `ExtensionAttribute` + `ExtensionMarkerAttribute`; the Kotlin core link is not in that graph | `KotlinMemberMetadata` key 9 on the generic wrapper names the selected core |
 | suspend companion extensions and context-parameter properties (staged migration) | receiverless, collision-free static of the `<File>Kt` class | no; this physical member does not preserve its association or role | `KotlinMemberMetadata` key 8 carries `{receiver,name,kind}` |
 | C# 14 companion extension property that needs private storage for const or field annotations | standard extension Property graph plus private file-facade storage | the receiver, name and accessors are recoverable; the storage link is not | `KotlinMemberMetadata` key 6 on the implementation getter carries `{owner,field}`; the field still owns CLR `Literal` and native annotations |
 | `lateinit var` | typed CLR property plus private object storage and checked getter | no; CLR metadata has no `lateinit` modifier | `Lateinit` flag on the selected getter, including an extension core, not on the field |
 | lexical lateinit initialization query transported by a producer-owned default argument | a private boolean state accessor, independent of the checked getter | no; a consuming compiler cannot infer private storage from a getter body or layout | `KotlinMemberMetadata` key 7 on the selected getter carries `{owner,method,static}` |
-| companion-block statics on generic `G<T>` | members of one compiler-generated, public, non-generic CLR carrier | CLR statics on `G<T>` would be duplicated per closed type and a bare generic owner is not a legal MemberRef parent | `[KotlinStaticCarrier(version, bytes)]` on the carrier names semantic `G`; `dll2klib` merges its declarations back into `G` |
+| companion-block statics on generic `G<T>` | members of one compiler-generated, public, non-generic CLR carrier | CLR statics on `G<T>` would be duplicated per closed type and a bare generic owner is not a legal MemberRef parent | `KotlinTypeMetadata` key 7 carries `{owner,protectedNested?}`; `dll2klib` merges the declarations back into `G` |
 | a generic owner's member or inner-constructor factory with an owner-dependent managed-reference parameter | a dedicated invariant interface retaining the pointee's required owner frame | no; the ordinary erased carrier cannot transport a managed pointer as `object` | `KotlinTypeMetadata` key 8 carries `{owner, declaration?, slots, invoke}`; `declaration` identifies the source member or constructor when present, `slots` maps generic positions to the source owner's physical positions, and `invoke` names the static forwarding MethodDef. Factory slots retain their explicit selection in `KotlinMemberMetadata` key 10. This is not a Kotlin supertype and is omitted by `dll2klib` |
 | inner constructor reached through an existential outer | generated factory slot on an erased or managed-reference operational interface | no; closing generic arguments or lowering function types can collapse distinct declaration descriptors | `KotlinMemberMetadata` key 10 carries `{inner, declaration, typeArgs}`. `declaration` is the exact frontend-selected constructor ID; `typeArgs` maps inner-owned arguments to the factory method frame. Consumers do not reselect from erased or closed parameter types. |
 | inline function body needed for cross-module lambda/non-local-return splicing | ordinary method | no | `[KotlinInline("bir-msgpack/1", content)]` |
@@ -180,7 +180,7 @@ all declaration carriers, and nullable metadata. Compiler-produced assemblies an
 internal ABI; facts missing from an older artifact are not reconstructed from names or bodies.
 
 
-### `[KotlinCompanion]` — association and source name on the CLR carrier
+### Companion placement — one physical link and one source record
 
 `kotc` always emits one representation-neutral semantic companion declaration carrying
 `{owner:"p.Host",name:"Factory",visibility:"public"}`. Its identity is deliberately non-physical
@@ -192,7 +192,7 @@ companion's instance members, supertypes, constructor effects, and one public st
 declares a generic parameter of its own — one closed TypeDef is what makes `$INSTANCE` one singleton — and where it
 lives follows from the owner's genericity:
 
-| physical owner | carrier `kind` | physical identity |
+| physical owner | placement | physical identity |
 |---|---|---|
 | non-generic | `nested` | nested in the owner, named `$` + source name (`p.Host+$Factory`) |
 | generic (own or captured slots) | `sidecar` | top-level beside the owner, the owner's `+` nesting path flattened to `$`, then the reserved `$companion$` marker (`p.Host$companion$Factory`, `p.Outer$Inner$companion$Factory`) |
@@ -208,13 +208,13 @@ state. Leaving the owner costs the carrier CLR nested access to the owner's priv
 A basic CLR enum still owns the nested carrier and round-trips as an enum, but has no outer source-name CLR field:
 ECMA-335 enum types cannot own the `.cctor` needed to initialize that reference-valued accessor. Degrading the enum to
 a class would lose enum-entry semantics, so the C# accessor is explicitly deferred for this owner kind.
-The trusted `[KotlinCompanion(version, bytes)]` payload records `kind`, semantic `owner`/`name`/`visibility`, and the
-exact CLR metadata identity `physicalOwner` (including `+` nesting) plus declared generic arity. `ilemit` emits that
-authored CIR attribute 1:1.
+The physical owner carries `KotlinCompanionInstance(System.Type)`, naming the exact carrier TypeDef in its module.
+`KotlinTypeMetadata` key 6 on that carrier retains only the semantic owner, name and visibility. Neither physical
+owner identity, placement nor generic arity is serialized a second time. `ilemit` emits the authored CIR attributes 1:1.
 
-`dll2klib` validates every explicit carrier and its physical declaration before hiding or projecting anything — a
-`nested` claim over a generic owner and a `sidecar` claim over a non-generic one are both refused, as is a carrier
-whose CLR nesting contradicts its kind. It then attaches the physical type to the carried owner as a metadata
+`dll2klib` and reference indexing share the PE association check before projecting types. It requires a unique
+local link to each source carrier and checks its physical placement against the actual owning TypeDef and its
+GenericParam rows. A runtime-only link need not have a source record. `dll2klib` then attaches the physical type to the owner as a metadata
 `COMPANION_OBJECT`, retaining supertypes and instance members while hiding the physical `$INSTANCE` field. It sets
 `companion_object_name` and `nested_class_name`; no path recognizes a
 companion from a CLR suffix, the word `Companion`, or member names. Consequently a named companion and an unrelated

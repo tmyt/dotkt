@@ -11,8 +11,7 @@ static partial class RoundtripMetadata
     internal static int CarrierCodecSlot(string name) => name switch {
             AKInline or MemberMetadataCodec.AttributeName
                 or AKTypeAlias or AKSourceCallable or AKSourceAnnotations or AKConstructorAdapter or AKRichEnum
-                or TypeMetadataCodec.AttributeName
-                or AKCompanion or AKStaticCarrier => 0,
+                or TypeMetadataCodec.AttributeName => 0,
             DefaultBirCarrier.AttributeName => 1,
             AKDeclarationIdentity => DeclarationIdentityCodec.CodecArgument,
             SlotMetadataCodec.AttributeName => SlotMetadataCodec.CodecArgument,

@@ -164,9 +164,8 @@
     "birCompanionCarrier": {
       "type": "object", "x-dotkt-model": { "name": "BirCompanionCarrier", "domain": "birLoweringValues" },
       "properties": {
-        "kind": { "type": "string" }, "owner": { "type": "string" }, "name": { "type": "string" },
-        "visibility": { "type": "string" }, "physicalOwner": { "type": "string" }, "physicalOwnerArity": { "type": "integer" }
-      }, "required": ["kind", "owner", "name", "visibility", "physicalOwner", "physicalOwnerArity"], "additionalProperties": false
+        "owner": { "type": "string" }, "name": { "type": "string" }, "visibility": { "type": "string" }
+      }, "required": ["owner", "name", "visibility"], "additionalProperties": false
     },
     "birAttributeLiteral": {
       "type": "object", "x-dotkt-model": { "name": "BirAttributeLiteral", "domain": "birLoweringValues", "attributeValue": true, "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },
@@ -2825,7 +2824,7 @@
         },
         "staticCarrier": {
           "type": "object",
-          "$comment": "bir2cir-only explicit association on the non-generic physical carrier of a generic Kotlin owner's companion-block static surface. RoundtripMetadata consumes it into trusted [KotlinStaticCarrier]; dll2klib merges the carrier declarations back into owner.",
+          "$comment": "bir2cir-only explicit association on the non-generic physical carrier of a generic Kotlin owner's companion-block static surface. RoundtripMetadata consumes it into KotlinTypeMetadata key 7; dll2klib merges the carrier declarations back into owner.",
           "properties": { "owner": { "type": "string" } },
           "required": ["owner"],
           "additionalProperties": false

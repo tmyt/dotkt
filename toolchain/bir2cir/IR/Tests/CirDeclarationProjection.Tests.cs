@@ -67,8 +67,8 @@ static partial class CirDeclarationProjection
         runtime["types"] = new JsonArray(new JsonObject {
             ["name"] = "Physical.Carrier", ["kind"] = "class", ["base"] = null,
             ["methods"] = new JsonArray(runtimeMethod),
-            ["companionCarrier"] = new JsonObject { ["kind"] = "sidecar", ["owner"] = "Physical.Owner",
-                ["name"] = "Companion", ["visibility"] = "public", ["physicalOwner"] = "Physical.Owner", ["physicalOwnerArity"] = 1 },
+            ["companionCarrier"] = new JsonObject { ["owner"] = "Physical.Owner",
+                ["name"] = "Companion", ["visibility"] = "public" },
             ["staticCarrier"] = new JsonObject { ["owner"] = "Physical.Owner" }
         });
         var runtimeSource = BirGraphDom.ReadBirFileDeclaration(runtime);

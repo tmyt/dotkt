@@ -27,6 +27,8 @@ package refprobe
 open class Bound(val number: Int)
 class Box<T : Bound>(val value: T) {
     fun echo(other: T = value): T = other
+    companion object Named { fun named(): Int = 19 }
+    companion { fun marker(): Int = 23 }
 }
 interface AbstractApi { fun action(): Int }
 interface Left
@@ -41,6 +43,13 @@ interface Slot<T> { var <R> Cell<R>.item: T }
 interface IntSlot : Slot<Int> { abstract override var <R> Cell<R>.item: Int }
 interface Tagged : IntSlot
 inline fun supplied(get: () -> Int): Int = get() + 1
+EOF
+cat > "$lib/WhitespaceOwner.kt" <<'EOF'
+// Both readers must accept this declaration's link even when the consumer
+// references only other types from the same DLL.
+class ` Host` {
+    companion object { fun value(): Int = 42 }
+}
 EOF
 for consumer in kotlin csharp; do
     case "$consumer" in
@@ -83,6 +92,7 @@ private class FixedFactory : refprobe.Factory<Joint> {
 }
 
 fun main() {
+    check(Box.Named.named() + Box.marker() == 42)
     val factory: refprobe.Factory<Joint> = FixedFactory()
     check(factory.make<Joint>() == "fixed")
     check(result() == 42)
@@ -142,6 +152,40 @@ foreach (var handle in md.MethodDefinitions)
         (owner == "Box`2" && name == "echo" && rva == 0))
         throw new Exception($"Wrong reference body presence for {name}.");
 }
+
+using var implementation = File.OpenRead(args[1]);
+using var implementationPe = new PEReader(implementation);
+var refPlacement = Placement(md);
+var implPlacement = Placement(implementationPe.GetMetadataReader());
+if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribute") != 2 ||
+    !implPlacement.Any(row => row.Attribute == "KotlinTypeMetadataAttribute") ||
+    !refPlacement.SequenceEqual(implPlacement))
+    throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
+
+static (string Type, string Attribute, string Blob)[] Placement(MetadataReader reader)
+{
+    string Identity(TypeDefinitionHandle handle)
+    {
+        var type = reader.GetTypeDefinition(handle);
+        var parent = type.GetDeclaringType();
+        return parent.IsNil ? reader.GetString(type.Namespace) + "." + reader.GetString(type.Name)
+            : Identity(parent) + "+" + reader.GetString(type.Name);
+    }
+
+    return (from type in reader.TypeDefinitions
+            from handle in reader.GetTypeDefinition(type).GetCustomAttributes()
+            let row = reader.GetCustomAttribute(handle)
+            where row.Constructor.Kind == HandleKind.MethodDefinition
+            let ctor = reader.GetMethodDefinition((MethodDefinitionHandle)row.Constructor)
+            let attribute = reader.GetTypeDefinition(ctor.GetDeclaringType())
+            where reader.GetString(attribute.Namespace) == "DotKt.Runtime.CompilerServices"
+            let name = reader.GetString(attribute.Name)
+            where name is "KotlinCompanionInstanceAttribute" or "KotlinTypeMetadataAttribute"
+            select (Type: Identity(type), Attribute: name, Blob: Convert.ToHexString(reader.GetBlobBytes(row.Value))))
+        .OrderBy(row => row.Type, StringComparer.Ordinal)
+        .ThenBy(row => row.Attribute, StringComparer.Ordinal)
+        .ToArray();
+}
 EOF
 build() {
     local stage="$1" project="$2"; shift 2
@@ -170,7 +214,7 @@ dotnet "$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
 # The compiler command must reference the ref image, while both consumers copy the implementation.
 build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false
 grep -F '/reference:' "$ws/csharp.log" | grep -F "$ref" >/dev/null
-dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref"
+dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl"
 for consumer in kotlin csharp; do cmp "$impl" "$ws/$consumer/bin/Debug/net10.0/Producer.dll"; done
 
 state() { stat -c '%y' "$impl" "$ref" "$refint" "$obj/dotkt-ilemit.stamp"; }
@@ -184,6 +228,6 @@ mv "$refint" "$ws/replaced-refint.dll"
 cp "$impl" "$refint"
 build replaced-reference "$lib/Producer.ktproj"
 cmp "$ref" "$refint"
-dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref"
+dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1
 [[ ! -e "$ref" && ! -e "$refint" ]]

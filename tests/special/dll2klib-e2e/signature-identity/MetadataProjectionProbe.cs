@@ -1,30 +1,31 @@
 #nullable enable
 using System.Collections;
+using System.Buffers;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 
 internal static class MetadataProjectionProbe
 {
-    private const string Carrier = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
     private const string Nullable = "System.Runtime.CompilerServices.NullableAttribute";
 
     public static void Run(Assembly tool)
     {
         var attributes = tool.GetType("MetadataAttributes", true)!;
         var find = attributes.GetMethod("Find")!;
-        var document = attributes.GetMethod("CarrierDocument")!;
-        var validate = attributes.GetMethod("ValidateCarrierTargets")!;
+        var typeFacts = attributes.GetMethod("TypeFacts", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var validate = attributes.GetMethod("ValidateTypeMetadata", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var owners = tool.GetType("SignatureDecoderSeeds", true)!.GetMethod("DiscoverStaticTypeOwners",
             BindingFlags.Static | BindingFlags.NonPublic)!;
         object Attributes(Image image) => Activator.CreateInstance(attributes, image.Reader)!;
         object? Find(object instance, EntityHandle owner) => find.Invoke(instance, [owner, Nullable, false]);
-        JsonDocument? Document(object instance, EntityHandle owner) =>
-            (JsonDocument?)document.Invoke(instance, [owner, Carrier]);
+        object? StaticFacts(object instance, TypeDefinitionHandle owner)
+        {
+            var facts = typeFacts.Invoke(instance, [owner]);
+            return facts?.GetType().GetProperty("Statics")!.GetValue(facts);
+        }
 
         using (var image = Build(tool))
         {
@@ -35,8 +36,8 @@ internal static class MetadataProjectionProbe
                 Check(result?.GetType().GetProperty("ByteValue")!.GetValue(result) is byte value && value == 2,
                     "malformed nullable sibling hid the valid attribute");
             });
-            using var body = Document(instance, image.Physical);
-            Check(body?.RootElement.GetProperty("owner").GetString() == "Fixture.Owner",
+            var body = StaticFacts(instance, image.Physical);
+            Check(body?.GetType().GetProperty("Owner")!.GetValue(body) as string == "Fixture.Owner",
                 "trusted carrier was lost or a foreign same-name constructor was trusted");
             var bindings = (IDictionary)owners.Invoke(null, [image.Reader])!;
             Check(bindings.Count == 1 && Equals(bindings[image.Physical], image.Owner),
@@ -47,20 +48,20 @@ internal static class MetadataProjectionProbe
         foreach (var mode in new[] { (Compiler: false, Generated: true), (Compiler: true, Generated: false) })
         {
             using var image = Build(tool, compiler: mode.Compiler, generated: mode.Generated, malformed: true);
-            Check(Document(Attributes(image), image.Physical) is null, "untrusted carrier became active");
+            Check(StaticFacts(Attributes(image), image.Physical) is null, "untrusted carrier became active");
             Check(((IDictionary)owners.Invoke(null, [image.Reader])!).Count == 0,
                 "untrusted static carrier changed ownership");
         }
         foreach (var mode in new[] { (Copies: 2, Malformed: false), (Copies: 1, Malformed: true) })
         {
             using var image = Build(tool, copies: mode.Copies, malformed: mode.Malformed);
-            Invalid(() => Document(Attributes(image), image.Physical));
+            Invalid(() => StaticFacts(Attributes(image), image.Physical));
             Invalid(() => owners.Invoke(null, [image.Reader]));
         }
         using (var image = Build(tool, owner: "Fixture.Missing"))
             Invalid(() => owners.Invoke(null, [image.Reader]));
         using (var image = Build(tool, wrongTarget: true))
-            Invalid(() => validate.Invoke(Attributes(image), [Carrier, new[] { HandleKind.TypeDefinition }]));
+            Invalid(() => validate.Invoke(Attributes(image), null));
         Console.WriteLine("Metadata attribute trust, reader isolation and static ownership: PASS");
         AccessorAssociations(tool);
         SourceOwnership(tool);
@@ -207,14 +208,15 @@ internal static class MetadataProjectionProbe
             B(0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a), 0, default);
         var firstField = MetadataTokens.FieldDefinitionHandle(1);
         var firstMethod = MetadataTokens.MethodDefinitionHandle(1);
+        var afterConstructor = MetadataTokens.MethodDefinitionHandle(2);
         md.AddTypeDefinition(0, default, S("<Module>"), default, firstField, firstMethod);
         var attribute = md.AddTypeDefinition(TypeAttributes.Public, S("DotKt.Runtime.CompilerServices"),
-            S("KotlinStaticCarrierAttribute"), default, firstField, firstMethod);
+            S("KotlinTypeMetadataAttribute"), default, firstField, firstMethod);
         var semantic = md.AddTypeDefinition(TypeAttributes.Public, S("Fixture"), S("Owner`1"),
-            default, firstField, firstMethod);
+            default, firstField, afterConstructor);
         md.AddGenericParameter(semantic, 0, S("T"), 0);
         var physical = md.AddTypeDefinition(TypeAttributes.Public, S("Fixture"), S("Carrier"),
-            default, firstField, firstMethod);
+            default, firstField, afterConstructor);
         MemberReferenceHandle Ctor(EntityHandle parent, params byte[] signature) =>
             md.AddMemberReference(parent, S(".ctor"), B(signature));
         var generatedCtor = Ctor(md.AddTypeReference(runtime, S("System.Runtime.CompilerServices"),
@@ -224,8 +226,9 @@ internal static class MetadataProjectionProbe
         var nullableCtor = Ctor(md.AddTypeReference(runtime, S(nullableNamespace), S("NullableAttribute")),
             0x20, 1, 1, 0x05);
         var foreignCtor = Ctor(md.AddTypeReference(runtime, S("DotKt.Runtime.CompilerServices"),
-            S("KotlinStaticCarrierAttribute")), 0x20, 2, 1, 0x0e, 0x1d, 0x05);
-        var carrierCtor = Ctor(attribute, 0x20, 2, 1, 0x0e, 0x1d, 0x05);
+            S("KotlinTypeMetadataAttribute")), 0x20, 2, 1, 0x0e, 0x1d, 0x05);
+        var carrierCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
+            MethodImplAttributes.Runtime, S(".ctor"), B(0x20, 2, 1, 0x0e, 0x1d, 0x05), 0, MetadataTokens.ParameterHandle(1));
         if (compiler)
             md.AddCustomAttribute(assembly, metadataCtor, Blob(blob =>
             {
@@ -238,7 +241,15 @@ internal static class MetadataProjectionProbe
         md.AddCustomAttribute(physical, foreignCtor, B(0));
         var carrier = tool.GetType("DotKt.Bir.BirCarrier", true)!;
         var version = (string)carrier.GetField("MessagePackV1")!.GetRawConstantValue()!;
-        var bytes = MessagePack.MessagePackSerializer.ConvertFromJson(new JsonObject { ["owner"] = owner }.ToJsonString());
+        var content = new ArrayBufferWriter<byte>();
+        var writer = new MessagePack.MessagePackWriter(content);
+        writer.WriteMapHeader(1);
+        writer.Write(7);
+        writer.WriteMapHeader(1);
+        writer.Write("owner");
+        writer.Write(owner);
+        writer.Flush();
+        var bytes = content.WrittenSpan.ToArray();
         for (var index = 0; index < copies; index++)
             md.AddCustomAttribute(wrongTarget ? assembly : physical, carrierCtor,
                 malformed ? B(0) : Blob(blob =>

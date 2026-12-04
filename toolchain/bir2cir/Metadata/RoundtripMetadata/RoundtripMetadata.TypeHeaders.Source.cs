@@ -155,14 +155,21 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("semantic companion reached metadata emission without representation lowering");
         if (type.CompanionCarrier.HasValue)
         {
-            if (!type.CompanionCarrier.Value.Kind.HasValue)
-                throw new InvalidOperationException("semantic companion reached metadata emission without representation lowering");
-            AppendHeader(type, HeaderCarrier(AKCompanion, type.CompanionCarrier.Value, EmbeddedBirMessagePack.WriteBirCompanionCarrier));
+            var companion = type.CompanionCarrier.Value;
+            type.RoundtripTypeFacts = TypeRecord(type) with {
+                // Source visibility belongs to T6, not also the ordinary TypeDef facet.
+                Visibility = null,
+                Companion = new(companion.Owner.Value, companion.Name.Value, companion.Visibility.Value),
+            };
             type.CompanionCarrier = default;
         }
         if (type.StaticCarrier.HasValue)
         {
-            AppendHeader(type, HeaderCarrier(AKStaticCarrier, type.StaticCarrier.Value, EmbeddedBirMessagePack.WriteBirStaticCarrier));
+            var statics = type.StaticCarrier.Value;
+            type.RoundtripTypeFacts = TypeRecord(type) with {
+                Statics = new(statics.Owner.Value, statics.ProtectedNested.HasValue
+                    ? statics.ProtectedNested.Value.ToImmutableArray() : default),
+            };
             type.StaticCarrier = default;
         }
         var source = HeaderSupertypes(type);

@@ -41,7 +41,7 @@ static partial class ClrMemberResolution
     {
         if (refs == null) return null;
         // A generated nested companion's CIR token deliberately omits CLR generic-arity punctuation, including the
-        // outer owner's backtick. Its validated [KotlinCompanion] association is the authority for the exact reflected
+        // outer owner's backtick. Its validated companion association is the authority for the exact reflected
         // TypeDef spelling; use that association before the ordinary flat-name arity probe.
         if (refs.TryCompanionMetadataCarrier(ownerFqn.Name, out _))
             return refs.ResolveCompanionMetadataCarrier(ownerFqn.Name, ownerFqn.Args?.Length ?? 0);

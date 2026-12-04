@@ -1375,12 +1375,9 @@ internal sealed record BirStaticCarrier : BirGraphValue
 
 internal sealed record BirCompanionCarrier : BirGraphValue
 {
-    public OptionalField<string> Kind { get; set; }
     public OptionalField<string> Owner { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Visibility { get; set; }
-    public OptionalField<string> PhysicalOwner { get; set; }
-    public OptionalField<int> PhysicalOwnerArity { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -1401,11 +1398,9 @@ internal sealed record BirCompanionCarrier : BirGraphValue
     }
     public override void VisitStringFields(Action<string> visit)
     {
-        if (Kind.HasValue) { visit((string)Kind.Value); }
         if (Owner.HasValue) { visit((string)Owner.Value); }
         if (Name.HasValue) { visit((string)Name.Value); }
         if (Visibility.HasValue) { visit((string)Visibility.Value); }
-        if (PhysicalOwner.HasValue) { visit((string)PhysicalOwner.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -1468,32 +1463,23 @@ internal sealed record BirCompanionCarrier : BirGraphValue
     }
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirCompanionCarrier value
-            && EqualField(Kind, value.Kind, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Owner, value.Owner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(Visibility, value.Visibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(PhysicalOwner, value.PhysicalOwner, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(PhysicalOwnerArity, value.PhysicalOwnerArity, (left, right) => EqualityComparer<int>.Default.Equals(left, right));
+            && EqualField(Visibility, value.Visibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
-        WriteOptional(writer, "kind", Kind, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "owner", Owner, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "visibility", Visibility, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "physicalOwner", PhysicalOwner, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "physicalOwnerArity", PhysicalOwnerArity, (writer, value) => { writer.WriteNumberValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
     {
         var result = new JsonObject();
-        if (Kind.IsPresent) result["kind"] = Kind.IsNull ? null : JsonValue.Create(Kind.Value);
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : JsonValue.Create(Owner.Value);
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (Visibility.IsPresent) result["visibility"] = Visibility.IsNull ? null : JsonValue.Create(Visibility.Value);
-        if (PhysicalOwner.IsPresent) result["physicalOwner"] = PhysicalOwner.IsNull ? null : JsonValue.Create(PhysicalOwner.Value);
-        if (PhysicalOwnerArity.IsPresent) result["physicalOwnerArity"] = PhysicalOwnerArity.IsNull ? null : JsonValue.Create(PhysicalOwnerArity.Value);
         projected?.Invoke(this, result);
         return result;
     }

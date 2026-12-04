@@ -10,8 +10,6 @@ using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 const string Ns = "roundtrip.dispatchsurface.";
-const string CarrierAttribute = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
-const string StaticCarrierAttribute = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
 const string RichEnumAttribute = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
 const string BasicEnumAttribute = "DotKt.Runtime.CompilerServices.KotlinBasicEnumAttribute";
 // Kotlin 2.4 metadata Flags.IS_STATIC_FUNCTION.
@@ -310,6 +308,12 @@ if (args.Length == 1 && args[0] == "--decode-type-carriers")
         {
             output.WritePropertyName("nullableFrame");
             frame.WriteJson(output);
+        }
+        if (value.Statics is { } statics)
+        {
+            output.WriteStartObject("statics");
+            output.WriteString("owner", statics.Owner);
+            output.WriteEndObject();
         }
         output.WriteEndObject();
     }
@@ -1827,11 +1831,14 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
     var staticOwners = new Dictionary<string, string>(StringComparer.Ordinal);
     foreach (var type in cirTypes.Values)
         foreach (var attribute in (type["attrs"] as JsonArray ?? []).OfType<JsonObject>())
-            if (Text(attribute["attr"]?["name"]) == StaticCarrierAttribute)
+            if (Text(attribute["attr"]?["name"]) == TypeMetadataCodec.AttributeName)
             {
-                var payload = BirCarrier.DecodeMetadata(Text(attribute["args"]?[0]?["value"])!,
-                    Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!));
-                staticOwners.Add(Text(payload["owner"])!, Text(type["name"])!);
+                var arity = (type["typeParams"] as JsonArray)?.Count ?? 0;
+                arity += (type["capturedTypeParams"] as JsonArray)?.Count ?? 0;
+                var payload = TypeMetadataCodec.Decode(Text(attribute["args"]?[0]?["value"])!,
+                    Convert.FromBase64String(Text(attribute["args"]?[1]?["bytes"])!), arity);
+                if (payload.Statics is { } statics)
+                    staticOwners.Add(statics.Owner, Text(type["name"])!);
             }
     var cirRichEnum = cirTypes["roundtrip.ownership.OwnedRichEnum"];
     Require(cirRichEnum["richEnum"] is null && cirRichEnum["enumRich"] is null,
@@ -1974,8 +1981,8 @@ static void VerifyOwnershipDll(string path)
     var owner = md.TypeDefinitions.Single(h => StripArities(DefinitionName(md, h)) == "roundtrip.ownership.Owner");
     var ownerDef = md.GetTypeDefinition(owner);
     var ownerChildren = ownerDef.GetNestedTypes().ToArray();
-    var staticOwner = md.TypeDefinitions.Single(h =>
-        HasCarrierOwner(md, h, StaticCarrierAttribute, "roundtrip.ownership.Owner"));
+    var typeFacts = new MetadataAttributes(md);
+    var staticOwner = md.TypeDefinitions.Single(h => typeFacts.TypeFacts(h)?.Statics?.Owner == "roundtrip.ownership.Owner");
     Require(md.GetTypeDefinition(staticOwner).GetGenericParameters().Count == 0,
         "generic Owner's static carrier captures an unrelated type parameter");
     var nested = md.GetTypeDefinition(staticOwner).GetNestedTypes().Single(h =>
@@ -2317,9 +2324,9 @@ static void VerifyDll(string path)
     // The volatile-prefix assertion below needs PE section data as well as metadata.
     using var pe = new PEReader(ImmutableArray.Create(File.ReadAllBytes(path)));
     var md = pe.GetMetadataReader();
-    var carrierDefinition = md.TypeDefinitions.Single(h => DefinitionName(md, h) == CarrierAttribute);
-    Require(HasAttribute(md, carrierDefinition, "System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
-        "KotlinCompanionAttribute is not a compiler-generated trusted carrier definition");
+    var typeFacts = new MetadataAttributes(md);
+    Require(typeFacts.DefinesTrustedCarrier(TypeMetadataCodec.AttributeName),
+        "KotlinTypeMetadataAttribute is not a compiler-generated trusted carrier definition");
     var basicEnumCarrierDefinition = md.TypeDefinitions.Single(h => DefinitionName(md, h) == BasicEnumAttribute);
     Require(HasAttribute(md, basicEnumCarrierDefinition,
             "System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
@@ -2354,33 +2361,12 @@ static void VerifyDll(string path)
             $"explicit Kotlin enum field {name} lost its source ordinal {ordinal}");
     }
 
-    var carriers = new List<(TypeDefinitionHandle Handle, string Kind, string Owner, string Name, string Visibility,
-        string PhysicalOwner, int PhysicalOwnerArity)>();
-    foreach (var handle in md.TypeDefinitions)
-    foreach (var attributeHandle in md.GetTypeDefinition(handle).GetCustomAttributes())
-    {
-        var attribute = md.GetCustomAttribute(attributeHandle);
-        if (AttributeName(md, attribute) != CarrierAttribute) continue;
-        var blob = md.GetBlobReader(attribute.Value);
-        Require(blob.ReadUInt16() == 1, "invalid KotlinCompanionAttribute prolog");
-        var version = blob.ReadSerializedString() ?? throw new InvalidDataException("missing carrier version");
-        var length = blob.ReadInt32();
-        Require(length >= 0 && length <= blob.RemainingBytes - 2, "invalid companion carrier byte array");
-        var payload = blob.ReadBytes(length);
-        Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0,
-            "unexpected named arguments in KotlinCompanionAttribute");
-        using var doc = JsonDocument.Parse(BirCarrier.DecodeMetadata(version, payload).ToJsonString());
-        var root = doc.RootElement;
-        var carrierKind = root.GetProperty("kind").GetString();
-        Require(carrierKind is "nested" or "sidecar", "companion carrier kind is neither nested nor sidecar");
-        carriers.Add((handle, carrierKind!,
-            root.GetProperty("owner").GetString()!, root.GetProperty("name").GetString()!,
-            root.GetProperty("visibility").GetString()!, root.GetProperty("physicalOwner").GetString()!,
-            root.GetProperty("physicalOwnerArity").GetInt32()));
-    }
-
-    Require(carriers.Count >= 17, "producer DLL has no complete companion carrier set");
-    Require(carriers.Any(c => c.Kind == "sidecar") && carriers.Any(c => c.Kind == "nested"),
+    var carriers = typeFacts.CompanionAssociations.Select(pair => (
+        Handle: pair.Key, DeclaringOwner: pair.Value.Owner, pair.Value.Facts.Owner, pair.Value.Facts.Name,
+        PhysicalOwner: StripArities(DefinitionName(md, pair.Value.Owner)),
+        Sidecar: md.GetTypeDefinition(pair.Value.Owner).GetGenericParameters().Count > 0)).ToArray();
+    Require(carriers.Length >= 17, "producer DLL has no complete companion carrier set");
+    Require(carriers.Any(c => c.Sidecar) && carriers.Any(c => !c.Sidecar),
         "producer DLL does not witness both companion carrier shapes");
 
     // Same-name context properties have distinct accessor signatures. Their Property rows must preserve the exact
@@ -2427,9 +2413,7 @@ static void VerifyDll(string path)
     {
         var def = md.GetTypeDefinition(carrier.Handle);
         var parent = def.GetDeclaringType();
-        Require((carrier.Kind == "sidecar") == (carrier.PhysicalOwnerArity > 0),
-            $"carrier shape does not follow its physical owner's genericity: {DefinitionName(md, carrier.Handle)}");
-        if (carrier.Kind == "sidecar")
+        if (carrier.Sidecar)
         {
             Require(parent.IsNil, $"hoisted carrier is nested: {DefinitionName(md, carrier.Handle)}");
             Require(DefinitionName(md, carrier.Handle) ==
@@ -2440,8 +2424,8 @@ static void VerifyDll(string path)
         }
         else
         {
-            Require(!parent.IsNil && StripArities(DefinitionName(md, parent)) == carrier.PhysicalOwner,
-                $"carrier parent does not match physicalOwner: {DefinitionName(md, carrier.Handle)}");
+            Require(parent == carrier.DeclaringOwner,
+                $"carrier parent does not match the exact owner link: {DefinitionName(md, carrier.Handle)}");
             Require(md.GetString(def.Name).Split('`')[0] == "$" + carrier.Name,
                 $"carrier physical name is not reserved: {DefinitionName(md, carrier.Handle)}");
             Require((def.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedPublic,
@@ -2507,8 +2491,7 @@ static void VerifyDll(string path)
             !namedConstant.GetDefaultValue().IsNil,
         "named-object const is not a physical CLR literal with a metadata constant");
 
-    var box = md.TypeDefinitions.Single(h =>
-        HasCarrierOwner(md, h, StaticCarrierAttribute, "roundtrip.companionstatics.Box"));
+    var box = md.TypeDefinitions.Single(h => typeFacts.TypeFacts(h)?.Statics?.Owner == "roundtrip.companionstatics.Box");
     var boxFields = md.GetTypeDefinition(box).GetFields()
         .ToDictionary(h => md.GetString(md.GetFieldDefinition(h).Name), StringComparer.Ordinal);
     var boxCode = md.GetFieldDefinition(boxFields["CODE"]);
@@ -3097,23 +3080,6 @@ static void VerifyVolatileMethod(string path, string typeSuffix, string methodNa
         ?? Array.Empty<byte>();
     Require(ContainsVolatileFieldAccess(il),
         $"{DefinitionName(md, type)}.{methodName} omitted volatile. on a CLR field access");
-}
-
-static bool HasCarrierOwner(MetadataReader md, TypeDefinitionHandle handle, string attributeName, string owner)
-{
-    foreach (var attribute in md.GetTypeDefinition(handle).GetCustomAttributes().Select(md.GetCustomAttribute))
-    {
-        if (AttributeName(md, attribute) != attributeName) continue;
-        var blob = md.GetBlobReader(attribute.Value);
-        if (blob.ReadUInt16() != 1) return false;
-        var version = blob.ReadSerializedString();
-        var length = blob.ReadInt32();
-        if (version is null || length < 0 || length > blob.RemainingBytes - 2) return false;
-        using var doc = JsonDocument.Parse(BirCarrier.DecodeMetadata(version, blob.ReadBytes(length)).ToJsonString());
-        return blob.ReadUInt16() == 0 && blob.RemainingBytes == 0 &&
-            doc.RootElement.TryGetProperty("owner", out var value) && value.GetString() == owner;
-    }
-    return false;
 }
 
 static JsonDocument CarrierDocument(

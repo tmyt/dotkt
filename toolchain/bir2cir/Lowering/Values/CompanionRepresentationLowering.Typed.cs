@@ -43,13 +43,13 @@ static partial class CompanionRepresentationLowering
             if (!byName.TryGetValue(declarationOwnerName, out var owner))
                 throw new InvalidOperationException($"semantic companion '{ownerName}.{sourceName}' has no owner declaration");
             var physicalOwner = PhysicalMetadataName(owner, ResolveOwner);
-            var arity = owner.CapturedTypeParams.OrEmpty().Length + owner.TypeParams.OrEmpty().Length;
-            var physicalName = arity > 0 ? physicalOwner.Replace('+', '$') + HoistedMarker + sourceName
+            var hoisted = owner.CapturedTypeParams.OrEmpty().Length + owner.TypeParams.OrEmpty().Length != 0;
+            var physicalName = hoisted ? physicalOwner.Replace('+', '$') + HoistedMarker + sourceName
                 : declarationOwnerName + ".$" + sourceName;
             if (!byName.TryAdd(physicalName, companion))
                 throw new InvalidOperationException($"reserved physical companion type identity '{physicalName}' is already declared");
             var association = new Association(declarationOwnerName, ownerName, semanticName, sourceName, visibility,
-                physicalName, physicalOwner, arity);
+                physicalName, hoisted);
             if (owner is BirClassDefinition ownerClass) ownerClass.KotlinCompanion = default;
             Materialize(owner, companion, association);
             associations.Add(association);
@@ -119,9 +119,7 @@ static partial class CompanionRepresentationLowering
             },
         } }.Concat(companion.Fields.OrEmpty()).ToArray();
         companion.CompanionCarrier = new BirCompanionCarrier {
-            Kind = association.Hoisted ? "sidecar" : "nested", Owner = association.KotlinOwnerName,
-            Name = association.SourceName, Visibility = association.Visibility,
-            PhysicalOwner = association.PhysicalOwner, PhysicalOwnerArity = association.PhysicalOwnerArity,
+            Owner = association.KotlinOwnerName, Name = association.SourceName, Visibility = association.Visibility,
         };
         owner.Attrs = owner.Attrs.OrEmpty().Append(CompanionLink(RoundtripMetadata.RuntimeCompanionAttribute, association.PhysicalName)).ToArray();
         if (owner.Kind.OrDefault() == "enum") return;
