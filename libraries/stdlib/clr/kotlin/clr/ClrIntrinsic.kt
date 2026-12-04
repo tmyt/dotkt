@@ -39,6 +39,8 @@ public annotation class ClrExternal(
     val conversionTarget: Boolean = false,
     // Selected reference scope for a native generic classifier projected into KLIB.
     val declaringAssembly: String = "",
+    // An annotation application view accepts Kotlin class literals for CLR Type operands.
+    val annotationOnly: Boolean = false,
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib owns

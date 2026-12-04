@@ -253,13 +253,22 @@ internal sealed partial class AssemblyScanner
         return blob.RemainingBytes == 0 ? new(classifier, arguments) : null;
     }
 
-    private static bool IsAnnotationTypeToken(MetadataReader reader, EntityHandle type)
+    private bool IsAnnotationTypeToken(MetadataReader reader, EntityHandle type)
     {
+        if (type.Kind == HandleKind.TypeDefinition)
+        {
+            var definition = reader.GetTypeDefinition((TypeDefinitionHandle)type);
+            return reader.IsAssembly && NativeAnnotationValues.IsPrimitiveAssembly(reader.GetString(reader.GetAssemblyDefinition().Name)) &&
+                definition.GetDeclaringType().IsNil && reader.StringComparer.Equals(definition.Namespace, "System") &&
+                reader.StringComparer.Equals(definition.Name, "Type");
+        }
         if (type.Kind != HandleKind.TypeReference) return false;
         var reference = reader.GetTypeReference((TypeReferenceHandle)type);
-        return reader.StringComparer.Equals(reference.Namespace, "System") && reader.StringComparer.Equals(reference.Name, "Type") &&
-            reference.ResolutionScope is { Kind: HandleKind.AssemblyReference } scope &&
-            NativeAnnotationValues.IsPrimitiveAssembly(reader.GetString(reader.GetAssemblyReference((AssemblyReferenceHandle)scope).Name));
+        if (!reader.StringComparer.Equals(reference.Namespace, "System") || !reader.StringComparer.Equals(reference.Name, "Type") ||
+            reference.ResolutionScope is not { Kind: HandleKind.AssemblyReference } scope) return false;
+        return NativeAnnotationValues.IsPrimitiveAssembly(reader.GetString(reader.GetAssemblyReference((AssemblyReferenceHandle)scope).Name)) ||
+            _publicTypeCatalog.TryResolveDefinition(reader, type, out var resolved, exactAssemblyIdentity: true) &&
+            IsAnnotationTypeToken(resolved.Reader, resolved.Handle);
     }
 
     private SourceAnnotationValue.ClassValue? NativeAnnotationTypeToken(string value)

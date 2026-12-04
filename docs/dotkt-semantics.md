@@ -796,6 +796,11 @@ In a native CLR annotation application, positional arguments fill only the selec
 constructor's parameters. Assign a writable field or property by name: if the selected constructor
 is parameterless, `@A(Name = "x")` is valid but `@A("x")` is not. Ordinary expressions such as
 `A("x")` call a real CLR constructor and do not assign annotation members.
+In an annotation application, a selected CLR `System.Type` operand accepts a Kotlin class literal
+(`T::class`), including elements of a `System.Type[]` operand. This does not change ordinary
+construction, which still takes the CLR `System.Type`. When a custom `MarshalAs` application
+specifies both `MarshalType` and `MarshalTypeRef`, the CLR descriptor uses the explicit string
+regardless of argument order, while Kotlin imports preserve both authored arguments.
 
 Kotlin declaration annotations with binary or runtime retention remain visible to the Kotlin compiler when
 importing a DotKt assembly, independently of the producer's compiler plugins. Representable applications

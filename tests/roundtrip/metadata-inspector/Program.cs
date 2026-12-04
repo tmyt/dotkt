@@ -159,6 +159,13 @@ if (args is ["--linked-reference-annotations", var linkedDll, var linkedKlib])
     return;
 }
 
+if (args is ["--imported-attribute-type-slots", var typeSlotDll, var typeSlotKlib])
+{
+    DeclarationAnnotationInspector.VerifyImportedTypeSlots(typeSlotDll, typeSlotKlib);
+    Console.WriteLine("Imported Type operands: CLR and Kotlin roundtrip OK");
+    return;
+}
+
 if (args is ["--modified-annotation-constructor", var modifiedDll, var modifiedKlib])
 {
     DeclarationAnnotationInspector.VerifyModifiedConstructor(modifiedDll, modifiedKlib);

@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <KotlinCompile Include="../producer/AnnotationProperties.kt" />
+    <KotlinCompile Include="../producer/ImportedClrClassLiterals.kt" />
     <KotlinCompile Include="../producer/AnnotationOtherPackage.kt" />
     <KotlinCompile Include="../producer/MapVariance.kt" />
     <ProjectReference Include="../property-slot-producer/RoundtripPropertySlot.csproj" />

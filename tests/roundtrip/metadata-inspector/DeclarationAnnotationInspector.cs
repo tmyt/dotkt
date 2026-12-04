@@ -22,9 +22,108 @@ internal static class DeclarationAnnotationInspector
         VerifyPhysical(reference);
         VerifyKlib(klib);
         if (referenceKlib != klib) VerifyKlib(referenceKlib);
+        VerifyImportedTypeSlots(dll, klib);
+        VerifyImportedTypeSlots(reference, referenceKlib);
         VerifyWitnessSite(dll, klib);
         TypeVisibilityMetadataInspector.VerifyNativeInternal(dll, klib);
         TypeVisibilityMetadataInspector.VerifyNativeInternal(reference, referenceKlib);
+    }
+
+    internal static void VerifyImportedTypeSlots(string dll, string klib)
+    {
+        const string local = Package + ".ImportedClrTypeSlots";
+        const string attribute = "RoundtripPropertyInterop.NativeClassSlotsAttribute";
+        const string iterator = "System.Runtime.CompilerServices.IteratorStateMachineAttribute";
+        const string marshal = "System.Runtime.InteropServices.MarshalAsAttribute";
+        const string marshaler = "RoundtripPropertyInterop.NativeAnnotationMarshaler";
+        using var pe = new PEReader(File.OpenRead(dll));
+        var md = pe.GetMetadataReader();
+        var owner = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == local);
+        var definition = md.GetTypeDefinition(owner);
+        MethodDefinitionHandle Method(string name) => definition.GetMethods().Single(handle =>
+            md.StringComparer.Equals(md.GetMethodDefinition(handle).Name, name));
+        BlobReader AttributeBlob(EntityHandle handle, string name)
+        {
+            var row = md.GetCustomAttributes(handle).Select(md.GetCustomAttribute).Single(item =>
+                item.Constructor.Kind == HandleKind.MemberReference &&
+                NativeSignatureReader.NominalLeaf(md, md.GetMemberReference((MemberReferenceHandle)item.Constructor).Parent).Name == name);
+            return md.GetBlobReader(row.Value);
+        }
+        var blob = AttributeBlob(owner, attribute);
+        Check(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == local && blob.ReadInt32() == 1 && blob.ReadUInt16() == 2 &&
+            blob.ReadByte() == 0x53 && blob.ReadByte() == 0x50 && blob.ReadSerializedString() == "Field" &&
+            System.Reflection.Metadata.TypeName.Parse(blob.ReadSerializedString()!).FullName == "System.Uri" &&
+            blob.ReadByte() == 0x54 && blob.ReadByte() == 0x1d && blob.ReadByte() == 0x50 && blob.ReadSerializedString() == "Types" &&
+            blob.ReadInt32() == 2 && blob.ReadSerializedString() == local &&
+            System.Reflection.Metadata.TypeName.Parse(blob.ReadSerializedString()!).FullName == "System.Uri" && blob.RemainingBytes == 0,
+            "CLR annotation did not emit the selected System.Type constructor, field, and property array operands");
+
+        var fixedOnly = AttributeBlob(Method("fixedOnly"), iterator);
+        Check(fixedOnly.ReadUInt16() == 1 && fixedOnly.ReadSerializedString() == local && fixedOnly.ReadUInt16() == 0 &&
+            fixedOnly.RemainingBytes == 0, "an annotation with no named members did not retain its fixed Type slot");
+
+        IEnumerable<Parameter> Parameters(string name) => md.GetMethodDefinition(Method(name)).GetParameters()
+            .Select(md.GetParameter).Where(row => row.SequenceNumber > 0);
+        static string Text(ref BlobReader reader) => reader.ReadUTF8(reader.ReadCompressedInteger());
+        string ReadCustomDescriptor(Parameter parameter, string cookie)
+        {
+            var descriptor = md.GetBlobReader(parameter.GetMarshallingDescriptor());
+            Check(descriptor.ReadCompressedInteger() == 0x2c && Text(ref descriptor) == "" && Text(ref descriptor) == "",
+                "custom-marshaler descriptor header changed");
+            var type = Text(ref descriptor);
+            Check(Text(ref descriptor) == cookie && descriptor.RemainingBytes == 0, "custom-marshaler cookie changed");
+            return type;
+        }
+        var managed = Parameters("marshal").ToArray();
+        var externalType = System.Reflection.Metadata.TypeName.Parse(ReadCustomDescriptor(managed[0], "type"));
+        Check(externalType.FullName == marshaler && externalType.AssemblyName?.Name == "RoundtripPropertySlot",
+            "custom-marshaler class literal was not written as an assembly-qualified token");
+        var safeArray = md.GetBlobReader(managed[1].GetMarshallingDescriptor());
+        Check(safeArray.ReadCompressedInteger() == 0x1d && safeArray.ReadCompressedInteger() == 36 &&
+            Text(ref safeArray) == local && safeArray.RemainingBytes == 0,
+            "SafeArray subtype token was not written relative to the declaring assembly");
+        Check(Parameters("marshalNameWins").All(parameter => ReadCustomDescriptor(parameter, "") == "explicit-name"),
+            "explicit MarshalType must win over MarshalTypeRef in either order");
+
+        var attributes = new MetadataAttributes(md);
+        var nativeOnly = new[] { Method("fixedOnly"), Method("marshal") }.Select(handle => attributes.DeclarationIdentity(handle)!.Id).ToHashSet();
+        var records = SourceRecords(md);
+        Check(records.Where(record => record.DeclarationId is { } id && nativeOnly.Contains(id) || record.Classifier is { PackageName: Package,
+                    Name: "ImportedClrTypeSlots" }).SelectMany(record => record.Sites).All(site => site.Annotations.Length == 0),
+            "recoverable imported Type operands were duplicated in the Kotlin annotation carrier");
+        var conflictId = attributes.DeclarationIdentity(Method("marshalNameWins"))!.Id;
+        var residuals = records.Where(record => record.DeclarationId == conflictId)
+            .SelectMany(record => record.Sites).SelectMany(site => site.NativeExternal ?? [])
+            .Where(row => row.Type == marshal).Select(row => row.PseudoResidualArgument).ToArray();
+        Check(residuals.Length == 2 && residuals.All(argument =>
+                argument is { Name: "MarshalTypeRef", Value: SourceAnnotationValue.ClassValue }),
+            "only the losing class literal belongs in the custom-marshaler Kotlin metadata");
+
+        var (fragment, klass) = FindClassInKlib(klib, local);
+        string Name(int id) => fragment.Strings.String[id];
+        var application = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute);
+        Check(application.Argument.Count == 3 && Classifier(fragment, application.Argument[0].Value.ClassId) == local &&
+            Name(application.Argument[1].NameId) == "Field" && Classifier(fragment, application.Argument[1].Value.ClassId) == "System.Uri" &&
+            Name(application.Argument[2].NameId) == "Types" && application.Argument[2].Value.ArrayElement
+                .Select(value => Classifier(fragment, value.ClassId)).SequenceEqual(new[] { local, "System.Uri" }),
+            "KLIB did not restore fixed and named Type slots as class literals");
+        var fixedCall = klass.Function.Single(item => Name(item.Name) == "fixedOnly").FunctionAnnotation
+            .Single(item => Classifier(fragment, item.Id) == iterator);
+        Check(Classifier(fragment, fixedCall.Argument.Single().Value.ClassId) == local, "fixed-only class literal did not roundtrip");
+        foreach (var name in new[] { "marshal", "marshalNameWins" })
+        {
+            var function = klass.Function.Single(item => Name(item.Name) == name);
+            for (var i = 0; i < function.ValueParameter.Count; i++)
+            {
+                var restored = function.ValueParameter[i].ParameterAnnotation.Single(item => Classifier(fragment, item.Id) == marshal).Argument;
+                var argument = name == "marshal" && i == 1 ? "SafeArrayUserDefinedSubType" : "MarshalTypeRef";
+                Check(Classifier(fragment, restored.Single(item => Name(item.NameId) == argument).Value.ClassId) ==
+                    (name == "marshal" && i == 0 ? marshaler : local), "KLIB lost a typed marshalling operand");
+                if (name == "marshalNameWins")
+                    Check(Name(restored.Single(item => Name(item.NameId) == "MarshalType").Value.StringValue) == "explicit-name",
+                        "both authored operands must survive despite sharing one CLR storage slot");
+            }
+        }
     }
 
     internal static void VerifyWitnessSite(string dll, string klib)

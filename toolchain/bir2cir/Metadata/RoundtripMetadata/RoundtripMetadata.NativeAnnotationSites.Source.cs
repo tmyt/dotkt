@@ -260,7 +260,7 @@ static partial class RoundtripMetadata
     }
 
     static SourceAnnotationSite MinimizeSite(SourceAnnotationSite source, SourceAnnotation[] native,
-        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute)[] external)
+        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute, string[] Optional)[] external)
     {
         native ??= [];
         if (native.Length + external.Length == 0 || source.Annotations.Length == 0) return source;
@@ -280,7 +280,7 @@ static partial class RoundtripMetadata
             {
                 index = 0;
                 while (index < native.Length &&
-                    (used[index] || !TryNativeArgumentPermutation(application, native[index], out permutation))) ++index;
+                    (used[index] || !TrySelectNativeArguments(application, native[index], out permutation))) ++index;
             }
             if (index != native.Length)
             {
@@ -297,7 +297,7 @@ static partial class RoundtripMetadata
             {
                 other = 0;
                 while (other < external.Length && (usedExternal[other] || !external[other].CustomAttribute ||
-                    !TryNativeArgumentPermutation(application, external[other].Annotation, out permutation))) ++other;
+                    !TrySelectNativeArguments(application, external[other].Annotation, out permutation, external[other].Optional))) ++other;
                 if (other < external.Length) selected = external[other].Row;
             }
             if (other == external.Length) { order[i] = -1; remainder.Add(application); }
@@ -316,10 +316,11 @@ static partial class RoundtripMetadata
         };
     }
 
-    static bool TryNativeArgumentPermutation(SourceAnnotation source, SourceAnnotation native, out int[] permutation)
+    static bool TrySelectNativeArguments(SourceAnnotation source, SourceAnnotation native, out int[] permutation,
+        string[] optional = null)
     {
         permutation = null;
-        if (source.Arguments.Length < 2 || source.Arguments.Length != native.Arguments.Length ||
+        if (source.Arguments.Length > native.Arguments.Length ||
             !SourceMetadataDataEquality.Equal(source.Classifier, native.Classifier)) return false;
         var indices = new Dictionary<string, int>(native.Arguments.Length, StringComparer.Ordinal);
         for (var index = 0; index < native.Arguments.Length; index++)
@@ -333,12 +334,14 @@ static partial class RoundtripMetadata
                 !SourceMetadataDataEquality.Equal(argument, native.Arguments[physical])) return false;
             order[index] = physical;
         }
+        if (indices.Count != 0 && (optional == null || indices.Keys.Any(name => !optional.Contains(name, StringComparer.Ordinal))))
+            return false;
         permutation = order;
         return true;
     }
 
     static SourceExternalAnnotationRow MatchExternalApplication(SourceAnnotation source,
-        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute) native)
+        (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute, string[] Optional) native)
     {
         if (SourceMetadataDataEquality.Equal(source, native.Annotation)) return native.Row;
         if (native.Row.PseudoArgumentOrder is not { } names || source.Arguments.Length != names.Length)

@@ -11,7 +11,7 @@ public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annota
 
 public sealed record SourceAnnotationArgumentOrder(int Position, int[] Indices);
 
-public sealed record SourceExternalAnnotationRow(string Assembly, string Type, int Occurrence, bool? PseudoParameterless = null, string[]? PseudoArgumentOrder = null);
+public sealed record SourceExternalAnnotationRow(string Assembly, string Type, int Occurrence, bool? PseudoParameterless = null, string[]? PseudoArgumentOrder = null, SourceAnnotationArgument? PseudoResidualArgument = null);
 
 public sealed record SourceCallable(string DeclarationId, string Name, int Flags, SourceTypeParameter[] TypeParameters, int[] ReifiedParameters, SourceValueParameter[] ContextParameters, SourceValueParameter[] ValueParameters, SourceType ReturnType, SourceType? ReceiverType = null, SourcePropertyAccessors? PropertyAccessors = null);
 
@@ -109,7 +109,8 @@ internal static class SourceMetadataDataEquality
             && global::System.String.Equals(left.Type, right.Type, global::System.StringComparison.Ordinal)
             && left.Occurrence == right.Occurrence
             && left.PseudoParameterless == right.PseudoParameterless
-            && ArrayEqual(left.PseudoArgumentOrder, right.PseudoArgumentOrder, (left0, right0) => global::System.String.Equals(left0, right0, global::System.StringComparison.Ordinal));
+            && ArrayEqual(left.PseudoArgumentOrder, right.PseudoArgumentOrder, (left0, right0) => global::System.String.Equals(left0, right0, global::System.StringComparison.Ordinal))
+            && Equal(left.PseudoResidualArgument, right.PseudoResidualArgument);
 
     internal static bool Equal(SourceCallable? left, SourceCallable? right) =>
         global::System.Object.ReferenceEquals(left, right)

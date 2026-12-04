@@ -58,11 +58,57 @@ static partial class ClrMemberResolution
             attr.AttrExternal = true;
             attr.MemberRef = BirMemberReference.FromPhysical(selected);
             attr.ConstructorNativeKey = default;
+            BindAnnotationTypeOperands(attr, constructor);
             var emitted = bindingReferences.PhysicalTwinOf(constructor, constructor.DeclaringType) as ConstructorInfo ?? constructor;
             bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
         }
         else if (stdlibMeta)
             throw new InvalidOperationException($"{attrFqn.Name} constructor not found in '{assembly}'");
+    }
+
+    private static void BindAnnotationTypeOperands(BirAttribute attribute, ConstructorInfo constructor)
+    {
+        // The Kotlin annotation application view may expose KClass instead of Type. The selected MethodDef
+        // and selected named CLR member are authoritative for the CustomAttribute slot types.
+        var parameters = constructor.GetParameters();
+        var types = attribute.ArgTypes.OrEmpty();
+        for (var i = 0; i < types.Length && i < parameters.Length; i++)
+            if (AnnotationTypeOperand(parameters[i].ParameterType) is { } type)
+                types[i] = type;
+        foreach (var named in attribute.NamedArgs.OrEmpty())
+            if (named.Kind.OrDefault() is "field" or "property" && named.Name.OrDefault() is { } name &&
+                AnnotationNamedMemberType(constructor.DeclaringType, name, named.Kind.Value == "field") is { } declared &&
+                AnnotationTypeOperand(declared) is { } type)
+                named.Type = type;
+
+        static TypeNode AnnotationTypeOperand(Type type)
+        {
+            bool array = type.IsSZArray;
+            var element = array ? type.GetElementType() : type;
+            if (element.FullName != "System.Type" || !NativeAnnotationValues.IsPrimitiveAssembly(element.Assembly.GetName().Name))
+                return null;
+            var operand = new TypeNode.Fqn(element.FullName);
+            return array ? new TypeNode.Array(operand) : operand;
+        }
+    }
+
+    internal static Type AnnotationNamedMemberType(Type owner, string name, bool field)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        for (var current = owner; current != null; current = current.BaseType)
+        {
+            var candidates = field
+                ? current.GetFields(flags).Where(member => member.Name == name && !member.IsInitOnly && !member.IsLiteral)
+                    .Select(member => member.FieldType)
+                : current.GetProperties(flags).Where(member => member.Name == name &&
+                    member.SetMethod is { IsPublic: true, IsStatic: false } && member.GetIndexParameters().Length == 0)
+                    .Select(member => member.PropertyType);
+            // The projected application names the most-derived exposed member. An overridden or hidden
+            // declaration in a base type is not a second candidate for that selected slot.
+            var slots = candidates.Take(2).ToArray();
+            if (slots.Length != 0) return slots is [var result] ? result : null;
+        }
+        return null;
     }
 
     // Compiler-authored framework attributes declare their complete fixed signature against the

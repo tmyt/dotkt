@@ -1269,7 +1269,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         Constructor Declaration,
         ImmutableArray<string> PhysicalParameters);
 
-    private sealed record AttributeNamedArgument(string Kind, string Name, KType Type);
+    private sealed record AttributeNamedArgument(string Kind, string Name, KType Type, bool? ClassLiteralArray);
 
     private sealed record LocalInterfaceInstance(
         ResolvedTypeDefinition Definition,
@@ -1911,26 +1911,32 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (isAnnotation && primary) hasAnnotationPrimary = true;
                 var namedArgumentsForConstructor = isAnnotation && primary
                     ? attributeNamedArguments : Array.Empty<AttributeNamedArgument>();
+                var annotationSlots = isAnnotation && primary && declarationIdentity is null
+                    ? NativeAnnotationSlots(_md, method.Signature, external: true, ignoreValueModifiers: true) : null;
+                var classLiteralView = declarationIdentity is null &&
+                    (annotationSlots?.Any(slot => slot.Element == NativeAnnotationValues.ClassToken) == true ||
+                        namedArgumentsForConstructor.Any(argument => argument.ClassLiteralArray.HasValue));
                 var constructor = new Constructor
                 {
                     Flags = CallableVisibility(methodHandle, Flags.Constructor(method.Attributes, primary)),
                     ValueParameter = { parameters },
                 };
+                Annotation? nativeBinding = null;
                 if (declarationIdentity is { } constructorIdentity)
                     constructor.ConstructorAnnotation.Add(KotlinDeclarationIdentityAnnotation(names, constructorIdentity.Id, ""));
                 else
                 {
                     // Even a required parameter may project only the Kotlin arguments of a physical CLR type.
                     // Carry the selected constructor rather than using that projection for overload resolution again.
-                    var native = ClrExternalAnnotation(names, handle);
-                    AddStringAnnotationArgument(native, names, "constructorKey", RawSignatureTypeProvider.ConstructorKey(_md, methodHandle));
-                    constructor.ConstructorAnnotation.Add(native);
+                    nativeBinding = ClrExternalAnnotation(names, handle);
+                    AddStringAnnotationArgument(nativeBinding, names, "constructorKey", RawSignatureTypeProvider.ConstructorKey(_md, methodHandle));
+                    constructor.ConstructorAnnotation.Add(nativeBinding);
                     constructor.Flags |= 1;
                 }
                 // K2 applies an annotation through its primary. Ordinary construction must resolve
                 // against the real CLR signatures, not the member parameters of that annotation view.
                 var ordinary = constructor;
-                if (namedArgumentsForConstructor.Length != 0)
+                if (namedArgumentsForConstructor.Length != 0 || classLiteralView)
                 {
                     ordinary = constructor.Clone();
                     ordinary.Flags |= 1 << 4; // secondary
@@ -1938,12 +1944,26 @@ internal sealed partial class AssemblyScanner : IDisposable
                     RenameFixedAttributeParameters(parameters, namedArgumentsForConstructor, names);
                     AddLowPriorityAnnotation(constructor.ConstructorAnnotation, names);
                 }
+                if (classLiteralView && nativeBinding is not null)
+                {
+                    if (annotationSlots is not null)
+                        for (var i = 0; i < parameters.Count; i++)
+                            if (annotationSlots[i].Element == NativeAnnotationValues.ClassToken)
+                            {
+                                var parameter = parameters[i];
+                                parameter.Type = ClassLiteralAnnotationType(names, annotationSlots[i].Array);
+                                if (annotationSlots[i].Array && parameter.VarargElementType is not null)
+                                    parameter.VarargElementType = parameter.Type.Argument.Single().Type.Clone();
+                            }
+                    AddBooleanAnnotationArgument(nativeBinding, names, "annotationOnly", true);
+                }
                 foreach (var named in namedArgumentsForConstructor)
                 {
                     var parameter = new ValueParameter
                     {
                         Name = names.String(named.Name),
-                        Type = named.Type.Clone(),
+                        Type = classLiteralView && named.ClassLiteralArray is bool array
+                            ? ClassLiteralAnnotationType(names, array) : named.Type.Clone(),
                         // HAS_ANNOTATIONS + DECLARES_DEFAULT_VALUE. Absence at an application remains absence in IR;
                         // an explicit value is transported as a CLR named argument by the marker below.
                         Flags = (1 << 0) | (1 << 1),
@@ -6052,7 +6072,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 names,
                 signatures,
                 context);
-            result.Add(new AttributeNamedArgument("field", name, type));
+            var blob = _md.GetBlobReader(field.Signature);
+            _ = blob.ReadSignatureHeader();
+            AddNamed("field", name, type, ref blob);
         }
 
         foreach (var propertyHandle in definition.GetProperties())
@@ -6080,9 +6102,27 @@ internal sealed partial class AssemblyScanner : IDisposable
                 names,
                 signatures,
                 context);
-            result.Add(new AttributeNamedArgument("property", name, type));
+            var blob = _md.GetBlobReader(property.Signature);
+            _ = blob.ReadSignatureHeader();
+            _ = blob.ReadCompressedInteger(); // index parameter count above is zero
+            AddNamed("property", name, type, ref blob);
         }
         return result.ToArray();
+
+        void AddNamed(string kind, string name, KType type, ref BlobReader blob)
+        {
+            var slot = NativeAnnotationValues.ReadSlot(ref blob, _ => null,
+                handle => IsAnnotationTypeToken(_md, handle), ignoreValueModifiers: true);
+            result.Add(new(kind, name, type, slot.Element == NativeAnnotationValues.ClassToken ? slot.Array : null));
+        }
+    }
+
+    private static KType ClassLiteralAnnotationType(NameTable names, bool array)
+    {
+        var literal = new KType { ClassName = names.Class("kotlin.reflect.KClass"),
+            Argument = { new KType.Types.Argument { Projection = KType.Types.Argument.Types.Projection.Star } } };
+        return !array ? literal : new KType { ClassName = names.Class("kotlin.Array"),
+            Argument = { new KType.Types.Argument { Projection = KType.Types.Argument.Types.Projection.Inv, Type = literal } } };
     }
 
     private static void RenameFixedAttributeParameters(

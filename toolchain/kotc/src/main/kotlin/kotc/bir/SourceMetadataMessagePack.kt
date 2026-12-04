@@ -138,7 +138,7 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourceExternalAnnotationRow(value: SourceExternalAnnotationRow, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.pseudoParameterless == null) 0 else 1) + (if (value.pseudoArgumentOrder == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.pseudoParameterless == null) 0 else 1) + (if (value.pseudoArgumentOrder == null) 0 else 1) + (if (value.pseudoResidualArgument == null) 0 else 1))
         packer.packString("assembly")
         MessagePackText.write(packer, value.assembly)
         packer.packString("type")
@@ -156,6 +156,10 @@ internal object SourceMetadataMessagePack {
             child.forEach { item ->
                 MessagePackText.write(packer, item)
             }
+        }
+        value.pseudoResidualArgument?.let { child ->
+            packer.packString("pseudoResidualArgument")
+            writeSourceAnnotationArgument(child, packer, depth + 1)
         }
     }
 

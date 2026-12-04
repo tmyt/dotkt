@@ -9,6 +9,8 @@ internal sealed partial class AssemblyScanner
 {
     private SourceAnnotation ReadPseudoAnnotation(EntityHandle owner, SourceExternalAnnotationRow row, NativePseudoAnnotation pseudo)
     {
+        if (row.PseudoResidualArgument is not null && pseudo.Storage != Kind.Marshal)
+            throw new InvalidDataException("a pseudo-attribute residual does not match its selected native storage");
         if (row.Occurrence == 0 && AssemblyNameInfo.TryParse(row.Assembly, out var scope) &&
             NativePseudoAnnotation.IsFrameworkAssembly(scope.Name) &&
             _publicTypeCatalog.ResolveScopedDefinition(scope.Name, row.Type) is { } type)
@@ -29,10 +31,15 @@ internal sealed partial class AssemblyScanner
             else if (ReadPseudoValue(owner, pseudo.Storage) is int value &&
                 PseudoFixedArgument(type, pseudo, value) is { } argument)
             {
-                if (row.PseudoArgumentOrder is not { } order) return new(classifier, [argument]);
+                if (row.PseudoArgumentOrder is not { } order)
+                {
+                    if (row.PseudoResidualArgument is null) return new(classifier, [argument]);
+                    throw new InvalidDataException("a pseudo-attribute residual must select an explicit operand");
+                }
                 var fixedIndex = Array.IndexOf(order, argument.Name);
                 if (fixedIndex >= 0 &&
-                    ReadPseudoNamedArguments(owner, type, pseudo, value, [.. order[..fixedIndex], .. order[(fixedIndex + 1)..]]) is { } named)
+                    ReadPseudoNamedArguments(owner, type, pseudo, value, [.. order[..fixedIndex], .. order[(fixedIndex + 1)..]],
+                        row.PseudoResidualArgument) is { } named)
                     return new(classifier, [.. named.AsSpan(0, fixedIndex), argument, .. named.AsSpan(fixedIndex)]);
             }
         }
@@ -40,9 +47,12 @@ internal sealed partial class AssemblyScanner
     }
 
     private SourceAnnotationArgument[]? ReadPseudoNamedArguments(EntityHandle owner, ResolvedTypeDefinition type,
-        NativePseudoAnnotation pseudo, int fixedValue, string[] names)
+        NativePseudoAnnotation pseudo, int fixedValue, string[] names, SourceAnnotationArgument? residual)
     {
         var customMarshaler = pseudo.Storage == Kind.Marshal && fixedValue == (int)UnmanagedType.CustomMarshaler;
+        if (residual is not null && (!customMarshaler ||
+            residual is not { Name: "MarshalTypeRef", Value: SourceAnnotationValue.ClassValue } ||
+            !names.Contains("MarshalType", StringComparer.Ordinal) || !names.Contains(residual.Name, StringComparer.Ordinal))) return null;
         var marshal = pseudo.Storage == Kind.Marshal && !customMarshaler ? ReadMarshalOperands(owner, fixedValue) : null;
         var strings = customMarshaler ? ReadCustomMarshalerStrings(owner) : null;
         var result = new SourceAnnotationArgument[names.Length];
@@ -50,6 +60,18 @@ internal sealed partial class AssemblyScanner
         {
             var name = names[i];
             if (pseudo.NamedOperand(fixedValue, name) is not { } slot) return null;
+            if (slot.Code == NativeAnnotationValues.ClassToken)
+            {
+                if (residual?.Name == name)
+                {
+                    result[i] = residual;
+                    continue;
+                }
+                var token = name == "MarshalTypeRef" ? strings?.Type : ReadSafeArrayTypeOperand(owner);
+                if (token == null || NativeAnnotationTypeToken(token) is not { } literal) return null;
+                result[i] = new(name, literal);
+                continue;
+            }
             if (slot.Code == SignatureTypeCode.String)
             {
                 var text = name == "MarshalType" ? strings?.Type : strings?.Cookie;
@@ -136,14 +158,24 @@ internal sealed partial class AssemblyScanner
         // The producer writes empty GUID and native-type slots, then
         // two length-prefixed UTF-8 strings. Argument-name selection, not
         // the encoded empty cookie, decides whether the user supplied it.
-        var type = ReadText(ref blob);
-        var cookie = ReadText(ref blob);
+        var type = ReadMarshalText(ref blob);
+        var cookie = ReadMarshalText(ref blob);
         return type is { Length: > 0 } && cookie != null && blob.RemainingBytes == 0
             ? (type, cookie) : null;
-
-        static string? ReadText(ref BlobReader blob) =>
-            blob.TryReadCompressedInteger(out var length) && length <= blob.RemainingBytes ? blob.ReadUTF8(length) : null;
     }
+
+    private string? ReadSafeArrayTypeOperand(EntityHandle owner)
+    {
+        var descriptor = MarshalDescriptor(owner);
+        if (descriptor.IsNil) return null;
+        var blob = _md.GetBlobReader(descriptor);
+        if (blob.ReadCompressedInteger() != (int)UnmanagedType.SafeArray ||
+            !blob.TryReadCompressedInteger(out var subtype) || !NativePseudoAnnotation.ValidMarshalCode(subtype)) return null;
+        return ReadMarshalText(ref blob) is { Length: > 0 } token && blob.RemainingBytes == 0 ? token : null;
+    }
+
+    private static string? ReadMarshalText(ref BlobReader blob) =>
+        blob.TryReadCompressedInteger(out var length) && length <= blob.RemainingBytes ? blob.ReadUTF8(length) : null;
 
     private Dictionary<string, int?>? ReadMarshalOperands(EntityHandle owner, int expected)
     {
@@ -182,7 +214,7 @@ internal sealed partial class AssemblyScanner
             case UnmanagedType.SafeArray:
                 if (blob.RemainingBytes != 0) result["SafeArraySubType"] = blob.ReadCompressedInteger();
                 // The remaining serialized type token describes a different
-                // operand; only the enum slot is selected here.
+                // operand; the Type operand has its own reader.
                 return result;
         }
         return blob.RemainingBytes == 0 ? result : null;

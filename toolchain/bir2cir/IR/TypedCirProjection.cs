@@ -1,6 +1,8 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using System.Globalization;
+using System.Runtime.InteropServices;
 using A = DotKt.Cir.AttributeArgument;
 
 // The physical projection consumes an owning lowering graph. No JSON objects or
@@ -51,9 +53,24 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
         Require(attribute.Attr), Require(attribute.ArgTypes), Require(attribute.Args).Select(ProjectAttributeArgument).ToArray(),
         attribute.AttrExternal.HasValue ? attribute.AttrExternal.Value : null, attribute.AttrAssembly.OrDefault(),
         attribute.MemberRef.HasValue ? ProjectMemberReference(attribute.MemberRef.Value) : null,
-        attribute.NamedArgs.HasValue ? attribute.NamedArgs.Value.Select(argument => new NamedAttributeArgument(
-            Require(argument.Kind), Require(argument.Name), Require(argument.Type),
-            ProjectAttributeArgument(Require(argument.Value)))).ToArray() : null), release);
+        attribute.NamedArgs.HasValue ? ProjectNamedAttributeArguments(attribute) : null), release);
+
+    static NamedAttributeArgument[] ProjectNamedAttributeArguments(BirAttribute attribute)
+    {
+        var arguments = attribute.NamedArgs.Value;
+        // CLR has one custom-marshaler type string. The explicit string takes precedence over
+        // MarshalTypeRef independently of the argument order. Leave the logical applications intact.
+        var explicitMarshalerName = attribute.MemberRef.OrDefault() is { } constructor &&
+            constructor.DeclaringType.OrDefault() is TypeNode.Fqn { Name: "System.Runtime.InteropServices.MarshalAsAttribute" } &&
+            NativePseudoAnnotation.IsFrameworkAssembly(constructor.Assembly.OrDefault()) &&
+            attribute.Args.OrEmpty() is [BirEnumValue { PhysicalValue.HasValue: true } code] &&
+            code.PhysicalValue.Value == ((int)UnmanagedType.CustomMarshaler).ToString(CultureInfo.InvariantCulture) &&
+            arguments.Any(argument => argument.Kind.OrDefault() == "field" && argument.Name.OrDefault() == "MarshalType");
+        return arguments.Where(argument => !(explicitMarshalerName && argument.Kind.OrDefault() == "field" &&
+                argument.Name.OrDefault() == "MarshalTypeRef"))
+            .Select(argument => new NamedAttributeArgument(Require(argument.Kind), Require(argument.Name), Require(argument.Type),
+                ProjectAttributeArgument(Require(argument.Value)))).ToArray();
+    }
 
     internal static A ProjectAttributeArgument(IBirAttributeValue value) => value switch
     {
