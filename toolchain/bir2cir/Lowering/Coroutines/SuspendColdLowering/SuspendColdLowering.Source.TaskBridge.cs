@@ -139,6 +139,8 @@ static partial class SuspendColdLowering
             CarryKotlinDeclarationMetadata(method);
             CarryOverrideMarkers(method);
             CarryPhysicalSlotFacts(method, false);
+            // The return-site carrier describes the Kotlin result, not the physical Task wrapper.
+            method.RetCtxFnType = _m.RetCtxFnType;
             if (TaskReturnNullableFlags(taskReturn) is { } flags) method.RetNullableFlags = flags;
             if (_resultNullableGeneric != null) method.NullableGenericRet = BirGraphValue.CopyType(_resultNullableGeneric);
             if (_companionReceiver.HasValue) method.CompanionReceiver = BirGraphValue.CopyType(_companionReceiver.Value);
