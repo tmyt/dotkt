@@ -39,6 +39,8 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     CheckRows(Slot("echoReceiver", 1), contexts: 0);
     CheckRows(Slot("echoReceiver", 0), contexts: 0);
     CheckRows(Slot("makeCtxFn", 0), contexts: 1);
+    Require(attributes.Slot(Slot("makeSuspendCtxFn", 0)) is { ContextCount: 1 },
+        "the Task bridge return slot lost the logical Kotlin result's context count");
     CheckRows(md.FieldDefinitions.Single(field => md.GetString(md.GetFieldDefinition(field).Name) == "fieldReceiver"), contexts: 0);
 
     static PackageFragment[] Fragments(string path)
@@ -53,6 +55,7 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     Check("echoReceiver", f => f.ValueParameter.Single().Type, receiver: true, contexts: 0);
     Check("echoReceiver", f => f.ReturnType, receiver: true, contexts: 0);
     Check("makeCtxFn", f => f.ReturnType, receiver: true, contexts: 1);
+    Check("makeSuspendCtxFn", f => f.ReturnType, receiver: false, contexts: 1);
     Check("evaluatePlain", f => f.ValueParameter.Single().Type, receiver: false, contexts: 1);
     Check("evaluateRecv", f => f.ValueParameter.Single().Type, receiver: true, contexts: 1);
     var (inheritedFragment, inherited) = Fragments(inheritedKlib)
