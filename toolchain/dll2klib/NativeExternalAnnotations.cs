@@ -7,6 +7,8 @@ internal sealed partial class AssemblyScanner
 {
     private SourceAnnotation ReadExternalAnnotation(CustomAttributeHandleCollection attributes, SourceExternalAnnotationRow row)
     {
+        if (row.PseudoResidualArgument is not null)
+            throw new InvalidDataException("a CustomAttribute row cannot carry a pseudo-attribute residual");
         var occurrence = 0;
         foreach (var handle in attributes)
         {

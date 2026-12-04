@@ -50,7 +50,7 @@ internal static class DeclarationAnnotationInspector
             return md.GetBlobReader(row.Value);
         }
         var blob = AttributeBlob(owner, attribute);
-        Check(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == local && blob.ReadUInt16() == 2 &&
+        Check(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == local && blob.ReadInt32() == 1 && blob.ReadUInt16() == 2 &&
             blob.ReadByte() == 0x53 && blob.ReadByte() == 0x50 && blob.ReadSerializedString() == "Field" &&
             System.Reflection.Metadata.TypeName.Parse(blob.ReadSerializedString()!).FullName == "System.Uri" &&
             blob.ReadByte() == 0x54 && blob.ReadByte() == 0x1d && blob.ReadByte() == 0x50 && blob.ReadSerializedString() == "Types" &&
@@ -91,6 +91,13 @@ internal static class DeclarationAnnotationInspector
         Check(records.Where(record => record.DeclarationId is { } id && nativeOnly.Contains(id) || record.Classifier is { PackageName: Package,
                     Name: "ImportedClrTypeSlots" }).SelectMany(record => record.Sites).All(site => site.Annotations.Length == 0),
             "recoverable imported Type operands were duplicated in the Kotlin annotation carrier");
+        var conflictId = attributes.DeclarationIdentity(Method("marshalNameWins"))!.Id;
+        var residuals = records.Where(record => record.DeclarationId == conflictId)
+            .SelectMany(record => record.Sites).SelectMany(site => site.NativeExternal ?? [])
+            .Where(row => row.Type == marshal).Select(row => row.PseudoResidualArgument).ToArray();
+        Check(residuals.Length == 2 && residuals.All(argument =>
+                argument is { Name: "MarshalTypeRef", Value: SourceAnnotationValue.ClassValue }),
+            "only the losing class literal belongs in the custom-marshaler Kotlin metadata");
 
         var (fragment, klass) = FindClassInKlib(klib, local);
         string Name(int id) => fragment.Strings.String[id];
@@ -817,9 +824,7 @@ internal static class DeclarationAnnotationInspector
         CheckCustomDescriptor(customField.GetMarshallingDescriptor(), "記号🙂");
         foreach (var row in Parameters("NativePseudoSite", "annotateCustomMarshaler"))
             CheckCustomDescriptor(row.GetMarshallingDescriptor(), "");
-        var conflictId = attributes.DeclarationIdentity(md.MethodDefinitions.Single(handle =>
-            md.StringComparer.Equals(md.GetMethodDefinition(handle).Name, "marshalNameWins")))!.Id;
-        Check(!sourceRecords.Where(record => record.DeclarationId != conflictId).SelectMany(record => record.Sites).SelectMany(site => site.Annotations).Any(annotation =>
+        Check(!sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations).Any(annotation =>
             annotation.Classifier.Name is "SerializableAttribute" or "NonSerializedAttribute" or "SpecialNameAttribute" or "InAttribute" or
                 "MethodImplAttribute" or "MarshalAsAttribute"), "CLR pseudo-attribute values were duplicated in Kotlin metadata");
         var duplicateValues = sourceRecords.SelectMany(record => record.Sites).SelectMany(site => site.Annotations)

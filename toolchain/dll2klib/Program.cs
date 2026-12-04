@@ -1949,7 +1949,12 @@ internal sealed partial class AssemblyScanner : IDisposable
                     if (annotationSlots is not null)
                         for (var i = 0; i < parameters.Count; i++)
                             if (annotationSlots[i].Element == NativeAnnotationValues.ClassToken)
-                                parameters[i].Type = ClassLiteralAnnotationType(names, annotationSlots[i].Array);
+                            {
+                                var parameter = parameters[i];
+                                parameter.Type = ClassLiteralAnnotationType(names, annotationSlots[i].Array);
+                                if (annotationSlots[i].Array && parameter.VarargElementType is not null)
+                                    parameter.VarargElementType = parameter.Type.Argument.Single().Type.Clone();
+                            }
                     AddBooleanAnnotationArgument(nativeBinding, names, "annotationOnly", true);
                 }
                 foreach (var named in namedArgumentsForConstructor)

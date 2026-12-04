@@ -15,12 +15,19 @@ public sealed class NativeAnnotationArgumentsAttribute(AnnotationChoice choice) 
     public byte[] Bytes { get; set; } = [];
 }
 
-[AttributeUsage(AttributeTargets.Class)]
-public sealed class NativeClassSlotsAttribute(Type fixedType) : Attribute
+public abstract class NativeClassSlotsBaseAttribute : Attribute
 {
+    public object[] Types { get; set; } = [];
+}
+
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class NativeClassSlotsAttribute(Type fixedType, int mode = 1) : NativeClassSlotsBaseAttribute
+{
+    public NativeClassSlotsAttribute(AnnotationChoice choice, int mode = 2) : this(typeof(AnnotationChoice), mode) { }
     public Type FixedType { get; } = fixedType;
+    public int Mode { get; } = mode;
     public Type? Field;
-    public Type[] Types { get; set; } = [];
+    public new Type[] Types { get; set; } = [];
 }
 
 public static class NativeClassLiteralProbe

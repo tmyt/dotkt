@@ -38,9 +38,12 @@ static partial class DefaultArgSplice
         {
             if (attribute.Args.OrDefault() is not { } arguments || !arguments.Any(arg => arg is BirDefaultArgument)) return;
             var signature = attribute.ArgTypes.Value;
-            var name = ((TypeNode.Fqn)attribute.Attr.Value).Name;
-            var defaults = refs.KotlinDefaultValuesFor(name, ReferenceMetadataReader.CtorKeyName, signature.Length,
-                ReferenceMetadataIndex.SignatureKeyOf(signature), ReferenceMetadataIndex.SignatureKeyOf(signature, relaxed: true));
+            var attributeOwner = (TypeNode.Fqn)attribute.Attr.Value;
+            var name = attributeOwner.Name;
+            var defaults = attribute.ConstructorNativeKey.OrDefault() is { } key
+                ? refs.DefaultValuesForNativeConstructor(attributeOwner, key)
+                : refs.KotlinDefaultValuesFor(name, ReferenceMetadataReader.CtorKeyName, signature.Length,
+                    ReferenceMetadataIndex.SignatureKeyOf(signature), ReferenceMetadataIndex.SignatureKeyOf(signature, relaxed: true));
             for (var i = 0; i < arguments.Length; i++)
                 if (arguments[i] is BirDefaultArgument)
                     arguments[i] = defaults != null && defaults.TryGetValue(i, out var expression)

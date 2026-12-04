@@ -159,6 +159,10 @@ internal object SourceMetadataJson {
             }
             sb.append(']')
         }
+        value.pseudoResidualArgument?.let { child ->
+            sb.append(",\"pseudoResidualArgument\":")
+            writeSourceAnnotationArgument(child, sb)
+        }
         sb.append('}')
     }
 

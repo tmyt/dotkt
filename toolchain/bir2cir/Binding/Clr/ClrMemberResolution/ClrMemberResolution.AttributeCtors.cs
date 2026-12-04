@@ -95,21 +95,20 @@ static partial class ClrMemberResolution
     internal static Type AnnotationNamedMemberType(Type owner, string name, bool field)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        Type result = null;
         for (var current = owner; current != null; current = current.BaseType)
         {
             var candidates = field
-                ? current.GetFields(flags).Where(member => member.Name == name).Select(member => member.FieldType)
+                ? current.GetFields(flags).Where(member => member.Name == name && !member.IsInitOnly && !member.IsLiteral)
+                    .Select(member => member.FieldType)
                 : current.GetProperties(flags).Where(member => member.Name == name &&
                     member.SetMethod is { IsPublic: true, IsStatic: false } && member.GetIndexParameters().Length == 0)
                     .Select(member => member.PropertyType);
-            foreach (var type in candidates)
-            {
-                if (result != null) return null;
-                result = type;
-            }
+            // The projected application names the most-derived exposed member. An overridden or hidden
+            // declaration in a base type is not a second candidate for that selected slot.
+            var slots = candidates.Take(2).ToArray();
+            if (slots.Length != 0) return slots is [var result] ? result : null;
         }
-        return result;
+        return null;
     }
 
     // Compiler-authored framework attributes declare their complete fixed signature against the

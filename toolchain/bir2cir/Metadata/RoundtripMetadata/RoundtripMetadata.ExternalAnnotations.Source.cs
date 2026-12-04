@@ -9,13 +9,13 @@ using Kind = DotKt.Bir.NativePseudoAnnotation.Kind;
 
 static partial class RoundtripMetadata
 {
-    static (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute)[] ExternalApplications(
+    static (SourceExternalAnnotationRow Row, SourceAnnotation Annotation, bool CustomAttribute, string[] Optional)[] ExternalApplications(
         BirAttribute[] attributes, HandleKind owner, ReferenceMetadataIndex references,
         Func<TypeNode, NativeAnnotationValues.Slot> slot, Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken,
         BirFunctionDeclaration method = null, bool explicitLayout = false)
     {
         if (references == null) return [];
-        var result = new List<(SourceExternalAnnotationRow, SourceAnnotation, bool)>();
+        var result = new List<(SourceExternalAnnotationRow, SourceAnnotation, bool, string[])>();
         foreach (var group in attributes.Where(attribute => attribute.AttrExternal.OrDefault() &&
             attribute.MemberRef.OrDefault()?.DeclaringType.OrDefault() is TypeNode.Fqn)
             .GroupBy(attribute => (attribute.MemberRef.Value.Assembly.Value,
@@ -23,7 +23,7 @@ static partial class RoundtripMetadata
         {
             var pseudo = NativePseudoAnnotation.Of(owner, group.Key.Item2);
             if (pseudo.Storage != Kind.CustomAttribute && group.Skip(1).Any()) continue;
-            var proven = new List<(SourceExternalAnnotationRow, SourceAnnotation, bool)>();
+            var proven = new List<(SourceExternalAnnotationRow, SourceAnnotation, bool, string[])>();
             foreach (var attribute in group)
             {
                 var constructor = references.BoundAttributeConstructor(attribute);
@@ -45,11 +45,19 @@ static partial class RoundtripMetadata
                     proven.Clear();
                     break;
                 }
+                // Custom marshaling writes one type string. When both selectors were written, retain only
+                // the losing source literal; the effective string and other operands come from FieldMarshal.
+                var residual = pseudo.Storage == Kind.Marshal && arguments.Any(argument => argument.Name == "MarshalType")
+                    ? arguments.SingleOrDefault(argument => argument.Name == "MarshalTypeRef") : null;
                 var row = new SourceExternalAnnotationRow(declaring.Assembly.FullName, declaring.FullName, proven.Count,
                     PseudoParameterless: pseudo.Storage == Kind.MethodImpl && arguments.Length == 0 ? true : null,
                     PseudoArgumentOrder: pseudo.Storage != Kind.CustomAttribute && attribute.NamedArgs.OrEmpty().Length != 0
-                        ? arguments.Select(argument => argument.Name).ToArray() : null);
-                proven.Add((row, new(ExternalClassifier(declaring), arguments), pseudo.Storage == Kind.CustomAttribute));
+                        ? arguments.Select(argument => argument.Name).ToArray() : null,
+                    PseudoResidualArgument: residual);
+                var standard = pseudo.Storage == Kind.CustomAttribute;
+                var optional = standard ? constructor.GetParameters()
+                    .Where(parameter => parameter.IsOptional && parameter.HasDefaultValue).Select(parameter => parameter.Name).ToArray() : [];
+                proven.Add((row, new(ExternalClassifier(declaring), arguments), standard, optional));
             }
             result.AddRange(proven);
         }
@@ -126,9 +134,6 @@ static partial class RoundtripMetadata
             };
             if (value is not int known || !pseudo.ValidNamedIntegral(name, known)) return false;
         }
-        // Both custom-marshaler type selectors share one physical string. When both were supplied,
-        // the selected string does not recover the overridden source class literal.
-        if (seen.Contains("MarshalType") && seen.Contains("MarshalTypeRef")) return false;
         if (seen.Contains("SafeArrayUserDefinedSubType") && !seen.Contains("SafeArraySubType")) return false;
         return !seen.Contains("MarshalCookie") || seen.Contains("MarshalType") || seen.Contains("MarshalTypeRef");
 

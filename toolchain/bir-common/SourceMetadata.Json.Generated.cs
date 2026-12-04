@@ -359,6 +359,7 @@ public static class SourceMetadataJson
         int occurrence = default;
         bool? pseudoParameterless = default;
         string[]? pseudoArgumentOrder = default;
+        SourceAnnotationArgument? pseudoResidualArgument = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -386,12 +387,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 16UL);
                     pseudoArgumentOrder = ReadArray(ref reader, ReadString);
                     break;
+                case "pseudoResidualArgument":
+                    Seen(ref seen, 32UL);
+                    pseudoResidualArgument = ReadSourceAnnotationArgument(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 7UL) != 7UL) throw new FormatException();
-        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless, pseudoArgumentOrder);
+        return new SourceExternalAnnotationRow(assembly!, type!, occurrence, pseudoParameterless, pseudoArgumentOrder, pseudoResidualArgument);
     }
 
     private static void WriteSourceExternalAnnotationRow(Utf8JsonWriter writer, SourceExternalAnnotationRow value)
@@ -417,6 +422,11 @@ public static class SourceMetadataJson
                 writer.WriteStringValue(item);
             }
             writer.WriteEndArray();
+        }
+        if (value.PseudoResidualArgument is { } pseudoResidualArgument)
+        {
+            writer.WritePropertyName("pseudoResidualArgument");
+            WriteSourceAnnotationArgument(writer, pseudoResidualArgument);
         }
         writer.WriteEndObject();
     }

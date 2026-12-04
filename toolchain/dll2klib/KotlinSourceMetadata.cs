@@ -258,15 +258,15 @@ internal sealed class KotlinSourceMetadata
             if ((uint)position >= (uint)restored.Length || position <= previousPosition || order[position] == -1)
                 throw new InvalidDataException("invalid native annotation argument order position");
             var annotation = restored[position];
-            if (permutation.Indices.Length != annotation.Arguments.Length)
+            if (permutation.Indices.Length > annotation.Arguments.Length)
                 throw new InvalidDataException("native annotation argument order does not describe the CLR row");
             var arguments = new SourceAnnotationArgument[permutation.Indices.Length];
-            var seen = new bool[arguments.Length];
+            var seen = new bool[annotation.Arguments.Length];
             for (var i = 0; i < arguments.Length; i++)
             {
                 var index = permutation.Indices[i];
-                if ((uint)index >= (uint)arguments.Length || seen[index])
-                    throw new InvalidDataException("invalid native annotation argument permutation");
+                if ((uint)index >= (uint)seen.Length || seen[index])
+                    throw new InvalidDataException("invalid native annotation argument selection");
                 arguments[i] = annotation.Arguments[index];
                 seen[index] = true;
             }
