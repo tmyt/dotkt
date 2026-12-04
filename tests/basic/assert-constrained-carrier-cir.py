@@ -23,7 +23,7 @@ with open(sys.argv[2], encoding="utf-8") as stream:
 owner = next(t for t in cir["types"] if t["name"] == "OwnerBoundSink")
 carrier = next(t for t in cir["types"] if t["name"] == "OwnerBoundSink$star")
 source_owner = next(t for t in bir["types"] if t["name"] == "OwnerBoundSink")
-members = member_payloads(owner["methods"], os.environ["METADATA_INSPECTOR_DLL"])
+members = member_payloads(owner, os.environ["METADATA_INSPECTOR_DLL"])
 for name in ("render", "echo", "withCallback", "transitive", "update", "fail", "record"):
     original = next(m for m in source_owner["methods"] if m["name"] == name)
     source = next(m for m in owner["methods"] if m["name"] == name)

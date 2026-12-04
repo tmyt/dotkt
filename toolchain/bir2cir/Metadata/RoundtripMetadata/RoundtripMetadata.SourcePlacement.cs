@@ -64,14 +64,18 @@ static partial class RoundtripMetadata
         return placement;
     }
 
+    // A body copy can still need the physical-value decision, but is not the
+    // exact externally selectable MethodDef on which the plan was placed.
+    internal sealed record InvocationPlanPlacement(MemberInvocationPlan Plan, bool Publish = true, bool Coerce = true);
+
     internal static void StampProjectedMethod(BirFunctionDeclaration method, ProjectedMethodPlan plan)
-        => method.RoundtripInvocationPlan = new MemberInvocationPlan.Method(
+        => method.RoundtripInvocationPlan = new(new MemberInvocationPlan.Method(
             plan.Facets.Select(f => new MemberPlanFacet(f.OwnerIndex, f.Bound, f.NativeArgument)).ToArray(),
-            plan.AddressOperands, plan.NativeIndices, plan.ReferenceIndices, plan.RepresentationDeclaration);
+            plan.AddressOperands, plan.NativeIndices, plan.ReferenceIndices, plan.RepresentationDeclaration));
 
     internal static void StampProjectedConstructor(BirFunctionDeclaration factory, ProjectedConstructorPlan plan)
-        => factory.RoundtripInvocationPlan = new MemberInvocationPlan.Factory(plan.PrimaryArity, plan.Captured,
-            plan.Facets.Select(f => new MemberPlanFacet(f.Primary, f.Bound, f.NativeArgument)).ToArray());
+        => factory.RoundtripInvocationPlan = new(new MemberInvocationPlan.Factory(plan.PrimaryArity, plan.Captured,
+            plan.Facets.Select(f => new MemberPlanFacet(f.Primary, f.Bound, f.NativeArgument)).ToArray()));
 
     internal static void StampExtensionCore(BirFunctionDeclaration wrapper, string core)
         => PropertyPlacement(wrapper).ExtensionCore = core;

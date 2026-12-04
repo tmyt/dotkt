@@ -62,7 +62,9 @@ static partial class RoundtripMetadata
                 ExtensionCore: placement?.ExtensionCore.OrDefault(),
                 InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link
                     ? new(link.Inner.Value, link.Declaration.Value, link.TypeArgs.Value) : null,
-                InvocationPlan: method.RoundtripInvocationPlan);
+                InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null);
+            if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
+                MemberInvocationCodec.ValidateAddressOperands(plan, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray());
             method.Attrs = Add(method.Attrs, MemberAttribute(MemberMetadataTarget.Method, facts, arity,
                 new(method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, physicalOwnerArity, method.Static.OrDefault())));
         }

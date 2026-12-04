@@ -352,6 +352,8 @@ internal sealed class MetadataAttributes
             var arity = identity?.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count;
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
             var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle));
+            if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
+                MemberInvocationCodec.ValidateAddressOperands(plan, NativeSignatureReader.Declaration(_md, handle).ParameterTypes);
 
             // Keep source association and logical result as the resolved facts of
             // this MethodDef; neither selects another CLR member or its binder.

@@ -64,12 +64,20 @@ def type_payloads(attributes, inspector):
 
 def member_payloads(owner, inspector=None, *, methods=None):
     """Read composed member facts in the exact declaring physical frame."""
-    requests, owners = [], []
-    prefix = "DotKt.Runtime.CompilerServices."
     if methods is None:
         methods = owner.get("methods", [])
-    owner_arity = len(owner.get("capturedTypeParams", [])) + len(owner.get("typeParams", []))
-    for method in methods:
+    return _member_payloads(((method, owner) for method in methods), inspector)
+
+
+def member_payloads_in_owners(owners, inspector=None):
+    """Batch multiple owners without flattening away each declaring frame."""
+    return _member_payloads(((method, owner) for owner in owners for method in owner.get("methods", [])), inspector)
+
+
+def _member_payloads(sites, inspector):
+    requests, owners = [], []
+    prefix = "DotKt.Runtime.CompilerServices."
+    for method, owner in sites:
         attributes = method.get("attrs", [])
         members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinMemberMetadataAttribute"]
         if not members:
@@ -83,6 +91,7 @@ def member_payloads(owner, inspector=None, *, methods=None):
         if identities:
             codec, content = identities[0]["args"]
             identity = [codec["value"], content["bytes"]]
+        owner_arity = len(owner.get("capturedTypeParams", [])) + len(owner.get("typeParams", []))
         request.extend((identity, [len(method.get("params", [])), owner_arity, method.get("static", False)]))
         owners.append(id(method))
         requests.append(request)

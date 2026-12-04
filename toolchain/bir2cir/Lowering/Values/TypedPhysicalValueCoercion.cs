@@ -318,7 +318,8 @@ static partial class TypedPhysicalValueCoercion
         {
             var scope = Scope.Frame(method.Params.OrEmpty(), method.Body.OrEmpty().Cast<BirGraphValue>(), owner, method.Ret.OrDefault(),
                 ownerFrame, method.TypeParams.OrEmpty());
-            scope.ProjectedCallable = method.HasProjectedAddressFrame || method.RoundtripInvocationPlan is MemberInvocationPlan.Method;
+            scope.ProjectedCallable = method.HasProjectedAddressFrame ||
+                method.RoundtripInvocationPlan is { Coerce: true, Plan: MemberInvocationPlan.Method };
             var arrayResult = MayHoldArray(scope.Return, index);
             var callbackResult = Underlying(scope.Return) as TypeNode.Fn;
             if ((arrayResult || callbackResult is { Suspend: false } && MayHoldArray(callbackResult.Ret, index)) &&

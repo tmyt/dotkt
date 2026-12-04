@@ -51,7 +51,10 @@ static partial class RoundtripMetadata
                     method.RetKotlinType = default;
                     method.SuspendResult = default;
                     method.ExistentialInnerConstructorFactory = default;
-                    method.RoundtripInvocationPlan = null;
+                    // Preserve the runtime-header policy on the local decision
+                    // without consuming the plan before the last local reader.
+                    if (method.RoundtripInvocationPlan is { } plan)
+                        method.RoundtripInvocationPlan = plan with { Coerce = false };
                     method.KotlinPropertyAccessorCarrier = default;
                     // An authored suspend key preserves a mods object made
                     // empty by DropModifier, regardless of the scalar's value.

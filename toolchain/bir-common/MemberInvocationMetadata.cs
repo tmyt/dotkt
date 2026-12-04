@@ -49,6 +49,8 @@ internal static class MemberInvocationCodec
                 CheckIndices(method.Addresses, physical.OperandCount);
                 CheckIndices(method.NativeArguments, primary);
                 CheckIndices(method.ReferenceArguments, primary);
+                if (method.ReferenceArguments.Except(method.NativeArguments).Any())
+                    throw new FormatException("projected reference witnesses require corresponding native arguments");
                 CheckFacets(method.Facets, primary, physical.MethodArity, physical.OwnerArity);
                 break;
             case MemberInvocationPlan.Factory factory:
@@ -57,9 +59,21 @@ internal static class MemberInvocationCodec
                     throw new FormatException("invalid projected factory frame");
                 // Factory bounds use the constructed type's owner frame. The
                 // static MethodDef has the same primaries as generic arguments.
-                CheckFacets(factory.Facets, factory.Primary, physical.MethodArity, factory.Primary);
+                CheckFacets(factory.Facets, factory.Primary, 0, factory.Primary);
                 break;
             default: throw new FormatException("unknown invocation plan");
+        }
+    }
+
+    internal static void ValidateAddressOperands(MemberInvocationPlan.Method plan, IReadOnlyList<TypeNode> operands)
+    {
+        foreach (var index in plan.Addresses)
+        {
+            if ((uint)index >= (uint)operands.Count) throw new FormatException("invalid projected address operand index");
+            var operand = operands[index];
+            while (operand is TypeNode.Mod modifier) operand = modifier.Of;
+            if (operand is not TypeNode.ByRef)
+                throw new FormatException("projected address operand is not a managed reference");
         }
     }
 
