@@ -232,8 +232,9 @@ internal static class DeclarationAnnotationInspector
             Classifier(unlinkedFragment, annotation.Id) == Package + ".ImportedClassTokens");
         Check(Classifier(unlinkedFragment, unlinked.Argument.Single(arg => Name(unlinkedFragment, arg.NameId) == "single").Value.ClassId)
                 == "kotlin.collections.List" &&
-            Classifier(unlinkedFragment, unlinked.Argument.Single(arg => Name(unlinkedFragment, arg.NameId) == "many")
-                .Value.ArrayElement.Single().ClassId) == "System.Collections.Generic.List",
+            unlinked.Argument.Single(arg => Name(unlinkedFragment, arg.NameId) == "many").Value.ArrayElement
+                .Select(value => Classifier(unlinkedFragment, value.ClassId))
+                .SequenceEqual(new[] { "System.Collections.Generic.List", "InheritedGenericOwners.GenericBridge" }),
             "KLIB lost source class literals whose CLR tokens lack a declaration link");
         var (externalTokenFragment, externalTokenClass) = ClassInKlib("ExternalClassTokenAnnotationSite");
         var externalTokens = externalTokenClass.ClassAnnotation.Single(annotation =>
@@ -579,6 +580,20 @@ internal static class DeclarationAnnotationInspector
                 "CLR classifier identity did not identify the original linked generic declaration");
         }
         Check(classToken.ReadUInt16() == 0 && classToken.RemainingBytes == 0, "unexpected CLR named arguments for class tokens");
+        var unlinkedRow = md.GetCustomAttributes(Find("UnlinkedClassTokenAnnotationSite"))
+            .Single(row => AttributeName(row) == "ImportedClassTokens");
+        var unlinkedToken = md.GetBlobReader(md.GetCustomAttribute(unlinkedRow).Value);
+        Check(unlinkedToken.ReadUInt16() == 1 && unlinkedToken.ReadSerializationTypeCode() == SerializationTypeCode.Type &&
+            System.Reflection.Metadata.TypeName.Parse(unlinkedToken.ReadSerializedString()!).FullName ==
+                "DotKt.Runtime.CompilerServices.ListLiteral" && unlinkedToken.ReadInt32() == 2 &&
+            unlinkedToken.ReadSerializationTypeCode() == SerializationTypeCode.Type &&
+            System.Reflection.Metadata.TypeName.Parse(unlinkedToken.ReadSerializedString()!) is {
+                FullName: "System.Collections.Generic.List`1", AssemblyName: not null } &&
+            unlinkedToken.ReadSerializationTypeCode() == SerializationTypeCode.Type &&
+            System.Reflection.Metadata.TypeName.Parse(unlinkedToken.ReadSerializedString()!) is {
+                FullName: "InheritedGenericOwners.GenericBridge`1", AssemblyName.Name: "RoundtripPropertySlot" } &&
+            unlinkedToken.ReadUInt16() == 0 && unlinkedToken.RemainingBytes == 0,
+            "CLR annotation did not preserve the Kotlin collection literal and exact open CLR definitions");
         var externalTokenRow = md.GetCustomAttributes(Find("ExternalClassTokenAnnotationSite"))
             .Single(row => AttributeName(row) == "ImportedClassTokens");
         var externalToken = md.GetBlobReader(md.GetCustomAttribute(externalTokenRow).Value);

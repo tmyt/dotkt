@@ -1623,6 +1623,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return ProbeNetType(fqn, genericArity);
     }
 
+    internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source, string assembly)
+    {
+        if (ResolveRefTypeIn(source.Name, assembly) is not { IsGenericTypeDefinition: true } definition)
+            throw new InvalidOperationException($"Open CLR class literal '{source.Name}' does not identify a definition in '{assembly}'");
+        return new TypeNode.Fqn(ReferenceMetadataReader.ExactPhysicalMetadataName(definition)) {
+            Assembly = definition.Assembly.GetName().Name,
+            Classifier = source.Classifier,
+        };
+    }
+
     // A projected generic whose Kotlin classifier is a trusted @ClrTypeAlias is physically just as external as a
     // classifier authored directly in a CLR assembly: the already-emitted aliased TypeDef cannot implement a DotKt
     // existential carrier. Resolve that physical definition here while keeping ordinary DotKt-authored generics on

@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
 - Preserve context function types on `@ClrField` declarations across DLLs (#2214).
 - Preserve whitespace in CLR type names when calling companions across DLLs (#2237).
 - Consolidate projected invocation plans and exact inner-constructor links into member metadata without changing CLR calls or Kotlin imports (#2228).
@@ -15,6 +16,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve retained Kotlin declaration annotations across DLL imports, including deprecation, opt-in, DSL markers, and annotations used by compiler plugins; emit representable CLR attributes at their actual sites (#2176).
 - CLR types with a declared default indexed property use that property for Kotlin bracket access; other indexed properties retain their named CLR accessors (#2178).
 - Preserve read-only top-level `@ClrField` properties across DLLs (#2184).
+- Preserve context function types returned by suspend declarations across DLLs (#2219).
 - Close Kotlin slot types with their declared interface arguments when importing explicit CLR implementations (#2218).
 
 ## 0.9.37 (2026-12-02)

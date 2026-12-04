@@ -449,7 +449,7 @@ sealed class Pipeline
                     captured[index], collectionInputs.Helpers.Bind);
                 captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)EnumEntriesLowering.Apply(
                     captured[index], refs, collectionInputs.Helpers.Bind);
-                captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers);
+                captured[index] = ReflectedKotlinType.Apply(captured[index], collectionInputs.Helpers, refs);
                 captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)ObjectSlotRename.Apply(captured[index]);
                 // Representation-independent failure intrinsics must also be resolved in
                 // the body frozen for local splicing and DLL consumers.

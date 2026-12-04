@@ -1537,6 +1537,9 @@ physical interface name. A reified `T::class` for the same declaration yields th
 uses the declaration, not its implementation interface. A local class has no qualified name and an anonymous
 object has no simple name either. A subclass still reports its own class; classifier metadata is never inherited.
 
+An imported native generic's class literal identifies its open CLR definition in the selected reference assembly,
+in ordinary expressions and in annotations. The value representation of a star-projected instance is unrelated.
+
 Collection class literals identify Kotlin declarations, even when those declarations share CLR storage.
 For example, `List::class`, `Set::class`, `Map::class` and `Any::class` are four distinct keys.
 The classifier returned by `typeOf<Map<String, Int>>()` is the same key as `Map::class`; this also holds

@@ -1267,7 +1267,8 @@
     },
     "birClassReference": {
       "type": "object", "x-dotkt-model": { "name": "BirClassReference", "domain": "birCore", "role": "expression", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "kotlinClassifierRef": { "type": "boolean" }, "definitionToken": { "type": "boolean" } } },
-      "properties": { "k": { "const": "classRef" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "reifiedLiteral": { "type": "boolean" } },
+      "properties": { "k": { "const": "classRef" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "reifiedLiteral": { "type": "boolean" },
+        "declaringAssembly": { "type": "string", "minLength": 1, "$comment": "BIR-only reference scope of the selected imported CLR generic classifier, as projected into KLIB." } },
       "required": ["k", "type"], "additionalProperties": false
     },
     "birReflectedType": {

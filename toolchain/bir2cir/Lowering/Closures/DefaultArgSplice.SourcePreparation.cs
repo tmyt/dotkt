@@ -28,7 +28,7 @@ static partial class DefaultArgSplice
                 {
                     expansion.ExpandAttribute(annotation);
                     // Attribute defaults are values too, but do not enter the executable body pass.
-                    annotation.Visit(child => { if (child is BirClassReference literal) ReflectedKotlinType.BindKnownLiteral(literal); });
+                    annotation.Visit(child => { if (child is BirClassReference literal) ReflectedKotlinType.BindKnownLiteral(literal, refs); });
                     return;
                 }
                 context = ContextFor(node, context);

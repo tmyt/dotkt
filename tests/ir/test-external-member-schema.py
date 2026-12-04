@@ -56,4 +56,12 @@ ordinary["ownerType"] = json.dumps(owner)
 assert errors(ordinary), "ordinary owner strings must still fail"
 ordinary["ownerType"] = native_array
 assert errors(ordinary), "physical foreign types must not become ordinary BIR types"
-print("external member schema: frozen typed payload, exact placement, malformed current inputs and lexical isolation OK")
+
+class_ref = {"k": "classRef", "type": owner, "declaringAssembly": "Foreign"}
+assert not errors(class_ref), errors(class_ref)
+assert errors(class_ref, "cir"), "the class literal's reference scope must be consumed before CIR"
+assert errors(dict(call, declaringAssembly="Foreign")), "the class literal scope must not apply to other BIR nodes"
+for scope in ("", None, 1, owner):
+    assert errors(dict(class_ref, declaringAssembly=scope)), scope
+
+print("external declaration schema: typed member payloads and class literal scopes enforce exact placement and shape")

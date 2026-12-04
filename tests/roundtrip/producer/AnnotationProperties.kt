@@ -114,7 +114,8 @@ class GenericTokenOuter<T> {
         GenericToken::class, GenericTokenOuter.Nested::class, GenericTokenOuter.Captured::class])
 class NativeClassTokenAnnotationSite
 
-@ImportedClassTokens(kotlin.collections.List::class, [System.Collections.Generic.List::class])
+@ImportedClassTokens(kotlin.collections.List::class,
+    [System.Collections.Generic.List::class, InheritedGenericOwners.GenericBridge::class])
 class UnlinkedClassTokenAnnotationSite
 
 @ImportedClassTokens(System.Globalization.CultureInfo::class,
