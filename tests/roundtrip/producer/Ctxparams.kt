@@ -73,7 +73,9 @@ fun evaluateRecv(f: context(Boxy) Boxy.() -> Int): Int = with(Boxy(10)) { Boxy(3
 
 class ContextFieldSlots {
     val callbackProperty: context(Scale) () -> Int = { contextOf<Scale>().factor }
-    @ClrField val callbackField: context(Scale) () -> Int = { contextOf<Scale>().factor + 1 }
+    @ClrField var callbackField: context(Scale) () -> Int = { contextOf<Scale>().factor + 1 }
+    @ClrField val explicitField: context(Scale) (Boxy) -> Int = { value -> contextOf<Scale>().factor + value.v }
+        get(): context(Scale, Boxy) () -> Int = field
 
     companion {
         @ClrField val staticCallback: context(Scale) () -> Int = { contextOf<Scale>().factor + 2 }
@@ -83,6 +85,8 @@ class ContextFieldSlots {
 @ClrField val topContextField: context(Scale, Boxy) () -> Int = {
     contextOf<Scale>().factor * 10 + contextOf<Boxy>().v
 }
+
+@ClrField companion val ContextFieldSlots.relocatedContextField: context(Scale) () -> Int = { contextOf<Scale>().factor + 3 }
 
 context(s: Scale)
 val gauge: Int get() = s.factor * 3

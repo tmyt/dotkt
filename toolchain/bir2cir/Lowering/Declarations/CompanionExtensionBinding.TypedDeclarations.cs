@@ -102,6 +102,14 @@ static partial class CompanionExtensionBinding
         parts.Getter = Accessor(name, "get", visibility, new IBirStatement[] {
             new BirReturn { Value = OptionalField<IBirExpression>.Of(read) },
         }, Array.Empty<BirParameter>(), BirGraphValue.CopyType(type));
+        // The property type now projects from the accessor, not the private storage.
+        var contextCount = field.CtxFnType;
+        field.CtxFnType = default;
+        if (contextCount.HasValue)
+        {
+            parts.Getter.RetCtxFnType = contextCount;
+            parts.Getter.RetKotlinType = field.KotlinType;
+        }
         CallableVisibilityLowering.Copy(field, parts.Getter);
         if (field.CompanionGetterExplicitClrName.HasValue) parts.Getter.ExplicitClrName = field.CompanionGetterExplicitClrName;
         if (field.CompanionGetterDeclarationId.HasValue)
@@ -121,6 +129,11 @@ static partial class CompanionExtensionBinding
             } },
         }, new[] { new BirParameter { Name = "value", Type = BirGraphValue.CopyType(type) } }, new TypeNode.Fqn("kotlin.Unit"));
         if (parts.Setter != null) {
+            if (contextCount.HasValue)
+            {
+                parts.Setter.Params.Value[0].CtxFnType = contextCount;
+                parts.Setter.Params.Value[0].KotlinType = field.KotlinType;
+            }
             if (field.CompanionSetterExplicitClrName.HasValue) parts.Setter.ExplicitClrName = field.CompanionSetterExplicitClrName;
             if (field.CompanionSetterDeclarationId.HasValue) { parts.Setter.DeclarationId = field.CompanionSetterDeclarationId; parts.Setter.DeclarationSourceName = name; }
             CallableVisibilityLowering.Copy(field, parts.Setter, setterVisibility);

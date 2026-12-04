@@ -2563,10 +2563,10 @@ internal fun BirEmitter.ctxFnCountFor(p: IrValueParameter): Int {
 }
 
 private fun BirEmitter.propertyContextFunctionCount(prop: IrProperty): Int =
-	kotc.frontend.ClrContextFnTypes.returnContextCountAt(sourcePathOf(prop), prop.startOffset, prop.endOffset)
+	kotc.frontend.ClrContextFnTypes.propertyContextCountAt(sourcePathOf(prop), prop.startOffset, prop.endOffset)
 
 internal fun BirEmitter.fieldContextFunctionCount(prop: IrProperty): Int? =
-	if (isClrField(prop)) propertyContextFunctionCount(prop).takeIf { it > 0 } else null
+	if (isClrField(prop) && !prop.isDelegated) propertyContextFunctionCount(prop).takeIf { it > 0 } else null
 
 /** The return-position twin of [ctxFnCountFor], for a declaration whose return type is a
  *  context function type (`fun make(): context(A) B.() -> C`, and a property accessor's restored type). A property

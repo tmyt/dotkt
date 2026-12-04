@@ -189,6 +189,7 @@ import roundtrip.ctxparams.pairFns
 import roundtrip.ctxparams.flushA
 import roundtrip.ctxparams.GenHolder
 import roundtrip.ctxparams.ContextFieldSlots
+import roundtrip.ctxparams.relocatedContextField
 import roundtrip.ctxparams.topContextField
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert
@@ -339,10 +340,15 @@ class KotlinApiShapeRoundtripTests {
         with(Scale(7)) { ClassicAssert.AreEqual(37, Boxy(3).produced()) }  // 37  this.v*10 + context.factor
 
         val fields = ContextFieldSlots()
+        val relocated = ContextFieldSlots.relocatedContextField
         with(Scale(4)) {
             ClassicAssert.AreEqual(4, fields.callbackProperty())
             ClassicAssert.AreEqual(5, fields.callbackField())
+            fields.callbackField = { contextOf<Scale>().factor + 5 }
+            ClassicAssert.AreEqual(9, fields.callbackField())
             ClassicAssert.AreEqual(6, ContextFieldSlots.staticCallback())
+            ClassicAssert.AreEqual(7, relocated())
+            ClassicAssert.AreEqual(8, fields.explicitField(Boxy(4)))
             with(Boxy(2)) { ClassicAssert.AreEqual(42, topContextField()) }
         }
     }
