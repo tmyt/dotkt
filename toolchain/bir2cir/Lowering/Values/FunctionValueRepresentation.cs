@@ -41,7 +41,7 @@ static partial class FunctionValueRepresentation
                 interfaces.OrEmpty().Where(ContainsOrdinaryFunction).ToArray(), bounds);
             return ReferenceEquals(original, merged) ? previous : merged;
         }
-        // A source function edge is published via KotlinSupertypes. Unlike an interface
+        // A source function edge is published in the type hierarchy. Unlike an interface
         // containing a function argument, the function value itself is physically a delegate,
         // which cannot appear in a CLR InterfaceImpl row.
         OptionalField<TypeNode[]> PhysicalEdges(OptionalField<TypeNode[]> edges) =>

@@ -79,7 +79,8 @@ sealed partial class ReferenceMetadataIndex
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,
         bool WrongTarget = false, int NativePropertyRows = 0);
-    sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false);
+    sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false, bool ContractInterface = false,
+        GenericParameterAttributes Variance = GenericParameterAttributes.None, bool WrongInvoker = false);
 
     static void TypeMetadataReadback()
     {
@@ -98,6 +99,27 @@ sealed partial class ReferenceMetadataIndex
             Reject(expected, new(Duplicate: true));
             Reject(expected, new(WrongTarget: true));
             Reject(expected with { InnerCaptured = 1 }, new());
+            Reject(expected with { Hierarchy = new(NullableFrame: new(1, [0])) }, new());
+
+            var contract = new TypeMetadata(KotlinTypeRole.Implementation,
+                ManagedReference: new("SemanticOwner", null, [3], "Read"));
+            var generatedInterface = new TypeScanOptions(ContractInterface: true);
+            Write(contract, generatedInterface);
+            using (var index = Build([typeof(object).Assembly.Location, file]))
+            {
+                var metadata = index.Assemblies.Single(assembly => assembly.Path == file).DotKt;
+                var relation = metadata.ManagedReferenceContracts["SemanticOwner"].Single();
+                if (relation.Declaration != null || relation.Invoke != "Read" || !relation.Slots.SequenceEqual(new[] { 3 }))
+                    throw new InvalidOperationException("Managed-reference view changed invocation identity or owner-relative slot");
+                var owner = new TypeNode.Fqn("SemanticOwner", [new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Fqn("System.String")]);
+                if (!index.TryManagedReferenceContract(owner, "Access", null, 0, [new TypeNode.ByRef(new TypeNode.Tv("type", 0))],
+                        1, null, out var carrier, out var slot, out var invoke) ||
+                    carrier.Args?.Single() != owner.Args[3] || slot.Name != "ReadSlot" || invoke != "Read")
+                    throw new InvalidOperationException("Identity-less managed-reference contract did not bind its exact slot and owner argument");
+            }
+            Reject(contract, generatedInterface with { Variance = GenericParameterAttributes.Covariant });
+            Reject(contract with { ManagedReference = contract.ManagedReference with { Invoke = "Missing" } }, generatedInterface);
+            Reject(contract, generatedInterface with { WrongInvoker = true });
         }
         finally { File.Delete(file); }
 
@@ -318,9 +340,16 @@ sealed partial class ReferenceMetadataIndex
         metadata.AddParameter(ParameterAttributes.None, Text("codec"), 1);
         metadata.AddParameter(ParameterAttributes.None, Text("content"), 2);
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
-        var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed,
-            default, Text("CarrierScanSubject"), objectType,
+        var contractInterface = typeMetadata?.ContractInterface == true;
+        var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract |
+            (contractInterface ? TypeAttributes.Interface : TypeAttributes.Sealed),
+            default, Text(contractInterface ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
+        if (contractInterface)
+        {
+            metadata.AddGenericParameter(subject, typeMetadata!.Variance, Text("T"), 0);
+            metadata.AddCustomAttribute(subject, generatedCtor, generatedBody);
+        }
         if (foreignFacade)
         {
             var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeMetadataAttribute"));
@@ -337,12 +366,34 @@ sealed partial class ReferenceMetadataIndex
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
                 | MethodAttributes.Static, MethodImplAttributes.IL,
-            Text("Read"), member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), Body(encoder => {
+            Text("Read"), contractInterface
+                ? typeMetadata!.WrongInvoker ? Signature(0, 2, 0x1c, 0x1c, 0x10, 0x08) : Signature(0, 2, 0x1c, 0x1c, 0x10, 0x13, 0)
+                : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
+        if (contractInterface)
+        {
+            var slot = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                MethodImplAttributes.IL, Text("ReadSlot"), Signature(0x20, 1, 0x1c, 0x10, 0x13, 0), -1, MetadataTokens.ParameterHandle(4));
+            var owner = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract,
+                default, Text("SemanticOwner`4"), objectType, MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(4));
+            for (var i = 0; i < 4; i++) metadata.AddGenericParameter(owner, GenericParameterAttributes.None, Text("T" + i), i);
+            metadata.AddInterfaceImplementation(owner, metadata.AddTypeSpecification(
+                Signature(0x15, 0x12, checked((byte)(MetadataTokens.GetRowNumber(subject) << 2)), 1, 0x13, 3)));
+            var memberCarrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
+                Text("DotKt.Runtime.CompilerServices"), Text("KotlinMemberMetadataAttribute"), attributeType,
+                MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(4));
+            metadata.AddCustomAttribute(memberCarrier, generatedCtor, generatedBody);
+            var memberCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
+                Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(4));
+            var origin = MemberMetadataCodec.Encode(new(Origin: new(Name: "Access")), MemberMetadataTarget.Method);
+            metadata.AddCustomAttribute(slot, memberCtor, AttributeBody(blob => {
+                blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(origin.Length); blob.WriteBytes(origin);
+            }));
+        }
         if (member?.NativePropertyRows is > 0)
         {
             for (var index = 0; index < member.NativePropertyRows; index++)

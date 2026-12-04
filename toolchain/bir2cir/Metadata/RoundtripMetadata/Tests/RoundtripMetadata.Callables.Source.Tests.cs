@@ -23,7 +23,7 @@ static partial class RoundtripMetadata
             Params = new[] { new BirParameter { Name = "value", RoundtripMetadataPending = true,
                 Type = new TypeNode.Mod(false, new TypeNode.Fqn(modifier), new TypeNode.Fqn("System.Object")),
                 NullableGeneric = new TypeNode.Nullable(new TypeNode.Tv("method", 0)),
-                Mods = new BirModifiers { ExtensionReceiver = true }, Attrs = new[] { HeaderMarker(AKType), user } } },
+                Mods = new BirModifiers { ExtensionReceiver = true }, Attrs = new[] { HeaderMarker(SlotMetadataCodec.AttributeName), user } } },
         };
         var first = RuntimeMethod("first", "Probe.First");
         first.Mods = new BirModifiers();

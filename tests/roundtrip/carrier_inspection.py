@@ -47,19 +47,26 @@ def slot_payloads(sites, inspector, role="exact"):
             for (attribute, *_), payload in zip(attributes, result) if role is None or role in payload}
 
 
-def type_payloads(attributes, inspector):
-    """Decode the fixture's selected TypeNode leaves in one process, preserving exact attributes."""
-    attributes = list(attributes)
-    if not attributes:
+def type_payloads(declarations, inspector=None, facet="representation"):
+    """Read a facet of the exact TypeDef record in its physical generic frame."""
+    selected = []
+    requests = []
+    for declaration in declarations:
+        matches = [a for a in declaration.get("attrs", []) if a.get("attr", {}).get("name") ==
+                   "DotKt.Runtime.CompilerServices.KotlinTypeMetadataAttribute"]
+        assert len(matches) <= 1, f"duplicate type metadata on {declaration.get('name')!r}"
+        if matches:
+            codec, content = matches[0]["args"]
+            arity = len(declaration.get("typeParams", [])) + len(declaration.get("capturedTypeParams", []))
+            requests.append([codec["value"], content["bytes"], arity])
+            selected.append(id(declaration))
+    if not selected:
         return {}
-    assert all(len(attribute["args"]) == 2 for attribute in attributes), "invalid TypeNode carrier envelope"
-    requests = [[attribute["args"][0]["value"], attribute["args"][1]["bytes"]]
-                for attribute in attributes]
     result = json.loads(subprocess.check_output([
-        "dotnet", inspector, "--decode-type-carriers",
+        "dotnet", inspector or os.environ["METADATA_INSPECTOR_DLL"], "--decode-type-carriers",
     ], input=json.dumps(requests), text=True))
-    assert len(result) == len(attributes), "typed carrier inspection lost a requested occurrence"
-    return {id(attribute): payload for attribute, payload in zip(attributes, result)}
+    assert len(result) == len(selected), "typed carrier inspection lost a requested occurrence"
+    return {owner: payload[facet] for owner, payload in zip(selected, result) if facet in payload}
 
 
 def member_payloads(owner, inspector=None, *, methods=None):

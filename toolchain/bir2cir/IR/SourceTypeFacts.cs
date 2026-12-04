@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
@@ -8,7 +9,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
-using MessagePack;
 
 // Declaration-owned source types, before physical representation changes them.
 // Text is emitted only at the frozen metadata leaf's codec boundary.
@@ -25,6 +25,16 @@ sealed class SourceTypeFacts
     internal IReadOnlyDictionary<int, string> Variances { get; }
     internal bool IsBoundsOnly => order.Length == 1 && order[0] == Part.Bounds;
     internal bool IsEmpty => order.Length == 0;
+
+    internal TypeHierarchyMetadata ToHierarchyMetadata()
+    {
+        var result = new TypeHierarchyMetadata(Base, Interfaces?.ToImmutableArray() ?? default,
+            interfaceAliasTargets is { Count: > 0 } ? interfaceAliasTargets.ToImmutableSortedDictionary(StringComparer.Ordinal) : null,
+            Bounds.Count == 0 ? null : Bounds.ToImmutableSortedDictionary(pair => pair.Key, pair => pair.Value.ToImmutableArray()),
+            Variances.Count == 0 ? null : Variances.ToImmutableSortedDictionary(),
+            NullableFrame is { RequiresMetadata: true } ? NullableFrame : null);
+        return result.PartCount == 0 ? null : result;
+    }
 
     internal SourceTypeFacts(IReadOnlyDictionary<int, TypeNode[]> bounds)
         : this(null, null, bounds, new[] { Part.Bounds }) { }
@@ -85,15 +95,6 @@ sealed class SourceTypeFacts
         foreach (var pair in additions) merged.TryAdd(pair.Key, pair.Value);
         return new SourceTypeFacts(Base, Interfaces, Bounds,
             order.Contains(Part.Variances) ? order : order.Append(Part.Variances).ToArray(), NullableFrame, merged, interfaceAliasTargets);
-    }
-
-    internal SourceTypeFacts RetainVariances(Func<int, string, bool> retain)
-    {
-        var remaining = Variances.Where(pair => retain(pair.Key, pair.Value)).ToDictionary();
-        if (remaining.Count == Variances.Count) return this;
-        return new SourceTypeFacts(Base, Interfaces, Bounds,
-            remaining.Count == 0 ? order.Where(part => part != Part.Variances).ToArray() : order,
-            NullableFrame, remaining, interfaceAliasTargets);
     }
 
     // Capturing an owner changes the source-index correspondence itself. Unlike
@@ -264,60 +265,6 @@ sealed class SourceTypeFacts
                     writer.WriteEndObject(); break;
             }
         writer.WriteEndObject();
-    }
-
-    internal static void WriteMetadata(ref MessagePackWriter writer, SourceTypeFacts facts)
-    {
-        writer.WriteMapHeader(facts.order.Length);
-        foreach (var part in facts.order)
-            switch (part)
-            {
-                case Part.Base: writer.Write("base"); TypeNodeMessagePack.Write(ref writer, facts.Base); break;
-                case Part.Interfaces:
-                    writer.Write("interfaces"); WriteTypes(ref writer, facts.Interfaces); break;
-                case Part.InterfaceAliasTargets:
-                    writer.Write("interfaceAliasTargets"); writer.WriteMapHeader(facts.interfaceAliasTargets.Count);
-                    foreach (var (source, target) in facts.interfaceAliasTargets) { writer.Write(source); writer.Write(target); }
-                    break;
-                case Part.NullableFrame:
-                    writer.Write("nullableFrame"); WriteFrame(ref writer, facts.NullableFrame); break;
-                case Part.Variances:
-                    writer.Write("variances"); writer.WriteMapHeader(facts.Variances.Count);
-                    foreach (var (index, variance) in facts.Variances) {
-                        writer.Write(index.ToString(CultureInfo.InvariantCulture)); writer.Write(variance);
-                    }
-                    break;
-                case Part.Bounds:
-                    writer.Write("bounds"); writer.WriteMapHeader(facts.Bounds.Count);
-                    foreach (var (index, constraints) in facts.Bounds) {
-                        writer.Write(index.ToString(CultureInfo.InvariantCulture)); WriteTypes(ref writer, constraints);
-                    }
-                    break;
-            }
-    }
-
-    static void WriteTypes(ref MessagePackWriter writer, IReadOnlyList<TypeNode> types)
-    {
-        writer.WriteArrayHeader(types.Count);
-        foreach (var type in types) TypeNodeMessagePack.Write(ref writer, type);
-    }
-
-    internal static void WriteIndices(ref MessagePackWriter writer, string name, IReadOnlyList<int> values)
-    {
-        writer.Write(name); writer.WriteArrayHeader(values.Count);
-        foreach (var value in values) writer.Write(value);
-    }
-
-    internal static void WriteFrame(ref MessagePackWriter writer, NullableRepresentationFrame frame)
-    {
-        writer.WriteMapHeader(5 + (frame.ElementIndices.Count > 0 ? 1 : 0) + (frame.NullableElementIndices.Count > 0 ? 1 : 0));
-        writer.Write("sourceArity"); writer.Write(frame.SourceArity);
-        WriteIndices(ref writer, "nullable", frame.NullableIndices);
-        WriteIndices(ref writer, "storage", frame.StorageIndices);
-        WriteIndices(ref writer, "nullableStorage", frame.NullableStorageIndices);
-        if (frame.ElementIndices.Count > 0) WriteIndices(ref writer, "element", frame.ElementIndices);
-        if (frame.NullableElementIndices.Count > 0) WriteIndices(ref writer, "nullableElement", frame.NullableElementIndices);
-        WriteIndices(ref writer, "order", frame.PhysicalOrder);
     }
 
     internal string FrozenText => ToJson();

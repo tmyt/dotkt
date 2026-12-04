@@ -189,6 +189,7 @@ REFCHECK="$ROOT/build/verify-packaged-sdk-tool"
 REFCHECK_CODEC_SOURCES=(TypeNode.cs TypeNode.Model.Generated.cs TypeNode.Json.Generated.cs
 	TypeNode.MessagePack.Generated.cs TypeNodeCarrier.cs SlotMetadata.cs TypeMetadata.cs MemberMetadata.cs MemberInvocationMetadata.cs BirCarrier.MessagePack.cs
 	DeclarationIdentityMetadata.cs NullableRepresentationFrame.cs NativeSignatureReader.cs IrMessagePack.cs LiteralText.cs BirJson.cs
+	../ref-common/RawSignatureTypeProvider.cs
 	../dll2klib/MetadataAttributes.cs ../dll2klib/NullableFrameMetadata.cs)
 # gen_refcheck_src <dir> — write the tool's sources. Kept separate from the build so the cache key can be a
 # hash of the ACTUAL generated files rather than of a text range of this script: a range is not the source

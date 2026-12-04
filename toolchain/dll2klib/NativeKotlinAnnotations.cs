@@ -74,7 +74,7 @@ internal sealed partial class AssemblyScanner
     {
         var parameters = _md.GetTypeDefinition(owner).GetGenericParameters();
         var captured = _attrs.TypeFacts(owner)?.InnerCaptured ?? 0;
-        var frame = NullableFrameMetadata.TypeFrame(_md, _attrs, owner);
+        var frame = NullableFrameMetadata.TypeFrame(_attrs, owner);
         if (NativeAnnotationValues.ClassTypeParameter(ordinal, parameters.Count, captured, frame) is not { } slot)
             throw new InvalidDataException("no CLR GenericParam row for Kotlin annotation site");
         return parameters.Single(parameter => _md.GetGenericParameter(parameter).Index == slot.Physical);

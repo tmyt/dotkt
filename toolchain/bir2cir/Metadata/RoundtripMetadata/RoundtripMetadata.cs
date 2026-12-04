@@ -39,16 +39,12 @@ static partial class RoundtripMetadata
     const string AKBasicEnum    = Ns + "KotlinBasicEnumAttribute";
     const string AKBasicEnumOrdinal = Ns + "KotlinBasicEnumOrdinalAttribute";
     const string AKCompanion    = Ns + "KotlinCompanionAttribute";
-    internal const string AKManagedReferenceContract = Ns + "KotlinManagedReferenceContractAttribute";
     const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
     const string AKConstructorAdapter = Ns + "KotlinConstructorAdapterAttribute";
     const string AKStaticCarrier = Ns + "KotlinStaticCarrierAttribute";
-    // TypeDef representation association; declaration slots use SlotMetadata.
-    const string AKType         = Ns + "KotlinTypeAttribute";
     const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";
     const string AKSourceCallable = Ns + "KotlinSourceCallableAttribute";
     const string AKSourceAnnotations = Ns + "KotlinSourceAnnotationsAttribute";
-    const string AKSupertypes   = Ns + "KotlinSupertypesAttribute";
     const string ANullable      = ClrNs + "NullableAttribute";
     const string ANullableCtx   = ClrNs + "NullableContextAttribute";
 
@@ -161,13 +157,10 @@ static partial class RoundtripMetadata
             AttrClass(AKBasicEnum, Ctor()), // Kotlin order is recorded on each native enum field
             AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))), // declaration ordinal on each Kotlin basic-enum literal
             AttrClass(AKCompanion, Ctor(Param("System.String"), Param(ByteArrayType()))), // #275 — source companion owner/name/representation
-            AttrClass(AKManagedReferenceContract, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))), // #395 — frontend callable identity + source name
             AttrClass(AKConstructorAdapter, Ctor(Param("System.String"), Param(ByteArrayType()))), // alias ctor declaration -> terminal physical delegation
             AttrClass(AKStaticCarrier, Ctor(Param("System.String"), Param(ByteArrayType()))), // one physical static surface for a generic Kotlin owner
             AttrClass(SlotMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),         // compiler-synthesized CLR type -> original Kotlin TypeNode
-            AttrClass(AKSupertypes, Ctor(Param("System.String"), Param(ByteArrayType()))),   // #86 — pre-erasure supertype edges + type-parameter bounds
         };
         if (runtimeOnly) types = new[] { AssemblySourceAttribute(AKTypeAlias), AssemblySourceAttribute(AKSourceAnnotations),
             SourceAttributeDefinition(RuntimeAliasedCompanionAttribute, refs, Ctor(Param("System.Type"), Param("System.Type"))),
@@ -175,7 +168,6 @@ static partial class RoundtripMetadata
             AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
             AssemblySourceAttribute(AKSourceCallable),
             AttrClass(TypeMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKEnumRuntimeApi, Ctor(Param("System.String"), Param("System.String"), Param("System.String"), Param("System.String"))),
             AttrClass(AKRichEnum, Ctor(Param("System.String"), Param(ByteArrayType()))),

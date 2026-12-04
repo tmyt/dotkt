@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -22,7 +23,6 @@ static partial class RoundtripMetadata
     // must not acquire a source header from their mere presence at this seam.
     internal static void StampTypeHeaders(BirFileDeclaration file, bool runtimeMode, PendingTypeVariance typeVariance = null)
     {
-        typeVariance ??= new PendingTypeVariance();
         foreach (var declaration in file.Types.OrEmpty())
         {
             var type = (IBirTypeDeclaration)declaration;
@@ -98,7 +98,7 @@ static partial class RoundtripMetadata
         type.RoundtripTypeFacts = null;
         if (runtimeMode)
             value = new TypeMetadata(value.Role == KotlinTypeRole.Authored ? value.Role : KotlinTypeRole.None,
-                value.Flags & KotlinTypeFlags.Data);
+                value.Flags & KotlinTypeFlags.Data, Representation: value.Representation);
         if (!value.IsEmpty) AppendHeader(type, TypeMetadataAttribute(value));
     }
 
@@ -122,7 +122,9 @@ static partial class RoundtripMetadata
     {
         if (type is BirInterfaceDefinition { ManagedReferenceContract.HasValue: true } contract)
         {
-            AppendHeader(type, HeaderCarrier(AKManagedReferenceContract, contract.ManagedReferenceContract.Value, EmbeddedBirMessagePack.WriteBirManagedReferenceContract));
+            var fact = contract.ManagedReferenceContract.Value;
+            type.RoundtripTypeFacts = TypeRecord(type) with { ManagedReference = new(fact.Owner.Value,
+                fact.Declaration.OrDefault(), fact.Slots.Value.ToImmutableArray(), fact.Invoke.Value) };
             contract.ManagedReferenceContract = default;
         }
         // Preserve producer-owned ordinals before the CLR-enum early return;
@@ -182,11 +184,10 @@ static partial class RoundtripMetadata
         {
             if (frame != null && frame.PhysicalArity != offset + parameters.Length)
                 throw new InvalidOperationException("Nullable representation frame does not match emitted declaration arity");
-            // KotlinSupertypes restores pre-erasure edges, bounds and variance;
-            // physical signature rewriting must not reinterpret this payload.
-            if (!typeVariance.Defer(type, source))
-                AppendHeader(type, PlacementCarrier(AKSupertypes,
-                    BirCarrier.EncodeMetadata(source, SourceTypeFacts.WriteMetadata)));
+            // Retain the pre-erasure facts as typed data. A type with late
+            // variance keeps its whole record until the CLR flags are final.
+            type.RoundtripTypeFacts = TypeRecord(type) with { Hierarchy = source.ToHierarchyMetadata() };
+            typeVariance?.Defer(type);
             ClearHeaderSupertypes(type);
         }
         StampRepresentationTypeHeader(type);
@@ -227,9 +228,9 @@ static partial class RoundtripMetadata
     static void StampRepresentationTypeHeader(IBirTypeDeclaration type)
     {
         if (type is not BirInterfaceDefinition { KotlinType.HasValue: true } representation) return;
-        // KotlinType associates a compiler-synthesized physical declaration
-        // with its logical Kotlin type (for example an existential interface).
-        AppendHeader(type, TypeCarrier(AKType, representation.KotlinType.Value));
+        // This associates the physical declaration with its logical Kotlin
+        // type without making its other type metadata an ABI ownership grant.
+        type.RoundtripTypeFacts = TypeRecord(type) with { Representation = representation.KotlinType.Value };
         representation.KotlinType = default;
     }
 
@@ -262,6 +263,6 @@ static partial class RoundtripMetadata
     }
 
     internal static bool HasRepresentationTypeAssociations(BirFileDeclaration file)
-        => file.Types.OrEmpty().Cast<IBirTypeDeclaration>().Any(type => type.Attrs.OrEmpty()
-            .Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: AKType or RuntimeClassifierAttribute or RuntimeCompanionAttribute }));
+        => file.Types.OrEmpty().Any(type => type.RoundtripTypeFacts?.Representation != null || type.Attrs.OrEmpty()
+            .Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: RuntimeClassifierAttribute or RuntimeCompanionAttribute }));
 }

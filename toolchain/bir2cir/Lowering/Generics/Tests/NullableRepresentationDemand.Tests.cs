@@ -440,20 +440,15 @@ static partial class NullableRepresentationDemand
         var owner = ((BirGraphValue)stamped.Types.Value[0]).ToDom();
         var method = stamped.Methods.Value[0].ToDom();
 
-        static JsonNode Payload(JsonObject declaration, string name)
-        {
-            var attribute = ((JsonArray)declaration["attrs"]).OfType<JsonObject>().Single(attr =>
-                TypeJson.OwnerName(attr["attr"]) == "DotKt.Runtime.CompilerServices." + name);
-            var bytes = attribute["args"][1]["bytes"].GetValue<string>();
-            return BirCarrier.DecodeMetadata(BirCarrier.MessagePackV1, Convert.FromBase64String(bytes));
-        }
-        var typePayload = Payload(owner, "KotlinSupertypesAttribute");
+        var typeBytes = ((JsonArray)owner["attrs"]).OfType<JsonObject>().Single(attr =>
+            TypeJson.OwnerName(attr["attr"]) == TypeMetadataCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
+        var typePayload = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, Convert.FromBase64String(typeBytes), frame.PhysicalArity);
         var methodBytes = ((JsonArray)method["attrs"]).OfType<JsonObject>().Single(attr =>
             TypeJson.OwnerName(attr["attr"]) == DeclarationIdentityCodec.AttributeName)["args"][1]["bytes"].GetValue<string>();
         var methodPayload = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, Convert.FromBase64String(methodBytes),
             frame.PhysicalArity, constructor: false);
-        if (!JsonNode.DeepEquals(typePayload[NullableRepresentationFrame.MetadataKey], frame.ToJson())
-            || typePayload["bounds"] == null
+        if (!JsonNode.DeepEquals(typePayload.Hierarchy?.NullableFrame?.ToJson(), frame.ToJson())
+            || typePayload.Hierarchy?.Bounds is not { Count: > 0 }
             || !JsonNode.DeepEquals(methodPayload.NullableFrame?.ToJson(), frame.ToJson())
             || methodPayload.Signature?.ReturnType != sourceResult
             || methodPayload.Signature?.Parameters.Length != 0

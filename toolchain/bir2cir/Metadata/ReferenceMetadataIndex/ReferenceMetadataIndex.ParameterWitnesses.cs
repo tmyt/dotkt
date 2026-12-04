@@ -11,7 +11,7 @@ sealed partial class ReferenceMetadataIndex
     };
 
     // Value slots may be nominal carriers while a captured method still needs its source constructor's frame.
-    // Consume the producer's KotlinType correspondence, not the carrier name or a method body.
+    // Consume the producer's type representation, not the carrier name or a method body.
     internal (TypeNode Construction, bool StorageOnly)[] CapturedParameterWitnesses(string identity, IReadOnlyList<TypeNode> physical,
         Func<TypeNode, TypeNode.Fqn> captureConstruction = null)
     {

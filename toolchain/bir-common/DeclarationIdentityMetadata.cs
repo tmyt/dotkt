@@ -196,11 +196,11 @@ internal static class DeclarationIdentityCodec
             throw new FormatException("invalid source parameter index");
     }
 
-    internal static void CheckSignatureVariables(TypeNode? type, int arity, int? ownerArity = null)
+    internal static void CheckSignatureVariables(TypeNode? type, int? arity, int? ownerArity = null)
     {
         switch (type)
         {
-            case TypeNode.Tv { Scope: "method" } variable when (uint)variable.I >= (uint)arity:
+            case TypeNode.Tv { Scope: "method" } variable when arity is int method && (uint)variable.I >= (uint)method:
                 throw new FormatException("semantic signature uses a variable outside the source method frame");
             case TypeNode.Tv { Scope: "type" } variable when ownerArity is int owner && (uint)variable.I >= (uint)owner:
                 throw new FormatException("semantic signature uses a variable outside the declaring type frame");
@@ -233,7 +233,7 @@ internal static class DeclarationIdentityCodec
         }
     }
 
-    private static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)
+    internal static NullableRepresentationFrame ReadFrame(ref MessagePackReader reader, int physicalArity)
     {
         var count = reader.ReadMapHeader();
         if (count is < 5 or > 7) throw new FormatException("invalid representation frame");

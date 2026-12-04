@@ -1,7 +1,6 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
-using MessagePack;
 using System.Globalization;
 using System.Reflection.Metadata;
 using A = DotKt.Cir.AttributeArgument;
@@ -18,7 +17,6 @@ static partial class RoundtripMetadata
             Methods(file.Methods.OrEmpty());
             foreach (var type in file.Types.OrEmpty())
             {
-                if (HeaderSupertypes(type)?.NullableFrame is { } frame) frames.Add(type, frame);
                 if (type.StaticCarrier.OrDefault()?.Owner.OrDefault() is { } owner) staticOwners.Add(type, owner);
                 Methods(type.Methods.OrEmpty());
             }
@@ -36,8 +34,7 @@ static partial class RoundtripMetadata
     internal static void PreferNativeAnnotations(IReadOnlyList<BirFileDeclaration> files,
         IReadOnlySet<string> nativeImports = null,
         IReadOnlyDictionary<object, NullableRepresentationFrame> frames = null, ReferenceMetadataIndex references = null,
-        IReadOnlyDictionary<IBirTypeDeclaration, string> staticOwners = null,
-        PendingTypeVariance typeVariance = null)
+        IReadOnlyDictionary<IBirTypeDeclaration, string> staticOwners = null)
     {
         // Use the final emitted declarations, not a source-only annotation class
         // that might have no encodable constructor in this DLL view.
@@ -128,7 +125,7 @@ static partial class RoundtripMetadata
                 if (existing != null)
                 {
                     existing = existing with {
-                        Sites = existing.Sites.Select(site => TypeRow(type, site, frames, typeVariance) is { } row
+                        Sites = existing.Sites.Select(site => TypeRow(type, site) is { } row
                             ? Minimize(site, row.Attributes, row.Kind) : site).ToArray(),
                         // Only hidden dependency visibility is needed in addition
                         // to the public top-level TypeDef's own visibility.
@@ -251,17 +248,12 @@ static partial class RoundtripMetadata
             !field.RoundtripCompanionExtension.HasValue).Take(2).ToArray() is [var field] ? (field, owner) : null;
     }
 
-    static (BirAttribute[] Attributes, HandleKind Kind)? TypeRow(IBirTypeDeclaration type, SourceAnnotationSite site,
-        IReadOnlyDictionary<object, NullableRepresentationFrame> frames, PendingTypeVariance typeVariance)
+    static (BirAttribute[] Attributes, HandleKind Kind)? TypeRow(IBirTypeDeclaration type, SourceAnnotationSite site)
     {
         switch (site.Site)
         {
             case "typeParameter":
-                NullableRepresentationFrame frame = null;
-                if (typeVariance?.TryGetFrame(type, out frame) != true && HasFrame(type.Attrs.OrEmpty(), AKSupertypes))
-                {
-                    if (frames == null || !frames.TryGetValue(type, out frame)) return null;
-                }
+                var frame = type.RoundtripTypeFacts?.Hierarchy?.NullableFrame;
                 var own = type.TypeParams.OrEmpty();
                 var captured = type.CapturedTypeParams.OrEmpty().Length;
                 return NativeAnnotationValues.ClassTypeParameter(site.Index.Value, captured + own.Length, captured, frame) is { } slot
@@ -568,28 +560,6 @@ static partial class RoundtripMetadata
 
     static bool HasMarker(IEnumerable<BirAttribute> attrs, string name) =>
         attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn type && type.Name == name);
-
-    static bool HasFrame(IEnumerable<BirAttribute> attrs, string carrier) =>
-        ReadCarrierItem(attrs, carrier, NullableRepresentationFrame.MetadataKey, static (ref MessagePackReader _) => true);
-
-    delegate T CarrierItemReader<T>(ref MessagePackReader reader);
-
-    static T ReadCarrierItem<T>(IEnumerable<BirAttribute> attributes, string carrier, string key, CarrierItemReader<T> read)
-    {
-        foreach (var attribute in attributes)
-        {
-            if (attribute.Attr.OrDefault() is not TypeNode.Fqn type || type.Name != carrier ||
-                attribute.Args.OrEmpty() is not [_, BirOpaqueBytes { Bytes.HasValue: true } body]) continue;
-            var reader = new MessagePackReader(body.Bytes.Value);
-            var count = reader.ReadMapHeader();
-            for (var i = 0; i < count; ++i)
-            {
-                if (reader.ReadString() == key) return read(ref reader);
-                reader.Skip();
-            }
-        }
-        return default;
-    }
 
     static SourceAnnotationValue NativeAnnotationValue(NativeAnnotationValues.Slot slot, A argument,
         Func<TypeNode, NativeAnnotationValues.Slot> slotFor, Func<TypeNode, SourceAnnotationValue.ClassValue> typeToken)

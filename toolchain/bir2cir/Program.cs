@@ -1451,7 +1451,7 @@ sealed class Pipeline
 
         // Compare against the attributes and declarations that will actually be emitted.
         RoundtripMetadata.PreferNativeAnnotations(physicalDocuments, nativeImports, annotationFrames, refs,
-            annotationStaticOwners, typeVariance);
+            annotationStaticOwners);
         RoundtripMetadata.PreferClrDefaultConstants(physicalDocuments, refs, isValueFqn);
         foreach (var root in physicalDocuments)
         {
@@ -1461,7 +1461,7 @@ sealed class Pipeline
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments);
         foreach (var root in physicalDocuments)
-            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors);
+            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not

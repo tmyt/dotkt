@@ -103,7 +103,7 @@ static class CarrierTransportTests
             [new A.TextValue(BirCarrier.MessagePackV1), new A.BytesValue(raw)]);
         Need(ReferenceEquals(user, RoundtripMetadata.SelectCarrierTransport(user, release: true))
             && user.Args[0] is A.TextValue { Value: BirCarrier.MessagePackV1 }, "Inferred a carrier from user arguments");
-        var external = new AttributeApplication(new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinTypeAttribute"),
+        var external = new AttributeApplication(new TypeNode.Fqn(TypeMetadataCodec.AttributeName),
             [new TypeNode.Fqn("System.Int32")], [new A.Int32Value(42)], AttrExternal: true, AttrAssembly: "User.Attributes");
         Need(ReferenceEquals(external, RoundtripMetadata.SelectCarrierTransport(external, release: true)),
             "Reinterpreted an external user annotation as compiler-owned metadata");

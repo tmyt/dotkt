@@ -299,8 +299,19 @@ if (args.Length == 1 && args[0] == "--decode-type-carriers")
     output.WriteStartArray();
     foreach (var request in input.RootElement.EnumerateArray())
     {
-        using var payload = DecodeTypeCarrierContent(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!));
-        payload.RootElement.WriteTo(output);
+        var value = TypeMetadataCodec.Decode(request[0].GetString()!, Convert.FromBase64String(request[1].GetString()!), request[2].GetInt32());
+        output.WriteStartObject();
+        if (value.Representation is { } representation)
+        {
+            output.WritePropertyName("representation");
+            TypeNode.WriteJson(output, representation);
+        }
+        if (value.Hierarchy?.NullableFrame is { } frame)
+        {
+            output.WritePropertyName("nullableFrame");
+            frame.WriteJson(output);
+        }
+        output.WriteEndObject();
     }
     output.WriteEndArray();
     output.Flush();
@@ -665,7 +676,6 @@ Console.WriteLine("companion + nested ownership semantic BIR / physical CIR / DL
 static void VerifySourceVariance(string implementation, string reference, string klib)
 {
     const string package = "roundtrip.mapvariance";
-    const string carrier = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
     var declarations = new[] {
         ("CovariantSource", "T", 0, GenericParameterAttributes.Covariant, TypeParameter.Types.Variance.Out, false),
         ("ContravariantSink", "T", 0, GenericParameterAttributes.Contravariant, TypeParameter.Types.Variance.In, false),
@@ -678,6 +688,7 @@ static void VerifySourceVariance(string implementation, string reference, string
     {
         using var pe = new PEReader(File.OpenRead(path));
         var md = pe.GetMetadataReader();
+        var facts = new MetadataAttributes(md);
         foreach (var (name, parameter, id, flags, variance, needsDelta) in declarations)
         {
             var owner = md.TypeDefinitions.Single(handle => {
@@ -689,21 +700,19 @@ static void VerifySourceVariance(string implementation, string reference, string
                 .Single(value => md.StringComparer.Equals(value.Name, parameter));
             Require((gp.Attributes & GenericParameterAttributes.VarianceMask) == flags,
                 $"{path}: {name}.{parameter} changed CLR variance");
+            var type = facts.TypeFacts(owner);
             if (name is "CovariantSource" or "ContravariantSink")
-                Require(!HasAttribute(md, owner, carrier), $"{path}: {name} retained an empty carrier");
+                Require(type is { Role: KotlinTypeRole.Authored, Hierarchy: null }, $"{path}: {name} lost its role or retained redundant hierarchy");
             else
             {
-                using var source = CarrierDocument(md, owner, carrier);
-                var hasDelta = source.RootElement.TryGetProperty("variances", out var variances) &&
-                    variances.TryGetProperty(id.ToString(), out _);
-                Require(hasDelta == needsDelta, $"{path}: incorrect source variance delta for {name}.{parameter}");
+                var delta = type?.Hierarchy?.Variances?.GetValueOrDefault(id);
+                Require((delta != null) == needsDelta, $"{path}: incorrect source variance delta for {name}.{parameter}");
                 if (needsDelta)
-                    Require(variances.GetProperty(id.ToString()).GetString() ==
-                        (variance == TypeParameter.Types.Variance.Out ? "out" : "in"),
+                    Require(delta == (variance == TypeParameter.Types.Variance.Out ? "out" : "in"),
                         $"{path}: wrong source variance for {name}.{parameter}");
                 if (name == "FramedSource")
                 {
-                    Require(source.RootElement.TryGetProperty("nullableFrame", out _) &&
+                    Require(type?.Hierarchy?.NullableFrame != null &&
                         md.GetTypeDefinition(owner).GetGenericParameters().Count > 1 &&
                         gp.GetCustomAttributes().Select(md.GetCustomAttribute)
                             .Count(attribute => AttributeName(md, attribute) == package + ".VarianceSlot") == 1,
@@ -990,6 +999,7 @@ static void VerifyContinuationSourceSupertypes(string dllPath, string path)
     using var dll = File.OpenRead(dllPath);
     using var pe = new PEReader(dll);
     var md = pe.GetMetadataReader();
+    var facts = new MetadataAttributes(md);
     foreach (var (name, physicalArity) in new[] { ("NullableCompletionBody", 2), ("FrameCompletionBody", 3) })
     {
         var handle = md.TypeDefinitions.Single(handle => {
@@ -999,16 +1009,10 @@ static void VerifyContinuationSourceSupertypes(string dllPath, string path)
         });
         Require(md.GetTypeDefinition(handle).GetGenericParameters().Count == physicalArity,
             $"{name} did not exercise physical companion-frame expansion");
-        using var source = CarrierDocument(md, handle,
-            "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute");
-        var frame = source.RootElement.GetProperty("nullableFrame");
-        Require(frame.GetProperty("sourceArity").GetInt32() == 1 &&
-            frame.GetProperty("nullable").EnumerateArray().Select(item => item.GetInt32()).SequenceEqual(new[] { 0 }) &&
-            frame.GetProperty("storage").GetArrayLength() == 0 &&
-            frame.GetProperty("nullableStorage").EnumerateArray().Select(item => item.GetInt32())
-                .SequenceEqual(physicalArity == 2 ? Array.Empty<int>() : new[] { 0 }) &&
-            frame.GetProperty("order").EnumerateArray().Select(item => item.GetInt32())
-                .SequenceEqual(Enumerable.Range(0, physicalArity)),
+        var frame = facts.TypeFacts(handle)?.Hierarchy?.NullableFrame;
+        Require(frame is { SourceArity: 1 } && frame.NullableIndices.SequenceEqual(new[] { 0 }) &&
+            frame.StorageIndices.Count == 0 && frame.NullableStorageIndices.SequenceEqual(physicalArity == 2 ? [] : new[] { 0 }) &&
+            frame.PhysicalOrder.SequenceEqual(Enumerable.Range(0, physicalArity)),
             $"{name} has no explicit nullable companion for source T");
     }
     using var archive = ZipFile.OpenRead(path);
@@ -1050,17 +1054,10 @@ static void VerifyContinuationSourceSupertypes(string dllPath, string path)
     });
     Require(md.GetTypeDefinition(innerHandle).GetGenericParameters().Count == 4,
         "inner Continuation fixture did not capture its enclosing companion");
-    using var innerSource = CarrierDocument(md, innerHandle,
-        "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute");
-    var innerFrame = innerSource.RootElement.GetProperty("nullableFrame");
-    Require(innerFrame.GetProperty("sourceArity").GetInt32() == 2 &&
-        innerFrame.GetProperty("nullable").EnumerateArray().Select(item => item.GetInt32())
-            .SequenceEqual(new[] { 0 }) &&
-        innerFrame.GetProperty("storage").GetArrayLength() == 0 &&
-        innerFrame.GetProperty("nullableStorage").EnumerateArray().Select(item => item.GetInt32())
-            .SequenceEqual(new[] { 0 }) &&
-        innerFrame.GetProperty("order").EnumerateArray().Select(item => item.GetInt32())
-            .SequenceEqual(new[] { 0, 2, 3, 1 }),
+    var innerFrame = facts.TypeFacts(innerHandle)?.Hierarchy?.NullableFrame;
+    Require(innerFrame is { SourceArity: 2 } && innerFrame.NullableIndices.SequenceEqual(new[] { 0 }) &&
+        innerFrame.StorageIndices.Count == 0 && innerFrame.NullableStorageIndices.SequenceEqual(new[] { 0 }) &&
+        innerFrame.PhysicalOrder.SequenceEqual(new[] { 0, 2, 3, 1 }),
         "inner Continuation fixture did not exercise source/physical index permutation");
 }
 
@@ -2124,16 +2121,13 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
     using var producerStream = File.OpenRead(producerPath);
     using var producerPe = new PEReader(producerStream);
     var producerMd = producerPe.GetMetadataReader();
+    var producerAttributes = new MetadataAttributes(producerMd);
     var innerCarrier = producerMd.TypeDefinitions.Single(handle =>
     {
         var definition = producerMd.GetTypeDefinition(handle);
-        if ((definition.Attributes & TypeAttributes.Interface) == 0
-            || !HasAttribute(producerMd, handle, "DotKt.Runtime.CompilerServices.KotlinTypeAttribute")) return false;
-        using var source = DecodeTypeCarrierDocument(producerMd, producerMd.GetTypeDefinition(handle).GetCustomAttributes(),
-            "DotKt.Runtime.CompilerServices.KotlinTypeAttribute");
-        return source.RootElement.GetProperty("name").GetString() == "roundtrip.nc.NestedGenericPrivateDefaultOwner.Entry";
+        return (definition.Attributes & TypeAttributes.Interface) != 0 &&
+            producerAttributes.TypeFacts(handle)?.Representation is TypeNode.Fqn { Name: "roundtrip.nc.NestedGenericPrivateDefaultOwner.Entry" };
     });
-    var producerAttributes = new MetadataAttributes(producerMd);
     var innerGetter = producerMd.GetTypeDefinition(innerCarrier).GetMethods().Single(handle =>
         UnsafeCarrierInspector.PropertyRole(producerAttributes, handle) == ("secret", "get"));
     var innerGetterName = producerMd.GetString(producerMd.GetMethodDefinition(innerGetter).Name);
@@ -3203,19 +3197,6 @@ static JsonDocument DecodeCarrierDocument(
     if (attributeName == "DotKt.Runtime.CompilerServices.KotlinInlineAttribute")
         Require(version == BirCarrier.MessagePackV1, "executable inline carrier is not MessagePack");
     return DecodeCarrierContent(version, payload);
-}
-
-static JsonDocument DecodeTypeCarrierDocument(
-    MetadataReader md, CustomAttributeHandleCollection handles, string attributeName)
-{
-    var (version, payload) = CarrierPayload(md, handles, attributeName);
-    return DecodeTypeCarrierContent(version, payload);
-}
-
-static JsonDocument DecodeTypeCarrierContent(string version, byte[] payload)
-{
-    Require(version == TypeNodeCarrier.Codec, "compiler TypeNode carrier did not use its selected codec");
-    return JsonDocument.Parse(TypeNode.ToJson(TypeNodeCarrier.Decode(version, payload)));
 }
 
 static (string Version, byte[] Payload) CarrierPayload(

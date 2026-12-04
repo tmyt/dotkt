@@ -92,8 +92,6 @@ static class ReferenceMetadataReader
     }
 
     const string KotlinInlineAttr = "DotKt.Runtime.CompilerServices.KotlinInlineAttribute";
-    const string KotlinTypeAttr = "DotKt.Runtime.CompilerServices.KotlinTypeAttribute";
-    const string KotlinSupertypesAttr = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
     const string KotlinCompanionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
@@ -368,28 +366,19 @@ static class ReferenceMetadataReader
                     var exactPhysicalOwner = ExactPhysicalMetadataName(type);
                     // A dedicated carrier describes operational dispatch, not a Kotlin supertype or value view.
                     // Its slot vector explicitly maps the interface's physical frame into the source owner frame.
-                    if (dotKtAuthored && type.IsInterface && type.IsGenericType
-                        && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)
-                        && CarrierJsonOf(type.GetCustomAttributesData(), asm,
-                            RoundtripMetadata.AKManagedReferenceContract) is JsonObject referenceContract)
+                    if (dotKtAuthored && TypeFacts(type)?.ManagedReference is { } referenceContract)
                     {
-                        var arity = type.GetGenericArguments().Length;
-                        var slots = ((JsonArray)referenceContract["slots"]).Select(value => value.GetValue<int>()).ToArray();
-                        if (slots.Length != arity || slots.Any(index => index < 0)
-                            || slots.Distinct().Count() != slots.Length)
-                            throw new InvalidDataException("Malformed managed-reference contract frame");
-                        var semantic = StripGenericArity(DottedFqn(referenceContract["owner"].GetValue<string>()));
+                        var semantic = StripGenericArity(DottedFqn(referenceContract.Owner));
                         if (!metadata.ManagedReferenceContracts.TryGetValue(semantic, out var contracts))
                             metadata.ManagedReferenceContracts.Add(semantic, contracts = new());
-                        contracts.Add((exactPhysicalOwner, slots, referenceContract["declaration"]?.GetValue<string>(),
-                            referenceContract["invoke"].GetValue<string>()));
+                        contracts.Add((exactPhysicalOwner, referenceContract.Slots.ToArray(), referenceContract.Declaration, referenceContract.Invoke));
                     }
                     AddExactPhysicalTypeName(metadata.ExactPhysicalTypeByDottedName,
                         OwnerIdentity(ownerFqn, type.IsGenericType ? type.GetGenericArguments().Length : 0),
                         exactPhysicalOwner);
                     if (dotKtAuthored && type.IsInterface && !type.IsGenericType
                         && HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr)
-                        && KotlinTypeOf(type.GetCustomAttributesData(), asm) is TypeNode.Fqn
+                        && TypeFacts(type)?.Representation is TypeNode.Fqn
                         {
                             Args: { Length: > 0 } existentialArgs
                         } existentialSurface
@@ -485,8 +474,7 @@ static class ReferenceMetadataReader
                         metadata.ByRefLikeOwners.Add(typeDeclarationIdentity);
                         metadata.ByRefLikePhysicalOwners.Add(exactPhysicalOwner);
                     }
-                    var sourceFacts = dotKtAuthored
-                        ? CarrierJsonOf(type.GetCustomAttributesData(), asm, KotlinSupertypesAttr) as JsonObject : null;
+                    var sourceFacts = dotKtAuthored ? TypeFacts(type)?.Hierarchy : null;
                     var semanticTypeShape = new ReferenceTypeShape(
                         type.IsGenericType ? type.GetGenericArguments().Length : 0,
                         TypeKind(type),
@@ -507,9 +495,8 @@ static class ReferenceMetadataReader
                     if (type.IsGenericType)
                     {
                         var gargs = type.GetGenericArguments();
-                        if (sourceFacts?[NullableRepresentationFrame.MetadataKey] is JsonNode frameNode)
+                        if (sourceFacts?.NullableFrame is { } frame)
                         {
-                            var frame = ReadNullableFrame(frameNode, gargs.Length);
                             metadata.NullableFrames[ownerFqn] = frame;
                             metadata.NullableFrames[DottedFqn(ownerFqn)] = frame;
                             metadata.NullableFrames[exactPhysicalOwner] = frame;
@@ -523,8 +510,7 @@ static class ReferenceMetadataReader
                         metadata.TypeParamNames[ownerFqn] = gargs.Select(g => g.Name).ToArray();
                         metadata.TypeParamNames[DottedFqn(ownerFqn)] = gargs.Select(g => g.Name).ToArray();
                         var declarations = gargs.Select(GenericParamSourceDeclaration).ToArray();
-                        if (dotKtAuthored)
-                            RestoreKotlinTypeParameterVariances(type, asm, declarations);
+                        RestoreKotlinTypeParameterVariances(sourceFacts, declarations);
                         metadata.TypeParamDeclarations[ownerFqn] = declarations;
                         metadata.TypeParamDeclarations[DottedFqn(ownerFqn)] = declarations;
                         if (dotKtAuthored && !HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
@@ -926,7 +912,6 @@ static class ReferenceMetadataReader
         attrs.ValidateCarrierTargets(
             KotlinStaticCarrierAttr,
             HandleKind.TypeDefinition);
-        attrs.ValidateCarrierTargets(RoundtripMetadata.AKManagedReferenceContract, HandleKind.TypeDefinition);
         attrs.ValidateCarrierTargets(
             KotlinRichEnumAttr,
             HandleKind.TypeDefinition);
@@ -935,7 +920,6 @@ static class ReferenceMetadataReader
         foreach (var typeHandle in reader.TypeDefinitions)
         {
             using (attrs.CarrierDocument(typeHandle, KotlinStaticCarrierAttr)) { }
-            using (attrs.CarrierDocument(typeHandle, RoundtripMetadata.AKManagedReferenceContract)) { }
             using (attrs.CarrierDocument(typeHandle, KotlinRichEnumAttr)) { }
             if (attrs.ReadBasicEnum(typeHandle) is { } basicEnum)
                 enums.Add(MetadataTokens.GetToken(typeHandle), new BasicEnumMetadata(basicEnum.Underlying,
@@ -1385,10 +1369,9 @@ static class ReferenceMetadataReader
 
     static bool OwnsKotlinAbi(Type type, Assembly assembly) =>
         (TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
-            || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch)))
+            || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation != null))
         || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute")
-        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute")
-        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinTypeAttribute");
+        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute");
 
     static bool IsPubliclyVisible(Type type) => type.IsNested
         ? (type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamORAssem) &&
@@ -1458,10 +1441,6 @@ static class ReferenceMetadataReader
     static bool HasAttribute(IList<CustomAttributeData> attrs, string fullName) =>
         attrs.Any(a => a.AttributeType.FullName == fullName);
 
-    // Decode a compiler-owned round-trip [KotlinType] carrier.
-    internal static TypeNode KotlinTypeOf(IList<CustomAttributeData> attrs, Assembly declaringAssembly) =>
-        CarrierTypeOf(attrs, declaringAssembly, KotlinTypeAttr);
-
     internal static SlotMetadata SlotFacts(ParameterInfo parameter)
     {
         var slots = ModuleFacts.GetValue(parameter.Member.Module, ReadModuleFacts).Slots;
@@ -1477,7 +1456,7 @@ static class ReferenceMetadataReader
     static MemberMetadata MemberFacts(MemberInfo member) =>
         ModuleFacts.GetValue(member.Module, ReadModuleFacts).Members.GetValueOrDefault(member.MetadataToken);
 
-    static TypeMetadata TypeFacts(Type type) =>
+    internal static TypeMetadata TypeFacts(Type type) =>
         ModuleFacts.GetValue(type.Module, ReadModuleFacts).Types.GetValueOrDefault(type.MetadataToken);
 
     static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
@@ -1494,47 +1473,6 @@ static class ReferenceMetadataReader
         if (md.GetGuid(md.GetModuleDefinition().Mvid) != module.ModuleVersionId)
             throw new InvalidDataException("The declaring module's metadata image does not match the loaded module");
         return ReadModuleFacts(new MetadataAttributes(md));
-    }
-
-    // Decode a remaining compiler-owned TypeNode carrier. Full-name equality is insufficient: a foreign
-    // assembly may define a lookalike. Require the containing assembly's DotKt marker + generated
-    // carrier test here too: physical field/signature readers also call this outside the initial scan. Require
-    // this embedded attribute type to come from that assembly and itself carry
-    // [CompilerGenerated], matching dll2klib's provenance rule.
-    static TypeNode CarrierTypeOf(IList<CustomAttributeData> attrs, Assembly declaringAssembly, string attrFullName)
-    {
-        if (!IsDotKtEmittedAssembly(declaringAssembly)) return null;
-        foreach (var cad in attrs)
-        {
-            string codec;
-            byte[] content;
-            try
-            {
-                if (cad.AttributeType.FullName != attrFullName
-                    || cad.AttributeType.Assembly != declaringAssembly
-                    || !HasAttribute(cad.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)
-                    || cad.ConstructorArguments.Count != 2
-                    || cad.ConstructorArguments[0].Value is not string declaredCodec)
-                    continue;
-                codec = declaredCodec;
-                content = ReadByteArrayArg(cad.ConstructorArguments[1]);
-            }
-            catch
-            {
-                // Reflection/provenance probing cannot authenticate this candidate.
-                continue;
-            }
-            // An authenticated compiler carrier owns its explicitly declared
-            // codec. Decoder failures must not select a reflected fallback.
-            try { return TypeNodeCarrier.Decode(codec, content); }
-            catch (Exception ex) when (ex is not InvalidDataException)
-            {
-                // Both surrounding scan boundaries propagate InvalidDataException.
-                // Authenticated payload failures must not leave a partial index.
-                throw new InvalidDataException("malformed trusted TypeNode carrier", ex);
-            }
-        }
-        return null;
     }
 
     static JsonNode CarrierJsonOf(
@@ -1625,27 +1563,12 @@ static class ReferenceMetadataReader
         return parameters;
     }
 
-    static void RestoreKotlinTypeParameterVariances(
-        Type type, Assembly declaringAssembly, BirTypeParameter[] declarations)
+    static void RestoreKotlinTypeParameterVariances(TypeHierarchyMetadata hierarchy, BirTypeParameter[] declarations)
     {
-        if (CarrierJsonOf(type.GetCustomAttributesData(), declaringAssembly, KotlinSupertypesAttr)
-                is not JsonObject payload
-            || payload["variances"] is null)
-            return;
-        if (payload["variances"] is not JsonObject variances || variances.Count == 0)
-            throw new InvalidDataException("malformed trusted [KotlinSupertypes] variances");
-        var frame = payload[NullableRepresentationFrame.MetadataKey] is JsonNode frameNode
-            ? ReadNullableFrame(frameNode, declarations.Length) : null;
-        var seen = new HashSet<int>();
-        foreach (var entry in variances)
+        if (hierarchy?.Variances is not { } variances) return;
+        foreach (var (index, variance) in variances)
         {
-            if (!int.TryParse(entry.Key, out var index) || index < 0
-                || index >= (frame?.SourceArity ?? declarations.Length)
-                || !seen.Add(index)
-                || (entry.Value as JsonValue)?.TryGetValue<string>(out var variance) != true
-                || variance is not ("in" or "out"))
-                throw new InvalidDataException("malformed trusted [KotlinSupertypes] variance entry");
-            var physicalIndex = frame?.SourcePosition(index) ?? index;
+            var physicalIndex = hierarchy.NullableFrame?.SourcePosition(index) ?? index;
             var declaration = declarations[physicalIndex]
                 ?? throw new InvalidDataException("missing physical type parameter declaration");
             declaration.Variance = variance;
@@ -2026,14 +1949,6 @@ static class ReferenceMetadataReader
         return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
             identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
-    }
-
-    internal static NullableRepresentationFrame ReadNullableFrame(JsonNode node, int physicalArity)
-    {
-        var frame = NullableRepresentationFrame.Read(node);
-        if (physicalArity != int.MaxValue && frame.PhysicalArity != physicalArity)
-            throw new InvalidDataException("Nullable representation frame disagrees with declared CLR generic arity");
-        return frame;
     }
 
 

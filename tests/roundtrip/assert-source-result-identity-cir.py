@@ -17,22 +17,23 @@ def nodes(value):
 
 
 def facts(declaration, name):
-    return [decoded_types[id(attr)] if name == "KotlinType" else executable_payload(attr, sys.argv[5]) if name == "KotlinInline"
+    if name == "representation":
+        return [decoded_types[id(declaration)]] if id(declaration) in decoded_types else []
+    return [executable_payload(attr, sys.argv[5]) if name == "KotlinInline"
             else metadata_attribute(attr, declaration) for attr in declaration.get("attrs", [])
             if attr.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 
 
 producer, consumer, iterable_producer, iterable = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:5]]
 decoded_types = type_payloads([node for document in (producer, consumer, iterable_producer, iterable)
-                             for node in nodes(document) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[5])
+                             for node in document["types"]], sys.argv[5])
 base_name = "roundtrip.innerresults.ResultOuter.Base"
 base = next(item for item in producer["types"] if item["name"] == base_name)
 carrier = next(item for item in producer["types"]
-               if any(fact.get("name") == base_name for fact in facts(item, "KotlinType")))
+               if any(fact.get("name") == base_name for fact in facts(item, "representation")))
 members = member_payloads(carrier, sys.argv[5])
 cell = next(item for item in producer["types"]
-            if any(fact.get("name") == "roundtrip.innerresults.ResultCell" for fact in facts(item, "KotlinType")))
+            if any(fact.get("name") == "roundtrip.innerresults.ResultCell" for fact in facts(item, "representation")))
 cell_accessors = property_accessors(cell, sys.argv[5])
 carrier_accessors = property_accessors(carrier, sys.argv[5])
 
@@ -96,7 +97,7 @@ for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),
 readonly = "roundtriptests.iterableidentity.ImportedIterableChild"
 child = next(item for item in iterable["types"] if item["name"] == readonly)
 view = next(item for item in iterable["types"]
-            if any(fact.get("name") == readonly for fact in facts(item, "KotlinType")))
+            if any(fact.get("name") == readonly for fact in facts(item, "representation")))
 readonly_base = next(item for item in iterable_producer["types"]
                      if item["name"] == "roundtrip.iterableidentity.ReadOnlyIterable")
 arity = len(readonly_base["typeParams"])

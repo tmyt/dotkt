@@ -19,8 +19,7 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     producer = json.load(stream)
 with open(sys.argv[2], encoding="utf-8") as stream:
     root = json.load(stream)
-decoded_types = type_payloads([node for node in objects(producer) if node.get("attr", {}).get("name")
-                             == "DotKt.Runtime.CompilerServices.KotlinTypeAttribute"], sys.argv[3])
+decoded_types = type_payloads(producer["types"], sys.argv[3])
 storage = {"t": "fqn", "name": "System.Array"}
 base_name = "roundtrip.protectedgenericowner.ReferencedProtectedGenericOwnerBase`2"
 calls = [node for node in objects(root) if node.get("k") == "callInstance"
@@ -40,7 +39,9 @@ for call in calls:
 assert not any(owner.get("name", "").startswith("dotkt$unsafe$holder$") for owner in root["types"])
 
 def facts(declaration, name):
-    return [decoded_types[id(attr)] if name == "KotlinType" else metadata_attribute(attr, declaration)
+    if name == "representation":
+        return [decoded_types[id(declaration)]] if id(declaration) in decoded_types else []
+    return [metadata_attribute(attr, declaration)
             for attr in declaration.get("attrs", [])
             if attr.get("attr", {}).get("name") == "DotKt.Runtime.CompilerServices." + name + "Attribute"]
 
@@ -53,7 +54,7 @@ assert original["ret"] == storage and [param["type"] for param in original["para
 assert original["vis"] == "protected" and not member_payloads(source, sys.argv[3], methods=[original]).get(id(original), {}).get("visibility")
 identity = facts(original, "KotlinDeclarationIdentity")[0]["id"]
 carrier = next(item for item in producer["types"]
-               if any(fact.get("name") == source_owner for fact in facts(item, "KotlinType")))
+               if any(fact.get("name") == source_owner for fact in facts(item, "representation")))
 members = member_payloads(carrier, sys.argv[3])
 slot = next(method for method in carrier["methods"]
             if members.get(id(method), {}).get("origin") == {"sourceDeclaration": identity, "name": "snapshot"})

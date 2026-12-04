@@ -4,7 +4,7 @@ using System.Linq;
 using DotKt.Bir;
 
 // Retain source collection types on declaration edges in the shared
-// KotlinSupertypes record. A physical CLR interface need not uniquely
+// source type hierarchy. A physical CLR interface need not uniquely
 // identify a Kotlin collection protocol or the source generic arguments.
 static partial class CollectionIdentityRecord
 {

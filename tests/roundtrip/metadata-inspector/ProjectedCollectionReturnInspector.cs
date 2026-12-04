@@ -108,42 +108,9 @@ internal static class ProjectedCollectionReturnInspector
             "joined return no longer names an exact erased physical declaration");
         var handle = signature.ReadTypeHandle();
         Require(handle.Kind == HandleKind.TypeDefinition, "joined return does not name its producer-owned carrier");
-        var carrier = metadata.GetTypeDefinition((TypeDefinitionHandle)handle);
-        Require(TypePayload(metadata, carrier.GetCustomAttributes()) is TypeNode.Fqn {
+        Require(new MetadataAttributes(metadata).TypeFacts((TypeDefinitionHandle)handle)?.Representation is TypeNode.Fqn {
             Name: source, Classifier: null, Args: [TypeNode.Star] },
             "joined value carrier lost its exact star-projected source association");
-    }
-
-    static TypeNode TypePayload(MetadataReader metadata, CustomAttributeHandleCollection handles)
-    {
-        var attribute = handles.Select(metadata.GetCustomAttribute).Single(attribute =>
-        {
-            if (attribute.Constructor.Kind == HandleKind.MethodDefinition)
-            {
-                var type = metadata.GetTypeDefinition(metadata.GetMethodDefinition(
-                    (MethodDefinitionHandle)attribute.Constructor).GetDeclaringType());
-                return metadata.GetString(type.Namespace) == "DotKt.Runtime.CompilerServices"
-                    && metadata.GetString(type.Name) == "KotlinTypeAttribute";
-            }
-            if (attribute.Constructor.Kind == HandleKind.MemberReference)
-            {
-                var parent = metadata.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent;
-                if (parent.Kind != HandleKind.TypeReference) return false;
-                var type = metadata.GetTypeReference((TypeReferenceHandle)parent);
-                return metadata.GetString(type.Namespace) == "DotKt.Runtime.CompilerServices"
-                    && metadata.GetString(type.Name) == "KotlinTypeAttribute";
-            }
-            return false;
-        });
-        var blob = metadata.GetBlobReader(attribute.Value);
-        Require(blob.ReadUInt16() == 1, "invalid collection source carrier");
-        var codec = blob.ReadSerializedString();
-        Require(codec == TypeNodeCarrier.Codec, "source carrier did not use the selected TypeNode codec");
-        var length = blob.ReadInt32();
-        Require(length >= 0 && length <= blob.RemainingBytes - 2, "invalid collection source carrier length");
-        var type = TypeNodeCarrier.Decode(codec!, blob.ReadBytes(length));
-        Require(blob.ReadUInt16() == 0 && blob.RemainingBytes == 0, "invalid collection source carrier suffix");
-        return type;
     }
 
     static string Name(PackageFragment fragment, int id)

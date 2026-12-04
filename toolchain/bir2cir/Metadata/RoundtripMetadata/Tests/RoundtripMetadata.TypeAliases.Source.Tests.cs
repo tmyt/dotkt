@@ -114,10 +114,8 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("Native annotation elision changed pre-plugin source semantics");
 
         var frame = new NullableRepresentationFrame(2, [0], [0, 2, 1]);
-        var facts = SourceTypeFacts.Empty.MergeNullableFrame(frame);
-        var carrier = PlacementCarrier(AKSupertypes, BirCarrier.EncodeMetadata(facts, SourceTypeFacts.WriteMetadata));
         var shuffled = new BirClassDefinition {
-            Name = "sample.Shuffled", RoundtripTypeFacts = authored, Attrs = new[] { carrier },
+            Name = "sample.Shuffled", RoundtripTypeFacts = authored with { Hierarchy = new(NullableFrame: frame) },
             TypeParams = new[] {
                 new BirTypeParameter { Name = "T" },
                 new BirTypeParameter { Name = "Auxiliary" },
@@ -129,8 +127,7 @@ static partial class RoundtripMetadata
         file.DeclarationAnnotations = new[] { source with {
             Sites = new[] { new SourceAnnotationSite("typeParameter", source.Sites[0].Annotations, Index: 1) },
         } };
-        PreferNativeAnnotations(new[] { file }, frames: new Dictionary<object, NullableRepresentationFrame>(
-            ReferenceEqualityComparer.Instance) { [shuffled] = frame });
+        PreferNativeAnnotations(new[] { file });
         if (file.DeclarationAnnotations.Value[0].Sites is not [{ NativeOrder: [0], Annotations.Length: 0 }])
             throw new InvalidOperationException("Native generic parameter annotation must follow the declared physical frame");
     }

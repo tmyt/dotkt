@@ -198,13 +198,14 @@ static partial class RoundtripMetadata
     }
 
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
-        IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null)
+        IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null,
+        PendingTypeVariance typeVariance = null)
     {
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
-            FinalizeTypeMetadata(type, runtimeMode);
+            if (typeVariance?.IsDeferred(type) != true) FinalizeTypeMetadata(type, runtimeMode);
             Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type));
             Fields(type.Fields.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())
@@ -287,8 +288,6 @@ static partial class RoundtripMetadata
         => attribute == null ? attributes : OptionalField<BirAttribute[]>.Of(prepend
             ? new[] { attribute }.Concat(attributes.OrEmpty()).ToArray() : attributes.OrEmpty().Append(attribute).ToArray());
 
-    static BirAttribute TypeCarrier(string name, TypeNode type) => PlacementCarrier(name,
-        TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, type), TypeNodeCarrier.Codec);
     static BirAttribute NrtMarker(string name, BirAttribute attribute)
     { attribute.AttrExternal = true; attribute.AttrAssembly = "System.Runtime"; return attribute; }
     static BirAttribute NullableAttribute(OptionalField<int[]> flags)

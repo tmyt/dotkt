@@ -6,7 +6,7 @@ using DotKt.Bir;
 
 // Shared pass-local hand-off for every BIR transform that changes the Kotlin identity of a supertype edge or a
 // type-parameter declaration fact. Producers contribute only the positions they move; RoundtripMetadata consumes the
-// merged source truth into one [KotlinSupertypes] carrier.
+// merged source truth into the published type hierarchy.
 static class KotlinSupertypesRecord
 {
     internal const string PreKey = "kotlinSupertypesPre";

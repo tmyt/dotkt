@@ -9,10 +9,9 @@ static partial class RoundtripMetadata
     // All source capture/rewriting is complete before the physical projection
     // invokes this boundary. Nested opaque bytes remain byte-for-byte intact.
     internal static int CarrierCodecSlot(string name) => name switch {
-            AKInline or AKType or MemberMetadataCodec.AttributeName
+            AKInline or MemberMetadataCodec.AttributeName
                 or AKTypeAlias or AKSourceCallable or AKSourceAnnotations or AKConstructorAdapter or AKRichEnum
-                or TypeMetadataCodec.AttributeName or AKSupertypes
-                or AKManagedReferenceContract
+                or TypeMetadataCodec.AttributeName
                 or AKCompanion or AKStaticCarrier => 0,
             DefaultBirCarrier.AttributeName => 1,
             AKDeclarationIdentity => DeclarationIdentityCodec.CodecArgument,

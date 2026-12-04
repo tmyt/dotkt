@@ -31,6 +31,7 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     private readonly Dictionary<string, string> _assemblyPaths;
     private readonly ConcurrentDictionary<string, Lazy<LoadedAssembly>> _loaded =
         new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(MetadataReader Reader, TypeReferenceHandle Handle), ResolvedTypeDefinition?> _exactReferences = new();
     private readonly IReadOnlyDictionary<string, string[]> _directDependencies;
 
     private PublicTypeCatalog(
@@ -233,6 +234,7 @@ internal sealed partial class PublicTypeCatalog : IDisposable
 
     public void Dispose()
     {
+        _exactReferences.Clear();
         foreach (var assembly in _loaded.Values)
             if (assembly.IsValueCreated)
                 assembly.Value.Dispose();
@@ -269,7 +271,11 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     private ResolvedTypeDefinition? ResolveDefinition(MetadataReader reader, TypeReferenceHandle handle) =>
         ResolveEntry(reader, handle) is { } entry ? ResolveDefinition(entry) : null;
 
-    private ResolvedTypeDefinition? ResolveExactReference(MetadataReader reader, TypeReferenceHandle handle)
+    private ResolvedTypeDefinition? ResolveExactReference(MetadataReader reader, TypeReferenceHandle handle) =>
+        _exactReferences.GetOrAdd((reader, handle), static (key, catalog) =>
+            catalog.ResolveExactReferenceCore(key.Reader, key.Handle), this);
+
+    private ResolvedTypeDefinition? ResolveExactReferenceCore(MetadataReader reader, TypeReferenceHandle handle)
     {
         if (ResolveEntry(reader, handle) is not { } entry) return null;
         var scope = reader.GetTypeReference(handle).ResolutionScope;
@@ -279,8 +285,8 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             return ResolveDefinition(entry);
         if (scope.Kind != HandleKind.AssemblyReference) return null;
 
-        // Normal projection uses the compile set's simple-name catalog. A
-        // signature proof must additionally validate each assembly identity;
+        // Normal CLR projection uses the compile set's simple-name catalog.
+        // A signature proof or Kotlin type fact requires each assembly identity;
         // the selected set may replace a version, but not its signing key.
         var root = RootName(entry.MetadataName);
         var visited = new HashSet<string>(StringComparer.Ordinal);

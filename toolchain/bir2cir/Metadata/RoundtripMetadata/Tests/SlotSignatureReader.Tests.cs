@@ -53,15 +53,9 @@ static class SlotSignatureReaderTests
         if (kind == "padded-frame")
         {
             owner.DefineGenericParameters("T", "TNullable");
-            var supers = Carrier(MetadataAttributes.DotKtNs + "KotlinSupertypesAttribute");
-            var frame = BirCarrier.EncodeMetadata(new NullableRepresentationFrame(1, [0]),
-                static (ref MessagePackWriter writer, NullableRepresentationFrame value) =>
-                {
-                    writer.WriteMapHeader(1);
-                    writer.Write(NullableRepresentationFrame.MetadataKey);
-                    SourceTypeFacts.WriteFrame(ref writer, value);
-                });
-            owner.SetCustomAttribute(new(supers, [TypeNodeCarrier.Codec, frame]));
+            var typeMetadata = Carrier(TypeMetadataCodec.AttributeName);
+            var content = TypeMetadataCodec.Encode(new TypeMetadata(Hierarchy: new(NullableFrame: new(1, [0]))));
+            owner.SetCustomAttribute(new(typeMetadata, [BirCarrier.MessagePackV1, content]));
         }
         const MethodAttributes flags = MethodAttributes.Public | MethodAttributes.Static;
         var read = owner.DefineMethod("Read", flags, typeof(void), [typeof(object), typeof(object)]);

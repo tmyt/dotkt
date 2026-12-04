@@ -1,5 +1,5 @@
 """Check that re-synthesized default closures retain their representation metadata."""
-from carrier_inspection import metadata_record
+from carrier_inspection import type_payloads
 import json
 import sys
 
@@ -10,14 +10,10 @@ closures = [declaration for declaration in document["types"]
             if "roundtrip_defaultcompanion_DefaultCompanionCallbackKt$Closure" in declaration["name"]]
 assert closures, "No materialized default closures were emitted"
 source_arities = set()
+frames = type_payloads(closures, facet="nullableFrame")
 for declaration in closures:
-    attributes = [attribute for attribute in declaration.get("attrs", [])
-                  if attribute["attr"].get("name") ==
-                  "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute"]
-    assert len(attributes) == 1, (declaration["name"], "Missing declaration-owned frame metadata")
-    arguments = attributes[0]["args"]
-    assert arguments[0]["value"] == "bir-msgpack/1"
-    frame = metadata_record(arguments)["nullableFrame"]
+    assert id(declaration) in frames, (declaration["name"], "Missing declaration-owned frame metadata")
+    frame = frames[id(declaration)]
     source_arities.add(frame["sourceArity"])
     assert frame["nullable"] == [0], (declaration["name"], frame)
     expected_storage = {1: [], 2: [0]}[frame["sourceArity"]]
