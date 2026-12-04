@@ -14124,7 +14124,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<string> CompanionMemberKind { get; set; }
     public OptionalField<string> CompanionSourceName { get; set; }
     public OptionalField<bool> CompanionPropertyMutable { get; set; }
-    public OptionalField<bool> StorageReadOnly { get; set; }
+    public OptionalField<bool> CompanionStorageReadOnly { get; set; }
     public OptionalField<string> CompanionSetterVisibility { get; set; }
     public OptionalField<string> CompanionGetterExplicitClrName { get; set; }
     public OptionalField<string> CompanionSetterExplicitClrName { get; set; }
@@ -14399,7 +14399,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(CompanionMemberKind, value.CompanionMemberKind, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionSourceName, value.CompanionSourceName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionPropertyMutable, value.CompanionPropertyMutable, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
-            && EqualField(StorageReadOnly, value.StorageReadOnly, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(CompanionStorageReadOnly, value.CompanionStorageReadOnly, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(CompanionSetterVisibility, value.CompanionSetterVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionGetterExplicitClrName, value.CompanionGetterExplicitClrName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionSetterExplicitClrName, value.CompanionSetterExplicitClrName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -14442,7 +14442,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "companionMemberKind", CompanionMemberKind, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionSourceName", CompanionSourceName, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionPropertyMutable", CompanionPropertyMutable, (writer, value) => { writer.WriteBooleanValue(value); });
-        WriteOptional(writer, "storageReadOnly", StorageReadOnly, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "companionStorageReadOnly", CompanionStorageReadOnly, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "companionSetterVisibility", CompanionSetterVisibility, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionGetterExplicitClrName", CompanionGetterExplicitClrName, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionSetterExplicitClrName", CompanionSetterExplicitClrName, (writer, value) => { writer.WriteStringValue(value); });
@@ -14487,7 +14487,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionMemberKind.IsPresent) result["companionMemberKind"] = CompanionMemberKind.IsNull ? null : JsonValue.Create(CompanionMemberKind.Value);
         if (CompanionSourceName.IsPresent) result["companionSourceName"] = CompanionSourceName.IsNull ? null : JsonValue.Create(CompanionSourceName.Value);
         if (CompanionPropertyMutable.IsPresent) result["companionPropertyMutable"] = CompanionPropertyMutable.IsNull ? null : JsonValue.Create(CompanionPropertyMutable.Value);
-        if (StorageReadOnly.IsPresent) result["storageReadOnly"] = StorageReadOnly.IsNull ? null : JsonValue.Create(StorageReadOnly.Value);
+        if (CompanionStorageReadOnly.IsPresent) result["companionStorageReadOnly"] = CompanionStorageReadOnly.IsNull ? null : JsonValue.Create(CompanionStorageReadOnly.Value);
         if (CompanionSetterVisibility.IsPresent) result["companionSetterVisibility"] = CompanionSetterVisibility.IsNull ? null : JsonValue.Create(CompanionSetterVisibility.Value);
         if (CompanionGetterExplicitClrName.IsPresent) result["companionGetterExplicitClrName"] = CompanionGetterExplicitClrName.IsNull ? null : JsonValue.Create(CompanionGetterExplicitClrName.Value);
         if (CompanionSetterExplicitClrName.IsPresent) result["companionSetterExplicitClrName"] = CompanionSetterExplicitClrName.IsNull ? null : JsonValue.Create(CompanionSetterExplicitClrName.Value);

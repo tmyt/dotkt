@@ -87,12 +87,12 @@ static partial class CompanionExtensionBinding
         var mutable = field.CompanionPropertyMutable.Value;
         var setterVisibility = mutable ? field.CompanionSetterVisibility.OrDefault()
             ?? throw new InvalidOperationException($"companion-extension var '{owner}.{name}' has no setter visibility") : null;
-        if (!field.StorageReadOnly.HasValue) throw new InvalidOperationException($"companion-extension storage '{owner}.{name}' has no mutability fact");
-        var readOnly = field.StorageReadOnly.Value;
+        if (!field.CompanionStorageReadOnly.HasValue) throw new InvalidOperationException($"companion-extension storage '{owner}.{name}' has no mutability fact");
+        var readOnly = field.CompanionStorageReadOnly.Value;
         field.Name = backing; field.Vis = "private"; field.Static = true;
         var isConst = field.Const.OrDefault();
         if (readOnly && !isConst) field.InitOnly = true;
-        field.CompanionPropertyMutable = default; field.CompanionSetterVisibility = default; field.StorageReadOnly = default;
+        field.CompanionPropertyMutable = default; field.CompanionSetterVisibility = default; field.CompanionStorageReadOnly = default;
         RemoveCompanionFacts(field);
         IBirExpression read = isConst ? field.Init.HasValue ? (IBirExpression)((BirGraphValue)field.Init.Value).DeepClone()
                 : throw new InvalidOperationException($"const companion-extension property '{name}' has no value")

@@ -19,7 +19,7 @@ static partial class RoundtripMetadata
             }
         }
         Methods(file.Methods.OrEmpty());
-        Fields(file.Fields.OrEmpty(), topLevel: true);
+        Fields(file.Fields.OrEmpty());
         Properties(file.Properties.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
@@ -29,7 +29,7 @@ static partial class RoundtripMetadata
                 continue;
             }
             Methods(type.Methods.OrEmpty());
-            Fields(type.Fields.OrEmpty(), topLevel: false);
+            Fields(type.Fields.OrEmpty());
             Properties(type.Properties.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())
             {
@@ -108,16 +108,10 @@ static partial class RoundtripMetadata
             }
         }
 
-        void Fields(BirFieldDeclaration[] fields, bool topLevel)
+        void Fields(BirFieldDeclaration[] fields)
         {
             foreach (var field in fields)
             {
-                // A direct immutable static field is initialized by its own file type's .cctor.
-                // ReadOnly alone also describes a var with a restricted setter and cannot prove this.
-                if (topLevel && field.Static.OrDefault() && field.StorageReadOnly.OrDefault()
-                    && field.Init.HasValue && !field.Constant.IsPresent && !field.Const.OrDefault())
-                    field.InitOnly = true;
-                field.StorageReadOnly = default;
                 if (!field.RoundtripMetadataPending.OrDefault()) continue;
                 field.RoundtripMetadataPending = default;
                 if (runtimeMode)

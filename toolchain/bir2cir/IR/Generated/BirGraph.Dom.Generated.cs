@@ -2233,7 +2233,7 @@ internal static class BirGraphDom
                 case "companionMemberKind": break;
                 case "companionSourceName": break;
                 case "companionPropertyMutable": break;
-                case "storageReadOnly": break;
+                case "companionStorageReadOnly": break;
                 case "companionSetterVisibility": break;
                 case "companionGetterExplicitClrName": break;
                 case "companionSetterExplicitClrName": break;
@@ -2277,7 +2277,7 @@ internal static class BirGraphDom
             CompanionMemberKind = Field<string>(fields, "companionMemberKind", value => value!.GetValue<string>()),
             CompanionSourceName = Field<string>(fields, "companionSourceName", value => value!.GetValue<string>()),
             CompanionPropertyMutable = Field<bool>(fields, "companionPropertyMutable", value => value!.GetValue<bool>()),
-            StorageReadOnly = Field<bool>(fields, "storageReadOnly", value => value!.GetValue<bool>()),
+            CompanionStorageReadOnly = Field<bool>(fields, "companionStorageReadOnly", value => value!.GetValue<bool>()),
             CompanionSetterVisibility = Field<string>(fields, "companionSetterVisibility", value => value!.GetValue<string>()),
             CompanionGetterExplicitClrName = Field<string>(fields, "companionGetterExplicitClrName", value => value!.GetValue<string>()),
             CompanionSetterExplicitClrName = Field<string>(fields, "companionSetterExplicitClrName", value => value!.GetValue<string>()),

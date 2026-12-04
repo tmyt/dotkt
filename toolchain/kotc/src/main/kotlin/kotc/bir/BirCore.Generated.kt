@@ -2198,7 +2198,7 @@ data class BirFieldDeclaration(
     val companionMemberKind: String? = null,
     val companionSourceName: String? = null,
     val companionPropertyMutable: Boolean? = null,
-    val storageReadOnly: Boolean? = null,
+    val companionStorageReadOnly: Boolean? = null,
     val companionSetterVisibility: String? = null,
     val companionGetterExplicitClrName: String? = null,
     val companionSetterExplicitClrName: String? = null,
@@ -2291,8 +2291,8 @@ data class BirFieldDeclaration(
             if (hasField) output.append(','); hasField = true; output.append("\"companionPropertyMutable\":")
             output.append(value)
         }
-        storageReadOnly?.let { value ->
-            if (hasField) output.append(','); hasField = true; output.append("\"storageReadOnly\":")
+        companionStorageReadOnly?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"companionStorageReadOnly\":")
             output.append(value)
         }
         companionSetterVisibility?.let { value ->
