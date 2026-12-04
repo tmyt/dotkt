@@ -1684,6 +1684,9 @@ the slot's function-receiver flag supplies a receiver only when the selected typ
 SLOT fact rather than a field of the type node because a type node is rebuilt by a dozen lowering passes, any of which
 would drop it — the same reason `suspendFnType` is one.
 
+For `@ClrField`, the property has no CLR accessor to carry the count. The same slot fact attaches to the actual
+field and is restored when that FieldDef is projected as a Kotlin property, without changing its CLR signature.
+
 A lambda LITERAL of such a type needed one more thing: its receiver had to become reachable. A lambda's receiver
 parameter is the anonymous `<this>`, and the lifted static / closure `invoke` had nothing to bind the body's `this`
 to — so it fell through to `{k:this}`, which is the ENCLOSING instance or nothing at all. That was already broken for

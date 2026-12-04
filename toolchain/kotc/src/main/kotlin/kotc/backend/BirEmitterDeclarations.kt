@@ -168,6 +168,7 @@ internal fun BirEmitter.sourceStaticPropertyFields(klass: IrClass): List<BirFiel
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly, isConst = true.takeIf { p.isConst },
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 				isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
+				ctxFnType = fieldContextFunctionCount(p),
 				annotationBackingGetter = annotationGetter,
 				annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" })
 		}
@@ -1075,6 +1076,7 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
+			ctxFnType = fieldContextFunctionCount(p),
 			annotationBackingGetter = annotationGetter,
 			annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" })
 	}
@@ -2557,8 +2559,14 @@ internal fun BirEmitter.ctxFnCountFor(p: IrValueParameter): Int {
 	val fn = p.parent as? IrSimpleFunction ?: return 0
 	val prop = fn.correspondingPropertySymbol?.owner ?: return 0
 	if (prop.setter !== fn) return 0
-	return kotc.frontend.ClrContextFnTypes.returnContextCountAt(sourcePathOf(prop), prop.startOffset, prop.endOffset)
+	return propertyContextFunctionCount(prop)
 }
+
+private fun BirEmitter.propertyContextFunctionCount(prop: IrProperty): Int =
+	kotc.frontend.ClrContextFnTypes.propertyContextCountAt(sourcePathOf(prop), prop.startOffset, prop.endOffset)
+
+internal fun BirEmitter.fieldContextFunctionCount(prop: IrProperty): Int? =
+	if (isClrField(prop) && !prop.isDelegated) propertyContextFunctionCount(prop).takeIf { it > 0 } else null
 
 /** The return-position twin of [ctxFnCountFor], for a declaration whose return type is a
  *  context function type (`fun make(): context(A) B.() -> C`, and a property accessor's restored type). A property
@@ -2570,8 +2578,7 @@ internal fun BirEmitter.returnContextFunctionCount(fn: IrFunction): Int? {
 	// Unit, so it must never inherit that fact — the fallback is gated on the accessor actually being the getter.
 	val prop = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
 	val n = if (own > 0) own
-		else if (prop != null && prop.getter === fn)
-			kotc.frontend.ClrContextFnTypes.returnContextCountAt(sourcePathOf(prop), prop.startOffset, prop.endOffset)
+		else if (prop != null && prop.getter === fn) propertyContextFunctionCount(prop)
 		else 0
 	return n.takeIf { it > 0 }
 }

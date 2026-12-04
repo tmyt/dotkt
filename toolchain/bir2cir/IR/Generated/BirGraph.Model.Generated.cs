@@ -14133,6 +14133,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<BirAttribute[]> CompanionPropertyAttrs { get; set; }
     public OptionalField<string> AnnotationBackingGetter { get; set; }
     public OptionalField<string> AnnotationBackingRole { get; set; }
+    public OptionalField<int> CtxFnType { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<string> RoundtripCallableVisibility { get; set; }
@@ -14408,6 +14409,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(CompanionPropertyAttrs, value.CompanionPropertyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(AnnotationBackingGetter, value.AnnotationBackingGetter, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(AnnotationBackingRole, value.AnnotationBackingRole, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(CtxFnType, value.CtxFnType, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(RoundtripCallableVisibility, value.RoundtripCallableVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -14451,6 +14453,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "companionPropertyAttrs", CompanionPropertyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "annotationBackingGetter", AnnotationBackingGetter, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "annotationBackingRole", AnnotationBackingRole, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "ctxFnType", CtxFnType, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "roundtripCallableVisibility", RoundtripCallableVisibility, (writer, value) => { writer.WriteStringValue(value); });
@@ -14496,6 +14499,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionPropertyAttrs.IsPresent) result["companionPropertyAttrs"] = CompanionPropertyAttrs.IsNull ? null : new JsonArray(CompanionPropertyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (AnnotationBackingGetter.IsPresent) result["annotationBackingGetter"] = AnnotationBackingGetter.IsNull ? null : JsonValue.Create(AnnotationBackingGetter.Value);
         if (AnnotationBackingRole.IsPresent) result["annotationBackingRole"] = AnnotationBackingRole.IsNull ? null : JsonValue.Create(AnnotationBackingRole.Value);
+        if (CtxFnType.IsPresent) result["ctxFnType"] = CtxFnType.IsNull ? null : JsonValue.Create(CtxFnType.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (RoundtripCallableVisibility.IsPresent) result["roundtripCallableVisibility"] = RoundtripCallableVisibility.IsNull ? null : JsonValue.Create(RoundtripCallableVisibility.Value);

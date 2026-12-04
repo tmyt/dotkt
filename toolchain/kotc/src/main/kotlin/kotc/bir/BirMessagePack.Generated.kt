@@ -1836,7 +1836,7 @@ internal object BirMessagePack {
 
     private fun writeBirFieldDeclaration(value: BirFieldDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.isStatic == null) 0 else 1) + (if (value.init == BirField.Absent) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.readOnly == null) 0 else 1) + (if (value.initOnly == null) 0 else 1) + (if (value.isConst == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.isLateinit == null) 0 else 1) + (if (value.lateinitDeclarationId == null) 0 else 1) + (if (value.isVolatile == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.companionPropertyMutable == null) 0 else 1) + (if (value.companionStorageReadOnly == null) 0 else 1) + (if (value.companionSetterVisibility == null) 0 else 1) + (if (value.companionGetterExplicitClrName == null) 0 else 1) + (if (value.companionSetterExplicitClrName == null) 0 else 1) + (if (value.companionGetterDeclarationId == null) 0 else 1) + (if (value.companionSetterDeclarationId == null) 0 else 1) + (if (value.companionPropertyAttrs == null) 0 else 1) + (if (value.annotationBackingGetter == null) 0 else 1) + (if (value.annotationBackingRole == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.isStatic == null) 0 else 1) + (if (value.init == BirField.Absent) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.readOnly == null) 0 else 1) + (if (value.initOnly == null) 0 else 1) + (if (value.isConst == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.isLateinit == null) 0 else 1) + (if (value.lateinitDeclarationId == null) 0 else 1) + (if (value.isVolatile == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.companionPropertyMutable == null) 0 else 1) + (if (value.companionStorageReadOnly == null) 0 else 1) + (if (value.companionSetterVisibility == null) 0 else 1) + (if (value.companionGetterExplicitClrName == null) 0 else 1) + (if (value.companionSetterExplicitClrName == null) 0 else 1) + (if (value.companionGetterDeclarationId == null) 0 else 1) + (if (value.companionSetterDeclarationId == null) 0 else 1) + (if (value.companionPropertyAttrs == null) 0 else 1) + (if (value.annotationBackingGetter == null) 0 else 1) + (if (value.annotationBackingRole == null) 0 else 1) + (if (value.ctxFnType == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("type")
@@ -1955,6 +1955,10 @@ internal object BirMessagePack {
         value.annotationBackingRole?.let { child ->
             packer.packString("annotationBackingRole")
             MessagePackText.write(packer, child)
+        }
+        value.ctxFnType?.let { child ->
+            packer.packString("ctxFnType")
+            packer.packInt(child)
         }
     }
 

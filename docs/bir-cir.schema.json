@@ -809,7 +809,8 @@
         "companionGetterDeclarationId": { "type": "string" }, "companionSetterDeclarationId": { "type": "string" },
         "companionPropertyAttrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
         "annotationBackingGetter": { "type": "string", "$comment": "BIR-only source declaration ID of the property getter owning this annotated field." },
-        "annotationBackingRole": { "enum": ["field", "delegate"], "$comment": "BIR-only source annotation site of a property's ordinary or delegated storage." }
+        "annotationBackingRole": { "enum": ["field", "delegate"], "$comment": "BIR-only source annotation site of a property's ordinary or delegated storage." },
+        "ctxFnType": { "type": "integer", "minimum": 1, "$comment": "Source context count for the function-valued field itself; consumed into slot metadata before CIR." }
       },
       "required": ["name", "type"], "additionalProperties": false
     },
