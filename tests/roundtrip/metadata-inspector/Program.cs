@@ -1602,9 +1602,9 @@ static void VerifyExtensionMemberDeltas(string producerPath)
     var md = pe.GetMetadataReader();
     var attributes = new MetadataAttributes(md);
     var catalog = CSharp14ExtensionCatalog.Discover(pe, md, attributes);
-    var properties = md.TypeDefinitions
-        .SelectMany(owner => catalog.TryGetContainer(owner, out var container) ? container.Properties : [])
-        .ToArray();
+    var containers = md.TypeDefinitions.Select(owner => catalog.TryGetContainer(owner, out var container) ? container : null)
+        .OfType<CSharp14ExtensionCatalog.Container>().ToArray();
+    var properties = containers.SelectMany(container => container.Properties).ToArray();
     MemberMetadata? Getter(string name) => attributes.Member(properties.Single(row =>
         md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == name).KotlinGetterImplementation);
     Require(Getter("later") is { Flags: var lateFlags, LateinitState.Static: true, Storage: null } &&
@@ -1614,11 +1614,35 @@ static void VerifyExtensionMemberDeltas(string producerPath)
     Require(Getter("code") is { Storage: not null, LateinitState: null },
         "extension constant lost its storage edge");
 
-    foreach (var row in properties.Where(property => property.GetterImplementation != property.KotlinGetterImplementation))
+    foreach (var row in properties)
     {
-        Require(attributes.Member(row.GetterImplementation)?.ExtensionCore ==
-                md.GetString(md.GetMethodDefinition(row.KotlinGetterImplementation).Name),
-            "generic extension getter wrapper must name its selected Kotlin core");
+        var physical = md.GetPropertyDefinition(row.Declaration).GetAccessors();
+        NoPropertyPlacement(physical.Getter);
+        NoPropertyPlacement(physical.Setter);
+        if (row.GetterImplementation != row.KotlinGetterImplementation) NoPropertyPlacement(row.GetterImplementation);
+        if (row.SetterImplementation != row.KotlinSetterImplementation) NoPropertyPlacement(row.SetterImplementation);
+    }
+
+    // Anchor the samples by their published signature rows, not by whether
+    // the importer already found an edge. Cover both accessor roles and a call.
+    var genericProperty = properties.Single(row => md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == "genericCounter");
+    var genericFunction = containers.SelectMany(container => container.Functions)
+        .Single(row => md.GetString(md.GetMethodDefinition(row.Declaration).Name) == "genericValue");
+    VerifyCore(genericProperty.GetterImplementation, genericProperty.KotlinGetterImplementation);
+    VerifyCore(genericProperty.SetterImplementation, genericProperty.KotlinSetterImplementation);
+    VerifyCore(genericFunction.Implementation, genericFunction.KotlinImplementation);
+
+    void VerifyCore(MethodDefinitionHandle wrapper, MethodDefinitionHandle implementation) =>
+        Require(!wrapper.IsNil && !implementation.IsNil && wrapper != implementation &&
+            attributes.Member(wrapper)?.ExtensionCore == md.GetString(md.GetMethodDefinition(implementation).Name),
+            "generic extension wrapper must name the distinct selected Kotlin core");
+
+    void NoPropertyPlacement(MethodDefinitionHandle method)
+    {
+        var member = attributes.Member(method);
+        Require(member?.Storage is null && member?.LateinitState is null &&
+            member?.Flags.HasFlag(MemberFlags.Lateinit) != true,
+            "a signature-only declaration or forwarding wrapper must not carry implementation getter facts");
     }
 }
 

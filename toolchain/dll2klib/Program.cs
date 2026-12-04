@@ -2743,7 +2743,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // are projected through KotlinAccessorPairs; private compiler bridges forward to that same declaration.
             // Reconstructing either bridge here would duplicate the property and, for member extension/context
             // properties, discard its receiver/context prefix by manufacturing a receiverless declaration.
-            if (_attrs.Member(bodyHandle)?.Accessor is not null) continue;
+            if (_attrs.Member(bodyHandle)?.Accessor?.Association is not null) continue;
             if (TryResolvePublicInterfaceDeclaration(
                     _md,
                     implementation.MethodDeclaration,
@@ -5963,7 +5963,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (representativeSignature.GenericParameterCount == 0
                 && !bridgeSourceAssociations.Contains(association))
                 throw new InvalidDataException(
-                    $"[KotlinPropertyAccessor] without a Property row requires a method-generic accessor: " +
+                    $"[KotlinMemberMetadata] property association without a Property row requires a method-generic accessor: " +
                     $"{MetadataTypeName(owner)}::{_md.GetString(representative.Name)}");
             if (!pair.Getter.IsNil && !pair.Setter.IsNil)
             {
@@ -5971,7 +5971,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var setter = _md.GetMethodDefinition(pair.Setter);
                 if (HasKotlinExtensionReceiver(pair.Getter) != HasKotlinExtensionReceiver(pair.Setter))
                     throw new InvalidDataException(
-                        "[KotlinPropertyAccessor] getter/setter disagree about the extension-receiver role");
+                        "[KotlinMemberMetadata] getter/setter disagree about the extension-receiver role");
                 var getterSignature = getter.DecodeProjectedSignature(
                     RawSignatureTypeProvider.Instance,
                     new GenericContext(owner, pair.Getter, typeParameterIds));
@@ -5990,7 +5990,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         StringComparer.Ordinal)
                     || getterSignature.ReturnType != setterSignature.ParameterTypes[setterParameterCount - 1])
                     throw new InvalidDataException(
-                        "[KotlinPropertyAccessor] getter/setter signatures are incompatible");
+                        "[KotlinMemberMetadata] getter/setter signatures are incompatible");
             }
             var physical = SemanticPhysicalParameters(representativeHandle, representative);
             var propertyPhysical = pair.Getter.IsNil ? physical.Take(physical.Count - 1).ToList() : physical;

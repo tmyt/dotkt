@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Consolidate Kotlin-only property, field, and extension facts into member metadata, preserving native CLR relationships and Kotlin imports (#2226).
+
 - Consolidate Kotlin-only callable facts into one metadata record without changing the CLR signature or Kotlin import surface (#2223).
 - Reuse the CLR backing-field annotations of companion extensions instead of storing their values twice (#2189).
 - Preserve retained Kotlin declaration annotations across DLL imports, including deprecation, opt-in, DSL markers, and annotations used by compiler plugins; emit representable CLR attributes at their actual sites (#2176).

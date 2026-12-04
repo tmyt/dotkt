@@ -44,6 +44,8 @@ static partial class CompanionExtensionBinding
         SetPhysicalOnlyIdentity(wrapper, core, "wrapper");
         RemovePropertyIdentity(wrapper);
         wrapper.Generated = true; wrapper.Mods = new BirModifiers(); wrapper.InlineBir = default; wrapper.SuspendBridge = default;
+        wrapper.RoundtripPropertyPlacement = default;
+        wrapper.Lateinit = default;
         var own = core.TypeParams.OrEmpty();
         var block = WrapperBlockTypeParameters(blockParameters, own);
         wrapper.TypeParams = block.Concat(own.Select(parameter => {
@@ -150,6 +152,8 @@ static partial class CompanionExtensionBinding
         signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody();
         signature.RoundtripCallableVisibility = default;
         signature.RoundtripMemberOrigin = default;
+        signature.RoundtripPropertyPlacement = default;
+        signature.Lateinit = default;
         signature.Generated = default; signature.InlineBir = default; RemoveCompanionFacts(signature);
         return signature;
     }

@@ -90,7 +90,7 @@ sealed partial class Emitter
     // Stamp each CIR `attrs` entry of a field/property/return-parameter decl onto its builder — the SAME generic
     // BuildAttribute path the type/method/param sites use. Skips an attr whose type is neither `attrExternal`-flagged nor
     // emitted in this assembly (BuildAttribute would KeyNotFound) — the CLR layer decides what is encodable. bir2cir (RoundtripMetadata)
-    // folds the round-trip metadata ([KotlinReadOnly]/[KotlinSuspendFunctionType]/[Nullable]/…) into these arrays;
+    // folds the round-trip metadata (member and slot metadata, Nullable, etc.) into these arrays;
     // ilemit only STAMPS. `set` is FieldBuilder/PropertyBuilder/ParameterBuilder.SetCustomAttribute.
     void StampMemberAttrs(Action<ConstructorInfo, byte[]> set, OptionalField<AttributeApplication[]> attributes)
     {

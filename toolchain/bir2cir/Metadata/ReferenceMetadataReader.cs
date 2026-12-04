@@ -1869,7 +1869,7 @@ static class ReferenceMetadataReader
         MethodInfo wrapper,
         bool dotKtAuthored)
     {
-        // KotlinExtensionCore is an internal DotKt edge, not part of the standard C# 14 graph. A foreign assembly may
+        // The extension core link is an internal DotKt edge, not part of the standard C# 14 graph. A foreign assembly may
         // legally define a same-named attribute; without the assembly marker it has no authority to redirect Kotlin
         // calls away from the standard implementation. Keep this trust boundary aligned with dll2klib's raw reader.
         if (!dotKtAuthored) return wrapper;
