@@ -43,7 +43,13 @@ static class ResolverProbe
                 var inner = Type(metadata, "", "Inner", TypeAttributes.NestedPrivate);
                 metadata.AddNestedType(inner, outer);
                 Type(metadata, "", "Global");
+                Type(metadata, "", "Owner");
+                Type(metadata, "", "Owner ");
+                var spaced = Type(metadata, "", " Owner");
+                metadata.AddNestedType(Type(metadata, "", "Inner", TypeAttributes.NestedPrivate), spaced);
+                Type(metadata, "Physical", " Owner");
                 Type(metadata, "Physical", "Odd+Name");
+                Type(metadata, "Physical", "Odd+Name ");
                 Type(metadata, "Physical", "Hidden", TypeAttributes.NotPublic);
             });
             var second = Emit("Second", metadata => Type(metadata, "Physical", "Value"));
@@ -52,6 +58,10 @@ static class ResolverProbe
                 var owner = metadata.AddAssemblyReference(metadata.GetOrAddString(target), new Version(1, 2, 3, 4), default, default, default, default);
                 metadata.AddExportedType(TypeAttributes.Public | (TypeAttributes)0x00200000,
                     metadata.GetOrAddString("Physical"), metadata.GetOrAddString("Value"), owner, 0);
+                metadata.AddExportedType(TypeAttributes.Public | (TypeAttributes)0x00200000,
+                    default, metadata.GetOrAddString(" Owner"), owner, 0);
+                metadata.AddExportedType(TypeAttributes.Public | (TypeAttributes)0x00200000,
+                    metadata.GetOrAddString("Physical"), metadata.GetOrAddString("Odd+Name "), owner, 0);
             });
             var forward = Forward("Forward", "First");
             var chain = Forward("Chain", "Forward");
@@ -81,6 +91,20 @@ static class ResolverProbe
             Check([second, first], ["Physical.Value"], [second]);
             Check([first, second], ["Physical.Value"], [first, second]);
             Check([missingForward], ["Physical.Value"]);
+            using (var exact = new TargetReferenceUniverse([Core, first, forward, chain]))
+            {
+                var spaced = exact.ResolveType(" Owner");
+                if (spaced.Name != " Owner" || spaced == exact.ResolveType("Owner")
+                    || exact.ResolveType("Owner ").Name != "Owner "
+                    || exact.ResolveType("Physical. Owner").Name != " Owner"
+                    || exact.ResolveType(" Owner+Inner", "Chain").DeclaringType != spaced)
+                    throw new Exception("Exact whitespace in local or forwarded TypeDef names was lost");
+                var escaped = Capture(() => exact.ResolveType("Physical.Odd\\+Name ", "Chain"));
+                var array = Capture(() => exact.ResolveType("System.String[] "));
+                if (escaped.type != exact.ResolveType("Physical.Odd\\+Name ")
+                    || array.type != exact.ResolveType("System.String[]"))
+                    throw new Exception($"Exact forwarded name or display expression was lost: {escaped}, {array}");
+            }
             using (var owned = new TargetReferenceUniverse([Core, first, second]))
             {
                 if (owned.ResolveType("Physical.Value", "second").Assembly.GetName().Name != "Second")

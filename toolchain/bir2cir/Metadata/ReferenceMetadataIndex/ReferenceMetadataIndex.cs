@@ -1472,17 +1472,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // The open identity of a current structured Fqn's name. Generic arguments live in Fqn.Args; the name may carry
     // CLR metadata arity punctuation, which is the only decoration normalized here.
-        public static string BareOwnerFqn(string fqnName) => ReferenceMetadataReader.BareOwnerFqn(fqnName);
+    public static string BareOwnerFqn(string fqnName) => ReferenceMetadataReader.BareOwnerFqn(fqnName);
 
-    // The spelling used to resolve a BIR owner against CLR metadata. Current-format ClrExternal identities already
-    // carry the exact TypeDef name (`Outer`1+Leaf`1`) and must remain verbatim; source-authored/Kotlin semantic names
-    // still use the arity-aware bare-name probe. Keep this separate from BareOwnerFqn because semantic indexes are
-    // intentionally keyed by their arity-free Kotlin identity.
-    public static string ReflectedOwnerFqn(string fqnName)
-    {
-        var name = fqnName.Trim();
-        return name.Contains('`') || name.Contains('+') ? name : BareOwnerFqn(name);
-    }
+    // CLR lookup consumes the structured owner verbatim, including nested arity and identifier whitespace.
+    // Only semantic indexes use BareOwnerFqn; reflection lookup receives any supplemental arity separately.
+    public static string ReflectedOwnerFqn(string fqnName) => fqnName;
 
     // The top-level-extension receiver KEY of a call's first-sig-arg Fqn — the call-site mirror of the ref-side
     // RecvKey(Type) (used to index/disambiguate TopLevelStatics by receiver type). A specialized primitive-array Fqn

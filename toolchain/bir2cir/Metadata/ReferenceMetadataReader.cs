@@ -11,6 +11,7 @@ using System.Runtime.CompilerServices;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // Reads fixed reference metadata into scan-owned facts; no query index or source graph is available.
 static class ReferenceMetadataReader
@@ -112,7 +113,7 @@ static class ReferenceMetadataReader
 
     // The open identity of a current structured Fqn's name. Generic arguments live in Fqn.Args; the name may carry
     // CLR metadata arity punctuation, which is the only decoration normalized here.
-    public static string BareOwnerFqn(string fqnName) => StripGenericArity(fqnName.Trim());
+    public static string BareOwnerFqn(string fqnName) => StripGenericArity(fqnName);
 
     internal static TypeNode.Fqn ExactDeclaringView(Type type)
     {
@@ -1219,11 +1220,7 @@ static class ReferenceMetadataReader
             type.DeclaringType != null && IsPubliclyVisible(type.DeclaringType)
         : type.IsPublic;
 
-    internal static string ExactPhysicalMetadataName(Type type)
-    {
-        if (type.DeclaringType != null) return ExactPhysicalMetadataName(type.DeclaringType) + "+" + type.Name;
-        return string.IsNullOrEmpty(type.Namespace) ? type.Name : type.Namespace + "." + type.Name;
-    }
+    internal static string ExactPhysicalMetadataName(Type type) => ExactReferenceTypeName.MetadataName(type);
 
     static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
