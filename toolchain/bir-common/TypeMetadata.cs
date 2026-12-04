@@ -203,6 +203,16 @@ internal static class TypeMetadataCodec
         var sourceArity = frame?.SourceArity ?? physicalArity;
         if (bounds?.Keys.Any(i => i >= sourceArity) == true || variances?.Keys.Any(i => i >= sourceArity) == true)
             throw new FormatException("hierarchy row index outside source frame");
+        // The TypeDef owns the type variables. Synthetic closure hierarchies
+        // can still carry method variables from a different binder.
+        DeclarationIdentityCodec.CheckSignatureVariables(parent, arity: null, ownerArity: sourceArity);
+        if (!interfaces.IsDefault)
+            foreach (var edge in interfaces)
+                DeclarationIdentityCodec.CheckSignatureVariables(edge, arity: null, ownerArity: sourceArity);
+        if (bounds is not null)
+            foreach (var vector in bounds.Values)
+                foreach (var bound in vector)
+                    DeclarationIdentityCodec.CheckSignatureVariables(bound, arity: null, ownerArity: sourceArity);
         return new(parent, interfaces, aliases, bounds, variances, frame);
     }
 

@@ -21,6 +21,7 @@
     <Compile Include="$(DotKtSharedIrDirectory)/MemberMetadata.cs" Link="MemberMetadata.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/MemberInvocationMetadata.cs" Link="MemberInvocationMetadata.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/NativeSignatureReader.cs" Link="NativeSignatureReader.cs" />
+    <Compile Include="$(DotKtSharedIrDirectory)/../ref-common/RawSignatureTypeProvider.cs" Link="RawSignatureTypeProvider.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/IrMessagePack.cs" Link="IrMessagePack.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/LiteralText.cs" Link="LiteralText.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/../dll2klib/MetadataAttributes.cs" Link="MetadataAttributes.cs" />

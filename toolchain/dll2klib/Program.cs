@@ -8173,12 +8173,12 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             ? FromTypeNode(source) : null;
 
     private KType? SourceTypeFromReference(MetadataReader reader, TypeReferenceHandle handle) =>
-        _publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition)
+        _publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition, exactAssemblyIdentity: true)
             ? SourceTypeFromDefinition(definition.Reader, definition.Handle) : null;
 
     private void RememberExternalNullableFrame(MetadataReader reader, TypeReferenceHandle handle, KType type)
     {
-        if (!_publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition)) return;
+        if (!_publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition, exactAssemblyIdentity: true)) return;
         if (definition.DefinitionPath is null)
             throw new InvalidDataException("Resolved external type requires its definition path");
         var attributes = SignatureDecoderSeeds.Attributes(definition.Reader);

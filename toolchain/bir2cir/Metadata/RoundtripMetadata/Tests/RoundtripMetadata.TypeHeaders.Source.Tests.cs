@@ -146,10 +146,17 @@ static partial class RoundtripMetadata
             catch (InvalidDataException) { continue; }
             throw new InvalidOperationException("Malformed current type metadata was accepted");
         }
-        var bad = TypeMetadataCodec.Encode(type with { Hierarchy = hierarchy with { Bounds = hierarchy.Bounds.Add(1, []) } });
-        try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, bad, physicalArity: 2); }
-        catch (InvalidDataException) { return; }
-        throw new InvalidOperationException("A bound row addressed a companion slot instead of a source parameter");
+        var invalidHierarchies = new[] {
+            hierarchy with { Bounds = hierarchy.Bounds.Add(1, []) },
+            hierarchy with { Bounds = hierarchy.Bounds.SetItem(0, [new TypeNode.Fqn("Probe.Bound", [new TypeNode.Tv("type", 1)])]) },
+        };
+        foreach (var invalid in invalidHierarchies)
+        {
+            var bad = TypeMetadataCodec.Encode(type with { Hierarchy = invalid });
+            try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, bad, physicalArity: 2); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("A bound row addressed a companion slot instead of a source parameter");
+        }
     }
 
     static void DeferredVarianceSelfTest()

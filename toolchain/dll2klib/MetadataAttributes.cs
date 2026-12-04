@@ -7,6 +7,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Text.Json;
 using DotKt.Bir;
+using DotKt.Toolchain;
 
 internal sealed class MetadataAttributes
 {
@@ -104,8 +105,7 @@ internal sealed class MetadataAttributes
                 ((definition.Attributes & TypeAttributes.Interface) == 0 ||
                  !Has(owner, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", requireTrust: false) ||
                  parameters.Any(handle => (_md.GetGenericParameter(handle).Attributes & GenericParameterAttributes.VarianceMask) != 0) ||
-                 definition.GetMethods().Select(_md.GetMethodDefinition).Count(method =>
-                     _md.StringComparer.Equals(method.Name, contract.Invoke) && (method.Attributes & MethodAttributes.Static) != 0) != 1))
+                 !HasExactManagedReferenceInvoker(definition, contract.Invoke)))
                 throw new BadImageFormatException("managed-reference contract requires its exact invoker on a generated invariant interface");
             return facts;
         }
@@ -113,6 +113,32 @@ internal sealed class MetadataAttributes
         {
             throw new InvalidDataException("malformed [KotlinTypeMetadata] carrier: " + ex.Message, ex);
         }
+    }
+
+    private bool HasExactManagedReferenceInvoker(TypeDefinition definition, string name)
+    {
+        var methods = definition.GetMethods().Select(_md.GetMethodDefinition).ToArray();
+        var slots = methods.Where(method => (method.Attributes & MethodAttributes.Static) == 0).Take(2).ToArray();
+        var invokers = methods.Where(method => _md.StringComparer.Equals(method.Name, name) &&
+            (method.Attributes & MethodAttributes.Static) != 0).Take(2).ToArray();
+        if (slots.Length != 1 || invokers.Length != 1) return false;
+
+        // Compare in the same declaring PE, including class/value kind,
+        // exact nominal scope, custom modifiers and separate !/!! binders.
+        var shape = new RawSignatureTypeProvider<object?>((reader, handle) =>
+            handle.Kind == HandleKind.TypeReference
+                ? RawSignatureTypeProvider<object?>.ScopedReferenceIdentity(reader, (TypeReferenceHandle)handle)
+                : MetadataTokens.GetToken(handle).ToString(CultureInfo.InvariantCulture));
+        var slot = slots[0].DecodeSignature(shape, genericContext: null);
+        var invoke = invokers[0].DecodeSignature(shape, genericContext: null);
+        return slot.Header.IsInstance && !invoke.Header.IsInstance &&
+            (slot.Header.RawValue & ~0x20) == invoke.Header.RawValue &&
+            slot.GenericParameterCount == invoke.GenericParameterCount &&
+            invoke.RequiredParameterCount == slot.RequiredParameterCount + 1 &&
+            invoke.ReturnType == slot.ReturnType &&
+            invoke.ParameterTypes.Length == slot.ParameterTypes.Length + 1 &&
+            invoke.ParameterTypes[0] == shape.GetPrimitiveType(PrimitiveTypeCode.Object) &&
+            invoke.ParameterTypes.Skip(1).SequenceEqual(slot.ParameterTypes, StringComparer.Ordinal);
     }
 
     public string? SourceTypeVisibility(TypeDefinitionHandle handle)
