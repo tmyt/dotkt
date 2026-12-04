@@ -3,6 +3,8 @@
 // module resolves and calls these through the re-imported dll like any other declaration.
 package roundtrip.ctxparams
 
+import kotlin.clr.ClrField
+
 class Scale(val factor: Int)
 
 context(s: Scale)
@@ -68,6 +70,19 @@ fun flushA(): context(Scale) () -> Int = { contextOf<Scale>().factor }val flushB
 fun makeCtxFn(): context(Scale) Boxy.() -> Int = { this.v * 10 + contextOf<Scale>().factor }
 fun evaluatePlain(f: context(Boxy) (Int) -> Int): Int = with(Boxy(10)) { f(5) }
 fun evaluateRecv(f: context(Boxy) Boxy.() -> Int): Int = with(Boxy(10)) { Boxy(3).f() }
+
+class ContextFieldSlots {
+    val callbackProperty: context(Scale) () -> Int = { contextOf<Scale>().factor }
+    @ClrField val callbackField: context(Scale) () -> Int = { contextOf<Scale>().factor + 1 }
+
+    companion {
+        @ClrField val staticCallback: context(Scale) () -> Int = { contextOf<Scale>().factor + 2 }
+    }
+}
+
+@ClrField val topContextField: context(Scale, Boxy) () -> Int = {
+    contextOf<Scale>().factor * 10 + contextOf<Boxy>().v
+}
 
 context(s: Scale)
 val gauge: Int get() = s.factor * 3

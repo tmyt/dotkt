@@ -114,13 +114,16 @@ static partial class RoundtripMetadata
             {
                 if (!field.RoundtripMetadataPending.OrDefault()) continue;
                 field.RoundtripMetadataPending = default;
+                var contextCount = field.CtxFnType;
+                field.CtxFnType = default;
                 if (runtimeMode)
                 {
                     field.KotlinType = default;
                     field.Attrs = RuntimeAttributes(field.Attrs);
                     continue;
                 }
-                field.RoundtripSlot = PrepareSlot(field.Type.OrDefault(), field.KotlinType, field.SuspendFnType, field.NullableGeneric);
+                field.RoundtripSlot = PrepareSlot(field.Type.OrDefault(), field.KotlinType, field.SuspendFnType,
+                    field.NullableGeneric, contextCount);
                 var attributes = field.Attrs;
                 field.NullableGeneric = default;
                 field.KotlinType = default;

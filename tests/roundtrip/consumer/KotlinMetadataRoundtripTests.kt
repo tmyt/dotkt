@@ -188,6 +188,8 @@ import roundtrip.ctxparams.makeCtxFn
 import roundtrip.ctxparams.pairFns
 import roundtrip.ctxparams.flushA
 import roundtrip.ctxparams.GenHolder
+import roundtrip.ctxparams.ContextFieldSlots
+import roundtrip.ctxparams.topContextField
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert
 
@@ -335,6 +337,14 @@ class KotlinApiShapeRoundtripTests {
         with(Scale(4)) { ClassicAssert.AreEqual(4, fa()) }       // 4
         val produced = makeCtxFn()
         with(Scale(7)) { ClassicAssert.AreEqual(37, Boxy(3).produced()) }  // 37  this.v*10 + context.factor
+
+        val fields = ContextFieldSlots()
+        with(Scale(4)) {
+            ClassicAssert.AreEqual(4, fields.callbackProperty())
+            ClassicAssert.AreEqual(5, fields.callbackField())
+            ClassicAssert.AreEqual(6, ContextFieldSlots.staticCallback())
+            with(Boxy(2)) { ClassicAssert.AreEqual(42, topContextField()) }
+        }
     }
 
     // #21: top-level generic extension-property accessors are restored from the producer DLL and remain callable
