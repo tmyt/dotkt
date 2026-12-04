@@ -858,7 +858,7 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  GENERIC MEMBER-EXTENSION PROPERTY KLIB SHAPE FAIL — see build/nunit-$name.member-extension-property-surface.log"
 			tail -25 "$ROOT/build/nunit-$name.member-extension-property-surface.log"; rc=1
 		fi
-		if bash "$ROOT/tests/roundtrip/run-companion-metadata-negative-tests.sh" \
+		if bash "$ROOT/tests/roundtrip/run-companion-metadata-negative-tests.sh" "$METADATA_INSPECTOR_DLL" \
 			>"$ROOT/build/nunit-$name.metadata-negative.log" 2>&1; then
 			echo "  malformed trusted metadata carriers rejected by dll2klib + bir2cir OK"
 		else

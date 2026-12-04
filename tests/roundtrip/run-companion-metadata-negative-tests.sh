@@ -109,6 +109,13 @@ do
     run_rejected bir2cir "$WORK/$name/bin/$name.dll" "$expected"
 done
 
+if [[ $# == 1 ]]; then
+    build_fixture RichEnumOrder RICH_ENUM_ORDER
+    run_probe dll2klib "$WORK/RichEnumOrder/bin/RichEnumOrder.dll"
+    run_probe bir2cir "$WORK/RichEnumOrder/bin/RichEnumOrder.dll"
+    dotnet "$1" --rich-enum-entry-order "$WORK/klib/RichEnumOrder.klib"
+fi
+
 build_fixture ExtraStaticCarrierPayload EXTRA_STATIC_CARRIER_PAYLOAD
 EXTRA_STATIC_PAYLOAD="$WORK/ExtraStaticCarrierPayload/bin/ExtraStaticCarrierPayload.dll"
 run_rejected dll2klib "$EXTRA_STATIC_PAYLOAD" 'KotlinTypeMetadata.*static placement'
@@ -179,7 +186,7 @@ run_rejected bir2cir "$UNSUPPORTED_TARGET_STATIC" 'KotlinTypeMetadata.*must anno
 # A matched constructor on a provably local type must reach the target check.
 # A missing/mismatched local definition must fail before that check; a foreign
 # lookalike with the same name as a trusted local definition must be ignored.
-for variant in type-def module-ref missing wrong-signature foreign-ref; do
+for variant in type-def module-ref missing wrong-signature foreign-ref missing-site missing-module; do
     dll="$WORK/CarrierCtor-$variant.dll"
     dotnet run --project "$ROOT/tests/roundtrip/malformed-companion-fixtures/UnsupportedTargetGenerator.csproj" \
         -v:q -- "$dll" "$variant"
@@ -188,6 +195,8 @@ for variant in type-def module-ref missing wrong-signature foreign-ref; do
             type-def|module-ref) run_rejected "$tool" "$dll" 'KotlinTypeMetadata.*must annotate.*InterfaceImplementation' ;;
             missing|wrong-signature) run_rejected "$tool" "$dll" 'KotlinTypeMetadata.*expected one exact local .ctor' ;;
             foreign-ref) run_probe "$tool" "$dll" ;;
+            missing-site) run_rejected "$tool" "$dll" 'KotlinBasicEnum.*missing metadata target' ;;
+            missing-module) run_rejected "$tool" "$dll" 'KotlinBasicEnum.*missing local ModuleDef' ;;
         esac
     done
 done

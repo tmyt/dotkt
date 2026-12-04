@@ -7,7 +7,7 @@ using MessagePack;
 // ordinary lowering; no body text or legacy carrier probing is involved.
 static class ConstructorAdapterCarrier
 {
-    internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
+    internal const string AttributeName = CompilerCarrierCatalog.ConstructorAdapter;
     internal const string Codec = BirCarrier.MessagePackV1;
 
     internal static byte[] Encode(string codec, BirConstructorAdapterPayload payload) => BirCarrier.EncodeBody(codec, payload,

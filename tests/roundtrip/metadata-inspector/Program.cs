@@ -416,6 +416,20 @@ if (args.Length == 6 && args[0] == "--imported-enum-literals")
     return;
 }
 
+if (args is ["--rich-enum-entry-order", var orderKlib])
+{
+    using var archive = ZipFile.OpenRead(orderKlib);
+    using var input = archive.Entries.Single(file => file.FullName.EndsWith("/package_Fixture/0_Fixture.knm")).Open();
+    var fragment = PackageFragment.Parser.ParseFrom(input);
+    var declaration = Class(fragment, "Fixture.OrderedRichEnum");
+    Require(declaration.EnumEntry.Select(entry => String(fragment, entry.Name)).SequenceEqual(["SECOND", "FIRST"]),
+        "rich enum entries did not preserve Kotlin order and names");
+    Require(!declaration.Property.Any(property => String(fragment, property.Name) is "SlotTwo" or "CaseName" or "CaseIndex") &&
+        !declaration.Function.Any(method => String(fragment, method.Name) is "Cases" or "ParseCase"),
+        "selected rich enum implementation members leaked through projection");
+    return;
+}
+
 if (args.Length is 3 or 4 && args[0] == "--overload-priority")
 {
     OverloadPriorityInspector.Verify(args[1], args[2]);

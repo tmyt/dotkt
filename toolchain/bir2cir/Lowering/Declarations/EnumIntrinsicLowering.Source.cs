@@ -24,11 +24,11 @@ static partial class EnumIntrinsicLowering
             };
             if (semantic != null)
             {
-                var values = "values";
-                var valueOf = "valueOf";
-                if (richEnums.Contains(semantic.Name) || refs.TryKotlinRichEnumStaticApis(semantic.Name, out values, out valueOf))
-                    return RichEnumCall(semantic, node is BirEnumParse ? valueOf : values,
-                        node is BirEnumParse parse ? parse.Arg.OrDefault() : null);
+                var parse = node as BirEnumParse;
+                var argumentValue = parse?.Arg.OrDefault();
+                var operation = parse is null ? "values" : "valueOf";
+                if (richEnums.Contains(semantic.Name)) return RichEnumCall(semantic, operation, argumentValue);
+                if (ReferencedRichEnumCall(semantic, operation, argumentValue, refs) is { } selected) return selected;
             }
             if (node is not BirCallStatic call || call.Owner.HasValue || !call.Method.HasValue
                 || !Names.Contains(call.Method.Value) || !call.TypeArgs.HasValue) return node;
@@ -39,18 +39,27 @@ static partial class EnumIntrinsicLowering
             var valueOfCall = call.Method.Value == "enumValueOf";
             var arguments = call.Args.OrEmpty();
             if (arguments.Length != (valueOfCall ? 1 : 0) || appBuild && localTopLevelFns.Contains(call.Method.Value)) return node;
-            var richName = (argument as TypeNode.Fqn)?.Name;
-            var localRich = richName != null && richEnums.Contains(richName);
-            string mappedValues = null, mappedValueOf = null;
-            var referencedRich = richName != null && refs.TryKotlinRichEnumStaticApis(richName, out mappedValues, out mappedValueOf);
-            if (localRich || referencedRich)
-                return RichEnumCall(argument, valueOfCall ? referencedRich ? mappedValueOf : "valueOf"
-                    : referencedRich ? mappedValues : "values", valueOfCall ? arguments[0] : null);
+            if (argument is TypeNode.Fqn rich)
+            {
+                var operation = valueOfCall ? "valueOf" : "values";
+                var argumentValue = valueOfCall ? arguments[0] : null;
+                if (richEnums.Contains(rich.Name)) return RichEnumCall(rich, operation, argumentValue);
+                if (ReferencedRichEnumCall(rich, operation, argumentValue, refs) is { } selected) return selected;
+            }
             return valueOfCall
                 ? new BirEnumParse { Type = BirGraphValue.CopyType(argument),
                     Arg = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)arguments[0]).DeepClone()) }
                 : new BirEnumValues { Type = BirGraphValue.CopyType(argument) };
         }
+    }
+
+    static BirCallStatic ReferencedRichEnumCall(TypeNode.Fqn owner, string operation, IBirExpression argument,
+        ReferenceMetadataIndex refs)
+    {
+        IBirExpression[] operands = argument is null ? [] : [argument];
+        return refs.TryKotlinRichEnumStaticApi(owner.Name, operation, operands.Length, out _, out var selected)
+            ? ClrMemberResolution.ExactStaticCall(null, refs, selected, owner, operands)
+            : null;
     }
 
     // The selected declaration frame, not a use-site physical index, identifies the single source argument.

@@ -136,6 +136,8 @@ static partial class NetInteropBinding
             call.Property.OrDefault(), call.Visibility, args.Length, call.TypeArguments.OrEmpty().Length > 0,
             signatures.Declaration, signatures.Declared);
         if (plan == null) return call.Node;
+        if (plan.EnumApi is { } enumApi)
+            return ClrMemberResolution.ExactStaticCall(null, refs, enumApi, UnwrapFqn(plan.Owner), args);
         if (plan.Kind == NativeCallKind.Restricted) { call.Retain(plan); return call.Node; }
         var receiver = ValueOnly(call.Receiver);
         if (plan.Kind == NativeCallKind.Event)

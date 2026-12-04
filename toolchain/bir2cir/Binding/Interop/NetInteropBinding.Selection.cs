@@ -4,7 +4,8 @@ using DotKt.Bir;
 static partial class NetInteropBinding
 {
     enum NativeCallKind { Restricted, Event, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, Operator, Method }
-    sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind, bool ClearProperty = false);
+    sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
+        bool ClearProperty = false, MethodInfo EnumApi = null);
     sealed record FieldSelection(TypeNode Owner, string Name, bool Static, bool Restricted);
     sealed record Signatures(TypeNode[] Declaration, TypeNode[] Declared, TypeNode[] Generic, TypeNode[] Operator);
 
@@ -39,11 +40,8 @@ static partial class NetInteropBinding
         else if (native == null && refs.HasDotKtOwner(bare))
             emitted = refs.ResolveRefType(reflectedOwner, owner.Args?.Length ?? 0);
         if (companionCall && companionStatic == null && method != null && refs.HasDotKtOwner(bare)
-            && refs.TryKotlinRichEnumStaticApi(bare, method, declarationArgs.Count, out var enumApi))
-        {
-            companionStatic = true;
-            method = enumApi;
-        }
+            && refs.TryKotlinRichEnumStaticApi(bare, method, declarationArgs.Count, out var enumApi, out var enumMethod))
+            return new(ownerType, enumMethod.DeclaringType, enumApi, true, NativeCallKind.Method, EnumApi: enumMethod);
         if (companionCall && companionStatic == null)
             throw new InvalidOperationException($"DotKt companion call owner '{bare}' has no trusted companion carrier");
         if (companionStatic == false) return null;

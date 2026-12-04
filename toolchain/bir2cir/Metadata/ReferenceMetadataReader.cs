@@ -18,13 +18,15 @@ static class ReferenceMetadataReader
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
         IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
         IReadOnlyDictionary<int, MetadataAttributes.RichEnumAssociation> RichEnums,
-        IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities)
+        IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities,
+        IReadOnlyDictionary<(int Token, string Name), MetadataAttributes.Attr> ExecutableCarriers)
     {
         internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
             ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty,
             ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty,
             ImmutableDictionary<int, MetadataAttributes.RichEnumAssociation>.Empty,
-            ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty);
+            ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty,
+            ImmutableDictionary<(int, string), MetadataAttributes.Attr>.Empty);
     }
 
     static readonly ConditionalWeakTable<Module, ModuleMetadata> ModuleFacts = new();
@@ -79,12 +81,15 @@ static class ReferenceMetadataReader
     public readonly record struct DefaultKey(
         string Owner, string Method, int ParamCount, SignatureKey Signature = null, bool Relaxed = false);
 
+    public sealed record RichEnumDeclaration(string Assembly, string Owner, Guid ModuleVersion, int ValuesToken, int ValueOfToken);
+
     public sealed record RichEnumMetadata(
         IReadOnlyDictionary<string, string> EntryFields,
         string Name,
         string Ordinal,
         string Values,
-        string ValueOf);
+        string ValueOf,
+        RichEnumDeclaration Declaration = null);
 
     sealed class MalformedTrustedStaticCarrierException : Exception
     {
@@ -445,7 +450,9 @@ static class ReferenceMetadataReader
                         if (!metadata.RichEnums.TryAdd(semanticOwner, new RichEnumMetadata(
                                 richEnum.Entries.ToDictionary(row => row.Entry.Name, row => row.Entry.PhysicalField,
                                     StringComparer.Ordinal),
-                                richEnum.Name, richEnum.Ordinal, richEnum.Values, richEnum.ValueOf)))
+                                richEnum.Name, richEnum.Ordinal, richEnum.Values, richEnum.ValueOf,
+                                new(asm.GetName().Name, ExactPhysicalMetadataName(type), type.Module.ModuleVersionId,
+                                    MetadataTokens.GetToken(richEnum.ValuesMethod), MetadataTokens.GetToken(richEnum.ValueOfMethod)))))
                             throw new InvalidDataException(
                                 $"duplicate rich enum declaration for '{semanticOwner}'");
                     }
@@ -752,16 +759,11 @@ static class ReferenceMetadataReader
                         // fn's body at a cross-module call site. This carrier is compiler-internal ABI: an older or
                         // malformed payload is unsupported and never enters a plain-call compatibility path.
                         // ga = generic arity.
-                        var inlineCad = ExactCompilerCarrier(method.GetCustomAttributesData(), method.Module, KotlinInlineAttr);
-                        if (inlineCad != null)
+                        if (ExecutableCarrier(method.Module, method.MetadataToken, KotlinInlineAttr) is { } inline)
                         {
-                            if (inlineCad.ConstructorArguments.Count != 2)
-                                throw new InvalidDataException();
                             try
                             {
-                                var ver = (string)inlineCad.ConstructorArguments[0].Value!;
-                                var content = ReadByteArrayArg(inlineCad.ConstructorArguments[1]);
-                                var decoded = ExecutableBirCodec.ReadInline(ver, content);
+                                var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!);
                                 // §4.2 (#75 S4b): key `owner|name|pc|ga` -> a LIST of candidate overload payloads. pc/ga come
                                 // from the .NET method (the payload counts them identically: an extension receiver rides as a
                                 // leading `__self` param). InlineSplice picks the UNIQUE candidate whose decoded `params[i].type`
@@ -861,8 +863,7 @@ static class ReferenceMetadataReader
                             if (exactPhysicalOwner != ownerFqn)
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
                         }
-                        if (dotKtAuthored && AliasConstructorAdapterOf(
-                                ctor.GetCustomAttributesData(), ctor.Module) is { } adapter)
+                        if (dotKtAuthored && AliasConstructorAdapterOf(ctor) is { } adapter)
                             metadata.AliasConstructorAdapters.Add(new(DottedFqn(ownerFqn), adapter));
                         // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
                         // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
@@ -1224,33 +1225,16 @@ static class ReferenceMetadataReader
         return string.IsNullOrEmpty(type.Namespace) ? type.Name : type.Namespace + "." + type.Name;
     }
 
-    static CustomAttributeData ExactCompilerCarrier(IList<CustomAttributeData> attributes, Module module, string name)
-    {
-        var carrier = attributes.FirstOrDefault(candidate => candidate.AttributeType.FullName == name
-            && candidate.AttributeType.Module == module
-            && HasAttribute(candidate.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr));
-        if (carrier != null && !IsDotKtEmittedAssembly(module.Assembly)) return null;
-        if (carrier != null)
-        {
-            _ = ModuleFacts.GetValue(module, ReadModuleFacts);
-            if (carrier.NamedArguments.Count != 0)
-                throw new InvalidDataException($"unexpected named arguments on trusted [{name}]");
-        }
-        return carrier;
-    }
+    static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
+        ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
 
-    static BirConstructorAdapterPayload AliasConstructorAdapterOf(
-        IList<CustomAttributeData> attributes, Module module)
+    static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
     {
-        var carrier = ExactCompilerCarrier(attributes, module, KotlinConstructorAdapterAttr);
+        var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, KotlinConstructorAdapterAttr);
         if (carrier == null) return null;
         try
         {
-            if (carrier.ConstructorArguments.Count != 2)
-                throw new FormatException("constructor-adapter carrier does not have (version, bytes)");
-            var version = carrier.ConstructorArguments[0].Value as string
-                ?? throw new FormatException("constructor-adapter carrier version is not a string");
-            return ConstructorAdapterCarrier.Decode(version, ReadByteArrayArg(carrier.ConstructorArguments[1]));
+            return ConstructorAdapterCarrier.Decode(carrier.StringValue!, carrier.BytesValue!);
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
@@ -1258,20 +1242,6 @@ static class ReferenceMetadataReader
         }
     }
 
-
-    // A reflected byte[] ctor argument materializes under MetadataLoadContext as an IReadOnlyList<CustomAttributeTypedArgument>
-    // (each element's .Value a boxed byte), not a byte[] — reify it (mirrors ilemit Emitter.CompilerServices.ReadByteArrayArg).
-    static byte[] ReadByteArrayArg(CustomAttributeTypedArgument a)
-    {
-        if (a.Value is byte[] b) return b;
-        if (a.Value is IReadOnlyList<CustomAttributeTypedArgument> arr)
-        {
-            var r = new byte[arr.Count];
-            for (int i = 0; i < arr.Count; i++) r[i] = (byte)arr[i].Value!;
-            return r;
-        }
-        throw new FormatException("carrier content is not a byte[]");
-    }
 
     static bool HasAttribute(IList<CustomAttributeData> attrs, string fullName) =>
         attrs.Any(a => a.AttributeType.FullName == fullName);
@@ -1298,7 +1268,7 @@ static class ReferenceMetadataReader
         new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            attributes.ReadIdentityTable());
+            attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
 
     // Most modules were seeded by reference admission. A later exact
     // lookup can arrive via a resolved declaration outside that scan.
@@ -1885,11 +1855,10 @@ static class ReferenceMetadataReader
         Dictionary<int, IBirExpression> map = null;
         foreach (var p in method.GetParameters())
         {
-            var a = ExactCompilerCarrier(p.GetCustomAttributesData(), method.Module, DefaultBirCarrier.AttributeName);
+            var a = ExecutableCarrier(method.Module, p.MetadataToken, DefaultBirCarrier.AttributeName);
             if (a == null) continue;
-            var bir = ExecutableBirCodec.ReadExpression((string)a.ConstructorArguments[1].Value,
-                ReadByteArrayArg(a.ConstructorArguments[2]));
-            (map ??= new Dictionary<int, IBirExpression>())[Convert.ToInt32(a.ConstructorArguments[0].Value)] = bir;
+            var bir = ExecutableBirCodec.ReadExpression(a.StringValue!, a.BytesValue!);
+            (map ??= new Dictionary<int, IBirExpression>())[a.Int32Value!.Value] = bir;
         }
         return map;
     }

@@ -234,6 +234,27 @@ namespace Fixture
     {
         public static readonly Carrier XINSTANCE = new();
     }
+#elif RICH_ENUM_ORDER
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+        0x81, 9, 0x92,
+        0x82, 0xa4, (byte)'n', (byte)'a', (byte)'m', (byte)'e', 0xa6, (byte)'S', (byte)'E', (byte)'C', (byte)'O', (byte)'N', (byte)'D',
+        0xa5, (byte)'f', (byte)'i', (byte)'e', (byte)'l', (byte)'d', 0xa7, (byte)'S', (byte)'l', (byte)'o', (byte)'t', (byte)'T', (byte)'w', (byte)'o',
+        0x81, 0xa4, (byte)'n', (byte)'a', (byte)'m', (byte)'e', 0xa5, (byte)'F', (byte)'I', (byte)'R', (byte)'S', (byte)'T',
+    })]
+    [DotKt.Runtime.CompilerServices.KotlinEnumRuntimeApi("CaseName", "CaseIndex", "Cases", "ParseCase")]
+    public sealed class OrderedRichEnum
+    {
+        // The physical order intentionally differs from Kotlin's order.
+        public static readonly OrderedRichEnum FIRST = new("FIRST", 1);
+        public static readonly OrderedRichEnum SlotTwo = new("SECOND", 0);
+        public readonly string CaseName;
+        public readonly int CaseIndex;
+        private OrderedRichEnum(string name, int index) => (CaseName, CaseIndex) = (name, index);
+        [CompilerGenerated] public static OrderedRichEnum[] Cases() => [SlotTwo, FIRST];
+        [CompilerGenerated] public static OrderedRichEnum ParseCase(string name) =>
+            name == "SECOND" ? SlotTwo : name == "FIRST" ? FIRST : throw new ArgumentException(name);
+        public static int values(int unused) => -1;
+    }
 #elif RICH_ENUM_MISSING_FIELD || RICH_ENUM_GENERIC_API || RICH_ENUM_MISSING_API || RICH_ENUM_MISSING_ENTRIES
     // A valid envelope can still name a missing or incompatible physical declaration.
 #if !RICH_ENUM_MISSING_ENTRIES

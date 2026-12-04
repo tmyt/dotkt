@@ -1983,7 +1983,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         Name = names.String(sourceMethodName ?? (isComparableSlot ? "compareTo" : name)),
                         Flags = Flags.Callable(method.Attributes, modalityForMethod,
                             kotlinFlags,
-                            isInline: _attrs.Has(methodHandle, MetadataAttributes.DotKtNs + "KotlinInlineAttribute")),
+                            isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Inline)),
                         ReturnType = suspendResult is TypeNode logicalSuspendReturn
                             ? ProjectSemanticReturn(_md, method, logicalSuspendReturn, signatures)
                             : declarationIdentity?.ReturnType is TypeNode semanticReturn
@@ -3376,7 +3376,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Name = names.String(string.IsNullOrEmpty(name) ? $"arg{i}" : name),
                 Type = type,
                 Flags = (entry.Row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
-                    attrs.Has(entry.Handle, "DotKt.Runtime.CompilerServices.KotlinDefaultAttribute")
+                    attrs.Has(entry.Handle, CompilerCarrierCatalog.Default)
                         ? 1 << 1
                         : 0,
             };
@@ -4576,7 +4576,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         kotlinFlags,
                         isInline: _attrs.Has(
                             entry.KotlinImplementation,
-                            MetadataAttributes.DotKtNs + "KotlinInlineAttribute")) & ~(1 << 18)) |
+                            CompilerCarrierCatalog.Inline)) & ~(1 << 18)) |
                         (1 << 18),
                     ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                         ? ProjectReturn(
@@ -4954,7 +4954,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Name = names.String(companion?.Name ?? sourceMethodName ?? name),
                     Flags = Flags.Callable(method.Attributes, modality,
                         kotlinFlags,
-                        isInline: _attrs.Has(methodHandle, MetadataAttributes.DotKtNs + "KotlinInlineAttribute")) & ~(1 << 18),
+                        isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Inline)) & ~(1 << 18),
                     ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
                         ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
                         : declarationIdentity?.ReturnType is TypeNode semanticReturn
@@ -6650,7 +6650,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ? ProjectType(entry.Handle, types[i], methodHandle, names, signatures, context)
                 : ProjectSemanticType(_attrs, entry.Handle, semanticTypes[i], signatures);
             var flags = (row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
-                _attrs.Has(entry.Handle, "DotKt.Runtime.CompilerServices.KotlinDefaultAttribute") ? 1 << 1 : 0;
+                _attrs.Has(entry.Handle, CompilerCarrierCatalog.Default) ? 1 << 1 : 0;
             var value = new ValueParameter
             {
                 Name = names.String(string.IsNullOrEmpty(name) ? $"arg{i}" : name),

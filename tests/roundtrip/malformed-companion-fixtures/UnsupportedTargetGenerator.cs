@@ -8,6 +8,7 @@ using System.Reflection.PortableExecutable;
 if (args.Length is < 1 or > 2) throw new ArgumentException("expected output DLL path and optional carrier case");
 var variant = args.Length == 2 ? args[1] : "member";
 var staticCarrier = variant != "member";
+var dangling = variant is "missing-site" or "missing-module";
 
 var md = new MetadataBuilder();
 var module = md.AddModule(0, S("UnsupportedCompanionExtensionTarget.dll"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
@@ -27,8 +28,9 @@ var firstField = MetadataTokens.FieldDefinitionHandle(1);
 var firstMethod = MetadataTokens.MethodDefinitionHandle(1);
 md.AddTypeDefinition(TypeAttributes.NotPublic, default, S("<Module>"), default, firstField, firstMethod);
 var fileAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-    S("DotKt.Runtime.CompilerServices"), S("KotlinTypeMetadataAttribute"), attributeType, firstField, firstMethod);
-var payloadSignature = Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05);
+    S("DotKt.Runtime.CompilerServices"), S(dangling ? "KotlinBasicEnumAttribute" : "KotlinTypeMetadataAttribute"),
+    attributeType, firstField, firstMethod);
+var payloadSignature = dangling ? Sig(0x20, 0, 1) : Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05);
 EntityHandle carrierCtor = default;
 var methodCount = 0;
 if (variant != "missing")
@@ -49,12 +51,14 @@ if (!staticCarrier)
     md.AddCustomAttribute(companionAttr, noArgCtor, Attr(_ => { }));
     methodCount++;
 }
-else if (variant != "static")
+else if (variant is not ("static" or "missing-site"))
 {
     EntityHandle referenceOwner = variant switch
     {
         "type-def" or "missing" or "wrong-signature" => fileAttr,
         "module-ref" => md.AddTypeReference(module, S("DotKt.Runtime.CompilerServices"), S("KotlinTypeMetadataAttribute")),
+        "missing-module" => md.AddTypeReference(MetadataTokens.EntityHandle(TableIndex.Module, 2),
+            S("DotKt.Runtime.CompilerServices"), S("KotlinBasicEnumAttribute")),
         "foreign-ref" => md.AddTypeReference(runtime, S("DotKt.Runtime.CompilerServices"), S("KotlinTypeMetadataAttribute")),
         _ => throw new ArgumentException("unknown carrier constructor case"),
     };
@@ -70,7 +74,14 @@ var interfaceImpl = md.AddInterfaceImplementation(implementation, iface);
 md.AddCustomAttribute(MetadataTokens.EntityHandle(TableIndex.Assembly, 1), assemblyMetadataCtor,
     Attr(blob => { SerString(blob, "DotKt.Compiler"); SerString(blob, "metadata-v1"); }));
 md.AddCustomAttribute(fileAttr, noArgCtor, Attr(_ => { }));
-md.AddCustomAttribute(interfaceImpl, carrierCtor, Attr(blob => {
+EntityHandle site = variant switch
+{
+    "missing-site" => MetadataTokens.TypeDefinitionHandle(100),
+    "missing-module" => implementation,
+    _ => interfaceImpl,
+};
+md.AddCustomAttribute(site, carrierCtor, Attr(blob => {
+    if (dangling) return;
     SerString(blob, "bir-msgpack/1");
     byte[] payload = staticCarrier
         ? [0x81, 7, 0x81, 0xa5, .."owner"u8, 0xb6, .."Fixture.Implementation"u8]
@@ -83,7 +94,7 @@ md.AddCustomAttribute(interfaceImpl, carrierCtor, Attr(blob => {
 
 var pe = new ManagedPEBuilder(
     new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
-    new MetadataRootBuilder(md), new BlobBuilder(), flags: CorFlags.ILOnly);
+    new MetadataRootBuilder(md, suppressValidation: dangling), new BlobBuilder(), flags: CorFlags.ILOnly);
 var output = new BlobBuilder();
 pe.Serialize(output);
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[0]))!);
