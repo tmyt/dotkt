@@ -1,15 +1,9 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
-using MessagePack;
 
 static partial class RoundtripMetadata
 {
-    internal static byte[] VisibilityContent(string visibility) => BirCarrier.EncodeMetadata(visibility,
-        static (ref MessagePackWriter writer, string value) => {
-            writer.WriteMapHeader(1); writer.Write("visibility"); IrMessagePack.WriteString(ref writer, value);
-        });
-
     static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.MessagePackV1) => new() {
         Attr = new TypeNode.Fqn(name),
         ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
@@ -19,25 +13,22 @@ static partial class RoundtripMetadata
         },
     };
 
-    public static void PreserveTypeVisibility(IBirTypeDeclaration type) => type.Attrs = type.Attrs.OrEmpty()
-        .Append(PlacementCarrier(AKTypeVisibility, VisibilityContent(type.Vis.Value))).ToArray();
+    public static void PreserveTypeVisibility(IBirTypeDeclaration type)
+    {
+        var current = TypeRecord(type);
+        if (current.Visibility is null)
+            type.RoundtripTypeFacts = current with { Visibility = type.Vis.Value };
+    }
 
     internal static void PreferNativeTypeVisibility(IReadOnlyList<BirFileDeclaration> files)
     {
-        var internalVisibility = VisibilityContent("internal");
         foreach (var file in files)
         foreach (var type in file.Types.OrEmpty())
         {
             // Only an authored nested TypeDef has an unambiguous CLR representation of Kotlin internal.
-            if (!type.NestedIn.HasValue || type.Vis.OrDefault() != "internal" || type.Generated.OrDefault()) continue;
-            var attributes = type.Attrs.OrEmpty();
-            if (!attributes.Any(attribute =>
-                attribute.Attr.OrDefault() is TypeNode.Fqn { Name: KotlinTypeAbiAttribute, Assembly: null })) continue;
-            var retained = attributes.Where(attribute =>
-                attribute.Attr.OrDefault() is not TypeNode.Fqn { Name: AKTypeVisibility, Assembly: null } ||
-                attribute.Args.OrEmpty() is not [BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } },
-                    BirOpaqueBytes { Bytes.HasValue: true } body] || !body.Bytes.Value.AsSpan().SequenceEqual(internalVisibility)).ToArray();
-            if (retained.Length != attributes.Length) type.Attrs = retained;
+            if (type.NestedIn.HasValue && type.Vis.OrDefault() == "internal" &&
+                type.RoundtripTypeFacts is { Role: KotlinTypeRole.Authored, Visibility: "internal" } facts)
+                type.RoundtripTypeFacts = facts with { Visibility = null };
         }
     }
 

@@ -15087,6 +15087,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
 
 internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclaration
 {
+    public TypeMetadata? RoundtripTypeFacts { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Kind { get; set; }
     public OptionalField<string> SemanticOwner { get; set; }
@@ -16015,6 +16016,7 @@ internal sealed record BirClrEnumDeclaration : BirGraphValue
 
 internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
 {
+    public TypeMetadata? RoundtripTypeFacts { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Kind { get; set; }
     public OptionalField<string> SemanticOwner { get; set; }
@@ -16552,6 +16554,7 @@ internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
 
 internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
 {
+    public TypeMetadata? RoundtripTypeFacts { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Kind { get; set; }
     public OptionalField<bool> Generated { get; set; }

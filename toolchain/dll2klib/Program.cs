@@ -772,7 +772,7 @@ internal sealed class InnerReferenceCatalog
             var assemblyIdentity = AssemblyIdentity(md);
             foreach (var handle in md.TypeDefinitions)
             {
-                if (attrs.Int32(handle, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") is not int captured)
+                if (attrs.TypeFacts(handle)?.InnerCaptured is not int captured)
                     continue;
                 var parameterCount = md.GetTypeDefinition(handle).GetGenericParameters().Count;
                 if (captured < 0 || captured > parameterCount)
@@ -1011,8 +1011,8 @@ internal static class CompanionCarrierShape
         if (carrier.GetGenericParameters().Count != 0)
             throw new InvalidDataException(
                 $"Kotlin companion carrier '{carrierName}' must declare no generic parameters");
-        if (!attrs.Has(carrierHandle, MetadataAttributes.DotKtNs + "KotlinObjectAttribute"))
-            throw new InvalidDataException($"Kotlin companion carrier '{carrierName}' requires [KotlinObject]");
+        if (attrs.TypeFacts(carrierHandle)?.HasFlag(KotlinTypeFlags.Object) != true)
+            throw new InvalidDataException($"Kotlin companion carrier '{carrierName}' requires the Kotlin object flag");
         var instances = carrier.GetFields()
             .Where(fieldHandle => IsExactSingletonInstanceField(md, carrierHandle, fieldHandle))
             .ToArray();
@@ -1557,14 +1557,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         _sourceMetadata = new KotlinSourceMetadata(md, _attrs);
         _sourceViews = sourceViews;
         _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinTypeVisibilityAttribute",
-            HandleKind.TypeDefinition);
-        _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute",
             HandleKind.TypeDefinition);
         _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateSlots();
         _attrs.ValidateMembers();
+        _attrs.ValidateTypeMetadata();
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute",
             HandleKind.TypeDefinition);
@@ -1612,7 +1610,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 using var referenceContract = _attrs.CarrierDocument(handle,
                     MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute");
-                if (referenceContract is not null || _attrs.ExactBareMarkerCount(handle, MetadataAttributes.DotKtNs + "KotlinConstructedDispatchAttribute") != 0)
+                if (referenceContract is not null || _attrs.TypeFacts(handle)?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true)
                 {
                     _existentialCarriers.Add(handle);
                     continue;
@@ -1816,7 +1814,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
             foreach (var (handle, def) in package.OrderBy(x => _md.GetString(x.Definition.Name), StringComparer.Ordinal))
             {
-                if (_attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinFileClassAttribute"))
+                if (_attrs.TypeFacts(handle)?.Role == KotlinTypeRole.FileFacade)
                 {
                     ReadFileFacade(handle, def, fragment.Package, names, signatures);
                     continue;
@@ -2111,16 +2109,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         var isClrExceptionRoot =
             metadataNamespace == "System" &&
             metadataName == "Exception";
-        var isObject = _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinObjectAttribute");
-        var isKotlinSealed = _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinSealedAttribute");
-        var isKotlinValue = _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinValueAttribute");
-        var capturedOuterTypeParameters =
-            _attrs.Int32(handle, MetadataAttributes.DotKtNs + "KotlinInnerAttribute");
+        var typeFacts = _attrs.TypeFacts(handle);
+        var isObject = typeFacts?.HasFlag(KotlinTypeFlags.Object) == true;
+        var isKotlinSealed = typeFacts?.HasFlag(KotlinTypeFlags.Sealed) == true;
+        var isKotlinValue = typeFacts?.HasFlag(KotlinTypeFlags.Value) == true;
+        var capturedOuterTypeParameters = typeFacts?.InnerCaptured;
         var isKotlinInner = capturedOuterTypeParameters is not null;
-        if (capturedOuterTypeParameters is < 0 || capturedOuterTypeParameters > def.GetGenericParameters().Count)
-            throw new InvalidDataException(
-                $"Kotlin inner type '{MetadataTypeName(handle)}' carries invalid captured outer parameter count " +
-                $"{capturedOuterTypeParameters}");
         var kind = semanticKind ?? (isKotlinRichEnum ? 2 : isObject ? 5 : isInterface ? 1 : isEnum ? 2 : isAnnotation ? 4 : 0);
         var modality = isKotlinRichEnum ? 0
             : isKotlinSealed ? 3
@@ -2133,8 +2127,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 modality,
                 kind,
                 isValue: isKotlinValue,
-                isData: _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinDataAttribute"),
-                isFun: isClrDelegate || _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinFunInterfaceAttribute"),
+                isData: typeFacts?.HasFlag(KotlinTypeFlags.Data) == true,
+                isFun: isClrDelegate || typeFacts?.HasFlag(KotlinTypeFlags.FunInterface) == true,
                 hasEnumEntries: isEnum || isKotlinRichEnum,
                 isInner: isKotlinInner),
         };
@@ -2671,9 +2665,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             };
             // An object/companion-object const is physically a CLR static literal (Literal cannot be instance), but
             // its Kotlin declaration is still an ordinary member of that singleton carrier. Do not turn it into a
-            // Kotlin 2.4 companion-block static merely because of the required CLR storage bit. [KotlinObject] is the
+            // Kotlin 2.4 companion-block static merely because of the required CLR storage bit. The object flag is the
             // exact producer-authored singleton fact; generic-static implementation carriers are a different set.
-            if (_attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinObjectAttribute"))
+            if (_attrs.TypeFacts(handle)?.HasFlag(KotlinTypeFlags.Object) == true)
                 projected.Flags &= ~(1 << 19); // IS_STATIC
             if ((field.Attributes & FieldAttributes.Literal) != 0 &&
                 CompileTimeValue(field, names) is { } constant)
@@ -3342,7 +3336,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader);
         using var contract = attributes.CarrierDocument(resolved.Handle,
             MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute");
-        if (contract is not null || attributes.ExactBareMarkerCount(resolved.Handle, MetadataAttributes.DotKtNs + "KotlinConstructedDispatchAttribute") != 0) return true;
+        if (contract is not null || attributes.TypeFacts(resolved.Handle)?.HasFlag(KotlinTypeFlags.ConstructedDispatch) == true) return true;
         // Referenced existential views carry the same explicit source-type
         // metadata as local views; their physical parents are not source edges.
         var definition = resolved.Reader.GetTypeDefinition(resolved.Handle);
@@ -6965,7 +6959,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private void ValidateCompanionExtensionPhysicalMembers(TypeDefinitionHandle handle, TypeDefinition def)
     {
-        var isFileFacade = _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinFileClassAttribute");
+        var isFileFacade = _attrs.TypeFacts(handle)?.Role == KotlinTypeRole.FileFacade;
         foreach (var methodHandle in def.GetMethods())
         {
             if (_attrs.Member(methodHandle)?.CompanionExtension is null) continue;
@@ -8142,7 +8136,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             : MarkValueTypeIfStated(rawTypeKind, Named(className));
         var nullableFrame = NullableFrameMetadata.TypeFrame(reader, _attrs, handle);
         if (nullableFrame is not null) _nullableTypeFrames[result] = nullableFrame;
-        if (_attrs.Int32(handle, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") is int capturedOuter)
+        if (_attrs.TypeFacts(handle)?.InnerCaptured is int capturedOuter)
             _semanticInnerTypes[result] = nullableFrame is null
                 ? InnerReferenceCatalog.SemanticArgumentOrder(reader, handle)
                 : SemanticInnerArgumentOrder(nullableFrame, capturedOuter);
@@ -8224,7 +8218,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         var frame = NullableFrameMetadata.TypeFrame(definition.Reader, attributes, definition.Handle);
         if (frame is null) return;
         _nullableTypeFrames[type] = frame;
-        if (attributes.Int32(definition.Handle, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") is int capturedOuter)
+        if (attributes.TypeFacts(definition.Handle)?.InnerCaptured is int capturedOuter)
             _semanticInnerTypes[type] = SemanticInnerArgumentOrder(frame, capturedOuter);
     }
 
@@ -8238,7 +8232,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
 
     public ImmutableArray<T> DeclarationArguments<T>(TypeDefinitionHandle owner, ImmutableArray<T> arguments)
     {
-        if (_attrs.Int32(owner, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") is not int capturedOuter)
+        if (_attrs.TypeFacts(owner)?.InnerCaptured is not int capturedOuter)
             return arguments;
         var frame = NullableFrameMetadata.TypeFrame(_md, _attrs, owner);
         var order = frame is null

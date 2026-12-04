@@ -128,7 +128,7 @@ static partial class TypeOwnershipLowering
 
     // Slot identity and constraints stay intact when Kotlin's shadowed generic
     // names share the flattened CLR namespace. dll2klib drops this prefix using
-    // KotlinInnerAttribute, not these physical names.
+    // the captured prefix in KotlinTypeMetadata, not these physical names.
     static string CapturedParameterName(int index, ISet<string> usedNames)
     {
         var name = $"dotkt$outer{index}";

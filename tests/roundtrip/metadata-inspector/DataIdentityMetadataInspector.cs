@@ -1,11 +1,11 @@
 using System.IO.Compression;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using DotKt.Bir;
 using DotKt.Klib.Metadata;
 
 static class DataIdentityMetadataInspector
 {
-    const string Marker = "DotKt.Runtime.CompilerServices.KotlinDataAttribute";
     const string Package = "roundtrip.dataidentity.";
     static readonly HashSet<string> DataTypes = new(StringComparer.Ordinal) {
         "Point", "Box", "Hidden", "Secret", "FieldData", "Named", "Virtual", "Container.Nested", "Token",
@@ -32,11 +32,12 @@ static class DataIdentityMetadataInspector
         Require(accessors == 1, $"{dllPath}: expected only the private getter's UnsafeAccessor, found {accessors}");
     }
 
-    public static void VerifyMarkers(string dllPath, bool native = false)
+    public static void VerifyMarkers(string dllPath, bool native = false, bool runtimeMode = false)
     {
         using var stream = File.OpenRead(dllPath);
         using var pe = new PEReader(stream);
         var md = pe.GetMetadataReader();
+        var metadata = new MetadataAttributes(md);
         string TypeName(TypeDefinitionHandle handle)
         {
             var type = md.GetTypeDefinition(handle);
@@ -50,14 +51,16 @@ static class DataIdentityMetadataInspector
             var name = TypeName(handle);
             if (!expected.Contains(name)) continue;
             seen.Add(name);
-            var markers = md.GetTypeDefinition(handle).GetCustomAttributes().Count(attributeHandle =>
+            var facts = metadata.TypeFacts(handle);
+            if (native)
             {
-                var attribute = md.GetCustomAttribute(attributeHandle);
-                if (attribute.Constructor.Kind != HandleKind.MethodDefinition) return false;
-                var owner = md.GetTypeDefinition(md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType());
-                return md.GetString(owner.Namespace) + "." + md.GetString(owner.Name) == Marker;
-            });
-            Require(markers == (!native && DataTypes.Contains(name) ? 1 : 0), $"{dllPath}: incorrect data marker on {name}");
+                Require(facts is null, $"{dllPath}: native type {name} acquired Kotlin metadata");
+                continue;
+            }
+            Require(facts?.Role == KotlinTypeRole.Authored &&
+                facts.HasFlag(KotlinTypeFlags.Data) == DataTypes.Contains(name) &&
+                facts.HasFlag(KotlinTypeFlags.Object) == (!runtimeMode && name == "Token"),
+                $"{dllPath}: incorrect source role, data or object flag on {name}");
         }
         Require(seen.SetEquals(expected), $"{dllPath}: missing expected data-identity fixture types");
     }

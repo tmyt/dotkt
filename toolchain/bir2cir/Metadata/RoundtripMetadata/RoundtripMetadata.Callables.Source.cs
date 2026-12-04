@@ -14,7 +14,8 @@ static partial class RoundtripMetadata
             else
             {
                 var context = NrtMarker(ANullableCtx, HeaderMarker(ANullableCtx, "System.Byte", 1));
-                file.Attrs = Add(Add(file.Attrs, context, prepend: true), HeaderMarker(AKFileClass));
+                file.Attrs = Add(Add(file.Attrs, context, prepend: true),
+                    TypeMetadataAttribute(new TypeMetadata(KotlinTypeRole.FileFacade)));
             }
         }
         Methods(file.Methods.OrEmpty());
@@ -203,6 +204,7 @@ static partial class RoundtripMetadata
         Fields(file.Fields.OrEmpty());
         foreach (var type in file.Types.OrEmpty())
         {
+            FinalizeTypeMetadata(type, runtimeMode);
             Methods(type.Methods.OrEmpty(), type.TypeParams.OrEmpty(), TypeParameterFrame.Count(type));
             Fields(type.Fields.OrEmpty());
             foreach (var constructor in type.Ctors.OrEmpty())

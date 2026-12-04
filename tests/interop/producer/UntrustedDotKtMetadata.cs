@@ -5,5 +5,9 @@ using System;
 
 namespace DotKt.Runtime.CompilerServices {
     [AttributeUsage(AttributeTargets.Class)]
-    public sealed class KotlinFileClassAttribute : Attribute { }
+    public sealed class KotlinTypeMetadataAttribute(string codec, byte[] content) : Attribute
+    {
+        public string Codec { get; } = codec;
+        public byte[] Content { get; } = content;
+    }
 }

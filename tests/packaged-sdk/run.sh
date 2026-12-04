@@ -187,7 +187,7 @@ compare_klib_manifest_versions() { # <frontend-klib> <projected-klib>
 # nuget.config there does not govern its restore, and is cached across runs.
 REFCHECK="$ROOT/build/verify-packaged-sdk-tool"
 REFCHECK_CODEC_SOURCES=(TypeNode.cs TypeNode.Model.Generated.cs TypeNode.Json.Generated.cs
-	TypeNode.MessagePack.Generated.cs TypeNodeCarrier.cs SlotMetadata.cs MemberMetadata.cs MemberInvocationMetadata.cs BirCarrier.MessagePack.cs
+	TypeNode.MessagePack.Generated.cs TypeNodeCarrier.cs SlotMetadata.cs TypeMetadata.cs MemberMetadata.cs MemberInvocationMetadata.cs BirCarrier.MessagePack.cs
 	DeclarationIdentityMetadata.cs NullableRepresentationFrame.cs NativeSignatureReader.cs IrMessagePack.cs LiteralText.cs BirJson.cs
 	../dll2klib/MetadataAttributes.cs ../dll2klib/NullableFrameMetadata.cs)
 # gen_refcheck_src <dir> — write the tool's sources. Kept separate from the build so the cache key can be a

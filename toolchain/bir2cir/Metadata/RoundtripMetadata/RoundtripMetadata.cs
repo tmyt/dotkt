@@ -30,17 +30,7 @@ static partial class RoundtripMetadata
     const string Ns = "DotKt.Runtime.CompilerServices.";
     const string ClrNs = "System.Runtime.CompilerServices.";
     const string SourceLowPriority = "kotlin.internal.LowPriorityInOverloadResolution";
-    const string AKFileClass    = Ns + "KotlinFileClassAttribute";
-    internal const string KotlinTypeAbiAttribute = Ns + "KotlinTypeAbiAttribute";
-    internal const string KotlinImplementationTypeAttribute = Ns + "KotlinImplementationTypeAttribute";
     const string AKInline       = Ns + "KotlinInlineAttribute";
-    const string AKFunInterface = Ns + "KotlinFunInterfaceAttribute";
-    const string AKConstructedDispatch = Ns + "KotlinConstructedDispatchAttribute";
-    const string AKSealed       = Ns + "KotlinSealedAttribute";
-    const string AKValue        = Ns + "KotlinValueAttribute";
-    const string AKData         = Ns + "KotlinDataAttribute";
-    const string AKObject       = Ns + "KotlinObjectAttribute";
-    const string AKInner        = Ns + "KotlinInnerAttribute";
     const string AKEnumRuntimeApi = Ns + "KotlinEnumRuntimeApiAttribute";
     const string AKRichEnum     = Ns + "KotlinRichEnumAttribute";
     internal const string RuntimeClassifierAttribute = Ns + "KotlinClassifierIdentityAttribute";
@@ -55,19 +45,12 @@ static partial class RoundtripMetadata
     const string AKStaticCarrier = Ns + "KotlinStaticCarrierAttribute";
     // TypeDef representation association; declaration slots use SlotMetadata.
     const string AKType         = Ns + "KotlinTypeAttribute";
-    const string AKTypeVisibility = Ns + "KotlinTypeVisibilityAttribute";
     const string AKTypeAlias    = Ns + "KotlinTypeAliasAttribute";
     const string AKSourceCallable = Ns + "KotlinSourceCallableAttribute";
     const string AKSourceAnnotations = Ns + "KotlinSourceAnnotationsAttribute";
     const string AKSupertypes   = Ns + "KotlinSupertypesAttribute";
     const string ANullable      = ClrNs + "NullableAttribute";
     const string ANullableCtx   = ClrNs + "NullableContextAttribute";
-
-    // Physical accessibility may be wider than Kotlin declaration visibility for the cross-module inline ABI.
-    // Preserve the declaration-owned fact at that representation boundary, before replacing CIR's `vis`.
-    public static void PreserveTypeVisibility(JsonObject type) =>
-        Append(type, Marker(AKTypeVisibility, StringArg(BirCarrier.MessagePackV1),
-            BytesArg(Convert.ToBase64String(VisibilityContent(type["vis"]!.GetValue<string>())))));
 
     // Copy this source resolution fact independently of unrelated declaration attributes.
     public static void CopySourceOverloadPriority(JsonObject source, JsonObject target)
@@ -168,20 +151,11 @@ static partial class RoundtripMetadata
             AssemblySourceAttribute(AKSourceCallable),
             AssemblySourceAttribute(AKSourceAnnotations),
             AttrClass(MemberMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKFileClass, Ctor()),
-            AttrClass(KotlinTypeAbiAttribute, Ctor()),
-            AttrClass(KotlinImplementationTypeAttribute, Ctor()),
+            AttrClass(TypeMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
             classifier,
             AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
             AttrClass(AKInline, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(DefaultBirCarrier.AttributeName, Ctor(Param("System.Int32"), Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKFunInterface, Ctor()),
-            AttrClass(AKConstructedDispatch, Ctor()),
-            AttrClass(AKSealed, Ctor()),
-            AttrClass(AKValue, Ctor()),
-            AttrClass(AKData, Ctor()),
-            AttrClass(AKObject, Ctor()),
-            AttrClass(AKInner, Ctor(Param("System.Int32"))), // source `inner` + leading physical outer slots
             AttrClass(AKEnumRuntimeApi, Ctor(Param("System.String"), Param("System.String"), Param("System.String"), Param("System.String"))),
             AttrClass(AKRichEnum, Ctor(Param("System.String"), Param(ByteArrayType()))), // explicit rich-enum entry/API map
             AttrClass(AKBasicEnum, Ctor()), // Kotlin order is recorded on each native enum field
@@ -193,7 +167,6 @@ static partial class RoundtripMetadata
             AttrClass(AKStaticCarrier, Ctor(Param("System.String"), Param(ByteArrayType()))), // one physical static surface for a generic Kotlin owner
             AttrClass(SlotMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),         // compiler-synthesized CLR type -> original Kotlin TypeNode
-            AttrClass(AKTypeVisibility, Ctor(Param("System.String"), Param(ByteArrayType()))), // source visibility only where native access is ambiguous or widened
             AttrClass(AKSupertypes, Ctor(Param("System.String"), Param(ByteArrayType()))),   // #86 — pre-erasure supertype edges + type-parameter bounds
         };
         if (runtimeOnly) types = new[] { AssemblySourceAttribute(AKTypeAlias), AssemblySourceAttribute(AKSourceAnnotations),
@@ -201,8 +174,7 @@ static partial class RoundtripMetadata
             classifier,
             AttrClass(RuntimeCompanionAttribute, Ctor(Param("System.Type"))),
             AssemblySourceAttribute(AKSourceCallable),
-            AttrClass(KotlinTypeAbiAttribute, Ctor()),
-            AttrClass(AKData, Ctor()),
+            AttrClass(TypeMetadataCodec.AttributeName, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKType, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKEnumRuntimeApi, Ctor(Param("System.String"), Param("System.String"), Param("System.String"), Param("System.String"))),

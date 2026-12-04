@@ -43,6 +43,7 @@ static partial class RoundtripMetadata
         };
         var contract = new BirInterfaceDefinition {
             Name = "Probe.Contract", Kind = "interface", RoundtripTypeHeaderPending = true, Generated = true,
+            RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.ConstructedDispatch),
             Mods = new BirModifiers { Fun = true }, ManagedReferenceContract = contractFact,
             KotlinType = new TypeNode.Fqn("Probe.Source", new TypeNode[] { new TypeNode.Star() }),
         };
@@ -75,19 +76,26 @@ static partial class RoundtripMetadata
             || companion.CompanionCarrier.IsPresent || rich.RichEnum.IsPresent || rich.EnumRich.IsPresent
             || enumeration.BasicEnum.IsPresent || owner.StaticCarrier.IsPresent)
             throw new InvalidOperationException("Typed type headers changed owning declarations, eligibility or consumed facts");
-        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", AKSealed, AKInner, AKStaticCarrier, AKSupertypes, KotlinTypeAbiAttribute);
-        ExpectNames(companion.Attrs.Value, ANullableCtx, AKObject, AKCompanion, KotlinTypeAbiAttribute);
-        ExpectNames(contract.Attrs.Value, ANullableCtx, AKManagedReferenceContract, AKFunInterface, AKType);
-        ExpectNames(rich.Attrs.Value, ANullableCtx, AKRichEnum, AKEnumRuntimeApi, KotlinTypeAbiAttribute);
-        ExpectNames(value.Attrs.Value, ANullableCtx, AKValue, KotlinTypeAbiAttribute);
-        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, KotlinTypeAbiAttribute);
+        var typeCarrier = TypeMetadataCodec.AttributeName;
+        StampImplementationTypes(file);
+        foreach (var type in types) FinalizeTypeMetadata(type, runtimeMode: false);
+        ExpectNames(owner.Attrs.Value, ANullableCtx, "Probe.UserAttribute", AKStaticCarrier, AKSupertypes, typeCarrier);
+        ExpectNames(companion.Attrs.Value, ANullableCtx, AKCompanion, typeCarrier);
+        ExpectNames(contract.Attrs.Value, ANullableCtx, AKManagedReferenceContract, AKType, typeCarrier);
+        ExpectNames(rich.Attrs.Value, ANullableCtx, AKRichEnum, AKEnumRuntimeApi, typeCarrier);
+        ExpectNames(value.Attrs.Value, ANullableCtx, typeCarrier);
+        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, typeCarrier);
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
+        ExpectTypeMetadata(owner, new(KotlinTypeRole.Authored, KotlinTypeFlags.Sealed, InnerCaptured: 1));
+        ExpectTypeMetadata(companion, new(KotlinTypeRole.Authored, KotlinTypeFlags.Object));
+        ExpectTypeMetadata(contract, new(KotlinTypeRole.Implementation, KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch));
+        ExpectTypeMetadata(value, new(KotlinTypeRole.Authored, KotlinTypeFlags.Value));
+        ExpectTypeMetadata(rich, new(KotlinTypeRole.Authored));
+        ExpectTypeMetadata(enumeration, new(KotlinTypeRole.Authored));
         var context = owner.Attrs.Value[0];
         if (!context.AttrExternal.OrDefault() || context.AttrAssembly.Value != "System.Runtime"
-            || context.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } }
-            || owner.Attrs.Value.Single(a => a.Attr.Value == new TypeNode.Fqn(AKInner)).Args.Value[0]
-                is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } })
-            throw new InvalidOperationException("Typed type headers lost external nullability or captured-inner arity");
+            || context.Args.Value[0] is not BirAttributeLiteral { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } })
+            throw new InvalidOperationException("Typed type headers lost external nullability");
         ExpectPayload(owner, AKSupertypes, source.MergeVariances(new Dictionary<int, string> { [0] = "out" }).FrozenText);
         ExpectPayload(owner, AKStaticCarrier, """{"owner":"Probe.Source"}""");
         ExpectPayload(companion, AKCompanion, """{"kind":"nested","owner":"Probe.Owner","name":"Named","visibility":"public","physicalOwner":"Probe.Owner","physicalOwnerArity":2}""");
@@ -108,7 +116,26 @@ static partial class RoundtripMetadata
         RuntimeTypeHeaderSelfTest(user, richFact);
         DeferredVarianceSelfTest();
         DataIdentitySelfTest();
+        TypeMetadataCodecSelfTest();
         Console.WriteLine("[typed type headers] self-test OK (phase eligibility, exact carrier bytes/order, frames/variance, enum entries, runtime and continuing owners)");
+    }
+
+    static void TypeMetadataCodecSelfTest()
+    {
+        var zero = new TypeMetadata(InnerCaptured: 0);
+        var payload = TypeMetadataCodec.Encode(zero);
+        if (!payload.SequenceEqual(new byte[] { 0x81, 3, 0 }) ||
+            TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, payload) != zero)
+            throw new InvalidOperationException("An inner type with zero captured parameters lost its explicit width");
+        foreach (var malformed in new byte[][] {
+            [0x80], [0x82, 0, 1, 0, 2], [0x81, 0, 4], [0x81, 1, 0x40],
+            [0x81, 3, 0xff], [0x81, 0, 1, 0], [0x81, 4, 0], [0x81, 3],
+        })
+        {
+            try { _ = TypeMetadataCodec.Decode(BirCarrier.MessagePackV1, malformed); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("Malformed current type metadata was accepted");
+        }
     }
 
     static void DeferredVarianceSelfTest()
@@ -141,25 +168,29 @@ static partial class RoundtripMetadata
     {
         var representation = new BirInterfaceDefinition {
             Name = "Probe.Physical", Kind = "interface", RoundtripTypeHeaderPending = true, Generated = true,
-            KotlinType = new TypeNode.Fqn("Probe.Source"), Attrs = new[] { HeaderMarker(AKValue), user },
+            KotlinType = new TypeNode.Fqn("Probe.Source"), Attrs = new[] { user },
+            RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.Value),
         };
         var rich = new BirClassDefinition { Name = "Probe.Rich", Kind = "class", RoundtripTypeHeaderPending = true,
             RichEnum = richFact, EnumRich = true, KotlinCompanion = new BirKotlinCompanion { Owner = "Probe.Owner", Name = "Named" },
             StaticCarrier = new BirStaticCarrier { Owner = "Probe.Owner" }, Attrs = new[] { HeaderMarker(ANullableCtx) } };
         var empty = new BirClassDefinition { Name = "Probe.Empty", Kind = "class", RoundtripTypeHeaderPending = true,
             Attrs = Array.Empty<BirAttribute>() };
-        var late = new BirClassDefinition { Name = "Probe.Late", Kind = "class", Attrs = new[] { HeaderMarker(AKValue) } };
+        var late = new BirClassDefinition { Name = "Probe.Late", Kind = "class",
+            RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.Value) };
         var entry = new BirEnumEntryDeclaration { Name = "A", Attrs = new[] { user } };
         var enumeration = new BirEnumDefinition { Name = "Probe.RuntimeEnum", Kind = "enum", RoundtripTypeHeaderPending = true,
             Entries = new[] { entry }, BasicEnum = new BirBasicEnumCarrier { Underlying = "System.Int32",
                 Entries = new[] { new BirBasicEnumCarrierEntry { Name = "A", Ordinal = 0, PhysicalValue = "7" } } } };
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { representation, rich, empty, late, enumeration } };
         StampTypeHeaders(file, runtimeMode: true);
+        foreach (var type in file.Types.Value) FinalizeTypeMetadata(type, runtimeMode: true);
         ExpectNames(representation.Attrs.Value, "Probe.UserAttribute", AKType);
-        ExpectNames(rich.Attrs.Value, AKRichEnum, AKEnumRuntimeApi, KotlinTypeAbiAttribute);
-        ExpectNames(late.Attrs.Value, AKValue);
-        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, KotlinTypeAbiAttribute);
-        ExpectNames(empty.Attrs.Value, KotlinTypeAbiAttribute);
+        ExpectNames(rich.Attrs.Value, AKRichEnum, AKEnumRuntimeApi, TypeMetadataCodec.AttributeName);
+        ExpectNames(late.Attrs.OrEmpty());
+        ExpectNames(enumeration.Attrs.Value, AKBasicEnum, TypeMetadataCodec.AttributeName);
+        ExpectNames(empty.Attrs.Value, TypeMetadataCodec.AttributeName);
+        ExpectTypeMetadata(empty, new(KotlinTypeRole.Authored));
         ExpectNames(entry.Attrs.Value, "Probe.UserAttribute", AKBasicEnumOrdinal);
         ExpectBasicEnumMarker(enumeration);
         ExpectPayload(representation, AKType, TypeNode.ToJson(new TypeNode.Fqn("Probe.Source")));
@@ -175,6 +206,16 @@ static partial class RoundtripMetadata
     {
         if (!attributes.Select(attribute => ((TypeNode.Fqn)attribute.Attr.Value).Name).SequenceEqual(names))
             throw new InvalidOperationException("Typed type header changed attribute order");
+    }
+
+    static void ExpectTypeMetadata(IBirTypeDeclaration type, TypeMetadata expected)
+    {
+        var attribute = type.Attrs.Value.Single(a => a.Attr.Value == new TypeNode.Fqn(TypeMetadataCodec.AttributeName));
+        if (type.RoundtripTypeFacts is not null ||
+            attribute.Args.Value is not [BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: var codec } },
+                BirOpaqueBytes { Bytes.Value: var bytes }] ||
+            TypeMetadataCodec.Decode(codec, bytes) != expected)
+            throw new InvalidOperationException("Type header did not consume and publish exact type metadata");
     }
 
     static void ExpectBasicEnumMarker(IBirTypeDeclaration type)

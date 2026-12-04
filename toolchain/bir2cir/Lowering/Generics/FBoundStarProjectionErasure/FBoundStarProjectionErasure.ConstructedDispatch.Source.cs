@@ -35,7 +35,8 @@ static partial class FBoundStarProjectionErasure
             context.NativeProofs.TransferIndependentMethodProofs(source, selected);
         }
         var view = new BirInterfaceDefinition { Name = name, TypeParams = formals, Kind = "interface", Generated = true,
-            Vis = erased.Vis, NestedIn = erased.NestedIn, Methods = methods.ToArray(), Attrs = new[] { RoundtripMetadata.ConstructedDispatchMarker() },
+            Vis = erased.Vis, NestedIn = erased.NestedIn, Methods = methods.ToArray(),
+            RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.ConstructedDispatch),
             Interfaces = Array.Empty<TypeNode>(), Ctors = Array.Empty<BirConstructor>(), Fields = Array.Empty<BirFieldDeclaration>(),
             Properties = Array.Empty<BirPropertyDeclaration>() };
         context.AttachType(context.Root(owner), view);

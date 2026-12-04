@@ -83,7 +83,7 @@ static partial class RoundtripMetadata
         {
             // The literal names a generated physical classifier. Both type
             // arguments of its existing identity attribute name exact TypeDefs.
-            if (!HasMarker(token.Attrs.OrEmpty(), KotlinImplementationTypeAttribute)) return null;
+            if (token.RoundtripTypeFacts?.Role != KotlinTypeRole.Implementation) return null;
             var links = token.Attrs.OrEmpty().Where(attribute => !attribute.AttrExternal.OrDefault() &&
                 attribute.Attr.OrDefault() is TypeNode.Fqn { Name: RuntimeClassifierAttribute }).Take(2).ToArray();
             if (links is not [var link] || link.Args.OrEmpty() is not [
@@ -504,7 +504,7 @@ static partial class RoundtripMetadata
             Collect(file, file.Methods.OrEmpty(), file.Properties.OrEmpty(), [], false, null);
             foreach (var type in file.Types.OrEmpty())
                 Collect(file, type.Methods.OrEmpty(), type.Properties.OrEmpty(), type.Ctors.OrEmpty(),
-                    HasMarker(type.Attrs.OrEmpty(), AKInner), type);
+                    type.RoundtripTypeFacts?.InnerCaptured != null, type);
         }
         return result;
 
@@ -626,7 +626,7 @@ static partial class RoundtripMetadata
     {
         if (paths.TryGetValue(type, out var known)) return known;
         var attributes = type.Attrs.OrEmpty();
-        if (!HasMarker(attributes, KotlinTypeAbiAttribute) || HasMarker(attributes, AKStaticCarrier) ||
+        if (type.RoundtripTypeFacts?.Role != KotlinTypeRole.Authored || HasMarker(attributes, AKStaticCarrier) ||
             HasMarker(attributes, AKCompanion) || HasMarker(attributes, RuntimeCompanionAttribute))
             return null;
         var name = type.Name.Value;

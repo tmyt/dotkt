@@ -162,7 +162,7 @@ sealed partial class ReferenceMetadataIndex
             var emitter = new PersistedAssemblyBuilder(new AssemblyName("netstandard") { Version = new(1, 0) }, typeof(object).Assembly);
             var module = emitter.DefineDynamicModule("netstandard");
             AttributeType("System.Reflection.AssemblyMetadataAttribute", [typeof(string), typeof(string)]);
-            AttributeType("DotKt.Runtime.CompilerServices.KotlinFileClassAttribute", []);
+            AttributeType(TypeMetadataCodec.AttributeName, [typeof(string), typeof(byte[])]);
             emitter.Save(foreign);
             void AttributeType(string name, Type[] parameters)
             {
@@ -258,9 +258,13 @@ sealed partial class ReferenceMetadataIndex
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
         if (foreignFacade)
         {
-            var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinFileClassAttribute"));
-            var facadeCtor = metadata.AddMemberReference(facade, Text(".ctor"), Signature(0x20, 0, 1));
-            metadata.AddCustomAttribute(subject, facadeCtor, generatedBody);
+            var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeMetadataAttribute"));
+            var facadeCtor = metadata.AddMemberReference(facade, Text(".ctor"), Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05));
+            var facadePayload = TypeMetadataCodec.Encode(new(KotlinTypeRole.FileFacade));
+            metadata.AddCustomAttribute(subject, facadeCtor, AttributeBody(blob => {
+                blob.WriteSerializedString(BirCarrier.MessagePackV1);
+                blob.WriteInt32(facadePayload.Length); blob.WriteBytes(facadePayload);
+            }));
         }
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));

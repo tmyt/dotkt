@@ -422,6 +422,8 @@ def outputs(root, definitions):
         }.get(name)
         if slot_proof:
             model += [f"    internal {slot_proof[0]}? {slot_proof[1]} {{ get; set; }}"]
+        if key in {"birClassDefinition", "birInterfaceDefinition", "birEnumDefinition"}:
+            model += ["    public TypeMetadata? RoundtripTypeFacts { get; set; }"]
         # Live binding facts consumed after physical placement. They are not wire-format BIR fields.
         if name in {"BirCallStatic", "BirCallInstance", "BirConstrainedCall", "BirNewDelegate", "BirNewBoundDelegate"}:
             model += ["    internal override string? SelectedGenericCallable { get; set; }",

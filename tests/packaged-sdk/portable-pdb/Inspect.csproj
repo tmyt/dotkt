@@ -17,6 +17,7 @@
     <Compile Include="$(DotKtSharedIrDirectory)/BirJson.cs" Link="BirJson.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/BirCarrier.MessagePack.cs" Link="BirCarrier.MessagePack.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/SlotMetadata.cs" Link="SlotMetadata.cs" />
+    <Compile Include="$(DotKtSharedIrDirectory)/TypeMetadata.cs" Link="TypeMetadata.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/MemberMetadata.cs" Link="MemberMetadata.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/MemberInvocationMetadata.cs" Link="MemberInvocationMetadata.cs" />
     <Compile Include="$(DotKtSharedIrDirectory)/NativeSignatureReader.cs" Link="NativeSignatureReader.cs" />

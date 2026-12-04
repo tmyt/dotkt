@@ -19,9 +19,9 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | `infix fun` | ordinary method | no (pure call-syntax modifier) | `Infix` flag in `[KotlinMemberMetadata]` |
 | `operator fun` | CLR `op_*` when the operator has a CLR ABI equivalent; otherwise ordinary method | no for ordinary methods; CLR `op_*` names are recoverable but still need Kotlin operator status for Kotlin re-consumption | `Operator` flag in `[KotlinMemberMetadata]` |
 | `suspend fun` | `Task<T>`-returning method | no (the Task ABI hides the suspend-ness) | `Suspend` flag and logical result in `[KotlinMemberMetadata]` |
-| `data class` / `data object` | ordinary CLR class with generated members | no; member names and shapes do not establish source data identity | `[KotlinData]`, retaining the source `isData` fact in reference and runtime DLLs; `dll2klib` restores `IS_DATA` |
+| `data class` / `data object` | ordinary CLR class with generated members | no; member names and shapes do not establish source data identity | `Data` in `[KotlinTypeMetadata]`, retained in runtime and reference DLLs; `Object` is a separate flag in the compile-time view |
 | source `@LowPriorityInOverloadResolution` on a function | ordinary source-function MethodDef, including a public suspend Task bridge | no | `LowPriority` flag in `[KotlinMemberMetadata]`, restored as the standard Kotlin function annotation |
-| top-level `fun` | static method of a `<File>Kt` class | no (.NET has no top-level functions) | `[KotlinFileClass]` on the file class |
+| top-level `fun` | static method of a `<File>Kt` class | no (.NET has no top-level functions) | file-facade role in `[KotlinTypeMetadata]` on the materialized file class |
 | extension receiver (`fun T.f()`) | ordinary leading positional parameter | no | declaration receiver role in `[KotlinSlotMetadata]` on that parameter; restores a receiver for top-level/member functions and property accessors |
 | context parameter | ordinary positional parameter after an extension receiver, before regular parameters | no | context-parameter role in `[KotlinSlotMetadata]` on each context parameter |
 | ordinary function-containing declaration slot | identity-preserving delegate carrier, possibly nested inside a generic type | no | exact type role in `[KotlinSlotMetadata]` preserves the source slot before representation changes |
@@ -47,7 +47,7 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | a nullable GENERIC `T?` on an unconstrained `T` (`fun <T> f(x: T?): T?`, `Holder<T?>`, `Array<T?>`, `(T) -> T?`) | `System.Object` at that position — the one CLR slot that carries a real null for a value AND a reference instantiation (#86) | no; `object` names neither `T` nor the `?` | erased type role in `[KotlinSlotMetadata]` **plus** the slot's own `[Nullable(2)]` byte |
 | imported CLR event endpoint (`ClrEvent<T>`) | real CLR event metadata + add/remove accessors | yes for the event itself; Kotlin endpoint syntax must be synthesized | plain CLR event metadata, no DotKt attribute by default |
 | `final`/`open`/`abstract` (modality) | non-virtual / virtual / abstract | **yes** — rides .NET virtual-ness | (none) |
-| visibility | public/assembly/family, potentially widened for the inline ABI | callable accessibility is recoverable when the native declaration has the same access; CLR alone does not distinguish authored source-internal types | `[KotlinTypeVisibility]` for source-internal and widened types; a visibility delta in `[KotlinMemberMetadata]` only when callable accessibility differs from the emitted method, accessor, or field access |
+| visibility | public/assembly/family, potentially widened for the inline ABI | recoverable when native access gives the same Kotlin visibility; CLR top-level NotPublic alone is ambiguous | TypeMetadata key 2 for an ambiguous or widened type; a visibility delta in `[KotlinMemberMetadata]` for a differing method, accessor or field |
 | generics, including `reified` | real CLR generic method `<T>`; demanded classifier/nullability-sensitive operations add hidden type witnesses | runtime type: yes; Kotlin nullability/classifier/reified indices: no | `[KotlinDeclarationIdentity]` separately carries semantic `reified` indices and physical witness indices |
 
 The callable identity record always carries the exact declaration ID. Its source-name field is a
@@ -128,7 +128,7 @@ construction-keyed interface with the same erased slot signature. Its type param
 identify the construction and do not repeat the nominal owner's CLR constraints.
 The nominal interface forwards both slots to the same implementation. Calls through an
 unchecked Kotlin view still use the ordinary erased slot when the selected construction
-is not present. `KotlinConstructedDispatchAttribute` marks this generated interface as
+is not present. The `ConstructedDispatch` type flag marks this generated interface as
 physical-only so it adds no Kotlin supertype or abstract member to a downstream KLIB.
 
 ### Provenance
@@ -147,10 +147,11 @@ assembly attributes, type-token operands and dependencies of retained attribute 
 a materialized CLR facade does not get facade attributes.
 
 Provenance says which carriers may be trusted, not which signatures use the
-Kotlin ABI. A normal Kotlin TypeDef carries the positive `KotlinTypeAbi`
-marker in both the reference and implementation DLL. Generated implementation
-TypeDefs carry a separate `KotlinImplementationType` marker so their internal
-ABI is not inferred from an ordinary user-visible CLR attribute.
+Kotlin ABI. A normal Kotlin TypeDef carries the authored role in `[KotlinTypeMetadata]`
+in both the reference and implementation DLL. Generated implementation
+TypeDefs carry a distinct role so their internal ABI is not inferred from an
+ordinary user-visible CLR attribute. Other flags are independent of the role;
+their presence alone does not confer Kotlin ABI ownership.
 Representations and file facades retain their specific identity facts.
 `@ClrClass` declarations publish only ordinary CLR metadata. Both readers use
 the declaration that owns a signature to choose its projection, so a CLR
