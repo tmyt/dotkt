@@ -73,11 +73,14 @@ internal sealed record MemberMetadata(
     MemberPropertyStorage? Storage = null,
     MemberLateinitState? LateinitState = null,
     MemberCompanionExtension? CompanionExtension = null,
-    string? ExtensionCore = null)
+    string? ExtensionCore = null,
+    MemberInnerFactory? InnerFactory = null,
+    MemberInvocationPlan? InvocationPlan = null)
 {
     internal bool IsEmpty => Flags == MemberFlags.None && Visibility is null && Origin is null &&
         Bounds is null && SuspendResult is null && Accessor is null && Storage is null &&
-        LateinitState is null && CompanionExtension is null && ExtensionCore is null;
+        LateinitState is null && CompanionExtension is null && ExtensionCore is null &&
+        InnerFactory is null && InvocationPlan is null;
 }
 
 internal static class MemberMetadataCodec
@@ -85,23 +88,26 @@ internal static class MemberMetadataCodec
     internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinMemberMetadataAttribute";
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
     private const int Accessor = 5, Storage = 6, LateinitState = 7, CompanionExtension = 8, ExtensionCore = 9;
+    private const int InnerFactory = 10, InvocationPlan = 11;
     private const MemberFlags SupportedFlags = MemberFlags.Infix | MemberFlags.Operator | MemberFlags.Suspend |
         MemberFlags.LowPriority | MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration | MemberFlags.Lateinit | MemberFlags.ReadOnly;
 
-    internal static byte[] Encode(MemberMetadata value, MemberMetadataTarget target, int sourceArity = 0)
+    internal static byte[] Encode(MemberMetadata value, MemberMetadataTarget target, int sourceArity = 0,
+        MemberPhysicalFrame? physicalFrame = null)
     {
-        Validate(value, target, sourceArity);
+        Validate(value, target, sourceArity, physicalFrame);
         return BirCarrier.EncodeMetadata(value, Write);
     }
 
-    internal static MemberMetadata Decode(string codec, byte[] content, MemberMetadataTarget target, int sourceArity = 0)
+    internal static MemberMetadata Decode(string codec, byte[] content, MemberMetadataTarget target, int sourceArity = 0,
+        MemberPhysicalFrame? physicalFrame = null)
     {
         try
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count < 1 || count > ExtensionCore + 1) throw new FormatException("invalid field count");
+            if (count < 1 || count > InvocationPlan + 1) throw new FormatException("invalid field count");
             var seen = 0;
             var flags = MemberFlags.None;
             string? visibility = null;
@@ -113,10 +119,12 @@ internal static class MemberMetadataCodec
             MemberLateinitState? lateinitState = null;
             MemberCompanionExtension? companionExtension = null;
             string? extensionCore = null;
+            MemberInnerFactory? innerFactory = null;
+            MemberInvocationPlan? invocationPlan = null;
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < 0 or > ExtensionCore || (seen & (1 << key)) != 0)
+                if (key is < 0 or > InvocationPlan || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
@@ -131,12 +139,14 @@ internal static class MemberMetadataCodec
                     case LateinitState: lateinitState = ReadLateinitState(ref reader); break;
                     case CompanionExtension: companionExtension = ReadCompanionExtension(ref reader); break;
                     case ExtensionCore: extensionCore = IrMessagePack.ReadString(ref reader); break;
+                    case InnerFactory: innerFactory = MemberInvocationCodec.ReadInner(ref reader); break;
+                    case InvocationPlan: invocationPlan = MemberInvocationCodec.ReadPlan(ref reader); break;
                 }
             }
             if (!reader.End) throw new FormatException("trailing member data");
             var value = new MemberMetadata(flags, visibility, origin, bounds, suspendResult,
-                accessor, storage, lateinitState, companionExtension, extensionCore);
-            Validate(value, target, sourceArity);
+                accessor, storage, lateinitState, companionExtension, extensionCore, innerFactory, invocationPlan);
+            Validate(value, target, sourceArity, physicalFrame);
             return value;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
@@ -146,7 +156,8 @@ internal static class MemberMetadataCodec
         }
     }
 
-    private static void Validate(MemberMetadata value, MemberMetadataTarget target, int sourceArity)
+    private static void Validate(MemberMetadata value, MemberMetadataTarget target, int sourceArity,
+        MemberPhysicalFrame? physicalFrame)
     {
         if (value.IsEmpty || sourceArity < 0 || (value.Flags & ~SupportedFlags) != 0)
             throw new FormatException("invalid member facts");
@@ -161,7 +172,8 @@ internal static class MemberMetadataCodec
         };
         if ((value.Flags & ~allowedFlags) != 0 || (target != MemberMetadataTarget.Method &&
             (value.Origin is not null || value.Bounds is not null || value.SuspendResult is not null ||
-                value.Accessor is not null || value.Storage is not null || value.LateinitState is not null || value.ExtensionCore is not null)))
+                value.Accessor is not null || value.Storage is not null || value.LateinitState is not null || value.ExtensionCore is not null ||
+                value.InnerFactory is not null || value.InvocationPlan is not null)))
             throw new FormatException("member facts on an unsupported target");
         if (value.Origin is { } origin &&
             (origin.Name is { Length: 0 } || origin.SourceDeclaration is { Length: 0 } ||
@@ -186,6 +198,7 @@ internal static class MemberMetadataCodec
             })))
             throw new FormatException("invalid companion extension facts");
         if (value.ExtensionCore is { Length: 0 }) throw new FormatException("empty extension core name");
+        MemberInvocationCodec.Validate(value.InnerFactory, value.InvocationPlan, physicalFrame);
     }
 
     private static void Write(ref MessagePackWriter writer, MemberMetadata value)
@@ -193,7 +206,8 @@ internal static class MemberMetadataCodec
         writer.WriteMapHeader((value.Flags != MemberFlags.None ? 1 : 0) + (value.Visibility is null ? 0 : 1)
             + (value.Origin is null ? 0 : 1) + (value.Bounds is null ? 0 : 1) + (value.SuspendResult is null ? 0 : 1)
             + (value.Accessor is null ? 0 : 1) + (value.Storage is null ? 0 : 1) + (value.LateinitState is null ? 0 : 1)
-            + (value.CompanionExtension is null ? 0 : 1) + (value.ExtensionCore is null ? 0 : 1));
+            + (value.CompanionExtension is null ? 0 : 1) + (value.ExtensionCore is null ? 0 : 1)
+            + (value.InnerFactory is null ? 0 : 1) + (value.InvocationPlan is null ? 0 : 1));
         if (value.Flags != MemberFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
         if (value.Visibility is { } visibility) { writer.Write(Visibility); IrMessagePack.WriteString(ref writer, visibility); }
         if (value.Origin is { } origin)
@@ -259,6 +273,8 @@ internal static class MemberMetadataCodec
             WriteText(ref writer, "kind", extension.Kind);
         }
         if (value.ExtensionCore is { } core) { writer.Write(ExtensionCore); IrMessagePack.WriteString(ref writer, core); }
+        if (value.InnerFactory is { } inner) { writer.Write(InnerFactory); MemberInvocationCodec.WriteInner(ref writer, inner); }
+        if (value.InvocationPlan is { } plan) { writer.Write(InvocationPlan); MemberInvocationCodec.WritePlan(ref writer, plan); }
     }
 
     private static void WriteText(ref MessagePackWriter writer, string key, string? value)

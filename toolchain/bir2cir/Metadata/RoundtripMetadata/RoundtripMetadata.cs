@@ -49,9 +49,6 @@ static partial class RoundtripMetadata
     const string AKBasicEnum    = Ns + "KotlinBasicEnumAttribute";
     const string AKBasicEnumOrdinal = Ns + "KotlinBasicEnumOrdinalAttribute";
     const string AKCompanion    = Ns + "KotlinCompanionAttribute";
-    const string AKInnerConstructorFactory = Ns + "KotlinInnerConstructorFactoryAttribute";
-    internal const string AKProjectedConstructor = Ns + "KotlinProjectedConstructorAttribute";
-    internal const string AKProjectedMethod = Ns + "KotlinProjectedMethodAttribute";
     internal const string AKManagedReferenceContract = Ns + "KotlinManagedReferenceContractAttribute";
     const string AKDeclarationIdentity = DeclarationIdentityCodec.AttributeName;
     const string AKConstructorAdapter = Ns + "KotlinConstructorAdapterAttribute";
@@ -190,10 +187,7 @@ static partial class RoundtripMetadata
             AttrClass(AKBasicEnum, Ctor()), // Kotlin order is recorded on each native enum field
             AttrClass(AKBasicEnumOrdinal, Ctor(Param("System.Int32"))), // declaration ordinal on each Kotlin basic-enum literal
             AttrClass(AKCompanion, Ctor(Param("System.String"), Param(ByteArrayType()))), // #275 — source companion owner/name/representation
-            AttrClass(AKInnerConstructorFactory, Ctor(Param("System.String"), Param(ByteArrayType()))), // existential outer -> exact inner constructor
             AttrClass(AKManagedReferenceContract, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKProjectedConstructor, Ctor(Param("System.String"), Param(ByteArrayType()))),
-            AttrClass(AKProjectedMethod, Ctor(Param("System.String"), Param(ByteArrayType()))),
             AttrClass(AKDeclarationIdentity, Ctor(Param("System.String"), Param(ByteArrayType()))), // #395 — frontend callable identity + source name
             AttrClass(AKConstructorAdapter, Ctor(Param("System.String"), Param(ByteArrayType()))), // alias ctor declaration -> terminal physical delegation
             AttrClass(AKStaticCarrier, Ctor(Param("System.String"), Param(ByteArrayType()))), // one physical static surface for a generic Kotlin owner

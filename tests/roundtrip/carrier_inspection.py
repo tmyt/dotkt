@@ -62,11 +62,22 @@ def type_payloads(attributes, inspector):
     return {id(attribute): payload for attribute, payload in zip(attributes, result)}
 
 
-def member_payloads(methods, inspector=None):
-    """Read composed member facts with each method's own identity."""
+def member_payloads(owner, inspector=None, *, methods=None):
+    """Read composed member facts in the exact declaring physical frame."""
+    if methods is None:
+        methods = owner.get("methods", [])
+    return _member_payloads(((method, owner) for method in methods), inspector)
+
+
+def member_payloads_in_owners(owners, inspector=None):
+    """Batch multiple owners without flattening away each declaring frame."""
+    return _member_payloads(((method, owner) for owner in owners for method in owner.get("methods", [])), inspector)
+
+
+def _member_payloads(sites, inspector):
     requests, owners = [], []
     prefix = "DotKt.Runtime.CompilerServices."
-    for method in methods:
+    for method, owner in sites:
         attributes = method.get("attrs", [])
         members = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinMemberMetadataAttribute"]
         if not members:
@@ -76,9 +87,12 @@ def member_payloads(methods, inspector=None):
         request = [codec["value"], content["bytes"], method["name"], len(method.get("typeParams", []))]
         identities = [a for a in attributes if a["attr"].get("name") == prefix + "KotlinDeclarationIdentityAttribute"]
         assert len(identities) <= 1, f"duplicate declaration identity for {method['name']}"
+        identity = None
         if identities:
             codec, content = identities[0]["args"]
-            request.append([codec["value"], content["bytes"]])
+            identity = [codec["value"], content["bytes"]]
+        owner_arity = len(owner.get("capturedTypeParams", [])) + len(owner.get("typeParams", []))
+        request.extend((identity, [len(method.get("params", [])), owner_arity, method.get("static", False)]))
         owners.append(id(method))
         requests.append(request)
     if not requests:
@@ -93,7 +107,7 @@ def member_payloads(methods, inspector=None):
 def property_accessors(owner, inspector=None):
     """Resolve CLR-native accessor relationships and remaining Kotlin deltas in this CIR owner."""
     methods = owner.get("methods", [])
-    members = member_payloads(methods, inspector)
+    members = member_payloads(owner, inspector)
     native = {}
     for prop in owner.get("properties", []):
         for role in ("get", "set"):

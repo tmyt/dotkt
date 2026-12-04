@@ -64,42 +64,18 @@ static partial class RoundtripMetadata
         return placement;
     }
 
+    // A body copy can still need the physical-value decision, but is not the
+    // exact externally selectable MethodDef on which the plan was placed.
+    internal sealed record InvocationPlanPlacement(MemberInvocationPlan Plan, bool Publish = true, bool Coerce = true);
+
     internal static void StampProjectedMethod(BirFunctionDeclaration method, ProjectedMethodPlan plan)
-        => method.Attrs = method.Attrs.OrEmpty().Append(PlacementCarrier(AKProjectedMethod,
-            BirCarrier.EncodeMetadata(plan, static (ref MessagePackWriter writer, ProjectedMethodPlan p) => {
-                writer.WriteMapHeader(3 + (p.RepresentationDeclaration != null ? 1 : 0) + (p.ReferenceIndices.Length == 0 ? 0 : 1));
-                if (p.RepresentationDeclaration != null) { writer.Write("representationDeclaration"); writer.Write(p.RepresentationDeclaration); }
-                writer.Write("facets");
-                writer.WriteArrayHeader(p.Facets.Length);
-                foreach (var f in p.Facets)
-                {
-                    writer.WriteArrayHeader(3); writer.Write(f.OwnerIndex);
-                    TypeNodeMessagePack.Write(ref writer, f.Bound); writer.Write(f.NativeArgument);
-                }
-                writer.Write("addresses"); writer.WriteArrayHeader(p.AddressOperands.Length);
-                foreach (var operand in p.AddressOperands) writer.Write(operand);
-                writer.Write("nativeArguments"); writer.WriteArrayHeader(p.NativeIndices.Length);
-                foreach (var index in p.NativeIndices) writer.Write(index);
-                if (p.ReferenceIndices.Length != 0)
-                {
-                    writer.Write("referenceArguments"); writer.WriteArrayHeader(p.ReferenceIndices.Length);
-                    foreach (var index in p.ReferenceIndices) writer.Write(index);
-                }
-            }))).ToArray();
+        => method.RoundtripInvocationPlan = new(new MemberInvocationPlan.Method(
+            plan.Facets.Select(f => new MemberPlanFacet(f.OwnerIndex, f.Bound, f.NativeArgument)).ToArray(),
+            plan.AddressOperands, plan.NativeIndices, plan.ReferenceIndices, plan.RepresentationDeclaration));
 
     internal static void StampProjectedConstructor(BirFunctionDeclaration factory, ProjectedConstructorPlan plan)
-        => factory.Attrs = factory.Attrs.OrEmpty().Append(PlacementCarrier(AKProjectedConstructor,
-            BirCarrier.EncodeMetadata(plan, static (ref MessagePackWriter writer, ProjectedConstructorPlan p) => {
-                writer.WriteMapHeader(3);
-                writer.Write("primary"); writer.Write(p.PrimaryArity);
-                writer.Write("captured"); writer.Write(p.Captured);
-                writer.Write("facets"); writer.WriteArrayHeader(p.Facets.Length);
-                foreach (var f in p.Facets)
-                {
-                    writer.WriteArrayHeader(3); writer.Write(f.Primary);
-                    TypeNodeMessagePack.Write(ref writer, f.Bound); writer.Write(f.NativeArgument);
-                }
-            }))).ToArray();
+        => factory.RoundtripInvocationPlan = new(new MemberInvocationPlan.Factory(plan.PrimaryArity, plan.Captured,
+            plan.Facets.Select(f => new MemberPlanFacet(f.Primary, f.Bound, f.NativeArgument)).ToArray()));
 
     internal static void StampExtensionCore(BirFunctionDeclaration wrapper, string core)
         => PropertyPlacement(wrapper).ExtensionCore = core;

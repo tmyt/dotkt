@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Consolidate projected invocation plans and exact inner-constructor links into member metadata without changing CLR calls or Kotlin imports (#2228).
 - Consolidate Kotlin-only property, field, and extension facts into member metadata, preserving native CLR relationships and Kotlin imports (#2226).
 
 - Consolidate Kotlin-only callable facts into one metadata record without changing the CLR signature or Kotlin import surface (#2223).

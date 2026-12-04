@@ -105,6 +105,9 @@ static partial class FBoundStarProjectionErasure
             var carrier = declarations[plan.Carrier].Single().type;
             var exact = (BirClassDefinition)type;
             var storage = (BirClassDefinition)exact.DeepClone();
+            foreach (var body in storage.Methods.OrEmpty())
+                if (body.RoundtripInvocationPlan is { } planPlacement)
+                    body.RoundtripInvocationPlan = planPlacement with { Publish = false };
             implementations.Add(plan.Exact, storage);
             storage.Name = plan.Implementation;
             storage.Generated = true;

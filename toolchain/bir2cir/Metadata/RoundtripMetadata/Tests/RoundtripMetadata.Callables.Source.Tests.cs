@@ -179,8 +179,7 @@ static partial class RoundtripMetadata
         if (!parameter.RoundtripSlot.HasValue || parameter.Attrs.Value.Any(a => AttributeName(a) == SlotMetadataCodec.AttributeName))
             throw new InvalidOperationException("Slot serialized before native annotation selection");
         FinalizeDeclarationRecords(file, runtimeMode: false);
-        ExpectNames(method.Attrs.Value, "Probe.User", AKInnerConstructorFactory,
-            AKDeclarationIdentity, MemberMetadataCodec.AttributeName);
+        ExpectNames(method.Attrs.Value, "Probe.User", AKDeclarationIdentity, MemberMetadataCodec.AttributeName);
         ExpectNames(parameter.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(property.Attrs.Value, ANullable, "Probe.User", SlotMetadataCodec.AttributeName);
         ExpectNames(field.Attrs.Value, ANullable, "Probe.User", MemberMetadataCodec.AttributeName, SlotMetadataCodec.AttributeName);
@@ -209,7 +208,7 @@ static partial class RoundtripMetadata
         FinalizeDeclarationRecords(suspendFile, runtimeMode: false);
         if (suspend.SuspendResult.IsPresent || MemberPayload(suspend.Attrs.Value.Single()).SuspendResult?.Resolve(null) != sourceType)
             throw new InvalidOperationException("Logical suspend payload was not consumed by its metadata writer");
-        var identity = IdentityPayload(method.Attrs.Value[2], arity: 1);
+        var identity = IdentityPayload(method.Attrs.Value[1], arity: 1);
         if (identity.SignatureAllocated || identity.Reified is not { Length: 0 }
             || identity.NullableFrame == null || identity.Signature?.ReturnType != sourceType
             || method.RoundtripMethodBounds.IsPresent || method.RoundtripSuspend.IsPresent
@@ -217,7 +216,9 @@ static partial class RoundtripMetadata
             || parameter.Mods.IsPresent || !lateParameter.KotlinType.HasValue
             || !ReferenceEquals(file.Methods.Value, methods) || !ReferenceEquals(method.Params.Value[0], parameter))
             throw new InvalidOperationException("Typed callable metadata changed presence, source payload, ownership or late-declaration eligibility");
-        var member = MemberPayload(method.Attrs.Value[^1], arity: 1);
+        var member = MemberPayload(method.Attrs.Value[^1], arity: 1, physical: new(1, 1, 0, true));
+        if (member.InnerFactory is not { Inner: "Probe.Inner", Declaration: "ctor-id", TypeArguments: [-1, 0] })
+            throw new InvalidOperationException("Typed callable metadata lost its exact inner constructor link");
         if (member.Flags != (MemberFlags.Infix | MemberFlags.Operator | MemberFlags.Suspend | MemberFlags.LowPriority | MemberFlags.Lateinit)
             || member.Bounds?[0].SingleOrDefault() != sourceType)
             throw new InvalidOperationException("Typed callable metadata lost source function flags or method bounds");
@@ -402,9 +403,10 @@ static partial class RoundtripMetadata
     }
 
     static string AttributeName(BirAttribute attribute) => ((TypeNode.Fqn)attribute.Attr.Value).Name;
-    static MemberMetadata MemberPayload(BirAttribute attribute, int arity = 0, MemberMetadataTarget target = MemberMetadataTarget.Method) =>
+    static MemberMetadata MemberPayload(BirAttribute attribute, int arity = 0, MemberMetadataTarget target = MemberMetadataTarget.Method,
+        MemberPhysicalFrame? physical = null) =>
         MemberMetadataCodec.Decode(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
-            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, arity);
+            ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value, target, arity, physical);
     static JsonNode AttributePayload(BirAttribute attribute)
         => BirCarrier.DecodeMetadata(((BirLiteral.TextLiteral)((BirAttributeLiteral)attribute.Args.Value[0]).Value.Value).Value,
             ((BirOpaqueBytes)attribute.Args.Value[1]).Bytes.Value);

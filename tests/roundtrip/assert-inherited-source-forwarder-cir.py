@@ -29,8 +29,9 @@ slots = {}
 for owner in ("genq.SlotBase", "genq.SlotConsumer"):
     declaration = next(method for method in types[owner]["methods"] if method["name"] == "accept")
     identities[owner] = payloads(declaration, "KotlinDeclarationIdentity")[0]["id"]
-    methods = types[owner + "$star"]["methods"]
-    members = member_payloads(methods)
+    carrier = types[owner + "$star"]
+    methods = carrier["methods"]
+    members = member_payloads(carrier)
     candidates = [method for method in methods
                   if members.get(id(method), {}).get("origin", {}).get("sourceDeclaration") == identities[owner]]
     assert len(candidates) == 1

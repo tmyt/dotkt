@@ -471,7 +471,7 @@ internal static class DeclarationAnnotationInspector
             var (codec, content) = attributes.CarrierPayloads(link, MemberMetadataCodec.AttributeName).Single();
             var identity = attributes.DeclarationIdentity(link);
             var arity = identity?.NullableFrame?.SourceArity ?? md.GetMethodDefinition(link).GetGenericParameters().Count;
-            var origin = MemberMetadataCodec.Decode(codec, content, MemberMetadataTarget.Method, arity).Origin!;
+            var origin = MemberMetadataCodec.Decode(codec, content, MemberMetadataTarget.Method, arity, attributes.PhysicalMemberFrame(link)).Origin!;
             Check(source == physical
                 ? name == source && origin.Name is null && !origin.UseOwnName
                 : name != source && origin.ResolveName(name, identity) == source,

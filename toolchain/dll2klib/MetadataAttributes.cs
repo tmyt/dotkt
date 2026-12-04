@@ -351,7 +351,9 @@ internal sealed class MetadataAttributes
             var identity = DeclarationIdentity(handle);
             var arity = identity?.NullableFrame?.SourceArity ?? method.GetGenericParameters().Count;
             var target = physicalName == ".ctor" ? MemberMetadataTarget.Constructor : MemberMetadataTarget.Method;
-            var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity);
+            var facts = MemberMetadataCodec.Decode(payload.Codec, payload.Content, target, arity, PhysicalMemberFrame(handle));
+            if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
+                MemberInvocationCodec.ValidateAddressOperands(plan, NativeSignatureReader.Declaration(_md, handle).ParameterTypes);
 
             // Keep source association and logical result as the resolved facts of
             // this MethodDef; neither selects another CLR member or its binder.
@@ -383,6 +385,16 @@ internal sealed class MetadataAttributes
         {
             throw new InvalidDataException($"malformed [{name}] carrier: {ex.Message}", ex);
         }
+    }
+
+    internal MemberPhysicalFrame PhysicalMemberFrame(MethodDefinitionHandle handle)
+    {
+        var method = _md.GetMethodDefinition(handle);
+        var signature = _md.GetBlobReader(method.Signature);
+        if (signature.ReadSignatureHeader().IsGeneric) _ = signature.ReadCompressedInteger();
+        return new(method.GetGenericParameters().Count, signature.ReadCompressedInteger(),
+            _md.GetTypeDefinition(method.GetDeclaringType()).GetGenericParameters().Count,
+            method.Attributes.HasFlag(MethodAttributes.Static));
     }
 
     internal DeclarationSlotRole SlotRole(EntityHandle owner) =>

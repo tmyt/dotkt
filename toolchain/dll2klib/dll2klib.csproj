@@ -25,6 +25,7 @@
     <Compile Include="../bir-common/DeclarationIdentityMetadata.cs" Link="DeclarationIdentityMetadata.cs" />
     <Compile Include="../bir-common/SlotMetadata.cs" Link="SlotMetadata.cs" />
     <Compile Include="../bir-common/MemberMetadata.cs" Link="MemberMetadata.cs" />
+    <Compile Include="../bir-common/MemberInvocationMetadata.cs" Link="MemberInvocationMetadata.cs" />
     <Compile Include="../bir-common/IrMessagePack.cs" Link="IrMessagePack.cs" />
     <Compile Include="../bir-common/LiteralText.cs" Link="LiteralText.cs" />
     <Compile Include="../bir-common/FunctionPointerVocabulary.cs" Link="FunctionPointerVocabulary.cs" />

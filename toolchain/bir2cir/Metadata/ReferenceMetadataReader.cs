@@ -95,7 +95,6 @@ static class ReferenceMetadataReader
     const string KotlinTypeAttr = "DotKt.Runtime.CompilerServices.KotlinTypeAttribute";
     const string KotlinSupertypesAttr = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
     const string KotlinCompanionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
-    const string KotlinInnerConstructorFactoryAttr = "DotKt.Runtime.CompilerServices.KotlinInnerConstructorFactoryAttribute";
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
     const string KotlinRichEnumAttr = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
@@ -631,10 +630,7 @@ static class ReferenceMetadataReader
                         var sourceMethod = member?.Origin;
                         var sourceMethodName = !HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)
                             ? sourceMethod?.Name : null;
-                        var innerConstructorFactory = dotKtAuthored
-                            ? KotlinInnerConstructorFactoryPayload(
-                                method.GetCustomAttributesData(), method.DeclaringType?.Assembly)
-                            : null;
+                        var innerConstructorFactory = member?.InnerFactory;
                         // Match the indexed-property projection in dll2klib: only the default participates when
                         // one is declared. Named accessors keep their MethodDef name as their Kotlin name.
                         // Preserve that source identity while retaining the associated MethodDef's exact physical name
@@ -929,11 +925,6 @@ static class ReferenceMetadataReader
         if (!attrs.IsDotKtAssembly) return enums;
         moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
 
-        attrs.ValidateCarrierTargets(
-            KotlinInnerConstructorFactoryAttr,
-            HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedConstructor, HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedMethod, HandleKind.MethodDefinition);
         attrs.ValidateDeclarationIdentities();
         moduleFacts = ReadModuleFacts(attrs);
         attrs.ValidateCarrierTargets(
@@ -947,17 +938,12 @@ static class ReferenceMetadataReader
         attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnumOrdinal, HandleKind.FieldDefinition);
         foreach (var typeHandle in reader.TypeDefinitions)
         {
-            var type = reader.GetTypeDefinition(typeHandle);
             using (attrs.CarrierDocument(typeHandle, KotlinStaticCarrierAttr)) { }
             using (attrs.CarrierDocument(typeHandle, RoundtripMetadata.AKManagedReferenceContract)) { }
             using (attrs.CarrierDocument(typeHandle, KotlinRichEnumAttr)) { }
             if (attrs.ReadBasicEnum(typeHandle) is { } basicEnum)
                 enums.Add(MetadataTokens.GetToken(typeHandle), new BasicEnumMetadata(basicEnum.Underlying,
                     basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
-            foreach (var method in type.GetMethods())
-            {
-                using (attrs.CarrierDocument(method, KotlinInnerConstructorFactoryAttr)) { }
-            }
         }
         return enums;
     }
@@ -1579,23 +1565,22 @@ static class ReferenceMetadataReader
     internal static ProjectedMethodPlan ReadProjectedMethodPlan(MethodBase declaration, BirTypeParameter[] physical,
         Func<TypeNode, TypeNode> physicalKey)
     {
-        var payload = CarrierJsonOf(declaration.GetCustomAttributesData(), declaration.DeclaringType.Assembly,
-            RoundtripMetadata.AKProjectedMethod) ?? throw new InvalidDataException($"Missing projected method mapping on {declaration}");
-        var addresses = ((JsonArray)payload["addresses"]).Select(row => (int)row).ToArray();
-        var native = ((JsonArray)payload["nativeArguments"]).Select(row => (int)row).ToArray();
-        var reference = payload["referenceArguments"] is JsonArray proof ? proof.Select(row => (int)row).ToArray() : [];
-        var rows = (JsonArray)payload["facets"];
-        var primary = physical.Length - rows.Count - addresses.Length - native.Length - ProjectedMethodPlan.WeakWitnessWidth * reference.Length;
-        var facets = rows.Select((row, i) => {
-            var key = physicalKey(TypeNode.Read(row[1]));
+        if (MemberFacts(declaration)?.InvocationPlan is not MemberInvocationPlan.Method payload)
+            throw new InvalidDataException($"Missing projected method mapping on {declaration}");
+        var primary = payload.PrimaryArity(physical.Length);
+        if (physical.Length != declaration.GetGenericArguments().Length || primary < 0)
+            throw new InvalidDataException($"Invalid selected method frame on {declaration}");
+        var facets = payload.Facets.Select((row, i) => {
+            var key = physicalKey(row.Bound);
             var bound = physical[primary + i].Constraints.OrEmpty().Single(c => physicalKey(c) == key);
-            return new ProjectedClassStorageFrame.WitnessSlot((int)row[0], bound, (bool)row[2]) {
+            return new ProjectedClassStorageFrame.WitnessSlot(row.PrimaryIndex, bound, row.NativeArgument) {
                 Evidence = physical[primary + i].Constraints.OrEmpty() };
         }).ToArray();
         var logical = physical.ToArray();
-        var plan = new ProjectedMethodPlan(logical, facets, addresses) { NativeIndices = native, ReferenceIndices = reference,
-            RepresentationDeclaration = (string)payload["representationDeclaration"] };
-        foreach (var i in reference)
+        var plan = new ProjectedMethodPlan(logical, facets, payload.Addresses) {
+            NativeIndices = payload.NativeArguments, ReferenceIndices = payload.ReferenceArguments,
+            RepresentationDeclaration = payload.RepresentationDeclaration };
+        foreach (var i in payload.ReferenceArguments)
             foreach (bool material in new[] { false, true })
             {
                 int slot = material ? ((TypeNode.Tv)plan.NativeArgument(new TypeNode.Tv("method", i))).I : i;
@@ -1608,28 +1593,22 @@ static class ReferenceMetadataReader
     internal static ProjectedConstructorPlan ReadConstructorPlan(MethodBase declaration, MethodBase factory,
         Func<TypeNode, TypeNode> physical, bool nativeNames)
     {
-        var payload = CarrierJsonOf(declaration.GetCustomAttributesData(), declaration.DeclaringType.Assembly,
-            RoundtripMetadata.AKProjectedConstructor) ?? throw new InvalidDataException($"Missing constructor plan on {factory}");
-        var primary = (int)payload["primary"];
-        var captured = (int)payload["captured"];
-        var rows = (JsonArray)payload["facets"];
+        if (MemberFacts(declaration)?.InvocationPlan is not MemberInvocationPlan.Factory payload)
+            throw new InvalidDataException($"Missing constructor plan on {factory}");
+        var primary = payload.Primary;
         var formals = factory.GetGenericArguments();
-        if (primary < captured || captured < 0 || primary + rows.Count != formals.Length)
+        if (!factory.IsStatic || primary + payload.Facets.Length != formals.Length)
             throw new InvalidDataException($"Invalid constructor frame on {factory}");
-        var facets = rows.Select((row, i) => {
-            int source = (int)row[0];
-            var bound = TypeNode.Read(row[1]);
-            if ((uint)source >= (uint)primary) throw new InvalidDataException($"Invalid constructor slot on {factory}");
-            return ProjectedConstructorPlan.BindFacet(source, bound, (bool)row[2],
+        var facets = payload.Facets.Select((row, i) =>
+            ProjectedConstructorPlan.BindFacet(row.PrimaryIndex, row.Bound, row.NativeArgument,
                 formals[primary + i].GetGenericParameterConstraints().Select(c => {
                     var native = GenericConstraintType(c, true);
                     return (native, nativeNames ? native : GenericConstraintType(c, false));
-                }), physical);
-        }).ToArray();
+                }), physical)).ToArray();
         BirTypeParameter[] Frame(bool native) => formals.Take(primary).Select(p => CapturedGenericInvocation.CloneParameter(
             GenericParamDeclaration(p, native), t => CapturedGenericInvocation.Map(t,
                 tv => tv.Scope == "method" ? new TypeNode.Tv("type", tv.I) : tv))).ToArray();
-        var plan = ProjectedConstructorPlan.Bind(Frame(nativeNames), captured, facets);
+        var plan = ProjectedConstructorPlan.Bind(Frame(nativeNames), payload.Captured, facets);
         return nativeNames ? plan : plan with { PrimaryParameters = Frame(true) };
     }
 
@@ -2059,36 +2038,6 @@ static class ReferenceMetadataReader
         return frame;
     }
 
-
-    sealed record InnerConstructorFactoryPayloadInfo(
-        string Inner, string Declaration, int[] TypeArguments);
-
-    static InnerConstructorFactoryPayloadInfo KotlinInnerConstructorFactoryPayload(
-        IList<CustomAttributeData> attrs, Assembly declaringAssembly)
-    {
-        var trusted = attrs.Where(c =>
-            c.AttributeType.FullName == KotlinInnerConstructorFactoryAttr &&
-            c.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (trusted.Length == 0) return null;
-        if (trusted.Length != 1)
-            throw new InvalidDataException("expected exactly one trusted [KotlinInnerConstructorFactory]");
-        var payload = CarrierJsonOf(attrs, declaringAssembly, KotlinInnerConstructorFactoryAttr) as JsonObject
-            ?? throw new InvalidDataException("malformed [KotlinInnerConstructorFactory] payload");
-        if (payload.Count != 3
-            || payload["inner"] is not JsonValue innerValue
-            || !innerValue.TryGetValue<string>(out var inner) || string.IsNullOrEmpty(inner)
-            || payload["declaration"] is not JsonValue declarationValue
-            || !declarationValue.TryGetValue<string>(out var declaration) || string.IsNullOrEmpty(declaration)
-            || payload["typeArgs"] is not JsonArray typeArguments)
-            throw new InvalidDataException("malformed [KotlinInnerConstructorFactory] payload");
-        var parsedTypeArguments = typeArguments.Select(argument =>
-            argument is JsonValue value && value.TryGetValue<int>(out var position) ? position : int.MinValue).ToArray();
-        if (parsedTypeArguments.Any(position =>
-                position < FBoundStarProjectionErasure.InnerFactoryBottomTypeArgument))
-            throw new InvalidDataException("malformed [KotlinInnerConstructorFactory] parameter descriptor");
-        return new InnerConstructorFactoryPayloadInfo(inner, declaration, parsedTypeArguments);
-    }
 
     static void AddCompanionExtensionMember(
         ReferenceDotKtMetadata metadata,

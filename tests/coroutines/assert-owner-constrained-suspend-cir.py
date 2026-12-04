@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
-from carrier_inspection import metadata_attribute, member_payloads
+from carrier_inspection import metadata_attribute, member_payloads_in_owners
 from cir_operands import operand
 
 
@@ -33,8 +33,7 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
     types = {t["name"]: t for t in root["types"]}
 
-members = member_payloads((method for owner in types.values() for method in owner.get("methods", [])),
-                          sys.argv[2])
+members = member_payloads_in_owners(types.values(), sys.argv[2])
 
 assert not any("_ownerConstraintDispatchBounds" in node or "erasedInnerConstraints" in node
                for node in objects(list(types.values())))

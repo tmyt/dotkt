@@ -1560,15 +1560,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             MetadataAttributes.DotKtNs + "KotlinTypeVisibilityAttribute",
             HandleKind.TypeDefinition);
         _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinInnerConstructorFactoryAttribute",
-            HandleKind.MethodDefinition);
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinProjectedConstructorAttribute",
-            HandleKind.MethodDefinition);
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinProjectedMethodAttribute",
-            HandleKind.MethodDefinition);
-        _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinManagedReferenceContractAttribute",
             HandleKind.TypeDefinition);
         _attrs.ValidateDeclarationIdentities();

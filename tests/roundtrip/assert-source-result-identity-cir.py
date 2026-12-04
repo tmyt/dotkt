@@ -30,7 +30,7 @@ base_name = "roundtrip.innerresults.ResultOuter.Base"
 base = next(item for item in producer["types"] if item["name"] == base_name)
 carrier = next(item for item in producer["types"]
                if any(fact.get("name") == base_name for fact in facts(item, "KotlinType")))
-members = member_payloads(carrier["methods"], sys.argv[5])
+members = member_payloads(carrier, sys.argv[5])
 cell = next(item for item in producer["types"]
             if any(fact.get("name") == "roundtrip.innerresults.ResultCell" for fact in facts(item, "KotlinType")))
 cell_accessors = property_accessors(cell, sys.argv[5])

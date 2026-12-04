@@ -17,10 +17,11 @@ static partial class RoundtripMetadata
         return source.OrDefault() is { } visibility && visibility != projected ? visibility : null;
     }
 
-    static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0) =>
-        value.IsEmpty ? null : PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity));
+    static BirAttribute MemberAttribute(MemberMetadataTarget target, MemberMetadata value, int sourceArity = 0,
+        MemberPhysicalFrame? physicalFrame = null) => value.IsEmpty ? null :
+        PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity, physicalFrame));
 
-    static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
+    static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
         DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor)
     {
         if (!runtimeMode)
@@ -58,8 +59,14 @@ static partial class RoundtripMetadata
                 LateinitState: placement?.StateOwner.HasValue == true
                     ? new(placement.StateOwner.Value, placement.StateMethod.Value, placement.StateStatic.Value) : null,
                 CompanionExtension: MemberExtension(method.RoundtripCompanionExtension),
-                ExtensionCore: placement?.ExtensionCore.OrDefault());
-            method.Attrs = Add(method.Attrs, MemberAttribute(MemberMetadataTarget.Method, facts, arity));
+                ExtensionCore: placement?.ExtensionCore.OrDefault(),
+                InnerFactory: method.ExistentialInnerConstructorFactory.OrDefault() is { } link
+                    ? new(link.Inner.Value, link.Declaration.Value, link.TypeArgs.Value) : null,
+                InvocationPlan: method.RoundtripInvocationPlan is { Publish: true } invocation ? invocation.Plan : null);
+            if (facts.InvocationPlan is MemberInvocationPlan.Method { Addresses.Length: > 0 } plan)
+                MemberInvocationCodec.ValidateAddressOperands(plan, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray());
+            method.Attrs = Add(method.Attrs, MemberAttribute(MemberMetadataTarget.Method, facts, arity,
+                new(method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, physicalOwnerArity, method.Static.OrDefault())));
         }
         method.RoundtripCallableVisibility = default;
         method.RoundtripMemberFlags = default;
@@ -69,5 +76,7 @@ static partial class RoundtripMetadata
         method.RoundtripCompanionExtension = default;
         method.KotlinPropertyAccessorCarrier = default;
         method.SuspendResult = default;
+        method.ExistentialInnerConstructorFactory = default;
+        method.RoundtripInvocationPlan = null;
     }
 }
