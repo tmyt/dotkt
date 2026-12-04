@@ -86,14 +86,14 @@ static partial class RoundtripMetadata
     private static void NativeTypeAnnotationSelfTest()
     {
         var parameterType = new TypeNode.Fqn("System.String");
-        var marker = HeaderMarker(KotlinTypeAbiAttribute);
+        var authored = new TypeMetadata(KotlinTypeRole.Authored);
         var classifier = new SourceClassifier("sample", [], "Label");
         var label = new BirClassDefinition {
-            Name = "sample.Label", Base = new TypeNode.Fqn("System.Attribute"), Attrs = new[] { marker },
+            Name = "sample.Label", Base = new TypeNode.Fqn("System.Attribute"), RoundtripTypeFacts = authored,
             Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = parameterType } } } },
         };
         BirClassDefinition Owner(string name) => new() {
-            Name = "sample." + name, Attrs = new[] { marker, new BirAttribute {
+            Name = "sample." + name, RoundtripTypeFacts = authored, Attrs = new[] { new BirAttribute {
                 Attr = new TypeNode.Fqn("sample.Label"), ArgTypes = new TypeNode[] { parameterType },
                 Args = new IBirAttributeValue[] { new BirAttributeLiteral {
                     Type = parameterType, Value = new BirLiteral.TextLiteral("emitted"),
@@ -117,11 +117,11 @@ static partial class RoundtripMetadata
         var facts = SourceTypeFacts.Empty.MergeNullableFrame(frame);
         var carrier = PlacementCarrier(AKSupertypes, BirCarrier.EncodeMetadata(facts, SourceTypeFacts.WriteMetadata));
         var shuffled = new BirClassDefinition {
-            Name = "sample.Shuffled", Attrs = new[] { marker, carrier },
+            Name = "sample.Shuffled", RoundtripTypeFacts = authored, Attrs = new[] { carrier },
             TypeParams = new[] {
                 new BirTypeParameter { Name = "T" },
                 new BirTypeParameter { Name = "Auxiliary" },
-                new BirTypeParameter { Name = "U", Attrs = new[] { Owner("Template").Attrs.Value[1] } },
+                new BirTypeParameter { Name = "U", Attrs = Owner("Template").Attrs },
             },
         };
         var source = Recorded("Shuffled", "emitted");

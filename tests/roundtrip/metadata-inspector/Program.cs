@@ -103,7 +103,7 @@ if (args.Length == 2 && args[0] == "--data-consumer-accessors")
 
 if (args.Length == 2 && args[0] == "--data-markers-only")
 {
-    DataIdentityMetadataInspector.VerifyMarkers(args[1]);
+    DataIdentityMetadataInspector.VerifyMarkers(args[1], runtimeMode: true);
     Console.WriteLine("runtime source data markers and ordinary controls: OK");
     return;
 }
@@ -188,9 +188,9 @@ static void VerifyClassOnlyCarriers(string assembly)
         metadata.StringComparer.Equals(metadata.GetTypeDefinition(handle).Namespace, compilerNamespace)).ToArray();
     Require(carriers.Length != 0 && carriers.All(applications.Contains),
         "class-only assembly must contain only the compiler attributes that it applies");
-    Require(carriers.All(handle => !metadata.StringComparer.Equals(
-        metadata.GetTypeDefinition(handle).Name, "KotlinFileClassAttribute")),
-        "a class-only assembly must not need the facade attribute definition");
+    var attributes = new MetadataAttributes(metadata);
+    Require(metadata.TypeDefinitions.All(handle => attributes.TypeFacts(handle)?.Role != KotlinTypeRole.FileFacade),
+        "a class-only assembly must not have a type with the file-facade role");
     Console.WriteLine($"{assembly}: {carriers.Length} used compiler attribute definitions, no facade marker");
 }
 

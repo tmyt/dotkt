@@ -73,7 +73,7 @@ internal sealed partial class AssemblyScanner
     private EntityHandle NativeTypeParameter(TypeDefinitionHandle owner, int ordinal)
     {
         var parameters = _md.GetTypeDefinition(owner).GetGenericParameters();
-        var captured = _attrs.Int32(owner, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") ?? 0;
+        var captured = _attrs.TypeFacts(owner)?.InnerCaptured ?? 0;
         var frame = NullableFrameMetadata.TypeFrame(_md, _attrs, owner);
         if (NativeAnnotationValues.ClassTypeParameter(ordinal, parameters.Count, captured, frame) is not { } slot)
             throw new InvalidDataException("no CLR GenericParam row for Kotlin annotation site");
@@ -111,7 +111,7 @@ internal sealed partial class AssemblyScanner
             var definition = _md.GetMethodDefinition(parameterMethod);
             var parameters = SemanticPhysicalParameters(parameterMethod, definition).AsEnumerable();
             if (_md.StringComparer.Equals(definition.Name, ".ctor") &&
-                _attrs.Int32(definition.GetDeclaringType(), MetadataAttributes.DotKtNs + "KotlinInnerAttribute") != null)
+                _attrs.TypeFacts(definition.GetDeclaringType())?.InnerCaptured != null)
                 parameters = parameters.Skip(1);
             if (site.Site == "setterParameter")
                 owner = parameters.Last().Handle;
@@ -179,7 +179,7 @@ internal sealed partial class AssemblyScanner
         TypeDefinitionHandle handle, bool followStaticOwner = false)
     {
         var definition = reader.GetTypeDefinition(handle);
-        if (attrs.ExactBareMarkerCount(handle, MetadataAttributes.DotKtNs + "KotlinTypeAbiAttribute") != 1 ||
+        if (attrs.TypeFacts(handle)?.Role != KotlinTypeRole.Authored ||
             attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute") ||
             attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinCompanionAttribute") ||
             attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinCompanionInstanceAttribute")) return null;
@@ -187,7 +187,7 @@ internal sealed partial class AssemblyScanner
         // consumer has applied arity disambiguation.
         var name = reader.GetString(definition.Name);
         var arity = definition.GetGenericParameters().Count -
-            (attrs.Int32(handle, MetadataAttributes.DotKtNs + "KotlinInnerAttribute") ?? 0);
+            (attrs.TypeFacts(handle)?.InnerCaptured ?? 0);
         if (arity != 0)
         {
             var suffix = FormattableString.Invariant($"`{arity}");
@@ -305,7 +305,7 @@ internal sealed partial class AssemblyScanner
 
     private static SourceClassifier? LinkedNativeAnnotationClassifier(MetadataReader reader, MetadataAttributes attrs, TypeDefinitionHandle physical)
     {
-        if (attrs.ExactBareMarkerCount(physical, MetadataAttributes.DotKtNs + "KotlinImplementationTypeAttribute") != 1 ||
+        if (attrs.TypeFacts(physical)?.Role != KotlinTypeRole.Implementation ||
             attrs.ClassifierIdentity(physical) is not { } link ||
             !TypeName.TryParse(link.Token, out var token) || LocalAnnotationType(reader, token) != physical ||
             !TypeName.TryParse(link.Declaration, out var declaration) ||

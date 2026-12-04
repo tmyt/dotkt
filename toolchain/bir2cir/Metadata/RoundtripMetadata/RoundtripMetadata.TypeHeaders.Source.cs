@@ -14,7 +14,7 @@ static partial class RoundtripMetadata
         // source-authored CLR CompilerGenerated attribute alone says nothing
         // about which owner/frame rules may be applied to the definition.
         foreach (var type in file.Types.OrEmpty().Where(type => type.Generated.OrDefault()))
-            AppendHeader(type, HeaderMarker(KotlinImplementationTypeAttribute));
+            type.RoundtripTypeFacts = TypeRecord(type) with { Role = KotlinTypeRole.Implementation };
     }
 
     // PrepareMetadata grants this capability at the declaration metadata phase.
@@ -28,15 +28,19 @@ static partial class RoundtripMetadata
             var type = (IBirTypeDeclaration)declaration;
             if (!HeaderPending(type)) continue;
             ClearHeaderPending(type);
-            if (runtimeMode) StripRuntimeTypeHeader(type);
+            if (runtimeMode)
+            {
+                type.RoundtripTypeFacts = null;
+                StripRuntimeTypeHeader(type);
+            }
             else StampTypeHeader(type, typeVariance);
             if (!type.Generated.OrDefault())
-                AppendHeader(type, HeaderMarker(KotlinTypeAbiAttribute));
+                type.RoundtripTypeFacts = TypeRecord(type) with { Role = KotlinTypeRole.Authored };
             // Source data identity survives both DLL views; physical members do
             // not establish that a declaration was authored as data.
             var modifiers = type.Mods.OrDefault();
             if (modifiers?.Data.OrDefault() == true)
-                AppendHeader(type, HeaderMarker(AKData));
+                AddTypeFlags(type, KotlinTypeFlags.Data);
             if (modifiers != null) modifiers.Data = default;
         }
     }
@@ -76,9 +80,30 @@ static partial class RoundtripMetadata
     static void AppendHeader(IBirTypeDeclaration type, BirAttribute attribute)
         => type.Attrs = type.Attrs.OrEmpty().Append(attribute).ToArray();
 
-    internal static BirAttribute ConstructedDispatchMarker() => HeaderMarker(AKConstructedDispatch);
+    static TypeMetadata TypeRecord(IBirTypeDeclaration type) => type.RoundtripTypeFacts ?? new();
+
+    static void AddTypeFlags(IBirTypeDeclaration type, KotlinTypeFlags flags)
+    {
+        if (flags == KotlinTypeFlags.None) return;
+        var current = TypeRecord(type);
+        type.RoundtripTypeFacts = current with { Flags = current.Flags | flags };
+    }
+
+    static BirAttribute TypeMetadataAttribute(TypeMetadata facts) =>
+        PlacementCarrier(TypeMetadataCodec.AttributeName, TypeMetadataCodec.Encode(facts));
+
+    static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode)
+    {
+        if (type.RoundtripTypeFacts is not { } value) return;
+        type.RoundtripTypeFacts = null;
+        if (runtimeMode)
+            value = new TypeMetadata(value.Role == KotlinTypeRole.Authored ? value.Role : KotlinTypeRole.None,
+                value.Flags & KotlinTypeFlags.Data);
+        if (!value.IsEmpty) AppendHeader(type, TypeMetadataAttribute(value));
+    }
+
     internal static bool IsConstructedDispatchView(IBirTypeDeclaration owner) =>
-        owner != null && owner.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: AKConstructedDispatch });
+        owner?.RoundtripTypeFacts is { } facts && (facts.Flags & KotlinTypeFlags.ConstructedDispatch) != 0;
 
     static BirAttribute HeaderMarker(string name, string argumentType = null, int value = 0) => new() {
         Attr = new TypeNode.Fqn(name),
@@ -110,14 +135,14 @@ static partial class RoundtripMetadata
         context.AttrAssembly = "System.Runtime";
         type.Attrs = new[] { context }.Concat(type.Attrs.OrEmpty()).ToArray();
         var mods = type.Mods.OrDefault();
-        if (mods?.Fun.OrDefault() == true) AppendHeader(type, HeaderMarker(AKFunInterface));
-        if (mods?.Sealed.OrDefault() == true) AppendHeader(type, HeaderMarker(AKSealed));
-        // KotlinValue carries source value-class identity independently of a
-        // backend annotation or the erased CLR representation.
-        if (mods?.Value.OrDefault() == true) AppendHeader(type, HeaderMarker(AKValue));
-        if (mods?.Object.OrDefault() == true) AppendHeader(type, HeaderMarker(AKObject));
+        var flags = KotlinTypeFlags.None;
+        if (mods?.Fun.OrDefault() == true) flags |= KotlinTypeFlags.FunInterface;
+        if (mods?.Sealed.OrDefault() == true) flags |= KotlinTypeFlags.Sealed;
+        if (mods?.Value.OrDefault() == true) flags |= KotlinTypeFlags.Value;
+        if (mods?.Object.OrDefault() == true) flags |= KotlinTypeFlags.Object;
+        AddTypeFlags(type, flags);
         if (mods?.Inner.OrDefault() == true)
-            AppendHeader(type, HeaderMarker(AKInner, "System.Int32", type.CapturedTypeParams.OrEmpty().Length));
+            type.RoundtripTypeFacts = TypeRecord(type) with { InnerCaptured = type.CapturedTypeParams.OrEmpty().Length };
         if (type is BirClassDefinition { RichEnum.HasValue: true } rich)
         {
             StampRichEnumHeader(type, rich.RichEnum.Value);

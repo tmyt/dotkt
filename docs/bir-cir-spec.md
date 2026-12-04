@@ -172,14 +172,17 @@ There is no runtime alias TypeDef, dummy class, or type-forwarding/legacy recove
 continues to exclude its DLLs from projection because its dedicated frontend KLIB owns `kotlin.*`.
 
 ### Carrier envelopes
-- `KotlinTypeVisibilityAttribute(string version, byte[] content)` records source visibility for
-  internal Kotlin classifiers and for types whose physical CLR accessibility is widened. Its
-  MessagePack payload is `{visibility}` in Kotlin visibility vocabulary. dll2klib retains
+- `KotlinTypeMetadataAttribute(string codec, byte[] content)` records the TypeDef's Kotlin-only facts
+  as an integer-key MessagePack map. Key `0` is the optional role (1 authored, 2 generated implementation,
+  3 materialized file facade); key `1` is the optional flags mask (Data 1, Object 2, Sealed 4, Value 8,
+  FunInterface 16, ConstructedDispatch 32); key `2` is the source visibility delta in Kotlin vocabulary;
+  key `3` is the captured outer type parameter prefix for `inner` (zero and absence are distinct).
+  The runtime stdlib keeps only the authored role and Data flag from this record. dll2klib retains
   an internal classifier in the dependency KLIB with Kotlin internal visibility: IR plugins can
   inspect its declaration, while ordinary non-friend Kotlin source cannot access it.
   An authored nested classifier with CLR `NestedAssembly` access needs no carrier for `internal`.
   Top-level `NotPublic` cannot distinguish Kotlin `internal` from `private`.
-  Ordinary CLR declarations without this carrier retain their ECMA-335 accessibility projection.
+  Ordinary CLR declarations retain their ECMA-335 accessibility projection.
 - `KotlinMemberMetadataAttribute(string codec, byte[] content)` collects the Kotlin-only facts of a
   MethodDef or FieldDef. Its integer keys are `0` function flags, `1` source visibility, `2` source
   origin, `3` method bounds, and `4` the logical suspend result. Constructors and fields carry

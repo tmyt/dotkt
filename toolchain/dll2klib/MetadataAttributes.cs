@@ -25,6 +25,7 @@ internal sealed class MetadataAttributes
     private readonly HashSet<TypeDefinitionHandle> _trustedCarrierDefinitions = new();
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
     private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
+    private readonly ConcurrentDictionary<TypeDefinitionHandle, TypeMetadata?> _types = new();
     private readonly ConcurrentDictionary<EntityHandle, MemberMetadata?> _members = new();
     private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
     private readonly ConcurrentDictionary<TypeDefinitionHandle, int> _sourceOwnerArities = new();
@@ -57,25 +58,64 @@ internal sealed class MetadataAttributes
     public bool IsStandardLibrary => _standardLibrary;
 
     public bool OwnsKotlinAbi(TypeDefinitionHandle owner) => IsDotKtAssembly
-        && (ExactBareMarkerCount(owner, DotKtNs + "KotlinTypeAbiAttribute") == 1
-            || ExactBareMarkerCount(owner, DotKtNs + "KotlinImplementationTypeAttribute") == 1
-            || Has(owner, DotKtNs + "KotlinFileClassAttribute")
+        && ((TypeFacts(owner) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.Implementation
+                or KotlinTypeRole.FileFacade || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch)))
             || Has(owner, DotKtNs + "KotlinCompanionAttribute")
             || Has(owner, DotKtNs + "KotlinStaticCarrierAttribute")
-            || Has(owner, DotKtNs + "KotlinTypeAttribute")
-            || ExactBareMarkerCount(owner, DotKtNs + "KotlinConstructedDispatchAttribute") == 1);
+            || Has(owner, DotKtNs + "KotlinTypeAttribute"));
 
     public bool DefinesTrustedCarrier(string name) => _dotKtAssembly && _trustedCarriers.Contains(name);
 
+    internal TypeMetadata? TypeFacts(TypeDefinitionHandle owner)
+    {
+        if (owner.IsNil || !DefinesTrustedCarrier(TypeMetadataCodec.AttributeName)) return null;
+        return _types.GetOrAdd(owner, ReadTypeFacts);
+    }
+
+    internal IReadOnlyDictionary<int, TypeMetadata> ReadTypeTable()
+    {
+        ValidateTypeMetadata();
+        return _types.Where(pair => pair.Value is not null)
+            .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
+    }
+
+    internal void ValidateTypeMetadata()
+    {
+        const string name = TypeMetadataCodec.AttributeName;
+        if (!DefinesTrustedCarrier(name)) return;
+        foreach (var handle in _md.CustomAttributes)
+        {
+            var row = _md.GetCustomAttribute(handle);
+            if (!IsExactTrustedCarrier(row, name)) continue;
+            if (row.Parent.Kind != TypeMetadataCodec.Target)
+                throw new InvalidDataException($"trusted [{name}] must annotate a TypeDefinition metadata target, not {row.Parent.Kind}");
+            _ = TypeFacts((TypeDefinitionHandle)row.Parent);
+        }
+    }
+
+    private TypeMetadata? ReadTypeFacts(TypeDefinitionHandle owner)
+    {
+        try
+        {
+            if (ReadStructuralPayload(owner, TypeMetadataCodec.AttributeName) is not { } payload) return null;
+            var facts = TypeMetadataCodec.Decode(payload.Codec, payload.Content);
+            if (facts.InnerCaptured > _md.GetTypeDefinition(owner).GetGenericParameters().Count)
+                throw new BadImageFormatException("inner captured prefix exceeds the physical type frame");
+            return facts;
+        }
+        catch (BadImageFormatException ex)
+        {
+            throw new InvalidDataException("malformed [KotlinTypeMetadata] carrier: " + ex.Message, ex);
+        }
+    }
+
     public string? SourceTypeVisibility(TypeDefinitionHandle handle)
     {
-        using var carrier = CarrierDocument(handle, DotKtNs + "KotlinTypeVisibilityAttribute");
-        if (carrier is not null)
-            return carrier.RootElement.GetProperty("visibility").GetString()
-                ?? throw new InvalidDataException("missing Kotlin type visibility");
+        var facts = TypeFacts(handle);
+        if (facts?.Visibility is { } visibility) return visibility;
         var definition = _md.GetTypeDefinition(handle);
-        return _dotKtAssembly && (definition.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedAssembly
-            && ExactBareMarkerCount(handle, DotKtNs + "KotlinTypeAbiAttribute") == 1 ? "internal" : null;
+        return facts?.Role == KotlinTypeRole.Authored &&
+            (definition.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.NestedAssembly ? "internal" : null;
     }
 
     public bool Has(EntityHandle owner, string name, bool requireTrust = true) =>
@@ -230,9 +270,6 @@ internal sealed class MetadataAttributes
 
     public byte? Byte(EntityHandle owner, string name, bool requireTrust = true) =>
         Find(owner, name, requireTrust)?.ByteValue;
-
-    public int? Int32(EntityHandle owner, string name) =>
-        Find(owner, name)?.Int32Value;
 
     // Standard metadata contracts occasionally use a string-bearing attribute as a graph edge rather than as
     // optional decoration. Return every occurrence without the forgiving All(...) path so malformed blobs and
@@ -663,8 +700,6 @@ internal sealed class MetadataAttributes
         }
         if (name == NullableContext)
             return new(name, ByteValue: reader.ReadByte());
-        if (name == DotKtNs + "KotlinInnerAttribute")
-            return new(name, Int32Value: reader.ReadInt32());
         if (name == "System.Reflection.AssemblyMetadataAttribute")
             return new(name, StringValue: reader.ReadSerializedString(), StringValue2: reader.ReadSerializedString());
         if (name == "kotlin.clr.ClrTypeAlias")
@@ -677,13 +712,7 @@ internal sealed class MetadataAttributes
                 throw new BadImageFormatException("ExtensionMarker named arguments");
             return new(name, StringValue: marker);
         }
-        if (name.StartsWith(DotKtNs, StringComparison.Ordinal) &&
-            name is not (DotKtNs + "KotlinFileClassAttribute"
-                or DotKtNs + "KotlinFunInterfaceAttribute"
-                or DotKtNs + "KotlinSealedAttribute"
-                or DotKtNs + "KotlinValueAttribute"
-                or DotKtNs + "KotlinDataAttribute"
-                or DotKtNs + "KotlinObjectAttribute"))
+        if (name.StartsWith(DotKtNs, StringComparison.Ordinal))
         {
             int? parameterIndex = name == DotKtNs + "KotlinDefaultAttribute" ? reader.ReadInt32() : null;
             var version = reader.ReadSerializedString();

@@ -36,16 +36,16 @@ static partial class PublishedApiTypeVisibilityLowering
         for (var index = 0; index < promotedTypes.Length; index++)
         {
             var type = promotedTypes[index];
-            Require(type.Vis.Value == "public" && ReferenceEquals(type.Attrs.Value[^2], markers[index]),
+            Require(type.Vis.Value == "public" && ReferenceEquals(type.Attrs.Value[^1], markers[index]),
                 "explicit marker was not retained in order on the promoted declaration");
-            var carrier = type.Attrs.Value[^1];
-            Require(carrier.Attr.Value is TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinTypeVisibilityAttribute" }
-                && carrier.ArgTypes.Value is [TypeNode.Fqn { Name: "System.String" }, TypeNode.Array { Elem: TypeNode.Fqn { Name: "System.Byte" } }]
-                && carrier.Args.Value is [BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral { Value: BirCarrier.MessagePackV1 } }, BirOpaqueBytes bytes]
-                && bytes.Bytes.Value.SequenceEqual(RoundtripMetadata.VisibilityContent("internal")),
-                "source visibility or its current carrier ABI was not preserved before promotion");
+            Require(type.RoundtripTypeFacts?.Visibility == "internal",
+                "source visibility was not captured before promotion");
+            var copied = (IBirTypeDeclaration)((BirGraphValue)type).DeepClone();
+            RoundtripMetadata.PreserveTypeVisibility(copied);
+            Require(copied.RoundtripTypeFacts?.Visibility == "internal",
+                "a copy or repeated placement replaced source visibility with physical visibility");
         }
-        Require(promoted.Attrs.Value.Length == 3 && ReferenceEquals(promoted.Attrs.Value[0], preceding)
+        Require(promoted.Attrs.Value.Length == 2 && ReferenceEquals(promoted.Attrs.Value[0], preceding)
             && internalType.Vis.Value == "internal" && internalType.Attrs.IsNull
             && privateType.Vis.Value == "private" && privateType.Attrs.Value.Length == 1
             && publicType.Vis.Value == "public" && publicType.Attrs.Value.Length == 1

@@ -15,10 +15,11 @@ using DotKt.Cir;
 // Reads fixed reference metadata into scan-owned facts; no query index or source graph is available.
 static class ReferenceMetadataReader
 {
-    sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members)
+    sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
+        IReadOnlyDictionary<int, TypeMetadata> Types)
     {
         internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
-            ImmutableDictionary<int, MemberMetadata>.Empty);
+            ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty);
     }
 
     static readonly ConditionalWeakTable<Module, ModuleMetadata> ModuleFacts = new();
@@ -90,7 +91,6 @@ static class ReferenceMetadataReader
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
     }
 
-    const string KotlinFileClassAttr = "DotKt.Runtime.CompilerServices.KotlinFileClassAttribute";
     const string KotlinInlineAttr = "DotKt.Runtime.CompilerServices.KotlinInlineAttribute";
     const string KotlinTypeAttr = "DotKt.Runtime.CompilerServices.KotlinTypeAttribute";
     const string KotlinSupertypesAttr = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
@@ -98,15 +98,10 @@ static class ReferenceMetadataReader
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
     const string KotlinRichEnumAttr = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
-    const string KotlinInnerAttr = "DotKt.Runtime.CompilerServices.KotlinInnerAttribute";
     const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
-    // The round-trip marker RoundtripMetadata stamps on every `value`/inline class. It REPLACES the old
-    // `kotlin.jvm.JvmInline` key: the 2.4.0 frontend no longer materializes @JvmInline into the IR (OptionalExpectation
-    // `expect` with no non-JVM actual), so value-ness now rides `mods.value` -> this synthetic attribute on the ref/rt DLL.
-    const string KotlinValueAttr = "DotKt.Runtime.CompilerServices.KotlinValueAttribute";
     const string RestrictsSuspensionAttr = "kotlin.coroutines.RestrictsSuspension";
 
     /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
@@ -284,7 +279,7 @@ static class ReferenceMetadataReader
             var dotKtAuthored = IsDotKtEmittedAssembly(asm);
             var kotlinAbiOwners = dotKtAuthored ? types.Where(type => OwnsKotlinAbi(type, asm)).ToHashSet() : [];
             var implementationTypes = dotKtAuthored ? types.Where(type =>
-                HasTrustedMarker(type, asm, RoundtripMetadata.KotlinImplementationTypeAttribute)).ToHashSet() : [];
+                TypeFacts(type)?.Role == KotlinTypeRole.Implementation).ToHashSet() : [];
             // Compiler-generated implementation TypeDefs remain on the
             // compiler ABI path, but do not give them a source declaration
             // mapping. The current compilation may create its own TypeDef
@@ -442,7 +437,7 @@ static class ReferenceMetadataReader
                                 OwnerIdentity(sourceName, type.GetGenericArguments().Length), physicalName);
                         }
                     }
-                    if (dotKtAuthored && AttrInt32(type.GetCustomAttributesData(), KotlinInnerAttr) is int capturedCount)
+                    if (dotKtAuthored && TypeFacts(type)?.InnerCaptured is int capturedCount)
                     {
                         var innerName = StripGenericArity(DottedFqn(ownerFqn));
                         metadata.InnerCapturedCount[innerName] = capturedCount;
@@ -572,15 +567,16 @@ static class ReferenceMetadataReader
                     }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
                     if (HasAttribute(type.GetCustomAttributesData(), RestrictsSuspensionAttr)) metadata.RestrictsSuspensionTypes.Add(ownerFqn);
-                    var isFileClass = dotKtAuthored && HasTrustedMarker(type, asm, KotlinFileClassAttr);
+                    var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
+                    var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
                     if (isFileClass)
                         metadata.FileClassOwners.Add(StripGenericArity(DottedFqn(ownerFqn)));
                     if (dotKtAuthored)
                         IndexCompanionExtensionMembers(type, ownerFqn, isFileClass, metadata);
                     IndexCSharp14StaticExtensionMembers(type, ownerFqn, metadata, dotKtAuthored);
 
-                    // `value`/inline class (marked with [KotlinValue], the 2.4.0 carrier of `mods.value`): its single
-                    // instance backing field IS the erased value. Record that property's GETTER + the field's CLR conv
+                    // A source value class's single instance backing field is the erased value.
+                    // Record that property's getter and the field's CLR conversion
                     // token so the semantic property getter collapses to `conv(<recv>)`. NARROWED to EXACTLY ONE instance field
                     // — a value class has precisely one property/backing field, so requiring a single field picks the
                     // correct underlying type (and refuses to erase off an arbitrary FirstOrDefault if the shape is
@@ -588,7 +584,7 @@ static class ReferenceMetadataReader
                     // property's storage carries the compiler-generated `<data>k__BackingField` name. The owning
                     // PropertyInfo and its exact GetMethod association are therefore required; no field-name fallback
                     // can identify the Kotlin accessor.
-                    if (HasAttribute(type.GetCustomAttributesData(), KotlinValueAttr))
+                    if (typeFacts?.HasFlag(KotlinTypeFlags.Value) == true)
                     {
                         var instanceFields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
                         var backing = instanceFields.Length == 1 ? instanceFields[0] : null;
@@ -1278,9 +1274,9 @@ static class ReferenceMetadataReader
             if (carrierType.GetGenericArguments().Length != 0)
                 throw new MalformedTrustedCompanionException(
                     "trusted [KotlinCompanion] carrier must declare no generic parameters");
-            if (!HasTrustedMarker(carrierType, assembly, "DotKt.Runtime.CompilerServices.KotlinObjectAttribute"))
+            if (TypeFacts(carrierType)?.HasFlag(KotlinTypeFlags.Object) != true)
                 throw new MalformedTrustedCompanionException(
-                    "trusted [KotlinCompanion] requires trusted [KotlinObject]");
+                    "trusted [KotlinCompanion] requires the trusted Kotlin object flag");
             FieldInfo[] instances;
             try
             {
@@ -1355,7 +1351,7 @@ static class ReferenceMetadataReader
     {
         var assembly = token.Assembly;
         if (!IsDotKtEmittedAssembly(assembly) ||
-            !HasTrustedMarker(token, assembly, RoundtripMetadata.KotlinImplementationTypeAttribute))
+            TypeFacts(token)?.Role != KotlinTypeRole.Implementation)
             return null;
         var links = token.GetCustomAttributesData().Where(attribute =>
             attribute.AttributeType.FullName == RoundtripMetadata.RuntimeClassifierAttribute &&
@@ -1371,7 +1367,7 @@ static class ReferenceMetadataReader
         {
             var staticOwner = allowStaticCarrier ? TrustedStaticCarrierPayload(type, assembly)?["owner"]?.GetValue<string>() : null;
             if (staticOwner == null &&
-                (!HasTrustedMarker(type, assembly, RoundtripMetadata.KotlinTypeAbiAttribute) ||
+                (TypeFacts(type)?.Role != KotlinTypeRole.Authored ||
                  HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute") ||
                  HasTrustedMarker(type, assembly, RoundtripMetadata.RuntimeCompanionAttribute)))
                 return null;
@@ -1388,12 +1384,11 @@ static class ReferenceMetadataReader
     }
 
     static bool OwnsKotlinAbi(Type type, Assembly assembly) =>
-        HasTrustedMarker(type, assembly, RoundtripMetadata.KotlinTypeAbiAttribute)
-        || HasTrustedMarker(type, assembly, KotlinFileClassAttr)
+        (TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
+            || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch)))
         || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute")
         || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute")
-        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinTypeAttribute")
-        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinConstructedDispatchAttribute");
+        || HasTrustedMarker(type, assembly, "DotKt.Runtime.CompilerServices.KotlinTypeAttribute");
 
     static bool IsPubliclyVisible(Type type) => type.IsNested
         ? (type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamORAssem) &&
@@ -1482,8 +1477,11 @@ static class ReferenceMetadataReader
     static MemberMetadata MemberFacts(MemberInfo member) =>
         ModuleFacts.GetValue(member.Module, ReadModuleFacts).Members.GetValueOrDefault(member.MetadataToken);
 
+    static TypeMetadata TypeFacts(Type type) =>
+        ModuleFacts.GetValue(type.Module, ReadModuleFacts).Types.GetValueOrDefault(type.MetadataToken);
+
     static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
-        new(attributes.ReadSlotTable(), attributes.ReadMemberTable());
+        new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable());
 
     // Most modules were seeded by reference admission. A later exact
     // lookup can arrive via a resolved declaration outside that scan.
@@ -2664,14 +2662,6 @@ static class ReferenceMetadataReader
         _ => null,
     };
 
-
-    static int? AttrInt32(IList<CustomAttributeData> attrs, string fullName)
-    {
-        var attr = attrs.FirstOrDefault(a => a.AttributeType.FullName == fullName);
-        if (attr == null || attr.ConstructorArguments.Count == 0 || attr.ConstructorArguments[0].Value == null)
-            return null;
-        return Convert.ToInt32(attr.ConstructorArguments[0].Value, CultureInfo.InvariantCulture);
-    }
 
     // A STRUCTURED TypeNode from a reflected ref.dll type — the pure-Kotlin identity kotc would have emitted (the ref
     // surface's types ARE named kotlin.* — kotlin.collections.List<kotlin.String>, kotlin.Int, …). Used to carry a

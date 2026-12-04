@@ -53,7 +53,7 @@ kotc pokes several **internal/unstable FIR surfaces**; a bump can silently break
 - **language tightening breaks TEST SAMPLES, not the compiler** — 2.4.0 made a statically-false `is` check an error
   (`5 is Collection<*>`); fix the *sample* (use an `Any` operand), never special-case the compiler (cardinal rule).
 - **@-annotation materialization** — 2.4.0 stopped materializing `@JvmInline` in non-JVM sessions; kotc had to carry
-  the value-class fact via `mods.value` + bir2cir a `[KotlinValueAttribute]` roundtrip marker. New bumps may drop
+  the value-class fact via `mods.value` + the `Value` flag in `[KotlinTypeMetadata]`. New bumps may drop
   other `expect`/`OptionalExpectation` annotations kotc relied on — re-check what the IR still carries.
 
 ### 6. Gate to the PRE-BUMP baseline = behavior-preserving

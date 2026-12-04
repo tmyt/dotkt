@@ -287,6 +287,7 @@ internal interface IBirExpression : IBirAttributeValue;
 internal interface IBirStatement;
 internal interface IBirTypeDeclaration
 {
+    TypeMetadata? RoundtripTypeFacts { get; set; }
     OptionalField<string> Name { get; set; }
     OptionalField<string> Kind { get; set; }
     OptionalField<bool> Generated { get; set; }

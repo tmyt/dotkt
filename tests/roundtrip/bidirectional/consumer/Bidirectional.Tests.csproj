@@ -13,6 +13,7 @@
     <Compile Include="../../../../toolchain/bir-common/TypeNode.MessagePack.Generated.cs" Link="TypeNode.MessagePack.Generated.cs" />
     <Compile Include="../../../../toolchain/bir-common/TypeNodeCarrier.cs" Link="TypeNodeCarrier.cs" />
     <Compile Include="../../../../toolchain/bir-common/SlotMetadata.cs" Link="SlotMetadata.cs" />
+    <Compile Include="../../../../toolchain/bir-common/TypeMetadata.cs" Link="TypeMetadata.cs" />
     <Compile Include="../../../../toolchain/bir-common/MemberMetadata.cs" Link="MemberMetadata.cs" />
     <Compile Include="../../../../toolchain/bir-common/MemberInvocationMetadata.cs" Link="MemberInvocationMetadata.cs" />
     <Compile Include="../../../../toolchain/bir-common/NativeSignatureReader.cs" Link="NativeSignatureReader.cs" />

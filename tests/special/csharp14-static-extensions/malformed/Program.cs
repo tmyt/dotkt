@@ -74,7 +74,7 @@ if (mode is "core-visibility" or "forged-core")
 {
     fileAttributeType = md.AddTypeDefinition(
         TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-        S("DotKt.Runtime.CompilerServices"), S("KotlinFileClassAttribute"), attributeType,
+        S("DotKt.Runtime.CompilerServices"), S("KotlinTypeMetadataAttribute"), attributeType,
         firstField, fileAttributeCtor);
     coreAttributeType = md.AddTypeDefinition(
         TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
@@ -121,13 +121,13 @@ md.AddMethodDefinition(
     Body(code => { if (mode == "callable-marker") code.OpCode(ILOpCode.Nop); code.OpCode(ILOpCode.Ret); }),
     firstParameter);
 
-if (mode == "core-visibility")
+if (mode is "core-visibility" or "forged-core")
 {
     md.AddMethodDefinition(
         MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
         MethodImplAttributes.Runtime,
         S(".ctor"),
-        Sig(0x20, 0x00, 0x01),
+        Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05),
         0,
         firstParameter);
     md.AddMethodDefinition(

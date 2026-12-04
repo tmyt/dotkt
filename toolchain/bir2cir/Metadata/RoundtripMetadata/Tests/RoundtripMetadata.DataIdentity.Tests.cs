@@ -10,7 +10,7 @@ static partial class RoundtripMetadata
         foreach (var runtime in new[] { false, true })
         {
             var data = new BirClassDefinition { Name = "Probe.Data", Kind = "class",
-                Mods = new BirModifiers { Data = true } };
+                Mods = new BirModifiers { Data = true, Object = true } };
             var ordinary = new BirClassDefinition { Name = "Probe.Ordinary", Kind = "class" };
             var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { data, ordinary } };
             using var bytes = new MemoryStream();
@@ -21,10 +21,12 @@ static partial class RoundtripMetadata
                     throw new InvalidOperationException("BIR transport lost source data identity or invented ordinary-class modifiers");
                 PrepareMetadata(restored, runtime, (_, _, _, _) => { });
                 StampTypeHeaders(restored, runtime);
-                if (restored.Types.Value[0].Mods.Value.Data.IsPresent
-                    || restored.Types.Value[0].Attrs.OrEmpty().Count(a => a.Attr.Value == new TypeNode.Fqn(AKData)) != 1
-                    || restored.Types.Value[1].Attrs.OrEmpty().Any(a => a.Attr.Value == new TypeNode.Fqn(AKData)))
-                    throw new InvalidOperationException("Source data identity did not survive reference/runtime header generation");
+                if (restored.Types.Value[0].Mods.Value.Data.IsPresent)
+                    throw new InvalidOperationException("Source data identity was not consumed");
+                foreach (var type in restored.Types.Value) FinalizeTypeMetadata(type, runtime);
+                ExpectTypeMetadata(restored.Types.Value[0], new(KotlinTypeRole.Authored,
+                    runtime ? KotlinTypeFlags.Data : KotlinTypeFlags.Data | KotlinTypeFlags.Object));
+                ExpectTypeMetadata(restored.Types.Value[1], new(KotlinTypeRole.Authored));
                 var attributes = restored.Types.Value[0].Attrs.Value;
                 StampTypeHeaders(restored, runtime);
                 if (!ReferenceEquals(attributes, restored.Types.Value[0].Attrs.Value))

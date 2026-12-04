@@ -6,13 +6,12 @@ using System.Runtime.CompilerServices;
 
 namespace DotKt.Runtime.CompilerServices
 {
-    // IsDotKtEmittedAssembly deliberately requires an assembly-local compiler carrier in addition to the marker.
-    // Emitted DotKt DLLs embed this carrier; the fixture must do the same so its compiler metadata is trusted.
     [CompilerGenerated]
-    internal sealed class KotlinFileClassAttribute : Attribute { }
-
-    [CompilerGenerated]
-    internal sealed class KotlinTypeAbiAttribute : Attribute { }
+    internal sealed class KotlinTypeMetadataAttribute(string codec, byte[] content) : Attribute
+    {
+        public string Codec { get; } = codec;
+        public byte[] Content { get; } = content;
+    }
 }
 
 namespace DotKt.Tests
@@ -20,7 +19,7 @@ namespace DotKt.Tests
     // This assembly is a compiler-owned reference-metadata fixture, not a supported user-authored annotation use.
     // It consumes the compiler stdlib's actual binding-annotation definitions and states which TypeDefs own
     // Kotlin ABI, as a current compiler-authored reference does.
-    [DotKt.Runtime.CompilerServices.KotlinTypeAbi]
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface IntrinsicPhysicalSlots : IntrinsicBaseSurface
     {
         void Numeric(int value);
@@ -36,7 +35,7 @@ namespace DotKt.Tests
         void Generic<T>(int value);
     }
 
-    [DotKt.Runtime.CompilerServices.KotlinTypeAbi]
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface IntrinsicBaseSurface
     {
         void select(int value);
@@ -46,7 +45,7 @@ namespace DotKt.Tests
     }
 
     [kotlin.clr.ClrTypeAlias("DotKt.Tests.IntrinsicPhysicalSlots")]
-    [DotKt.Runtime.CompilerServices.KotlinTypeAbi]
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface IntrinsicDerivedSurface : IntrinsicBaseSurface
     {
         [kotlin.clr.ClrIntrinsic("Numeric")]
@@ -62,7 +61,7 @@ namespace DotKt.Tests
         new void transform<T>(int value);
     }
 
-    [DotKt.Runtime.CompilerServices.KotlinTypeAbi]
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface GenericPhysicalSlots<T> : GenericBaseSurface<T>
     {
         void Value(T value);
@@ -71,7 +70,7 @@ namespace DotKt.Tests
         void Text(string value);
     }
 
-    [DotKt.Runtime.CompilerServices.KotlinTypeAbi]
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface GenericBaseSurface<T>
     {
         void select(T value);
@@ -79,7 +78,7 @@ namespace DotKt.Tests
     }
 
     [kotlin.clr.ClrTypeAlias("DotKt.Tests.GenericPhysicalSlots")]
-    [DotKt.Runtime.CompilerServices.KotlinTypeAbi]
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] { 0x81, 0, 1 })]
     public interface GenericDerivedSurface<T> : GenericBaseSurface<T>
     {
         [kotlin.clr.ClrIntrinsic("Value")]

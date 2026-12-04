@@ -26,9 +26,9 @@ var firstField = MetadataTokens.FieldDefinitionHandle(1);
 var firstMethod = MetadataTokens.MethodDefinitionHandle(1);
 md.AddTypeDefinition(TypeAttributes.NotPublic, default, S("<Module>"), default, firstField, firstMethod);
 var fileAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
-    S("DotKt.Runtime.CompilerServices"), S("KotlinFileClassAttribute"), attributeType, firstField, firstMethod);
+    S("DotKt.Runtime.CompilerServices"), S("KotlinTypeMetadataAttribute"), attributeType, firstField, firstMethod);
 var fileCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
-    MethodImplAttributes.Runtime, S(".ctor"), Sig(0x20, 0x00, 0x01), 0, MetadataTokens.ParameterHandle(1));
+    MethodImplAttributes.Runtime, S(".ctor"), Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05), 0, MetadataTokens.ParameterHandle(1));
 var companionAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
     S("DotKt.Runtime.CompilerServices"),
     S(staticCarrier ? "KotlinStaticCarrierAttribute" : "KotlinMemberMetadataAttribute"), attributeType,

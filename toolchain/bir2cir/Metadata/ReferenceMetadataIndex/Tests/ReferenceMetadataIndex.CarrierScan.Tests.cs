@@ -73,11 +73,55 @@ sealed partial class ReferenceMetadataIndex
         }
         AssemblyAndFacadeMarkerIdentity(semantic);
         MemberMetadataReadback();
+        TypeMetadataReadback();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,
         bool WrongTarget = false, int NativePropertyRows = 0);
+    sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false);
+
+    static void TypeMetadataReadback()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "dotkt-type-metadata-" + Guid.NewGuid().ToString("N") + ".dll");
+        var expected = new TypeMetadata(KotlinTypeRole.Authored);
+        try
+        {
+            Write(expected, new());
+            using (var index = Build([typeof(object).Assembly.Location, file]))
+            {
+                var metadata = index.Assemblies.Single(assembly => assembly.Path == file).DotKt;
+                if (!metadata.DotKtOwners.Contains("CarrierScanSubject") ||
+                    metadata.InnerCapturedCount.ContainsKey("CarrierScanSubject"))
+                    throw new InvalidOperationException("Trusted TypeDef role did not preserve the standalone authored type");
+            }
+            Reject(expected, new(Duplicate: true));
+            Reject(expected, new(WrongTarget: true));
+            Reject(expected with { InnerCaptured = 1 }, new());
+        }
+        finally { File.Delete(file); }
+
+        void Write(TypeMetadata value, TypeScanOptions options) =>
+            File.WriteAllBytes(file, CarrierScanImage(Path.GetFileNameWithoutExtension(file), BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(value), marked: true, generated: true, typeMetadata: options));
+
+        void Reject(TypeMetadata value, TypeScanOptions options)
+        {
+            Write(value, options);
+            RequireRejected(() => {
+                using var pe = new PEReader(File.OpenRead(file));
+                new MetadataAttributes(pe.GetMetadataReader()).ValidateTypeMetadata();
+            });
+            RequireRejected(() => { using var _ = Build([typeof(object).Assembly.Location, file]); });
+        }
+
+        static void RequireRejected(Action scan)
+        {
+            try { scan(); }
+            catch (InvalidDataException error) when (error.Message.Contains("KotlinTypeMetadata", StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException("Malformed current type metadata escaped PE admission");
+        }
+    }
 
     static void MemberMetadataReadback()
     {
@@ -162,7 +206,7 @@ sealed partial class ReferenceMetadataIndex
             var emitter = new PersistedAssemblyBuilder(new AssemblyName("netstandard") { Version = new(1, 0) }, typeof(object).Assembly);
             var module = emitter.DefineDynamicModule("netstandard");
             AttributeType("System.Reflection.AssemblyMetadataAttribute", [typeof(string), typeof(string)]);
-            AttributeType("DotKt.Runtime.CompilerServices.KotlinFileClassAttribute", []);
+            AttributeType(TypeMetadataCodec.AttributeName, [typeof(string), typeof(byte[])]);
             emitter.Save(foreign);
             void AttributeType(string name, Type[] parameters)
             {
@@ -191,6 +235,25 @@ sealed partial class ReferenceMetadataIndex
                 if ((method.KotlinReturnType == null) != foreignMarker) failures.Add($"{stem}: reference assembly provenance");
                 if (facts.FileClassOwners.Contains("CarrierScanSubject")) failures.Add($"{stem}: external facade attribute");
             }
+            // Presence of a trusted local definition must not authorize a
+            // namesake constructor from a different assembly.
+            var mixed = Path.Combine(fixture.FullName, "ForeignAndLocalTypeMetadata.dll");
+            var authored = new TypeMetadata(KotlinTypeRole.Authored);
+            File.WriteAllBytes(mixed, CarrierScanImage(Path.GetFileNameWithoutExtension(mixed), BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(authored), marked: true, generated: true, foreignFacade: true, typeMetadata: new()));
+            using (var pe = new PEReader(File.OpenRead(mixed)))
+            {
+                var attrs = new MetadataAttributes(pe.GetMetadataReader());
+                attrs.ValidateTypeMetadata();
+                if (attrs.TypeFacts(MetadataTokens.TypeDefinitionHandle(3)) != authored)
+                    failures.Add("foreign and local application did not resolve to the exact local TypeDef carrier");
+            }
+            using (var index = Build([typeof(object).Assembly.Location, foreign, mixed]))
+            {
+                var facts = index.Assemblies.Single(assembly => assembly.Path == mixed).DotKt;
+                if (!facts.DotKtOwners.Contains("CarrierScanSubject") || facts.FileClassOwners.Contains("CarrierScanSubject"))
+                    failures.Add("foreign TypeDef constructor overrode local Kotlin ownership");
+            }
             if (failures.Count != 0)
                 throw new InvalidOperationException("Non-owning metadata acquired Kotlin authority: " + string.Join(", ", failures));
         }
@@ -198,7 +261,8 @@ sealed partial class ReferenceMetadataIndex
     }
 
     static byte[] CarrierScanImage(string name, string codec, byte[] payload, bool marked, bool generated,
-        bool? truncateOrdinal = null, bool foreignMarker = false, bool foreignFacade = false, MemberScanOptions member = null)
+        bool? truncateOrdinal = null, bool foreignMarker = false, bool foreignFacade = false,
+        MemberScanOptions member = null, TypeScanOptions typeMetadata = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -246,7 +310,8 @@ sealed partial class ReferenceMetadataIndex
         });
         // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            Text("DotKt.Runtime.CompilerServices"), Text(member != null ? "KotlinMemberMetadataAttribute" : "KotlinSlotMetadataAttribute"), attributeType,
+            Text("DotKt.Runtime.CompilerServices"), Text(typeMetadata != null ? "KotlinTypeMetadataAttribute" :
+                member != null ? "KotlinMemberMetadataAttribute" : "KotlinSlotMetadataAttribute"), attributeType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
             Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05), AttributeConstructor(), MetadataTokens.ParameterHandle(1));
@@ -258,15 +323,20 @@ sealed partial class ReferenceMetadataIndex
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
         if (foreignFacade)
         {
-            var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinFileClassAttribute"));
-            var facadeCtor = metadata.AddMemberReference(facade, Text(".ctor"), Signature(0x20, 0, 1));
-            metadata.AddCustomAttribute(subject, facadeCtor, generatedBody);
+            var facade = metadata.AddTypeReference(foreign, Text("DotKt.Runtime.CompilerServices"), Text("KotlinTypeMetadataAttribute"));
+            var facadeCtor = metadata.AddMemberReference(facade, Text(".ctor"), Signature(0x20, 2, 1, 0x0e, 0x1d, 0x05));
+            var facadePayload = TypeMetadataCodec.Encode(new(KotlinTypeRole.FileFacade));
+            metadata.AddCustomAttribute(subject, facadeCtor, AttributeBody(blob => {
+                blob.WriteSerializedString(BirCarrier.MessagePackV1);
+                blob.WriteInt32(facadePayload.Length); blob.WriteBytes(facadePayload);
+            }));
         }
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
         var read = metadata.AddMethodDefinition(
-            (member?.Private == true ? MethodAttributes.Private : MethodAttributes.Public) | MethodAttributes.Static, MethodImplAttributes.IL,
+            (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
+                | MethodAttributes.Static, MethodImplAttributes.IL,
             Text("Read"), member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
@@ -285,7 +355,13 @@ sealed partial class ReferenceMetadataIndex
         var carried = AttributeBody(blob => {
             blob.WriteSerializedString(codec); blob.WriteInt32(payload.Length); blob.WriteBytes(payload);
         });
-        if (member != null)
+        if (typeMetadata != null)
+        {
+            EntityHandle target = typeMetadata.WrongTarget ? read : subject;
+            metadata.AddCustomAttribute(target, carrierCtor, carried);
+            if (typeMetadata.Duplicate) metadata.AddCustomAttribute(target, carrierCtor, carried);
+        }
+        else if (member != null)
         {
             EntityHandle target = member.WrongTarget ? result : read;
             metadata.AddCustomAttribute(target, carrierCtor, carried);

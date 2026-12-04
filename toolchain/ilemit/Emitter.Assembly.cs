@@ -547,7 +547,7 @@ sealed partial class Emitter
         foreach (var ti in _types.Values)
         {
             // #71 S2: EVERY attribute here — user annotations AND the Kotlin round-trip metadata ([NullableContext]/
-            // [KotlinFileClass]/[KotlinFunInterface]/[KotlinSealed] on the type; [KotlinMemberMetadata]/[KotlinInline] on
+            // [KotlinTypeMetadata] on the type; [KotlinMemberMetadata]/[KotlinInline] on
             // methods; [Nullable]/[KotlinSlotMetadata] in return position) — is an ordinary CIR `attrs`/`retAttrs`
             // entry that bir2cir (RoundtripMetadata) generated. ilemit only STAMPS them dumbly through BuildAttribute; the
             // Kotlin-semantic DECISION (which modifier -> which attribute) lives in bir2cir. A runtime-build CIR carries
