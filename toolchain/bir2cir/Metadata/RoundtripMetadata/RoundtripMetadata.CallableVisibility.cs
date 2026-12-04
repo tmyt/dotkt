@@ -21,7 +21,7 @@ static partial class RoundtripMetadata
         value.IsEmpty ? null : PlacementCarrier(MemberMetadataCodec.AttributeName, MemberMetadataCodec.Encode(value, target, sourceArity));
 
     static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame,
-        DeclarationIdentityMetadata identity, bool runtimeMode)
+        DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor)
     {
         if (!runtimeMode)
         {
@@ -50,15 +50,24 @@ static partial class RoundtripMetadata
 
             var bounds = method.RoundtripMethodBounds.OrDefault()?.Bounds;
             var arity = identity?.NullableFrame?.SourceArity ?? method.TypeParams.OrEmpty().Length;
+            var placement = method.RoundtripPropertyPlacement.OrDefault();
             var facts = new MemberMetadata((MemberFlags)method.RoundtripMemberFlags.OrDefault(),
                 MemberVisibility(method.RoundtripCallableVisibility, method.Vis), origin,
-                bounds is { Count: > 0 } ? bounds : null, suspend);
+                bounds is { Count: > 0 } ? bounds : null, suspend, Accessor: accessor,
+                Storage: placement?.StorageOwner.HasValue == true ? new(placement.StorageOwner.Value, placement.StorageField.Value) : null,
+                LateinitState: placement?.StateOwner.HasValue == true
+                    ? new(placement.StateOwner.Value, placement.StateMethod.Value, placement.StateStatic.Value) : null,
+                CompanionExtension: MemberExtension(method.RoundtripCompanionExtension),
+                ExtensionCore: placement?.ExtensionCore.OrDefault());
             method.Attrs = Add(method.Attrs, MemberAttribute(MemberMetadataTarget.Method, facts, arity));
         }
         method.RoundtripCallableVisibility = default;
         method.RoundtripMemberFlags = default;
         method.RoundtripMemberOrigin = default;
         method.RoundtripMethodBounds = default;
+        method.RoundtripPropertyPlacement = default;
+        method.RoundtripCompanionExtension = default;
+        method.KotlinPropertyAccessorCarrier = default;
         method.SuspendResult = default;
     }
 }

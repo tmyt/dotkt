@@ -11,7 +11,6 @@ using DotKt.Klib.Metadata;
 
 const string Ns = "roundtrip.dispatchsurface.";
 const string CarrierAttribute = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
-const string LateinitAttribute = "DotKt.Runtime.CompilerServices.KotlinLateinitAttribute";
 const string StaticCarrierAttribute = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
 const string RichEnumAttribute = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
 const string BasicEnumAttribute = "DotKt.Runtime.CompilerServices.KotlinBasicEnumAttribute";
@@ -248,6 +247,17 @@ if (args is ["--decode-member-carriers"])
         }
         if (member.SuspendResult?.Resolve(identity) is { } result)
             record["suspendResult"] = JsonNode.Parse(TypeNode.ToJson(result));
+        if (member.Accessor is { } accessor)
+        {
+            var delta = new JsonObject();
+            if (accessor.Name is { } sourceName) delta["name"] = sourceName;
+            if (accessor.Kind is { } role) delta["kind"] = role;
+            if (accessor.Association is { } association) delta["association"] = association;
+            if (accessor.SourceAssociation is { } sourceAssociation) delta["sourceAssociation"] = sourceAssociation;
+            if (accessor.Event is { } nativeEvent) delta["event"] = nativeEvent;
+            if (accessor.Inherited) delta["inherited"] = true;
+            record["accessor"] = delta;
+        }
         output.Add(record);
     }
     Console.WriteLine(output.ToJsonString());
@@ -644,6 +654,7 @@ VerifyOwnershipLayerBoundary(args[4], args[5]);
 VerifyDll(args[0]);
 VerifyOwnershipDll(args[0]);
 VerifyCovariantPropertyBridge(args[0]);
+VerifyExtensionMemberDeltas(args[0]);
 VerifyReverseEnumeratorBridge(args[0]);
 VerifyUnsafeAccessorDll(args[6], args[0]);
 VerifyKlib(args[1]);
@@ -1585,11 +1596,62 @@ static void VerifyKlibCSharpExtensionShape(
         $"synthetic container-named package '{className}' duplicates the extension declaration");
 }
 
+static void VerifyExtensionMemberDeltas(string producerPath)
+{
+    using var pe = new PEReader(File.OpenRead(producerPath));
+    var md = pe.GetMetadataReader();
+    var attributes = new MetadataAttributes(md);
+    var catalog = CSharp14ExtensionCatalog.Discover(pe, md, attributes);
+    var containers = md.TypeDefinitions.Select(owner => catalog.TryGetContainer(owner, out var container) ? container : null)
+        .OfType<CSharp14ExtensionCatalog.Container>().ToArray();
+    var properties = containers.SelectMany(container => container.Properties).ToArray();
+    MemberMetadata? Getter(string name) => attributes.Member(properties.Single(row =>
+        md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == name).KotlinGetterImplementation);
+    Require(Getter("later") is { Flags: var lateFlags, LateinitState.Static: true, Storage: null } &&
+        lateFlags.HasFlag(MemberFlags.Lateinit), "extension lateinit should not carry an unused storage edge");
+    Require(Getter("annotatedLateinitStorage") is { Flags: var annotationFlags, LateinitState.Static: true, Storage: not null } &&
+        annotationFlags.HasFlag(MemberFlags.Lateinit), "annotated extension lateinit lost its selected field edge");
+    Require(Getter("code") is { Storage: not null, LateinitState: null },
+        "extension constant lost its storage edge");
+
+    foreach (var row in properties)
+    {
+        var physical = md.GetPropertyDefinition(row.Declaration).GetAccessors();
+        NoPropertyPlacement(physical.Getter);
+        NoPropertyPlacement(physical.Setter);
+        if (row.GetterImplementation != row.KotlinGetterImplementation) NoPropertyPlacement(row.GetterImplementation);
+        if (row.SetterImplementation != row.KotlinSetterImplementation) NoPropertyPlacement(row.SetterImplementation);
+    }
+
+    // Anchor the samples by their published signature rows, not by whether
+    // the importer already found an edge. Cover both accessor roles and a call.
+    var genericProperty = properties.Single(row => md.GetString(md.GetPropertyDefinition(row.Declaration).Name) == "genericCounter");
+    var genericFunction = containers.SelectMany(container => container.Functions)
+        .Single(row => md.GetString(md.GetMethodDefinition(row.Declaration).Name) == "genericValue");
+    VerifyCore(genericProperty.GetterImplementation, genericProperty.KotlinGetterImplementation);
+    VerifyCore(genericProperty.SetterImplementation, genericProperty.KotlinSetterImplementation);
+    VerifyCore(genericFunction.Implementation, genericFunction.KotlinImplementation);
+
+    void VerifyCore(MethodDefinitionHandle wrapper, MethodDefinitionHandle implementation) =>
+        Require(!wrapper.IsNil && !implementation.IsNil && wrapper != implementation &&
+            attributes.Member(wrapper)?.ExtensionCore == md.GetString(md.GetMethodDefinition(implementation).Name),
+            "generic extension wrapper must name the distinct selected Kotlin core");
+
+    void NoPropertyPlacement(MethodDefinitionHandle method)
+    {
+        var member = attributes.Member(method);
+        Require(member?.Storage is null && member?.LateinitState is null &&
+            member?.Flags.HasFlag(MemberFlags.Lateinit) != true,
+            "a signature-only declaration or forwarding wrapper must not carry implementation getter facts");
+    }
+}
+
 static void VerifyCovariantPropertyBridge(string producerPath)
 {
     using var stream = File.OpenRead(producerPath);
     using var pe = new PEReader(stream);
     var md = pe.GetMetadataReader();
+    var attributes = new MetadataAttributes(md);
     Verify("CovariantPropertyImplementation", "covariantValue");
     Verify("CovariantExtensionPropertyImplementation", "covariantExtensionValue");
 
@@ -1614,11 +1676,11 @@ static void VerifyCovariantPropertyBridge(string producerPath)
         var associated = getters.Count(getter => getter == bridge);
         Require(associated == 1,
             $"covariant property '{ownerName}.{propertyName}' MethodImpl bridge has no exact CLR Property/MethodSemantics association");
-        Require(md.GetMethodDefinition(bridge).GetCustomAttributes()
-                .Select(md.GetCustomAttribute)
-                .Any(attribute => AttributeName(md, attribute) ==
-                    "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute"),
-            $"covariant property '{ownerName}.{propertyName}' MethodImpl bridge has no exact Kotlin accessor carrier");
+        var source = attributes.Member(bridge)?.Accessor?.SourceAssociation;
+        Require(source is not null && owner.GetMethods().Any(method =>
+                method != bridge && attributes.Member(method)?.Accessor is { Kind: "get" } accessor &&
+                accessor.Association == source),
+            $"covariant property '{ownerName}.{propertyName}' MethodImpl bridge lost its source accessor edge");
         Require(methodImplBodies.Contains(bridge),
             $"covariant property '{ownerName}.{propertyName}' MethodImpl is not wired to its associated bridge body; bodies: " +
             string.Join(", ", methodImplBodies.Select(handle =>
@@ -2069,15 +2131,9 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
             "DotKt.Runtime.CompilerServices.KotlinTypeAttribute");
         return source.RootElement.GetProperty("name").GetString() == "roundtrip.nc.NestedGenericPrivateDefaultOwner.Entry";
     });
+    var producerAttributes = new MetadataAttributes(producerMd);
     var innerGetter = producerMd.GetTypeDefinition(innerCarrier).GetMethods().Single(handle =>
-    {
-        if (!HasMethodAttribute(producerMd, handle, "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute")) return false;
-        using var source = DecodeCarrierDocument(producerMd,
-            producerMd.GetMethodDefinition(handle).GetCustomAttributes(),
-            "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute");
-        return source.RootElement.GetProperty("name").GetString() == "secret"
-            && source.RootElement.GetProperty("kind").GetString() == "get";
-    });
+        UnsafeCarrierInspector.PropertyRole(producerAttributes, handle) == ("secret", "get"));
     var innerGetterName = producerMd.GetString(producerMd.GetMethodDefinition(innerGetter).Name);
     Require(md.MemberReferences.Select(md.GetMemberReference).Any(member => member.GetKind() == MemberReferenceKind.Method
             && TypeName(md, member.Parent) == DefinitionName(producerMd, innerCarrier)
@@ -2101,11 +2157,11 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
     var lateinitGetter = producerMd.GetPropertyDefinition(producerMd.GetTypeDefinition(lateinitOwner).GetProperties()
         .Single(handle => producerMd.GetString(producerMd.GetPropertyDefinition(handle).Name) == "value"))
         .GetAccessors().Getter;
-    using var state = DecodeCarrierDocument(producerMd, producerMd.GetMethodDefinition(lateinitGetter).GetCustomAttributes(),
-        "DotKt.Runtime.CompilerServices.KotlinLateinitStateAttribute");
-    var stateOwner = state.RootElement.GetProperty("owner").GetString();
-    var stateMethod = state.RootElement.GetProperty("method").GetString();
-    var stateStatic = state.RootElement.GetProperty("static").GetBoolean();
+    var state = producerAttributes.Member(lateinitGetter)?.LateinitState
+        ?? throw new InvalidOperationException("lateinit getter has no state edge");
+    var stateOwner = state.Owner;
+    var stateMethod = state.Method;
+    var stateStatic = state.Static;
     Require(stateOwner == StripArities(DefinitionName(producerMd, lateinitOwner)) && !stateStatic,
         "generic lateinit getter lost its exact instance initialization-state edge");
     var stateAccessors = accessors.Where(pair =>
@@ -2420,6 +2476,7 @@ static void VerifyDll(string path)
         "internal top-level const did not retain assembly CLR visibility");
 
     var counter = md.TypeDefinitions.Single(h => DefinitionName(md, h) == "roundtrip.companionstatics.Counter");
+    var propertyAttributes = new MetadataAttributes(md);
     var counterFields = md.GetTypeDefinition(counter).GetFields()
         .ToDictionary(h => md.GetString(md.GetFieldDefinition(h).Name), StringComparer.Ordinal);
     var tag = md.GetFieldDefinition(counterFields["TAG"]);
@@ -2430,9 +2487,9 @@ static void VerifyDll(string path)
     var later = md.GetFieldDefinition(counterFields["<later>k__BackingField"]);
     Require((later.Attributes & (FieldAttributes.FieldAccessMask | FieldAttributes.Static)) ==
             (FieldAttributes.Private | FieldAttributes.Static) &&
-            md.GetBlobBytes(later.Signature).SequenceEqual(new byte[] { 0x06, 0x1c }) &&
-            HasFieldAttribute(md, counterFields["<later>k__BackingField"], LateinitAttribute),
-        "companion-block lateinit must have private object storage and its trusted metadata marker");
+            md.GetBlobBytes(later.Signature).SequenceEqual(new byte[] { 0x06, 0x1c }),
+        "companion-block lateinit must have private object storage");
+    VerifyLateinitGetter(counter, counterFields["<later>k__BackingField"]);
 
     var counterCompanionCarrier = carriers.Single(c =>
         c.Owner == "roundtrip.companionstatics.Counter" && c.Name == "Companion");
@@ -2466,11 +2523,21 @@ static void VerifyDll(string path)
     var boxLater = md.GetFieldDefinition(boxFields["<later>k__BackingField"]);
     Require((boxLater.Attributes & (FieldAttributes.FieldAccessMask | FieldAttributes.Static)) ==
             (FieldAttributes.Private | FieldAttributes.Static) &&
-            md.GetBlobBytes(boxLater.Signature).SequenceEqual(new byte[] { 0x06, 0x1c }) &&
-            HasFieldAttribute(md, boxFields["<later>k__BackingField"], LateinitAttribute),
-        "generic-owner companion lateinit must have private object storage and its trusted metadata marker");
+            md.GetBlobBytes(boxLater.Signature).SequenceEqual(new byte[] { 0x06, 0x1c }),
+        "generic-owner companion lateinit must have private object storage");
+    VerifyLateinitGetter(box, boxFields["<later>k__BackingField"]);
     Require(md.GetTypeDefinition(box).GetGenericParameters().Count == 0,
         "generic-owner companion statics were not placed on one non-generic carrier");
+
+    void VerifyLateinitGetter(TypeDefinitionHandle owner, FieldDefinitionHandle storage)
+    {
+        var getter = md.GetTypeDefinition(owner).GetProperties()
+            .Select(md.GetPropertyDefinition).Single(property => md.GetString(property.Name) == "later")
+            .GetAccessors().Getter;
+        Require(propertyAttributes.Member(getter)?.Flags.HasFlag(MemberFlags.Lateinit) == true &&
+            propertyAttributes.Member(storage)?.Flags.HasFlag(MemberFlags.Lateinit) != true,
+            "only the selected getter should carry the lateinit flag");
+    }
 
     var boxOwner = md.TypeDefinitions.Single(h =>
         StripArities(DefinitionName(md, h)) == "roundtrip.companionstatics.Box");
@@ -2950,11 +3017,6 @@ static bool IsExactSelfTypedInstance(
 
 static bool HasAttribute(MetadataReader md, TypeDefinitionHandle handle, string name) =>
     md.GetTypeDefinition(handle).GetCustomAttributes()
-        .Select(md.GetCustomAttribute)
-        .Any(attribute => AttributeName(md, attribute) == name);
-
-static bool HasFieldAttribute(MetadataReader md, FieldDefinitionHandle handle, string name) =>
-    md.GetFieldDefinition(handle).GetCustomAttributes()
         .Select(md.GetCustomAttribute)
         .Any(attribute => AttributeName(md, attribute) == name);
 

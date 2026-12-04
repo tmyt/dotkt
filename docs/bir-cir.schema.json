@@ -104,6 +104,21 @@
         "sourceDeclaration": { "type": "string" }, "name": { "type": "string" }
       }, "additionalProperties": false
     },
+    "birPendingPropertyPlacement": {
+      "type": "object", "x-dotkt-model": { "name": "BirPendingPropertyPlacement", "domain": "birLoweringValues" },
+      "properties": {
+        "storageOwner": { "type": "string" }, "storageField": { "type": "string" },
+        "stateOwner": { "type": "string" }, "stateMethod": { "type": "string" }, "stateStatic": { "type": "boolean" },
+        "extensionCore": { "type": "string" }
+      }, "additionalProperties": false
+    },
+    "birPendingCompanionExtension": {
+      "type": "object", "x-dotkt-model": { "name": "BirPendingCompanionExtension", "domain": "birLoweringValues" },
+      "properties": {
+        "receiver": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "name": { "type": "string" }, "kind": { "type": "string" }
+      }, "additionalProperties": false
+    },
     "birPendingSlotMetadata": {
       "type": "object", "x-dotkt-model": { "name": "BirPendingSlotMetadata", "domain": "birLoweringValues" },
       "properties": {
@@ -726,7 +741,9 @@
         "nullableRepresentationFrame": { "type": "string", "x-dotkt-csharp-type": "NullableRepresentationFrame", "x-dotkt-csharp-codec": "DotKt.Bir.NullableRepresentationFrame", "x-dotkt-json-content": "#/$defs/nullableRepresentationFrame" },
         "kotlinPropertyAccessorCarrier": { "$ref": "#/$defs/eventPropertySourceFacts" },
         "signatureOverrideDeclarations": { "type": "array", "items": { "type": "string" } },
-        "reflectedWitnessIndices": { "type": "array", "items": { "type": "integer" } }
+        "reflectedWitnessIndices": { "type": "array", "items": { "type": "integer" } },
+        "roundtripPropertyPlacement": { "$ref": "#/$defs/birPendingPropertyPlacement", "x-dotkt-frame-role": "FrozenSourceFact" },
+        "roundtripCompanionExtension": { "$ref": "#/$defs/birPendingCompanionExtension", "x-dotkt-frame-role": "FrozenSourceFact" }
       } },
       "properties": {
         "name": { "type": "string" }, "sourceName": { "type": "string" }, "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
@@ -776,7 +793,9 @@
         "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "_nativeLocation": { "type": "boolean" },
         "constant": { "$ref": "#/$defs/literalValue" }, "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
-        "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true }
+        "nullableGeneric": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
+        "roundtripMemberFlags": { "type": "integer" },
+        "roundtripCompanionExtension": { "$ref": "#/$defs/birPendingCompanionExtension", "x-dotkt-frame-role": "FrozenSourceFact" }
       } },
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
@@ -2995,7 +3014,7 @@
         "static":     { "type": "boolean", "$comment": "a load-bearing CLR-shape flag, kept scalar (not a Kotlin source modifier)" },
         "kotlinStatic": { "type": "boolean", "$comment": "BIR-only frontend fact distinguishing a Kotlin 2.4 companion-block static from other compiler/static CLR methods. GenericStaticOwnerBinding consumes it when selecting a non-generic physical carrier." },
         "companionReceiver": { "type": "string", "$comment": "#382: the bare Kotlin classifier a COMPANION EXTENSION (`companion fun C.foo()`) is semantically associated with, as a serialized argument-free fqn type node. Receiverless: the association is not a parameter and nothing is passed at the call. A STRING so CLR type lowering leaves the Kotlin identity untouched." },
-        "companionSourceName": { "type": "string", "$comment": "BIR-only source declaration name for a companion extension. bir2cir may choose a different collision-free physical CLR name; RoundtripMetadata records this source identity in [KotlinCompanionExtension]." },
+        "companionSourceName": { "type": "string", "$comment": "BIR-only source declaration name for a companion extension. When the native extension graph cannot represent it, bir2cir records it in the residual companion-extension member metadata." },
         "companionMemberKind": { "enum": ["function", "get", "set"], "$comment": "BIR-only explicit declaration role for companion-extension methods. bir2cir and round-trip consumers must not infer accessor identity from a get_/set_ spelling." },
         "propertyName": { "type": "string", "$comment": "#397 BIR-only Kotlin source property identity carried by every accessor declaration. bir2cir allocates the CLR MethodDef name from this plus propertyAccessor; consumers must never recover it from a physical method spelling." },
         "propertyAccessor": { "enum": ["get", "set"], "$comment": "#397 BIR-only explicit getter/setter role. It survives every semantic bir2cir consumer and is removed at the CIR boundary." },
@@ -3075,9 +3094,9 @@
         "init": { "$ref": "#/$defs/node", "$comment": "the initializer expression of a STATIC field, emitted into the type initializer. An instance field is initialized by its constructor instead and carries no `init`." },
         "const": { "type": "boolean", "$comment": "BIR-only Kotlin declaration fact. bir2cir requires a static compile-time-constant initializer and consumes both into the CIR `constant` value." },
         "constant": { "$ref": "#/$defs/literalValue", "$comment": "CIR physical field constant. ilemit emits a CLR static literal field and ECMA-335 Constant row; there is no executable initializer." },
-        "lateinit": { "type": "boolean", "$comment": "Kotlin round-trip declaration fact. bir2cir authors private object storage with typed checked accessors and trusted [KotlinLateinit] metadata. The checked object read is explicit `lateinitGet`; its CIR form carries the fully bound UninitializedPropertyAccessException construction in `exception`." },
+        "lateinit": { "type": "boolean", "$comment": "Kotlin source declaration fact. bir2cir authors private object storage with typed checked accessors and preserves Lateinit on the selected getter. The checked object read is explicit `lateinitGet`; its CIR form carries the fully bound UninitializedPropertyAccessException construction in `exception`." },
         "lateinitDeclarationId": { "type": "string", "$comment": "BIR-only exact Kotlin getter declaration identity of the property owning this lateinit storage. bir2cir binds lexical initialization queries by this identity and consumes it before CIR." },
-        "readOnly": { "type": "boolean", "$comment": "Kotlin round-trip metadata: a val, or a var whose setter is more restricted than the property, is restored as val on the projected property surface. [KotlinReadOnly] is needed only when physical init-only or literal metadata does not already supply that fact." },
+        "readOnly": { "type": "boolean", "$comment": "Kotlin round-trip metadata: a val, or a var whose setter is more restricted than the property, is restored as val on the projected property surface. Member metadata carries ReadOnly only on a projected field whose physical init-only or literal flags do not supply that fact." },
         "companionReceiver": { "type": "string", "$comment": "#382: the funDecl twin — the Kotlin type a field-backed COMPANION EXTENSION property (`companion val C.bar = 1`) is associated with, as a serialized type node." },
         "companionSourceName": { "type": "string", "$comment": "BIR-only source property name retained independently of the collision-free physical field name." },
         "companionMemberKind": { "const": "field", "$comment": "BIR-only explicit field role; companion property accessors use funDecl get/set instead." },

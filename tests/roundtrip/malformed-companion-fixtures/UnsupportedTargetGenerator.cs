@@ -31,7 +31,7 @@ var fileCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes
     MethodImplAttributes.Runtime, S(".ctor"), Sig(0x20, 0x00, 0x01), 0, MetadataTokens.ParameterHandle(1));
 var companionAttr = md.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
     S("DotKt.Runtime.CompilerServices"),
-    S(staticCarrier ? "KotlinStaticCarrierAttribute" : "KotlinCompanionExtensionAttribute"), attributeType,
+    S(staticCarrier ? "KotlinStaticCarrierAttribute" : "KotlinMemberMetadataAttribute"), attributeType,
     firstField, MetadataTokens.MethodDefinitionHandle(2));
 var companionCtor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
     MethodImplAttributes.Runtime, S(".ctor"), Sig(0x20, 0x02, 0x01, 0x0e, 0x1d, 0x05), 0,

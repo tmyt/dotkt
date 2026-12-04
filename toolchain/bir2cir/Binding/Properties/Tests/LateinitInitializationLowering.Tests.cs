@@ -27,7 +27,9 @@ static class LateinitInitializationLoweringTests
         var read = (BirCast)((BirReturn)getter.Body.Value[0]).Value.Value;
         var checkedRead = (BirLateinitGet)read.E.Value;
         if (field.Type.Value is not TypeNode.Fqn { Name: "object" } || field.Vis.Value != "private" || field.LateinitDeclarationId.IsPresent
-            || getter.Ret.Value != logical || !getter.Lateinit.Value || getter.Attrs.Value.Length != 1
+            || getter.Ret.Value != logical || !getter.Lateinit.Value
+            || getter.RoundtripPropertyPlacement.OrDefault() is not { StateOwner.Value: "State",
+                StateMethod.Value: "dotkt<lateinitInitialized>1", StateStatic.Value: false }
             || read.Type.Value != logical || checkedRead.LateinitSourceName.Value != "sourceValue"
             || checkedRead.Value.Value is not BirFieldGet raw || !ReferenceEquals(raw.Recv.Value, receiver)
             || set.Value.Value is not BirCast { Type.Value: TypeNode.Fqn { Name: "object" }, E.Value: BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } } })

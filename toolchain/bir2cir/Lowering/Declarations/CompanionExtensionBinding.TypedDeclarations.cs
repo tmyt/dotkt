@@ -44,6 +44,8 @@ static partial class CompanionExtensionBinding
         SetPhysicalOnlyIdentity(wrapper, core, "wrapper");
         RemovePropertyIdentity(wrapper);
         wrapper.Generated = true; wrapper.Mods = new BirModifiers(); wrapper.InlineBir = default; wrapper.SuspendBridge = default;
+        wrapper.RoundtripPropertyPlacement = default;
+        wrapper.Lateinit = default;
         var own = core.TypeParams.OrEmpty();
         var block = WrapperBlockTypeParameters(blockParameters, own);
         wrapper.TypeParams = block.Concat(own.Select(parameter => {
@@ -109,7 +111,10 @@ static partial class CompanionExtensionBinding
             field.AnnotationBackingGetter = field.CompanionGetterDeclarationId;
             field.AnnotationBackingRole = "field";
         }
-        if (isConst || field.Lateinit.OrDefault()) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
+        // Lateinit and the state query belong to the selected getter. A
+        // storage edge is needed only to read a native constant or, later,
+        // to recover native annotations from the relocated field.
+        if (isConst) RoundtripMetadata.StampPropertyStorage(parts.Getter, owner, backing);
         if (mutable) parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
             new BirExpressionStatement { Expr = new BirStaticFieldSet {
                 OwnerType = new TypeNode.Fqn(owner), Name = backing, Value = new BirLocal { Name = "value" },
@@ -147,6 +152,8 @@ static partial class CompanionExtensionBinding
         signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody();
         signature.RoundtripCallableVisibility = default;
         signature.RoundtripMemberOrigin = default;
+        signature.RoundtripPropertyPlacement = default;
+        signature.Lateinit = default;
         signature.Generated = default; signature.InlineBir = default; RemoveCompanionFacts(signature);
         return signature;
     }

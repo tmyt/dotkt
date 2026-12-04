@@ -10,17 +10,6 @@ static partial class RoundtripMetadata
             writer.WriteMapHeader(1); writer.Write("visibility"); IrMessagePack.WriteString(ref writer, value);
         });
 
-    static byte[] PropertyStorageContent(string owner, string field) => BirCarrier.EncodeMetadata(
-        (owner, field), static (ref MessagePackWriter writer, (string owner, string field) value) => {
-            writer.WriteMapHeader(2); writer.Write("owner"); IrMessagePack.WriteString(ref writer, value.owner);
-            writer.Write("field"); IrMessagePack.WriteString(ref writer, value.field);
-        });
-
-    static byte[] ExtensionCoreContent(string name) => BirCarrier.EncodeMetadata(name,
-        static (ref MessagePackWriter writer, string value) => {
-            writer.WriteMapHeader(1); writer.Write("name"); IrMessagePack.WriteString(ref writer, value);
-        });
-
     static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.MessagePackV1) => new() {
         Attr = new TypeNode.Fqn(name),
         ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
@@ -53,7 +42,27 @@ static partial class RoundtripMetadata
     }
 
     internal static void StampPropertyStorage(BirFunctionDeclaration getter, string owner, string field)
-        => getter.Attrs = getter.Attrs.OrEmpty().Append(PlacementCarrier(AKPropertyStorage, PropertyStorageContent(owner, field))).ToArray();
+    {
+        var placement = PropertyPlacement(getter);
+        placement.StorageOwner = owner;
+        placement.StorageField = field;
+    }
+
+    internal static void StampLateinitState(BirFunctionDeclaration getter, string owner, string method, bool isStatic)
+    {
+        var placement = PropertyPlacement(getter);
+        placement.StateOwner = owner;
+        placement.StateMethod = method;
+        placement.StateStatic = isStatic;
+    }
+
+    static BirPendingPropertyPlacement PropertyPlacement(BirFunctionDeclaration method)
+    {
+        if (method.RoundtripPropertyPlacement.OrDefault() is { } existing) return existing;
+        var placement = new BirPendingPropertyPlacement();
+        method.RoundtripPropertyPlacement = placement;
+        return placement;
+    }
 
     internal static void StampProjectedMethod(BirFunctionDeclaration method, ProjectedMethodPlan plan)
         => method.Attrs = method.Attrs.OrEmpty().Append(PlacementCarrier(AKProjectedMethod,
@@ -93,7 +102,7 @@ static partial class RoundtripMetadata
             }))).ToArray();
 
     internal static void StampExtensionCore(BirFunctionDeclaration wrapper, string core)
-        => wrapper.Attrs = wrapper.Attrs.OrEmpty().Append(PlacementCarrier(AKExtensionCore, ExtensionCoreContent(core))).ToArray();
+        => PropertyPlacement(wrapper).ExtensionCore = core;
 
     internal static void AddSourceMethodIdentity(BirFunctionDeclaration method, string sourceName,
         string sourceDeclaration = null)

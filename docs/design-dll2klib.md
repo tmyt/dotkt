@@ -285,10 +285,10 @@ graph — the static-declaration flag plus a receiver type, which is exactly wha
 `isStatic && receiverParameter != null` means. No generated-name inference is
 involved. For a generic associated classifier, the standard source-named executable method carries the receiver
 block's CLR method parameters for C# inference and forwards to an unspeakable receiverless Kotlin core. A trusted
-`[KotlinExtensionCore]` edge records only that wrapper-to-core relationship; the standard graph remains the sole
+`KotlinMemberMetadata` core edge records only that wrapper-to-core relationship; the standard graph remains the sole
 source of the receiver, source name, and declaration kind. `dll2klib` projects the core and erases the wrapper-only
 receiver block so the Kotlin classifier remains bare. Suspend functions and context-parameter properties remain on
-the trusted `[KotlinCompanionExtension]` carrier during the staged migration.
+the residual companion-extension member facts during the staged migration.
 
 An ordinary C# 14 static extension member is imported into that same standard
 Kotlin shape from its released metadata graph. `dll2klib` starts from

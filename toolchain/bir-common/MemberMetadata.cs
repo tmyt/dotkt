@@ -15,6 +15,7 @@ internal enum MemberFlags
 {
     None = 0, Infix = 1, Operator = 2, Suspend = 4, LowPriority = 8,
     FacadeOpen = 16, FacadeAbstract = 32, InheritedPublicDeclaration = 64,
+    Lateinit = 128, ReadOnly = 256,
 }
 
 // Presence is an explicit association even without a distinct name or a target ID.
@@ -39,23 +40,54 @@ internal abstract record MemberSuspendResult
     };
 }
 
+// Missing name/role can only be filled by the owning PE's exact native property edge.
+internal sealed record MemberPropertyAccessor(string? Name = null, string? Kind = null,
+    string? Association = null, string? SourceAssociation = null, string? Event = null, bool Inherited = false)
+{
+    // The caller supplies the exact, unique MethodSemantics association from
+    // the same owner. An absent association is not replaced by a synthetic ID.
+    internal MemberPropertyAccessor Resolve(string? nativeName, string? nativeKind)
+    {
+        if (nativeKind is null && (Name is null || Kind is null || Association is null))
+            throw new FormatException("property accessor without an exact native edge requires name, kind and association");
+        if (nativeKind is not null && Kind is not null && Kind != nativeKind)
+            throw new FormatException("property accessor role disagrees with its native edge");
+        var kind = Kind ?? nativeKind;
+        if (Event is not null && kind != "get")
+            throw new FormatException("property event must name a getter");
+        return this with { Name = Name ?? nativeName, Kind = kind };
+    }
+}
+
+internal sealed record MemberPropertyStorage(string Owner, string Field);
+internal sealed record MemberLateinitState(string Owner, string Method, bool Static);
+internal sealed record MemberCompanionExtension(TypeNode.Fqn Receiver, string Name, string Kind);
+
 internal sealed record MemberMetadata(
     MemberFlags Flags = MemberFlags.None,
     string? Visibility = null,
     MemberOrigin? Origin = null,
     IReadOnlyDictionary<int, TypeNode[]>? Bounds = null,
-    MemberSuspendResult? SuspendResult = null)
+    MemberSuspendResult? SuspendResult = null,
+    MemberPropertyAccessor? Accessor = null,
+    MemberPropertyStorage? Storage = null,
+    MemberLateinitState? LateinitState = null,
+    MemberCompanionExtension? CompanionExtension = null,
+    string? ExtensionCore = null)
 {
     internal bool IsEmpty => Flags == MemberFlags.None && Visibility is null && Origin is null &&
-        Bounds is null && SuspendResult is null;
+        Bounds is null && SuspendResult is null && Accessor is null && Storage is null &&
+        LateinitState is null && CompanionExtension is null && ExtensionCore is null;
 }
 
 internal static class MemberMetadataCodec
 {
     internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinMemberMetadataAttribute";
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
+    private const int Accessor = 5, Storage = 6, LateinitState = 7, CompanionExtension = 8, ExtensionCore = 9;
     private const MemberFlags SupportedFlags = MemberFlags.Infix | MemberFlags.Operator | MemberFlags.Suspend |
-        MemberFlags.LowPriority | MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract | MemberFlags.InheritedPublicDeclaration;
+        MemberFlags.LowPriority | MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
+        MemberFlags.InheritedPublicDeclaration | MemberFlags.Lateinit | MemberFlags.ReadOnly;
 
     internal static byte[] Encode(MemberMetadata value, MemberMetadataTarget target, int sourceArity = 0)
     {
@@ -69,17 +101,22 @@ internal static class MemberMetadataCodec
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count is < 1 or > 5) throw new FormatException("invalid field count");
+            if (count < 1 || count > ExtensionCore + 1) throw new FormatException("invalid field count");
             var seen = 0;
             var flags = MemberFlags.None;
             string? visibility = null;
             MemberOrigin? origin = null;
             Dictionary<int, TypeNode[]>? bounds = null;
             MemberSuspendResult? suspendResult = null;
+            MemberPropertyAccessor? accessor = null;
+            MemberPropertyStorage? storage = null;
+            MemberLateinitState? lateinitState = null;
+            MemberCompanionExtension? companionExtension = null;
+            string? extensionCore = null;
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < 0 or > 4 || (seen & (1 << key)) != 0)
+                if (key is < 0 or > ExtensionCore || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
@@ -89,10 +126,16 @@ internal static class MemberMetadataCodec
                     case Origin: origin = ReadOrigin(ref reader); break;
                     case Bounds: bounds = ReadBounds(ref reader, sourceArity); break;
                     case SuspendResult: suspendResult = ReadSuspendResult(ref reader); break;
+                    case Accessor: accessor = ReadAccessor(ref reader); break;
+                    case Storage: storage = ReadStorage(ref reader); break;
+                    case LateinitState: lateinitState = ReadLateinitState(ref reader); break;
+                    case CompanionExtension: companionExtension = ReadCompanionExtension(ref reader); break;
+                    case ExtensionCore: extensionCore = IrMessagePack.ReadString(ref reader); break;
                 }
             }
             if (!reader.End) throw new FormatException("trailing member data");
-            var value = new MemberMetadata(flags, visibility, origin, bounds, suspendResult);
+            var value = new MemberMetadata(flags, visibility, origin, bounds, suspendResult,
+                accessor, storage, lateinitState, companionExtension, extensionCore);
             Validate(value, target, sourceArity);
             return value;
         }
@@ -111,21 +154,46 @@ internal static class MemberMetadataCodec
             throw new FormatException("suspend member has no logical result");
         if (value.Visibility is not (null or "private" or "protected" or "internal" or "public"))
             throw new FormatException("invalid member visibility");
-        if (target != MemberMetadataTarget.Method &&
-            (value.Flags != MemberFlags.None || value.Origin is not null || value.Bounds is not null || value.SuspendResult is not null))
-            throw new FormatException("method facts on a field or constructor");
+        var allowedFlags = target switch {
+            MemberMetadataTarget.Field => MemberFlags.ReadOnly,
+            MemberMetadataTarget.Constructor => MemberFlags.None,
+            _ => SupportedFlags & ~MemberFlags.ReadOnly,
+        };
+        if ((value.Flags & ~allowedFlags) != 0 || (target != MemberMetadataTarget.Method &&
+            (value.Origin is not null || value.Bounds is not null || value.SuspendResult is not null ||
+                value.Accessor is not null || value.Storage is not null || value.LateinitState is not null || value.ExtensionCore is not null)))
+            throw new FormatException("member facts on an unsupported target");
         if (value.Origin is { } origin &&
             (origin.Name is { Length: 0 } || origin.SourceDeclaration is { Length: 0 } ||
                 (origin.UseOwnName && origin.Name is not null)))
             throw new FormatException("invalid source origin");
         if (value.Bounds is { } bounds && (bounds.Count == 0 || bounds.Keys.Any(key => (uint)key >= (uint)sourceArity)))
             throw new FormatException("invalid method bound indices");
+        if (value.Accessor is { } accessor &&
+            (accessor == new MemberPropertyAccessor() || accessor.Kind is not (null or "get" or "set") ||
+                accessor.Name is { Length: 0 } || accessor.Association is { Length: 0 } || accessor.SourceAssociation is { Length: 0 } ||
+                accessor.Event is { Length: 0 } || (accessor.Event is not null && accessor.Kind == "set")))
+            throw new FormatException("invalid property accessor facts");
+        if (value.Storage is { } storage && (string.IsNullOrEmpty(storage.Owner) || string.IsNullOrEmpty(storage.Field)))
+            throw new FormatException("invalid property storage edge");
+        if (value.LateinitState is { } state && (string.IsNullOrEmpty(state.Owner) || string.IsNullOrEmpty(state.Method)))
+            throw new FormatException("invalid lateinit state edge");
+        if (value.CompanionExtension is { } extension &&
+            (extension.Receiver is not { Args: null } || string.IsNullOrEmpty(extension.Name) || (target switch {
+                MemberMetadataTarget.Field => extension.Kind != "field",
+                MemberMetadataTarget.Method => extension.Kind is not ("function" or "get" or "set"),
+                _ => true,
+            })))
+            throw new FormatException("invalid companion extension facts");
+        if (value.ExtensionCore is { Length: 0 }) throw new FormatException("empty extension core name");
     }
 
     private static void Write(ref MessagePackWriter writer, MemberMetadata value)
     {
         writer.WriteMapHeader((value.Flags != MemberFlags.None ? 1 : 0) + (value.Visibility is null ? 0 : 1)
-            + (value.Origin is null ? 0 : 1) + (value.Bounds is null ? 0 : 1) + (value.SuspendResult is null ? 0 : 1));
+            + (value.Origin is null ? 0 : 1) + (value.Bounds is null ? 0 : 1) + (value.SuspendResult is null ? 0 : 1)
+            + (value.Accessor is null ? 0 : 1) + (value.Storage is null ? 0 : 1) + (value.LateinitState is null ? 0 : 1)
+            + (value.CompanionExtension is null ? 0 : 1) + (value.ExtensionCore is null ? 0 : 1));
         if (value.Flags != MemberFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
         if (value.Visibility is { } visibility) { writer.Write(Visibility); IrMessagePack.WriteString(ref writer, visibility); }
         if (value.Origin is { } origin)
@@ -155,6 +223,117 @@ internal static class MemberMetadataCodec
             else if (suspend is MemberSuspendResult.SourceReturn) writer.Write(0);
             else throw new FormatException("invalid suspend result");
         }
+        if (value.Accessor is { } accessor)
+        {
+            writer.Write(Accessor);
+            writer.WriteMapHeader((accessor.Name is null ? 0 : 1) + (accessor.Kind is null ? 0 : 1) + (accessor.Association is null ? 0 : 1)
+                + (accessor.SourceAssociation is null ? 0 : 1) + (accessor.Event is null ? 0 : 1) + (accessor.Inherited ? 1 : 0));
+            WriteText(ref writer, "name", accessor.Name);
+            WriteText(ref writer, "kind", accessor.Kind);
+            WriteText(ref writer, "association", accessor.Association);
+            WriteText(ref writer, "sourceAssociation", accessor.SourceAssociation);
+            WriteText(ref writer, "event", accessor.Event);
+            if (accessor.Inherited) { writer.Write("inherited"); writer.Write(true); }
+        }
+        if (value.Storage is { } storage)
+        {
+            writer.Write(Storage);
+            writer.WriteMapHeader(2);
+            WriteText(ref writer, "owner", storage.Owner);
+            WriteText(ref writer, "field", storage.Field);
+        }
+        if (value.LateinitState is { } state)
+        {
+            writer.Write(LateinitState);
+            writer.WriteMapHeader(3);
+            WriteText(ref writer, "owner", state.Owner);
+            WriteText(ref writer, "method", state.Method);
+            writer.Write("static"); writer.Write(state.Static);
+        }
+        if (value.CompanionExtension is { } extension)
+        {
+            writer.Write(CompanionExtension);
+            writer.WriteMapHeader(3);
+            writer.Write("receiver"); TypeNodeMessagePack.Write(ref writer, extension.Receiver);
+            WriteText(ref writer, "name", extension.Name);
+            WriteText(ref writer, "kind", extension.Kind);
+        }
+        if (value.ExtensionCore is { } core) { writer.Write(ExtensionCore); IrMessagePack.WriteString(ref writer, core); }
+    }
+
+    private static void WriteText(ref MessagePackWriter writer, string key, string? value)
+    {
+        if (value is null) return;
+        writer.Write(key);
+        IrMessagePack.WriteString(ref writer, value);
+    }
+
+    private static MemberPropertyAccessor ReadAccessor(ref MessagePackReader reader)
+    {
+        var count = reader.ReadMapHeader();
+        if (count is < 1 or > 6) throw new FormatException("invalid accessor field count");
+        string? name = null, kind = null, association = null, source = null, @event = null;
+        var inherited = false;
+        for (var i = 0; i < count; i++)
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "name" when name is null: name = IrMessagePack.ReadString(ref reader); break;
+                case "kind" when kind is null: kind = IrMessagePack.ReadString(ref reader); break;
+                case "association" when association is null: association = IrMessagePack.ReadString(ref reader); break;
+                case "sourceAssociation" when source is null: source = IrMessagePack.ReadString(ref reader); break;
+                case "event" when @event is null: @event = IrMessagePack.ReadString(ref reader); break;
+                case "inherited" when !inherited && reader.ReadBoolean(): inherited = true; break;
+                default: throw new FormatException("unknown or duplicate accessor field");
+            }
+        return new(name, kind, association, source, @event, inherited);
+    }
+
+    private static MemberPropertyStorage ReadStorage(ref MessagePackReader reader)
+    {
+        if (reader.ReadMapHeader() != 2) throw new FormatException("invalid property storage field count");
+        string? owner = null, field = null;
+        for (var i = 0; i < 2; i++)
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
+                case "field" when field is null: field = IrMessagePack.ReadString(ref reader); break;
+                default: throw new FormatException("unknown or duplicate property storage field");
+            }
+        return new(owner ?? throw new FormatException("missing storage owner"), field ?? throw new FormatException("missing storage field"));
+    }
+
+    private static MemberLateinitState ReadLateinitState(ref MessagePackReader reader)
+    {
+        if (reader.ReadMapHeader() != 3) throw new FormatException("invalid lateinit state field count");
+        string? owner = null, method = null;
+        bool? isStatic = null;
+        for (var i = 0; i < 3; i++)
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "owner" when owner is null: owner = IrMessagePack.ReadString(ref reader); break;
+                case "method" when method is null: method = IrMessagePack.ReadString(ref reader); break;
+                case "static" when isStatic is null: isStatic = reader.ReadBoolean(); break;
+                default: throw new FormatException("unknown or duplicate lateinit state field");
+            }
+        return new(owner ?? throw new FormatException("missing lateinit state owner"),
+            method ?? throw new FormatException("missing lateinit state method"), isStatic ?? throw new FormatException("missing lateinit state scope"));
+    }
+
+    private static MemberCompanionExtension ReadCompanionExtension(ref MessagePackReader reader)
+    {
+        if (reader.ReadMapHeader() != 3) throw new FormatException("invalid companion extension field count");
+        TypeNode? receiver = null;
+        string? name = null, kind = null;
+        for (var i = 0; i < 3; i++)
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "receiver" when receiver is null: receiver = TypeNodeMessagePack.Read(ref reader); break;
+                case "name" when name is null: name = IrMessagePack.ReadString(ref reader); break;
+                case "kind" when kind is null: kind = IrMessagePack.ReadString(ref reader); break;
+                default: throw new FormatException("unknown or duplicate companion extension field");
+            }
+        return new(receiver as TypeNode.Fqn ?? throw new FormatException("companion extension receiver is not a classifier"),
+            name ?? throw new FormatException("missing companion extension name"), kind ?? throw new FormatException("missing companion extension kind"));
     }
 
     private static MemberFlags ReadFlags(ref MessagePackReader reader)

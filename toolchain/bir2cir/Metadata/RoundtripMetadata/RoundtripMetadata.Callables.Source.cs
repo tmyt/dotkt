@@ -120,16 +120,17 @@ static partial class RoundtripMetadata
                 field.NullableGeneric = default;
                 field.KotlinType = default;
                 if ((!topLevel || field.CompanionReceiver.HasValue) && field.ReadOnly.OrDefault()
+                    && field.Vis.OrDefault() is (null or "public" or "protected" or "protectedInternal")
                     && !field.InitOnly.OrDefault() && !field.Constant.IsPresent)
-                    attributes = Add(attributes, HeaderMarker(AKReadOnly), prepend: true);
+                    field.RoundtripMemberFlags = (int)MemberFlags.ReadOnly;
                 attributes = Add(attributes, NullableAttribute(field.NullableFlags), prepend: true);
                 if (field.CompanionReceiver.HasValue)
                 {
-                    attributes = Add(attributes, CompanionExtension(field.CompanionReceiver.Value,
-                        field.CompanionSourceName.OrDefault(), field.CompanionMemberKind.OrDefault()));
+                    field.RoundtripCompanionExtension = CaptureCompanionExtension(field.CompanionReceiver.Value,
+                        field.CompanionSourceName.OrDefault(), field.CompanionMemberKind.OrDefault());
                     field.CompanionReceiver = default; field.CompanionSourceName = default; field.CompanionMemberKind = default;
                 }
-                if (field.Lateinit.OrDefault()) { attributes = Add(attributes, HeaderMarker(AKLateinit)); field.Lateinit = default; }
+                field.Lateinit = default;
                 field.Attrs = attributes;
             }
         }
@@ -158,20 +159,15 @@ static partial class RoundtripMetadata
     static void StampMethodMetadata(BirFunctionDeclaration method)
     {
         var attributes = method.Attrs;
-        if (method.Lateinit.OrDefault()) { attributes = Add(attributes, HeaderMarker(AKLateinit)); method.Lateinit = default; }
         if (method.ExistentialInnerConstructorFactory.HasValue)
         {
             attributes = Add(attributes, HeaderCarrier(AKInnerConstructorFactory, method.ExistentialInnerConstructorFactory.Value, EmbeddedBirMessagePack.WriteBirInnerConstructorFactory));
             method.ExistentialInnerConstructorFactory = default;
         }
-        if (method.KotlinPropertyAccessorCarrier.HasValue)
-        {
-            if (!attributes.OrEmpty().Any(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name == AKPropertyAccessor))
-                attributes = Add(attributes, PropertyAccessorCarrier(method.KotlinPropertyAccessorCarrier.Value));
-            method.KotlinPropertyAccessorCarrier = default;
-        }
         var mods = method.Mods.OrDefault();
         var flags = (MemberFlags)method.FacadeModalityFlags;
+        if (method.Lateinit.OrDefault()) flags |= MemberFlags.Lateinit;
+        method.Lateinit = default;
         if (mods?.Infix.OrDefault() == true) flags |= MemberFlags.Infix;
         if (mods?.Operator.OrDefault() == true) flags |= MemberFlags.Operator;
         if (method.RoundtripSuspend.OrDefault() || method.SuspendBridge.OrDefault()) flags |= MemberFlags.Suspend;
@@ -188,8 +184,8 @@ static partial class RoundtripMetadata
         }
         if (method.CompanionReceiver.HasValue)
         {
-            attributes = Add(attributes, CompanionExtension(method.CompanionReceiver.Value,
-                method.CompanionSourceName.OrDefault(), method.CompanionMemberKind.OrDefault()));
+            method.RoundtripCompanionExtension = CaptureCompanionExtension(method.CompanionReceiver.Value,
+                method.CompanionSourceName.OrDefault(), method.CompanionMemberKind.OrDefault());
             method.CompanionReceiver = default; method.CompanionSourceName = default; method.CompanionMemberKind = default;
         }
         method.Attrs = attributes;
@@ -201,7 +197,8 @@ static partial class RoundtripMetadata
         method.RetAttrs = Add(method.RetAttrs, NullableAttribute(method.RetNullableFlags));
     }
 
-    internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode)
+    internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
+        IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null)
     {
         Methods(file.Methods.OrEmpty(), []);
         Fields(file.Fields.OrEmpty());
@@ -230,7 +227,9 @@ static partial class RoundtripMetadata
                 var record = BuildIdentity(method.RoundtripDeclarationIdentity.OrDefault(),
                     runtimeMode, constructor: false, method.TypeParams.OrEmpty().Length, method.Name.OrDefault());
                 method.Attrs = Add(method.Attrs, IdentityAttribute(record));
-                FinalizeMethodMetadata(method, ownerFrame, record, runtimeMode);
+                var accessor = shortenedAccessors != null && shortenedAccessors.TryGetValue(method, out var shortened)
+                    ? shortened : AccessorMetadata(method.KotlinPropertyAccessorCarrier.OrDefault());
+                FinalizeMethodMetadata(method, ownerFrame, record, runtimeMode, accessor);
                 FinalizeMethodSlotMetadata(method, ownerFrame, record);
                 method.RoundtripDeclarationIdentity = default;
             }
@@ -242,8 +241,12 @@ static partial class RoundtripMetadata
             {
                 if (!runtimeMode)
                     field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,
-                        new MemberMetadata(Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis))));
+                        new MemberMetadata((MemberFlags)field.RoundtripMemberFlags.OrDefault(),
+                            Visibility: MemberVisibility(field.RoundtripCallableVisibility, field.Vis),
+                            CompanionExtension: MemberExtension(field.RoundtripCompanionExtension))));
                 field.RoundtripCallableVisibility = default;
+                field.RoundtripMemberFlags = default;
+                field.RoundtripCompanionExtension = default;
             }
         }
     }
@@ -285,8 +288,6 @@ static partial class RoundtripMetadata
 
     static BirAttribute TypeCarrier(string name, TypeNode type) => PlacementCarrier(name,
         TypeNodeCarrier.Encode(TypeNodeCarrier.Codec, type), TypeNodeCarrier.Codec);
-    static BirAttribute PropertyAccessorCarrier(EventPropertySourceFacts fact)
-        => HeaderCarrier(AKPropertyAccessor, fact, EmbeddedBirMessagePack.WriteEventPropertySourceFacts);
     static BirAttribute NrtMarker(string name, BirAttribute attribute)
     { attribute.AttrExternal = true; attribute.AttrAssembly = "System.Runtime"; return attribute; }
     static BirAttribute NullableAttribute(OptionalField<int[]> flags)
@@ -298,16 +299,16 @@ static partial class RoundtripMetadata
             Args = new IBirAttributeValue[] { new BirOpaqueBytes { Bytes = flags.Value.Select(value => (byte)value).ToArray() } },
         });
     }
-    static BirAttribute CompanionExtension(TypeNode receiver, string name, string kind)
+    static BirPendingCompanionExtension CaptureCompanionExtension(TypeNode receiver, string name, string kind)
     {
         if (name == null || kind == null) throw new InvalidOperationException("companion extension has no source name or member kind");
-        return PlacementCarrier(AKCompanionExt, BirCarrier.EncodeMetadata((receiver, name, kind),
-            static (ref MessagePackWriter writer, (TypeNode receiver, string name, string kind) value) => {
-                writer.WriteMapHeader(3); writer.Write("receiver"); TypeNodeMessagePack.Write(ref writer, value.receiver);
-                writer.Write("name"); IrMessagePack.WriteString(ref writer, value.name);
-                writer.Write("kind"); IrMessagePack.WriteString(ref writer, value.kind);
-            }));
+        return new() { Receiver = receiver, Name = name, Kind = kind };
     }
+
+    static MemberCompanionExtension MemberExtension(OptionalField<BirPendingCompanionExtension> pending) =>
+        pending.OrDefault() is not { } extension ? null :
+        new(extension.Receiver.Value as TypeNode.Fqn ?? throw new InvalidOperationException("companion extension receiver is not a classifier"),
+            extension.Name.Value, extension.Kind.Value);
     static bool HasReceiverFunction(TypeNode type) => type is TypeNode.Fn { Recv: not null, Suspend: false };
     static OptionalField<BirAttribute[]> RuntimeAttributes(OptionalField<BirAttribute[]> attributes)
     {

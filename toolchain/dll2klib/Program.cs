@@ -1560,16 +1560,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             MetadataAttributes.DotKtNs + "KotlinTypeVisibilityAttribute",
             HandleKind.TypeDefinition);
         _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinCompanionExtensionAttribute",
-            HandleKind.MethodDefinition,
-            HandleKind.FieldDefinition);
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinPropertyStorageAttribute",
-            HandleKind.MethodDefinition);
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinPropertyAccessorAttribute",
-            HandleKind.MethodDefinition);
-        _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinInnerConstructorFactoryAttribute",
             HandleKind.MethodDefinition);
         _attrs.ValidateCarrierTargets(
@@ -1584,9 +1574,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         _attrs.ValidateDeclarationIdentities();
         _attrs.ValidateSlots();
         _attrs.ValidateMembers();
-        _attrs.ValidateCarrierTargets(
-            MetadataAttributes.DotKtNs + "KotlinExtensionCoreAttribute",
-            HandleKind.MethodDefinition);
         _attrs.ValidateCarrierTargets(
             MetadataAttributes.DotKtNs + "KotlinStaticCarrierAttribute",
             HandleKind.TypeDefinition);
@@ -2681,7 +2668,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var hasCustomAccessors = customFieldAccessors.TryGetValue(name, out var custom);
             var canWrite = hasCustomAccessors && (custom.Access & 2) != 0 ||
                 (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0 &&
-                !_attrs.Has(fieldHandle, MetadataAttributes.DotKtNs + "KotlinReadOnlyAttribute");
+                !MemberHasFlag(_attrs, fieldHandle, MemberFlags.ReadOnly);
             var projected = new Property
             {
                 Name = names.String(name),
@@ -2751,12 +2738,12 @@ internal sealed partial class AssemblyScanner : IDisposable
                     "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
                     requireTrust: false))
                 continue;
-            // A trusted Kotlin accessor carrier says this MethodImpl body is a physical implementation of an
+            // An exact Kotlin accessor association says this MethodImpl body is a physical implementation of an
             // already-declared Kotlin property, not another declaration to surface. Public/protected accessor bodies
             // are projected through KotlinAccessorPairs; private compiler bridges forward to that same declaration.
             // Reconstructing either bridge here would duplicate the property and, for member extension/context
             // properties, discard its receiver/context prefix by manufacturing a receiverless declaration.
-            if (KotlinPropertyAccessorCarrier(bodyHandle) is not null) continue;
+            if (_attrs.Member(bodyHandle)?.Accessor?.Association is not null) continue;
             if (TryResolvePublicInterfaceDeclaration(
                     _md,
                     implementation.MethodDeclaration,
@@ -3718,7 +3705,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     field.DecodeProjectedSignature(decoder, context), resolved.Handle, decoder);
                 fieldType = SubstituteTypeParameters(fieldType, arguments);
                 var canWrite = (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0 &&
-                    !decoder.Attributes.Has(fieldHandle, MetadataAttributes.DotKtNs + "KotlinReadOnlyAttribute");
+                    !MemberHasFlag(decoder.Attributes, fieldHandle, MemberFlags.ReadOnly);
                 var projected = new Property
                 {
                     Name = names.String(name),
@@ -5153,43 +5140,28 @@ internal sealed partial class AssemblyScanner : IDisposable
             property.Flags |= (1 << 11) | (1 << 13); // IS_CONST + HAS_CONSTANT
             property.CompileTimeValue = constant;
         }
-        if (_attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinLateinitAttribute"))
-            property.Flags |= 1 << 12; // IS_LATEINIT
     }
 
     private FieldDefinitionHandle CSharp14PropertyStorageField(MethodDefinitionHandle getter)
     {
-        using var document = _attrs.CarrierDocument(
-            getter, MetadataAttributes.DotKtNs + "KotlinPropertyStorageAttribute");
-        if (document is null) return default;
-        var root = document.RootElement;
-        var entries = root.ValueKind == System.Text.Json.JsonValueKind.Object
-            ? root.EnumerateObject().ToArray() : [];
-        if (entries.Length != 2 ||
-            root.TryGetProperty("owner", out var ownerElement) is false ||
-            ownerElement.ValueKind != System.Text.Json.JsonValueKind.String ||
-            string.IsNullOrEmpty(ownerElement.GetString()) ||
-            root.TryGetProperty("field", out var fieldElement) is false ||
-            fieldElement.ValueKind != System.Text.Json.JsonValueKind.String ||
-            string.IsNullOrEmpty(fieldElement.GetString()))
-            throw new InvalidDataException("malformed [KotlinPropertyStorage] payload");
-        var storageOwnerName = ownerElement.GetString()!;
+        if (_attrs.Member(getter)?.Storage is not { } storage) return default;
+        var storageOwnerName = storage.Owner;
         var storageOwners = ExactTypeDefinitions[storageOwnerName].Take(2).ToArray();
         if (storageOwners.Length != 1)
             throw new InvalidDataException(
-                $"[KotlinPropertyStorage] owner '{storageOwnerName}' resolves {storageOwners.Length} time(s)");
-        var fieldName = fieldElement.GetString()!;
+                $"[KotlinMemberMetadata] storage owner '{storageOwnerName}' resolves {storageOwners.Length} time(s)");
+        var fieldName = storage.Field;
         var matches = _md.GetTypeDefinition(storageOwners[0]).GetFields()
             .Where(handle => _md.GetString(_md.GetFieldDefinition(handle).Name) == fieldName)
             .ToArray();
         if (matches.Length != 1)
             throw new InvalidDataException(
-                $"[KotlinPropertyStorage] field '{fieldName}' resolves {matches.Length} time(s)");
+                $"[KotlinMemberMetadata] storage field '{fieldName}' resolves {matches.Length} time(s)");
         var fieldHandle = matches[0];
         var field = _md.GetFieldDefinition(fieldHandle);
         if ((field.Attributes & FieldAttributes.Static) == 0 ||
             (field.Attributes & FieldAttributes.FieldAccessMask) != FieldAttributes.Private)
-            throw new InvalidDataException("[KotlinPropertyStorage] must name private static storage");
+            throw new InvalidDataException("[KotlinMemberMetadata] storage must name a private static field");
 
         return fieldHandle;
     }
@@ -5602,7 +5574,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var hasCustomAccessors = customFieldAccessors.TryGetValue(name, out var custom);
             var canWrite = hasCustomAccessors && (custom.Access & 2) != 0 ||
                 (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0 &&
-                !_attrs.Has(fieldHandle, MetadataAttributes.DotKtNs + "KotlinReadOnlyAttribute");
+                !MemberHasFlag(_attrs, fieldHandle, MemberFlags.ReadOnly);
             // `companion val C.bar = 1` stores into a plain static field of this facade; its carrier restores both the
             // static declaration flag and the associated type, exactly as the method path above does.
             var fieldCompanion = CompanionExtension(fieldHandle, signatures, "field");
@@ -5767,7 +5739,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         var representative = getter.IsNil ? setter : getter;
         if (!representative.IsNil) property.Flags = CallableVisibility(representative, property.Flags);
-        if (!getter.IsNil && _attrs.Has(getter, MetadataAttributes.DotKtNs + "KotlinLateinitAttribute"))
+        if (!getter.IsNil && MemberHasFlag(_attrs, getter, MemberFlags.Lateinit))
             property.Flags |= 1 << 12; // IS_LATEINIT belongs to the Kotlin property, not its physical storage type.
         if (!getter.IsNil && IsPublicOrProtected(_md.GetMethodDefinition(getter).Attributes))
             property.GetterFlags = CallableVisibility(getter, Flags.Accessor(_md.GetMethodDefinition(getter).Attributes));
@@ -5796,6 +5768,9 @@ internal sealed partial class AssemblyScanner : IDisposable
     private int CallableVisibility(EntityHandle declaration, int flags)
         => CallableVisibility(_attrs, declaration, flags);
 
+    private static bool MemberHasFlag(MetadataAttributes attributes, EntityHandle declaration, MemberFlags flag) =>
+        ((attributes.Member(declaration)?.Flags ?? MemberFlags.None) & flag) != 0;
+
     private static int CallableVisibility(MetadataAttributes attributes, EntityHandle declaration, int flags)
     {
         if (attributes.Member(declaration)?.Visibility is not { } visibility) return flags;
@@ -5809,43 +5784,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         });
     }
 
-    private readonly ConcurrentDictionary<TypeDefinitionHandle,
-        ImmutableDictionary<MethodDefinitionHandle, (string Name, int Kind)?>> _propertyAccessorAssociations = new();
-
     private (string Name, int Kind)? PropertyAccessorAssociation(MethodDefinitionHandle methodHandle)
     {
-        if (methodHandle.IsNil) return null;
         if (KotlinPropertyAccessorCarrier(methodHandle) is { } carrier)
             return (carrier.Name, carrier.Kind);
-        var typeHandle = _md.GetMethodDefinition(methodHandle).GetDeclaringType();
-        if (typeHandle.IsNil) return null;
-        var associations = _propertyAccessorAssociations.GetOrAdd(typeHandle,
-            static (owner, reader) => IndexPropertyAccessorAssociations(reader, owner), _md);
-        return associations.GetValueOrDefault(methodHandle);
-    }
-
-    private static ImmutableDictionary<MethodDefinitionHandle, (string Name, int Kind)?> IndexPropertyAccessorAssociations(
-        MetadataReader reader, TypeDefinitionHandle owner)
-    {
-        var result = ImmutableDictionary.CreateBuilder<MethodDefinitionHandle, (string Name, int Kind)?>();
-        void Index(MethodDefinitionHandle accessor, string propertyName, int kind)
-        {
-            if (accessor.IsNil) return;
-            var association = (propertyName, kind);
-            result[accessor] = result.TryGetValue(accessor, out var existing) && existing != association
-                ? null : association;
-        }
-
-        var type = reader.GetTypeDefinition(owner);
-        foreach (var propertyHandle in type.GetProperties())
-        {
-            var property = reader.GetPropertyDefinition(propertyHandle);
-            var accessors = property.GetAccessors();
-            var propertyName = reader.GetString(property.Name);
-            Index(accessors.Getter, propertyName, 1);
-            Index(accessors.Setter, propertyName, 2);
-        }
-        return result.ToImmutable();
+        return _attrs.NativePropertyAccessor(methodHandle) is { } native
+            ? (native.Name, native.Kind == "get" ? 1 : 2) : null;
     }
 
     private void AddCompanion(
@@ -5905,8 +5849,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             // A COMPANION EXTENSION property accessor carries its receiver in trusted metadata instead of a physical
             // receiver slot (the frontend drops the parameter), so a receiverless zero-argument getter IS an accessor
             // here when the carrier says so. Without this the associated getter would surface as a plain function.
-            var hasCompanionReceiver =
-                _attrs.Has(representativeHandle, MetadataAttributes.DotKtNs + "KotlinCompanionExtensionAttribute");
+            var hasCompanionReceiver = _attrs.Member(representativeHandle)?.CompanionExtension is not null;
             var contextStart = hasReceiver ? 1 : 0;
             var carrier = KotlinPropertyAccessorCarrier(representativeHandle);
             var hasEventAssociation = carrier?.Event is not null || carrier?.Inherited == true;
@@ -5976,12 +5919,15 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             if (associatedMethods.Contains(methodHandle)) continue;
             var carrier = carrierValue!.Value;
+            // This delta belongs only to the native Property row. It cannot
+            // pair another accessor as a property-less Kotlin declaration.
+            if (carrier.Association is not { } association) continue;
             var method = _md.GetMethodDefinition(methodHandle);
             if ((method.Attributes & MethodAttributes.SpecialName) != 0 ||
                 !IsPublicOrProtected(method.Attributes) ||
                 requireStatic && (method.Attributes & MethodAttributes.Static) == 0)
                 continue;
-            carrierGroups.TryGetValue(carrier.Association, out var pair);
+            carrierGroups.TryGetValue(association, out var pair);
             if (pair.Name is not null && pair.Name != carrier.Name)
                 throw new InvalidDataException("Kotlin property accessor association has inconsistent source names");
             pair.Name = carrier.Name;
@@ -5997,7 +5943,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     throw new InvalidDataException("Kotlin property accessor association has duplicate setters");
                 pair.Setter = methodHandle;
             }
-            carrierGroups[carrier.Association] = pair;
+            carrierGroups[association] = pair;
         }
         foreach (var (association, pair) in carrierGroups)
         {
@@ -6017,7 +5963,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (representativeSignature.GenericParameterCount == 0
                 && !bridgeSourceAssociations.Contains(association))
                 throw new InvalidDataException(
-                    $"[KotlinPropertyAccessor] without a Property row requires a method-generic accessor: " +
+                    $"[KotlinMemberMetadata] property association without a Property row requires a method-generic accessor: " +
                     $"{MetadataTypeName(owner)}::{_md.GetString(representative.Name)}");
             if (!pair.Getter.IsNil && !pair.Setter.IsNil)
             {
@@ -6025,7 +5971,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var setter = _md.GetMethodDefinition(pair.Setter);
                 if (HasKotlinExtensionReceiver(pair.Getter) != HasKotlinExtensionReceiver(pair.Setter))
                     throw new InvalidDataException(
-                        "[KotlinPropertyAccessor] getter/setter disagree about the extension-receiver role");
+                        "[KotlinMemberMetadata] getter/setter disagree about the extension-receiver role");
                 var getterSignature = getter.DecodeProjectedSignature(
                     RawSignatureTypeProvider.Instance,
                     new GenericContext(owner, pair.Getter, typeParameterIds));
@@ -6044,7 +5990,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         StringComparer.Ordinal)
                     || getterSignature.ReturnType != setterSignature.ParameterTypes[setterParameterCount - 1])
                     throw new InvalidDataException(
-                        "[KotlinPropertyAccessor] getter/setter signatures are incompatible");
+                        "[KotlinMemberMetadata] getter/setter signatures are incompatible");
             }
             var physical = SemanticPhysicalParameters(representativeHandle, representative);
             var propertyPhysical = pair.Getter.IsNil ? physical.Take(physical.Count - 1).ToList() : physical;
@@ -6059,49 +6005,15 @@ internal sealed partial class AssemblyScanner : IDisposable
         return result;
     }
 
-    private (string Name, int Kind, string Association, string? SourceAssociation, string? Event, bool Inherited)? KotlinPropertyAccessorCarrier(
+    private (string Name, int Kind, string? Association, string? SourceAssociation, string? Event, bool Inherited)? KotlinPropertyAccessorCarrier(
         MethodDefinitionHandle methodHandle) => KotlinPropertyAccessorCarrier(_attrs, methodHandle);
 
-    private static (string Name, int Kind, string Association, string? SourceAssociation, string? Event, bool Inherited)? KotlinPropertyAccessorCarrier(
-        MetadataAttributes attributes, MethodDefinitionHandle methodHandle)
-    {
-        using var document = attributes.CarrierDocument(
-            methodHandle, MetadataAttributes.DotKtNs + "KotlinPropertyAccessorAttribute");
-        if (document is null) return null;
-        var root = document.RootElement;
-        var propertyCount = root.ValueKind == JsonValueKind.Object
-            ? root.EnumerateObject().Count() : 0;
-        if (root.ValueKind != JsonValueKind.Object ||
-            propertyCount is < 3 or > 6 ||
-            !root.TryGetProperty("name", out var nameNode) || nameNode.ValueKind != JsonValueKind.String ||
-            !root.TryGetProperty("kind", out var kindNode) || kindNode.ValueKind != JsonValueKind.String ||
-            !root.TryGetProperty("association", out var associationNode) ||
-            associationNode.ValueKind != JsonValueKind.String)
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] payload");
-        var hasSourceAssociation = root.TryGetProperty("sourceAssociation", out var sourceAssociationNode);
-        var hasEvent = root.TryGetProperty("event", out var eventNode);
-        var inherited = root.TryGetProperty("inherited", out var inheritedNode);
-        if (inherited && inheritedNode.ValueKind != JsonValueKind.True)
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] inherited declaration fact");
-        if (propertyCount != 3 + (hasSourceAssociation ? 1 : 0) + (hasEvent ? 1 : 0) + (inherited ? 1 : 0) || hasSourceAssociation &&
-            (sourceAssociationNode.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(sourceAssociationNode.GetString())))
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] source association");
-        var name = nameNode.GetString();
-        var association = associationNode.GetString();
-        if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(association))
-            throw new InvalidDataException("empty [KotlinPropertyAccessor] identity");
-        var kind = kindNode.GetString() switch
-        {
-            "get" => 1,
-            "set" => 2,
-            _ => throw new InvalidDataException("invalid [KotlinPropertyAccessor] role"),
-        };
-        if (hasEvent && (kind != 1 || eventNode.ValueKind != JsonValueKind.String ||
-            string.IsNullOrEmpty(eventNode.GetString())))
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] event association");
-        return (name, kind, association, hasSourceAssociation ? sourceAssociationNode.GetString() : null,
-            hasEvent ? eventNode.GetString() : null, inherited);
-    }
+    private static (string Name, int Kind, string? Association, string? SourceAssociation, string? Event, bool Inherited)? KotlinPropertyAccessorCarrier(
+        MetadataAttributes attributes, MethodDefinitionHandle methodHandle) =>
+        attributes.Member(methodHandle)?.Accessor is { } accessor
+            ? (accessor.Name!, accessor.Kind == "get" ? 1 : 2, accessor.Association,
+                accessor.SourceAssociation, accessor.Event, accessor.Inherited)
+            : null;
 
     private string KotlinPropertySourceName(PropertyDefinition property, PropertyAccessors accessors) =>
         KotlinPropertySourceName(_md, _attrs, property, accessors);
@@ -7062,33 +6974,26 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private void ValidateCompanionExtensionPhysicalMembers(TypeDefinitionHandle handle, TypeDefinition def)
     {
-        const string attribute = MetadataAttributes.DotKtNs + "KotlinCompanionExtensionAttribute";
         var isFileFacade = _attrs.Has(handle, MetadataAttributes.DotKtNs + "KotlinFileClassAttribute");
         foreach (var methodHandle in def.GetMethods())
         {
-            using var carrier = _attrs.CarrierDocument(methodHandle, attribute);
-            if (carrier is null) continue;
-            var payload = ReadCompanionExtensionPayload(carrier);
+            if (_attrs.Member(methodHandle)?.CompanionExtension is null) continue;
             var method = _md.GetMethodDefinition(methodHandle);
             if (!isFileFacade ||
-                (method.Attributes & MethodAttributes.Static) == 0 ||
-                payload.Kind is not ("function" or "get" or "set"))
+                (method.Attributes & MethodAttributes.Static) == 0)
                 throw new InvalidDataException(
-                    "[KotlinCompanionExtension] must annotate a static method on a Kotlin file facade");
+                    "[KotlinMemberMetadata] companion extension must annotate a static method on a Kotlin file facade");
             if ((method.Attributes & MethodAttributes.SpecialName) != 0)
                 throw new InvalidDataException(
-                    "[KotlinCompanionExtension] method carrier must annotate an ordinary static method");
+                    "[KotlinMemberMetadata] companion extension must annotate an ordinary static method");
         }
         foreach (var fieldHandle in def.GetFields())
         {
-            using var carrier = _attrs.CarrierDocument(fieldHandle, attribute);
-            if (carrier is null) continue;
-            var payload = ReadCompanionExtensionPayload(carrier);
+            if (_attrs.Member(fieldHandle)?.CompanionExtension is null) continue;
             if (!isFileFacade ||
-                (_md.GetFieldDefinition(fieldHandle).Attributes & FieldAttributes.Static) == 0 ||
-                payload.Kind != "field")
+                (_md.GetFieldDefinition(fieldHandle).Attributes & FieldAttributes.Static) == 0)
                 throw new InvalidDataException(
-                    "[KotlinCompanionExtension] must annotate a static field on a Kotlin file facade");
+                    "[KotlinMemberMetadata] companion extension must annotate a static field on a Kotlin file facade");
         }
     }
 
@@ -7096,39 +7001,16 @@ internal sealed partial class AssemblyScanner : IDisposable
     /// (`companion fun C.foo()`, `companion val C.bar`), or null when it is not one.
     ///
     /// The frontend drops a companion extension's receiver parameter, so the emitted member carries no physical trace
-    /// of the association and it is read back from the trusted [KotlinCompanionExtension] carrier instead. No name,
-    /// library or physical-layout inference participates: an assembly without the carrier simply has no such
-    /// declaration.
-    private sealed record CompanionExtensionPayload(TypeNode.Fqn Receiver, string Name, string Kind);
-
-    private static CompanionExtensionPayload ReadCompanionExtensionPayload(
-        System.Text.Json.JsonDocument document)
-    {
-        var root = document.RootElement;
-        if (root.ValueKind != System.Text.Json.JsonValueKind.Object
-            || root.EnumerateObject().Count() != 3
-            || !root.TryGetProperty("receiver", out var receiver)
-            || !root.TryGetProperty("name", out var name)
-            || name.ValueKind != System.Text.Json.JsonValueKind.String
-            || string.IsNullOrEmpty(name.GetString())
-            || !root.TryGetProperty("kind", out var kind)
-            || kind.ValueKind != System.Text.Json.JsonValueKind.String
-            || TypeNode.Read(receiver) is not TypeNode.Fqn { Args: null } receiverType)
-            throw new InvalidDataException("malformed [KotlinCompanionExtension] payload");
-        return new CompanionExtensionPayload(receiverType, name.GetString()!, kind.GetString()!);
-    }
+    /// of the association. The residual Member record supplies it only where the standard CLR graph does not.
 
     private sealed record CompanionExtensionInfo(KType Receiver, string Name);
 
     private CompanionExtensionInfo? CompanionExtension(
         EntityHandle slot, SignatureDecoder signatures, string expectedKind)
     {
-        using var document = _attrs.CarrierDocument(
-            slot, MetadataAttributes.DotKtNs + "KotlinCompanionExtensionAttribute");
-        if (document is null) return null;
-        var payload = ReadCompanionExtensionPayload(document);
+        if (_attrs.Member(slot)?.CompanionExtension is not { } payload) return null;
         if (payload.Kind != expectedKind)
-            throw new InvalidDataException("malformed [KotlinCompanionExtension] payload");
+            throw new InvalidDataException("[KotlinMemberMetadata] companion extension role does not match the selected member");
         return new CompanionExtensionInfo(
             signatures.FromTypeNode(payload.Receiver),
             payload.Name);

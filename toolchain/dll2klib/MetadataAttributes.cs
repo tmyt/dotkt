@@ -301,6 +301,38 @@ internal sealed class MetadataAttributes
         }
     }
 
+    private readonly ConcurrentDictionary<TypeDefinitionHandle,
+        Dictionary<MethodDefinitionHandle, (PropertyDefinitionHandle Row, string Name, string Kind)?>> _nativePropertyAccessors = new();
+
+    internal (PropertyDefinitionHandle Row, string Name, string Kind)? NativePropertyAccessor(MethodDefinitionHandle method)
+    {
+        if (method.IsNil) return null;
+        var owner = _md.GetMethodDefinition(method).GetDeclaringType();
+        if (owner.IsNil) return null;
+        return _nativePropertyAccessors.GetOrAdd(owner, IndexNativePropertyAccessors).GetValueOrDefault(method);
+    }
+
+    private Dictionary<MethodDefinitionHandle, (PropertyDefinitionHandle Row, string Name, string Kind)?>
+        IndexNativePropertyAccessors(TypeDefinitionHandle owner)
+    {
+        var result = new Dictionary<MethodDefinitionHandle, (PropertyDefinitionHandle, string, string)?>();
+        foreach (var handle in _md.GetTypeDefinition(owner).GetProperties())
+        {
+            var property = _md.GetPropertyDefinition(handle);
+            var accessors = property.GetAccessors();
+            var name = _md.GetString(property.Name);
+            Add(accessors.Getter, handle, name, "get");
+            Add(accessors.Setter, handle, name, "set");
+        }
+        return result;
+
+        void Add(MethodDefinitionHandle accessor, PropertyDefinitionHandle property, string name, string kind)
+        {
+            if (accessor.IsNil || _md.GetMethodDefinition(accessor).GetDeclaringType() != owner) return;
+            if (!result.TryAdd(accessor, (property, name, kind))) result[accessor] = null;
+        }
+    }
+
     private MemberMetadata? ReadMember(EntityHandle owner)
     {
         const string name = MemberMetadataCodec.AttributeName;
@@ -338,7 +370,14 @@ internal sealed class MetadataAttributes
                     foreach (var bound in row)
                         DeclarationIdentityCodec.CheckSignatureVariables(bound, arity, ownerArity);
             }
-            return facts with { Origin = origin, SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result) };
+            var accessor = facts.Accessor;
+            if (accessor is not null)
+            {
+                var native = NativePropertyAccessor(handle);
+                accessor = accessor.Resolve(native?.Name, native?.Kind);
+            }
+            return facts with { Origin = origin, SuspendResult = result is null ? null : new MemberSuspendResult.Literal(result),
+                Accessor = accessor };
         }
         catch (Exception ex) when (ex is BadImageFormatException or FormatException)
         {
@@ -628,8 +667,6 @@ internal sealed class MetadataAttributes
         }
         if (name.StartsWith(DotKtNs, StringComparison.Ordinal) &&
             name is not (DotKtNs + "KotlinFileClassAttribute"
-                or DotKtNs + "KotlinReadOnlyAttribute"
-                or DotKtNs + "KotlinLateinitAttribute"
                 or DotKtNs + "KotlinFunInterfaceAttribute"
                 or DotKtNs + "KotlinSealedAttribute"
                 or DotKtNs + "KotlinValueAttribute"

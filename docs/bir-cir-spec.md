@@ -505,7 +505,7 @@ reads and consumes both the query and its declaration identity before CIR. `ilem
 receives only resolved ordinary CIR operations.
 An opaque Kotlin default-expression carrier keeps this semantic query. When it is
 materialized in another module, the exact getter identity selects the producer's
-`KotlinLateinitState` metadata edge to a private physical state accessor; no storage
+state edge in `KotlinMemberMetadata` to a private physical accessor; no storage
 layout or getter body is reconstructed. The accessor declaration and edge survive
 reference-body stripping.
 
@@ -692,7 +692,7 @@ The physical-only ID does not introduce an additional Kotlin declaration.
 A CLR Property signature has no method-generic parameter owner, so a method-generic extension accessor cannot be
 attached to a valid Property row when its receiver or context mentions `!!T`. bir2cir omits that unrepresentable row.
 Such an accessor carries the exact source name, role, and opaque association in the trusted
-`KotlinPropertyAccessor` carrier. `dll2klib` reconstructs it from that carrier without inspecting the physical method
+`KotlinMemberMetadata` accessor delta. `dll2klib` reconstructs it without inspecting the physical method
 name or re-resolving an erased signature; representable properties otherwise use ordinary Property/MethodSemantics
 metadata. A synthesized override bridge carries its own physical-property association plus an explicit
 `sourceAssociation` back to the source accessor, and that source accessor carries its association as well. This
@@ -704,7 +704,7 @@ bodies with the same signature; they do not add getters or setters to the author
 A native event can also implement an ordinary Kotlin `ClrEvent<H>` property slot. Its getter returns the
 materialized event handle, while add/remove/raise remain native event accessors. The BIR event backing carries
 the source `propertyAssociation`; bir2cir preserves the getter-to-Event relation as an optional `event` name
-in `KotlinPropertyAccessor`. `dll2klib` projects that explicitly associated pair as one event-marked Kotlin
+in the accessor delta. `dll2klib` projects that explicitly associated pair as one event-marked Kotlin
 property with its ordinary getter declaration identity, not two same-named declarations. Equal CLR names alone
 do not establish this relation. Native events without an ordinary property obligation still emit no getter.
 Event forwarders carry the same association. Native-event getters state `eventProperty: true` alongside their

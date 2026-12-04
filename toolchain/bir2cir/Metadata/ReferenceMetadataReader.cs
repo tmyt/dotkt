@@ -22,21 +22,6 @@ static class ReferenceMetadataReader
     }
 
     static readonly ConditionalWeakTable<Module, ModuleMetadata> ModuleFacts = new();
-    const string KotlinLateinitStateAttr = "DotKt.Runtime.CompilerServices.KotlinLateinitStateAttribute";
-
-    static LateinitStateTarget ReadLateinitState(MethodInfo getter)
-    {
-        var payload = CarrierJsonOf(getter.GetCustomAttributesData(), getter.DeclaringType?.Assembly,
-            KotlinLateinitStateAttr) as JsonObject;
-        if (payload == null) return null;
-        if (payload.Count != 3 || payload["owner"] is not JsonValue ownerValue
-            || !ownerValue.TryGetValue<string>(out var owner) || string.IsNullOrEmpty(owner)
-            || payload["method"] is not JsonValue methodValue
-            || !methodValue.TryGetValue<string>(out var method) || string.IsNullOrEmpty(method)
-            || payload["static"] is not JsonValue staticValue || !staticValue.TryGetValue<bool>(out var isStatic))
-            throw new InvalidDataException("malformed [KotlinLateinitState] payload");
-        return new(owner, method, isStatic);
-    }
 
     public enum TypeKeyKind
     {
@@ -110,11 +95,8 @@ static class ReferenceMetadataReader
     const string KotlinTypeAttr = "DotKt.Runtime.CompilerServices.KotlinTypeAttribute";
     const string KotlinSupertypesAttr = "DotKt.Runtime.CompilerServices.KotlinSupertypesAttribute";
     const string KotlinCompanionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionAttribute";
-    const string KotlinCompanionExtensionAttr = "DotKt.Runtime.CompilerServices.KotlinCompanionExtensionAttribute";
-    const string KotlinPropertyAccessorAttr = "DotKt.Runtime.CompilerServices.KotlinPropertyAccessorAttribute";
     const string KotlinInnerConstructorFactoryAttr = "DotKt.Runtime.CompilerServices.KotlinInnerConstructorFactoryAttribute";
     const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
-    const string KotlinExtensionCoreAttr = "DotKt.Runtime.CompilerServices.KotlinExtensionCoreAttribute";
     const string KotlinStaticCarrierAttr = "DotKt.Runtime.CompilerServices.KotlinStaticCarrierAttribute";
     const string KotlinRichEnumAttr = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
     const string KotlinInnerAttr = "DotKt.Runtime.CompilerServices.KotlinInnerAttribute";
@@ -629,11 +611,8 @@ static class ReferenceMetadataReader
                     {
                         if (accessor == null) return;
                         var association = (propertyName, kind, isOperator);
-                        if (propertyAccessors.TryGetValue(accessor.MetadataToken, out var existing)
-                            && existing != association)
+                        if (!propertyAccessors.TryAdd(accessor.MetadataToken, association))
                             propertyAccessors[accessor.MetadataToken] = null;
-                        else
-                            propertyAccessors[accessor.MetadataToken] = association;
                     }
                     var defaultMember = new Lazy<string>(() => dotKtAuthored ? null : MetadataDeclaredMembers.DefaultMemberName(type));
                     foreach (var property in MetadataDeclaredMembers.Properties(type))
@@ -647,10 +626,8 @@ static class ReferenceMetadataReader
                     foreach (var method in MetadataDeclaredMembers.Methods(type))
                     {
                         propertyAccessors.TryGetValue(method.MetadataToken, out var owningProperty);
-                        var carriedProperty = dotKtAuthored
-                            ? KotlinPropertyAccessorPayload(method.GetCustomAttributesData(), method.DeclaringType?.Assembly)
-                            : null;
                         var member = dotKtAuthored ? MemberFacts(method) : null;
+                        var carriedProperty = member?.Accessor;
                         var sourceMethod = member?.Origin;
                         var sourceMethodName = !HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)
                             ? sourceMethod?.Name : null;
@@ -774,7 +751,7 @@ static class ReferenceMetadataReader
                             ValueSlot = valueMember?.ConstructorArguments[1].Value as string,
                             MetadataValueSignature = metadataBuild && valueMember != null ? signatures.ExactMethod(method) : null,
                             SignatureAllocated = declarationIdentity?.SignatureAllocated == true,
-                            LateinitState = dotKtAuthored ? ReadLateinitState(method) : null,
+                            LateinitState = member?.LateinitState is { } state ? new(state.Owner, state.Method, state.Static) : null,
                             SignatureParameters = method.GetParameters().Select(signatureSlot).ToArray(),
                             SignatureReturn = signatureSlot(method.ReturnParameter),
                             PhysicalVisibility = method.IsPublic ? "public"
@@ -953,25 +930,12 @@ static class ReferenceMetadataReader
         moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
 
         attrs.ValidateCarrierTargets(
-            KotlinCompanionExtensionAttr,
-            HandleKind.MethodDefinition,
-            HandleKind.FieldDefinition);
-        attrs.ValidateCarrierTargets(
-            KotlinExtensionCoreAttr,
-            HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(
-            KotlinPropertyAccessorAttr,
-            HandleKind.MethodDefinition);
-        attrs.ValidateCarrierTargets(
             KotlinInnerConstructorFactoryAttr,
             HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedConstructor, HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(RoundtripMetadata.AKProjectedMethod, HandleKind.MethodDefinition);
         attrs.ValidateDeclarationIdentities();
         moduleFacts = ReadModuleFacts(attrs);
-        attrs.ValidateCarrierTargets(
-            KotlinLateinitStateAttr,
-            HandleKind.MethodDefinition);
         attrs.ValidateCarrierTargets(
             KotlinStaticCarrierAttr,
             HandleKind.TypeDefinition);
@@ -992,13 +956,8 @@ static class ReferenceMetadataReader
                     basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
             foreach (var method in type.GetMethods())
             {
-                using (attrs.CarrierDocument(method, KotlinCompanionExtensionAttr)) { }
-                using (attrs.CarrierDocument(method, KotlinExtensionCoreAttr)) { }
-                using (attrs.CarrierDocument(method, KotlinPropertyAccessorAttr)) { }
                 using (attrs.CarrierDocument(method, KotlinInnerConstructorFactoryAttr)) { }
             }
-            foreach (var field in type.GetFields())
-                using (attrs.CarrierDocument(field, KotlinCompanionExtensionAttr)) { }
         }
         return enums;
     }
@@ -1534,8 +1493,8 @@ static class ReferenceMetadataReader
         return slots.Count != 0 ? slots.GetValueOrDefault(field.MetadataToken) : null;
     }
 
-    static MemberMetadata MemberFacts(MethodInfo method) =>
-        ModuleFacts.GetValue(method.Module, ReadModuleFacts).Members.GetValueOrDefault(method.MetadataToken);
+    static MemberMetadata MemberFacts(MemberInfo member) =>
+        ModuleFacts.GetValue(member.Module, ReadModuleFacts).Members.GetValueOrDefault(member.MetadataToken);
 
     static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
         new(attributes.ReadSlotTable(), attributes.ReadMemberTable());
@@ -1719,42 +1678,30 @@ static class ReferenceMetadataReader
     static void IndexCompanionExtensionMembers(
         Type type, string ownerFqn, bool isFileClass, ReferenceDotKtMetadata metadata)
     {
-        // Constructors share MethodDef as their ECMA-335 parent kind, but reflection deliberately excludes them from
-        // GetMethods.  Inspect both instance constructors and the type initializer explicitly so the trusted-carrier
-        // validator accepts the same physical member set as dll2klib's MetadataReader walk.  No constructor is an
-        // ordinary Kotlin companion-extension function, even when its carrier payload is otherwise well-formed.
-        foreach (var constructor in type.GetConstructors(
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-            if (CompanionExtensionPayload(constructor.GetCustomAttributesData(), type.Assembly) != null)
-                throw new InvalidDataException(
-                    $"malformed trusted [KotlinCompanionExtension] on constructor '{type.FullName}.{constructor.Name}'");
-        if (type.TypeInitializer is ConstructorInfo typeInitializer &&
-            CompanionExtensionPayload(typeInitializer.GetCustomAttributesData(), type.Assembly) != null)
-            throw new InvalidDataException(
-                $"malformed trusted [KotlinCompanionExtension] on constructor '{type.FullName}.{typeInitializer.Name}'");
-
         foreach (var method in type.GetMethods(
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance |
             BindingFlags.DeclaredOnly))
         {
-            var payload = CompanionExtensionPayload(method.GetCustomAttributesData(), type.Assembly);
+            var payload = MemberFacts(method)?.CompanionExtension;
             if (payload == null) continue;
-            if (!isFileClass || !method.IsStatic || method.IsSpecialName || payload.Kind == "field")
+            if (!isFileClass || !method.IsStatic || method.IsSpecialName)
                 throw new InvalidDataException(
-                    $"malformed trusted [KotlinCompanionExtension] on method '{type.FullName}.{method.Name}'");
-            AddCompanionExtensionMember(metadata, ownerFqn, payload, method.Name);
+                    $"malformed trusted [KotlinMemberMetadata] companion extension on method '{type.FullName}.{method.Name}'");
+            AddCompanionExtensionMember(metadata, ownerFqn, TypeJson.Write(payload.Receiver).ToJsonString(),
+                payload.Kind, payload.Name, method.Name);
         }
 
         foreach (var field in type.GetFields(
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance |
             BindingFlags.DeclaredOnly))
         {
-            var payload = CompanionExtensionPayload(field.GetCustomAttributesData(), type.Assembly);
+            var payload = MemberFacts(field)?.CompanionExtension;
             if (payload == null) continue;
-            if (!isFileClass || !field.IsStatic || payload.Kind != "field")
+            if (!isFileClass || !field.IsStatic)
                 throw new InvalidDataException(
-                    $"malformed trusted [KotlinCompanionExtension] on field '{type.FullName}.{field.Name}'");
-            AddCompanionExtensionMember(metadata, ownerFqn, payload, field.Name);
+                    $"malformed trusted [KotlinMemberMetadata] companion extension on field '{type.FullName}.{field.Name}'");
+            AddCompanionExtensionMember(metadata, ownerFqn, TypeJson.Write(payload.Receiver).ToJsonString(),
+                payload.Kind, payload.Name, field.Name);
         }
     }
 
@@ -1849,17 +1796,13 @@ static class ReferenceMetadataReader
                 var getterImplementation = CSharp14Implementation(container, group, getter, blockParameters.Length);
                 getterImplementation = CSharp14KotlinImplementation(
                     container, group, getter, getterImplementation, dotKtAuthored);
-                AddCompanionExtensionMember(metadata, ownerFqn,
-                    new CompanionExtensionPayloadInfo(receiverJson, property.Name, "get"),
-                    getterImplementation.Name);
+                AddCompanionExtensionMember(metadata, ownerFqn, receiverJson, "get", property.Name, getterImplementation.Name);
                 if (property.SetMethod is { } setter)
                 {
                     var setterImplementation = CSharp14Implementation(container, group, setter, blockParameters.Length);
                     setterImplementation = CSharp14KotlinImplementation(
                         container, group, setter, setterImplementation, dotKtAuthored);
-                    AddCompanionExtensionMember(metadata, ownerFqn,
-                        new CompanionExtensionPayloadInfo(receiverJson, property.Name, "set"),
-                        setterImplementation.Name);
+                    AddCompanionExtensionMember(metadata, ownerFqn, receiverJson, "set", property.Name, setterImplementation.Name);
                 }
             }
 
@@ -1875,9 +1818,7 @@ static class ReferenceMetadataReader
                 var implementation = CSharp14Implementation(container, group, declaration, blockParameters.Length);
                 implementation = CSharp14KotlinImplementation(
                     container, group, declaration, implementation, dotKtAuthored);
-                AddCompanionExtensionMember(metadata, ownerFqn,
-                    new CompanionExtensionPayloadInfo(receiverJson, declaration.Name, "function"),
-                    implementation.Name);
+                AddCompanionExtensionMember(metadata, ownerFqn, receiverJson, "function", declaration.Name, implementation.Name);
             }
         }
     }
@@ -1928,11 +1869,11 @@ static class ReferenceMetadataReader
         MethodInfo wrapper,
         bool dotKtAuthored)
     {
-        // KotlinExtensionCore is an internal DotKt edge, not part of the standard C# 14 graph. A foreign assembly may
+        // The extension core link is an internal DotKt edge, not part of the standard C# 14 graph. A foreign assembly may
         // legally define a same-named attribute; without the assembly marker it has no authority to redirect Kotlin
         // calls away from the standard implementation. Keep this trust boundary aligned with dll2klib's raw reader.
         if (!dotKtAuthored) return wrapper;
-        var coreName = KotlinExtensionCoreName(wrapper.GetCustomAttributesData(), container.Assembly);
+        var coreName = MemberFacts(wrapper)?.ExtensionCore;
         if (coreName == null) return wrapper;
         var matches = container.GetMethods(
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
@@ -2078,9 +2019,6 @@ static class ReferenceMetadataReader
         body is [0x14, 0x7A] ||
         body.Length == 6 && body[0] == 0x73 && body[^1] == 0x7A;
 
-    sealed record CompanionExtensionPayloadInfo(string ReceiverJson, string Name, string Kind);
-    sealed record PropertyAccessorPayloadInfo(string Name, string Kind, string Association,
-        string SourceAssociation);
     internal sealed record DeclarationIdentityPayloadInfo(string Id, string Name, TypeNode[] SemanticParams,
         TypeNode SemanticReturn, int[] SemanticReifiedTypeParameterIndices,
         int[] NullableWitnessTypeParameterIndices, NullableRepresentationFrame NullableFrame, bool SignatureAllocated,
@@ -2121,46 +2059,6 @@ static class ReferenceMetadataReader
         return frame;
     }
 
-    static PropertyAccessorPayloadInfo KotlinPropertyAccessorPayload(
-        IList<CustomAttributeData> attrs, Assembly declaringAssembly)
-    {
-        var trusted = attrs.Where(c =>
-            c.AttributeType.FullName == KotlinPropertyAccessorAttr &&
-            c.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (trusted.Length == 0) return null;
-        if (trusted.Length != 1)
-            throw new InvalidDataException("expected exactly one trusted [KotlinPropertyAccessor]");
-        var payload = CarrierJsonOf(attrs, declaringAssembly, KotlinPropertyAccessorAttr) as JsonObject
-            ?? throw new InvalidDataException("malformed [KotlinPropertyAccessor] payload");
-        if (payload.Count is < 3 or > 6 ||
-            payload["name"] is not JsonValue nameValue || !nameValue.TryGetValue<string>(out var name) ||
-            payload["kind"] is not JsonValue kindValue || !kindValue.TryGetValue<string>(out var kind) ||
-            payload["association"] is not JsonValue associationValue ||
-                !associationValue.TryGetValue<string>(out var association) ||
-            string.IsNullOrEmpty(name) || string.IsNullOrEmpty(association) || kind is not ("get" or "set"))
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] payload");
-        string sourceAssociation = null;
-        if (payload["sourceAssociation"] is JsonValue sourceValue)
-        {
-            if (!sourceValue.TryGetValue<string>(out sourceAssociation) || string.IsNullOrEmpty(sourceAssociation))
-                throw new InvalidDataException("malformed [KotlinPropertyAccessor] source association");
-        }
-        else if (payload.ContainsKey("sourceAssociation"))
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] source association");
-        string nativeEvent = null;
-        if (payload.ContainsKey("event") && (kind != "get" || payload["event"] is not JsonValue eventValue ||
-            !eventValue.TryGetValue<string>(out nativeEvent) || string.IsNullOrEmpty(nativeEvent)))
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] event association");
-        var inherited = payload.ContainsKey("inherited");
-        if (inherited && (payload["inherited"] is not JsonValue inheritedValue ||
-            !inheritedValue.TryGetValue<bool>(out var isInherited) || !isInherited))
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] inherited declaration fact");
-        if (payload.Count != 3 + (sourceAssociation != null ? 1 : 0) + (nativeEvent != null ? 1 : 0) + (inherited ? 1 : 0))
-            throw new InvalidDataException("malformed [KotlinPropertyAccessor] payload");
-        return new PropertyAccessorPayloadInfo(name, kind, association, sourceAssociation);
-    }
-
 
     sealed record InnerConstructorFactoryPayloadInfo(
         string Inner, string Declaration, int[] TypeArguments);
@@ -2192,56 +2090,15 @@ static class ReferenceMetadataReader
         return new InnerConstructorFactoryPayloadInfo(inner, declaration, parsedTypeArguments);
     }
 
-    static string KotlinExtensionCoreName(
-        IList<CustomAttributeData> attrs, Assembly declaringAssembly)
-    {
-        var trusted = attrs.Where(c =>
-            c.AttributeType.FullName == KotlinExtensionCoreAttr &&
-            c.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (trusted.Length == 0) return null;
-        if (trusted.Length != 1)
-            throw new InvalidDataException("expected exactly one trusted [KotlinExtensionCore]");
-        var payload = CarrierJsonOf(attrs, declaringAssembly, KotlinExtensionCoreAttr) as JsonObject
-            ?? throw new InvalidDataException("malformed [KotlinExtensionCore] payload");
-        if (payload.Count != 1 ||
-            payload["name"] is not JsonValue nameValue ||
-            !nameValue.TryGetValue<string>(out var name) || string.IsNullOrEmpty(name))
-            throw new InvalidDataException("malformed [KotlinExtensionCore] payload");
-        return name;
-    }
-
-    static CompanionExtensionPayloadInfo CompanionExtensionPayload(
-        IList<CustomAttributeData> attrs, Assembly declaringAssembly)
-    {
-        var trusted = attrs.Where(c =>
-            c.AttributeType.FullName == KotlinCompanionExtensionAttr &&
-            c.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (trusted.Length == 0) return null;
-        if (trusted.Length != 1)
-            throw new InvalidDataException("expected exactly one trusted [KotlinCompanionExtension]");
-
-        var payload = CarrierJsonOf(attrs, declaringAssembly, KotlinCompanionExtensionAttr) as JsonObject
-            ?? throw new InvalidDataException("malformed [KotlinCompanionExtension] payload");
-        if (payload.Count != 3 || payload["receiver"] == null ||
-            payload["name"] is not JsonValue nameValue || !nameValue.TryGetValue<string>(out var name) ||
-            payload["kind"] is not JsonValue kindValue || !kindValue.TryGetValue<string>(out var kind) ||
-            string.IsNullOrEmpty(name) || kind is not ("function" or "get" or "set" or "field"))
-            throw new InvalidDataException("malformed [KotlinCompanionExtension] payload");
-        if (TypeJson.Read(payload["receiver"]) is not TypeNode.Fqn { Args: null } receiverType)
-            throw new InvalidDataException("companion-extension receiver is not a bare classifier type");
-        var receiver = TypeJson.Write(receiverType).ToJsonString();
-        return new CompanionExtensionPayloadInfo(receiver, name, kind);
-    }
-
     static void AddCompanionExtensionMember(
         ReferenceDotKtMetadata metadata,
         string owner,
-        CompanionExtensionPayloadInfo payload,
+        string receiverJson,
+        string kind,
+        string sourceName,
         string physicalName)
     {
-        var key = CompanionExtensionKey(owner, payload.ReceiverJson, payload.Kind, payload.Name);
+        var key = CompanionExtensionKey(owner, receiverJson, kind, sourceName);
         if (!metadata.CompanionExtensionMembers.TryAdd(key, physicalName) &&
             metadata.CompanionExtensionMembers[key] != physicalName)
             // The source-name index is intentionally incomplete: Kotlin overloads may erase to distinct physical
