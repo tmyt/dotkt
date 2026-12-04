@@ -1599,7 +1599,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // `genericArity` lets a constructed
     // generic owner ("System.Collections.Generic.List"
     // + args) resolve its open definition (`List`1`). Consumed by NetInteropBinding to shape the call. Cached.
-    public Type ResolveNetType(string fqn, int genericArity = 0)
+    public Type ResolveNetType(string fqn, int genericArity = 0) => ResolveNetType(fqn, genericArity, null);
+
+    Type ResolveNetType(string fqn, int genericArity, string assembly)
     {
         if (string.IsNullOrEmpty(fqn)) return null;
         // #26 follow-up: only `dotkt$…` is compiler-owned synthetic vocabulary
@@ -1620,7 +1622,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // its identity — never resolve it as an EXTERNAL .NET type off the refs, even when a referenced dll exports the
         // same FQN (the ProjectReference-source-glob layout). Source wins: leave the node routing to the emitted type.
         if (IsLocalEmittedType(fqn)) return null;
-        return ProbeNetType(fqn, genericArity);
+        return assembly == null ? ProbeNetType(fqn, genericArity) : ResolveRefTypeIn(fqn, assembly);
+    }
+
+    internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source)
+    {
+        if (source.Args is not { Length: > 0 } args || args.Any(argument => argument is not TypeNode.Star) ||
+            ResolveNetType(source.Name, args.Length, source.Assembly) is not { IsGenericTypeDefinition: true } definition ||
+            definition.GetGenericArguments().Length != args.Length) return null;
+        return new TypeNode.Fqn(ReferenceMetadataReader.ExactPhysicalMetadataName(definition)) {
+            Assembly = definition.Assembly.GetName().Name,
+            Classifier = source.Classifier,
+        };
     }
 
     // A projected generic whose Kotlin classifier is a trusted @ClrTypeAlias is physically just as external as a

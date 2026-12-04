@@ -23,6 +23,12 @@ class LinkedReferenceAnnotationSite
 
 class AnnotationClassifierRoundtripTests {
     @TestAttribute
+    fun importedNativeClassLiteralsAreOpenDefinitions() {
+        assertTrue(RoundtripPropertyInterop.NativeClassLiteralProbe.MatchesDefinitions(
+            System.Collections.Generic.List::class, InheritedGenericOwners.GenericBridge::class))
+    }
+
+    @TestAttribute
     fun importedAnnotationSlotsRetainSourceTypesAndIdentity() {
         val marker = ImportedMarker("source")
         val value: Annotation = marker

@@ -61,7 +61,7 @@ static class KClassMemberBinding
                     Value = new BirLiteral.TextLiteral(call.Method.Value == "simpleName" ? SimpleOf(name) : name) };
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             if (node is BirClassReference source) {
-                ReflectedKotlinType.BindKnownLiteral(source);
+                ReflectedKotlinType.BindKnownLiteral(source, refs);
                 if (source.ReifiedLiteral.OrDefault() && KotlinTypeWitness.Variable(source.Type.Value) != null)
                     return source; // The witness pass owns a still-open reified argument.
             }
