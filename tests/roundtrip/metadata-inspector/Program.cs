@@ -581,6 +581,33 @@ if (args.Length == 4 && args[0] == "--klib-class-supertypes")
     return;
 }
 
+if (args is ["--closed-kotlin-slots", var closedSlotKlib])
+{
+    using var archive = ZipFile.OpenRead(closedSlotKlib);
+    var (fragment, declaration) = archive.Entries.Where(e => e.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(e => { using var stream = e.Open(); return PackageFragment.Parser.ParseFrom(stream); })
+        .SelectMany(f => f.Class.Select(c => (Fragment: f, Class: c)))
+        .Single(row => QualifiedName(row.Fragment, row.Class.FqName) == "slotcontract.foreign.Explicit");
+    Require(declaration.TypeParameter.Count == 0, "explicit implementation must not declare the interface's type variable");
+    var bounce = declaration.Function.Single(f => String(fragment, f.Name) == "bounce");
+    var callback = declaration.Property.Single(p => String(fragment, p.Name) == "callback");
+    foreach (var slot in new[] { bounce.ValueParameter.Single().Type, bounce.ReturnType, callback.ReturnType })
+    {
+        var continuation = slot.Argument.FirstOrDefault()?.Type;
+        Require(slot.HasClassName && QualifiedName(fragment, slot.ClassName) == "kotlin.Function1" &&
+            continuation is { HasClassName: true } && QualifiedName(fragment, continuation.ClassName) == "kotlin.coroutines.Continuation" &&
+            continuation.Argument.Count == 1 && IsString(continuation.Argument[0].Type),
+            "hidden explicit slot must carry the closed suspend callback type, not an unbound interface variable");
+    }
+    var echo = declaration.Function.Single(f => String(fragment, f.Name) == "echo");
+    Require(IsString(echo.ValueParameter.Single().Type) && IsString(echo.ReturnType), "explicit echo did not preserve the closed type");
+    Console.WriteLine("Inherited Kotlin slots are closed in the selected interface frame: OK");
+    return;
+
+    bool IsString(DotKt.Klib.Metadata.Type type) => type is { HasClassName: true } &&
+        QualifiedName(fragment, type.ClassName) == "kotlin.String";
+}
+
 if (args.Length == 6 && args[0] == "--klib-class-function-nullability")
 {
     VerifyKlibClassFunctionNullability(

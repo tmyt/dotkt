@@ -17,6 +17,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - CLR types with a declared default indexed property use that property for Kotlin bracket access; other indexed properties retain their named CLR accessors (#2178).
 - Preserve read-only top-level `@ClrField` properties across DLLs (#2184).
 - Preserve context function types returned by suspend declarations across DLLs (#2219).
+- Close Kotlin slot types with their declared interface arguments when importing explicit CLR implementations (#2218).
 
 ## 0.9.37 (2026-12-02)
 
