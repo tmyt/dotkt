@@ -1599,9 +1599,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // `genericArity` lets a constructed
     // generic owner ("System.Collections.Generic.List"
     // + args) resolve its open definition (`List`1`). Consumed by NetInteropBinding to shape the call. Cached.
-    public Type ResolveNetType(string fqn, int genericArity = 0) => ResolveNetType(fqn, genericArity, null);
-
-    Type ResolveNetType(string fqn, int genericArity, string assembly)
+    public Type ResolveNetType(string fqn, int genericArity = 0)
     {
         if (string.IsNullOrEmpty(fqn)) return null;
         // #26 follow-up: only `dotkt$…` is compiler-owned synthetic vocabulary
@@ -1622,14 +1620,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // its identity — never resolve it as an EXTERNAL .NET type off the refs, even when a referenced dll exports the
         // same FQN (the ProjectReference-source-glob layout). Source wins: leave the node routing to the emitted type.
         if (IsLocalEmittedType(fqn)) return null;
-        return assembly == null ? ProbeNetType(fqn, genericArity) : ResolveRefTypeIn(fqn, assembly);
+        return ProbeNetType(fqn, genericArity);
     }
 
-    internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source)
+    internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source, string assembly)
     {
-        if (source.Args is not { Length: > 0 } args || args.Any(argument => argument is not TypeNode.Star) ||
-            ResolveNetType(source.Name, args.Length, source.Assembly) is not { IsGenericTypeDefinition: true } definition ||
-            definition.GetGenericArguments().Length != args.Length) return null;
+        if (ResolveRefTypeIn(source.Name, assembly) is not { IsGenericTypeDefinition: true } definition)
+            throw new InvalidOperationException($"Open CLR class literal '{source.Name}' does not identify a definition in '{assembly}'");
         return new TypeNode.Fqn(ReferenceMetadataReader.ExactPhysicalMetadataName(definition)) {
             Assembly = definition.Assembly.GetName().Name,
             Classifier = source.Classifier,

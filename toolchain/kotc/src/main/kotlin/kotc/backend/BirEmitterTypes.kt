@@ -573,7 +573,7 @@ private fun BirEmitter.clrExternalArguments(
 	decl: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer
 ): List<org.jetbrains.kotlin.ir.expressions.IrExpression>? = clrExternalAnnotation(decl)?.let { regularArgs(it) }
 
-internal fun BirEmitter.nativeDeclarationKey(declaration: IrFunction, field: String): String? {
+internal fun BirEmitter.nativeDeclarationKey(declaration: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer, field: String): String? {
 	val annotation = clrExternalAnnotation(declaration) ?: return null
 	val index = annotation.symbol.owner.parameters.indexOfFirst { isValueParameter(it) && it.name.asString() == field }
 	return ((annotation.arguments.getOrNull(index) as? IrConst)?.value as? String)?.takeIf { it.isNotEmpty() }

@@ -4094,7 +4094,8 @@ data class BirCompanionValue(
 
 data class BirClassReference(
     val type: TypeNode,
-    val reifiedLiteral: Boolean? = null
+    val reifiedLiteral: Boolean? = null,
+    val declaringAssembly: String? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"classRef\"")
@@ -4103,6 +4104,10 @@ data class BirClassReference(
         reifiedLiteral?.let { value ->
             output.append(",\"reifiedLiteral\":")
             output.append(value)
+        }
+        declaringAssembly?.let { value ->
+            output.append(",\"declaringAssembly\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

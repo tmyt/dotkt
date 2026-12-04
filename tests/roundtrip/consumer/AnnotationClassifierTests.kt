@@ -20,12 +20,15 @@ annotation class ReferenceClassTokens(val plain: KClass<*>, val nested: KClass<*
 
 @ReferenceClassTokens(GenericToken::class, GenericTokenOuter.Nested::class)
 class LinkedReferenceAnnotationSite
+class NativeLiteralShadow<T>
 
 class AnnotationClassifierRoundtripTests {
     @TestAttribute
     fun importedNativeClassLiteralsAreOpenDefinitions() {
         assertTrue(RoundtripPropertyInterop.NativeClassLiteralProbe.MatchesDefinitions(
-            System.Collections.Generic.List::class, InheritedGenericOwners.GenericBridge::class))
+            System.Collections.Generic.List::class, InheritedGenericOwners.GenericBridge::class,
+            RoundtripPropertyInterop.NativeLiteralOuter.Leaf::class,
+            NativeLiteralShadow::class, LinkedReferenceAnnotationSite::class))
     }
 
     @TestAttribute

@@ -25571,6 +25571,7 @@ internal sealed record BirClassReference : BirGraphNode, IBirExpression, IBirAtt
     public override string Tag => "classRef";
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<bool> ReifiedLiteral { get; set; }
+    public OptionalField<string> DeclaringAssembly { get; set; }
     public OptionalField<TypeNode> SuspendFnTypePre { get; set; }
     public OptionalField<bool> KotlinClassifierRef { get; set; }
     public OptionalField<bool> DefinitionToken { get; set; }
@@ -25607,6 +25608,7 @@ internal sealed record BirClassReference : BirGraphNode, IBirExpression, IBirAtt
     public override void VisitStringFields(Action<string> visit)
     {
         if (Type.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Type.Value, visit); }
+        if (DeclaringAssembly.HasValue) { visit((string)DeclaringAssembly.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -25686,6 +25688,7 @@ internal sealed record BirClassReference : BirGraphNode, IBirExpression, IBirAtt
         => other is BirClassReference value
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(ReifiedLiteral, value.ReifiedLiteral, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(DeclaringAssembly, value.DeclaringAssembly, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(SuspendFnTypePre, value.SuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(KotlinClassifierRef, value.KotlinClassifierRef, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DefinitionToken, value.DefinitionToken, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
@@ -25695,6 +25698,7 @@ internal sealed record BirClassReference : BirGraphNode, IBirExpression, IBirAtt
         writer.WriteString("k", "classRef");
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "reifiedLiteral", ReifiedLiteral, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "declaringAssembly", DeclaringAssembly, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "suspendFnTypePre", SuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "kotlinClassifierRef", KotlinClassifierRef, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "definitionToken", DefinitionToken, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -25706,6 +25710,7 @@ internal sealed record BirClassReference : BirGraphNode, IBirExpression, IBirAtt
         result["k"] = "classRef";
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
         if (ReifiedLiteral.IsPresent) result["reifiedLiteral"] = ReifiedLiteral.IsNull ? null : JsonValue.Create(ReifiedLiteral.Value);
+        if (DeclaringAssembly.IsPresent) result["declaringAssembly"] = DeclaringAssembly.IsNull ? null : JsonValue.Create(DeclaringAssembly.Value);
         if (SuspendFnTypePre.IsPresent) result["suspendFnTypePre"] = SuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(SuspendFnTypePre.Value));
         if (KotlinClassifierRef.IsPresent) result["kotlinClassifierRef"] = KotlinClassifierRef.IsNull ? null : JsonValue.Create(KotlinClassifierRef.Value);
         if (DefinitionToken.IsPresent) result["definitionToken"] = DefinitionToken.IsNull ? null : JsonValue.Create(DefinitionToken.Value);

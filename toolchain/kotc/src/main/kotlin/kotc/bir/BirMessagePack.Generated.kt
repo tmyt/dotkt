@@ -3280,7 +3280,7 @@ internal object BirMessagePack {
 
     private fun writeBirClassReference(value: BirClassReference, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.reifiedLiteral == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.reifiedLiteral == null) 0 else 1) + (if (value.declaringAssembly == null) 0 else 1))
         packer.packString("k")
         packer.packString("classRef")
         packer.packString("type")
@@ -3288,6 +3288,10 @@ internal object BirMessagePack {
         value.reifiedLiteral?.let { child ->
             packer.packString("reifiedLiteral")
             packer.packBoolean(child)
+        }
+        value.declaringAssembly?.let { child ->
+            packer.packString("declaringAssembly")
+            MessagePackText.write(packer, child)
         }
     }
 

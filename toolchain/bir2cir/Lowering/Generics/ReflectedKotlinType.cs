@@ -65,8 +65,9 @@ static class ReflectedKotlinType
         {
             // An authored CLR generic class literal denotes the open declaration,
             // not the physical storage for a value with star-projected arguments.
-            if (reference.Type.Value is TypeNode.Fqn classifier && references?.OpenNativeClassLiteral(classifier) is { } open)
-                reference.Type = open;
+            if (reference.DeclaringAssembly.OrDefault() is { } assembly && reference.Type.Value is TypeNode.Fqn classifier)
+                reference.Type = references.OpenNativeClassLiteral(classifier, assembly);
+            reference.DeclaringAssembly = default;
             reference.ReifiedLiteral = default;
         }
     }
