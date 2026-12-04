@@ -164,9 +164,8 @@
     "birCompanionCarrier": {
       "type": "object", "x-dotkt-model": { "name": "BirCompanionCarrier", "domain": "birLoweringValues" },
       "properties": {
-        "kind": { "type": "string" }, "owner": { "type": "string" }, "name": { "type": "string" },
-        "visibility": { "type": "string" }, "physicalOwner": { "type": "string" }, "physicalOwnerArity": { "type": "integer" }
-      }, "required": ["kind", "owner", "name", "visibility", "physicalOwner", "physicalOwnerArity"], "additionalProperties": false
+        "owner": { "type": "string" }, "name": { "type": "string" }, "visibility": { "type": "string" }
+      }, "required": ["owner", "name", "visibility"], "additionalProperties": false
     },
     "birAttributeLiteral": {
       "type": "object", "x-dotkt-model": { "name": "BirAttributeLiteral", "domain": "birLoweringValues", "attributeValue": true, "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true } } },

@@ -37,7 +37,7 @@ static class CompanionRepresentationLoweringTests
             || genericCompanion.Name.Value != "Probe.Generic$companion$Named"
             || companion.Fields.Value[0].Name.Value != "$INSTANCE"
             || owner.Fields.Value.Single().Name.Value != "Named"
-            || genericCompanion.CompanionCarrier.Value.PhysicalOwnerArity.Value != 1
+            || genericCompanion.CompanionCarrier.Value.Owner.Value != "Probe.Generic"
             || child.SemanticOwner.Value != Physical || child.Vis.Value != "internal"
             || field.Type.Value != new TypeNode.Nullable(new TypeNode.Fqn(Physical))
             || call.OwnerType.Value != new TypeNode.Fqn(Physical) || call.DeclarationId.Value != "selected-id"
@@ -196,7 +196,11 @@ static class CompanionRepresentationLoweringTests
         var local = CompanionRepresentationLowering.Apply(new[] { root });
         if (!local.Associations.Select(a => a.SemanticName).SequenceEqual(new[] {
                 "Outer.<companion:Named>", "Outer.<companion:Named>.Child.<companion:Named>" })
-            || local.Associations[1].PhysicalOwner != "Outer$companion$Named+Child"
+            || inner.NestedIn.OrDefault() != child.Name.Value
+            || !child.Attrs.OrEmpty().Any(attribute =>
+                attribute.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeCompanionAttribute } &&
+                attribute.Args.OrEmpty() is [BirClassReference { DefinitionToken.Value: true, Type.Value: TypeNode.Fqn target }] &&
+                target.Name == inner.Name.Value)
             || child.SemanticOwner.Value != "Outer$companion$Named"
             || value.Expr.Value is not BirStaticFieldGet { OwnerType.Value: TypeNode.Fqn { Name: "Outer.<companion:Named>.Child.$Named" } })
             throw new InvalidOperationException("Nested companion binding lost association order or exact physical ownership");

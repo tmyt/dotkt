@@ -218,6 +218,7 @@ namespace Fixture
         }
     }
 #elif DUPLICATE_COMPANION_LINK
+    // A source-private claim must still be validated before projection filters it.
     [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(Carrier))]
     public class Owner<T>;
     [DotKt.Runtime.CompilerServices.KotlinCompanionInstance(typeof(Carrier))]
@@ -225,7 +226,7 @@ namespace Fixture
     [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
         130, 1, 2, 6, 131, 165, 111, 119, 110, 101, 114, 173, 70, 105, 120, 116, 117, 114, 101, 46, 79, 119,
         110, 101, 114, 164, 110, 97, 109, 101, 169, 67, 111, 109, 112, 97, 110, 105, 111, 110, 170, 118, 105, 115,
-        105, 98, 105, 108, 105, 116, 121, 166, 112, 117, 98, 108, 105, 99
+        105, 98, 105, 108, 105, 116, 121, 167, 112, 114, 105, 118, 97, 116, 101
     })]
     public sealed class Carrier
     {

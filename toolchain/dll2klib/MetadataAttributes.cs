@@ -143,11 +143,13 @@ internal sealed class MetadataAttributes
             if (!IsCompanionLinkConstructor(row.Constructor)) return default;
             var value = _md.GetBlobReader(row.Value);
             if (value.ReadUInt16() != 1 || value.ReadSerializedString() is not { } serialized ||
-                value.ReadUInt16() != 0 || value.RemainingBytes != 0 ||
-                !TypeName.TryParse(serialized, out var name, new TypeNameParseOptions { MaxNodes = int.MaxValue }) ||
-                !name.IsSimple || name.AssemblyName is not null)
+                value.ReadUInt16() != 0 || value.RemainingBytes != 0)
                 return default;
-            return names[name.FullName].Take(2).ToArray() is [var local] ? local : default;
+            // The producer writes the exact unqualified CLR name. Parsing a
+            // reflection lookup string would discard leading whitespace even
+            // though it is part of the TypeDef name. Assembly-qualified and
+            // constructed spellings do not match the escaped local names.
+            return names[serialized].Take(2).ToArray() is [var local] ? local : default;
         }
         catch (BadImageFormatException) { return default; }
     }

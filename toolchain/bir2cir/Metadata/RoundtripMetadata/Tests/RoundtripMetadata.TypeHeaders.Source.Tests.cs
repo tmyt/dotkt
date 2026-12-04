@@ -36,8 +36,7 @@ static partial class RoundtripMetadata
             Name = "Probe.Owner.Named", Kind = "class", RoundtripTypeHeaderPending = true,
             RoundtripTypeFacts = new TypeMetadata(Visibility: "internal"),
             Mods = new BirModifiers { Object = true }, CompanionCarrier = new BirCompanionCarrier {
-                Kind = "nested", Owner = "Probe.Owner", Name = "Named", Visibility = "internal",
-                PhysicalOwner = "Probe.Owner", PhysicalOwnerArity = 2,
+                Owner = "Probe.Owner", Name = "Named", Visibility = "internal",
             },
         };
         var contractFact = new BirManagedReferenceContract {

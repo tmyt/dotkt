@@ -986,36 +986,21 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field0 = default;
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
-        OptionalField<string> field3 = default;
-        OptionalField<string> field4 = default;
-        OptionalField<int> field5 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "kind":
+                case "owner":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "owner":
+                case "name":
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "name":
+                case "visibility":
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "visibility":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "physicalOwner":
-                    Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "physicalOwnerArity":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
                 default: throw new FormatException();
             }
@@ -1023,28 +1008,16 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         reader.Depth--;
         return new BirCompanionCarrier
         {
-            Kind = field0,
-            Owner = field1,
-            Name = field2,
-            Visibility = field3,
-            PhysicalOwner = field4,
-            PhysicalOwnerArity = field5,
+            Owner = field0,
+            Name = field1,
+            Visibility = field2,
         };
     }
 
     internal static void WriteBirCompanionCarrier(ref MessagePackWriter writer, BirCompanionCarrier value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Visibility.IsPresent ? 1 : 0) + (value.PhysicalOwner.IsPresent ? 1 : 0) + (value.PhysicalOwnerArity.IsPresent ? 1 : 0));
-        if (value.Kind.IsPresent)
-        {
-            writer.Write("kind");
-            if (value.Kind.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.Kind.Value);
-            }
-        }
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Visibility.IsPresent ? 1 : 0));
         if (value.Owner.IsPresent)
         {
             writer.Write("owner");
@@ -1070,24 +1043,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 IrMessagePack.WriteString(ref writer, value.Visibility.Value);
-            }
-        }
-        if (value.PhysicalOwner.IsPresent)
-        {
-            writer.Write("physicalOwner");
-            if (value.PhysicalOwner.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.PhysicalOwner.Value);
-            }
-        }
-        if (value.PhysicalOwnerArity.IsPresent)
-        {
-            writer.Write("physicalOwnerArity");
-            if (value.PhysicalOwnerArity.IsNull) writer.WriteNil();
-            else
-            {
-                writer.Write(value.PhysicalOwnerArity.Value);
             }
         }
     }

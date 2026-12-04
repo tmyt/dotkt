@@ -18,19 +18,22 @@ CORE_REF="$(find "$DOTNET_REF_PACK" -path '*/ref/net10.0/System.Runtime.dll' -pr
 BIR="$WORK/probe.bir.json"
 printf '%s\n' '{"fileClass":"CompanionNegativeProbeKt","fields":[],"methods":[],"types":[]}' >"$BIR"
 
-run_rejected() {
+run_probe() {
     local tool="$1"
     local dll="$2"
-    local expected="$3"
-    local log="$WORK/$(basename "$dll").$tool.log"
     if [[ "$tool" == "dll2klib" ]]; then
         printf '%s\n' "$dll" >"$WORK/refs.rsp"
-        if dotnet "$DLL2KLIB" --out "$WORK/klib" "@$WORK/refs.rsp" >"$log" 2>&1; then
-            echo "companion-negative: dll2klib accepted malformed trusted carrier $dll" >&2
-            return 1
-        fi
-    elif dotnet "$BIR2CIR" "$WORK/cir" --compile-refs "$CORE_REF;$dll" "$BIR" >"$log" 2>&1; then
-        echo "companion-negative: bir2cir accepted malformed trusted carrier $dll" >&2
+        dotnet "$DLL2KLIB" --out "$WORK/klib" "@$WORK/refs.rsp"
+    else
+        dotnet "$BIR2CIR" "$WORK/cir" --compile-refs "$CORE_REF;$dll" "$BIR"
+    fi
+}
+
+run_rejected() {
+    local tool="$1" dll="$2" expected="$3"
+    local log="$WORK/$(basename "$dll").$tool.log"
+    if run_probe "$tool" "$dll" >"$log" 2>&1; then
+        echo "companion-negative: $tool accepted malformed trusted carrier $dll" >&2
         return 1
     fi
     if ! grep -Eqi "$expected" "$log"; then
@@ -52,12 +55,21 @@ build_fixture() {
 build_fixture ValidCompanionCarrier ''
 VALID="$WORK/ValidCompanionCarrier/bin/ValidCompanionCarrier.dll"
 sed -i 's/XINSTANCE/$INSTANCE/g' "$VALID"
+run_probe dll2klib "$VALID"
+run_probe bir2cir "$VALID"
 BAD_NAME="$WORK/ValidCompanionCarrier/bin/BadSemanticNameCarrier.dll"
 cp "$VALID" "$BAD_NAME"
 # Keep the encoded string length unchanged and break only the current T6 name.
 LC_ALL=C sed -i 's/\xa4name\xa9Companion/\xa4name\xa9Bad.Name!/g' "$BAD_NAME"
-run_rejected dll2klib "$BAD_NAME" 'KotlinTypeMetadata.*companion'
-run_rejected bir2cir "$BAD_NAME" 'KotlinTypeMetadata.*companion'
+run_rejected dll2klib "$BAD_NAME" 'KotlinTypeMetadata.*invalid semantic owner/name in companion metadata'
+run_rejected bir2cir "$BAD_NAME" 'KotlinTypeMetadata.*invalid semantic owner/name in companion metadata'
+
+BAD_LINK="$WORK/ValidCompanionCarrier/bin/UnknownCompanionCarrier.dll"
+cp "$VALID" "$BAD_LINK"
+# The serialized qualified path is a separate blob from the TypeDef name.
+LC_ALL=C sed -i 's/Fixture.Owner+Carrier/Fixture.Owner+Unknown/g' "$BAD_LINK"
+run_rejected dll2klib "$BAD_LINK" 'no exact local CompanionInstance link'
+run_rejected bir2cir "$BAD_LINK" 'no exact local CompanionInstance link'
 
 for fixture in \
     'WrongOwner:WRONG_COMPANION_OWNER:ordinary nested type of that owner' \

@@ -247,22 +247,16 @@ internal static class BirGraphDom
         foreach (var field in fields)
             switch (field.Key)
             {
-                case "kind": break;
                 case "owner": break;
                 case "name": break;
                 case "visibility": break;
-                case "physicalOwner": break;
-                case "physicalOwnerArity": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirCompanionCarrier at {source.GetPath()}");
             }
         return new BirCompanionCarrier
         {
-            Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             Owner = Field<string>(fields, "owner", value => value!.GetValue<string>()),
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Visibility = Field<string>(fields, "visibility", value => value!.GetValue<string>()),
-            PhysicalOwner = Field<string>(fields, "physicalOwner", value => value!.GetValue<string>()),
-            PhysicalOwnerArity = Field<int>(fields, "physicalOwnerArity", value => value!.GetValue<int>()),
         };
     }
 
