@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection.Metadata;
 using MessagePack;
 
 namespace DotKt.Bir;
@@ -27,11 +26,12 @@ internal sealed record TypeMetadata(
     TypeHierarchyMetadata? Hierarchy = null,
     ManagedReferenceTypeMetadata? ManagedReference = null,
     CompanionTypeMetadata? Companion = null,
-    StaticTypeMetadata? Statics = null)
+    StaticTypeMetadata? Statics = null,
+    ImmutableArray<RichEnumEntryMetadata> RichEntries = default)
 {
     internal bool IsEmpty => Role == KotlinTypeRole.None && Flags == KotlinTypeFlags.None &&
         Visibility is null && InnerCaptured is null && Representation is null && Hierarchy is null &&
-        ManagedReference is null && Companion is null && Statics is null;
+        ManagedReference is null && Companion is null && Statics is null && RichEntries.IsDefault;
     internal bool HasFlag(KotlinTypeFlags flag) => (Flags & flag) != 0;
 }
 
@@ -54,13 +54,16 @@ internal sealed record TypeHierarchyMetadata(
 internal sealed record ManagedReferenceTypeMetadata(string Owner, string? Declaration, ImmutableArray<int> Slots, string Invoke);
 internal sealed record CompanionTypeMetadata(string Owner, string Name, string Visibility);
 internal sealed record StaticTypeMetadata(string Owner, ImmutableArray<string> ProtectedNested = default);
+internal sealed record RichEnumEntryMetadata(string Name, string? Field = null)
+{
+    internal string PhysicalField => Field ?? Name;
+}
 
 internal static class TypeMetadataCodec
 {
     internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinTypeMetadataAttribute";
-    internal const HandleKind Target = HandleKind.TypeDefinition;
     private const int Role = 0, Flags = 1, Visibility = 2, InnerCaptured = 3, Representation = 4, Hierarchy = 5;
-    private const int Companion = 6, Statics = 7, ManagedReference = 8;
+    private const int Companion = 6, Statics = 7, ManagedReference = 8, RichEntries = 9;
     private static readonly char[] ForbiddenCompanionNameCharacters = ['.', '/', '\\', '<', '>', ':', '[', ']', '$'];
     private const KotlinTypeFlags SupportedFlags = KotlinTypeFlags.Data | KotlinTypeFlags.Object |
         KotlinTypeFlags.Sealed | KotlinTypeFlags.Value | KotlinTypeFlags.FunInterface | KotlinTypeFlags.ConstructedDispatch;
@@ -77,7 +80,8 @@ internal static class TypeMetadataCodec
             (value.Flags != KotlinTypeFlags.None ? 1 : 0) + (value.Visibility is null ? 0 : 1) +
             (value.InnerCaptured.HasValue ? 1 : 0) + (value.Representation is null ? 0 : 1) +
             (value.Hierarchy is null ? 0 : 1) + (value.Companion is null ? 0 : 1) +
-            (value.Statics is null ? 0 : 1) + (value.ManagedReference is null ? 0 : 1));
+            (value.Statics is null ? 0 : 1) + (value.ManagedReference is null ? 0 : 1) +
+            (value.RichEntries.IsDefault ? 0 : 1));
         if (value.Role != KotlinTypeRole.None) { writer.Write(Role); writer.Write((int)value.Role); }
         if (value.Flags != KotlinTypeFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
         if (value.Visibility is { } visibility) { writer.Write(Visibility); IrMessagePack.WriteString(ref writer, visibility); }
@@ -110,6 +114,16 @@ internal static class TypeMetadataCodec
             writer.Write("slots"); DeclarationIdentityCodec.WriteIndices(ref writer, reference.Slots);
             writer.Write("invoke"); IrMessagePack.WriteString(ref writer, reference.Invoke);
         }
+        if (!value.RichEntries.IsDefault)
+        {
+            writer.Write(RichEntries); writer.WriteArrayHeader(value.RichEntries.Length);
+            foreach (var entry in value.RichEntries)
+            {
+                writer.WriteMapHeader(entry.Field is null ? 1 : 2);
+                writer.Write("name"); IrMessagePack.WriteString(ref writer, entry.Name);
+                if (entry.Field is { } field) { writer.Write("field"); IrMessagePack.WriteString(ref writer, field); }
+            }
+        }
     }
 
     internal static TypeMetadata Decode(string codec, byte[] content, int physicalArity)
@@ -118,7 +132,7 @@ internal static class TypeMetadataCodec
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count is < 1 or > 9) throw new FormatException("invalid field count");
+            if (count is < 1 or > 10) throw new FormatException("invalid field count");
             var role = KotlinTypeRole.None;
             var flags = KotlinTypeFlags.None;
             string? visibility = null;
@@ -128,11 +142,12 @@ internal static class TypeMetadataCodec
             ManagedReferenceTypeMetadata? managedReference = null;
             CompanionTypeMetadata? companion = null;
             StaticTypeMetadata? statics = null;
+            ImmutableArray<RichEnumEntryMetadata> richEntries = default;
             var seen = 0;
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < Role or > ManagedReference || (seen & (1 << key)) != 0)
+                if (key is < Role or > RichEntries || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
@@ -152,11 +167,12 @@ internal static class TypeMetadataCodec
                     case Companion: companion = ReadCompanion(ref reader); break;
                     case Statics: statics = ReadStatics(ref reader); break;
                     case ManagedReference: managedReference = ReadManagedReference(ref reader); break;
+                    case RichEntries: richEntries = ReadRichEntries(ref reader); break;
                 }
             }
             if (!reader.End) throw new FormatException("trailing type data");
             var value = new TypeMetadata(role, flags, visibility, innerCaptured, representation, hierarchy, managedReference,
-                companion, statics);
+                companion, statics, richEntries);
             Validate(value);
             if (innerCaptured > physicalArity || managedReference is not null && managedReference.Slots.Length != physicalArity)
                 throw new FormatException("type metadata does not match the physical generic frame");
@@ -306,6 +322,29 @@ internal static class TypeMetadataCodec
     private static string ReadText(ref MessagePackReader reader) => IrMessagePack.ReadString(ref reader) is { Length: > 0 } value
         ? value : throw new FormatException("empty type metadata text");
 
+    private static ImmutableArray<RichEnumEntryMetadata> ReadRichEntries(ref MessagePackReader reader)
+    {
+        var count = reader.ReadArrayHeader();
+        if (count > (reader.Sequence.Length - reader.Consumed) / 3)
+            throw new FormatException("invalid rich enum entry count");
+        var entries = ImmutableArray.CreateBuilder<RichEnumEntryMetadata>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var fields = reader.ReadMapHeader();
+            if (fields is < 1 or > 2) throw new FormatException("invalid rich enum entry field count");
+            string? name = null, field = null;
+            for (var j = 0; j < fields; j++)
+                switch (IrMessagePack.ReadString(ref reader))
+                {
+                    case "name" when name is null: name = ReadText(ref reader); break;
+                    case "field" when field is null: field = ReadText(ref reader); break;
+                    default: throw new FormatException("unknown or duplicate rich enum entry field");
+                }
+            entries.Add(new(name ?? throw new FormatException("missing rich enum entry name"), field));
+        }
+        return entries.MoveToImmutable();
+    }
+
     private static void WriteIndex(ref MessagePackWriter writer, int index) => writer.Write(index.ToString(CultureInfo.InvariantCulture));
 
     private static void WriteTypes(ref MessagePackWriter writer, ImmutableArray<TypeNode> types)
@@ -372,5 +411,10 @@ internal static class TypeMetadataCodec
             (string.IsNullOrEmpty(reference.Owner) || string.IsNullOrEmpty(reference.Invoke) || reference.Declaration is "" ||
              reference.Slots.IsDefaultOrEmpty || reference.Slots.Any(slot => slot < 0) || reference.Slots.Distinct().Count() != reference.Slots.Length))
             throw new FormatException("invalid managed-reference contract");
+        if (!value.RichEntries.IsDefault && (value.RichEntries.Any(entry =>
+                string.IsNullOrEmpty(entry.Name) || entry.Field is "" || entry.Field == entry.Name) ||
+            value.RichEntries.Select(entry => entry.Name).Distinct(StringComparer.Ordinal).Count() != value.RichEntries.Length ||
+            value.RichEntries.Select(entry => entry.PhysicalField).Distinct(StringComparer.Ordinal).Count() != value.RichEntries.Length))
+            throw new FormatException("rich enum entries require unique names and fields; omit an identical field name");
     }
 }

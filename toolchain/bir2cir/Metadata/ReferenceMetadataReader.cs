@@ -16,11 +16,15 @@ using DotKt.Cir;
 static class ReferenceMetadataReader
 {
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
-        IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions)
+        IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
+        IReadOnlyDictionary<int, MetadataAttributes.RichEnumAssociation> RichEnums,
+        IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities)
     {
         internal static readonly ModuleMetadata Empty = new(ImmutableDictionary<int, SlotMetadata>.Empty,
             ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty,
-            ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty);
+            ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty,
+            ImmutableDictionary<int, MetadataAttributes.RichEnumAssociation>.Empty,
+            ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty);
     }
 
     static readonly ConditionalWeakTable<Module, ModuleMetadata> ModuleFacts = new();
@@ -87,9 +91,8 @@ static class ReferenceMetadataReader
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
     }
 
-    const string KotlinInlineAttr = "DotKt.Runtime.CompilerServices.KotlinInlineAttribute";
-    const string KotlinConstructorAdapterAttr = "DotKt.Runtime.CompilerServices.KotlinConstructorAdapterAttribute";
-    const string KotlinRichEnumAttr = "DotKt.Runtime.CompilerServices.KotlinRichEnumAttribute";
+    const string KotlinInlineAttr = CompilerCarrierCatalog.Inline;
+    const string KotlinConstructorAdapterAttr = CompilerCarrierCatalog.ConstructorAdapter;
     const string DotKtAssemblyMarkerAttr = "System.Reflection.AssemblyMetadataAttribute";
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
@@ -435,12 +438,16 @@ static class ReferenceMetadataReader
                             metadata.InnerSemanticOwner[innerName] = StripGenericArity(DottedFqn(
                                 declaringType.FullName ?? declaringType.Name));
                     }
-                    if (dotKtAuthored && RichEnumMetadataOf(type, asm) is { } richEnum)
+                    if (dotKtAuthored && ModuleFacts.GetValue(type.Module, ReadModuleFacts).RichEnums
+                            .TryGetValue(type.MetadataToken, out var richEnum))
                     {
                         var semanticOwner = StripGenericArity(DottedFqn(ownerFqn));
-                        if (!metadata.RichEnums.TryAdd(semanticOwner, richEnum))
+                        if (!metadata.RichEnums.TryAdd(semanticOwner, new RichEnumMetadata(
+                                richEnum.Entries.ToDictionary(row => row.Entry.Name, row => row.Entry.PhysicalField,
+                                    StringComparer.Ordinal),
+                                richEnum.Name, richEnum.Ordinal, richEnum.Values, richEnum.ValueOf)))
                             throw new InvalidDataException(
-                                $"duplicate trusted [KotlinRichEnum] for '{semanticOwner}'");
+                                $"duplicate rich enum declaration for '{semanticOwner}'");
                     }
                     if (dotKtAuthored && type.Module == asm.ManifestModule &&
                         basicEnums.TryGetValue(type.MetadataToken, out var basicEnum))
@@ -745,7 +752,7 @@ static class ReferenceMetadataReader
                         // fn's body at a cross-module call site. This carrier is compiler-internal ABI: an older or
                         // malformed payload is unsupported and never enters a plain-call compatibility path.
                         // ga = generic arity.
-                        var inlineCad = method.GetCustomAttributesData().FirstOrDefault(c => c.AttributeType.FullName == KotlinInlineAttr);
+                        var inlineCad = ExactCompilerCarrier(method.GetCustomAttributesData(), method.Module, KotlinInlineAttr);
                         if (inlineCad != null)
                         {
                             if (inlineCad.ConstructorArguments.Count != 2)
@@ -855,7 +862,7 @@ static class ReferenceMetadataReader
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
                         }
                         if (dotKtAuthored && AliasConstructorAdapterOf(
-                                ctor.GetCustomAttributesData(), ctor.DeclaringType?.Assembly) is { } adapter)
+                                ctor.GetCustomAttributesData(), ctor.Module) is { } adapter)
                             metadata.AliasConstructorAdapters.Add(new(DottedFqn(ownerFqn), adapter));
                         // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
                         // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
@@ -906,16 +913,9 @@ static class ReferenceMetadataReader
         if (!attrs.IsDotKtAssembly) return enums;
         moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
 
-        attrs.ValidateDeclarationIdentities();
         moduleFacts = ReadModuleFacts(attrs);
-        attrs.ValidateCarrierTargets(
-            KotlinRichEnumAttr,
-            HandleKind.TypeDefinition);
-        attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnum, HandleKind.TypeDefinition);
-        attrs.ValidateCarrierTargets(MetadataAttributes.KotlinBasicEnumOrdinal, HandleKind.FieldDefinition);
         foreach (var typeHandle in reader.TypeDefinitions)
         {
-            using (attrs.CarrierDocument(typeHandle, KotlinRichEnumAttr)) { }
             if (attrs.ReadBasicEnum(typeHandle) is { } basicEnum)
                 enums.Add(MetadataTokens.GetToken(typeHandle), new BasicEnumMetadata(basicEnum.Underlying,
                     basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
@@ -1224,14 +1224,25 @@ static class ReferenceMetadataReader
         return string.IsNullOrEmpty(type.Namespace) ? type.Name : type.Namespace + "." + type.Name;
     }
 
-    static BirConstructorAdapterPayload AliasConstructorAdapterOf(
-        IList<CustomAttributeData> attributes, Assembly declaringAssembly)
+    static CustomAttributeData ExactCompilerCarrier(IList<CustomAttributeData> attributes, Module module, string name)
     {
-        if (declaringAssembly == null) return null;
-        var carrier = attributes.FirstOrDefault(candidate =>
-            candidate.AttributeType.FullName == KotlinConstructorAdapterAttr
-            && candidate.AttributeType.Assembly == declaringAssembly
+        var carrier = attributes.FirstOrDefault(candidate => candidate.AttributeType.FullName == name
+            && candidate.AttributeType.Module == module
             && HasAttribute(candidate.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr));
+        if (carrier != null && !IsDotKtEmittedAssembly(module.Assembly)) return null;
+        if (carrier != null)
+        {
+            _ = ModuleFacts.GetValue(module, ReadModuleFacts);
+            if (carrier.NamedArguments.Count != 0)
+                throw new InvalidDataException($"unexpected named arguments on trusted [{name}]");
+        }
+        return carrier;
+    }
+
+    static BirConstructorAdapterPayload AliasConstructorAdapterOf(
+        IList<CustomAttributeData> attributes, Module module)
+    {
+        var carrier = ExactCompilerCarrier(attributes, module, KotlinConstructorAdapterAttr);
         if (carrier == null) return null;
         try
         {
@@ -1285,7 +1296,9 @@ static class ReferenceMetadataReader
 
     static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
         new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
-            attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value));
+            attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
+            attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
+            attributes.ReadIdentityTable());
 
     // Most modules were seeded by reference admission. A later exact
     // lookup can arrive via a resolved declaration outside that scan.
@@ -1298,29 +1311,6 @@ static class ReferenceMetadataReader
         if (md.GetGuid(md.GetModuleDefinition().Mvid) != module.ModuleVersionId)
             throw new InvalidDataException("The declaring module's metadata image does not match the loaded module");
         return ReadModuleFacts(new MetadataAttributes(md));
-    }
-
-    static JsonNode CarrierJsonOf(
-        IList<CustomAttributeData> attrs,
-        Assembly declaringAssembly,
-        string attrFullName)
-    {
-        if (declaringAssembly == null) return null;
-        var cad = attrs.FirstOrDefault(c =>
-            c.AttributeType.FullName == attrFullName &&
-            c.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(c.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr));
-        if (cad == null) return null;
-        try
-        {
-            if (cad.ConstructorArguments.Count != 2 || cad.ConstructorArguments[0].Value is not string version)
-                throw new FormatException("expected (codec, byte[]) constructor arguments");
-            return BirCarrier.DecodeMetadata(version, ReadByteArrayArg(cad.ConstructorArguments[1]));
-        }
-        catch (Exception ex) when (ex is not InvalidDataException)
-        {
-            throw new InvalidDataException($"malformed trusted {attrFullName} carrier", ex);
-        }
     }
 
     internal static ProjectedMethodPlan ReadProjectedMethodPlan(MethodBase declaration, BirTypeParameter[] physical,
@@ -1751,26 +1741,8 @@ static class ReferenceMetadataReader
 
     internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
     {
-        var assembly = declaration.DeclaringType?.Assembly;
-        if (!IsDotKtEmittedAssembly(assembly)) return null;
-        var carriers = declaration.GetCustomAttributesData().Where(candidate =>
-            candidate.AttributeType.FullName == DeclarationIdentityCodec.AttributeName &&
-            candidate.AttributeType.Assembly == assembly &&
-            HasAttribute(candidate.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).Take(2).ToArray();
-        if (carriers.Length == 0) return null;
-        if (carriers.Length != 1) throw new InvalidDataException("duplicate trusted [KotlinDeclarationIdentity] carriers");
-        var carrier = carriers[0];
-        if (carrier.ConstructorArguments.Count != 2 || carrier.NamedArguments.Count != 0
-            || carrier.ConstructorArguments[0].ArgumentType.FullName != "System.String"
-            || carrier.ConstructorArguments[1].ArgumentType.FullName != "System.Byte[]"
-            || carrier.ConstructorArguments[0].Value is not string codec)
-            throw new InvalidDataException("expected (string, byte[]) [KotlinDeclarationIdentity] carrier");
-        byte[] content;
-        try { content = ReadByteArrayArg(carrier.ConstructorArguments[1]); }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or NullReferenceException)
-        { throw new InvalidDataException("malformed trusted [KotlinDeclarationIdentity] content", ex); }
-        var identity = DeclarationIdentityCodec.Decode(codec, content,
-            declaration.IsGenericMethod ? declaration.GetGenericArguments().Length : 0, declaration.Name == ".ctor");
+        if (!ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities
+                .TryGetValue(declaration.MetadataToken, out var identity)) return null;
         return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
             identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
@@ -1807,86 +1779,6 @@ static class ReferenceMetadataReader
         ulong v => v.ToString(CultureInfo.InvariantCulture),
         _ => throw new InvalidDataException("malformed enum literal constant"),
     };
-
-    static RichEnumMetadata RichEnumMetadataOf(Type type, Assembly declaringAssembly)
-    {
-        var trusted = type.GetCustomAttributesData().Where(attribute =>
-            attribute.AttributeType.FullName == KotlinRichEnumAttr &&
-            attribute.AttributeType.Assembly == declaringAssembly &&
-            HasAttribute(attribute.AttributeType.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (trusted.Length == 0) return null;
-        if (trusted.Length != 1)
-            throw new InvalidDataException("expected exactly one trusted [KotlinRichEnum]");
-        var payload = CarrierJsonOf(type.GetCustomAttributesData(), declaringAssembly, KotlinRichEnumAttr) as JsonObject
-            ?? throw new InvalidDataException("malformed [KotlinRichEnum] payload");
-        if (payload.Count != 5 || payload["entries"] is not JsonArray entries ||
-            payload["name"] is not JsonValue nameFieldValue ||
-            !nameFieldValue.TryGetValue<string>(out var nameField) || string.IsNullOrEmpty(nameField) ||
-            payload["ordinal"] is not JsonValue ordinalFieldValue ||
-            !ordinalFieldValue.TryGetValue<string>(out var ordinalField) || string.IsNullOrEmpty(ordinalField) ||
-            payload["values"] is not JsonValue valuesValue ||
-            !valuesValue.TryGetValue<string>(out var values) || string.IsNullOrEmpty(values) ||
-            payload["valueOf"] is not JsonValue valueOfValue ||
-            !valueOfValue.TryGetValue<string>(out var valueOf) || string.IsNullOrEmpty(valueOf))
-            throw new InvalidDataException(
-                "malformed [KotlinRichEnum] payload: expected entries plus name/ordinal fields and values/valueOf APIs");
-        if (!type.IsClass || type.IsEnum || type.IsGenericType)
-            throw new InvalidDataException(
-                $"malformed [KotlinRichEnum] on '{type.FullName}': expected a non-generic reference class");
-
-        var entryFields = new Dictionary<string, string>(StringComparer.Ordinal);
-        var physicalFields = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var node in entries)
-        {
-            if (node is not JsonObject entry || entry.Count != 2 ||
-                entry["name"] is not JsonValue nameValue ||
-                !nameValue.TryGetValue<string>(out var name) || string.IsNullOrEmpty(name) ||
-                entry["field"] is not JsonValue fieldValue ||
-                !fieldValue.TryGetValue<string>(out var fieldName) || string.IsNullOrEmpty(fieldName) ||
-                !entryFields.TryAdd(name, fieldName) || !physicalFields.Add(fieldName))
-                throw new InvalidDataException(
-                    "malformed [KotlinRichEnum] payload: entries require unique non-empty name/field pairs");
-            var fields = type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                .Where(field => field.Name == fieldName && field.FieldType == type && field.IsInitOnly).ToArray();
-            if (fields.Length != 1)
-                throw new InvalidDataException(
-                    $"malformed [KotlinRichEnum] on '{type.FullName}': entry field '{fieldName}' " +
-                    "must be uniquely public, static, initonly, and self-typed");
-        }
-
-        if (!physicalFields.Add(nameField) || !physicalFields.Add(ordinalField))
-            throw new InvalidDataException(
-                "malformed [KotlinRichEnum] payload: physical fields must be distinct");
-        void RequireMetadataField(string fieldName, IReadOnlySet<string> fieldTypes)
-        {
-            var fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Where(field => field.Name == fieldName && fieldTypes.Contains(field.FieldType.FullName) && field.IsInitOnly)
-                .ToArray();
-            if (fields.Length != 1)
-                throw new InvalidDataException(
-                    $"malformed [KotlinRichEnum] on '{type.FullName}': metadata field '{fieldName}' " +
-                    $"must be uniquely public, instance, initonly, and {string.Join("/", fieldTypes)}-typed");
-        }
-        RequireMetadataField(nameField, new HashSet<string>(StringComparer.Ordinal) { "System.String", "kotlin.String" });
-        RequireMetadataField(ordinalField, new HashSet<string>(StringComparer.Ordinal) { "System.Int32", "kotlin.Int" });
-
-        var generatedValues = type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(method => method.Name == values && method.ReturnType.IsArray &&
-                method.ReturnType.GetArrayRank() == 1 && method.ReturnType.GetElementType() == type &&
-                !method.IsGenericMethod && method.GetParameters().Length == 0 &&
-                HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        var generatedValueOf = type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(method => method.Name == valueOf && method.ReturnType == type &&
-                !method.IsGenericMethod &&
-                method.GetParameters() is [var parameter] &&
-                parameter.ParameterType.FullName is "System.String" or "kotlin.String" &&
-                HasAttribute(method.GetCustomAttributesData(), CompilerGeneratedAttr)).ToArray();
-        if (generatedValues.Length != 1 || generatedValueOf.Length != 1 ||
-            generatedValues[0].MetadataToken == generatedValueOf[0].MetadataToken)
-            throw new InvalidDataException(
-                $"malformed [KotlinRichEnum] on '{type.FullName}': compiler-generated values/valueOf APIs are missing or ambiguous");
-        return new RichEnumMetadata(entryFields, nameField, ordinalField, values, valueOf);
-    }
 
     static void ValidateStaticCarrierMembers(Type carrierType)
     {
@@ -1993,7 +1885,7 @@ static class ReferenceMetadataReader
         Dictionary<int, IBirExpression> map = null;
         foreach (var p in method.GetParameters())
         {
-            var a = p.GetCustomAttributesData().FirstOrDefault(x => x.AttributeType.FullName == DefaultBirCarrier.AttributeName);
+            var a = ExactCompilerCarrier(p.GetCustomAttributesData(), method.Module, DefaultBirCarrier.AttributeName);
             if (a == null) continue;
             var bir = ExecutableBirCodec.ReadExpression((string)a.ConstructorArguments[1].Value,
                 ReadByteArrayArg(a.ConstructorArguments[2]));

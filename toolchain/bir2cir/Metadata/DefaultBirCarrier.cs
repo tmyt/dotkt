@@ -8,7 +8,7 @@ using DotKt.Cir;
 // before ordinary walkers can lower it, and owns the physical compiler-metadata attribute just as for inline BIR.
 static class DefaultBirCarrier
 {
-    internal const string AttributeName = "DotKt.Runtime.CompilerServices.KotlinDefaultAttribute";
+    internal const string AttributeName = CompilerCarrierCatalog.Default;
 
     internal static BirFileDeclaration FreezeSourceDefaults(BirFileDeclaration root)
     {

@@ -38,6 +38,8 @@ Only Kotlin facts that plain .NET metadata cannot express or cannot express with
 | `lateinit var` | typed CLR property plus private object storage and checked getter | no; CLR metadata has no `lateinit` modifier | `Lateinit` flag on the selected getter, including an extension core, not on the field |
 | lexical lateinit initialization query transported by a producer-owned default argument | a private boolean state accessor, independent of the checked getter | no; a consuming compiler cannot infer private storage from a getter body or layout | `KotlinMemberMetadata` key 7 on the selected getter carries `{owner,method,static}` |
 | companion-block statics on generic `G<T>` | members of one compiler-generated, public, non-generic CLR carrier | CLR statics on `G<T>` would be duplicated per closed type and a bare generic owner is not a legal MemberRef parent | `KotlinTypeMetadata` key 7 carries `{owner,protectedNested?}`; `dll2klib` merges the declarations back into `G` |
+| enum with class semantics | reference class with singleton entry fields | fields alone do not determine the source enum or its order | `KotlinTypeMetadata` key 9 is the ordered `[{name,field?}]` vector; empty is significant and absent `field` means the same exact name. `KotlinEnumRuntimeApi` alone names the two instance fields and two static methods |
+| basic Kotlin enum | CLR enum | the underlying type and values are native; the Kotlin classification and ordinals are not | `KotlinBasicEnum` plus `KotlinBasicEnumOrdinal` on each enum literal; ordinal is not the CLR Constant or FieldDef position |
 | a generic owner's member or inner-constructor factory with an owner-dependent managed-reference parameter | a dedicated invariant interface retaining the pointee's required owner frame | no; the ordinary erased carrier cannot transport a managed pointer as `object` | `KotlinTypeMetadata` key 8 carries `{owner, declaration?, slots, invoke}`; `declaration` identifies the source member or constructor when present, `slots` maps generic positions to the source owner's physical positions, and `invoke` names the static forwarding MethodDef. Factory slots retain their explicit selection in `KotlinMemberMetadata` key 10. This is not a Kotlin supertype and is omitted by `dll2klib` |
 | inner constructor reached through an existential outer | generated factory slot on an erased or managed-reference operational interface | no; closing generic arguments or lowering function types can collapse distinct declaration descriptors | `KotlinMemberMetadata` key 10 carries `{inner, declaration, typeArgs}`. `declaration` is the exact frontend-selected constructor ID; `typeArgs` maps inner-owned arguments to the factory method frame. Consumers do not reselect from erased or closed parameter types. |
 | inline function body needed for cross-module lambda/non-local-return splicing | ordinary method | no | `[KotlinInline("bir-msgpack/1", content)]` |
@@ -55,6 +57,18 @@ delta: absent means the owning `MethodDef.Name` is already the Kotlin name; pres
 uses a different spelling. It is not inferred from a mangled name.
 
 ### Native facts are authoritative
+
+The compiler uses one [carrier catalog](../toolchain/bir-common/CompilerCarrierCatalog.cs)
+for definitions, transport selection and PE admission: 15 ordinary/reference carrier
+kinds and one additional runtime-only alias kind. Runtime mode retains ten of the
+ordinary kinds plus the alias. An individual image defines only the carriers
+it uses. Admission binds exact local constructors and their valid sites; neither
+named lookalikes nor carrier existence establishes Kotlin ABI ownership.
+
+Both reference consumers pair rich enum key 9 with the API record and validate
+the selected FieldDefs and MethodDefs. The runtime uses the API record alone:
+it does not read compiler MessagePack metadata. Stripping bodies does not change
+the selected declarations or their Kotlin source entry order.
 
 - Read an unrenamed callable name from its owning MethodDef, and field mutability from
   `FieldAttributes.InitOnly` / `Literal` when those flags already express the Kotlin contract.

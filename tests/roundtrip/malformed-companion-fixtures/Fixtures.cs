@@ -21,10 +21,12 @@ namespace DotKt.Runtime.CompilerServices
     }
     [CompilerGenerated]
     [AttributeUsage(AttributeTargets.Class)]
-    public sealed class KotlinRichEnumAttribute(string version, byte[] content) : Attribute
+    public sealed class KotlinEnumRuntimeApiAttribute(string name, string ordinal, string values, string valueOf) : Attribute
     {
-        public string Version { get; } = version;
-        public byte[] Content { get; } = content;
+        public string Name { get; } = name;
+        public string Ordinal { get; } = ordinal;
+        public string Values { get; } = values;
+        public string ValueOf { get; } = valueOf;
     }
 
     [CompilerGenerated]
@@ -232,16 +234,22 @@ namespace Fixture
     {
         public static readonly Carrier XINSTANCE = new();
     }
-#elif RICH_ENUM_MISSING_FIELD
-    // Current-format carrier with a valid codec and payload shape but a broken declaration relation. Both consumers
-    // must fail closed rather than treating the physical class as an ordinary source class or guessing FIRST.
-    [DotKt.Runtime.CompilerServices.KotlinRichEnum("bir-msgpack/1", new byte[] {
-            133,167,101,110,116,114,105,101,115,145,130,164,110,97,109,101,165,70,73,82,
-            83,84,165,102,105,101,108,100,167,77,73,83,83,73,78,71,164,110,97,109,
-            101,166,95,95,110,97,109,101,167,111,114,100,105,110,97,108,169,95,95,111,
-            114,100,105,110,97,108,166,118,97,108,117,101,115,166,118,97,108,117,101,115,
-            167,118,97,108,117,101,79,102,167,118,97,108,117,101,79,102
-        })]
+#elif RICH_ENUM_MISSING_FIELD || RICH_ENUM_GENERIC_API || RICH_ENUM_MISSING_API || RICH_ENUM_MISSING_ENTRIES
+    // A valid envelope can still name a missing or incompatible physical declaration.
+#if !RICH_ENUM_MISSING_ENTRIES
+    [DotKt.Runtime.CompilerServices.KotlinTypeMetadata("bir-msgpack/1", new byte[] {
+        0x81, 9, 0x91,
+#if RICH_ENUM_MISSING_FIELD
+        0x82, 0xa4, (byte)'n', (byte)'a', (byte)'m', (byte)'e', 0xa5, (byte)'F', (byte)'I', (byte)'R', (byte)'S', (byte)'T',
+        0xa5, (byte)'f', (byte)'i', (byte)'e', (byte)'l', (byte)'d', 0xa7, (byte)'M', (byte)'I', (byte)'S', (byte)'S', (byte)'I', (byte)'N', (byte)'G',
+#else
+        0x81, 0xa4, (byte)'n', (byte)'a', (byte)'m', (byte)'e', 0xa5, (byte)'F', (byte)'I', (byte)'R', (byte)'S', (byte)'T',
+#endif
+    })]
+#endif
+#if !RICH_ENUM_MISSING_API
+    [DotKt.Runtime.CompilerServices.KotlinEnumRuntimeApi("__name", "__ordinal", "values", "valueOf")]
+#endif
     public class RichEnum
     {
         public static readonly RichEnum FIRST = new();
@@ -249,31 +257,13 @@ namespace Fixture
         public readonly int __ordinal;
 
         [CompilerGenerated]
+#if RICH_ENUM_GENERIC_API
+        public static RichEnum[] values<T>() => [FIRST];
+#else
         public static RichEnum[] values() => [FIRST];
-
+#endif
         [CompilerGenerated]
         public static RichEnum valueOf(string name) => FIRST;
-    }
-#elif RICH_ENUM_GENERIC_API
-    // Current carrier whose named APIs have the right value-parameter and return shapes but an unusable generic arity.
-    [DotKt.Runtime.CompilerServices.KotlinRichEnum("bir-msgpack/1", new byte[] {
-            133,167,101,110,116,114,105,101,115,145,130,164,110,97,109,101,165,70,73,82,
-            83,84,165,102,105,101,108,100,165,70,73,82,83,84,164,110,97,109,101,166,
-            95,95,110,97,109,101,167,111,114,100,105,110,97,108,169,95,95,111,114,100,
-            105,110,97,108,166,118,97,108,117,101,115,166,118,97,108,117,101,115,167,118,
-            97,108,117,101,79,102,167,118,97,108,117,101,79,102
-        })]
-    public class RichEnum
-    {
-        public static readonly RichEnum FIRST = new();
-        public readonly string __name = "FIRST";
-        public readonly int __ordinal;
-
-        [CompilerGenerated]
-        public static RichEnum[] values<T>() => [FIRST];
-
-        [CompilerGenerated]
-        public static RichEnum valueOf<T>(string name) => FIRST;
     }
 #else
 #if WRONG_COMPANION_OWNER

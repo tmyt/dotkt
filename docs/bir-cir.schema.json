@@ -2726,7 +2726,7 @@
     },
     "richEnumCarrier": {
       "type": "object",
-      "$comment": "BIR-only exact Kotlin rich-enum declaration-to-physical-member map. kotc authors it beside enumRich:true; bir2cir consumes it into [KotlinRichEnum] and removes both facts before CIR. Empty entries are valid for a source enum with no entries.",
+      "$comment": "BIR-only exact Kotlin rich-enum declaration-to-physical-member map. kotc authors it beside enumRich:true; bir2cir consumes it into TypeMetadata key 9 and KotlinEnumRuntimeApi, removing both staging facts before CIR. Empty entries are valid for a source enum with no entries.",
       "properties": {
         "entries": {
           "type": "array",

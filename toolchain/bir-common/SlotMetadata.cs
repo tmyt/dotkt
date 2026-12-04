@@ -58,9 +58,6 @@ internal static class SlotMetadataCodec
     private enum ReferenceKind { Local, Parameter, Return }
     private readonly record struct Reference(ReferenceKind Kind, int Index = 0);
 
-    internal static bool IsSlot(HandleKind kind) => kind is HandleKind.Parameter
-        or HandleKind.FieldDefinition or HandleKind.PropertyDefinition;
-
     internal static SlotMetadataTarget Target(HandleKind kind, int sequence = 0) => kind switch
     {
         HandleKind.Parameter => sequence == 0 ? SlotMetadataTarget.Return : SlotMetadataTarget.Parameter,

@@ -79,8 +79,24 @@ static class CarrierTransportTests
 
         // Only explicit compiler carrier declarations receive an emission policy.
         // Their exact selected codec and content must travel together in CIR.
-        var definitions = RoundtripMetadata.SynthDefsFile(ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]));
-        foreach (var definition in definitions.Types)
+        var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var common = new[] {
+            "TypeMetadata", "DeclarationIdentity", "TypeAlias", "SourceCallable", "SourceAnnotations",
+            "ClassifierIdentity", "CompanionInstance", "BasicEnum", "BasicEnumOrdinal", "EnumRuntimeApi",
+        };
+        var ordinary = new[] { "MemberMetadata", "SlotMetadata", "Inline", "Default", "ConstructorAdapter" };
+        foreach (var runtimeOnly in new[] { false, true })
+        {
+            var definitions = RoundtripMetadata.SynthDefsFile(refs, runtimeOnly).Types;
+            var expected = common.Concat(runtimeOnly ? ["AliasedCompanionInstance"] : ordinary)
+                .Select(name => "DotKt.Runtime.CompilerServices.Kotlin" + name + "Attribute").Order(StringComparer.Ordinal);
+            Need(definitions.Select(type => type.Name).Order(StringComparer.Ordinal).SequenceEqual(expected),
+                $"Wrong synthesized vocabulary in runtime mode {runtimeOnly}");
+            foreach (var definition in definitions)
+                CheckDefinition(definition);
+        }
+
+        void CheckDefinition(CirTypeDeclaration definition)
         {
             var signature = definition.Ctors.Value.Single().Params.Select(p => p.Type).ToArray();
             var slot = signature switch {
@@ -89,7 +105,7 @@ static class CarrierTransportTests
                 _ => -1,
             };
             Need(RoundtripMetadata.CarrierCodecSlot(definition.Name) == slot, "Wrong transport registration for " + definition.Name);
-            if (slot < 0) continue;
+            if (slot < 0) return;
             var args = new List<A>();
             if (slot == 1) args.Add(new A.Int32Value(3));
             args.Add(new A.TextValue(BirCarrier.MessagePackV1)); args.Add(new A.BytesValue(raw));

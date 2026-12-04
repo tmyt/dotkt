@@ -94,7 +94,8 @@ internal static class RepresentationTypeMetadataInspector
             var scalar = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
                 .Single(type => TypeName(metadata, type) == Package + ".ScalarTypeSlots");
             void NoTypeCarrier(CustomAttributeHandleCollection attrs, string slot) =>
-                Require(!attrs.Select(metadata.GetCustomAttribute).Any(attribute => AttributeName(metadata, attribute) == Association),
+                Require(!attrs.Select(metadata.GetCustomAttribute).Any(attribute =>
+                        AttributeName(metadata, attribute) is Association or SlotMetadataCodec.AttributeName),
                     "the native scalar signature is duplicated on " + slot);
             foreach (var method in scalar.GetMethods().Select(metadata.GetMethodDefinition))
                 foreach (var parameter in method.GetParameters().Select(metadata.GetParameter))
