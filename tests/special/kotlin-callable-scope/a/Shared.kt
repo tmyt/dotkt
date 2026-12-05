@@ -36,3 +36,9 @@ class StaticNest {
         companion { @ClrField var field: Int = 37 }
     }
 }
+
+class FrameTwin<T : Any>(val value: T?) {
+    fun setFirst(items: Array<T>, next: T) {
+        items[0] = next
+    }
+}

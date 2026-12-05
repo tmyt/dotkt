@@ -32,3 +32,7 @@ internal class StaticTwin<T> {
 fun representationB(): Int = GenericTwin.companionValue() + StaticTwin.staticValue()
 
 internal class FieldTwin<T>(@ClrField val value: T)
+
+internal class FrameTwin<T : Any>(val value: T)
+
+fun storageFrameValue(): Int = FrameTwin(43).value

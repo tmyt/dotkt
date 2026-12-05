@@ -4,8 +4,10 @@ import callableScope.FieldTwin
 import callableScope.GenericTwin
 import callableScope.StaticNest
 import callableScope.StaticTwin
+import callableScope.FrameTwin
 import callableScope.representationA
 import callableScope.representationB
+import callableScope.storageFrameValue
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -39,4 +41,8 @@ fun main() {
     check(StaticNest.Nested.field == 37)
     StaticNest.Nested.field = 38
     check(StaticNest.Nested.field == 38)
+    val frame = FrameTwin<Int>(41)
+    val values = arrayOf(0)
+    frame.setFirst(values, 42)
+    check(frame.value == 41 && values[0] == 42 && storageFrameValue() == 43)
 }
