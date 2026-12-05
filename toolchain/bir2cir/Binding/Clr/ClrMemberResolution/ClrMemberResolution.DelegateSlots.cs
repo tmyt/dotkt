@@ -57,13 +57,14 @@ static partial class ClrMemberResolution
     const string DelegateSlotKey = "dotktDelegateSlot";
 
     static TypeNode CloseDelegateArgumentSlot(TypeNode parameter, TypeNode[] ownerArgs, TypeNode[] methodArgs)
-        => SubstituteMethodTypeArgs(SupertypeGraph.SubstOwnerTvs(parameter, ownerArgs), methodArgs);
+        => PhysicalValueCoercion.Close(parameter, ownerArgs, methodArgs);
 
     static TypeNode SubstituteMethodTypeArgs(TypeNode type, TypeNode[] args) => type switch
     {
         TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn { Args: { } nested } f => new TypeNode.Fqn(f.Name,
-            nested.Select(a => SubstituteMethodTypeArgs(a, args)).ToArray()),
+        TypeNode.Fqn { Args: { } nested } f => f with {
+            Args = nested.Select(a => SubstituteMethodTypeArgs(a, args)).ToArray(),
+        },
         TypeNode.Nullable n => new TypeNode.Nullable(SubstituteMethodTypeArgs(n.Of, args)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteMethodTypeArgs(o.Of, args)),
         TypeNode.Array a => new TypeNode.Array(SubstituteMethodTypeArgs(a.Elem, args), a.Rank, a.SzArray),
@@ -134,7 +135,7 @@ static partial class ClrMemberResolution
         TypeNode.Fn natural, TypeNode.Fn target)
     {
         static bool IsObject(TypeNode type) => type is TypeNode.Fqn { Args: null, Name: "object" or "System.Object" };
-        static bool Seam(TypeNode left, TypeNode right) => !SameDelegate(left, right)
+        bool Seam(TypeNode left, TypeNode right) => !SameDelegate(left, right, bindingReferences)
             // Distinct physical type variables are not delegate-compatible just
             // because they represent the same source parameter. Native witnesses
             // and storage companions cross through the ordinary value adapter.
@@ -143,9 +144,9 @@ static partial class ClrMemberResolution
             TypeNode value, TypeNode destination) =>
             DelegateSlotCore(destination) is TypeNode.Fqn { Args: { Length: > 0 } } exact
             && DelegateSlotCore(value) is TypeNode.Fqn carrier
-            && (localCarriers?.TryGetValue(exact.Name, out var local) == true && local == carrier.Name
-                || references?.TryExistentialPhysicalOwner(exact.Name, out var referenced) == true
-                    && referenced == carrier.Name);
+            && (exact.DeclarationAssembly == null && carrier.DeclarationAssembly == null
+                && localCarriers?.TryGetValue(exact.Name, out var local) == true && local == carrier.Name
+                || references?.IsReferenceExistentialCarrierOf(exact, carrier) == true);
         if (natural.DelegateParams.Length != target.DelegateParams.Length)
             throw new InvalidOperationException("Delegate slot parameter count differs from its construction");
         // Returns flow from the natural method to the destination delegate; parameters flow in reverse.
@@ -173,7 +174,7 @@ static partial class ClrMemberResolution
 
     // This is representation policy over immutable TypeNodes, shared by the
     // owning construction and final value-flow consumers.
-    internal static DelegateAdapterPlan BoxedDelegateAdapterPlan(TypeNode.Fn natural, TypeNode.Fn target)
+    internal static DelegateAdapterPlan BoxedDelegateAdapterPlan(TypeNode.Fn natural, TypeNode.Fn target, ReferenceMetadataIndex refs = null)
     {
         var sourceParameters = natural.DelegateParams;
         var targetParameters = target.DelegateParams;
@@ -190,7 +191,7 @@ static partial class ClrMemberResolution
             // A managed reference is a slot shape, never a generic argument. Equal slots share a variable,
             // preserving byref identity and avoiding box/unbox on unchanged (possibly byref-like) values.
             if (type is TypeNode.ByRef byRef) return new TypeNode.ByRef(Lift(byRef.Of));
-            var index = arguments.FindIndex(argument => SameDelegate(argument, type));
+            var index = arguments.FindIndex(argument => SameDelegate(argument, type, refs));
             if (index < 0) { index = arguments.Count; arguments.Add(type); }
             return new TypeNode.Tv("type", index);
         }
@@ -208,21 +209,8 @@ static partial class ClrMemberResolution
     // `Func`/`Action` parameter a Kotlin lambda fills, which would send the whole population down the retarget arm
     // and put a second spelling of the same type into CIR. Compare on a key that erases the vocabulary difference
     // and nothing else, so only a REAL difference of delegate identity is acted on.
-    static bool SameDelegate(TypeNode natural, TypeNode slot) =>
-        DelegateIdentityKey(natural).Equals(DelegateIdentityKey(slot));
-
-    static TypeNode DelegateIdentityKey(TypeNode type) => type switch
-    {
-        TypeNode.Fn { Clr: not null } fn => DelegateIdentityKey(BirTypeLowering.DelegateFqnOf(fn)),
-        TypeNode.Fqn f => new TypeNode.Fqn(WithoutArity(f.Name),
-            f.Args?.Select(DelegateIdentityKey).ToArray()),
-        TypeNode.Nullable n => new TypeNode.Fqn("System.Nullable", new[] { DelegateIdentityKey(n.Of) }),
-        TypeNode.Oblivious o => DelegateIdentityKey(o.Of),
-        TypeNode.Array a => new TypeNode.Array(DelegateIdentityKey(a.Elem), a.Rank, a.SzArray),
-        TypeNode.ByRef b => new TypeNode.ByRef(DelegateIdentityKey(b.Of)),
-        TypeNode.Ptr p => new TypeNode.Ptr(DelegateIdentityKey(p.Of)),
-        _ => type,
-    };
+    static bool SameDelegate(TypeNode natural, TypeNode slot, ReferenceMetadataIndex refs = null) =>
+        PhysicalSlotIdentityKey(natural, refs, eraseOblivious: true) == PhysicalSlotIdentityKey(slot, refs, eraseOblivious: true);
 
     // Drop every `\u0060N` arity group, keeping the rest of the name — including `+` nesting, which truncating at the
     // first backtick would destroy and which distinguishes two different nested declarations.
@@ -266,7 +254,7 @@ static partial class ClrMemberResolution
     {
         if (PhysicalFunctionShape(bindingReferences, slot, includeNominal: true) is TypeNode.Fn target
             && HasRepresentationSlotSeam(bindingReferences, localCarriers, naturalFn, target))
-            return BoxedDelegateAdapterPlan(naturalFn, target);
+            return BoxedDelegateAdapterPlan(naturalFn, target, bindingReferences);
         // The value the adapter returns is the `Unit` singleton, so the slot's Invoke must be able to receive it.
         // Kotlin resolution only fills such a slot from a `Unit` lambda, so anything else is a producer defect
         // rather than a program this rule has to accept.

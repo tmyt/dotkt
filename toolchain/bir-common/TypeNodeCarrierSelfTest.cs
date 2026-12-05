@@ -13,7 +13,8 @@ public static class TypeNodeCarrierSelfTest
         var integer = new TypeNode.Fqn("System.Int32");
         var shapes = new TypeNode[] {
             new TypeNode.Fqn("N.Outer.Generic", [new TypeNode.Tv("method", 0)]) {
-                Classifier = new TypeNode.SourceClassifier("N", ["Outer"], "Generic") },
+                Classifier = new TypeNode.SourceClassifier("N", ["Outer"], "Generic"),
+                KotlinAssembly = "Library" },
             new TypeNode.Fqn("Empty", []), new TypeNode.Fqn("Absent"),
             new TypeNode.Tv("type", 2), new TypeNode.Star(), new TypeNode.Projection("in", integer),
             new TypeNode.Nullable(integer), new TypeNode.Oblivious(integer),

@@ -110,7 +110,7 @@ static partial class ClrEventSubscriptionBinding
             var handler = arguments[0];
             var owner = EventOwner(read) ?? throw new InvalidOperationException("bir2cir: an event read is missing its event owner type");
             var isStatic = read.Static.OrDefault();
-            if (refs.TryClrEventIsStatic((owner as TypeNode.Fqn)?.Name, read.Name.OrDefault(), out var declaredStatic)) isStatic = declaredStatic;
+            if (refs.TryClrEventIsStatic(owner as TypeNode.Fqn, read.Name.OrDefault(), out var declaredStatic)) isStatic = declaredStatic;
             var id = next++;
             var receiverLocal = $"__clrEventReceiver{id}";
             var free = FreeVariables(owner, handler);

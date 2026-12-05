@@ -39,14 +39,14 @@ static partial class MemberCallSubstitution
         var viaAlias = refs.TryResolveClrOwner(owner.Name, out var physicalName, out var kind);
         if (!viaAlias)
         {
-            if (refs.ResolveNetType(ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name), owner.Args?.Length ?? 0) == null) return null;
+            if (refs.ResolveNetType(owner) == null) return null;
             physicalName = owner.Name;
             kind = "class";
         }
         // Inline construction is identity, not a signed conversion: preserve bits.
         if (refs.IsInlineValueClass(owner.Name) && arguments.Length == 1) return FactoryClone(arguments[0]);
         if (kind is "struct" or "enum") return null;
-        var target = viaAlias ? (TypeNode.Fqn)ClrOwnerType(refs, owner) : new TypeNode.Fqn(physicalName, owner.Args);
+        var target = viaAlias ? (TypeNode.Fqn)ClrOwnerType(refs, owner) : owner;
         BirCallBinding[] plan = null;
         var declared = node.ArgTypes.OrDefault();
         if (arguments.Length == 2 && refs.Aliases.ContainsKey(owner.Name) && declared?.Length == 2
@@ -61,7 +61,7 @@ static partial class MemberCallSubstitution
         var lowered = new BirNewClr { Type = FactoryType(target), ArgTypes = signature, Args = actual,
             KotlinCollectionCopy = node.KotlinCollectionCopy,
             ConstructorNativeKey = viaAlias ? default : node.ConstructorNativeKey,
-            SourceClrBoundary = !viaAlias && refs.ResolveForeignProjectionType(owner.Name, owner.Args) != null };
+            SourceClrBoundary = !viaAlias && refs.ResolveForeignProjectionType(owner) != null };
         if (viaAlias && refs.IsKotlinHashStorageOwner(owner.Name)) KotlinHashStorageLowering.RequestComparer(lowered);
         // Only a projected CLR declaration keeps the authored native signature.
         if (!viaAlias && node.MemberSignature.HasValue)

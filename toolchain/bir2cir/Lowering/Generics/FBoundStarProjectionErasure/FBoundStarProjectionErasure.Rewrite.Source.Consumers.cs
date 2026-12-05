@@ -84,9 +84,10 @@ static partial class FBoundStarProjectionErasure
         if (node is not (BirCallStatic or BirCallInstance) || node.DeclarationIdentityFact.OrDefault() is not string identity
             || SourceSelectedOwner(node) is not TypeNode.Fqn owner) return node;
         var arguments = node.ApplicationTypeArguments.OrEmpty();
-        var declared = state.Demand.Preparation.Bindings.SourceLocalDeclarations.TryGetValue((owner.Name, identity), out var selected)
+        var declared = owner.DeclarationAssembly == null
+            && state.Demand.Preparation.Bindings.SourceLocalDeclarations.TryGetValue((owner.Name, identity), out var selected)
             ? (selected.Source as BirFunctionDeclaration)?.Ret.OrDefault()
-            : state.References.DeclarationIdentityReturn(identity, owner.Name, arguments.Length, node is BirCallStatic);
+            : state.References.SelectedCarrierInvocationResult(identity, owner, arguments.Length, node is BirCallStatic);
         if (declared == null) return node;
         var result = SubstituteDeclarationTypeArguments(declared, owner.Args ?? Array.Empty<TypeNode>(), arguments);
         var semantic = node.ResultTypeStamp;

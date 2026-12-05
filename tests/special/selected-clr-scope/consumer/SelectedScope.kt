@@ -1,0 +1,59 @@
+package scope.consumer
+
+import ScopeCase.Factory
+import ScopeCase.Authored
+import ScopeCase.IValue
+import ScopeCase.Node
+import ScopeCase.Slot
+import ScopeCase.increment
+import ScopeCase.authored
+import ScopeCase.readDefault
+import ScopeCase.readPayload
+import System.Runtime.CompilerServices.IteratorStateMachineAttribute
+
+class Inherited : Node(), IValue {
+    override fun Read(): Int = 42
+}
+
+class GenericInherited : Slot<String>()
+
+class AuthoredInherited : Authored<String>("override") {
+    override fun read(): String = "derived"
+}
+
+class Tokens {
+    @IteratorStateMachineAttribute(Node::class)
+    fun token(): kotlin.reflect.KClass<*> = Node::class
+}
+
+fun nodeTypeTest(value: Any): Boolean = value is Node
+fun nodeCast(value: Any): Any? = value as? Node
+fun forward(): Node = Factory.Make()
+fun star(value: Slot<*>): Any = value
+fun starTest(value: Any): Boolean = value is Slot<*>
+
+fun main() {
+    val value = forward()
+    check(Factory.IsNodeType(Tokens().token()))
+    check(Factory.IsNodeAttribute(Tokens::class, "token"))
+    check(nodeTypeTest(value) && nodeCast(value) === value)
+    val construct = Factory::Make
+    check(nodeTypeTest(construct()) && nodeTypeTest(Node()))
+    check(Factory.Invoke { it + 1 } == 42)
+    check(Factory.ReadMode() == 42)
+    val child: IValue = Inherited()
+    check(child.Read() == 42)
+    val generic: Slot<String> = GenericInherited()
+    check(star(generic) === generic)
+    check(starTest(generic) && !starTest("other"))
+    check(increment(41) == 42)
+    check(increment("abc") == 3)
+    val fromLibrary = authored()
+    check(fromLibrary.value == "library" && Authored("use").read() == "use")
+    check(readDefault() == "default")
+    check(readPayload() == 41)
+    check(ScopeCase.Payload("local").value == "local")
+    val authoredBase: Authored<String> = AuthoredInherited()
+    check(authoredBase.value == "override" && authoredBase.read() == "derived")
+    check((fromLibrary as Any) is Authored<*>)
+}

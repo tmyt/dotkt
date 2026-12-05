@@ -8,7 +8,7 @@ static class SignatureValueTypes
     internal static TypeNode Of(TypeNode type) => type switch
     {
         TypeNode.Mod modifier => Of(modifier.Of),
-        TypeNode.Fqn named when named.Args != null => new TypeNode.Fqn(named.Name, named.Args.Select(Of).ToArray()),
+        TypeNode.Fqn named when named.Args != null => named with { Args = named.Args.Select(Of).ToArray() },
         TypeNode.Nullable nullable => new TypeNode.Nullable(Of(nullable.Of)),
         TypeNode.Oblivious oblivious => new TypeNode.Oblivious(Of(oblivious.Of)),
         TypeNode.Array array => new TypeNode.Array(Of(array.Elem), array.Rank, array.SzArray),

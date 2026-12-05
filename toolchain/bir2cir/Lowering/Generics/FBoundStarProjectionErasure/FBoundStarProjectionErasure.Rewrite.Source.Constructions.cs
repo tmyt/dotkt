@@ -200,7 +200,7 @@ static partial class FBoundStarProjectionErasure
             Sig = new TypeNode[] { systemType, new TypeNode.Array(text), new TypeNode.Array(systemType), new TypeNode.Array(any) },
             Ret = any,
             Args = new IBirExpression[] {
-                new BirClassReference { Type = new TypeNode.Fqn(owner.Name) },
+                new BirClassReference { Type = owner with { Args = null } },
                 new BirNewArray { Elem = text, Elems = signature.Select(type => (IBirExpression)new BirConstant {
                     Type = text, Value = new BirLiteral.TextLiteral(ProjectedConstructorTypeKey(state.Projection.Rewrite(type), state.References, locals)),
                 }).ToArray() },
@@ -226,7 +226,7 @@ static partial class FBoundStarProjectionErasure
             && ContainsExistentialProjection(argument)
             && (SharedProjectedClassWitness(owner, index, state) == null
                 || signature?.Any(parameter => NeedsOperandWitness(parameter, index)) == true)
-            && (state.Demand.NativeProofs.ExactTypeArgument(owner.Name, index)
+            && (state.Demand.NativeProofs.ExactTypeArgument(owner, index)
                 || StripSourceNullability(argument) is not TypeNode.Fqn nominal
                 || !state.Projection.TryExistentialCarrier(nominal.Name, out var carrier)
                 || StripSourceNullability(state.Projection.Rewrite(argument)) != new TypeNode.Fqn(carrier))).Any();

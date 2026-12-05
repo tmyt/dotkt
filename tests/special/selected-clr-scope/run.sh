@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+SCRIPT_NAME=selected-clr-scope
+source "$ROOT/scripts/lib.sh"
+OUT="$ROOT/build/tests-selected-clr-scope"
+mkdir -p "$OUT"
+dotnet build "$ROOT/tests/special/selected-clr-scope/public/Public.csproj" -c Release -o "$OUT/public" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/shadow/Shadow.csproj" -c Release -o "$OUT/shadow" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/library/ScopeLibrary.ktproj" -c Release -o "$OUT/library" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/runner/Runner.csproj" -c Release -o "$OUT/runner" -v:q
+project="$ROOT/tests/special/selected-clr-scope/consumer/Consumer.ktproj"
+for codec in json msgpack; do
+    for public in true false; do
+        if [[ "$public" == true ]]; then shadow=false; else shadow=true; fi
+        output="$OUT/$codec-$public"
+        dotnet build "$project" -c Release -v:minimal \
+            -p:ScopeFixture="$OUT" -p:PublicCopyLocal="$public" -p:ShadowCopyLocal="$shadow" \
+            -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
+            -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
+        if [[ "$codec" == json ]]; then
+            # MemberRef carries the scope beside its declaring type, but a
+            # standalone carrier operand must carry its own selected scope.
+            jq -e '
+                . as $cir
+                | [paths(objects | select(.t? == "fqn" and .name? == "ScopeCase.Authored$star"))] as $uses
+                | ($uses | length) > 0
+                    and all($uses[];
+                        . as $p
+                        | ($cir | getpath($p)).assembly == "ScopeLibrary"
+                            or ($p[-1] == "declaringType" and ($cir | getpath($p[0:-1])).assembly == "ScopeLibrary"))
+            ' "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+        fi
+        # Run with the same dependencies in both cases: CopyLocal above only changes the compilation's runtime refs.
+        runtime="$output/bin/Release/net10.0"
+        dotnet "$OUT/runner/Runner.dll" "$runtime/Consumer.dll" "$runtime/DotKt.Stdlib.dll" \
+            "$OUT/public/ScopePublic.dll" "$OUT/shadow/ScopeShadow.dll" "$OUT/library/ScopeLibrary.dll"
+    done
+done

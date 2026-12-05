@@ -55,6 +55,15 @@ sealed partial class Emitter
         return type;
     }
 
+    TypeInfo SelfScopedDefinition(DotKt.Bir.TypeNode.Fqn type) =>
+        string.Equals(type.Assembly, _asmName, StringComparison.OrdinalIgnoreCase)
+            ? _emittedMetadataTypes.GetValueOrDefault(type.Name)
+                ?? throw new InvalidOperationException($"The output assembly '{_asmName}' has no TypeDef '{type.Name}'")
+            : null;
+
+    Type ResolveScopedType(DotKt.Bir.TypeNode.Fqn type) =>
+        SelfScopedDefinition(type)?.AsType ?? _target.ResolveType(type.Name, type.Assembly);
+
     Type MapType(DotKt.Bir.TypeNode t) => t switch
     {
         // Custom modifiers distinguish declaration signatures, not runtime value types.
@@ -68,9 +77,11 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Nullable n => MapNullable(n),
         DotKt.Bir.TypeNode.Fn fn => FuncType(fn),
         DotKt.Bir.TypeNode.Tv tv => ResolveTv(tv),
+        DotKt.Bir.TypeNode.Fqn { KotlinAssembly: not null } f =>
+            throw new InvalidOperationException($"Kotlin declaration '{f.Name}' reached CIR without a physical owner"),
         DotKt.Bir.TypeNode.Fqn { Assembly: not null } f => f.Args is { Length: > 0 }
-            ? ConstructedType(_target.ResolveType(f.Name, f.Assembly), f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())
-            : _target.ResolveType(f.Name, f.Assembly),
+            ? ConstructedType(ResolveScopedType(f), f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())
+            : ResolveScopedType(f),
         DotKt.Bir.TypeNode.Fqn { Args: null } f => MapType(f.Name),   // reuse the shorthand / bare-FQN resolver
         DotKt.Bir.TypeNode.Fqn f => ConstructGeneric(f.Name, f.Args),
         _ => throw new NotSupportedException($"unencodable CIR type node `{t.GetType().Name}`"),
@@ -131,13 +142,18 @@ sealed partial class Emitter
     // Interface rows contain a nominal TypeDef, never an IL primitive shorthand.
     Type InterfaceOwnerType(DotKt.Bir.TypeNode.Fqn spec, out TypeInfo local)
     {
+        if (spec.DeclarationAssembly != null)
+        {
+            local = SelfScopedDefinition(spec);
+            return MapType(spec);
+        }
         local = EmittedDefinition(spec.Name, spec.Args?.Length ?? 0);
         return spec.Args is { Length: > 0 } args ? ConstructGeneric(spec.Name, args) : local?.AsType ?? ResolveType(spec.Name);
     }
 
     // A System.Type token, unlike a value signature, may denote an open generic TypeDef.
     Type MapTypeToken(DotKt.Bir.TypeNode type) =>
-        type is DotKt.Bir.TypeNode.Fqn { Args: null } f && _types.TryGetValue(f.Name, out var local)
+        type is DotKt.Bir.TypeNode.Fqn { Args: null, DeclarationAssembly: null } f && _types.TryGetValue(f.Name, out var local)
             ? local.AsType : MapType(type);
 
     // A `tv` (scope + flattened index) -> the CLR generic-parameter builder: scope "method" -> the method's own params

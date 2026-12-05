@@ -30,8 +30,10 @@ public abstract partial record TypeNode
     /// <summary>`fqn`: a named type — a PURE Kotlin/CLR FQN identity; <c>Args</c> = generic application.</summary>
     public sealed partial record Fqn
     {
-        public bool Equals(Fqn? o) => o is not null && Name == o.Name && Assembly == o.Assembly && SeqEq(Args, o.Args);
-        public override int GetHashCode() => System.HashCode.Combine(Name, Assembly, Args?.Length ?? -1);
+        public string? DeclarationAssembly => Assembly ?? KotlinAssembly;
+        public bool Equals(Fqn? o) => o is not null && Name == o.Name
+            && DeclarationAssembly == o.DeclarationAssembly && SeqEq(Args, o.Args);
+        public override int GetHashCode() => System.HashCode.Combine(Name, DeclarationAssembly, Args?.Length ?? -1);
     }
 
     /// <summary>
@@ -127,6 +129,7 @@ public abstract partial record TypeNode
                     e.TryGetProperty("args", out var args) ? ReadArray(args) : null)
                 {
                     Assembly = e.TryGetProperty("assembly", out var asm) ? asm.GetString() : null,
+                    KotlinAssembly = e.TryGetProperty("kotlinAssembly", out var origin) ? origin.GetString() : null,
                     Classifier = e.TryGetProperty("classifier", out var source)
                         ? new SourceClassifier(source.GetProperty("packageName").GetString()!,
                             source.GetProperty("ownerPath").EnumerateArray().Select(p => p.GetString()!).ToArray(),
@@ -211,6 +214,7 @@ public abstract partial record TypeNode
                     TryProperty(e, "args", out var args) ? ReadArray(args) : null)
                 {
                     Assembly = TryProperty(e, "assembly", out var asm) ? ReadString(asm) : null,
+                    KotlinAssembly = TryProperty(e, "kotlinAssembly", out var origin) ? ReadString(origin) : null,
                     Classifier = TryProperty(e, "classifier", out var source)
                         ? ReadClassifier(source) : null,
                 };
@@ -363,6 +367,7 @@ public abstract partial record TypeNode
                         ["name"] = source.Name,
                     };
                 if (f.Assembly != null) o["assembly"] = f.Assembly;
+                if (f.KotlinAssembly != null) o["kotlinAssembly"] = f.KotlinAssembly;
                 return o;
             }
             case Tv v:
@@ -522,6 +527,8 @@ public static class TypeNodeSelfTest
         {
             (new TypeNode.Fqn("kotlin.Int"),
                 "{\"t\":\"fqn\",\"name\":\"kotlin.Int\"}"),
+            (new TypeNode.Fqn("example.Imported") { KotlinAssembly = "Library" },
+                """{"t":"fqn","name":"example.Imported","kotlinAssembly":"Library"}"""),
             (new TypeNode.Fqn("example.Outer.Nested") {
                     Classifier = new TypeNode.SourceClassifier("example", ["Outer"], "Nested") },
                 "{\"t\":\"fqn\",\"name\":\"example.Outer.Nested\",\"classifier\":{\"packageName\":\"example\",\"ownerPath\":[\"Outer\"],\"name\":\"Nested\"}}"),

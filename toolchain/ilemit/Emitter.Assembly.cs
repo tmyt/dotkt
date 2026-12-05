@@ -5,6 +5,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
+using DotKt.Bir;
 using DotKt.Toolchain;
 using DotKt.Cir;
 
@@ -189,6 +190,9 @@ sealed partial class Emitter
                     + string.Join(", ", pendingTypes.Select(type => type.Name + " -> " + type.NestedIn.OrDefault())));
         }
 
+        foreach (var ti in _types.Values)
+            _emittedMetadataTypes.Add(ti.TB.FullName, ti);
+
         // Bake enums up front: their literals are fully defined in pass 1, and baking now gives a real metadata
         // token usable in other types' IL (box/castclass/ldtoken) — an un-baked EnumBuilder token breaks the PE.
         foreach (var ti in _types.Values)
@@ -208,7 +212,16 @@ sealed partial class Emitter
                 ApplyConstraints(genericDeclaration.TypeParams.OrEmpty(), ti.TypeParams, ti.IsInterface || ti.IsDelegate,
                     captured.Length);
             }
-            if (ti.BaseName != null)
+            if (ti.BaseFqn is { Assembly: not null } selectedBase)
+            {
+                var localBase = SelfScopedDefinition(selectedBase);
+                if (localBase?.TB.IsGenericTypeDefinition == true && selectedBase.Args is not { Length: > 0 })
+                    throw new InvalidOperationException($"generic base '{selectedBase.Name}' emitted without type arguments on '{ti.TB.Name}'");
+                var parent = MapType(selectedBase);
+                if (localBase == null) ti.ClrBase = parent;
+                ti.TB.SetParent(ParentType(parent));
+            }
+            else if (ti.BaseName != null)
             {
                 // A constructed base carries its actual type arguments in the structured Fqn. Resolve local
                 // TypeBuilders before the declared reference universe; the structured Fqn is the only owner input.
@@ -395,7 +408,7 @@ sealed partial class Emitter
                 var itype = InterfaceOwnerType(ibF, out var localBase);
                 if (localBase != null)
                 {
-                    WireResolvedEmittedInterfaceImpls(ti, ibF, dimImplSeen);
+                    WireResolvedEmittedInterfaceImpls(ti, ibF, localBase, itype, dimImplSeen);
                     continue;
                 }
                 var reanchor = ContainsTypeBuilder(itype);
@@ -453,36 +466,16 @@ sealed partial class Emitter
                 {
                     var ownerFqn = impl.Owner as DotKt.Bir.TypeNode.Fqn
                         ?? throw new InvalidOperationException("Base MethodImpl owner must be an FQN");
-                    var (open, constructed) = ParseOwnerT(ownerFqn);
-                    // A base class declared in a REFERENCED assembly is resolved through reflection, exactly as the
-                    // referenced-INTERFACE wiring resolves its slot: the descriptor states the constructed owner, the
-                    // member and the parameter vector, and there is a real MethodInfo to point the MethodImpl at.
-                    // A `class C : Base<Int>()` over a referenced generic base reaches this and used to abort the
-                    // emit; refusing it is not an option either, since the abstract slot would go unimplemented.
-                    if (!_types.ContainsKey(open))
+                    if (impl.MemberRef.HasValue)
                     {
-                        // A RESOLVED MethodImpl THAT CANNOT BE LINKED IS AN EARLIER-LAYER DROP, and silence here is
-                        // the worst outcome available: an abstract base slot becomes a type-load failure with nothing
-                        // naming the producer, and a concrete virtual one keeps dispatching to the base body — the
-                        // override simply never runs. Same contract as the emitted-base miss below.
-                        // The slot is a lookup: the reference travelling with this descriptor names it.
-                        var externalSlot = PrimaryFromRef(impl.MemberRef.OrDefault()) as MethodInfo;
-                        if (externalSlot is null)
-                            throw new InvalidOperationException(
-                                $"ilemit: {ti.TB.Name}.{bridgeName}: clrBaseImpls names "
-                                + $"'{impl.Member}' on the referenced base '{open}', which does not resolve "
-                                + "to exactly one method of that signature — bir2cir resolved a base-class MethodImpl "
-                                + "this layer cannot link");
+                        var externalSlot = RequiredRef<MethodInfo>(impl.MemberRef.Value, MemberRefNode.Kinds.Method);
                         WireMethodOverride(ti.TB, bridge, externalSlot);
                         continue;
                     }
-                    // A RESOLVED DESCRIPTOR THIS LAYER CANNOT BIND IS AN EARLIER-LAYER DROP, and dropping it here
-                    // would leave the base slot unimplemented — a TypeLoadException at run time with nothing pointing
-                    // back at the producer.
-                    if (!_types.TryGetValue(open, out var baseTi))
+                    if (ownerFqn.DeclarationAssembly != null || !_types.TryGetValue(ownerFqn.Name, out var baseTi))
                         throw new InvalidOperationException(
-                            $"ilemit: {ti.TB.Name}.{bridgeName}: clrBaseImpls names '{open}', which is not "
-                            + "emitted in this assembly — bir2cir resolved a base-class MethodImpl against a type that is not here");
+                            $"ilemit: {ti.TB.Name}.{bridgeName}: external base MethodImpl for '{ownerFqn.Name}' has no selected slot");
+                    var (open, constructed) = ParseOwnerT(ownerFqn);
                     // THE DESCRIPTOR IS THE CONSTRUCTED SLOT; THE BUILDER IS KEYED BY THE DECLARATION. `Base<T>`'s
                     // `take(T, T?)` is emitted once, keyed `(gp:T, object)`, while the descriptor for `Base<Int>`
                     // states `(int32, object)` — so the constructed signature never finds it directly, and matching on
@@ -1058,6 +1051,9 @@ sealed partial class Emitter
     // (`_types`) is MakeGenericType'd; a referenced generic is arity-suffixed by reflection.
     (string open, Type constructed) ParseOwnerT(DotKt.Bir.TypeNode.Fqn f)
     {
+        if (f.Assembly != null && SelfScopedDefinition(f) is { } self)
+            return (self.TypeDeclaration?.Name ?? self.TB.FullName, f.Args is { Length: > 0 } ? MapType(f) : null);
+        if (f.DeclarationAssembly != null) return (f.Name, MapType(f));
         if (f.Args == null) return (f.Name, null);
         var args = f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray();
         if (_types.TryGetValue(f.Name, out var ti)) return (f.Name, ConstructedType(ti.TB, args));

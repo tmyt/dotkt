@@ -126,7 +126,9 @@ static partial class ClrMemberResolution
                     Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } } } };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } };
         ResolveInterfaceSlots(null, [root], refs, metadataBuild: true);
-        if (root.Types.Value is not [_, BirInterfaceDefinition bridge] || !bridge.Interfaces.Value.SequenceEqual([required])
+        TypeNode.Fqn Linked(TypeNode.Fqn owner) => owner with { Assembly = typeof(MetadataOuter).Assembly.GetName().Name };
+        var linkedRequired = Linked(required);
+        if (root.Types.Value is not [_, BirInterfaceDefinition bridge] || !bridge.Interfaces.Value.SequenceEqual([linkedRequired])
             || !derived.Interfaces.Value.SequenceEqual(new TypeNode[] { direct, new TypeNode.Fqn(bridge.Name.Value) }))
             throw new InvalidOperationException("An unrelated nested TypeDef covered an inherited interface MethodImpl");
         BirMethodImpl Resolve(bool metadata, TypeNode.Fqn receiver, string name, params TypeNode[] parameters)
@@ -140,7 +142,8 @@ static partial class ClrMemberResolution
         }
         var nestedPair = new TypeNode.Fqn(typeof(INestedPair).FullName);
         foreach (var argument in new[] { direct, required })
-            if (Resolve(false, nestedPair, "Put", argument).Owner.Value is not TypeNode.Fqn { Args: [var exact] } || exact != argument)
+            if (Resolve(false, nestedPair, "Put", argument).Owner.Value is not TypeNode.Fqn { Args: [var exact] }
+                || exact != Linked(argument))
                 throw new InvalidOperationException("Nested generic TypeDefs with different declaring arities selected the same slot");
         var nullable = new TypeNode.Nullable(new TypeNode.Tv("type", 0));
         var nestedArray = new TypeNode.Array(nullable);
@@ -151,9 +154,9 @@ static partial class ClrMemberResolution
         {
             var hidingOwner = new TypeNode.Fqn(typeof(IHideInt).FullName);
             var closed = new TypeNode.Fqn(typeof(IHideArray<>).FullName, [text]);
-            if (Resolve(metadata, new TypeNode.Fqn(typeof(IDiamond<>).FullName, [text]), "Ping").Owner.Value != closed)
+            if (Resolve(metadata, new TypeNode.Fqn(typeof(IDiamond<>).FullName, [text]), "Ping").Owner.Value != Linked(closed))
                 throw new InvalidOperationException("Diamond paths did not converge on the same constructed ancestor");
-            if (Resolve(metadata, hidingOwner, "Ping").Owner.Value != hidingOwner)
+            if (Resolve(metadata, hidingOwner, "Ping").Owner.Value != Linked(hidingOwner))
                 throw new InvalidOperationException("A redeclaration did not hide its own constructed ancestor");
             try {
                 Resolve(metadata, new TypeNode.Fqn(typeof(IShadow).FullName), "Ping");
@@ -161,7 +164,7 @@ static partial class ClrMemberResolution
             } catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { }
             var selectedOwner = Resolve(metadata, owner, "Put", text).Owner.Value;
             if (selectedOwner is not TypeNode.Fqn { Args: [var selected] } || selected != text
-                || metadata && selectedOwner != new TypeNode.Fqn(typeof(IMetadataSlot<>).FullName, [text]))
+                || metadata && selectedOwner != Linked(new TypeNode.Fqn(typeof(IMetadataSlot<>).FullName, [text])))
                 throw new InvalidOperationException("MethodImpl did not select the constructed string declaration");
             try { Resolve(metadata, owner, "Ping"); }
             catch (InvalidOperationException error) when (error.Message.Contains("resolves to 2 external declaration(s)")) { continue; }

@@ -3931,7 +3931,6 @@ internal static class BirGraphDom
                 case "k": if (field.Value?.GetValue<string>() != "classRef") throw new FormatException(); break;
                 case "type": break;
                 case "reifiedLiteral": break;
-                case "declaringAssembly": break;
                 case "suspendFnTypePre": break;
                 case "kotlinClassifierRef": break;
                 case "definitionToken": break;
@@ -3941,7 +3940,6 @@ internal static class BirGraphDom
         {
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             ReifiedLiteral = Field<bool>(fields, "reifiedLiteral", value => value!.GetValue<bool>()),
-            DeclaringAssembly = Field<string>(fields, "declaringAssembly", value => value!.GetValue<string>()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             KotlinClassifierRef = Field<bool>(fields, "kotlinClassifierRef", value => value!.GetValue<bool>()),
             DefinitionToken = Field<bool>(fields, "definitionToken", value => value!.GetValue<bool>()),

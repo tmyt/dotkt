@@ -23,7 +23,6 @@ def bare(value):
 def fqn(name):
     return {"t": "fqn", "name": name}
 
-
 owners = {"NativeOverloadIdentity.ISlot`1", "NativeOverloadIdentity.IReverseSlot`1"}
 bir_path, cir_path = sys.argv[1:]
 with open(bir_path, encoding="utf-8") as stream:

@@ -77,12 +77,13 @@ static partial class DeclarationIdentityBinding
                     return node;
             }
             var consumeIdentity = !deferUnknown && !preserveForScalarResolution;
+            TypeNode.Fqn SelectedOwner() => refs.SelectedReferenceMemberOwner(id) ?? new TypeNode.Fqn(plan.Owner);
             if (node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) && node.ApplicationTypeArguments.OrEmpty().Length != 0)
                 node.SelectedGenericCallable = id;
             switch (node)
             {
                 case BirCallStatic call:
-                    call.Method = plan.Name; call.Owner = new TypeNode.Fqn(plan.Owner); call.CalleeOwner = new TypeNode.Fqn(plan.Owner);
+                    call.Method = plan.Name; call.Owner = SelectedOwner(); call.CalleeOwner = SelectedOwner();
                     call.Prop = default; call.DeclarationReferencedFactory = default;
                     if (consumeIdentity) call.DeclarationId = default;
                     break;
@@ -95,7 +96,7 @@ static partial class DeclarationIdentityBinding
                     if (consumeIdentity) call.DeclarationId = default;
                     break;
                 case BirNewDelegate call:
-                    call.Method = plan.Name; call.CalleeOwner = new TypeNode.Fqn(plan.Owner);
+                    call.Method = plan.Name; call.CalleeOwner = SelectedOwner();
                     if (consumeIdentity) call.DeclarationId = default;
                     break;
                 case BirNewBoundDelegate call:

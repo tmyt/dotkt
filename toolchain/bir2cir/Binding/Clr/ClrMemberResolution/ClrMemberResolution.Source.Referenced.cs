@@ -96,6 +96,17 @@ static partial class ClrMemberResolution
         if (plan.Signature == null) return;
         var signature = plan.Signature.Select(BirGraphValue.CopyType).ToArray();
         var reference = BirMemberReference.FromPhysical(plan.Reference);
+        OptionalField<TypeNode> RetainCarrierResultScope(OptionalField<TypeNode> current)
+        {
+            // The call can still request a different logical result. Only an
+            // existing stamp for this same physical carrier inherits its scope.
+            if (current.OrDefault() is TypeNode.Fqn { Args: null, DeclarationAssembly: null } stamp
+                && plan.Reference.ReturnType is TypeNode.Fqn { Args: null, Assembly: not null } result
+                && stamp.Name == result.Name && !bindingLocalTypes.Contains(stamp.Name)
+                && bindingReferences.IsExistentialPhysicalOwner(result))
+                return BirGraphValue.CopyType(result);
+            return current;
+        }
         var declared = ResolvedMethodTypeParameters(plan.Declaration, node.ApplicationTypeArguments.OrEmpty().Length);
         var parameters = declared == null ? default(OptionalField<BirTypeParameter[]>)
             : OptionalField<BirTypeParameter[]>.Of(declared.Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray());
@@ -105,6 +116,7 @@ static partial class ClrMemberResolution
                 if (call.NativeMethodKey.HasValue) { MarkFunctionParameters(call, call.Sig.OrDefault()); call.NativeMethodKey = default; }
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
+                call.Ret = RetainCarrierResultScope(call.Ret);
                 if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
@@ -112,6 +124,7 @@ static partial class ClrMemberResolution
                 if (call.NativeMethodKey.HasValue) { MarkFunctionParameters(call, call.Sig.OrDefault()); call.NativeMethodKey = default; }
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
+                call.Ret = RetainCarrierResultScope(call.Ret);
                 if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;

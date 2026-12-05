@@ -71,7 +71,7 @@ static partial class NullableRepresentationMaterialization
                 if (type is not TypeNode.Fqn { Args.Length: > 0 } f || !f.Args.Any(t => t is TypeNode.Tv)) return;
                 if (!types.TryGetValue(f.Name, out var rows))
                     types[f.Name] = rows = references?.NullableTypeFrames.ContainsKey(f.Name) == true
-                        ? references.PhysicalOwnerTypeParametersInPhysicalFrame(f.Name, nativeNames: true) : null;
+                        ? references.SelectedOwnerTypeParametersInPhysicalFrame(f, nativeNames: true) : null;
                 if (rows?.Length != f.Args.Length) return;
                 var args = order.DeclarationArguments(f);
                 Connect(args, rows, args, []);

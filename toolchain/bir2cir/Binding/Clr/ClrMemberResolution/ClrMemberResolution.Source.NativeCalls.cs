@@ -17,7 +17,8 @@ static partial class ClrMemberResolution
         {
             case BirNew construction:
                 if (construction.Type.OrDefault() is TypeNode.Fqn referenced
-                    && !bindingLocalTypes.Contains(referenced.Name) && ResolveOwnerType(referenced, refs: bindingReferences) != null)
+                    && (referenced.DeclarationAssembly != null || !bindingLocalTypes.Contains(referenced.Name))
+                    && ResolveOwnerType(referenced, refs: bindingReferences) != null)
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, referenced, construction.ArgTypes.OrDefault(),
                         construction.Args.OrDefault(), construction.MemberSignature.OrDefault(),
                         construction.ConstructorDeclarationId.OrDefault(), construction.ConstructorNativeKey.OrDefault(), metadataBuild);

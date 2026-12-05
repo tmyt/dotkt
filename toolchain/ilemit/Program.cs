@@ -210,6 +210,7 @@ sealed partial class Emitter
     // representation associations. CompleteMetadata selectively filters compile-time-only carriers in runtime builds
     // while retaining user annotations. ilemit stamps the supplied CIR attrs without build-mode metadata policy.
     readonly Dictionary<string, TypeInfo> _types = new();
+    readonly Dictionary<string, TypeInfo> _emittedMetadataTypes = new(StringComparer.Ordinal);
     ModuleBuilder _mod;
 
     // Crash localizer: Reflection.Emit can hard-CRASH the process (access violation, 0xC0000005) — uncatchable — on a
@@ -274,6 +275,7 @@ sealed partial class Emitter
         string portablePdbPath = null, bool deterministic = false)
     {
         _outDir = outDir; _asmName = asmName; _target = target;
+        NativeSignatures = new(nominal: NativeSignatureLeaf);
         _targetFrameworkMoniker = string.IsNullOrWhiteSpace(targetFrameworkMoniker) ? null : targetFrameworkMoniker;
         _targetPlatform = string.IsNullOrWhiteSpace(targetPlatform) ? null : targetPlatform;
         _supportedOsPlatform = string.IsNullOrWhiteSpace(supportedOsPlatform) ? null : supportedOsPlatform;

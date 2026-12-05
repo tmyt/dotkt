@@ -306,7 +306,7 @@ static partial class TypedPhysicalValueCoercion
             {
                 var signature = ConstructorParameterTypes(constructor);
                 var selected = constructor.BaseCtorRef.OrDefault();
-                bool foreign = IsForeignOwner(selected?.DeclaringType.OrDefault(), index);
+                bool foreign = IsForeignMember(selected, index);
                 CoerceVector(arguments, signature, scope, index, constructor.DelegationSig.OrDefault(), nativeExport: foreign);
                 if (foreign &&
                     StageNativeArrayOperands(constructor, selected, arguments, signature, scope, index, foreign: true) is { } preamble)
@@ -421,7 +421,7 @@ static partial class TypedPhysicalValueCoercion
         TypeNode[] selected = null, BirGraphValue nativeCall = null, bool nativeExport = false)
     {
         if (values == null || targets == null || values.Length != targets.Length) return;
-        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignOwner(Member(nativeCall)?.DeclaringType.OrDefault(), index));
+        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignMember(Member(nativeCall), index));
         for (var i = 0; i < values.Length; i++) values[i] = CoerceExpression(values[i], targets[i], scope, index,
             nativeCall?.NativeFunctionParameters?[i] is {} function
                 ? Close(function, OwnerArgs(Member(nativeCall)), MethodArgs(nativeCall))
@@ -971,7 +971,7 @@ static partial class TypedPhysicalValueCoercion
         if (call is not (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance or
             BirGenericStatic or BirGenericInstance or BirNew or BirNewClr)) return result;
         var member = Member(call);
-        var foreign = call.SourceClrBoundary || call is BirNew && IsForeignOwner(member?.DeclaringType.OrDefault(), index);
+        var foreign = call.SourceClrBoundary || call is BirNew && IsForeignMember(member, index);
         var kotlin = !foreign && call is BirCallStatic or BirCallInstance or BirConstrainedCall;
         if (!kotlin && !foreign && call is not (BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance or BirNewClr)) return result;
         var operands = Arguments(call);
@@ -984,7 +984,14 @@ static partial class TypedPhysicalValueCoercion
     }
 
     static bool IsForeignOwner(TypeNode type, Index index) => type is TypeNode.Fqn owner &&
-        index.References?.ResolveForeignProjectionType(owner.Name, owner.Args) != null;
+        index.References?.ResolveForeignProjectionType(owner) != null;
+
+    static bool IsForeignMember(BirMemberReference member, Index index)
+    {
+        if (member?.DeclaringType.OrDefault() is not TypeNode.Fqn owner || index.References is not { } refs) return false;
+        var type = refs.ResolveRefTypeIn(owner.Name, member.Assembly.OrDefault());
+        return type != null && !ReferenceMetadataReader.IsDotKtEmittedAssembly(type.Assembly);
+    }
 
     static bool ProjectedArrayOperand(TypeNode type) =>
         type != null && SignatureValueTypes.Of(type) is TypeNode.Array { Elem: TypeNode.Fqn { Args.Length: > 0 } };
@@ -1312,7 +1319,7 @@ static partial class TypedPhysicalValueCoercion
         {
             var target = FieldTarget(node, scope, index);
             var selected = Signature(node)?.LastOrDefault();
-            var foreign = IsForeignOwner(Member(node)?.DeclaringType.OrDefault(), index);
+            var foreign = IsForeignMember(Member(node), index);
             if (foreign && value.HasValue && Underlying(target) is TypeNode.Fqn physical &&
                 ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } function)
             {

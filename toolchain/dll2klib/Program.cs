@@ -1677,8 +1677,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         if ((_hiddenAnnotationDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
         var binding = ClrExternalAnnotation(names, handle);
-        if (!kotlinAbi && def.GetGenericParameters().Count != 0 && _md.IsAssembly)
-            AddStringAnnotationArgument(binding, names, "declaringAssembly", AssemblySimpleName(_md));
+        if (_md.IsAssembly)
+            AddStringAnnotationArgument(binding, names, kotlinAbi ? "kotlinAssembly" : "declaringAssembly", AssemblySimpleName(_md));
         result.ClassAnnotation.Add(binding);
         if (isAnnotation)
             result.ClassAnnotation.Add(KotlinMarkerAnnotations(handle, names));

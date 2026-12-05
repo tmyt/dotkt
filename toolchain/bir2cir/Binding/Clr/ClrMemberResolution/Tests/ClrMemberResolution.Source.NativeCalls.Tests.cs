@@ -94,7 +94,8 @@ static partial class ClrMemberResolution
                 && empty._resolvedMethodTypeParams.Value.Length == 1 && !empty.ResolvedMemberParams.IsPresent,
                 "generic static selection closed the open MethodDef or lost its actual generic facts");
             Need(convert.MemberRef.Value.ParameterTypes.Value[0] is TypeNode.Fqn { Name: "System.Converter`2", Args: [TypeNode.Tv { Scope: "type", I: 0 }, TypeNode.Tv { Scope: "method", I: 0 }] }
-                && convert.ResolvedMemberReturn.Value is TypeNode.Fqn { Name: "System.Collections.Generic.List", Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
+                && convert.ResolvedMemberReturn.Value is TypeNode.Fqn { Name: "System.Collections.Generic.List`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }] } returnedList
+                && returnedList.Assembly == typeof(List<>).Assembly.GetName().Name
                 && convert.ReceiverMode.Value == "value" && convert.Dispatch.Value == Dispatch(convertDeclaration, ResolveOwnerType(listOwner, refs: references), false)
                 && ReferenceEquals(convert.Recv.Value, convertReceiver) && ReferenceEquals(convert.Args.Value, convertArguments)
                 && !convert.ResolvedMemberParams.IsPresent && convert._resolvedMethodTypeParams.Value.Length == 1,
@@ -138,6 +139,7 @@ static partial class ClrMemberResolution
                 // covered by the stdlib-backed emitted metadata regression.
                 var expectedInteger = sourceInteger;
                 var expectedCallback = new TypeNode.Fqn("System.Func`1", new TypeNode[] { expectedInteger });
+                var selectedCallback = expectedCallback with { Assembly = typeof(Func<>).Assembly.GetName().Name };
                 var callback = new BirNewClosure { ClosureType = new TypeNode.Fqn("MetadataCallback"), Method = "invoke",
                     Captures = Array.Empty<IBirExpression>(), FuncType = new TypeNode.Fn(false, sourceInteger, Array.Empty<TypeNode>()) };
                 var callbackArguments = new IBirExpression[] { callback };
@@ -148,8 +150,8 @@ static partial class ClrMemberResolution
                     Methods = new[] { new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(), Ret = unit,
                         Body = new IBirStatement[] { Evaluate(lazy) } } } };
                 Apply(callbackFile, references, localTypes, metadata);
-                Need(callback.DotktDelegateSlot.Value == expectedCallback,
-                    $"selected constructor slot crossed the wrong metadata/runtime frame (metadata={metadata}, actual={TypeNode.ToJson(callback.DotktDelegateSlot.Value)}, expected={TypeNode.ToJson(expectedCallback)})");
+                Need(callback.DotktDelegateSlot.Value == selectedCallback,
+                    $"selected constructor slot crossed the wrong metadata/runtime frame (metadata={metadata}, actual={TypeNode.ToJson(callback.DotktDelegateSlot.Value)}, expected={TypeNode.ToJson(selectedCallback)})");
                 MaterializeDelegateSlots(new PhysicalDelegateDeclarations(), callbackFile, references, localTypes, metadataBuild: metadata);
                 var function = BirTypeLowering.LowerPhysicalType(callback.FuncType.Value, references.Aliases, references.IsValueType,
                     references.PhysicalTypeNames, false, localTypes, refBuild: metadata, nullableFrames: references.NullableTypeFrames);

@@ -29,7 +29,7 @@ static partial class ForeignStarProjectionBinding
         var invocation = SourceCall(returnsVoid ? "starProjectionInvokeStaticHelperUnit" : "starProjectionInvokeStaticHelper",
             new TypeNode[] { Type, Int, String, new TypeNode.Array(String), new TypeNode.Array(Type), Int, new TypeNode.Array(AnyN) },
             returnsVoid ? new TypeNode.Fqn("kotlin.Unit") : AnyN,
-            SourceClassRef(new TypeNode.Fqn(declaringOwner.FullName)), SourceInteger(declaration.MetadataToken),
+            SourceClassRef(ReferenceMetadataIndex.ClrDefinitionType(declaringOwner)), SourceInteger(declaration.MetadataToken),
             SourceText(declaration.Name),
             SourceArray(String, declaration.GetParameters().Select(parameter =>
                 SourceText(ReferenceMetadataIndex.ForeignStarRuntimeTypeKey(parameter.ParameterType)))),

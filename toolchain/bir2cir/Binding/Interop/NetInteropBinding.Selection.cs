@@ -23,7 +23,7 @@ static partial class NetInteropBinding
     // stays in the owning adapter; late users share the reflection helpers.
     static CallSelection SelectCall(ReferenceMetadataIndex refs, TypeNode ownerType, string method, bool staticCall,
         bool companionCall, string property, string visibility, int argumentCount, bool generic,
-        IReadOnlyList<TypeNode> declarationArgs, IReadOnlyList<TypeNode> comparableSignature)
+        IReadOnlyList<TypeNode> declarationArgs, IReadOnlyList<TypeNode> comparableSignature, string declarationIdentity)
     {
         var owner = UnwrapFqn(ownerType);
         if (owner == null) return null;
@@ -31,13 +31,14 @@ static partial class NetInteropBinding
         var physicalOwner = ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name);
         var reflectedOwner = refs.TryCompanionMetadataCarrier(bare, out var metadataCarrier) ? metadataCarrier : physicalOwner;
         bool? companionStatic = companionCall && refs.TryCompanionIsStatic(bare, out var resolvedStatic) ? resolvedStatic : null;
-        var native = refs.ResolveNetType(physicalOwner, owner.Args?.Length ?? 0);
-        if (native == null && method == "invoke" && refs.IsClrDelegate(owner))
+        var selected = refs.SelectedCallOwner(declarationIdentity, owner);
+        var native = selected == null ? refs.ResolveNetType(owner) : null;
+        if (selected == null && native == null && method == "invoke" && refs.IsClrDelegate(owner))
             native = ClrMemberResolution.ResolveOwnerType(owner, refs);
-        Type emitted = null;
-        if (native == null && companionStatic != null)
+        Type emitted = selected ?? (owner.KotlinAssembly != null ? refs.ResolveSelectedType(owner) : null);
+        if (emitted == null && native == null && companionStatic != null)
             emitted = refs.ResolveCompanionMetadataCarrier(bare, owner.Args?.Length ?? 0);
-        else if (native == null && refs.HasDotKtOwner(bare))
+        else if (emitted == null && native == null && refs.HasDotKtOwner(bare))
             emitted = refs.ResolveRefType(reflectedOwner, owner.Args?.Length ?? 0);
         if (companionCall && companionStatic == null && method != null && refs.HasDotKtOwner(bare)
             && refs.TryKotlinRichEnumStaticApi(bare, method, declarationArgs.Count, out var enumApi, out var enumMethod))
@@ -68,7 +69,7 @@ static partial class NetInteropBinding
             { method = accessor; clearProperty = true; }
             return new(isStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, isStatic, NativeCallKind.Restricted, clearProperty);
         }
-        if (property == "get" && method != null && refs.TryClrEventIsStatic(physicalOwner, method, out var eventStatic))
+        if (property == "get" && method != null && refs.TryClrEventIsStatic(owner, method, out var eventStatic))
             return new(eventStatic ? CloseStaticOwner(ownerType, native) : ownerType, native, method, eventStatic, NativeCallKind.Event);
         if (isStatic) ownerType = CloseStaticOwner(ownerType, native);
         if (generic) return new(ownerType, native, method, isStatic, NativeCallKind.Generic);
@@ -103,7 +104,7 @@ static partial class NetInteropBinding
         var physicalOwner = ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name);
         bool? companionStatic = companionCall && refs.TryCompanionIsStatic(bare, out var resolvedStatic) ? resolvedStatic : null;
         var native = companionStatic != null ? refs.ResolveRefType(physicalOwner, owner.Args?.Length ?? 0)
-            : refs.ResolveNetType(physicalOwner, owner.Args?.Length ?? 0);
+            : refs.ResolveNetType(owner);
         if (native == null && method == "invoke" && refs.IsClrDelegate(owner)) native = ClrMemberResolution.ResolveOwnerType(owner, refs);
         if (companionCall && companionStatic == null)
         {
@@ -147,8 +148,8 @@ static partial class NetInteropBinding
     {
         if (type is not TypeNode.Fqn owner) return null;
         var arity = owner.Args?.Length ?? 0;
-        var physical = refs.ExactReflectedOwner(owner.Name, arity);
-        var native = refs.ResolveNetType(physical, arity);
-        return native == null ? null : CloseStaticOwner(new TypeNode.Fqn(physical, owner.Args), native);
+        var physical = owner.Assembly != null ? owner : owner with { Name = refs.ExactReflectedOwner(owner.Name, arity) };
+        var native = refs.ResolveNetType(physical);
+        return native == null ? null : CloseStaticOwner(physical, native);
     }
 }

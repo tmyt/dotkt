@@ -86,7 +86,7 @@ static partial class PhysicalValueCoercion
         null => null,
         TypeNode.Tv { Scope: "type" } tv when ownerArgs != null && tv.I >= 0 && tv.I < ownerArgs.Length => ownerArgs[tv.I],
         TypeNode.Tv { Scope: "method" } tv when methodArgs != null && tv.I >= 0 && tv.I < methodArgs.Length => methodArgs[tv.I],
-        TypeNode.Fqn f when f.Args is not null => new TypeNode.Fqn(f.Name, f.Args.Select(a => Close(a, ownerArgs, methodArgs)).ToArray()),
+        TypeNode.Fqn f when f.Args is not null => f with { Args = f.Args.Select(a => Close(a, ownerArgs, methodArgs)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(Close(n.Of, ownerArgs, methodArgs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(Close(o.Of, ownerArgs, methodArgs)),
         TypeNode.Array a => new TypeNode.Array(Close(a.Elem, ownerArgs, methodArgs), a.Rank, a.SzArray),

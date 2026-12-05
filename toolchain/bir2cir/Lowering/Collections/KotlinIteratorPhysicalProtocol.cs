@@ -19,7 +19,7 @@ static class KotlinIteratorPhysicalProtocol
     {
         var (owner, name, signature, physicalReturn) = Plan(refs, member, element);
         var call = new BirCallInstance {
-            OwnerType = new TypeNode.Fqn(owner), Virtual = true,
+            OwnerType = BirGraphValue.CopyType(owner), Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(receiver), Method = name,
             Sig = signature.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(physicalReturn),
             Args = Array.Empty<IBirExpression>(),
@@ -31,13 +31,21 @@ static class KotlinIteratorPhysicalProtocol
         };
     }
 
-    static (string Owner, string Name, TypeNode[] Signature, TypeNode Return) Plan(
+    static (TypeNode.Fqn Owner, string Name, TypeNode[] Signature, TypeNode Return) Plan(
         ReferenceMetadataIndex refs, string member, TypeNode element)
     {
         if (!refs.TryStarProjectionMember(new TypeNode.Fqn(Iterator, new[] { element }), member,
                 null, 0, Array.Empty<TypeNode>(), 0, null, out var owner, out var name,
                 out var signature, out _, out var physicalReturn, out _))
             throw new InvalidOperationException($"Iterator member {member} has no existential physical slot");
+        // This bridge authors physical calls after source member selection.
+        // The selected carrier is already the concrete TypeDef; link it in
+        // the runtime scope even during the stdlib's own runtime build.
+        if (owner.KotlinAssembly != null)
+            owner = owner with {
+                Assembly = DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(owner.KotlinAssembly),
+                KotlinAssembly = null,
+            };
         return (owner, name, signature, physicalReturn);
     }
 }

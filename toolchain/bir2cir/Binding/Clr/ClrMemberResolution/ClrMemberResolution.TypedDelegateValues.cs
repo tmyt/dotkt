@@ -45,7 +45,7 @@ static partial class ClrMemberResolution
         }
         var plan = ReturnedFunctionPlan(references, result, natural, target, ordinaryResult);
         if (plan != null && !nativeSource) return plan;
-        return (plan ?? BoxedDelegateAdapterPlan(natural, target)) with {
+        return (plan ?? BoxedDelegateAdapterPlan(natural, target, references)) with {
             PublishReturn = !nativeSource && TypedPhysicalValueCoercion.MayHoldArray(target.Ret, references)
                 && TypedPhysicalValueCoercion.MayHoldArray(natural.Ret, references),
             PublishArguments = nativeSource && natural.DelegateParams.Any(t => TypedPhysicalValueCoercion.MayHoldArray(t, references)) };

@@ -155,8 +155,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 if (propertyName == null && refs != null && loweredDescriptorOwner != null
                     && loweredDescriptorOwner.Name != spec.Name
-                    && refs.ResolveNetType(loweredDescriptorOwner.Name,
-                        loweredDescriptorOwner.Args?.Length ?? 0) is { IsInterface: true }
+                    && refs.ResolveNetType(loweredDescriptorOwner) is { IsInterface: true }
                     && aliasedPhysicalMember != null)
                 {
                     var comparableParams = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(
@@ -288,7 +287,7 @@ static partial class KotlinOverrideSlotBridge
                 // the same carrier. A fake override on an intermediate type is not a MethodDef.
                 if (phase == Phase.DeclarationMoves && !supIsInterface && o.Row != null && !refs.HasDotKtOwner(owner.Name)
                     && !o.Row.ProjectedNativeBase.Selected && (accessorKind != null || FBoundStarProjectionErasure.ContainsExistentialProjection(owner))
-                    && refs.ResolveNetType(owner.Name, owner.Args?.Length ?? 0) is { IsInterface: false } open)
+                    && refs.ResolveNetType(owner) is { IsInterface: false } open)
                     o.Row.ProjectedNativeBase = (true, accessorKind == null
                         ? refs.SelectProjectedNativeBase(open, member, o.Row.NativeMethodKey.OrDefault())
                         : refs.SelectNativePropertyOverride(open, owner, member, accessorKind, ps.Select(p => p.Type).ToArray()));
@@ -318,7 +317,7 @@ static partial class KotlinOverrideSlotBridge
                         typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
                     var reached = refs.ResolveNetType(spec.Name, supArgs.Length);
                     if (nativeDeclaration == null || reached == null
-                        || reached != refs.ResolveNetType(nativeDeclaration.Name, nativeDeclaration.Args?.Length ?? 0))
+                        || reached != refs.ResolveNetType(nativeDeclaration))
                         continue;
                     selectedSlotSpec = owner;
                     sameNativeDeclaration = true;
@@ -590,7 +589,7 @@ static partial class KotlinOverrideSlotBridge
                         selectedDescriptorOwner, refs.Aliases, isValue, refs.PhysicalTypeNames,
                         typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
                     if (loweredOwner != null
-                        && refs.ResolveNetType(loweredOwner.Name, loweredOwner.Args?.Length ?? 0)
+                        && refs.ResolveNetType(loweredOwner)
                             is { IsInterface: true })
                     {
                         var usesSelectionFrame = selectionOwnerArgs != null

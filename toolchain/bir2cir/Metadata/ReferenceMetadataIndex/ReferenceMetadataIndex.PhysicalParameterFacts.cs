@@ -5,7 +5,7 @@ using DotKt.Bir.Lowering;
 sealed partial class ReferenceMetadataIndex
 {
     internal bool IsInvariantForeignConstruction(TypeNode.Fqn type) =>
-        ResolveForeignProjectionType(type.Name, type.Args) is { IsGenericTypeDefinition: true } definition
+        ResolveForeignProjectionType(type) is { IsGenericTypeDefinition: true } definition
         && definition.GetGenericArguments().All(p =>
             (p.GenericParameterAttributes & System.Reflection.GenericParameterAttributes.VarianceMask) == 0)
         && type.Args?.Any(arg => arg is TypeNode.Projection or TypeNode.Star) != true;
@@ -35,6 +35,11 @@ sealed partial class ReferenceMetadataIndex
     internal BirTypeParameter[] PhysicalOwnerTypeParametersInPhysicalFrame(string owner, bool nativeNames = false)
         => PhysicalOwnerForParameterFacts(owner) is { } type
             ? type.GetGenericArguments().Select(p => GenericParamDeclaration(p, nativeNames)).ToArray() : null;
+
+    internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner, bool nativeNames = false)
+        => owner.DeclarationAssembly == null ? PhysicalOwnerTypeParametersInPhysicalFrame(owner.Name, nativeNames)
+            : ResolveSelectedType(owner).GetGenericArguments()
+                .Select(p => GenericParamDeclaration(p, nativeNames)).ToArray();
 
     // The identity selects an exact reference MethodDef token, then the existing
     // twin resolver selects its shipped declaration. Do not reuse the owner's

@@ -83,7 +83,7 @@ static partial class RoundtripMetadata
 
         Type Referenced(TypeNode.Fqn nominal) => nominal.Assembly != null
             ? references?.ResolveRefTypeIn(nominal.Name, nominal.Assembly)
-            : references?.ResolveRefType(nominal.Name, nominal.Args?.Length ?? 0);
+            : references?.ResolveRefType(nominal);
 
         bool HasClrNull(TypeNode type) => type switch
         {

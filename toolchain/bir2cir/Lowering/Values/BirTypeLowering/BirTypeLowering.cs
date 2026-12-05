@@ -385,9 +385,10 @@ static partial class BirTypeLowering
     {
         switch (t)
         {
-            case TypeNode.Fqn { Assembly: not null }:
-                // A selected native signature leaf already names its physical declaration.
-                return t;
+            case TypeNode.Fqn { Assembly: not null } selected:
+                // The head has already been selected; its application arguments still need physical lowering.
+                return selected with { Classifier = null,
+                    Args = selected.Args?.Select(a => LowerType(a, context, force, typeArg: true)).ToArray() };
             case TypeNode.Fqn f:
                 {
                     if (TryLowerNativeSignature(f, context, force, typeArg, out var native)) return native;
@@ -424,9 +425,12 @@ static partial class BirTypeLowering
                     // The reference build keeps Kotlin type semantics verbatim, but CIR must still name an external
                     // DotKt TypeDef by its exact CLR metadata identity. This matters for nested types under generic owners:
                     // `Outer.Nested` physically lives at `Outer`1+Nested` even when Nested itself declares no arguments.
+                    var origin = f.KotlinAssembly;
                     if (!force && context.RefBuild)
-                        return new TypeNode.Fqn(PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),
-                            f.Args?.Select(a => LowerType(a, context, force: false, typeArg: true)).ToArray());
+                        return new TypeNode.Fqn(origin != null ? f.Name : PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),
+                            f.Args?.Select(a => LowerType(a, context, force: false, typeArg: true)).ToArray()) {
+                            Assembly = origin,
+                        };
                     // PhysicalHead selects the common value view for Kotlin enum bases after lowering arguments.
                     var methodSlotCarrier = f.Args != null && InterfaceMethodSlotCarriers.Contains(f.Name);
                     var loweredArgs = f.Args?.Select(a => LowerType(a, context, force,
@@ -443,8 +447,14 @@ static partial class BirTypeLowering
                         // build, which has no ref.dll to read.
                         if (force && KotlinAllToClr.TryGetValue(f.Name, out var clr)) return new TypeNode.Fqn(clr);
                     }
-                    return PhysicalHead(f.Name, AliasBcl(f.Name, context), loweredArgs,
-                        context.NullableFrames, context.PhysicalNames, context.LocalNames);
+                    var alias = AliasBcl(f.Name, context);
+                    var head = PhysicalHead(f.Name, alias, loweredArgs, context.NullableFrames,
+                        origin == null ? context.PhysicalNames : null, context.LocalNames);
+                    // A Kotlin declaration can have a different CLR representation.
+                    // Its origin is the link scope only when we retain that declaration.
+                    return origin != null && alias == null && head is TypeNode.Fqn nominal && nominal.Name == f.Name
+                        ? nominal with { Assembly = DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin) }
+                        : head;
                 }
             case TypeNode.Tv:
                 return t;   // scope+i preserved; ilemit maps scope:"type"->!i / scope:"method"->!!i
@@ -616,7 +626,7 @@ static partial class BirTypeLowering
 
     internal static TypeNode CanonicalPhysicalSlotType(TypeNode type) => type switch
     {
-        TypeNode.Fqn { Args: null } f => new TypeNode.Fqn(f.Name switch
+        TypeNode.Fqn { Args: null } f => f with { Name = f.Name switch
         {
             "void" => "System.Void",
             "int" => "System.Int32",
@@ -634,11 +644,10 @@ static partial class BirTypeLowering
             "byte" => "System.Byte",
             "ushort" => "System.UInt16",
             _ => f.Name,
-        }),
-        TypeNode.Fqn { Name: "System.Nullable" or "System.Nullable`1", Args: [var value] } =>
+        } },
+        TypeNode.Fqn { DeclarationAssembly: null, Name: "System.Nullable" or "System.Nullable`1", Args: [var value] } =>
             new TypeNode.Nullable(CanonicalPhysicalSlotType(value)),
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(
-            f.Name, args.Select(CanonicalPhysicalSlotType).ToArray()),
+        TypeNode.Fqn { Args: { } args } f => f with { Args = args.Select(CanonicalPhysicalSlotType).ToArray() },
         TypeNode.Array a => new TypeNode.Array(
             CanonicalPhysicalSlotType(a.Elem), a.Rank, a.SzArray),
         TypeNode.Nullable n => new TypeNode.Nullable(CanonicalPhysicalSlotType(n.Of)),

@@ -101,7 +101,7 @@ static partial class UncheckedGenericCastReturnErasure
         TypeNode.Tv { Scope: "type" } tv when tv.I < ownerArgs.Length => ownerArgs[tv.I],
         TypeNode.Tv { Scope: "method" } tv when tv.I < methodArgs.Length => methodArgs[tv.I],
         TypeNode.Fqn { Args: { } args } f =>
-            new TypeNode.Fqn(f.Name, args.Select(a => Substitute(a, ownerArgs, methodArgs)).ToArray()),
+            f with { Args = args.Select(a => Substitute(a, ownerArgs, methodArgs)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(Substitute(n.Of, ownerArgs, methodArgs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(Substitute(o.Of, ownerArgs, methodArgs)),
         TypeNode.Array a => new TypeNode.Array(Substitute(a.Elem, ownerArgs, methodArgs)),

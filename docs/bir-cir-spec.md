@@ -1000,9 +1000,29 @@ that structure: constructed owners are decomposed as `Fqn.Name` plus `Fqn.Args`,
 structural `TypeKey` / `SignatureKey` values. ilemit may render a `TypeNode` one-way into a private dictionary key,
 but no reader parses such a key back into a type and no owner name is scanned for embedded generic arguments.
 
+In BIR, a selected native declaration carries its reference scope in
+`fqn.assembly`. An imported Kotlin declaration instead carries
+`fqn.kotlinAssembly` alongside its exact metadata name. Kotlin's classifier
+path is a separate fact: it does not identify which library supplied the
+declaration. The Kotlin origin must survive substitution and inheritance
+projection but does not select an ABI or appear in a physical CIR slot.
+bir2cir selects the physical representation and declaring owner, then
+writes its link scope to `fqn.assembly`. Selecting a distinct alias or
+carrier uses that declaration's scope, not the originating classifier's by
+default. Receiver, signature and result operands use the same selected
+declaration facts as their related member reference. A member reference
+stores the scope of its own declaring head beside the head, not twice in it.
+ilemit links a scope naming the output assembly directly to its emitted
+TypeDef. For external scopes it follows normal CLR type forwarding; the
+copy-local set cannot give an unrelated type priority over a selected one.
+The external `memberRef` form does not name an output MethodDef or FieldDef;
+those members use the compiler's local definition linkage.
+An unscoped ECMA primitive names the target core primitive. A scoped nominal
+TypeRef is distinct even if it uses the same spelling as a primitive.
+
 Also NOTE — the bare-FQN + CLR-shorthand string LEAF resolver inside ilemit
 (`MapType(string)`'s `_ =>` FQN/shorthand switch + `TryMapEmittedType`) is the primary resolver for every
-structured `fqn` node's bare `name` (reached via `MapType(fqn.Name)`). It is an internal identity resolver,
+unscoped `fqn` node's bare `name` (reached via `MapType(fqn.Name)`). It is an internal identity resolver,
 not a serialized type-token reader.
 
 ### 2.3 `@ClrProperty(access:Int)` bitmask → structured flags (no encoded int)

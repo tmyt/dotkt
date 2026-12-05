@@ -152,7 +152,7 @@ static partial class GenericDelegateInstantiation
             case TypeNode.Tv { Scope: "type" } tv when ownerArgs != null && tv.I >= 0 && tv.I < ownerArgs.Length:
                 return ownerArgs[tv.I];
             case TypeNode.Fqn { Args: { Length: > 0 } } f:
-                return new TypeNode.Fqn(f.Name, f.Args.Select(a => SubstTypeVars(a, ownerArgs)).ToArray());
+                return f with { Args = f.Args.Select(a => SubstTypeVars(a, ownerArgs)).ToArray() };
             case TypeNode.Nullable n: return new TypeNode.Nullable(SubstTypeVars(n.Of, ownerArgs));
             case TypeNode.Oblivious ob: return new TypeNode.Oblivious(SubstTypeVars(ob.Of, ownerArgs));
             case TypeNode.Array a: return new TypeNode.Array(SubstTypeVars(a.Elem, ownerArgs));

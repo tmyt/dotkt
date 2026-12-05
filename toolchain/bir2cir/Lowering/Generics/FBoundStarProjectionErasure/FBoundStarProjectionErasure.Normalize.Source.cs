@@ -16,14 +16,15 @@ static partial class FBoundStarProjectionErasure
                     physicalArray.Elem);
             return StripProjectionShell(logical) is TypeNode.Fqn source
                 && StripProjectionShell(physical) is TypeNode.Fqn target
-                && (state.Owners.TryGetValue(source.Name, out var local) && local.ErasedName == target.Name
-                    || state.References.TryExistentialPhysicalOwner(source.Name, out var referenced) && referenced == target.Name);
+                && (source.DeclarationAssembly == null && target.DeclarationAssembly == null
+                    && state.Owners.TryGetValue(source.Name, out var local) && local.ErasedName == target.Name
+                    || state.References.IsReferenceExistentialCarrierOf(source, target));
         }
         bool TryCarrier(TypeNode type, out TypeNode.Fqn result)
         {
             result = StripProjectionShell(type) as TypeNode.Fqn;
-            if (result != null && (state.Carriers.Contains(result.Name)
-                    || state.References.IsExistentialPhysicalOwner(result.Name))) return true;
+            if (result != null && (result.DeclarationAssembly == null && state.Carriers.Contains(result.Name)
+                    || state.References.IsExistentialPhysicalOwner(result))) return true;
             result = null;
             return false;
         }
@@ -111,7 +112,8 @@ static partial class FBoundStarProjectionErasure
         bool CanNormalizeReturn(TypeNode type) => type is TypeNode.Array array
             ? CanNormalizeReturn(array.Elem is TypeNode.Projection projection ? projection.Of : array.Elem)
             : StripProjectionShell(type) is TypeNode.Fqn named
-                && (state.Owners.ContainsKey(named.Name) || state.References.TryExistentialPhysicalOwner(named.Name, out _));
+                && (named.DeclarationAssembly == null && state.Owners.ContainsKey(named.Name)
+                    || state.References.TryReferenceExistentialCarrier(named, out _));
         if (declaration is not BirFunctionDeclaration method || !method.Ret.HasValue
             || SourceNativeSignature(method, state) || !CanNormalizeReturn(method.Ret.Value)) return;
 

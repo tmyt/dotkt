@@ -72,8 +72,9 @@ static partial class KotlinOverrideSlotBridge
             };
             return Core(exact) is TypeNode.Fqn { Args.Length: > 0 } construction
                 && Core(view) is TypeNode.Fqn carrier
-                && (carriers?.TryGetValue(construction.Name, out var local) == true && local == carrier.Name
-                    || References.TryExistentialPhysicalOwner(construction.Name, out var referenced) && referenced == carrier.Name)
+                && (construction.DeclarationAssembly == null && carrier.DeclarationAssembly == null
+                    && carriers?.TryGetValue(construction.Name, out var local) == true && local == carrier.Name
+                    || References.IsReferenceExistentialCarrierOf(construction, carrier))
                 ? construction : null;
         }
         internal bool CarrierSeam(TypeNode left, TypeNode right) =>
@@ -398,7 +399,7 @@ static partial class KotlinOverrideSlotBridge
                 // even when its type arguments and return now use different witnesses.
                 bool selectedAccessor = slot.PropertyAccessor != null && slot.NativeBaseMethod is {} accessor
                     && SupertypeGraph.Reachable(new Def { Base=pendingOwner },defs,refs).Any(edge => !edge.isInterface
-                        && refs.ResolveNetType(edge.spec.Name,edge.spec.Args?.Length ?? 0) == accessor.DeclaringType);
+                        && refs.ResolveNetType(edge.spec) == accessor.DeclaringType);
                 bool PendingOwner(TypeNode pending) => slot.SemanticReturn == null
                     ? ReferenceMetadataIndex.SourceDeclarationDescribesCall(pending,slot.DescriptorSpec)
                     : pending is TypeNode.Fqn pendingSpec && SupertypeGraph.Reachable(new Def { Base=pendingSpec },defs,refs)

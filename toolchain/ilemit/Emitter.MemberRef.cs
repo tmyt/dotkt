@@ -314,6 +314,9 @@ sealed partial class Emitter
     Type OpenOwnerOf(MemberRefNode reference)
     {
         var declaring = (TypeNode.Fqn)reference.DeclaringType;
+        if (string.Equals(reference.Assembly, _asmName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"ilemit: {reference.Describe()} refers to the output assembly; its member must use a local definition link");
         try
         {
             return _target.ResolveType(declaring.Name, reference.Assembly);
@@ -396,7 +399,17 @@ sealed partial class Emitter
         return true;
     }
 
-    readonly NativeSignatureReader NativeSignatures = new();
+    readonly NativeSignatureReader NativeSignatures;
+
+    // Native signatures that reflection cannot express are decoded from the
+    // actual MethodDef/FieldDef. Normalize their nominal leaves in the target
+    // universe, in the same scope-bearing vocabulary as the supplied signature.
+    TypeNode.Fqn NativeSignatureLeaf(string scope, string name)
+    {
+        var assembly = new AssemblyName(scope).Name;
+        var definition = _target.ResolveType(name, assembly);
+        return new TypeNode.Fqn(definition.FullName) { Assembly = definition.Assembly.GetName().Name };
+    }
 
     // The modified reflection view retains modifiers on elements and generic arguments.
     // Its ordinary companion supplies the nominal identity used by target-universe lookup.
@@ -459,6 +472,8 @@ sealed partial class Emitter
                     && TypeRefEquals(nullable.Of, actual.GetGenericArguments()[0], modified?.GetGenericArguments()[0], resolveLeaf);
             case TypeNode.Fqn named:
             {
+                if (named.KotlinAssembly != null)
+                    throw new InvalidOperationException($"Kotlin declaration '{named.Name}' reached a CIR member signature without a physical owner");
                 bool MatchesName(Type target, Func<string, Type> unscoped = null) => named.Assembly == null
                     ? NameEquals(named.Name, target, unscoped) : _target.ResolveType(named.Name, named.Assembly) == target;
                 if (named.Args is { Length: > 0 })

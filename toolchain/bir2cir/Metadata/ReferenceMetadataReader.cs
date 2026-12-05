@@ -407,6 +407,7 @@ static class ReferenceMetadataReader
                                 $"trusted Kotlin existential '{type.FullName}' resolves semantic owner "
                                 + $"'{semantic}'/{existentialArgs.Length} to {declarations.Length} declarations");
                         var physical = ExactPhysicalMetadataName(type);
+                        metadata.ExistentialPhysicalByDefinition.Add(ExactPhysicalMetadataName(declarations[0]), physical);
                         // The logical carrier key is dotted; a TypeRef to a
                         // nested carrier needs its actual arity-bearing owner.
                         metadata.PhysicalTypeBySemanticName[StripGenericArity(DottedFqn(physical))] = physical;
@@ -739,6 +740,7 @@ static class ReferenceMetadataReader
                             SemanticMethodTypeParameters(method, dotKtAuthored, declarationIdentity?.NullableFrame), declarationIdentity?.NullableFrame)
                         {
                             SourceMethodDeclaration = sourceMethod?.SourceDeclaration,
+                            DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             IsFinal = method.IsFinal,
                             ReflectedWitnessIndices = declarationIdentity?.ReflectedWitnessIndices,
                             ValueAdapter = valueMember?.ConstructorArguments[0].Value as string,
@@ -846,6 +848,7 @@ static class ReferenceMetadataReader
                     // the same ParamKey space, so same-arity ctor overloads resolve rather than collide.
                     foreach (var ctor in MetadataDeclaredMembers.Constructors(type).Where(constructor => !constructor.IsStatic))
                     {
+                        var constructorIdentity = dotKtAuthored ? KotlinDeclarationIdentityPayload(ctor)?.Id : null;
                         if (kotlinAbiOwners.Contains(type))
                         {
                             // Constructor signatures imported from Kotlin retain source vocabulary even when the
@@ -859,8 +862,7 @@ static class ReferenceMetadataReader
                         }
                         if (CallableDefaultsOf(ctor, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false)) is Dictionary<int, IBirExpression> cdefaults)
                         {
-                            var identity = dotKtAuthored ? KotlinDeclarationIdentityPayload(ctor)?.Id : null;
-                            AddKotlinDefaults(metadata, ownerFqn, CtorKeyName, ctor.GetParameters(), cdefaults, identity);
+                            AddKotlinDefaults(metadata, ownerFqn, CtorKeyName, ctor.GetParameters(), cdefaults, constructorIdentity);
                             if (exactPhysicalOwner != ownerFqn)
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
                         }
@@ -876,7 +878,10 @@ static class ReferenceMetadataReader
                             ctor.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray(),
                             dotKtAuthored
                                 ? ctor.GetParameters().Select(p => SlotFacts(p)?.Erased).ToArray()
-                                : null));
+                                : null) {
+                            DeclarationId = constructorIdentity,
+                            DeclaringReference = constructorIdentity == null ? null : DeclaringReference.Of(type),
+                        });
                     }
                 }
                 catch (MalformedTrustedStaticCarrierException) { throw; }
@@ -1107,7 +1112,7 @@ static class ReferenceMetadataReader
     sealed record AssemblyProvenance(bool DotKtEmitted);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Assembly, AssemblyProvenance> assemblyProvenance = new();
 
-    static bool IsDotKtEmittedAssembly(Assembly asm) => asm != null
+    internal static bool IsDotKtEmittedAssembly(Assembly asm) => asm != null
         && assemblyProvenance.GetValue(asm, assembly => new AssemblyProvenance(ReadDotKtEmittedAssembly(assembly))).DotKtEmitted;
 
     static bool ReadDotKtEmittedAssembly(Assembly asm)
@@ -1966,7 +1971,7 @@ static class ReferenceMetadataReader
             // emits it one-to-one while returning the declared enum stack type.
             return new BirEnumValue
             {
-                Type = declaredType,
+                Type = ReferenceMetadataIndex.ClrDefinitionType(type),
                 Underlying = underlying.FullName ?? underlying.Name,
                 PhysicalValue = physical,
             };
@@ -2413,7 +2418,7 @@ static class ReferenceMetadataReader
         _ => null,
     };
 
-    static string TypeKind(Type type)
+    internal static string TypeKind(Type type)
     {
         if (type.IsInterface) return "interface";
         if (type.IsEnum) return "enum";
@@ -2427,7 +2432,7 @@ static class ReferenceMetadataReader
     // byref-likes (TypedReference/ArgIterator/RuntimeArgumentHandle) that carry no attribute: MetadataLoadContext is not
     // required to implement it, hence the catch-false — a throw means "unknown", which reads as not byref-like.
     const string ByRefLikeAttrFqn = "System.Runtime.CompilerServices.IsByRefLikeAttribute";
-    static bool IsByRefLikeType(Type type)
+    internal static bool IsByRefLikeType(Type type)
     {
         if (!type.IsValueType) return false;
         try { if (type.GetCustomAttributesData().Any(c => c.AttributeType?.FullName == ByRefLikeAttrFqn)) return true; } catch { }

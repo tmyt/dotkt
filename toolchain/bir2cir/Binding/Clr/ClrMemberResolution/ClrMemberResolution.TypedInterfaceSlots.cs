@@ -101,13 +101,13 @@ static partial class ClrMemberResolution
         if (descriptors.Length == 0) return;
         var slotSets = new Dictionary<string, BirInterfaceSlotSet>(StringComparer.Ordinal);
         var owners = new List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)>();
-        var slotComparer = metadataBuild ? InterfaceSlotTypeComparer.Instance : new InterfaceSlotTypeComparer(refs);
+        var slotComparer = new InterfaceSlotTypeComparer(refs);
         foreach (var group in descriptors.GroupBy(entry => SupertypeGraph.TypeKey(entry.Owner), StringComparer.Ordinal))
         {
             var iface = group.First().Owner;
             // An application's canonical runtime template is not an emitted local
             // declaration when the reference set owns its actual CLR identity.
-            if (definitions.TryGetValue((iface.Name, iface.Args?.Length ?? 0), out var local)
+            if (iface.DeclarationAssembly == null && definitions.TryGetValue((iface.Name, iface.Args?.Length ?? 0), out var local)
                 && (!local.Generated.OrDefault() || !ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(iface.Name)
                     || refs.PhysicalTypeNamed(iface.Name, TypeParameterFrame.Count(local)) == null))
             {
@@ -160,14 +160,17 @@ static partial class ClrMemberResolution
                 var selected = declarations[0];
                 if (selected.Reference.DeclaringType is not TypeNode.Fqn declaringOwner)
                     throw new InvalidOperationException($"bir2cir: interface MethodImpl '{iface.Name}.{member}`{arity}' resolved without a declaring type");
-                descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
-                owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
                 descriptor.Member = selected.Reference.Name;
                 descriptor.Params = selected.Parameters.Select(BirGraphValue.CopyType).ToArray();
                 descriptor.Ret = BirGraphValue.CopyType(selected.Return);
                 var assembly = selected.Reference.Assembly;
                 if (string.IsNullOrEmpty(assembly))
                     throw new InvalidOperationException($"bir2cir: external interface '{declaringOwner.Name}' has no assembly identity");
+                // The memberRef stores the head's assembly beside DeclaringType.
+                // The descriptor and InterfaceImpl carry that head as a TypeRef.
+                declaringOwner = declaringOwner with { Assembly = assembly };
+                descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
+                owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
                 var setKey = assembly + "::" + SupertypeGraph.TypeKey(declaringOwner);
                 if (!slotSets.TryGetValue(setKey, out var set))
                 {
@@ -231,7 +234,8 @@ static partial class ClrMemberResolution
             HashSet<InterfaceCoverageKey> required = null, ReferenceMetadataIndex.MetadataInterfaceOwner selected = null)
         {
             var args = face.Args ?? [];
-            if (external == null && definitions.TryGetValue((face.Name, args.Length), out var local)
+            if (external == null && face.DeclarationAssembly == null
+                && definitions.TryGetValue((face.Name, args.Length), out var local)
                 && (!local.Generated.OrDefault() || !ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(face.Name)
                     || refs.PhysicalTypeNamed(face.Name, args.Length) == null))
             {

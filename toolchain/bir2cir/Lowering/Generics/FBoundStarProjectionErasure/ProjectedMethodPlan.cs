@@ -34,7 +34,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
     internal static TypeNode NativeUses(TypeNode type, ReferenceMetadataIndex references,
         Func<TypeNode.Tv, BirTypeParameter, TypeNode[], bool, TypeNode> variable) =>
         SourceDeclarationSignature.RewriteType(type, owner => {
-            if (owner.Args is not { Length: > 0 } args || references?.ResolveForeignProjectionType(owner.Name, args)
+            if (owner.Args is not { Length: > 0 } args || references?.ResolveForeignProjectionType(owner, args)
                 is not { IsGenericTypeDefinition: true } foreign) return owner;
             var rows = foreign.GetGenericArguments();
             return owner with { Args = args.Select((arg, i) => {

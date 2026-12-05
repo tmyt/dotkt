@@ -71,7 +71,7 @@ static class ClrDeclarationMatching
         }
         if (selected is not TypeNode.Fqn named) return false;
         var arguments = named.Args ?? Array.Empty<TypeNode>();
-        var definition = RefDef(references, named.Name, arguments.Length);
+        var definition = RefDef(references, named);
         if (definition == null || SafeDef(definition) != SafeDef(parameter)) return false;
         var parameters = parameter.IsGenericType ? parameter.GetGenericArguments() : Type.EmptyTypes;
         return arguments.Length == parameters.Length
@@ -357,7 +357,7 @@ static class ClrDeclarationMatching
         if (a is TypeNode.Fn fnOpen) return MatchFnToDelegate(references, fnOpen, p, ownerArgs);     // a lambda arg binding an OPEN delegate param (`ThreadLocal<T>(Func<T>)`)
         if (a is not TypeNode.Fqn f) return MatchKind.No;
         var pdef = SafeDef(p);
-        var adef = RefDef(references, f.Name, f.Args?.Length ?? 0);
+        var adef = RefDef(references, f);
         if (adef == null) return MatchKind.No;
         var adefDef = SafeDef(adef);
         if (adefDef == pdef)
@@ -448,6 +448,10 @@ static class ClrDeclarationMatching
     static string AliasKey(Type def) =>
         string.Join('.', (def.FullName ?? def.Name).Split('+').Select(StripArity));
 
+    internal static Type RefDef(ReferenceMetadataIndex references, TypeNode.Fqn owner) =>
+        owner.DeclarationAssembly != null ? references?.ResolveSelectedType(owner)
+            : RefDef(references, owner.Name, owner.Args?.Length ?? 0);
+
     // Resolve a .NET type by name off the ref.dll, RESPECTING generic arity: probe the arity-suffixed def (`Foo`1`)
     // FIRST when arity>0, so a same-named NON-generic sibling (`TaskCompletionSource`/the `System.Nullable` static class)
     // never shadows the generic def (ResolveRefType/ResolveNetType probe the bare name first).
@@ -502,7 +506,7 @@ static class ClrDeclarationMatching
             case TypeNode.Fn: return null;
             case TypeNode.Fqn f:
             {
-                var baseT = RefDef(references, f.Name, f.Args?.Length ?? 0);
+                var baseT = RefDef(references, f);
                 if (baseT == null) return null;
                 if (f.Args == null || f.Args.Length == 0) return baseT;
                 if (!baseT.IsGenericTypeDefinition) return baseT;
@@ -578,25 +582,32 @@ static class ClrDeclarationMatching
     // A resolved OPEN-def member's param Type -> its declared-param TypeNode in the CLR-lowered vocabulary (BCL FullName
     // spellings, matching S1's lowered resolvedMemberParams). A class/method generic param -> a positional tv; a delegate keeps its
     // concrete Fqn (unlike TypeNodeOf, which drops delegates) so ilemit can link the exact slot.
-    internal static TypeNode MemberSigOf(ReferenceMetadataIndex references, Type t)
+    internal static TypeNode MemberSigOf(ReferenceMetadataIndex references, Type t) => MemberSigOf(references, t, false);
+
+    internal static TypeNode MemberSigOf(ReferenceMetadataIndex references, Type t, bool scoped)
     {
         t = AliasResolve(references, t);   // a ref.dll @ClrTypeAlias param -> its BCL twin, so ilemit's MapType links the rt-stdlib slot
-        if (t.IsByRef) return new TypeNode.ByRef(MemberSigOf(references, t.GetElementType()));
-        if (t.IsPointer) return new TypeNode.Ptr(MemberSigOf(references, t.GetElementType()));
-        if (t.IsArray) return ArrayOf(t, MemberSigOf(references, t.GetElementType()));
+        if (t.IsByRef) return new TypeNode.ByRef(MemberSigOf(references, t.GetElementType(), scoped));
+        if (t.IsPointer) return new TypeNode.Ptr(MemberSigOf(references, t.GetElementType(), scoped));
+        if (t.IsArray) return ArrayOf(t, MemberSigOf(references, t.GetElementType(), scoped));
         if (t.IsGenericParameter)
             return new TypeNode.Tv(t.DeclaringMethod != null ? "method" : "type", t.GenericParameterPosition);
         // Kotlin function delegate families stay `fn`, carrying their exact nominal family. Unknown/custom CLR delegates
         // remain FQNs below.
         if (IsShapeDelegate(t)) return DelegateFn(references, t);
+        TypeNode.Fqn Named(Type definition, TypeNode[] args = null) => scoped
+            ? new TypeNode.Fqn(PhysicalTypeName(definition), args) {
+                Assembly = LinkScope(references, definition),
+            }
+            : new TypeNode.Fqn(StripArity(Dotted(definition.FullName ?? definition.Name)), args);
         if (t.IsGenericType && !t.IsGenericTypeDefinition)
         {
             var def = t.GetGenericTypeDefinition();
-            var args = t.GetGenericArguments().Select(type => MemberSigOf(references, type)).ToArray();
+            var args = t.GetGenericArguments().Select(type => MemberSigOf(references, type, scoped)).ToArray();
             if (def.FullName == "System.Nullable`1") return new TypeNode.Nullable(args[0]);
-            return new TypeNode.Fqn(StripArity(Dotted(def.FullName ?? def.Name)), args);
+            return Named(def, args);
         }
-        return new TypeNode.Fqn(StripArity(Dotted(t.FullName ?? t.Name)));
+        return Named(t);
     }
 
     static bool IsShapeDelegate(Type t) => IsDelegateType(t) && DelegateFamily(t) != null;
@@ -645,7 +656,8 @@ static class ClrDeclarationMatching
     // (`IReadOnlyList<IList<T>>`). Those are two vocabularies for one member, and the map between them is
     // BirTypeLowering's — POSITION-DEPENDENT, so it cannot be applied by walking the signature with one alias
     // step. Doing that produced `IReadOnlyList<IReadOnlyList<T>>`: a member neither twin declares.
-    internal static TypeNode RefTypeOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t) => PhysicalTypeOf(references, localTypes, t, null, typeArg: false);
+    internal static TypeNode RefTypeOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t,
+        bool scoped = false) => PhysicalTypeOf(references, localTypes, t, null, typeArg: false, scoped);
 
     /// <summary>
     /// A reflected type, spelled as the target declares it. `ownerArgs`, when given, substitutes the declaring
@@ -655,7 +667,8 @@ static class ClrDeclarationMatching
     /// Projection and plain naming were two functions until each was found applying the alias uniformly; they
     /// are one function now because being two is what let one be fixed and the other not.
     /// </remarks>
-    internal static TypeNode PhysicalTypeOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t, TypeNode[] ownerArgs, bool typeArg)
+    internal static TypeNode PhysicalTypeOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t,
+        TypeNode[] ownerArgs, bool typeArg, bool scoped = false)
     {
         if (t.IsGenericParameter)
             return ownerArgs != null && t.GenericParameterPosition < ownerArgs.Length
@@ -663,9 +676,9 @@ static class ClrDeclarationMatching
                 : new TypeNode.Tv(t.DeclaringMethod != null ? "method" : "type", t.GenericParameterPosition);
         // An element, a pointee and a byref target are VALUE positions — `typeArg: false` — exactly as
         // BirTypeLowering lowers them. The collapse below applies to storage slots, not to what a slot holds.
-        if (t.IsByRef) return new TypeNode.ByRef(PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false));
-        if (t.IsPointer) return new TypeNode.Ptr(PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false));
-        if (t.IsArray) return ArrayOf(t, PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false));
+        if (t.IsByRef) return new TypeNode.ByRef(PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
+        if (t.IsPointer) return new TypeNode.Ptr(PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
+        if (t.IsArray) return ArrayOf(t, PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
         var def = t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t;
         var kotlinName = AliasKey(def);
         TypeNode[] loweredArgs = null;
@@ -673,7 +686,7 @@ static class ClrDeclarationMatching
         {
             var argsAreSlots = !ArgumentsAreMethodSlots(t);
             loweredArgs = t.GetGenericArguments()
-                .Select(a => PhysicalTypeOf(references, localTypes, a, ownerArgs, typeArg: argsAreSlots)).ToArray();
+                .Select(a => PhysicalTypeOf(references, localTypes, a, ownerArgs, typeArg: argsAreSlots, scoped)).ToArray();
         }
         // ONE implementation of "which CLR type does this Kotlin type become", shared with the pass that lowered
         // the declaration being named. Reproducing it here instead reproduced part of it: the arg-position
@@ -681,7 +694,7 @@ static class ClrDeclarationMatching
         var head = BirTypeLowering.PhysicalHead(kotlinName,
             references.Aliases.TryGetValue(kotlinName, out var bcl) ? bcl : null, loweredArgs,
             references.NullableTypeFrames, references.PhysicalTypeNames, localTypes);
-        return MetadataSpelling(references, head, def, kotlinName);
+        return MetadataSpelling(references, head, def, kotlinName, scoped);
     }
 
     // The vector and the general array are different types even at rank 1 — `T[]` and `T[*]` — and reflection
@@ -701,13 +714,19 @@ static class ClrDeclarationMatching
     /// reflected type's own FullName IS that spelling. When it substituted a BCL type, the substitute is named
     /// in the same universe, so its definition supplies the spelling rather than a backtick pasted on by hand.
     /// </remarks>
-    static TypeNode MetadataSpelling(ReferenceMetadataIndex references, TypeNode head, Type def, string kotlinName)
+    static TypeNode MetadataSpelling(ReferenceMetadataIndex references, TypeNode head, Type def, string kotlinName, bool scoped)
     {
         if (head is not TypeNode.Fqn f) return head;
-        if (f.Name == kotlinName) return new TypeNode.Fqn(PhysicalTypeName(def), f.Args);
-        var substitute = RefDef(references, f.Name, f.Args?.Length ?? 0);
-        return new TypeNode.Fqn(substitute != null ? PhysicalTypeName(substitute) : f.Name, f.Args);
+        var selected = f.Assembly == null && f.Name == kotlinName ? def : RefDef(references, f);
+        return selected == null ? f : f with {
+            Name = PhysicalTypeName(selected),
+            Assembly = scoped ? LinkScope(references, selected) : null,
+        };
     }
+
+    static string LinkScope(ReferenceMetadataIndex references, Type definition) =>
+        references.IsCoreSignaturePrimitive(definition) ? null
+            : DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(definition.Assembly.GetName().Name);
 
     /// <summary>
     /// True when this constructed generic's arguments reach the target as method slots rather than storage —

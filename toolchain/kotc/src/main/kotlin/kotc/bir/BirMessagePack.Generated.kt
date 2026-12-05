@@ -3284,7 +3284,7 @@ internal object BirMessagePack {
 
     private fun writeBirClassReference(value: BirClassReference, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.reifiedLiteral == null) 0 else 1) + (if (value.declaringAssembly == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.reifiedLiteral == null) 0 else 1))
         packer.packString("k")
         packer.packString("classRef")
         packer.packString("type")
@@ -3292,10 +3292,6 @@ internal object BirMessagePack {
         value.reifiedLiteral?.let { child ->
             packer.packString("reifiedLiteral")
             packer.packBoolean(child)
-        }
-        value.declaringAssembly?.let { child ->
-            packer.packString("declaringAssembly")
-            MessagePackText.write(packer, child)
         }
     }
 
@@ -3941,7 +3937,7 @@ internal object BirMessagePack {
 
     private fun writeTypeFqn(value: TypeNode.Fqn, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.args == null) 0 else 1) + (if (value.classifier == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.args == null) 0 else 1) + (if (value.classifier == null) 0 else 1) + (if (value.assembly == null) 0 else 1) + (if (value.kotlinAssembly == null) 0 else 1))
         packer.packString("t")
         packer.packString("fqn")
         packer.packString("name")
@@ -3957,6 +3953,14 @@ internal object BirMessagePack {
         value.classifier?.let { child ->
             packer.packString("classifier")
             writeTypeSourceClassifier(child, packer, depth + 1)
+        }
+        value.assembly?.let { child ->
+            packer.packString("assembly")
+            MessagePackText.write(packer, child)
+        }
+        value.kotlinAssembly?.let { child ->
+            packer.packString("kotlinAssembly")
+            MessagePackText.write(packer, child)
         }
     }
 
