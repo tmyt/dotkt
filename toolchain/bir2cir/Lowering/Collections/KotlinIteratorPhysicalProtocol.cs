@@ -17,11 +17,14 @@ sealed class KotlinIteratorPhysicalProtocol
     internal static Lazy<KotlinIteratorPhysicalProtocol> Prepare(ReferenceMetadataIndex refs,
         IReadOnlyList<BirFileDeclaration> roots, IReadOnlyDictionary<string, string> localCarriers) => new(() => {
         if (localCarriers == null) return FromReference(refs);
-        if (!localCarriers.TryGetValue(Iterator, out var local))
-            throw new InvalidOperationException("The stdlib output has no local iterator carrier");
         var types = roots.SelectMany(root => root.Types.OrEmpty());
-        IBirTypeDeclaration Definition(string name) => types.Single(type => type.Name.OrDefault() == name);
-        return FromLocal(Definition(Iterator), Definition(local));
+        // Runtime mode decides how to emit this output, not which module owns
+        // Iterator. Only an actual declaration here selects the local protocol.
+        var declaration = types.SingleOrDefault(type => type.Name.OrDefault() == Iterator);
+        if (declaration == null) return FromReference(refs);
+        if (!localCarriers.TryGetValue(Iterator, out var local))
+            throw new InvalidOperationException("The locally declared Iterator has no selected carrier");
+        return FromLocal(declaration, types.Single(type => type.Name.OrDefault() == local));
     });
 
     static KotlinIteratorPhysicalProtocol FromLocal(IBirTypeDeclaration declaration, IBirTypeDeclaration carrier)
