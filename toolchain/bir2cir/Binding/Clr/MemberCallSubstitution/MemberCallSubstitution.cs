@@ -724,6 +724,7 @@ static partial class MemberCallSubstitution
             ["method"] = plan.Method,
             ["args"] = hargs,
         };
+        if (plan.MemberRef != null) call["memberRef"] = PhysicalMemberReferenceCodec.ToDom(plan.MemberRef);
         if (plan.DeclarationId != null) call[DeclarationIdentityBinding.Key] = plan.DeclarationId;
         if (plan.TypeArgs != null) call["typeArgs"] = new JsonArray(plan.TypeArgs.Select(TypeJson.Write).ToArray());
         if (plan.Signature != null) call["sig"] = new JsonArray(plan.Signature.Select(TypeJson.Write).ToArray());

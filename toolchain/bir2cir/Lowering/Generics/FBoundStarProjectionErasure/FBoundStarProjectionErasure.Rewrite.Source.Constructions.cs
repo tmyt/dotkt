@@ -188,22 +188,23 @@ static partial class FBoundStarProjectionErasure
         if (signature.Any(type => type == null) || !ConstructionHasHiddenWitnessSource(owner, state, signature)) return node;
         var result = state.Projection.Rewrite(owner);
         if (result is TypeNode.Fqn projected && projected.Name == owner.Name) return node;
-        if (signature.Any(ContainsManagedReference)) throw new NotSupportedException(
+        NotSupportedException UnsupportedArgument() => new(
             $"bir2cir: projected constructor `{owner.Name}` has a ref/out or pointer parameter; "
-            + "the object[] reflection ABI cannot preserve managed-reference aliasing");
+            + "the object[] reflection ABI cannot carry it");
+        if (signature.Any(ContainsManagedReference)) throw UnsupportedArgument();
         var locals = state.Demand.Preparation.Bindings.SourceDefinitions.Keys.ToHashSet(StringComparer.Ordinal);
-        var text = new TypeNode.Fqn("kotlin.String");
+        var definition = ProjectedConstructorDefinition(construction, owner, state, locals);
+        if (definition.MemberRef.OrDefault()?.ParameterTypes.Any(ContainsManagedReference) == true)
+            throw UnsupportedArgument();
         var systemType = new TypeNode.Fqn("System.Type");
+        var constructorType = new TypeNode.Fqn("System.Reflection.ConstructorInfo");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var invocation = new BirCallStatic {
             Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"), Method = "starProjectionConstruct",
-            Sig = new TypeNode[] { systemType, new TypeNode.Array(text), new TypeNode.Array(systemType), new TypeNode.Array(any) },
+            Sig = new TypeNode[] { constructorType, new TypeNode.Array(systemType), new TypeNode.Array(any) },
             Ret = any,
             Args = new IBirExpression[] {
-                new BirClassReference { Type = owner with { Args = null } },
-                new BirNewArray { Elem = text, Elems = signature.Select(type => (IBirExpression)new BirConstant {
-                    Type = text, Value = new BirLiteral.TextLiteral(ProjectedConstructorTypeKey(state.Projection.Rewrite(type), state.References, locals)),
-                }).ToArray() },
+                definition,
                 new BirNewArray { Elem = systemType, Elems = owner.Args.Select((argument, index) => (IBirExpression)new BirClassReference {
                     Type = ProjectedConstructionFallback(SharedProjectedClassWitness(owner, index, state)
                         ?? argument, state.References, locals),
@@ -215,6 +216,35 @@ static partial class FBoundStarProjectionErasure
         return IsObjectish(result) ? invocation : new BirCast {
             Type = BirGraphValue.CopyType(result), E = OptionalField<IBirExpression>.Of(invocation),
         };
+    }
+
+    static BirConstructorDefinition ProjectedConstructorDefinition(BirNew construction, TypeNode.Fqn owner,
+        SourceRewriteState state, IReadOnlySet<string> locals)
+    {
+        var refs = state.References;
+        var result = new BirConstructorDefinition { FromHandleRef = ClrMemberReferences.FromMethodHandle(refs) };
+        var identity = construction.ConstructorDeclarationId.OrDefault();
+        var nativeKey = construction.ConstructorNativeKey.OrDefault();
+        if (nativeKey == null)
+        {
+            if (identity == null)
+                throw new InvalidOperationException($"bir2cir: projected construction of '{owner.Name}' lacks a selected constructor");
+            if (owner.DeclarationAssembly == null && locals.Contains(owner.Name))
+            {
+                result.Owner = owner with { Args = null };
+                result.ConstructorDeclarationId = identity;
+                return result;
+            }
+        }
+        var selected = nativeKey != null
+            ? refs.SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, refs), nativeKey)
+            : refs.SelectedReferenceConstructor(owner, identity);
+        var declarer = selected.DeclaringType;
+        var frame = declarer.GetGenericArguments().Select(parameter => (TypeNode)new TypeNode.Tv(
+            "type", parameter.GenericParameterPosition)).ToArray();
+        result.MemberRef = ClrMemberReferences.MemberRefOf(refs, locals, selected, MemberRefNode.Kinds.Ctor,
+            declarer, frame, exactSignature: true);
+        return result;
     }
 
     static bool ConstructionHasHiddenWitnessSource(TypeNode.Fqn owner, SourceRewriteState state, TypeNode[] signature = null)

@@ -700,6 +700,7 @@
     },
     "birFunctionDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirFunctionDeclaration", "domain": "birCoreValues", "executionFrame": [], "loweringProperties": { "lexicalOwnerTypeParamCount": { "type": "integer" }, "retSuspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
+        "localMethodDefinitionSlot": { "type": "integer" },
         "existentialSourceMember": { "type": "string", "x-dotkt-frame-role": "FrozenSourceFact" },
         "unsafeTargetDeclarationId": { "type": "string" },
         "unsafeSignatureTargetDeclarationId": { "type": "string" },
@@ -1881,7 +1882,8 @@
         "retNothing": { "type": "boolean" }, "retNullableFlags": { "type": "array", "items": { "type": "integer" } },
         "retSuspendFnType": { "$ref": "#/$defs/type" }, "suspendRet": { "$ref": "#/$defs/type" }, "retCtxFnType": { "type": "integer" },
         "entryPoint": { "type": "boolean", "description": "Exact static method targeted by the executable startup wrapper." },
-        "entryPointAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } }
+        "entryPointAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
+        "localMethodDefinitionSlot": { "type": "integer" }
       }, "required": ["name", "static", "override", "virtual", "params", "ret"], "additionalProperties": false
     },
     "cirConstructor": {
@@ -1967,7 +1969,7 @@
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
         { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
-        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" },
+        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" }, { "$ref": "#/$defs/cirConstructorDefinition" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -2020,7 +2022,7 @@
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
         { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
-        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" },
+        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" }, { "$ref": "#/$defs/cirConstructorDefinition" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -2305,13 +2307,16 @@
     },
     "cirMethodDefinitionNode": {
       "type": "object", "x-dotkt-model": { "name": "CirMethodDefinition", "domain": "cirExecutable", "roles": ["expression"] },
-      "description": "Read the exact open CLR method definition as a MethodInfo. memberRef.declaringType.args is the identity vector of the declaring definition's own type slots, not the caller's lexical frame. fromHandleRef states the handle conversion to emit.",
+      "description": "Read a selected open CLR method definition as a MethodInfo. A module-local definition uses its declaration slot; an external memberRef uses the declaring definition's own identity frame, not the caller's lexical frame.",
       "properties": {
         "k": { "const": "methodDefinition" },
         "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
-        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "localMethodDefinitionSlot": { "type": "integer" }
       },
-      "required": ["k", "memberRef", "fromHandleRef"], "additionalProperties": false
+      "required": ["k", "fromHandleRef"],
+      "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }],
+      "additionalProperties": false
     },
     "cirConstructedMethodInfo": {
       "type": "object", "x-dotkt-model": { "name": "CirConstructedMethodInfo", "domain": "cirExecutable", "roles": ["expression"],
@@ -3358,6 +3363,21 @@
     "attributeType": { "type": "object", "x-dotkt-model": { "name": "TypeValue" }, "properties": { "a": { "const": "type" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a", "type"], "additionalProperties": false },
     "attributeArray": { "type": "object", "x-dotkt-model": { "name": "ArrayValue" }, "properties": { "a": { "const": "array" }, "elems": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeArgument" } }, "elem": { "$ref": "#/$defs/type" } }, "required": ["a", "elems"], "additionalProperties": false },
     "attributeEnum": { "type": "object", "x-dotkt-model": { "name": "EnumValue" }, "properties": { "a": { "const": "enum" }, "underlying": { "type": "string" }, "physicalValue": { "type": "string" }, "ordinal": { "type": "integer" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a"], "additionalProperties": false },
-    "attributeUnencodable": { "type": "object", "x-dotkt-model": { "name": "UnencodableValue" }, "properties": { "a": { "const": "unencodable" } }, "required": ["a"], "additionalProperties": false }
+    "attributeUnencodable": { "type": "object", "x-dotkt-model": { "name": "UnencodableValue" }, "properties": { "a": { "const": "unencodable" } }, "required": ["a"], "additionalProperties": false },
+    "cirConstructorDefinition": {
+      "type": "object",
+      "x-dotkt-model": { "name": "CirConstructorDefinition", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": { "constructorDeclarationId": { "type": "string" } } },
+      "description": "Read an exact CLR constructor definition as ConstructorInfo. Local constructors use the unconstructed owner and selected constructor ordinal; referenced constructors use a MemberRef in its declaring TypeDef's own frame.",
+      "properties": {
+        "k": { "const": "constructorDefinition" },
+        "owner": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Structural" },
+        "localCtorIndex": { "type": "integer", "minimum": 0 },
+        "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+      },
+      "required": ["k", "fromHandleRef"],
+      "oneOf": [{ "required": ["owner", "localCtorIndex"], "not": { "required": ["memberRef"] } }, { "required": ["memberRef"], "not": { "anyOf": [{ "required": ["owner"] }, { "required": ["localCtorIndex"] }] } }],
+      "additionalProperties": false
+    }
   }
 }

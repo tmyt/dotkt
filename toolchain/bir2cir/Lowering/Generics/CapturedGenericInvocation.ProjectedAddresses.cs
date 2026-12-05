@@ -8,20 +8,20 @@ static partial class CapturedGenericInvocation
     static bool RequiresTypedSlot(System.Type type) => type.IsByRef || type.IsByRefLike || type.IsPointer || type.IsFunctionPointer
         || type.IsGenericParameter && (type.GenericParameterAttributes & GenericParameterAttributes.AllowByRefLike) != 0;
 
-    sealed record AddressTarget(string Name, int Token, string[] Keys, BirTypeParameter[] OwnerFrame,
+    sealed record AddressTarget(Func<BirMethodDefinition> Definition, BirTypeParameter[] OwnerFrame,
         BirTypeParameter[] MethodFrame, bool ValueOwner, TypeNode[] Signature, bool[] TypedParameters,
         TypeNode Result, bool TypedResult)
     {
         internal static BirTypeParameter[] ReadFrame(System.Type[] frame) => frame.Select(p =>
             ReferenceMetadataReader.GenericParamDeclaration(p, native: true)).ToArray();
 
-        internal static AddressTarget FromReference(MethodInfo method, BirMemberReference reference, BirTypeParameter[] methodFrame = null)
+        internal static AddressTarget FromReference(MethodInfo method, BirMemberReference reference,
+            ReferenceMetadataIndex refs, BirTypeParameter[] methodFrame = null)
         {
             var owner = method.DeclaringType;
             if (owner.IsConstructedGenericType) owner = owner.GetGenericTypeDefinition();
             var parameters = method.GetParameters();
-            return new(method.Name, method.MetadataToken, parameters.Select(p =>
-                ReferenceMetadataIndex.ForeignStarRuntimeTypeKey(p.ParameterType)).ToArray(),
+            return new(() => RuntimeMethodDefinitions.SelectExternal(TypedCirProjection.ProjectMemberReference(reference), refs),
                 ReadFrame(owner.GetGenericArguments()), methodFrame ?? ReadFrame(method.GetGenericArguments()), owner.IsValueType,
                 reference.ParameterTypes.Value, parameters.Select(p => RequiresTypedSlot(p.ParameterType)).ToArray(),
                 reference.ReturnType.Value, RequiresTypedSlot(method.ReturnType));
@@ -51,7 +51,7 @@ static partial class CapturedGenericInvocation
             variable.Name = "T" + index; variable.Variance = default; return variable;
         }).ToArray();
         TypeNode[] Frame(int start, int count) => Enumerable.Range(start, count).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
-        var adapterOwner = new TypeNode.Fqn(owner.Name, ownerParameters.Length == 0 ? null : Frame(0, ownerParameters.Length));
+        var adapterOwner = owner with { Args = ownerParameters.Length == 0 ? null : Frame(0, ownerParameters.Length) };
         var contractArgs = new List<TypeNode>();
         var implementationArgs = new List<TypeNode>();
         var signature = new List<TypeNode>();
@@ -212,19 +212,19 @@ static partial class CapturedGenericInvocation
         const string helperName = "starProjectionIntersectionAdapter";
         var type = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
-        TypeNode[] lookup = [type, type, new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.String"),
-            new TypeNode.Array(new TypeNode.Fqn("kotlin.String")), new TypeNode.Array(type), new TypeNode.Fqn("kotlin.IntArray"),
+        TypeNode[] lookup = [type, type, new TypeNode.Nullable(RuntimeMethodAlias),
+            new TypeNode.Array(type), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(type), new TypeNode.Array(any), new TypeNode.Array(new TypeNode.Nullable(type)),
             new TypeNode.Nullable(new TypeNode.Array(type)), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")),
             new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray"))];
         if (!refs.TryResolveStaticMemberSignature(RuntimeOwner, helperName, 0, true, lookup, null, out _, out var helper, out var declaring))
             throw new InvalidOperationException($"Projected address call has no runtime binding for '{helperName}'");
         var member = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, helper, "method", declaring, null));
+        IBirExpression definition = facets.Length == 0 && scalarNulls == null ? Null()
+            : lexical == null ? selected.Definition() : RuntimeMethodDefinitions.SelectLocal(lexical.Method, refs);
         var create = new BirNativeStatic { Type = new TypeNode.Fqn(RuntimeOwner), Method = helperName, MemberRef = member,
             Ret = member.ReturnType, ResolvedMemberReturn = member.ReturnType,
-            Args = new IBirExpression[] { ClassRef(new TypeNode.Fqn(adapterName)), ClassRef(owner),
-                Number(lexical == null ? selected.Token : 0), Text(lexical?.Method.Name.Value ?? selected.Name),
-                NewArray(String, selected.Keys.Select(p => (IBirExpression)Text(p))),
+            Args = new IBirExpression[] { ClassRef(new TypeNode.Fqn(adapterName)), ClassRef(owner), definition,
                 NewArray(Type, closureArguments.Select(t => (IBirExpression)ClassRef(t))), NewArray(Int, facets.Select(f => (IBirExpression)Number(f.Slot))),
                 NewArray(Type, facets.Select(f => (IBirExpression)ClassRef(f.Bound))),
                 NewArray(Object, witnesses), NewArray(Type, invariantTypes), CaptureOwners(captures), CaptureCoordinates(captures),

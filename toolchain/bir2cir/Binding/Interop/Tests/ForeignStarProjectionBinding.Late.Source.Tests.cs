@@ -1,6 +1,8 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using System.Reflection;
+using System.Reflection.Emit;
 
 static partial class ForeignStarProjectionBinding
 {
@@ -72,10 +74,22 @@ static partial class ForeignStarProjectionBinding
             declarationSignature, null, out _, out var selected, out _), "shipped static Count declaration was not selectable");
         var rewritten = RewriteSourceStaticHelper(helper, refs);
         Need(rewritten is BirCast { E.Value: BirCallStatic invocation } && invocation.Method.Value == "starProjectionInvokeStaticHelper"
-            && invocation.Args.Value[1] is BirConstant { Value.Value: BirLiteral.IntegerLiteral token } && token.Value == selected.MetadataToken
-            && invocation.Args.Value[5] is BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } }
-            && invocation.Args.Value[6] is BirNewArray values && ReferenceEquals(values.Elems.Value.Single(), helperReceiver),
-            "projected static helper lost its selected token/receiver index or original argument ownership");
+            && invocation.Args.Value[0] is BirMethodDefinition definition && definition.MemberRef.Value.Equals(
+                RuntimeMethodDefinitions.SelectExternal(selected, refs).MemberRef.Value)
+            && invocation.Args.Value[2] is BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } }
+            && invocation.Args.Value[3] is BirNewArray values && ReferenceEquals(values.Elems.Value.Single(), helperReceiver),
+            "projected static helper lost its selected definition/receiver index or original argument ownership");
+
+        var reverse = new BirCallStatic {
+            Owner = new TypeNode.Fqn("System.Array"), Method = "Reverse",
+            ProjectedHelperReceiver = 0, TypeArgs = new TypeNode[] { String },
+            Sig = new TypeNode[] { new TypeNode.Array(new TypeNode.Tv("method", 0)) },
+            Ret = new TypeNode.Fqn("kotlin.Unit"), Args = new IBirExpression[] { helperReceiver },
+        };
+        Need(RewriteSourceStaticHelper(reverse, refs) is BirCallStatic unitHelper
+            && unitHelper.Method.Value == "starProjectionInvokeStaticHelperUnit",
+            "a native void projected helper must retain the Kotlin Unit return path");
+        CheckScopedProjectedOverloads(Need);
 
         // Exercise the SAME materialization handoff with genuine authored
         // delegate ingredients. Admission must see attachment before projection.
@@ -99,5 +113,60 @@ static partial class ForeignStarProjectionBinding
             "late adapter handoff replaced its original capture or lost its attached declaration");
         BeginBinding(null, new(), resetUsage: true);
         Console.WriteLine("[owning foreign late binding] self-test OK (continued counters, exact Count/static selection, receiver move and attached adapter admission-before-projection)");
+    }
+
+    static void CheckScopedProjectedOverloads(Action<bool, string> need)
+    {
+        var dir = Directory.CreateTempSubdirectory("dotkt-projected-helper-scope-");
+        try
+        {
+            var core = typeof(object).Assembly;
+            string Save(string name, Action<ModuleBuilder> build)
+            {
+                var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), core);
+                build(assembly.DefineDynamicModule(name));
+                var path = Path.Combine(dir.FullName, name + ".dll");
+                assembly.Save(path);
+                return path;
+            }
+            const string payload = "Shared.Payload", left = "HelperLeft", right = "HelperRight", helpers = "ProjectedHelpers";
+            var first = Save(left, module => module.DefineType(payload, TypeAttributes.Public).CreateType());
+            var second = Save(right, module => module.DefineType(payload, TypeAttributes.Public).CreateType());
+            using var scope = new MetadataLoadContext(new PathAssemblyResolver([core.Location, first, second]), core.GetName().Name);
+            var helperPath = Save(helpers, module => {
+                var declaring = module.DefineType(helpers, TypeAttributes.Public);
+                foreach (var path in new[] { first, second })
+                {
+                    var method = declaring.DefineMethod("Visit", MethodAttributes.Public | MethodAttributes.Static);
+                    var parameter = method.DefineGenericParameters("T")[0];
+                    method.SetSignature(typeof(int), null, null,
+                        [parameter, scope.LoadFromAssemblyPath(path).GetType(payload, throwOnError: true)], null, null);
+                    var il = method.GetILGenerator();
+                    il.Emit(OpCodes.Ldc_I4_0);
+                    il.Emit(OpCodes.Ret);
+                }
+                declaring.CreateType();
+            });
+            using var refs = ReferenceMetadataIndex.Build([core.Location, first, second, helperPath]);
+            BirCallStatic Call(TypeNode argument) => new() {
+                Owner = new TypeNode.Fqn(helpers) { Assembly = helpers }, Method = "Visit",
+                TypeArgs = new TypeNode[] { String }, ProjectedHelperReceiver = 0, Ret = Int,
+                Sig = new TypeNode[] { new TypeNode.Tv("method", 0), argument },
+                Args = new IBirExpression[] { new BirLocal { Name = "receiver" }, new BirLocal { Name = "payload" } },
+            };
+            foreach (var declaringScope in new[] { right, left })
+            {
+                var call = Call(new TypeNode.Fqn(payload) { Assembly = declaringScope });
+                need(RewriteSourceStaticHelper(call, refs) is BirCast { E.Value: BirCallStatic projected }
+                    && projected.Args.Value[0] is BirMethodDefinition definition
+                    && definition.MemberRef.Value.ParameterTypes[1] is TypeNode.Fqn { Assembly: { } assembly }
+                    && assembly == declaringScope, "projected helper signature selected a same-name parameter from the wrong assembly");
+            }
+            var rejected = false;
+            try { RewriteSourceStaticHelper(Call(new TypeNode.Fqn(payload)), refs); }
+            catch (InvalidOperationException) { rejected = true; }
+            need(rejected, "an unscoped same-name parameter selected a projected helper");
+        }
+        finally { dir.Delete(recursive: true); }
     }
 }

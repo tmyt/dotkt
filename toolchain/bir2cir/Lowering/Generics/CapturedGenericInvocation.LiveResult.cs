@@ -177,11 +177,11 @@ static partial class CapturedGenericInvocation
 
         internal static bool InCurrentPass(BirGraphValue p, bool finishFixed)
         {
-            if (!Invocation.Admits(p) || !p.MethodWitnessFacts.HasValue) return false;
+            if (!finishFixed || !Invocation.Admits(p) || !p.MethodWitnessFacts.HasValue) return false;
             var call = SelectedInvocation(new Invocation(p), out _);
             return call.Member?.ReturnType.OrDefault() is { } ret &&
                 ContainsCapturedSlot(ret, p.MethodWitnessFacts.Value.Select(w => w.Argument.Value).ToArray()) &&
-                call.TypeArguments.OrDefault() is { } args && (finishFixed || !args.Any(t => t is TypeNode.Tv));
+                call.TypeArguments.HasValue;
         }
 
         internal static BirGraphValue ProducerOf(IBirStatement statement, ReferenceMetadataIndex refs, bool finishFixed) =>

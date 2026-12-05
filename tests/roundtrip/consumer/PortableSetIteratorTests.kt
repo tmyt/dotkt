@@ -22,6 +22,7 @@ class PortableSetIteratorTests {
     @TestAttribute fun importedNativeIteratorKeepsNullableElementsAndRemoval() {
         val set = HashSet<Int?>()
         set.addAll(listOf(1, null, 2))
+        check(!projectedSetIsEmpty(set))
         val iterator = nativeIterator(set)
         val values = mutableSetOf<Int?>()
         while (iterator.hasNext()) {
@@ -30,6 +31,11 @@ class PortableSetIteratorTests {
             iterator.hasNext()
             iterator.remove()
         }
-        check(set.isEmpty() && values == setOf(1, null, 2))
+        check(projectedSetIsEmpty(set) && values == setOf(1, null, 2))
+    }
+
+    private fun projectedSetIsEmpty(set: HashSet<*>): Boolean {
+        check(set.containsAll(emptyList()))
+        return set.isEmpty()
     }
 }

@@ -7,7 +7,7 @@ static partial class MemberCallSubstitution
     internal sealed record Rule3HelperPlan(TypeNode.Fqn Owner, string Method,
         string DeclarationId, TypeNode[] TypeArgs, TypeNode[] Signature,
         TypeNode[] CalleeParams, TypeNode CalleeReturn, TypeNode Return,
-        int? ProjectedHelperReceiver);
+        int? ProjectedHelperReceiver, MemberRefNode MemberRef);
 
     internal static Rule3HelperPlan PlanRule3Helper(ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, string member, string sourceIdentity, bool instance,
@@ -62,11 +62,20 @@ static partial class MemberCallSubstitution
         if (projected)
             result = knownReturn ?? projectedFallbackReturn
                 ?? throw new InvalidOperationException("Projected alias helper call has no declared result type");
-        return new Rule3HelperPlan(new TypeNode.Fqn(ReferenceMetadataIndex.HelperTypeName(ownerName)), member,
+        var helper = new TypeNode.Fqn(ReferenceMetadataIndex.HelperTypeName(ownerName));
+        var needsRuntimeTarget = projected && !opaqueReceiver;
+        MemberRefNode reference = null;
+        if (needsRuntimeTarget && sourceIdentity != null && !local)
+        {
+            var selected = refs.SelectedPhysicalAliasHelper(sourceIdentity, helper);
+            reference = ClrMemberReferences.MemberRefOf(refs, null, selected, MemberRefNode.Kinds.Method,
+                selected.DeclaringType, null, exactSignature: true);
+        }
+        return new Rule3HelperPlan(helper, member,
             identity, typeArguments.Length == 0 ? null : typeArguments,
             signature.Count >= suppliedArgumentCount + (hasInstance ? 1 : 0) ? signature.ToArray() : null,
             // The callee already accepts an ordinary value; only a native
             // constructed receiver needs runtime slot inference.
-            calleeParameters, calleeReturn, result, projected && !opaqueReceiver ? 0 : null);
+            calleeParameters, calleeReturn, result, needsRuntimeTarget ? 0 : null, reference);
     }
 }
