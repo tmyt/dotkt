@@ -45,6 +45,9 @@ sealed partial class GenericRepresentationPolicy
     internal string BindingAlias(string owner) => owner == null ? null
         : _aliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner));
 
+    internal NullableRepresentationFrame ScopedApplicationFrame(TypeNode.Fqn owner) =>
+        _references?.ScopedApplicationFrame(owner);
+
     // The late refresh consumes selected declaration vectors, not inferred
     // operand types. Keep its precedence independent of the early source reader.
     static T NativeRefreshParameters<T>(T shapes, T signature, T memberSignature, T argumentTypes) where T : class
