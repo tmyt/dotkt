@@ -67,6 +67,7 @@ sealed partial class ReferenceMetadataIndex
     internal bool TryCompanionAccessor(TypeNode.Fqn owner, string member, out TypeNode.Fqn carrier)
     {
         carrier = null;
+        if (owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return false;
         var scope = CarrierFactScope(owner);
         var key = CarrierKey(owner.Name);
         if (!_companionSourceNameByPhysicalOwner.TryGetValue(key, scope, out var scopeOfName, out var sourceName)

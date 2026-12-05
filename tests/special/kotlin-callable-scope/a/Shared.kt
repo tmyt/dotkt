@@ -1,5 +1,7 @@
 package callableScope
 
+import kotlin.clr.ClrField
+
 internal class Twin {
     fun value(): Int = 11
 }
@@ -26,3 +28,11 @@ class StaticTwin<T> {
 }
 
 fun representationA(): Int = GenericTwin.companionValue() + StaticTwin.staticValue()
+
+class FieldTwin<T>(@ClrField val value: T)
+
+class StaticNest {
+    class Nested<T> {
+        companion { @ClrField var field: Int = 37 }
+    }
+}

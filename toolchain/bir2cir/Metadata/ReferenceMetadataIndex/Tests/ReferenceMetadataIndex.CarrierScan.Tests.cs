@@ -110,6 +110,12 @@ sealed partial class ReferenceMetadataIndex
             || statics != new TypeNode.Fqn(staticCarrier) { KotlinAssembly = "First" })
             throw new InvalidOperationException("A representation lookup discarded the selected metadata producer");
 
+        index.SetLocalEmittedTypes(new HashSet<string> { unique });
+        if (index.TryCompanionAccessor(new TypeNode.Fqn(unique), "Named", out _)
+            || !index.TryCompanionAccessor(new TypeNode.Fqn(unique) { KotlinAssembly = "First" }, "Named", out var imported)
+            || imported != selected)
+            throw new InvalidOperationException("A local namesake changed the origin of a companion accessor");
+
         // The emitted name can be identical in two DLLs. The association must
         // still identify the MethodDef signature's own companion, also in a nested slot.
         index._companionPhysicalOwnerBySemanticType.Add("Second", uniqueSemantic, physical);

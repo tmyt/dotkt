@@ -326,7 +326,9 @@ static class ReferenceMetadataReader
                 {
                     if (TypeFacts(carrierType)?.Statics is not { } statics) continue;
                     var owner = statics.Owner;
-                    var physical = StripGenericArity(DottedFqn(carrierType.FullName ?? carrierType.Name));
+                    // The semantic lookup key is normalized below, but the
+                    // selected target is the exact CLR TypeDef, including '+'.
+                    var physical = carrierType.FullName ?? carrierType.Name;
                     if (!carrierType.IsPublic && !carrierType.IsNestedPublic)
                         throw new MalformedTrustedStaticCarrierException(
                             $"trusted [KotlinStaticCarrier] '{carrierType.FullName}' must be public");

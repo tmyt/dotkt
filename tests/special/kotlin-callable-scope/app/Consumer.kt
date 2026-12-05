@@ -1,6 +1,8 @@
 import callableScope.fromA
 import callableScope.fromB
+import callableScope.FieldTwin
 import callableScope.GenericTwin
+import callableScope.StaticNest
 import callableScope.StaticTwin
 import callableScope.representationA
 import callableScope.representationB
@@ -32,4 +34,9 @@ fun main() {
     check(runSuspended { selected(2) } == 33)
     val static: suspend (Int) -> Int = StaticTwin::staticSuspended
     check(runSuspended { static(3) } == 35)
+    val projected: FieldTwin<*> = FieldTwin("producer-a")
+    check(projected.value == "producer-a")
+    check(StaticNest.Nested.field == 37)
+    StaticNest.Nested.field = 38
+    check(StaticNest.Nested.field == 38)
 }

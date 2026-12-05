@@ -1,5 +1,7 @@
 package callableScope
 
+import kotlin.clr.ClrField
+
 // Use a distinct file facade while keeping the same Kotlin declaration names.
 
 internal class Twin {
@@ -28,3 +30,5 @@ internal class StaticTwin<T> {
 }
 
 fun representationB(): Int = GenericTwin.companionValue() + StaticTwin.staticValue()
+
+internal class FieldTwin<T>(@ClrField val value: T)

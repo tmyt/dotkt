@@ -2976,7 +2976,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceOwner == null || sourceName == null || accessorKind is not ("get" or "set")
             || !TryReferenceExistentialCarrier(sourceOwner, out var carrier)
             || !TryMembersByBirOwner(carrier, out var members)
-            || !TryExistentialSemanticOwner(carrier.Name, out var semanticOwner)) return false;
+            || !TryExistentialSemanticOwner(carrier, out var semanticOwner)) return false;
         var reflectedOwner = ResolveRefType(sourceOwner);
         var field = reflectedOwner?.GetField(sourceName,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
@@ -3936,13 +3936,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// </summary>
     public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
         IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
+        out MethodInfo declaration, out Type declaringOwner) =>
+        TryResolveStaticMemberSignature(ownerFqn == null ? null : new TypeNode.Fqn(ownerFqn, ownerTypeArguments),
+            name, methodArity, isStatic, callSignature, ownerTypeArguments,
+            out declarationSignature, out declaration, out declaringOwner);
+
+    public bool TryResolveStaticMemberSignature(TypeNode.Fqn ownerToken, string name, int methodArity, bool isStatic,
+        IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
         out MethodInfo declaration, out Type declaringOwner)
     {
         declarationSignature = null;
         declaration = null;
         declaringOwner = null;
-        if (ownerFqn == null || name == null || callSignature == null)
+        if (ownerToken == null || name == null || callSignature == null)
             return false;
+        var ownerFqn = ownerToken.Name;
         var bareOwner = BareOwnerFqn(ownerFqn);
         var ownerArity = ownerTypeArguments is { Length: > 0 }
             ? ownerTypeArguments.Length
@@ -3956,14 +3964,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // legitimately be absent from the reference surface.
         var physicalSpelling = ownerFqn.Contains('`') || ownerFqn.Contains('+');
         string exactOwner = null;
-        var hasExactOwner = !physicalSpelling && TryExactPhysicalTypeName(ownerFqn, ownerArity, out exactOwner);
+        var scoped = ownerToken.DeclarationAssembly != null;
+        var hasExactOwner = !scoped && !physicalSpelling && TryExactPhysicalTypeName(ownerFqn, ownerArity, out exactOwner);
         if (hasExactOwner && exactOwner == null)
             throw new InvalidOperationException(
                 $"ambiguous CLR metadata identity for nested type '{bareOwner}' with flattened arity {ownerArity}");
         // A bare semantic name with generic arguments must not win a same-named non-generic declaration
         // (`EventHandler` beside `EventHandler<T>`). Only a spelling that already encodes physical arity/nesting is
         // authoritative before the arity-aware probes.
-        var owner = hasExactOwner
+        var owner = scoped ? ResolveSelectedType(ownerToken) : hasExactOwner
             ? ResolveRefType(exactOwner) ?? PhysicalTypeNamed(exactOwner)
             : (physicalSpelling || ownerArity == 0 ? ResolveRefType(ownerFqn) : null)
                 ?? ResolveRefType(bareOwner, ownerArity)
@@ -4000,7 +4009,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // describes the Kotlin one — ArrayDeque implements MutableList<T> there and has no Add at all, though the
         // assembly that ships it does. When the reference surface knows the owner but not the member, ask the
         // shipped twin, which is the assembly the call links against.
-        if (candidates.Count == 0 && PhysicalTypeNamed(bareOwner, ownerArity) is { } shipped && shipped != owner)
+        if (candidates.Count == 0 && (scoped ? PhysicalOwnerOf(owner) : PhysicalTypeNamed(bareOwner, ownerArity)) is { } shipped
+            && shipped != owner)
         {
             owner = shipped;
             candidates = shipped.GetMethods(BindingFlags.Public | BindingFlags.NonPublic
