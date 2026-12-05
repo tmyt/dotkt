@@ -321,7 +321,7 @@ sealed partial class Emitter
             var sig = target.Signature
                 ?? throw new InvalidOperationException(
                     $"ilemit: local accessor {type?.FullName}.{name} carries no exact signature");
-            return ResolveMethod(ParseOwnerSlot(target.LocalOwner.Value), name, out _, sig, 0);
+            return LinkLocalMethod(target.LocalOwner.Value, name, out _, sig, 0);
         }
         throw new InvalidOperationException(
             $"ilemit: clr{(instance ? "Instance" : "Static")} call to {type?.FullName}.{name} carries no resolved "
