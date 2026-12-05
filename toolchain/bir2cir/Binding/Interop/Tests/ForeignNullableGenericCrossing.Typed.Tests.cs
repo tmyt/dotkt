@@ -188,21 +188,31 @@ static partial class ForeignNullableGenericCrossing
                 var definition = ClrMemberResolution.ResolveOwnerType(owner, refs);
                 var reference = ClrMemberResolution.MemberRefOf(new HashSet<string>(), refs, definition.GetMethod("Read"),
                     "method", definition, []);
-                return new BirFunctionDeclaration { Name = name, Override = true,
-                    ClrOverrideRef = BirMemberReference.FromPhysical(reference),
+                var body = new BirFunctionDeclaration { Name = name, Override = true,
                     Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("object"),
                     Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
                         Value = new BirLiteral.NullLiteral(), Type = new TypeNode.Fqn("object"),
                     } } },
                 };
+                var selected = BirMemberReference.FromPhysical(reference);
+                if (target.IsInterface)
+                    body.ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = owner, MemberRef = selected } };
+                else body.ClrOverrideRef = selected;
+                return body;
             }
             // The body's spelling alone does not make it the inherited narrow slot.
             Check("Unrelated", provided, [wide], [Body("Read", wide)]);
-            // The exact same crossing is still guarded when the selected body is mangled.
-            try { Check("Renamed", implicitProvided, [], [Body("RenamedRead", implicitProvided)]); }
-            catch (InvalidOperationException error) when (error.Message.Contains("'Renamed' derives from 'ImplicitProvided'", StringComparison.Ordinal)
-                && error.Message.Contains("at its return", StringComparison.Ordinal)) { return; }
-            throw new InvalidOperationException("A renamed overriding body escaped its selected CLR slot check");
+            void RejectBody(Type target, Type parent, params Type[] faces)
+            {
+                try { Check("Renamed", parent, faces, [Body("RenamedRead", target)]); }
+                catch (InvalidOperationException error) when (error.Message.Contains(
+                    $"'Renamed' derives from '{target.FullName}'", StringComparison.Ordinal)
+                    && error.Message.Contains("at its return", StringComparison.Ordinal)) { return; }
+                throw new InvalidOperationException("A renamed overriding body escaped its selected CLR slot check");
+            }
+            // Check both occupied slots: the finalized per-body link is the only evidence of reimplementation.
+            RejectBody(implicitProvided, implicitProvided);
+            RejectBody(inheritedDefault, null, inheritedDefault);
         }
         finally { directory.Delete(recursive: true); }
     }

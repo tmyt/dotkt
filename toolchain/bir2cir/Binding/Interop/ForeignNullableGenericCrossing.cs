@@ -227,9 +227,6 @@ static partial class ForeignNullableGenericCrossing
         {
             if (method.Static.OrDefault() || method.Abstract.OrDefault()
                 || method.Body.OrDefault() is not { Length: > 0 }) continue;
-            if (method.ClrInterfaceImpls.OrEmpty().Any(impl => impl.SelectedInterfaceDeclaration is { } target
-                && target.Method.Module == selected.Method.Module && target.Method.MetadataToken == selected.Method.MetadataToken
-                && MatchingOwner(target.Owner, selected, refs))) return true;
             var exact = method.ClrInterfaceImpls.OrEmpty().Concat(method.ClrBaseImpls.OrEmpty())
                 .Select(impl => impl.MemberRef.OrDefault()).Prepend(method.ClrOverrideRef.OrDefault());
             if (exact.Any(reference => reference != null && ExplicitlyOverrides(reference, selected, refs))) return true;
