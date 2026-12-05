@@ -23,6 +23,14 @@ internal object TypeNodeJson {
                     sb.append(",\"classifier\":")
                     writeSourceClassifier(classifier, sb)
                 }
+                if (assembly != null) {
+                    sb.append(",\"assembly\":")
+                    writeString(assembly, sb)
+                }
+                if (kotlinAssembly != null) {
+                    sb.append(",\"kotlinAssembly\":")
+                    writeString(kotlinAssembly, sb)
+                }
                 sb.append('}')
             }
             is TypeNode.Tv -> with(value) {

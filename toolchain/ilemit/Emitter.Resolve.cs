@@ -457,11 +457,11 @@ sealed partial class Emitter
     // descriptor already states the owner/member/arity/parameter/return identity and the implementing MethodDef;
     // this routine only turns that CIR instruction into the corresponding metadata row. In particular it does not
     // inspect method bodies or select a default implementation from the interface hierarchy.
-    void WireResolvedEmittedInterfaceImpls(TypeInfo ti, DotKt.Bir.TypeNode.Fqn ifaceSpec,
+    void WireResolvedEmittedInterfaceImpls(TypeInfo ti, DotKt.Bir.TypeNode.Fqn ifaceSpec, TypeInfo iface, Type ifaceType,
         HashSet<(string Owner, MethodBuilder Declaration)> seen)
     {
-        var (open, constructed) = ParseOwnerT(ifaceSpec);
-        if (!_types.TryGetValue(open, out var iface) || iface.Def == null) return;
+        if (iface.Def == null) return;
+        var constructed = ifaceSpec.Args is { Length: > 0 } ? ifaceType : null;
         var specArgs = ifaceSpec.Args;
         foreach (var method in iface.Def.DeclaredMethods)
         {
@@ -477,7 +477,7 @@ sealed partial class Emitter
                 : null;
             if (declaration == null)
                 throw new InvalidOperationException(
-                    $"ilemit: resolved interface MethodImpl declaration {open}.{slotSig} is absent");
+                    $"ilemit: resolved interface MethodImpl declaration {ifaceSpec.Name}.{slotSig} is absent");
             // The selected builder is the authoritative declaration identity. Persisted builders do not yet have
             // distinct metadata tokens here; use object identity rather than serializing signatures or reading tokens.
             if (!seen.Add((SigCanon(ifaceSpec), declaration))) continue;
@@ -799,7 +799,7 @@ sealed partial class Emitter
     {
         DotKt.Bir.TypeNode.Mod m => new DotKt.Bir.TypeNode.Mod(m.Req, SubstTv(m.M, args), SubstTv(m.Of, args)),
         DotKt.Bir.TypeNode.Tv { Scope: "type" } tv when args != null && tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        DotKt.Bir.TypeNode.Fqn { Args: { } fa } f => new DotKt.Bir.TypeNode.Fqn(f.Name, fa.Select(a => SubstTv(a, args)).ToArray()),
+        DotKt.Bir.TypeNode.Fqn { Args: { } fa } f => f with { Args = fa.Select(a => SubstTv(a, args)).ToArray() },
         DotKt.Bir.TypeNode.Nullable n => new DotKt.Bir.TypeNode.Nullable(SubstTv(n.Of, args)),
         DotKt.Bir.TypeNode.Array a => new DotKt.Bir.TypeNode.Array(SubstTv(a.Elem, args), a.Rank, a.SzArray),
         DotKt.Bir.TypeNode.ByRef b => new DotKt.Bir.TypeNode.ByRef(SubstTv(b.Of, args)),

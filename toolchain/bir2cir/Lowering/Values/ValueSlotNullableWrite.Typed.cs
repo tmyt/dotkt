@@ -10,7 +10,7 @@ static partial class ValueSlotNullableWrite
             {
                 var owner = UnwrapOwnerFqn(write.Type.OrDefault());
                 if (owner == null || !write.Name.HasValue) return node;
-                var reflected = refs.ResolveNetType(ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name), owner.Args?.Length ?? 0);
+                var reflected = refs.ResolveNetType(owner);
                 if (reflected == null) return node;
                 var source = BirGraphStaticType.Surface(write.Value.Value, scope);
                 var slot = ClrMemberResolution.PropertySlotType(reflected, write.Name.Value, write: true,
@@ -27,7 +27,7 @@ static partial class ValueSlotNullableWrite
             {
                 var owner = UnwrapOwnerFqn(read.Type.OrDefault());
                 if (owner == null || !read.Name.HasValue) return node;
-                var reflected = refs.ResolveNetType(ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name), owner.Args?.Length ?? 0);
+                var reflected = refs.ResolveNetType(owner);
                 if (reflected == null) return node;
                 var surface = BirGraphStaticType.Surface((IBirExpression)read, scope);
                 var slot = ClrMemberResolution.PropertySlotType(reflected, read.Name.Value, write: false,

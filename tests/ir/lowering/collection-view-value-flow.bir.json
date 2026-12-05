@@ -105,43 +105,6 @@
       "methods": [],
       "properties": [],
       "attrs": []
-    },
-    {
-      "name": "CollectionViewAccessorOwner",
-      "kind": "class",
-      "abstract": true,
-      "base": null,
-      "interfaces": [],
-      "fields": [],
-      "ctors": [],
-      "methods": [
-        {
-          "name": "getMutable",
-          "virtual": true,
-          "abstract": true,
-          "params": [],
-          "ret": {
-            "t": "fqn",
-            "name": "System.Collections.Generic.IList",
-            "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-          },
-          "body": []
-        },
-        {
-          "name": "getReadonly",
-          "virtual": true,
-          "abstract": true,
-          "params": [],
-          "ret": {
-            "t": "fqn",
-            "name": "kotlin.collections.List",
-            "args": [{ "t": "fqn", "name": "kotlin.Int" }]
-          },
-          "body": []
-        }
-      ],
-      "properties": [],
-      "attrs": []
     }
   ],
   "refTypes": [],
@@ -775,7 +738,7 @@
             "recv": { "k": "local", "name": "accessorOwner" },
             "name": "mutableItems",
             "member": "accessor",
-            "accessor": "getMutable",
+            "accessor": "get_mutableItems",
             "dispatch": "callvirt",
             "ret": {
               "t": "fqn",
@@ -784,9 +747,9 @@
             },
             "memberRef": {
               "kind": "propertyAccessor",
-              "assembly": "CollectionViewValueFlowProbe",
+              "assembly": "DotKt.Tests.ExactIntrinsicOverloads",
               "declaringType": { "t": "fqn", "name": "CollectionViewAccessorOwner" },
-              "name": "getMutable",
+              "name": "get_mutableItems",
               "genericArity": 0,
               "returnType": {
                 "t": "fqn",
@@ -806,7 +769,7 @@
             "recv": { "k": "local", "name": "accessorOwner" },
             "name": "readonlyItems",
             "member": "accessor",
-            "accessor": "getReadonly",
+            "accessor": "get_readonlyItems",
             "dispatch": "callvirt",
             "ret": {
               "t": "fqn",
@@ -815,9 +778,9 @@
             },
             "memberRef": {
               "kind": "propertyAccessor",
-              "assembly": "CollectionViewValueFlowProbe",
+              "assembly": "DotKt.Tests.ExactIntrinsicOverloads",
               "declaringType": { "t": "fqn", "name": "CollectionViewAccessorOwner" },
-              "name": "getReadonly",
+              "name": "get_readonlyItems",
               "genericArity": 0,
               "returnType": {
                 "t": "fqn",

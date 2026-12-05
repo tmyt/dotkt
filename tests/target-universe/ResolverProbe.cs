@@ -51,6 +51,7 @@ static class ResolverProbe
                 Type(metadata, "Physical", "Odd+Name");
                 Type(metadata, "Physical", "Odd+Name ");
                 Type(metadata, "Physical", "Hidden", TypeAttributes.NotPublic);
+                Type(metadata, "System", "Int32", TypeAttributes.NotPublic);
             });
             var second = Emit("Second", metadata => Type(metadata, "Physical", "Value"));
             string Forward(string name, string target) => Emit(name, metadata =>
@@ -74,7 +75,7 @@ static class ResolverProbe
                 using var universe = new TargetReferenceUniverse(paths.Prepend(Core), runtime);
                 foreach (var query in queries)
                 {
-                    var expected = Capture(() => FullScan(universe.Assemblies, runtime ?? [], query));
+                    var expected = Capture(() => FullScan(universe.Assemblies, query));
                     var actual = Capture(() => universe.ResolveType(query));
                     Equal(expected, actual, query);
                     Equal(actual, Capture(() => universe.ResolveType(query)), "cached " + query);
@@ -107,6 +108,9 @@ static class ResolverProbe
             }
             using (var owned = new TargetReferenceUniverse([Core, first, second]))
             {
+                if (owned.ResolveType("System.Int32").Assembly != owned.CoreAssembly
+                    || owned.ResolveType("System.Int32", "First").Assembly.GetName().Name != "First")
+                    throw new Exception("An unscoped CLI primitive and a scoped nominal TypeRef must remain distinct");
                 if (owned.ResolveType("Physical.Value", "second").Assembly.GetName().Name != "Second")
                     throw new Exception("Exact physical owner was lost");
                 if (Capture(() => owned.ResolveType("Physical.Value", "Absent")).error != typeof(InvalidOperationException))
@@ -261,7 +265,7 @@ static class ResolverProbe
         if (expected != actual) throw new Exception($"Full-scan parity failed for {query}: {expected} != {actual}");
     }
 
-    static Type FullScan(IReadOnlyList<Assembly> assemblies, string[] runtime, string name)
+    static Type FullScan(IReadOnlyList<Assembly> assemblies, string name)
     {
         var matches = new List<Type>();
         foreach (var assembly in assemblies)
@@ -275,14 +279,11 @@ static class ResolverProbe
         {
             var dot = name.LastIndexOf('.');
             if (dot > 0)
-                try { return FullScan(assemblies, runtime, name[..dot] + "+" + name[(dot + 1)..]); }
+                try { return FullScan(assemblies, name[..dot] + "+" + name[(dot + 1)..]); }
                 catch (NotSupportedException) { }
             throw new NotSupportedException();
         }
         if (matches.Count == 1) return matches[0];
-        var identities = runtime.Select(path => AssemblyName.GetAssemblyName(path).FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var selected = matches.Where(type => identities.Contains(type.Assembly.GetName().FullName)).ToArray();
-        if (selected.Length == 1) return selected[0];
         throw new InvalidOperationException();
     }
 }

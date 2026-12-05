@@ -35,7 +35,7 @@ static partial class NullableRepresentationMaterialization
         if (node is BirNewClosure or BirNewSam && synthetic == null && arguments != null)
         {
             var owner = node switch { BirNewClosure value => value.ClosureType.OrDefault(), BirNewSam value => value.SamType.OrDefault(), _ => null };
-            if (owner is TypeNode.Fqn named && mapping.Slot(new TypeNode.Fqn(named.Name, arguments)) is TypeNode.Fqn { Args: { } physical })
+            if (owner is TypeNode.Fqn named && mapping.Slot(named with { Args = arguments }) is TypeNode.Fqn { Args: { } physical })
                 closedArguments = physical;
         }
         var receivers = (node as BirCallInline)?.Recvs.OrDefault();

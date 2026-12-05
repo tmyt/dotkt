@@ -137,12 +137,13 @@ static partial class FBoundStarProjectionErasure
                 use.OwnerType.Value is TypeNode.Fqn { Args.Length: > 0 } receiverOwner && use.SelectedOwnerUppers == null)
             {
                 var id = use.DeclarationId.Value;
-                var local = state.Demand.Preparation.Bindings.SourceLocalDeclarations.GetValueOrDefault((receiverOwner.Name, id));
+                var local = receiverOwner.DeclarationAssembly != null ? null
+                    : state.Demand.Preparation.Bindings.SourceLocalDeclarations.GetValueOrDefault((receiverOwner.Name, id));
                 var mapping = local?.Source is BirFunctionDeclaration sourceMethod ? sourceMethod.OwnerDependentSourceSlots
                     : state.References.SelectedOwnerUpperSlots(id, receiverOwner.Name);
                 if (mapping?.Any(p => p.Value.Length != 0) == true)
                 {
-                    var layout = local == null ? state.Projection.ClassApplicationLayout(receiverOwner.Name) : null;
+                    var layout = local == null ? state.Projection.ClassApplicationLayout(receiverOwner) : null;
                     use.SelectedOwnerUppers = mapping.Where(p => p.Value.Length != 0).ToDictionary(p => p.Key, p => p.Value
                         .Select(o => receiverOwner.Args[layout?.SourcePosition(o) ?? o]).Select(t => state.Projection.Rewrite(t)).ToArray());
                 }
@@ -249,8 +250,8 @@ static partial class FBoundStarProjectionErasure
             node = GenericArrayStorageLowering.LowerTypeOperation(node, arrayCastTarget,
                 childScope.OwnerFrame, childScope.MethodFrame, state.References,
                 type => type is TypeNode.Fqn { Args: { Length: > 0 } } application
-                    && state.Projection.TryExistentialCarrier(application.Name, out var carrier)
-                    ? new TypeNode.Fqn(carrier) : state.Projection.Rewrite(type),
+                    && state.Projection.TryExistentialCarrier(application, out var carrier)
+                    ? carrier : state.Projection.Rewrite(type),
                 type => type is TypeNode.Fqn named && (state.Definition(named.Name) is { } definition
                     ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
                 state.Projection.RequiresOpaqueVariantAlias, names, state.ComponentPredicate);
@@ -271,12 +272,12 @@ static partial class FBoundStarProjectionErasure
         }
         if (node is BirNewArray or BirNewArrayInit or BirNewArraySized or BirSpreadConcat
             && state.ArrayProjection(node) is TypeNode.Fqn { Args.Length: > 0 } component
-            && !ContainsExistentialProjection(component) && state.Projection.TryExistentialCarrier(component.Name, out var elementCarrier))
+            && !ContainsExistentialProjection(component) && state.Projection.TryExistentialCarrier(component, out var elementCarrier))
         {
             // Preserve the allocation's component, not a future caller's requested
             // type. Its Kotlin value view stays carrier[] even across assemblies.
             SetSourceArrayElement(node, state.Projection.Rewrite(component, preserveConstructedHead: true, preserveArrayShape: true));
-            node = new BirValueBlock { Type = new TypeNode.Array(new TypeNode.Fqn(elementCarrier)),
+            node = new BirValueBlock { Type = new TypeNode.Array(elementCarrier),
                 Stmts = Array.Empty<IBirStatement>(), Result = OptionalField<IBirExpression>.Of((IBirExpression)node) };
             state.ArrayProjection(node, component);
         }
@@ -327,8 +328,8 @@ static partial class FBoundStarProjectionErasure
                     || StripSourceNullability(argument) is TypeNode.Fqn alias && state.Projection.RequiresOpaqueVariantAlias(alias)
                         && !ContainsExistentialProjection(alias) && !state.Projection.ProjectionCanChangeConstruction(alias)));
         if (!witness || StripSourceNullability(argument) is not TypeNode.Fqn { Args.Length: > 0 } application
-            || !state.Projection.TryExistentialCarrier(application.Name, out var carrier)
-            || StripSourceNullability(projected) is not TypeNode.Fqn p || p.Name != carrier) return projected;
+            || !state.Projection.TryExistentialCarrier(application, out var carrier)
+            || StripSourceNullability(projected) != carrier) return projected;
         closing ??= new();
         if (!closing.Add(index)) return projected;
         var arguments = call.ApplicationTypeArguments.Value;
@@ -458,14 +459,14 @@ static partial class FBoundStarProjectionErasure
         if (classifier && StripSourceNullability(target) is TypeNode.Fqn foreign
             && ForeignStarProjectionBinding.OpenClassifierType(foreign, state.References) is { } open)
         {
-            physical = new TypeNode.Fqn(open);
+            physical = open;
             ForeignStarProjectionBinding.RequireRuntimeFallback();
         }
         else if (!exact && (node is BirCast or BirIsInstance or BirInstanceOrNull || classifier)
             && StripSourceNullability(target) is TypeNode.Fqn { Args: { } } application
-            && state.Projection.TryExistentialCarrier(application.Name, out var carrier)
+            && state.Projection.TryExistentialCarrier(application, out var carrier)
             && (node is BirIsInstance || classifier || !IsSourceConstructedUpcast(node, application, thisType, state)))
-            physical = ReplaceProjectionCore(target, application, new TypeNode.Fqn(carrier));
+            physical = ReplaceProjectionCore(target, application, carrier);
         if (physical == null) return;
         switch (node)
         {

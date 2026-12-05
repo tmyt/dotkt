@@ -22,6 +22,13 @@ static partial class ClrMemberResolution
         Check(new TypeNode.Fn(false, new TypeNode.Fqn("void"), new TypeNode[] { owner }, Clr: "System.Action"),
             new TypeNode.Fqn("System.Action`1", new TypeNode[] { owner }), true);
         Check(fn with { Clr = null }, nominal, false);
+        using (var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }))
+        {
+            var scoped = nominal with { Assembly = typeof(Func<,,>).Assembly.GetName().Name };
+            if (!SameDelegate(fn, scoped, references)
+                || SameDelegate(fn, scoped with { Args = [method, owner, result] }, references))
+                throw new InvalidOperationException("A Kotlin function view lost the selected CLR delegate identity");
+        }
         var sameSlot = new TypeNode.Fn(false, result, new TypeNode[] { method }, Clr: "System.Func");
         if (HasRepresentationSlotSeam(null, null, sameSlot, sameSlot)
             || !HasRepresentationSlotSeam(null, null, sameSlot,

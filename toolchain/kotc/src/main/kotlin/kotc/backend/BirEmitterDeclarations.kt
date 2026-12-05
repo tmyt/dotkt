@@ -1812,7 +1812,7 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 			}
 			types += birType(parameter.type)
 		}
-		BirAttribute(attr = TypeNode.Fqn(clr ?: typeName(ac)), attrClr = attrClr,
+		BirAttribute(attr = importedTypeHead(ac) ?: TypeNode.Fqn(typeName(ac)), attrClr = attrClr,
 			argTypes = types, args = args,
 			namedArgs = named.takeIf { it.isNotEmpty() }?.toList(),
 			constructorNativeKey = nativeConstructorKey(ann.symbol.owner))

@@ -517,11 +517,10 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		else if (arrElem != null && arrArgs.size == 1)
 			kotc.bir.BirNewArraySized(elem = arrElem, size = arrArgs[0])
 		else {
-		// A generic .NET type (`Collection<Int>()`) -> a constructed `clrg:` spec; non-generic stays plain.
-		val clr: TypeNode? = klass?.let { clrName(it) }?.let { net ->
+		val clr = klass?.let(::importedTypeHead)?.let { head ->
 			val args = (node.type as? IrSimpleType)?.arguments
 				?.map(::birTypeProjection)
-			if (args.isNullOrEmpty()) TypeNode.Fqn(net) else TypeNode.Fqn(net, args)
+			head.copy(args = args?.takeIf { it.isNotEmpty() })
 		}
 		// A collection ctor `ArrayList<R>()` / `HashSet<T>()` (kotlin.collections.* = java.util.* typealiases) -> the
 		// BCL collection (`new List<R>()` / `new HashSet<T>()`): birType already maps the type. Lets the real stdlib
@@ -627,10 +626,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	is IrTry -> tryExpr(node)
 	// Presence marks a source class literal (rather than a storage token introduced by lowering).
 	is IrClassReference -> kotc.bir.BirClassReference(functionClassifierOperand(node.classType) ?: birType(node.classType),
-		reifiedLiteral = (node.classType.classifierOrNull as? IrTypeParameterSymbol)?.owner?.isReified == true,
-		declaringAssembly = (node.classType.classifierOrNull?.owner as? IrClass)?.let {
-			nativeDeclarationKey(it, "declaringAssembly")
-		})
+		reifiedLiteral = (node.classType.classifierOrNull as? IrTypeParameterSymbol)?.owner?.isReified == true)
 	// `x::class` (runtime class of an instance) -> `x.GetType()` (a System.Type); `.simpleName`/`.qualifiedName`
 	// on the result route to Type.Name/FullName, same as the `T::class` literal path.
 	is IrGetClass -> kotc.bir.BirRuntimeClass(e = expr(node.argument))

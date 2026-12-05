@@ -4,6 +4,7 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using DotKt.Bir;
 using DotKt.Cir;
 
 // EmitExpr: the BIR expression -> CIL evaluator (returns the .NET Type left on the stack).
@@ -134,19 +135,18 @@ sealed partial class Emitter
             }
             case CirNew e:
             {
-                var (open, constructed) = ParseOwnerSlot(e.Type);
                 var nargs = e.Args;
-                if (!_types.TryGetValue(open, out var ti))
+                if (e.MemberRef.HasValue)
                 {
-                    // External type (e.g. `new kotlin.ranges.IntRange(1,3)` from an APP linking the rt where IntRange
-                    // lives): bir2cir resolved its physical declaration and stamped `memberRef`. Link that identity
-                    // exactly; this path must not choose a constructor from the argument expressions.
-                    var ext = constructed ?? ResolveType(open);
-                    var ctorE = LinkClrCtor(ext, e.MemberRef.OrDefault());
+                    var ctorE = RequiredRef<ConstructorInfo>(e.MemberRef.Value, MemberRefNode.Kinds.Ctor);
                     EmitArgs(nargs, ParametersOf(ctorE));
                     EmitConstructor(_il, OpCodes.Newobj, ctorE);
-                    return ext;
+                    return ctorE.DeclaringType;
                 }
+                if (e.Type is not TypeNode.Fqn { Assembly: null, KotlinAssembly: null } local
+                    || !_types.TryGetValue(local.Name, out var ti))
+                    throw new InvalidOperationException("External construction has no selected constructor reference");
+                var (_, constructed) = ParseOwnerT(local);
                 var ctor = LinkLocalCtor(ti, e.LocalCtorIndex);
                 EmitNewArgs(e.ArgTypes, nargs);
                 // Constructed user generic `Box<int>` -> resolve the ctor onto the instantiation (static helper).
@@ -157,7 +157,6 @@ sealed partial class Emitter
             {
                 var cisig = CallSignature(e.CalleeParams, e.Sig);
                 MethodInfo m0; Type rt;
-                var ciOwner = ParseOwnerSlot(e.OwnerType);
                 // An external owner names the member (#370); only a method this compilation emits is still found
                 // by signature here, which is the local axis (#395). A resolution failure is now a HARD error: the
                 // former `catch (NotSupportedException) … EmitDynamicCall` fallback (#400) turned an unresolvable
@@ -167,7 +166,7 @@ sealed partial class Emitter
                     m0 = RequiredRef<MethodInfo>(e.MemberRef.Value, "method");
                     rt = m0.ReturnType;
                 }
-                else m0 = ResolveMethod(ciOwner, e.Method, out rt, cisig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
+                else m0 = ResolveMethod(ParseOwnerSlot(e.OwnerType), e.Method, out rt, cisig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 var m = ApplyTypeArgs(m0, MethodTypeArguments(e.TypeArgs), out var mrt, out var mps);
                 // #108 GUARD (defensive, contract-violation only — never fires on valid CIR). This path pushes the
                 // receiver as a plain value/reference (EmitExpr(recv)) then emits call/callvirt on `m` DIRECTLY. Per

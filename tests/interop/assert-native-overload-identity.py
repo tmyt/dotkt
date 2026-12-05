@@ -23,7 +23,6 @@ def bare(value):
 def fqn(name):
     return {"t": "fqn", "name": name}
 
-
 owners = {"NativeOverloadIdentity.ISlot`1", "NativeOverloadIdentity.IReverseSlot`1"}
 bir_path, cir_path = sys.argv[1:]
 with open(bir_path, encoding="utf-8") as stream:
@@ -80,13 +79,16 @@ for name, target in (("nativeConstrainedPlain", "Plain"), ("nativeConstrainedEch
     assert len(calls) == 1, calls
     call = calls[0]
     assert call["k"] in ("clrInstance", "clrGenericInstance"), call
+    member = call["memberRef"]
+    assert member["assembly"] == "InteropProducer", member
+    declaring_type = {**member["declaringType"], "assembly": "InteropProducer"}
     receiver = call["recv"]
     if receiver["k"] == "local":
         block, = (node for node in nodes(method) if node.get("k") == "valueBlock" and node.get("result") is call)
         binding, = (s for s in block["stmts"] if s.get("k") == "var" and s["name"] == receiver["name"])
-        assert binding["type"] == call["memberRef"]["declaringType"], binding
+        assert binding["type"] == declaring_type, binding
         receiver = binding["init"]
-    assert receiver["k"] == "cast" and receiver["type"] == call["memberRef"]["declaringType"], call
+    assert receiver["k"] == "cast" and receiver["type"] == declaring_type, call
     assert receiver["e"] == {"k": "local", "name": "slot"}, call
     assert "resolvedMemberParams" not in call, call
 

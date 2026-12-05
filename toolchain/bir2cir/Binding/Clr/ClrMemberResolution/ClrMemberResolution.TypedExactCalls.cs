@@ -12,7 +12,7 @@ static partial class ClrMemberResolution
     {
         var plan = PlanExactDispatch(bindingLocalTypes, refs, method, declaringOwner, isStatic: true);
         var call = new BirCallStatic {
-            Owner = BirGraphValue.CopyType(plan.Reference.DeclaringType), Method = plan.Name, Virtual = false,
+            Owner = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Virtual = false,
             Sig = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray(),
             Ret = BirGraphValue.CopyType(plan.Result), Sty = BirGraphValue.CopyType(plan.Result),
             Args = ExactArguments(plan, arguments, operands), MemberRef = BirMemberReference.FromPhysical(plan.Reference),
@@ -33,10 +33,10 @@ static partial class ClrMemberResolution
     {
         var plan = PlanExactDispatch(bindingLocalTypes, refs, method, declaringOwner, isStatic: false);
         var call = new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(plan.Reference.DeclaringType), Method = plan.Name, Virtual = true,
+            OwnerType = ExactDeclaringOwner(plan.Reference), Method = plan.Name, Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(plan.Visibility == "protected" && receiver is BirThis
                 ? (IBirExpression)((BirGraphValue)receiver).DeepClone()
-                : new BirCast { Type = BirGraphValue.CopyType(plan.Reference.DeclaringType), E = OptionalField<IBirExpression>.Of(receiver) }),
+                : new BirCast { Type = ExactDeclaringOwner(plan.Reference), E = OptionalField<IBirExpression>.Of(receiver) }),
             Sig = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray(),
             Ret = BirGraphValue.CopyType(plan.Result), Sty = BirGraphValue.CopyType(plan.Result),
             Args = ExactArguments(plan, arguments, operands), MemberRef = BirMemberReference.FromPhysical(plan.Reference),
@@ -50,6 +50,11 @@ static partial class ClrMemberResolution
         }
         return call;
     }
+
+    // A separate type operand (e.g. castclass) needs the same scope as the
+    // MemberRef, whose declaring type stores the head and arguments separately.
+    static TypeNode.Fqn ExactDeclaringOwner(MemberRefNode reference) =>
+        ((TypeNode.Fqn)BirGraphValue.CopyType(reference.DeclaringType)) with { Assembly = reference.Assembly };
 
     static IBirExpression[] ExactArguments(ExactDispatchPlan plan, IReadOnlyList<IBirExpression> arguments, OperandBinding operands)
         => operands == OperandBinding.FinalSlot ? arguments.ToArray() : arguments.Select((argument, index) => (IBirExpression)new BirCast {

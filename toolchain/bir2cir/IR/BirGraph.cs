@@ -38,7 +38,7 @@ internal abstract record BirGraphValue
     internal bool CollectionSourceRecovery { get; set; }
     // A source function parameter requires callable adaptation, unlike a nominal
     // delegate parameter. Its closed CLR type is always read from the memberRef.
-    internal TypeNode.Fn?[]? NativeFunctionParameters { get; set; }
+    internal TypeNode.Fn?[]? SelectedFunctionParameters { get; set; }
     // A callable construction can return another Kotlin function. Its Invoke
     // result in ordinary delegate storage may have already been erased to object.
     internal TypeNode.Fn? SourceFunctionResult { get; set; }

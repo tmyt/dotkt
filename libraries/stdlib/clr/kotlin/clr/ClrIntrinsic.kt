@@ -37,10 +37,12 @@ public annotation class ClrExternal(
     // The projected conversion has an additional invariant target-selector
     // parameter. Its expression is evaluated, but is not a native operand.
     val conversionTarget: Boolean = false,
-    // Selected reference scope for a native generic classifier projected into KLIB.
+    // Reference scope of the native classifier selected during projection.
     val declaringAssembly: String = "",
     // An annotation application view accepts Kotlin class literals for CLR Type operands.
     val annotationOnly: Boolean = false,
+    // Origin of an imported Kotlin classifier, before physical type lowering.
+    val kotlinAssembly: String = "",
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib owns

@@ -37,7 +37,12 @@ dotnet build native/Native.csproj
 dotnet restore app/App.ktproj --configfile NuGet.Config
 compile() { dotnet build app/App.ktproj --no-restore -v:minimal "$@"; }
 run() { dotnet app/bin/Debug/net10.0/App.dll; }
-compile > initial.log
+compile > initial.log || { tail -60 initial.log; exit 1; }
+# CompositeBox has one Kotlin parameter but two CLR slots. Retain the selected
+# native method instead of reconstructing its open signature from that view.
+jq -e 'any(.. | objects; .method? == "Replace" and .ownerType.assembly? == "Native"
+    and (.nativeMethodKey? | type == "string" and length > 0))' \
+    app/obj/Debug/net10.0/bir/Calls.bir.json >/dev/null
 test "$(run)" = 'from the package'
 bash "$src/../../run-ilverify.sh" app/bin/Debug/net10.0/{App,Library}.dll
 dotnet msbuild app/App.ktproj -getItem:UpToDateCheckInput | grep -F 'compiler plugin.jar' >/dev/null

@@ -46,7 +46,7 @@ static partial class ClrMemberResolution
             // function view is crossed explicitly before natural delegate storage.
             var captured = new BirCast { Type = function, E = conversion.E };
             return Adapt(captured, slot, ReturnedFunctionPlan(refs, conversion.SourceFunctionResult, function, signature)
-                ?? BoxedDelegateAdapterPlan(function, signature) with {
+                ?? BoxedDelegateAdapterPlan(function, signature, refs) with {
                 PublishReturn = TypedPhysicalValueCoercion.MayHoldArray(signature.Ret, refs) }, alwaysArguments: true);
         }
 
@@ -63,8 +63,8 @@ static partial class ClrMemberResolution
             && TypedPhysicalValueCoercion.MayHoldArray(callback.Ret, refs)
             && TypedPhysicalValueCoercion.MayHoldArray(natural.Ret, refs))
             return Adapt((IBirExpression)value, target,
-                BoxedDelegateAdapterPlan(natural, callback) with { PublishReturn = true }, alwaysArguments: true);
-        if (SameDelegate(naturalDelegate, target))
+                BoxedDelegateAdapterPlan(natural, callback, refs) with { PublishReturn = true }, alwaysArguments: true);
+        if (SameDelegate(naturalDelegate, target, refs))
         {
             // Earlier natural-construction binding may have used runtime alias
             // rules. The selected metadata parameter owns this exact final slot.
@@ -80,7 +80,7 @@ static partial class ClrMemberResolution
         if (PhysicalFunctionShape(refs, target, includeNominal: true) is TypeNode.Fn signatureType
             && NeedsSlotAdapter(refs, localCarriers, natural, signatureType))
             return Adapt((IBirExpression)value, target, ReturnedFunctionPlan(refs, value.SourceFunctionResult, natural, signatureType)
-                ?? BoxedDelegateAdapterPlan(natural, signatureType), alwaysArguments: true);
+                ?? BoxedDelegateAdapterPlan(natural, signatureType, refs), alwaysArguments: true);
 
         // Only the constructor binding follows this retarget operation. Target
         // method/Invoke facts already selected for the natural callable stay intact.

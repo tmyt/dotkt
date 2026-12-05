@@ -17,7 +17,8 @@ static partial class ClrMemberResolution
         {
             case BirNew construction:
                 if (construction.Type.OrDefault() is TypeNode.Fqn referenced
-                    && !bindingLocalTypes.Contains(referenced.Name) && ResolveOwnerType(referenced, refs: bindingReferences) != null)
+                    && (referenced.DeclarationAssembly != null || !bindingLocalTypes.Contains(referenced.Name))
+                    && ResolveOwnerType(referenced, refs: bindingReferences) != null)
                     ResolveNativeConstructorSource(bindingLocalTypes, bindingReferences, construction, referenced, construction.ArgTypes.OrDefault(),
                         construction.Args.OrDefault(), construction.MemberSignature.OrDefault(),
                         construction.ConstructorDeclarationId.OrDefault(), construction.ConstructorNativeKey.OrDefault(), metadataBuild);
@@ -243,7 +244,7 @@ static partial class ClrMemberResolution
     internal static void MarkFunctionParameters(BirGraphValue node, TypeNode[] signature)
     {
         if (signature?.Any(type => DelegateSlotCore(type) is TypeNode.Fn) == true)
-            node.NativeFunctionParameters = signature.Select(type => DelegateSlotCore(type) as TypeNode.Fn).ToArray();
+            node.SelectedFunctionParameters = signature.Select(type => DelegateSlotCore(type) as TypeNode.Fn).ToArray();
     }
 
     static void ClearNativeGenericDescriptor(BirGraphValue node)

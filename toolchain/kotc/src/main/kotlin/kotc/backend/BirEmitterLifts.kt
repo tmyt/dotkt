@@ -591,7 +591,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val parameters = ps.map { BirParameter(it.name.asString(), birType(it.type)) }
 				val arguments = ps.map { BirLocal(it.name.asString()) }
 				val liftedRet = birType(ctor.returnType)
-				val newE = BirNew(type = TypeNode.Fqn(clrName(klass)!!), argTypes = ps.map { birType(it.type) }, args = arguments)
+				val newE = BirNew(type = importedTypeHead(klass)!!, argTypes = ps.map { birType(it.type) }, args = arguments)
 				liftedFunction(lname, freeTps, parameters, liftedRet, listOf(BirReturn(newE)))
 			}
 			liftedMethods.add(declaration)
@@ -687,7 +687,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 				?: error("validated static function reference lost its type arguments in its lifted method frame")
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
-			val ownerType = selectedOwner?.let(::birType) ?: TypeNode.Fqn(clrOwner)
+			val ownerType = selectedOwner?.let(::birType)
+				?: importedTypeHead(ownerClass) ?: TypeNode.Fqn(clrOwner)
 			val callE = BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
 				nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,

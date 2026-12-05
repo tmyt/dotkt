@@ -39,7 +39,7 @@ static partial class ReferenceNullableStrip
             : Strip(n.Of, isValue),
         TypeNode.Oblivious o => new TypeNode.Oblivious(Strip(o.Of, isValue)),
         TypeNode.Fqn { Args: null } f => f,
-        TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args.Select(x => Strip(x, isValue)).ToArray()),
+        TypeNode.Fqn f => f with { Args = f.Args.Select(x => Strip(x, isValue)).ToArray() },
         TypeNode.Array a => new TypeNode.Array(Strip(a.Elem, isValue)),
         TypeNode.ByRef b => new TypeNode.ByRef(Strip(b.Of, isValue)),
         TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, Strip(fn.Ret, isValue),

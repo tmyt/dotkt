@@ -120,8 +120,9 @@ static class SupertypeGraph
         // owns the physical proof rows, not the identity of this metadata edge.
         var definition = referencedId == null ? null : refs.SelectedReferenceMethod(referencedId)?.DeclaringType
             ?? throw new InvalidOperationException("Selected override has no declaring CLR type");
-        bool Declares(TypeNode.Fqn s) => definition == null ? s.Name == declaringOwner :
-            !hierarchy.ContainsKey(s.Name) && ClrMemberResolution.ResolveOwnerType(s, refs) == definition;
+        bool Declares(TypeNode.Fqn s) => definition == null ? s.DeclarationAssembly == null && s.Name == declaringOwner :
+            (s.DeclarationAssembly != null || !hierarchy.ContainsKey(s.Name))
+                && ClrMemberResolution.ResolveOwnerType(s, refs) == definition;
         var candidates = Reachable(owner, hierarchy, refs).Select(e => e.spec).Where(Declares)
             .Select(s => s with { Name = declaringOwner }).Distinct().ToArray();
         if (candidates.Length == 1) return candidates;
@@ -149,7 +150,7 @@ static class SupertypeGraph
             var (spec, isInterface, physicalApplication) = queue.Dequeue();
             if (!seen.Add(TypeKey(spec))) continue;
             yield return (spec, isInterface);
-            if (defs.TryGetValue(spec.Name, out var def))
+            if (spec.DeclarationAssembly == null && defs.TryGetValue(spec.Name, out var def))
             {
                 var args = EffectiveArgs(spec, def.Arity);
                 if (args == null) continue;
@@ -216,7 +217,7 @@ static class SupertypeGraph
             if (exactConstruction ? TypeKey(spec) == ownerKey : SameDeclaration(spec, owner, refs?.PhysicalTypeNames)) return true;
             if (!exactConstruction && !defs.ContainsKey(spec.Name) && !defs.ContainsKey(owner.Name)
                 && refs?.SameNativeDeclaration(spec, owner) == true) return true;
-            if (defs.TryGetValue(spec.Name, out var def))
+            if (spec.DeclarationAssembly == null && defs.TryGetValue(spec.Name, out var def))
             {
                 var args = EffectiveArgs(spec, def.Arity);
                 if (args == null) continue;
@@ -239,6 +240,8 @@ static class SupertypeGraph
     internal static bool SameDeclaration(TypeNode.Fqn left, TypeNode.Fqn right,
         IReadOnlyDictionary<string, string> physicalNames)
     {
+        if (left.DeclarationAssembly != null && right.DeclarationAssembly != null
+            && !string.Equals(left.DeclarationAssembly, right.DeclarationAssembly, StringComparison.OrdinalIgnoreCase)) return false;
         // Source metadata and projected override edges can name the same declaration in different vocabularies.
         // Only the recorded declaration-to-TypeDef map establishes that identity; CLR aliases are not identity
         // mappings (two distinct Kotlin classifiers may share one CLR representation).
@@ -274,7 +277,7 @@ static class SupertypeGraph
     public static TypeNode SubstOwnerTvs(TypeNode type, TypeNode[] args) => type switch
     {
         TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn f when f.Args is not null => new TypeNode.Fqn(f.Name, f.Args.Select(a => SubstOwnerTvs(a, args)).ToArray()),
+        TypeNode.Fqn f when f.Args is not null => f with { Args = f.Args.Select(a => SubstOwnerTvs(a, args)).ToArray() },
         TypeNode.Projection p => new TypeNode.Projection(p.Variance, SubstOwnerTvs(p.Of, args)),
         TypeNode.Nullable n => new TypeNode.Nullable(SubstOwnerTvs(n.Of, args)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstOwnerTvs(o.Of, args)),

@@ -37,12 +37,13 @@ static partial class FBoundStarProjectionErasure
             ? KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
                 call.Method.OrDefault(), call.Prop.OrDefault(), out name, out accessor)
             : KotlinPropertyAccessors.TryCallIdentity(null, null, Name, null, out name, out accessor);
-        internal void BindOwner(string name)
+        internal void BindOwner(string name) => BindOwner(new TypeNode.Fqn(name));
+        internal void BindOwner(TypeNode.Fqn type)
         {
-            Owner = new TypeNode.Fqn(name);
+            Owner = type;
             if (node is BirCallInstance call) { call.MemberVisibility = default; call.MemberOwnerTypeParams = default; call.Virtual = true; }
             else { var target = (BirNewBoundDelegate)node; target.MemberVisibility = default; target.MemberOwnerTypeParams = default;
-                target.CalleeOwner = new TypeNode.Fqn(name); target.Virtual = true; }
+                target.CalleeOwner = BirGraphValue.CopyType(type); target.Virtual = true; }
         }
         internal void Parameters(IEnumerable<TypeNode> signature, IEnumerable<TypeNode> callee = null, bool writeCallee = true)
         {
@@ -62,7 +63,7 @@ static partial class FBoundStarProjectionErasure
         if (call.Exact || call.Owner is not TypeNode.Fqn { Args: { } args } owner || call.Name == null) return node;
         var context = state.Demand;
         var refs = state.References;
-        state.Owners.TryGetValue(owner.Name, out var start);
+        var start = owner.DeclarationAssembly == null ? state.Owners.GetValueOrDefault(owner.Name) : null;
         var projected = state.ProjectedType(call.Receiver as BirGraphValue);
         var ownerArguments = projected is { Args: { } projectedArgs } && (projected.Name == owner.Name
             || refs.TryExactPhysicalTypeName(projected.Name, projectedArgs.Length, out var exact) && exact == owner.Name)
@@ -73,7 +74,8 @@ static partial class FBoundStarProjectionErasure
             && cast.Type.OrDefault() is TypeNode.Fqn { Args: { } castArguments } castOwner
             && castOwner.Name == owner.Name && castArguments.Any(ContainsStarOrTypeVariable);
         var existentialReceiver = projected != null || StripSourceNullability(SourceCarrierExpressionType(call.Receiver as BirGraphValue)) is TypeNode.Fqn receiverType
-            && (state.Owners.Values.Any(candidate => candidate.ErasedName == receiverType.Name) || refs.IsExistentialPhysicalOwner(receiverType.Name));
+            && (receiverType.DeclarationAssembly == null && state.Owners.Values.Any(candidate => candidate.ErasedName == receiverType.Name)
+                || refs.IsExistentialPhysicalOwner(receiverType));
         var signature = call.SelectedSignature;
         var reference = !lexical && signature?.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef) == true;
         if (!args.Any(IsExistentialArgument) && !erasedCast && !existentialReceiver
@@ -160,7 +162,7 @@ static partial class FBoundStarProjectionErasure
         }
         // A fake override can name the child as its receiver while its selected
         // declaration and its physical forwarding slot belong to different ancestors.
-        if (call.Identity is { } id && refs.TryExistentialPhysicalOwner(owner.Name, out var carrier)
+        if (call.Identity is { } id && refs.TryReferenceExistentialCarrier(owner, out var carrier)
             && refs.TryDeclarationIdentity(id, out _, out var declaringName, out _, out _)
             && refs.TryInheritedStarSlot(carrier, id, arity, count, out var slotOwner, out var referenceSlot, out var sourceResult))
         {
@@ -180,7 +182,7 @@ static partial class FBoundStarProjectionErasure
                 if (arity != 0 && referenceSlot.DeclarationId != null)
                     state.SelectedMethodArgumentSlots[node] = (referenceSlot.SourceMethodDeclaration ?? id, referenceSlot.DeclarationId);
                 MarkPhysicalPropertyCallSource(node, property, sourceProperty, accessor, referenceSlot.DeclarationId);
-                return Align(referenceSlot.ProjectedInvocationResult, sourceResult, frame);
+                return Align(refs.ProjectedInvocationResult(referenceSlot), sourceResult, frame);
             }
         }
         if (count == 0 && !call.Signature.HasValue) call.Signature = Array.Empty<TypeNode>();

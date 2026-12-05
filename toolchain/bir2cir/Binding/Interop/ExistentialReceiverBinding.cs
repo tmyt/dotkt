@@ -18,7 +18,7 @@ static partial class ExistentialReceiverBinding
     {
         internal readonly Dictionary<string, List<Member>> Members = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, TypeNode.Fqn> SemanticOwnerByPhysical = new(StringComparer.Ordinal);
-        internal readonly Dictionary<string, string[]> Bases = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, TypeNode.Fqn[]> Bases = new(StringComparer.Ordinal);
         internal readonly Dictionary<(string Owner, string Name), TypeNode> Fields = new();
         internal IReadOnlyDictionary<string, string> SourceDeclarations = new Dictionary<string, string>();
         internal IReadOnlyDictionary<string, SupertypeGraph.Def> SourceHierarchy;
@@ -47,16 +47,16 @@ static partial class ExistentialReceiverBinding
         var physicalOwner = receiverType;
 
         {
-            var visited = new HashSet<string>(StringComparer.Ordinal);
-            var frontier = new List<string> { receiverType.Name };
-            var candidates = new List<(string Owner, Member Slot)>();
+            var visited = new HashSet<TypeNode.Fqn>();
+            var frontier = new List<TypeNode.Fqn> { receiverType };
+            var candidates = new List<(TypeNode.Fqn Owner, Member Slot)>();
             while (frontier.Count != 0 && candidates.Count == 0)
             {
-                var next = new List<string>();
+                var next = new List<TypeNode.Fqn>();
                 foreach (var owner in frontier)
                 {
                     if (!visited.Add(owner)) continue;
-                    if (index.Members.TryGetValue(owner, out var members))
+                    if (owner.DeclarationAssembly == null && index.Members.TryGetValue(owner.Name, out var members))
                         candidates.AddRange(members
                             .Where(m => m.ParamCount == pc && m.GenericArity == ga
                                 && (selectedId != null || m.SourceName == sourceMethod) && m.AccessorKind == accessorKind
@@ -64,13 +64,13 @@ static partial class ExistentialReceiverBinding
                                     || m.SourceDeclarationId == selectedId)
                                 && (selectedId != null || SignatureMatches(m.Parameters, authoredSignature)))
                             .Select(member => (owner, member)));
-                    else if (TryReferenceSlot(new TypeNode.Fqn(owner), out var referencedOwner, out var referencedSlot))
+                    else if (TryReferenceSlot(owner, out var referencedOwner, out var referencedSlot))
                         candidates.Add((referencedOwner, referencedSlot));
-                    if (index.Bases.TryGetValue(owner, out var parents)) next.AddRange(parents);
-                    else if (refs.TryReferenceTypeShape(new TypeNode.Fqn(owner), out _, out _, out var baseType, out var interfaces))
+                    if (owner.DeclarationAssembly == null && index.Bases.TryGetValue(owner.Name, out var parents)) next.AddRange(parents);
+                    else if (refs.TryReferenceTypeShape(owner, out _, out _, out var baseType, out var interfaces))
                     {
-                        if (baseType != null) next.Add(baseType.Name);
-                        next.AddRange(interfaces.Select(parent => parent.Name));
+                        if (baseType != null) next.Add(baseType);
+                        next.AddRange(interfaces);
                     }
                 }
                 frontier = next;
@@ -84,7 +84,7 @@ static partial class ExistentialReceiverBinding
                     candidates.RemoveAt(i);
             if (candidates.Count == 1)
             {
-                physicalOwner = new TypeNode.Fqn(candidates[0].Owner);
+                physicalOwner = candidates[0].Owner;
                 physicalMethod = candidates[0].Slot.Name;
                 physicalDeclarationId = candidates[0].Slot.DeclarationId;
                 physicalParameters = candidates[0].Slot.Parameters;
@@ -92,39 +92,39 @@ static partial class ExistentialReceiverBinding
                 physicalResult = candidates[0].Slot.Return;
             }
         }
-        bool TryReferenceSlot(TypeNode.Fqn referencedReceiver, out string declaringOwner, out Member slot)
+        bool TryReferenceSlot(TypeNode.Fqn referencedReceiver, out TypeNode.Fqn declaringOwner, out Member slot)
         {
             declaringOwner = null;
             slot = null;
-            if (!refs.TryExistentialSemanticOwner(referencedReceiver.Name, out var sourceOwner)) return false;
+            if (!refs.TryReferenceExistentialDeclaration(referencedReceiver, out var sourceOwner)) return false;
             var semanticOwner = authoredOwner != null
-                && (authoredOwner.Name == sourceOwner
-                    || refs.TryExistentialPhysicalOwner(authoredOwner.Name, out var authoredCarrier)
-                        && authoredCarrier == referencedReceiver.Name)
-                ? new TypeNode.Fqn(sourceOwner, authoredOwner.Args) : new TypeNode.Fqn(sourceOwner);
+                && (SameReferenceDeclaration(authoredOwner, sourceOwner, refs)
+                    || refs.TryReferenceExistentialCarrier(authoredOwner, out var authoredCarrier)
+                        && SameReferenceDeclaration(authoredCarrier, referencedReceiver, refs))
+                ? sourceOwner with { Args = authoredOwner.Args } : sourceOwner;
             // Splicing can retain a base member's declaration identity while projecting its receiver owner.
             // That selected declaration, not the receiver classifier, owns the existential slot.
             if (selectedId != null && refs.TryDeclarationIdentity(selectedId, out _, out var selectedOwner, out _, out _))
-                semanticOwner = new TypeNode.Fqn(selectedOwner);
+                semanticOwner = refs.SelectedReferenceMemberOwner(selectedId) ?? new TypeNode.Fqn(selectedOwner);
             if (refs.TryStarProjectionMember(semanticOwner, sourceMethod, accessorKind,
                     ga, authoredSignature, pc, selectedId,
                     out var erasedOwner, out var erasedMethod, out var erasedSignature, out _,
-                    out var erasedResult, out _)
+                    out var erasedResult, out var selection)
                 && IsReachableReferenceCarrier(referencedReceiver, erasedOwner, refs))
             {
                 declaringOwner = erasedOwner;
                 slot = new Member(erasedMethod, sourceMethod, accessorKind,
-                    erasedSignature.Select(SignatureValueTypes.Of).ToArray(), erasedResult, ga,
+                    erasedSignature.Select(SignatureValueTypes.Of).ToArray(), erasedResult, ga, selection.Slot,
                     SignatureParameters: erasedSignature);
                 return true;
             }
             // A non-generic base has no carrier of its own. Its declaration
             // can still have a published slot on the receiver's carrier.
-            if (selectedId != null && semanticOwner.Name != sourceOwner &&
-                refs.TryInheritedStarSlot(referencedReceiver.Name, selectedId, ga, pc, out declaringOwner, out var inherited, out _))
+            if (selectedId != null && !SameReferenceDeclaration(semanticOwner, sourceOwner, refs) &&
+                refs.TryInheritedStarSlot(referencedReceiver, selectedId, ga, pc, out declaringOwner, out var inherited, out _))
             {
                 slot = new Member(inherited.Name, sourceMethod, accessorKind, inherited.ParamTypeNodes,
-                    inherited.ProjectedInvocationResult, ga, inherited.DeclarationId,
+                    refs.ProjectedInvocationResult(inherited), ga, inherited.DeclarationId,
                     SignatureParameters: inherited.SignatureParameters);
                 return true;
             }
@@ -151,16 +151,23 @@ static partial class ExistentialReceiverBinding
         && left.Parameters.SequenceEqual(right.Parameters)
         && (left.SignatureParameters ?? left.Parameters).SequenceEqual(right.SignatureParameters ?? right.Parameters);
 
-    static bool IsReachableReferenceCarrier(TypeNode.Fqn receiver, string declaration, ReferenceMetadataIndex refs)
+    static bool SameReferenceDeclaration(TypeNode.Fqn left, TypeNode.Fqn right, ReferenceMetadataIndex refs)
+    {
+        if (left.DeclarationAssembly == null && right.DeclarationAssembly == null) return left.Name == right.Name;
+        return ClrMemberResolution.ResolveOwnerType(left, refs) is { } definition
+            && definition == ClrMemberResolution.ResolveOwnerType(right, refs);
+    }
+
+    static bool IsReachableReferenceCarrier(TypeNode.Fqn receiver, TypeNode.Fqn declaration, ReferenceMetadataIndex refs)
     {
         var pending = new Stack<TypeNode.Fqn>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<TypeNode.Fqn>();
         pending.Push(receiver);
         while (pending.Count != 0)
         {
             var current = pending.Pop();
-            if (!seen.Add(current.Name)) continue;
-            if (current.Name == declaration) return true;
+            if (!seen.Add(current)) continue;
+            if (SameReferenceDeclaration(current, declaration, refs)) return true;
             if (!refs.TryReferenceTypeShape(current, out _, out _, out var baseType, out var interfaces)) continue;
             if (baseType != null) pending.Push(baseType);
             foreach (var inherited in interfaces) pending.Push(inherited);

@@ -14,7 +14,7 @@ static partial class FBoundStarProjectionErasure
             throw new InvalidOperationException("Owning native proof accepted a missing captured declaration");
         }
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        var disposable = new TypeNode.Fqn("System.IDisposable");
+        var disposable = ReferenceMetadataIndex.ClrDefinitionType(typeof(IDisposable));
         var memory = new TypeNode.Fqn("System.IO.MemoryStream");
         var methodTag = new TypeNode.Tv("method", 0);
         var methodValue = new TypeNode.Tv("method", 1);
@@ -76,9 +76,11 @@ static partial class FBoundStarProjectionErasure
         var frame = new NullableRepresentationFrame(2, Array.Empty<int>(), storageIndices: new[] { 1 });
         var overrideBound = new OwnerConstraintOverrideBounds(new[] { new OwnerConstraintOverrideBounds.Row(0,
             memory, ownerTag, Array.Empty<TypeNode>(), new TypeNode[] { memory }) });
+        var physicalMemory = ReferenceMetadataIndex.ClrDefinitionType(typeof(System.IO.MemoryStream));
         Require(plan.ReadRows(new[] { Parameter("T", memory) }, false).Count == 0
-            && plan.ReadRows(new[] { Parameter("T", memory) }, false, physicalDeclaration: true)[0].Contains(memory)
-            && plan.ReadRows(dependent, false, projectsBound: (index, bound) =>
+            && plan.ReadRows(new[] { Parameter("T", memory) }, false, physicalDeclaration: true)[0].Contains(physicalMemory),
+            "source and physical rows collapsed the selected CLR class into the local namesake");
+        Require(plan.ReadRows(dependent, false, projectsBound: (index, bound) =>
                 OwnerConstrainedMethodLowering.ProjectsBound(index, bound, null, null, refs)).Count == 0
             && plan.ReadRows(dependent, false, physicalDeclaration: true).Count == 2
             && plan.ReadRows(new[] { Parameter("Tag"), dependent[2] }, false, projectsBound: (index, bound) =>

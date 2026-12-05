@@ -23,8 +23,7 @@ static partial class NetInteropBinding
             return DotKt.Bir.Lowering.BirGraphValue.CopyType(ownerType);
         var arity = netType.GetGenericArguments().Length;
         if (arity == 0) return DotKt.Bir.Lowering.BirGraphValue.CopyType(ownerType);
-        return new TypeNode.Fqn(owner.Name,
-            Enumerable.Repeat<TypeNode>(new TypeNode.Fqn("kotlin.Any"), arity).ToArray());
+        return owner with { Args = Enumerable.Repeat<TypeNode>(new TypeNode.Fqn("kotlin.Any"), arity).ToArray() };
     }
 
     // NRT on a variable does not change the CLR signature. A nullable value
@@ -39,7 +38,7 @@ static partial class NetInteropBinding
                     & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0
                 => new TypeNode.Fqn("System.Nullable`1", new TypeNode[] { v }),
             TypeNode.Nullable n => Normalize(n.Of) is TypeNode.Tv tv ? tv : new TypeNode.Nullable(Normalize(n.Of)),
-            TypeNode.Fqn { Args: { } fa } f => new TypeNode.Fqn(f.Name, fa.Select(Normalize).ToArray()),
+            TypeNode.Fqn { Args: { } fa } f => f with { Args = fa.Select(Normalize).ToArray() },
             TypeNode.Array a => new TypeNode.Array(Normalize(a.Elem), a.Rank, a.SzArray),
             TypeNode.ByRef b => new TypeNode.ByRef(Normalize(b.Of)),
             TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, Normalize(fn.Ret), fn.Params.Select(Normalize).ToArray(),

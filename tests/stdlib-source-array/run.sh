@@ -77,6 +77,7 @@ dotnet "$BIR2CIR_DLL" "$OUT/property-cir" --compile-refs "$metadata_refs" --buil
 property_cir="$OUT/property-cir/MetadataPropertyReference.cir.json"
 jq -e '[.types[] | select(.base.name? == "kotlin.reflect.ClrPropertyStub`1") | .ctors[].baseCtorRef] |
     length == 1 and .[0].assembly == "DotKt.Private.Stdlib" and .[0].parameterTypes[0].name == "kotlin.String"
+    and .[0].parameterTypes[0].assembly == "DotKt.Private.Stdlib"
     and .[0].declaringType.args[0].name == "kotlin.Int"' "$property_cir" >/dev/null
 dotnet "$ILEMIT_DLL" "$OUT/metadata-dll" MetadataPropertyReference --compile-refs "$metadata_refs" \
     --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=metadata \

@@ -78,8 +78,7 @@ static partial class DeclarationRename
         // were handled above, not reconstructed from get_/set_ names.
         foreach (var marker in overrides)
         {
-            if (refs.ResolveNetType(ReferenceMetadataIndex.ReflectedOwnerFqn(marker.Owner.Name),
-                    marker.Owner.Args?.Length ?? 0) is not { } native) continue;
+            if (refs.ResolveNetType(marker.Owner) is not { } native) continue;
             if (marker.Kind is "getter" or "setter") continue;
             if (NetInteropBinding.DeclaresPublicMethodNamed(native, marker.Member)) return marker.Member;
         }

@@ -254,7 +254,7 @@ static partial class ContinuationErasure
                 // Result value between Result<object> and Result<T> locals without reconstructing a name convention.
                 if (_resultTypeNames.Contains(f.Name) && f.Args != null)
                     return new TypeNode.Fqn(f.Name, AnyArg);
-                return f.Args == null ? f : new TypeNode.Fqn(f.Name, f.Args.Select(EraseType).ToArray());
+                return f.Args == null ? f : f with { Args = f.Args.Select(EraseType).ToArray() };
             case TypeNode.Nullable n: return new TypeNode.Nullable(EraseType(n.Of));
             case TypeNode.Array a: return new TypeNode.Array(EraseType(a.Elem));
             case TypeNode.ByRef b: return new TypeNode.ByRef(EraseType(b.Of));

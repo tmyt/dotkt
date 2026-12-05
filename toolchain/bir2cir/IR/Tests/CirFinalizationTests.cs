@@ -148,7 +148,8 @@ static class CirFinalizationTests
             "NativeLiteralFixture", owner, ".ctor", 0, MemberRefNode.Void, MemberRefNode.Instance, [parameter]);
         var selected = Constructor(new TypeNode.Fqn("NativeBase"), physical);
         var generic = Constructor(new TypeNode.Fqn("NativeBox`1", [physical]), new TypeNode.Tv("type", 0));
-        var genericFacade = generic with { DeclaringType = new TypeNode.Fqn("NativeBox`1", [facade]) };
+        var genericFacade = generic with { DeclaringType = new TypeNode.Fqn("NativeBox`1", [
+            facade with { Assembly = "DotKt.Private.Stdlib" }]) };
         CirNew New(MemberRefNode reference) => new() {
             Type = reference.DeclaringType, MemberRef = reference, Args = [Literal()],
         };

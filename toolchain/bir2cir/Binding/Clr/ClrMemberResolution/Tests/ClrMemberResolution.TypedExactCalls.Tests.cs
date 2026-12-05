@@ -33,7 +33,8 @@ static partial class ClrMemberResolution
                 && staticPlan.OwnerParameters == null, "static plan changed its selected physical signature");
             var call = ExactStaticCall(null, refs, concat, text, arguments);
             var reference = call.MemberRef.Value;
-            Require(call.Owner.Value == text && !call.OwnerType.IsPresent && call.Method.Value == "Concat"
+            Require(call.Owner.Value == (((TypeNode.Fqn)text) with { Assembly = definingAssembly })
+                && !call.OwnerType.IsPresent && call.Method.Value == "Concat"
                 && call.Virtual.HasValue && !call.Virtual.Value && call.DotktDeclarationIdentityBound.Value
                 && call.Ret.Value == text && call.Sty.Value == text
                 && call.Sig.Value.SequenceEqual(new TypeNode[] { obj, obj })
@@ -62,7 +63,8 @@ static partial class ClrMemberResolution
                 "generic owner's closed result was confused with its open MemberRef return");
             var instance = ExactInstanceCall(null, refs, item, owner, receiver, new[] { index });
             var itemReference = instance.MemberRef.Value;
-            Require(instance.OwnerType.Value == owner && instance.Method.Value == "get_Item" && instance.Virtual.Value
+            var scopedOwner = owner with { Assembly = definingAssembly };
+            Require(instance.OwnerType.Value == scopedOwner && instance.Method.Value == "get_Item" && instance.Virtual.Value
                 && instance.DotktDeclarationIdentityBound.Value && instance.Ret.Value == text && instance.Sty.Value == text
                 && instance.ResultTypeStamp == text && itemReference.ReturnType.Value == new TypeNode.Tv("type", 0)
                 && itemReference.DeclaringType.Value == owner && itemReference.Kind.Value == MemberRefNode.Kinds.Method
@@ -70,7 +72,7 @@ static partial class ClrMemberResolution
                 && itemReference.CallingConvention.Value == MemberRefNode.Instance && itemReference.GenericArity.Value == 0
                 && itemReference.ParameterTypes.Value.SequenceEqual(new TypeNode[] { integer })
                 && instance.Sig.Value.SequenceEqual(new TypeNode[] { integer })
-                && instance.Recv.Value is BirCast receiverCast && receiverCast.Type.Value == owner
+                && instance.Recv.Value is BirCast receiverCast && receiverCast.Type.Value == scopedOwner
                 && ReferenceEquals(receiverCast.E.Value, receiver) && Occurrences(instance, (BirGraphValue)receiver) == 1
                 && instance.Args.Value is [BirCast indexCast] && indexCast.Type.Value == integer
                 && !ReferenceEquals(indexCast.E.Value, index) && ((BirGraphValue)indexCast.E.Value).StructurallyEquals((BirGraphValue)index)
@@ -91,6 +93,7 @@ static partial class ClrMemberResolution
             IBirExpression other = new BirNew { Type = obj, Args = Array.Empty<IBirExpression>() };
             var thisCall = ExactInstanceCall(null, refs, clone, obj, self, Array.Empty<IBirExpression>());
             var otherCall = ExactInstanceCall(null, refs, clone, obj, other, Array.Empty<IBirExpression>());
+            var scopedObject = ((TypeNode.Fqn)obj) with { Assembly = definingAssembly };
             foreach (var protectedCall in new[] { thisCall, otherCall })
                 Require(protectedCall.MemberVisibility.Value == "protected"
                     && protectedCall.MemberOwnerTypeParams.IsPresent && protectedCall.MemberOwnerTypeParams.IsNull
@@ -98,7 +101,7 @@ static partial class ClrMemberResolution
                     && protectedCall.Sig.HasValue && protectedCall.Sig.Value.Length == 0
                     && protectedCall.Args.HasValue && protectedCall.Args.Value.Length == 0
                     && protectedCall.DotktDeclarationIdentityBound.Value && protectedCall.Virtual.Value
-                    && protectedCall.OwnerType.Value == obj && protectedCall.Method.Value == "MemberwiseClone"
+                    && protectedCall.OwnerType.Value == scopedObject && protectedCall.Method.Value == "MemberwiseClone"
                     && protectedCall.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.Method
                     && protectedCall.MemberRef.Value.Assembly.Value == definingAssembly
                     && protectedCall.MemberRef.Value.DeclaringType.Value == obj
@@ -111,7 +114,7 @@ static partial class ClrMemberResolution
                     "protected access metadata lost explicit null/empty presence, signature or result");
             Require(thisCall.Recv.Value is BirThis && !ReferenceEquals(thisCall.Recv.Value, self)
                 && Occurrences(thisCall, (BirGraphValue)self) == 0
-                && otherCall.Recv.Value is BirCast otherCast && otherCast.Type.Value == obj
+                && otherCall.Recv.Value is BirCast otherCast && otherCast.Type.Value == scopedObject
                 && ReferenceEquals(otherCast.E.Value, other) && Occurrences(otherCall, (BirGraphValue)other) == 1,
                 "protected this must remain lexical while a non-this receiver is cast exactly once");
         }

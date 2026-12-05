@@ -64,7 +64,7 @@ static partial class ForInLowering
         if (type is not TypeNode.Fqn owner) return false;
         var fqn = ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name);
         if (fqn == "kotlin.sequences.Sequence") return true;
-        if (refs?.ResolveNetType(fqn, owner.Args?.Length ?? 0) == null) return false;
+        if (refs?.ResolveNetType(owner) == null) return false;
         // A raw source does not implement IEnumerable<object>. Keep the selected
         // iterator call, including when the source expression is just a parameter.
         return refs.EnumerableFaces(owner) is not (true, false, _);

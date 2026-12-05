@@ -60,58 +60,52 @@ static partial class KotlinCollectionIdentitySynthesis
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Queue<TypeNode.Fqn>();
+        var seen = new HashSet<TypeNode.Fqn>();
         if (start.Base != null) pending.Enqueue(start.Base);
         foreach (var face in start.Interfaces) pending.Enqueue(face);
         while (pending.Count != 0)
         {
             var face = pending.Dequeue();
-            if (!names.Add(face.Name)) continue;
-            if (defs.TryGetValue(face.Name, out var local))
+            if (!seen.Add(face)) continue;
+            if (face.DeclarationAssembly == null && defs.TryGetValue(face.Name, out var local))
             {
+                names.Add(face.Name);
                 if (local.Base != null) pending.Enqueue(local.Base);
                 foreach (var inherited in local.Interfaces) pending.Enqueue(inherited);
             }
-            else if (!refs.HasDotKtOwner(face.Name))
+            else if (face.Assembly != null || !refs.HasDotKtOwner(face.Name))
                 AddForeignClassifiers(face, names, refs);
+            else names.Add(face.Name);
         }
         return names;
     }
 
     static void AddForeignClassifiers(TypeNode.Fqn owner, HashSet<string> names, ReferenceMetadataIndex refs)
     {
-        var faces = new HashSet<(string Name, int Arity)>();
-        var pending = new Queue<TypeNode.Fqn>();
-        pending.Enqueue(owner);
-        while (pending.Count != 0)
-        {
-            var face = pending.Dequeue();
-            if (!faces.Add((face.Name, face.Args?.Length ?? 0))) continue;
-            foreach (var (spec, _) in refs.ReferencedSupertypes(face)) pending.Enqueue(spec);
-        }
-        bool Has(string name, int arity = 0) => faces.Contains((name, arity));
+        if (refs.ForeignCollectionFaces(owner) is not { } faces) return;
+        bool Has(string name) => refs.CoreCollectionType(name) is { } face && faces.All.Contains(face);
         // A foreign subclass of a Kotlin implementation inherits that implementation's nominal facts too.
         // Its manufactured BCL storage faces must not acquire a second, more permissive interpretation.
-        if (Has(IterableIdentity)) return;
+        if (refs.ResolveRefTypeIn(IterableIdentity, "DotKt.Stdlib") is { } nominal && faces.All.Contains(nominal)) return;
 
         // Match the foreign-value classifier policy used by StarProjectionLowering and its runtime helpers.
         // These are CLR interface contracts, not special cases for particular concrete BCL classes.
         var dictionary = Has("System.Collections.IDictionary")
-            || Has("System.Collections.Generic.IDictionary", 2)
-            || Has("System.Collections.Generic.IReadOnlyDictionary", 2);
+            || Has("System.Collections.Generic.IDictionary`2")
+            || Has("System.Collections.Generic.IReadOnlyDictionary`2");
         if (!dictionary)
         {
-            if (Has("System.Collections.Generic.IReadOnlyCollection", 1)
-                || Has("System.Collections.Generic.ICollection", 1)) names.Add(Collection);
+            if (Has("System.Collections.Generic.IReadOnlyCollection`1")
+                || Has("System.Collections.Generic.ICollection`1")) names.Add(Collection);
             if (Has("System.Collections.ICollection")) names.Add(MutableCollection);
         }
         // Independent list/set contracts survive a dictionary face on the same foreign type.
-        bool Independent(string name, int arity = 0) => Has(name, arity)
-            && refs.HasIndependentForeignCollectionFace(owner, name, arity);
-        if (Independent("System.Collections.IList") || Independent("System.Collections.Generic.IList", 1))
+        bool Independent(string name) => refs.CoreCollectionType(name) is { } face && faces.Independent.Contains(face);
+        if (Independent("System.Collections.IList") || Independent("System.Collections.Generic.IList`1"))
             names.Add(MutableList);
-        else if (Independent("System.Collections.Generic.IReadOnlyList", 1)) names.Add(List);
-        if (Independent("System.Collections.Generic.IReadOnlySet", 1)) names.Add(Set);
-        if (Independent("System.Collections.Generic.ISet", 1)) names.Add(MutableSet);
+        else if (Independent("System.Collections.Generic.IReadOnlyList`1")) names.Add(List);
+        if (Independent("System.Collections.Generic.IReadOnlySet`1")) names.Add(Set);
+        if (Independent("System.Collections.Generic.ISet`1")) names.Add(MutableSet);
         if (!dictionary && Has("System.Collections.IEnumerable")) names.Add(MutableIterable);
     }
 

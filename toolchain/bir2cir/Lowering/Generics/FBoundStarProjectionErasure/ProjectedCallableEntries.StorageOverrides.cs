@@ -15,7 +15,8 @@ sealed partial class ProjectedCallableEntries
         TypeNode.Fqn[] Faces(BirClassDefinition owner) => SupertypeGraph.Reachable(
             new SupertypeGraph.Def { Base = (TypeNode.Fqn)owner.Base.OrDefault(), Interfaces = owner.Interfaces.OrEmpty().Cast<TypeNode.Fqn>().ToArray() },
             classHierarchy.Value, references).Where(e => e.isInterface).Select(e => e.spec).ToArray();
-        bool Declares(TypeNode.Fqn f, string name) => Key(f) == Key(f with { Name = name });
+        bool Declares(TypeNode.Fqn application, TypeNode.Fqn declaration) =>
+            Key(application with { Args = null }) == Key(declaration);
         var storageFaces = Faces(storage);
         var surviving = storageFaces.Select(Key).ToHashSet();
         var removed = Faces(exact).Select(Key).ToHashSet();
@@ -29,6 +30,13 @@ sealed partial class ProjectedCallableEntries
                 return Local(local.Owner, local.Method);
             return references.TryDeclarationSignatureSlot(projected ? EntryId(id) : id, out var slot) ? slot : null;
         }
+        TypeNode.Fqn DeclaringType(string id, bool projected, ReferencedDeclarationSlot slot)
+        {
+            var local = projected ? localSlots.ContainsKey(id) : originalSlots.ContainsKey(id);
+            return local ? new TypeNode.Fqn(slot.Owner)
+                : references.SelectedReferenceMemberOwner(projected ? EntryId(id) : id)
+                    ?? throw new InvalidOperationException($"Missing declaring type of selected storage slot '{id}'");
+        }
         static ReferencedDeclarationSlot Local(IBirTypeDeclaration owner, BirFunctionDeclaration m) =>
             new(owner.Name.Value, m.Name.Value, m.TypeParams.OrEmpty().Length,
                 m.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), m.Ret.Value,
@@ -36,14 +44,21 @@ sealed partial class ProjectedCallableEntries
         foreach (var edge in plan.Overrides)
         {
             var semantic = edge.ParentOwner;
-            if (!localCarriers.TryGetValue(semantic, out var carrier))
+            if (Slot(edge.Parent, false) is not { IsInterface: true } declaration) continue;
+            var declarationOwner = DeclaringType(edge.Parent, false, declaration);
+            TypeNode.Fqn carrier;
+            if (declarationOwner.DeclarationAssembly == null)
             {
-                if (!references.TryExistentialPhysicalOwner(semantic, out carrier) ||
-                    !references.TryExistentialSemanticOwner(carrier, out semantic)) continue;
+                if (!localCarriers.TryGetValue(semantic, out var localCarrier)) continue;
+                carrier = new TypeNode.Fqn(localCarrier);
             }
-            if (!surviving.Contains(Key(new TypeNode.Fqn(carrier))) || !bodies.TryGetValue(edge.Body, out var method)
-                || Slot(edge.Parent, false) is not { IsInterface: true } declaration
-                || !removed.OfType<TypeNode.Fqn>().Any(f => Declares(f, declaration.Owner))) continue;
+            else
+            {
+                if (!references.TryReferenceExistentialCarrier(declarationOwner, out carrier)) continue;
+                semantic = references.SelectedExistentialSemanticOwner(carrier);
+            }
+            if (!surviving.Contains(Key(carrier)) || !bodies.TryGetValue(edge.Body, out var method)
+                || !removed.OfType<TypeNode.Fqn>().Any(f => Declares(f, declarationOwner))) continue;
             var applications = SelectedConstructions(classHierarchy.Value, exact, method, edge.Parent, declaration.Owner,
                 originalSlots.ContainsKey(edge.Parent) ? null : edge.Parent).Where(f => removed.Contains(Key(f))).ToArray();
             if (applications.Length == 0) continue;
@@ -78,7 +93,8 @@ sealed partial class ProjectedCallableEntries
             bool Matches(BirFunctionDeclaration method, BirMethodImpl slot) =>
                 method.TypeParams.OrEmpty().Length == slot.Arity.Value && Key(method.Ret.Value) == Key(slot.Ret.Value) &&
                 method.Params.OrEmpty().Select(p => Key(FunctionSignatureIdentity.SignatureType(p))).SequenceEqual(slot.Params.Value.Select(Key));
-            var locals = storageFaces.Where(f => Declares(f, localSlot.Owner)).ToArray();
+            var localOwner = DeclaringType(ownId, projected, localSlot);
+            var locals = storageFaces.Where(f => Declares(f, localOwner)).ToArray();
             var previous = methods.Where(m => m.ExistentialCallable == ExistentialCallableRole.Forwarder &&
                 m.ClrInterfaceImpls.OrEmpty().Any(r => locals.Any(f => IsSlot(r, localSlot, f)))).ToArray();
             var inherited = (from a in applications from m in methods
@@ -90,8 +106,9 @@ sealed partial class ProjectedCallableEntries
             // A copied suspend adapter can itself call the erased cold slot. Bind
             // that slot to the authored body; retain the selected adapter when
             // its ABI actually converts values (e.g. distinct closed Task<T>s).
+            var parentOwner = DeclaringType(parentId, projected, parent);
             var parents = applications.SelectMany(a => SupertypeGraph.ReachableFromClass(a, classHierarchy.Value, references))
-                .Where(e => e.isInterface && Declares(e.spec, parent.Owner)).Select(e => e.spec).DistinctBy(Key).ToArray();
+                .Where(e => e.isInterface && Declares(e.spec, parentOwner)).Select(e => e.spec).DistinctBy(Key).ToArray();
             foreach (var (slotId, slot, f) in locals.Select(f => (ownId, localSlot, f)).Concat(parents.Select(f => (parentId, parent, f))))
             {
                 if (!wired.Add((bodyId, slotId, Key(f)))) continue;

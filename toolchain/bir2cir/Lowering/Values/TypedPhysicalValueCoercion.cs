@@ -207,6 +207,7 @@ static partial class TypedPhysicalValueCoercion
                 return NarrowsReference(fromArray.Elem, toArray.Elem);
             if (source == target || source is not TypeNode.Fqn from || target is not TypeNode.Fqn to
                 || !IsReferenceSlot(from, IsValue) || !IsReferenceSlot(to, IsValue)) return false;
+            if (IsExistentialOwner(from) && CarrierTarget(to, from)) return true;
             if (!referenceNarrowing.TryGetValue((source, target), out var result))
                 referenceNarrowing[(source, target)] = result = SupertypeGraph.Reaches(to, from, types, References);
             return result;
@@ -306,7 +307,7 @@ static partial class TypedPhysicalValueCoercion
             {
                 var signature = ConstructorParameterTypes(constructor);
                 var selected = constructor.BaseCtorRef.OrDefault();
-                bool foreign = IsForeignOwner(selected?.DeclaringType.OrDefault(), index);
+                bool foreign = IsForeignMember(selected, index);
                 CoerceVector(arguments, signature, scope, index, constructor.DelegationSig.OrDefault(), nativeExport: foreign);
                 if (foreign &&
                     StageNativeArrayOperands(constructor, selected, arguments, signature, scope, index, foreign: true) is { } preamble)
@@ -379,7 +380,7 @@ static partial class TypedPhysicalValueCoercion
         {
             var operand = Graph(value);
             var physical = PhysicalResult(operand, scope, index) ?? ExprType(operand, scope, index);
-            if (!nativeExport && physical is TypeNode.Fqn exact && ClrMemberResolution.SameInterfaceSlotType(exact, slot)) return value;
+            if (!nativeExport && physical is TypeNode.Fqn exact && ClrMemberResolution.SameDelegate(exact, slot, index.References)) return value;
             if (index.DelegateAdapters?.ImportNestedFunction(index.Document, value, SelectedFunctionResult(operand), physical, slot) is {} imported)
                 return imported;
             var source = physical is TypeNode.Fqn && ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } native
@@ -421,9 +422,9 @@ static partial class TypedPhysicalValueCoercion
         TypeNode[] selected = null, BirGraphValue nativeCall = null, bool nativeExport = false)
     {
         if (values == null || targets == null || values.Length != targets.Length) return;
-        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignOwner(Member(nativeCall)?.DeclaringType.OrDefault(), index));
+        nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignMember(Member(nativeCall), index));
         for (var i = 0; i < values.Length; i++) values[i] = CoerceExpression(values[i], targets[i], scope, index,
-            nativeCall?.NativeFunctionParameters?[i] is {} function
+            nativeCall?.SelectedFunctionParameters?[i] is {} function
                 ? Close(function, OwnerArgs(Member(nativeCall)), MethodArgs(nativeCall))
                 : selected?.Length == values.Length ? selected[i] : null,
             nativeExport);
@@ -435,7 +436,7 @@ static partial class TypedPhysicalValueCoercion
     }
     static bool NeedsConversion(TypeNode source, TypeNode target, Index index) =>
         PhysicalValueCoercion.NeedsConversion(source, target, index.IsValue,
-            index.IsExistentialOwner, index.IsNativeReference, index.CarrierTarget)
+            index.IsExistentialOwner, index.IsNativeReference, index.CarrierTarget, index.References)
         || index.NarrowsReference(source, target);
 
     // A transfer of control supplies no evaluation-stack value to convert. Source
@@ -521,7 +522,7 @@ static partial class TypedPhysicalValueCoercion
             && value is IBirExpression operand && SelectedFunctionResult(value) is { } selected
             && selected.DelegateParams.Length == destination.DelegateParams.Length
             && BirTypeLowering.DelegateFqnOf(destination) is { } delegateSlot
-            && !ClrMemberResolution.SameInterfaceSlotType(physical, delegateSlot)
+            && !ClrMemberResolution.SameDelegate(physical, delegateSlot, index.References)
             && ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } native)
             return Graph(index.DelegateAdapters.AdaptFunctionView(index.Document, operand, selected, delegateSlot, native, nativeSource: true));
         if (to is TypeNode.Tv slot && from != to && (from is TypeNode.Tv or TypeNode.Fn { Suspend: false }
@@ -775,7 +776,7 @@ static partial class TypedPhysicalValueCoercion
             && targetPointer is TypeNode.FnPtr or TypeNode.Ptr
             && ExprType(pointerValue, scope, index) is { } sourcePointer && sourcePointer is TypeNode.FnPtr or TypeNode.Ptr)
         {
-            ValidateNativePointerConversion(sourcePointer, targetPointer);
+            ValidateNativePointerConversion(sourcePointer, targetPointer, index.References);
             return pointerValue;
         }
         if (node is BirBinaryOperation { Op.Value: "===" } identity) return LowerIdentity(identity, scope, index);
@@ -971,7 +972,7 @@ static partial class TypedPhysicalValueCoercion
         if (call is not (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance or
             BirGenericStatic or BirGenericInstance or BirNew or BirNewClr)) return result;
         var member = Member(call);
-        var foreign = call.SourceClrBoundary || call is BirNew && IsForeignOwner(member?.DeclaringType.OrDefault(), index);
+        var foreign = call.SourceClrBoundary || call is BirNew && IsForeignMember(member, index);
         var kotlin = !foreign && call is BirCallStatic or BirCallInstance or BirConstrainedCall;
         if (!kotlin && !foreign && call is not (BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance or BirNewClr)) return result;
         var operands = Arguments(call);
@@ -984,7 +985,14 @@ static partial class TypedPhysicalValueCoercion
     }
 
     static bool IsForeignOwner(TypeNode type, Index index) => type is TypeNode.Fqn owner &&
-        index.References?.ResolveForeignProjectionType(owner.Name, owner.Args) != null;
+        index.References?.ResolveForeignProjectionType(owner) != null;
+
+    static bool IsForeignMember(BirMemberReference member, Index index)
+    {
+        if (member?.DeclaringType.OrDefault() is not TypeNode.Fqn owner || index.References is not { } refs) return false;
+        var type = refs.ResolveRefTypeIn(owner.Name, member.Assembly.OrDefault());
+        return type != null && !ReferenceMetadataReader.IsDotKtEmittedAssembly(type.Assembly);
+    }
 
     static bool ProjectedArrayOperand(TypeNode type) =>
         type != null && SignatureValueTypes.Of(type) is TypeNode.Array { Elem: TypeNode.Fqn { Args.Length: > 0 } };
@@ -1312,7 +1320,7 @@ static partial class TypedPhysicalValueCoercion
         {
             var target = FieldTarget(node, scope, index);
             var selected = Signature(node)?.LastOrDefault();
-            var foreign = IsForeignOwner(Member(node)?.DeclaringType.OrDefault(), index);
+            var foreign = IsForeignMember(Member(node), index);
             if (foreign && value.HasValue && Underlying(target) is TypeNode.Fqn physical &&
                 ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } function)
             {
@@ -1348,7 +1356,7 @@ static partial class TypedPhysicalValueCoercion
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } tested)
                     value.E = Field(Expression(tested));
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
-                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirSafeValueCast value:
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object); break;
             case BirRuntimeClass value:
@@ -1366,7 +1374,7 @@ static partial class TypedPhysicalValueCoercion
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index, safe: true) is {} collectionSafe)
                     value.E = Field(collectionSafe);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
-                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirConcat value:
                 foreach (var part in value.Parts.OrEmpty()) ValidateNativePointerConversion(ExprType(Graph(part), scope, index), Object); break;
             case BirCast value:
@@ -1381,7 +1389,7 @@ static partial class TypedPhysicalValueCoercion
                 }
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index) is {} collectionView)
                     value.E = Field(collectionView);
-                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirVariable value: value.Init = C(value.Init, value.Type.OrDefault()); break;
             case BirSetLocal value:
                 if (value.Name.HasValue && scope.Locals.TryGetValue(value.Name.Value, out var type)) value.Value = C(value.Value, type); break;
@@ -1426,7 +1434,9 @@ static partial class TypedPhysicalValueCoercion
                 BirNativeInstance value => value.Type.OrDefault(),
                 BirPropertyGet value => value.Type.OrDefault(),
                 BirPropertySet value => value.Type.OrDefault(),
-                _ => member.DeclaringType.OrDefault(),
+                _ => member.DeclaringType.OrDefault() is TypeNode.Fqn declaring
+                    && member.Assembly.OrDefault() is { Length: > 0 } assembly
+                    ? declaring with { Assembly = assembly } : member.DeclaringType.OrDefault(),
             };
             if (target != null) SetReceiver(node, CoerceExpression(receiver, target, scope, index));
         }
@@ -1571,7 +1581,7 @@ static partial class TypedPhysicalValueCoercion
             // until its consuming slot chooses the conversion.
             var slot = FunctionSlot(physical, DeclaredResult(node), index);
             if (Underlying(slot) is TypeNode.Fn { Clr: not null } fn && Underlying(physical) is TypeNode.Fqn named
-                && !ClrMemberResolution.SameInterfaceSlotType(named, BirTypeLowering.DelegateFqnOf(fn))) slot = physical;
+                && !ClrMemberResolution.SameDelegate(named, BirTypeLowering.DelegateFqnOf(fn), index.References)) slot = physical;
             return SignatureValueTypes.Of(slot);
         }
         var inferred = BirNodeType.Of(node as BirGraphNode, child => ExprType(child, scope, index),
@@ -1838,7 +1848,7 @@ static partial class TypedPhysicalValueCoercion
             methods.Add(new BirFunctionDeclaration { Name = "boundReceiver" + methods.Count,
                 Params = new[] { new BirParameter { Name = "receiver", Type = receiverType } }, Ret = Void,
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = Field(bound) } } });
-            delegateReceivers.Add((Graph(bound), receiver, declaringType));
+            delegateReceivers.Add((Graph(bound), receiver, ((TypeNode.Fqn)declaringType) with { Assembly = "Probe" }));
         }
         var root = new BirFileDeclaration { FileClass = "PhysicalValues", Methods = methods.ToArray() };
         ApplyAll(null, new PhysicalDelegateDeclarations(), null, new[] { root }, () => new BirConstant { Type = new TypeNode.Fqn("kotlin.Unit"), Value = new BirLiteral.NullLiteral() }, _ => false);

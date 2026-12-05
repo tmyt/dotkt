@@ -27,7 +27,7 @@ static partial class PropertyReferenceFunctionLowering
     {
         TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < ownerArgs.Length => ownerArgs[tv.I],
         TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < methodArgs.Length => methodArgs[tv.I],
-        TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args?.Select(t => Substitute(t, ownerArgs, methodArgs)).ToArray()),
+        TypeNode.Fqn f => f with { Args = f.Args?.Select(t => Substitute(t, ownerArgs, methodArgs)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(Substitute(n.Of, ownerArgs, methodArgs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(Substitute(o.Of, ownerArgs, methodArgs)),
         TypeNode.Array a => new TypeNode.Array(Substitute(a.Elem, ownerArgs, methodArgs), a.Rank, a.SzArray),
