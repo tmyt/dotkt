@@ -6,6 +6,9 @@ import callableScope.StaticNest
 import callableScope.StaticTwin
 import callableScope.representationA
 import callableScope.representationB
+import callableScope.isProducerCompanion
+import callableScope.localCompanion
+import callableScope.producerCompanion
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -24,6 +27,8 @@ fun main() {
     check(fromB { it + 1 } == 45)
     check(representationA() == 63)
     check(representationB() == 123)
+    check(isProducerCompanion(producerCompanion()))
+    check(!isProducerCompanion(localCompanion()))
     check(GenericTwin.companionValue() == 31)
     check(StaticTwin.staticValue() == 32)
     val property = GenericTwin.Companion::companionProperty
