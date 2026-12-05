@@ -43,7 +43,8 @@ static partial class OpaqueCarrierTypeBinding
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
         SourceDeclarationSignatures semanticSignatures = null, IReadOnlySet<string> externalCanonicalTypes = null,
-        IReadOnlyDictionary<string, string> sourceAliases = null)
+        IReadOnlyDictionary<string, string> sourceAliases = null,
+        IReadOnlyList<CompanionRepresentationLowering.Association> localCompanions = null)
     {
         var facades = roots.Where(root => root.FileClass.HasValue).Select(root => root.FileClass.Value)
             .ToHashSet(StringComparer.Ordinal);
@@ -60,6 +61,11 @@ static partial class OpaqueCarrierTypeBinding
                 && sourceAliases?.ContainsKey(pair.Key) != true
                 && externalCanonicalTypes?.Contains(pair.Key) != true)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        // Opaque bodies still name the source companion even after its emitted
+        // declaration moved. Use the association that performed that move.
+        foreach (var companion in localCompanions ?? Array.Empty<CompanionRepresentationLowering.Association>())
+            if (payloadTypes.TryGetValue(companion.PhysicalName, out var carrier))
+                payloadTypes.Add(companion.SemanticName, carrier);
         TypeNode Source(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
             classifier => BindSourceClassifier(classifier, physical, refs));
         TypeNode Local(TypeNode type) => SourceDeclarationSignature.RewriteType(type,

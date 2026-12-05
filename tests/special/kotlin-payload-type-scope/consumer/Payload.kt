@@ -2,6 +2,7 @@ package payloadScope
 
 class Payload(val value: String)
 class Outer { class Nested<T>(val value: T) }
+class Anchor { companion object }
 
 fun main() {
     val local = Payload("consumer")
@@ -14,6 +15,8 @@ fun main() {
     val inlineDefaultOwn = inlineDefaultMatches(producerPayload()) { it }
     val inlineDefaultLocal = inlineDefaultMatches(local) { it }
     val inlineTyped = inlineTypedDefault { inlineMatches(it) { matches -> matches } }
+    check(companionDefaultMatches())
+    check(!companionDefaultMatches(Anchor.Companion))
     check(defaultOwn && !defaultLocal && nestedOwn && !nestedLocal && inlineOwn && !inlineLocal &&
         inlineDefaultOwn && !inlineDefaultLocal && inlineTyped) {
         "Frozen type operands selected wrong declarations: default=($defaultOwn, $defaultLocal), " +
