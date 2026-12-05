@@ -108,7 +108,7 @@ while IFS= read -r klib; do cp+="${cp:+$klib_cp_sep}$klib"; done < <(find "$klib
 
 # 2. kotc: .kt -> BIR.
 info "compiling ${#kts[@]} file(s) -> BIR" >&2
-"$KOTC" "${kts[@]}" -no-stdlib -classpath "$cp" -d "$bir"
+DOTKT_DECLARATION_MODULE="$out_name" "$KOTC" "${kts[@]}" -no-stdlib -classpath "$cp" -d "$bir"
 
 # 3. bir2cir: BIR -> CIR (the single type-lowering path; mode is env-gated, not a flag). Reads the
 #    @Clr-metadata REFERENCE stdlib for the @ClrTypeAlias/@ClrIntrinsic substitution.

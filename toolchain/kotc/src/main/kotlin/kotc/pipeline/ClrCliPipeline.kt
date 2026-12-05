@@ -3,6 +3,7 @@
 package kotc.pipeline
 
 import kotc.backend.ClrBackendPhase
+import kotc.backend.declarationModuleKey
 import org.jetbrains.kotlin.backend.common.phaser.then
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.builtins.DefaultBuiltIns
@@ -84,6 +85,17 @@ object ClrMetadataConfigurationUpdater : ConfigurationUpdater<K2MetadataCompiler
 			configuration.addJvmClasspathRoots(cp.split(File.pathSeparatorChar).map(::File))
 		}
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
+		if (!arguments.stdlibCompilation) {
+			// Build-owned scalar, independent of the caller's Kotlin module
+			// name and lossless for names with plugin-option separators.
+			val declarationModule = System.getenv("DOTKT_DECLARATION_MODULE")
+			if (declarationModule != null && declarationModule.isBlank())
+				configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(
+					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,
+					"DOTKT_DECLARATION_MODULE must be non-empty",
+				)
+			else configuration.put(declarationModuleKey, declarationModule ?: configuration.moduleName!!)
+		}
 		configuration.put(CLIConfigurationKeys.ALLOW_KOTLIN_PACKAGE, arguments.allowKotlinPackage)
 		configuration.put(CLIConfigurationKeys.RENDER_DIAGNOSTIC_INTERNAL_NAME, arguments.renderInternalDiagnosticNames)
 		configuration.putIfNotNull(K2MetadataConfigurationKeys.FRIEND_PATHS, arguments.friendPaths?.toList())

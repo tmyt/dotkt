@@ -151,6 +151,23 @@ class DeclarationIdentityTest {
     }
 
     @Test
+    fun sourceDeclarationIdentityIsRelativeToItsProducingModule() {
+        val parent = owner("Shared")
+        val declaration = IrFactoryImpl.buildFun {
+            name = Name.identifier("value")
+            returnType = parent.symbol.typeWith()
+        }.apply { this.parent = parent }
+        val fragments = setOf(pkg)
+        fun id(module: String) = BirEmitter(sourceFragments = fragments, declarationModule = module).declarationId(declaration)
+
+        assertEquals(id("LibraryA"), id("LibraryA"))
+        assertNotEquals(id("LibraryA"), id("LibraryB"))
+        assertNotEquals(id("LibraryA"), BirEmitter().declarationId(declaration))
+        assertEquals(BirEmitter().declarationId(declaration),
+            BirEmitter(declarationModule = "UnrelatedConsumer").declarationId(declaration))
+    }
+
+    @Test
     fun ownerAndOrderedSignatureStillDistinguishDeclarations() {
         val first = owner("First")
         val second = owner("Second")

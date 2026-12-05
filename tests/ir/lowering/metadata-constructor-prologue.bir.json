@@ -22,7 +22,7 @@
           "type": { "t": "fqn", "name": "kotlin.collections.ArrayList", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
           "argTypes": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
           "args": [{ "k": "local", "name": "values" }],
-          "constructorDeclarationId": "dotkt-declaration-v1:35fab987d732f735e29a97c0755212a3268771b9303149b8886fc73b5630eb82",
+          "constructorDeclarationId": "dotkt-declaration-v1:2c9519765a30c8e937e2283eaf1448a19b1936797a7e4bcadd2fa25e58c5befc",
           "memberSignature": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }]
         }],
         "delegationSig": [{ "t": "fqn", "name": "kotlin.Any" }], "thisArgs": null, "body": [],
@@ -54,7 +54,7 @@
             "k": "new", "type": { "t": "fqn", "name": "kotlin.collections.ArrayList", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
             "argTypes": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
             "args": [{ "k": "local", "name": "values" }],
-            "constructorDeclarationId": "dotkt-declaration-v1:35fab987d732f735e29a97c0755212a3268771b9303149b8886fc73b5630eb82",
+            "constructorDeclarationId": "dotkt-declaration-v1:2c9519765a30c8e937e2283eaf1448a19b1936797a7e4bcadd2fa25e58c5befc",
             "memberSignature": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }]
           }
         }],

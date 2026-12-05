@@ -15,6 +15,8 @@ need_fe_klib
 need_stdlib_ref
 need_stdlib_rt
 
+bash "$ROOT/tests/special/kotlin-callable-scope/run.sh"
+
 cli_fixture="$ROOT/tests/ir/selftest/accept-lowered-suspension.cir.json"
 if cli_out="$(dotnet "$ILEMIT_DLL" "$OUT/cli-missing" MissingCompileRefs --runtime-refs "" "$cli_fixture" 2>&1)"; then
     die "ilemit accepted an invocation with no --compile-refs"
