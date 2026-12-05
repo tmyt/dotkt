@@ -75,6 +75,7 @@ sealed partial class ReferenceMetadataIndex
         MemberMetadataReadback();
         TypeMetadataReadback();
         ScopedCarrierRelations();
+        ScopedSelectedMethodSignature();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
@@ -131,6 +132,51 @@ sealed partial class ReferenceMetadataIndex
             || index.SemanticDeclarationDescribesCall(Nested(firstPhysical), Nested(secondPhysical))
             || index.SemanticDeclarationDescribesCall(firstSource, secondPhysical))
             throw new InvalidOperationException("Signature validation confused same-named companion declarations from different DLLs");
+    }
+
+    static void ScopedSelectedMethodSignature()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-selected-signature-");
+        string Emit(string name, bool addMethods)
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+            var module = assembly.DefineDynamicModule(name);
+            var argument = module.DefineType("CarrierSignature.Argument", TypeAttributes.Public).CreateType();
+            if (addMethods)
+            {
+                var owner = module.DefineType("CarrierSignature.Owner", TypeAttributes.Public);
+                foreach (var parameter in new[] { argument.MakeArrayType(), typeof(string) })
+                    owner.DefineMethod("Select", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [parameter])
+                        .GetILGenerator().Emit(OpCodes.Ret);
+                owner.CreateType();
+            }
+            var path = Path.Combine(directory.FullName, name + ".dll");
+            assembly.Save(path);
+            return path;
+        }
+        try
+        {
+            const string first = "CarrierSignatureFirst", second = "CarrierSignatureSecond";
+            using var index = Build([typeof(object).Assembly.Location, Emit(first, true), Emit(second, false)]);
+            var owner = index.ResolveRefTypeIn("CarrierSignature.Owner", first);
+            var selected = owner.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Single(method => method.GetParameters()[0].ParameterType.IsArray);
+            TypeNode Parameter(string scope) => new TypeNode.Array(new TypeNode.Fqn("CarrierSignature.Argument") { Assembly = scope });
+            const string id = "selected-signature";
+            var binding = new MemberBinding(owner.FullName, selected.Name, 1, null, false, true,
+                MetadataToken: selected.MetadataToken, DeclarationId: id, DeclarationSourceName: selected.Name,
+                DeclarationSemanticParams: [Parameter(first)]) {
+                DeclaringReference = new(first, owner.FullName, owner.Module.ModuleVersionId),
+            };
+            index._declarationById.Add(id, binding);
+            index._declarationFamilyCounts.Add(DeclarationFamilyOf(binding), 2);
+
+            bool Accepts(string scope) => index.TryDeclarationIdentityMethod(null, id, 0, true,
+                [Parameter(scope)], owner, null, out _, out _, out _, out _);
+            if (!Accepts(first) || Accepts(second))
+                throw new InvalidOperationException("Selected MethodDef validation lost the array element's declaring assembly");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,

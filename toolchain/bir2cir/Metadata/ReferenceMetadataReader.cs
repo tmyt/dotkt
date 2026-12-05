@@ -2298,11 +2298,23 @@ static class ReferenceMetadataReader
     internal static TypeNode NativeDeclarationType(Type type) =>
         DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, nativeNames: true);
 
-    static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates, bool preserveNestedIdentity, bool nativeNames = false)
+    internal static TypeNode SelectedDeclarationTypeNode(Type type, ReferenceMetadataIndex references) =>
+        DeclarationTypeNode(type, nominalDelegates: false, preserveNestedIdentity: true, references: references);
+
+    static TypeNode DeclarationTypeNode(Type type, bool nominalDelegates, bool preserveNestedIdentity, bool nativeNames = false,
+        ReferenceMetadataIndex references = null)
     {
-        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames);
+        TypeNode Project(Type t) => DeclarationTypeNode(t, nominalDelegates, preserveNestedIdentity, nativeNames, references);
         string Name(Type def) => nativeNames || preserveNestedIdentity && def.IsNested ? ExactPhysicalMetadataName(def)
             : DottedFqn(StripGenericArity(def.FullName ?? def.Name));
+        TypeNode.Fqn Nominal(Type definition, TypeNode[] arguments = null) =>
+            references == null ? new TypeNode.Fqn(Name(definition), arguments)
+            : new TypeNode.Fqn(ExactPhysicalMetadataName(definition), arguments) {
+                Assembly = references.IsCoreSignaturePrimitive(definition) ? null
+                    : references.LinkAssemblyName(definition.Assembly.GetName().Name),
+            };
+        bool IsCore(Type definition) => references == null || references.ResolvesToCoreType(
+            definition.FullName, definition.Assembly.GetName().Name);
         if (type == null) return null;
         if (type.IsByRef) return Project(type.GetElementType()!) is TypeNode e0 ? new TypeNode.ByRef(e0) : null;
         if (type.IsPointer)
@@ -2316,8 +2328,11 @@ static class ReferenceMetadataReader
             return new TypeNode.Tv(type.DeclaringMethod != null ? "method" : "type", type.GenericParameterPosition);
         // Kotlin function types remain `{t:fn}` in CIR, with the exact physical delegate family retained.
         // Unknown/custom CLR delegates stay nominal FQNs below; shape-projecting them would lose their identity.
-        var delegateFamily = DelegateFamily(type);
-        if (delegateFamily != null && !nominalDelegates)
+        var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
+        var delegateFamily = DelegateFamily(definition);
+        if (delegateFamily != null && !nominalDelegates && (references == null
+            || (definition.Namespace == "System" ? IsCore(definition)
+                : definition == references.ResolveRefTypeIn(definition.FullName, references.CompileStdlibName))))
         {
             var invoke = type.GetMethod("Invoke");
             if (invoke == null) return null;
@@ -2327,15 +2342,15 @@ static class ReferenceMetadataReader
         }
         if (type.IsConstructedGenericType)
         {
-            var def = type.GetGenericTypeDefinition();
             var args = type.GetGenericArguments().Select(Project).ToArray();
-            if (IsNullableDefinition(def)) return new TypeNode.Nullable(args[0]);
-            return new TypeNode.Fqn(Name(def), args);
+            if (IsNullableDefinition(definition) && IsCore(definition)) return new TypeNode.Nullable(args[0]);
+            return Nominal(definition, args);
         }
         // This is an exact reflected declaration, not Kotlin's Unit-return convention. A real Unit class must stay
         // a value-position token here, particularly beneath constructed interfaces; only System.Void denotes no value.
-        var prim = type.FullName == "kotlin.Unit" ? null : PrimitiveBirName(type);
-        return new TypeNode.Fqn(prim ?? Name(type));
+        var prim = type.FullName == "kotlin.Unit" || references != null && !references.IsCoreSignaturePrimitive(type)
+            ? null : PrimitiveBirName(type);
+        return prim != null ? new TypeNode.Fqn(prim) : Nominal(type);
     }
 
     static bool IsFunc(Type type) =>
