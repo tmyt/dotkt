@@ -222,6 +222,8 @@ sealed partial class InlineExpansion
             return node;
         }
         if (node is BirThis) return new BirLocal { Name = thisTemp, Sty = BirGraphValue.CopyType(thisType) };
+        if (node is BirNewClosure closure && thisType is TypeNode.Fqn { KotlinAssembly: not null })
+            RebindSplicedOuterCaptures(closure);
         WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteThis(slot.Value, thisTemp, thisType)));
         if (node is BirCallEvaluation evaluation)
             foreach (var binding in evaluation.Bindings.OrEmpty())
@@ -237,5 +239,31 @@ sealed partial class InlineExpansion
                     Stamp(evaluation);
                 }
         return node;
+    }
+
+    // Moving this into an explicit dispatch temporary changes the construction
+    // operand from lexical this to an ordinary value. Only the owned capture
+    // receiving that operand changes role; keep its producer and generic frame.
+    static void RebindSplicedOuterCaptures(BirNewClosure closure)
+    {
+        if (closure.SynthClass.OrDefault() is not { } target || !closure.Captures.HasValue
+            || target.Fields.OrEmpty() is not { Length: > 0 } fields || fields.Length != closure.Captures.Value.Length) return;
+        for (var index = 0; index < fields.Length; index++)
+        {
+            var field = fields[index];
+            if (!field.Outer.OrDefault() || !field.Name.HasValue || closure.Captures.Value[index] is not BirThis) continue;
+            field.Outer = default;
+            foreach (var statement in target.Body.OrEmpty()) RebindRead((BirGraphValue)statement, field.Name.Value);
+        }
+
+        void RebindRead(BirGraphValue node, string capture)
+        {
+            if (node is IBirExecutablePayload) return;
+            if (node is BirFieldGet read && read.Outer.OrDefault() && read.Name.OrDefault() == capture
+                && read.Recv.OrDefault() is BirThis
+                && (!read.OwnerType.HasValue || read.OwnerType.Value is TypeNode.Fqn { DeclarationAssembly: null } owner
+                    && owner.Name == target.Name.OrDefault())) read.Outer = default;
+            WithoutSyntheticDeclarationSlots(node, slot => RebindRead(slot.Value, capture));
+        }
     }
 }
