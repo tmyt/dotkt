@@ -38,7 +38,7 @@ static partial class NullableRepresentationDemand
     }
 
     static void Visit(TypeNode type, bool argument, Variables result,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> frames, GenericRepresentationPolicy policy, bool element = false)
+        Func<TypeNode.Fqn, NullableRepresentationFrame> frames, GenericRepresentationPolicy policy, bool element = false)
     {
         switch (type)
         {
@@ -64,7 +64,7 @@ static partial class NullableRepresentationDemand
             case TypeNode.Fqn { Args: { } arguments } named:
                 foreach (var item in arguments) Visit(item, true, result, frames, policy,
                     policy?.UsesElementArguments(named.Name) == true);
-                if (frames.TryGetValue(named.Name, out var frame))
+                if (frames(named) is { } frame)
                 {
                     if (arguments.Length != frame.SourceArity)
                         throw new InvalidOperationException($"Constructed type '{named.Name}' has {arguments.Length} arguments, "

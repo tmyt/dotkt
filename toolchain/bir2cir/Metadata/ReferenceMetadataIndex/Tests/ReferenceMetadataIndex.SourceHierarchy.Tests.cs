@@ -60,6 +60,18 @@ sealed partial class ReferenceMetadataIndex
         if (!declarationArguments.Select(TypeJson.Read).SequenceEqual(
                 new[] { 4, 5, 2, 3, 0, 1 }.Select(i => wideArguments[i])))
             throw new InvalidOperationException("Default carrier lost declaration argument ordering within nested groups");
+        // Same path and flattened width, different enclosing groups in the selected producer.
+        var selected = new ReferenceDotKtMetadata();
+        selected.InnerCapturedCount["probe.Wide.Middle.Inner"] = 3;
+        selected.InnerSemanticOwner["probe.Wide.Middle.Inner"] = "probe.Wide.Middle";
+        selected.InnerCapturedCount["probe.Wide.Middle"] = 1;
+        selected.InnerSemanticOwner["probe.Wide.Middle"] = "probe.Wide";
+        index._assembliesByName.Add("Selected", new ReferenceAssembly(null, "Selected", "1.0", selected));
+        var scoped = new TypeNode.Fqn("probe.Wide`1+Middle`2+Inner`3", wideArguments) { KotlinAssembly = "Selected" };
+        var order = new InnerApplicationOrder(Array.Empty<JsonNode>(), index);
+        if (!order.DeclarationArguments(scoped).SequenceEqual(new[] { 5, 3, 4, 0, 1, 2 }.Select(i => wideArguments[i]))
+            || !order.DeclarationArguments(scoped with { KotlinAssembly = null, Assembly = "Selected" }).SequenceEqual(wideArguments))
+            throw new InvalidOperationException("Inner application used a namesake's enclosing frame or reordered a CLR TypeSpec");
         Declare("probe.NullableOuter", "probe.NullableOuter`1", 1);
         Declare("probe.NullableOuter.Inner", "probe.NullableOuter`1+Inner`2", 3, "probe.NullableOuter", 1);
         const string nullableName = "probe.NullableOuter`1+Inner`2";

@@ -155,8 +155,8 @@ static partial class NullableTvErasureCallRealign
         var order = index.SourceApplicationOrder
             ?? throw new InvalidOperationException("Declaration applications already use physical order");
         TypeNode Project(TypeNode type) => type switch {
-            TypeNode.Fqn named => new TypeNode.Fqn(named.Name, order.DeclarationArguments(
-                new TypeNode.Fqn(named.Name, named.Args?.Select(Project).ToArray()))),
+            TypeNode.Fqn named => named with { Args = order.DeclarationArguments(
+                named with { Args = named.Args?.Select(Project).ToArray() }) },
             TypeNode.Nullable nullable => new TypeNode.Nullable(Project(nullable.Of)),
             TypeNode.Oblivious platform => new TypeNode.Oblivious(Project(platform.Of)),
             TypeNode.Projection projection => new TypeNode.Projection(projection.Variance, Project(projection.Of)),

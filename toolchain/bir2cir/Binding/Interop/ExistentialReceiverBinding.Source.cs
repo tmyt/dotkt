@@ -155,11 +155,12 @@ static partial class ExistentialReceiverBinding
             // every instantiation of the Kotlin subclass; never guess a closed generic owner.
             if (receiver == null || !refs.TryDeclarationIdentity(node.DeclarationIdentityFact.OrDefault(),
                     out _, out var declaring, out _, out _)) return node;
-            var target = new TypeNode.Fqn(declaring);
+            var target = refs.SelectedReferenceMemberOwner(node.DeclarationIdentityFact.OrDefault()) ?? new TypeNode.Fqn(declaring);
             if (!refs.TryReferenceTypeShape(target, out var arity, out var shape, out _, out _)
                 || arity != 0 || shape != "class") return node;
-            var semantic = index.SemanticOwnerByPhysical.GetValueOrDefault(physicalReceiver.Name)
-                ?? refs.ExistentialSourceType(physicalReceiver.Name);
+            var semantic = (physicalReceiver.DeclarationAssembly == null
+                ? index.SemanticOwnerByPhysical.GetValueOrDefault(physicalReceiver.Name) : null)
+                ?? refs.ExistentialSourceType(physicalReceiver);
             if (semantic == null || !SupertypeGraph.ReachesClassDeclaration(semantic, target, index.SourceHierarchy, refs))
                 return node;
             var cast = new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(receiver) };

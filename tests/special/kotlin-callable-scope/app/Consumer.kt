@@ -1,3 +1,7 @@
+import callableScope.FrameTwin
+import callableScope.NestedFrameTwin
+import callableScope.PlainFrame
+import callableScope.storageFrameValue
 import callableScope.fromA
 import callableScope.fromB
 import callableScope.FieldTwin
@@ -44,4 +48,11 @@ fun main() {
     check(StaticNest.Nested.field == 37)
     StaticNest.Nested.field = 38
     check(StaticNest.Nested.field == 38)
+    val frame = FrameTwin<Int>(41)
+    val values = arrayOf(0)
+    frame.setFirst(values, 42)
+    check(frame.value == 41 && values[0] == 42 && storageFrameValue() == 43)
+    check(PlainFrame<String>().run { 44 } == 44)
+    val nested: NestedFrameTwin<String>.Child<Int> = NestedFrameTwin("producer-a").Child(45)
+    check(nested.read() == ("producer-a" to 45))
 }
