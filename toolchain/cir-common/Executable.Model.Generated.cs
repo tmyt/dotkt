@@ -1287,10 +1287,12 @@ public sealed partial record CirClassReference : CirNode, ICirExpression
 public sealed partial record CirMethodDefinition : CirNode, ICirExpression
 {
     [JsonIgnore] public override string Tag => "methodDefinition";
-    [JsonPropertyName("memberRef"), JsonRequired]
-    public required MemberRefNode MemberRef { get; init; }
+    [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("fromHandleRef"), JsonRequired]
     public required MemberRefNode FromHandleRef { get; init; }
+    [JsonPropertyName("localMethodDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalMethodDefinitionSlot { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get

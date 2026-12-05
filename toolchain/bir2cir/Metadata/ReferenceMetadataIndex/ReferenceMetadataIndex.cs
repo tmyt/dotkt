@@ -1858,24 +1858,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // Structural type identity used by reflective bindings with no direct definition operand.
-    internal static string ForeignStarRuntimeTypeKey(Type type)
-    {
-        if (type.IsGenericParameter)
-            return (type.DeclaringMethod == null ? "t" : "m") + type.GenericParameterPosition;
-        if (type.IsByRef) return "r[" + ForeignStarRuntimeTypeKey(type.GetElementType()) + "]";
-        if (type.IsArray)
-            return "a" + (type.IsSZArray ? "s" : "m") + type.GetArrayRank() + "["
-                + ForeignStarRuntimeTypeKey(type.GetElementType()) + "]";
-        if (type.IsGenericType)
-        {
-            var definition = type.IsGenericTypeDefinition ? type : type.GetGenericTypeDefinition();
-            return "g{" + (definition.FullName ?? definition.Name) + "}<"
-                + string.Join(",", type.GetGenericArguments().Select(ForeignStarRuntimeTypeKey)) + ">";
-        }
-        return "n{" + (type.FullName ?? type.Name) + "}";
-    }
-
     // A member declared on open G<T...> necessarily carries owner/method TVs, while the frontend call descriptor is
     // already instantiated at the readable projection (`Pair<*, String>.Second = value` has a String argument).
     // Treat only declaration TVs as wildcards after exact candidates have been preferred; nominal structure remains
@@ -2259,6 +2241,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (string.IsNullOrEmpty(fqn) || string.IsNullOrEmpty(assemblySimpleName)) return null;
         return _universe.ResolveTypeIn(fqn, assemblySimpleName);
+    }
+
+    internal Type ResolvePhysicalMemberOwner(TypeNode.Fqn owner, string assembly)
+    {
+        // MemberRef names the shipped physical definition. The compile
+        // reference catalog aliases the shipped stdlib to its Kotlin-facing twin.
+        if (string.Equals(assembly, ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
+                StringComparison.OrdinalIgnoreCase) && _universe.PhysicalStdlib is { } shipped)
+            return shipped.GetType(owner.Name, throwOnError: false);
+        return ResolveRefTypeIn(owner.Name, assembly);
     }
 
     internal Type ResolveAnnotationTypeToken(TypeNode.Fqn type)
@@ -4015,7 +4007,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// </summary>
     public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
         IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner)
+        out MethodInfo declaration, out Type declaringOwner, Type selectedOwner = null)
     {
         declarationSignature = null;
         declaration = null;
@@ -4035,19 +4027,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // legitimately be absent from the reference surface.
         var physicalSpelling = ownerFqn.Contains('`') || ownerFqn.Contains('+');
         string exactOwner = null;
-        var hasExactOwner = !physicalSpelling && TryExactPhysicalTypeName(ownerFqn, ownerArity, out exactOwner);
+        var hasExactOwner = selectedOwner == null && !physicalSpelling && TryExactPhysicalTypeName(ownerFqn, ownerArity, out exactOwner);
         if (hasExactOwner && exactOwner == null)
             throw new InvalidOperationException(
                 $"ambiguous CLR metadata identity for nested type '{bareOwner}' with flattened arity {ownerArity}");
         // A bare semantic name with generic arguments must not win a same-named non-generic declaration
         // (`EventHandler` beside `EventHandler<T>`). Only a spelling that already encodes physical arity/nesting is
         // authoritative before the arity-aware probes.
-        var owner = hasExactOwner
+        var owner = selectedOwner ?? (hasExactOwner
             ? ResolveRefType(exactOwner) ?? PhysicalTypeNamed(exactOwner)
             : (physicalSpelling || ownerArity == 0 ? ResolveRefType(ownerFqn) : null)
                 ?? ResolveRefType(bareOwner, ownerArity)
                 ?? PhysicalTypeNamed(ownerFqn)
-                ?? PhysicalTypeNamed(bareOwner, ownerArity);
+                ?? PhysicalTypeNamed(bareOwner, ownerArity));
         if (owner == null)
             return false;
         // Instance as well as static: a call on a referenced Kotlin owner — every method on an `object`, reached
@@ -4079,7 +4071,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // describes the Kotlin one — ArrayDeque implements MutableList<T> there and has no Add at all, though the
         // assembly that ships it does. When the reference surface knows the owner but not the member, ask the
         // shipped twin, which is the assembly the call links against.
-        if (candidates.Count == 0 && PhysicalTypeNamed(bareOwner, ownerArity) is { } shipped && shipped != owner)
+        if (candidates.Count == 0 && selectedOwner == null
+            && PhysicalTypeNamed(bareOwner, ownerArity) is { } shipped && shipped != owner)
         {
             owner = shipped;
             candidates = shipped.GetMethods(BindingFlags.Public | BindingFlags.NonPublic

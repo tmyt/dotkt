@@ -118,13 +118,27 @@ sealed partial class Emitter
 
     Type EmitClrMethodDefinition(CirMethodDefinition e)
     {
-        var method = ResolveMemberRef(e.MemberRef) as MethodInfo
-            ?? throw new InvalidOperationException("ilemit: methodDefinition does not name a method");
-        var arguments = ((TypeNode.Fqn)e.MemberRef.DeclaringType).Args ?? [];
-        if (arguments.Length != method.DeclaringType.GetGenericArguments().Length
-            || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
-                || parameter.I != index).Any())
-            throw new InvalidOperationException("ilemit: methodDefinition must use its declaring type's own frame");
+        if (e.LocalMethodDefinitionSlot.IsNull || e.MemberRef.IsNull
+            || e.LocalMethodDefinitionSlot.HasValue == e.MemberRef.HasValue)
+            throw new InvalidOperationException("ilemit: methodDefinition must select exactly one local or external definition");
+        MethodInfo method;
+        if (e.LocalMethodDefinitionSlot.HasValue)
+        {
+            if (!_localMethodDefinitions.TryGetValue(e.LocalMethodDefinitionSlot.Value, out var local))
+                throw new InvalidOperationException("ilemit: methodDefinition references an unknown local slot");
+            method = local;
+        }
+        else
+        {
+            var reference = e.MemberRef.Value;
+            method = ResolveMemberRef(reference) as MethodInfo
+                ?? throw new InvalidOperationException("ilemit: methodDefinition does not name a method");
+            var arguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
+            if (arguments.Length != method.DeclaringType.GetGenericArguments().Length
+                || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
+                    || parameter.I != index).Any())
+                throw new InvalidOperationException("ilemit: methodDefinition must use its declaring type's own frame");
+        }
         // This operand names the MethodDef, not a TypeSpec in the current call frame.
         Sanction(method);
         EmitMethod(_il, OpCodes.Ldtoken, method);

@@ -89,6 +89,16 @@ public static class ExecutableSelfTest
                 || CirExecutableWalk.DescendantsAndSelf(copy).Count() != 1)
                 throw new InvalidOperationException("Executable scalar lost bits/code units or became a child node");
         }
+        var convertHandle = new MemberRefNode(MemberRefNode.Kinds.Method, "System.Runtime",
+            new TypeNode.Fqn("System.Reflection.MethodBase"), "GetMethodFromHandle", 0,
+            new TypeNode.Fqn("System.Reflection.MethodBase"), "static",
+            [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]);
+        CheckBinary(new CirExpressionStatement {
+            Expr = new CirMethodDefinition { FromHandleRef = convertHandle, LocalMethodDefinitionSlot = 0 },
+        });
+        CheckBinary(new CirExpressionStatement {
+            Expr = new CirMethodDefinition { FromHandleRef = convertHandle, MemberRef = convertHandle },
+        });
         foreach (var malformed in new[] {
             """{"k":"const","type":{"t":"fqn","name":"System.Single"},"value":{"a":"f32"}}""",
             """{"k":"const","type":{"t":"fqn","name":"System.Single"},"value":{"a":"f32","bits":2147483648}}""",

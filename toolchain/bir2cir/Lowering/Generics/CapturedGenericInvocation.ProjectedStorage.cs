@@ -70,22 +70,21 @@ static partial class CapturedGenericInvocation
         return new(arguments, facets);
     }
 
-    static bool TrySelectedMethod(Invocation site, TypeNode.Fqn owner, ReferenceMetadataIndex refs,
+    static bool TrySelectedMethod(Invocation site, ReferenceMetadataIndex refs,
         out System.Reflection.MethodInfo selected)
     {
         var member = site.Member;
         // MemberRef already contains the declaring TypeDef and the open CLR signature.
         // Kotlin display types (in particular function views of delegates) are not its key.
-        var declaring = refs.SelectedPhysicalMethod(site.Node.SelectedGenericCallable)?.DeclaringType
-            ?? refs.PhysicalTypeNamed(owner.Name, owner.Args?.Length ?? 0)
-            ?? ClrMemberResolution.ResolveOwnerType(owner, refs);
+        var memberOwner = (TypeNode.Fqn)member.DeclaringType.Value;
+        var declaring = refs.ResolvePhysicalMemberOwner(memberOwner, member.Assembly.Value);
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
             | (site.Instance ? BindingFlags.Instance : BindingFlags.Static);
         selected = declaring?.GetMethods(flags).Where(m => m.Name == member.Name.Value
             && m.GetGenericArguments().Length == member.GenericArity.Value
             && m.GetParameters().Length == member.ParameterTypes.Value.Length).SingleOrDefault(m =>
                 member.StructurallyEquals(BirMemberReference.FromPhysical(
-                    ClrMemberResolution.MemberRefOf(null, refs, m, "method", declaring, owner.Args))));
+                    ClrMemberResolution.MemberRefOf(null, refs, m, "method", declaring, memberOwner.Args))));
         return selected != null;
     }
 
@@ -131,11 +130,11 @@ static partial class CapturedGenericInvocation
         if (member?.DeclaringType.OrDefault() is not TypeNode.Fqn owner || arguments == null || values == null) return call;
         var fixedAddresses = FixedAddresses(member.ParameterTypes.Value, values, locations);
         var candidates = LexicalCandidates(arguments, ownerScope, methodScope);
-        if ((candidates.Length == 0 && fixedAddresses == null) || !TrySelectedMethod(site, owner, refs, out var selected)) return call;
+        if ((candidates.Length == 0 && fixedAddresses == null) || !TrySelectedMethod(site, refs, out var selected)) return call;
         var methodFrame = AddressTarget.ReadFrame(selected.GetGenericArguments());
         var application = BindFixedWitnesses(methodFrame, member.ParameterTypes.Value, owner.Args ?? [], arguments, [], candidates, ownerScope, methodScope, t => refs.IsInterfaceType(t), fixedAddresses);
         if (application.Facets.Length == 0 && fixedAddresses == null) return call;
-        var target = AddressTarget.FromReference(selected, member, methodFrame);
+        var target = AddressTarget.FromReference(selected, member, refs, methodFrame);
         bool typed = (receiver != null && target.ValueOwner) || target.TypedParameters.Contains(true) || target.TypedResult;
         var unit = selected.ReturnType.FullName == "System.Void";
         LexicalTarget lexicalTarget = null;
@@ -167,20 +166,20 @@ static partial class CapturedGenericInvocation
         // its type argument on the actual object at the call boundary: the
         // projected class's primary slot guarantees the class, not its interfaces.
         var result = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(member.ReturnType.Value, owner.Args ?? [], arguments);
-        return IntersectionCall(site, lexicalTarget?.Owner ?? owner, lexicalTarget == null ? selected.MetadataToken : 0,
-            lexicalTarget?.Method.Name.Value ?? selected.Name,
-            target.Keys, application.Arguments, application.Facets, result, unit, refs);
+        return IntersectionCall(site, lexicalTarget?.Owner ?? owner,
+            lexicalTarget == null ? target.Definition() : RuntimeMethodDefinitions.SelectLocal(lexicalTarget.Method, refs),
+            application.Arguments, application.Facets, result, unit, refs);
     }
 
-    static BirGraphValue IntersectionCall(Invocation site, TypeNode.Fqn owner, int token, string method,
-        IEnumerable<string> parameterKeys, TypeNode[] arguments, (int Slot, TypeNode Bound)[] facets,
+    static BirGraphValue IntersectionCall(Invocation site, TypeNode.Fqn owner, BirMethodDefinition definition,
+        TypeNode[] arguments, (int Slot, TypeNode Bound)[] facets,
         TypeNode result, bool unit, ReferenceMetadataIndex refs, CaptureRow[] captures = null)
     {
         var name = unit ? "starProjectionInvokeIntersectionUnit" : "starProjectionInvokeIntersection";
         var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
-        var lookup = new TypeNode[] { any, runtimeType, new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.String"),
-            new TypeNode.Array(new TypeNode.Fqn("kotlin.String")), new TypeNode.Array(runtimeType), new TypeNode.Fqn("kotlin.IntArray"),
+        var lookup = new TypeNode[] { any, runtimeType, RuntimeMethodAlias,
+            new TypeNode.Array(runtimeType), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(runtimeType), new TypeNode.Array(any), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
             new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")) };
         if (!refs.TryResolveStaticMemberSignature(RuntimeOwner, name, 0, true, lookup, null, out _, out var helper, out var declaring))
@@ -189,8 +188,7 @@ static partial class CapturedGenericInvocation
         var invoke = new BirNativeStatic {
             Type = new TypeNode.Fqn(RuntimeOwner), Method = name, MemberRef = target,
             Ret = target.ReturnType, ResolvedMemberReturn = target.ReturnType,
-            Args = new IBirExpression[] { site.Receiver ?? Null(), ClassRef(owner), Number(token), Text(method),
-                NewArray(String, parameterKeys.Select(p => (IBirExpression)Text(p))),
+            Args = new IBirExpression[] { site.Receiver ?? Null(), ClassRef(owner), definition,
                 NewArray(Type, arguments.Select(t => (IBirExpression)ClassRef(t))),
                 NewArray(Int, facets.Select(f => (IBirExpression)Number(f.Slot))),
                 NewArray(Type, facets.Select(f => (IBirExpression)ClassRef(f.Bound))), NewArray(Object, site.Arguments.Value),

@@ -72,10 +72,11 @@ static partial class ForeignStarProjectionBinding
             declarationSignature, null, out _, out var selected, out _), "shipped static Count declaration was not selectable");
         var rewritten = RewriteSourceStaticHelper(helper, refs);
         Need(rewritten is BirCast { E.Value: BirCallStatic invocation } && invocation.Method.Value == "starProjectionInvokeStaticHelper"
-            && invocation.Args.Value[1] is BirConstant { Value.Value: BirLiteral.IntegerLiteral token } && token.Value == selected.MetadataToken
-            && invocation.Args.Value[5] is BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } }
-            && invocation.Args.Value[6] is BirNewArray values && ReferenceEquals(values.Elems.Value.Single(), helperReceiver),
-            "projected static helper lost its selected token/receiver index or original argument ownership");
+            && invocation.Args.Value[0] is BirMethodDefinition definition && definition.MemberRef.Value.Equals(
+                RuntimeMethodDefinitions.SelectExternal(selected, refs).MemberRef.Value)
+            && invocation.Args.Value[2] is BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } }
+            && invocation.Args.Value[3] is BirNewArray values && ReferenceEquals(values.Elems.Value.Single(), helperReceiver),
+            "projected static helper lost its selected definition/receiver index or original argument ownership");
 
         // Exercise the SAME materialization handoff with genuine authored
         // delegate ingredients. Admission must see attachment before projection.

@@ -317,6 +317,7 @@ public static class CirMessagePack
         OptionalField<int> field_retCtxFnType = default!;
         OptionalField<bool> field_entryPoint = default!;
         OptionalField<AttributeApplication[]> field_entryPointAttrs = default!;
+        OptionalField<int> field_localMethodDefinitionSlot = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -469,19 +470,23 @@ public static class CirMessagePack
                     Seen(ref seen, 68719476736UL);
                     field_entryPointAttrs = OptionalField<AttributeApplication[]>.Of(Read_value6(ref reader));
                     break;
+                case "localMethodDefinitionSlot":
+                    Seen(ref seen, 137438953472UL);
+                    field_localMethodDefinitionSlot = OptionalField<int>.Of(Read_value28(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 207UL) != 207UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirMethod { Name = field_name, Static = field_static, Override = field_override, Virtual = field_virtual, Abstract = field_abstract, Vis = field_vis, Params = field_params, Ret = field_ret, Body = field_body, TypeParams = field_typeParams, Attrs = field_attrs, RetAttrs = field_retAttrs, Mods = field_mods, Pos = field_pos, Generated = field_generated, ObjectOverride = field_objectOverride, ClrFinal = field_clrFinal, SpecialName = field_specialName, SuspendBridge = field_suspendBridge, ClrInterfaceSlotBridge = field_clrInterfaceSlotBridge, RequiresClrOverride = field_requiresClrOverride, ClrOverrideRef = field_clrOverrideRef, ClrInterfaceImpls = field_clrInterfaceImpls, ClrBaseImpls = field_clrBaseImpls, Extern = field_extern, Pinvoke = field_pinvoke, BodyTerminates = field_bodyTerminates, IndependentAliasSlot = field_independentAliasSlot, PhysicalSlotBridge = field_physicalSlotBridge, InlineBir = field_inlineBir, RetNothing = field_retNothing, RetNullableFlags = field_retNullableFlags, RetSuspendFnType = field_retSuspendFnType, SuspendRet = field_suspendRet, RetCtxFnType = field_retCtxFnType, EntryPoint = field_entryPoint, EntryPointAttrs = field_entryPointAttrs };
+        var value = new CirMethod { Name = field_name, Static = field_static, Override = field_override, Virtual = field_virtual, Abstract = field_abstract, Vis = field_vis, Params = field_params, Ret = field_ret, Body = field_body, TypeParams = field_typeParams, Attrs = field_attrs, RetAttrs = field_retAttrs, Mods = field_mods, Pos = field_pos, Generated = field_generated, ObjectOverride = field_objectOverride, ClrFinal = field_clrFinal, SpecialName = field_specialName, SuspendBridge = field_suspendBridge, ClrInterfaceSlotBridge = field_clrInterfaceSlotBridge, RequiresClrOverride = field_requiresClrOverride, ClrOverrideRef = field_clrOverrideRef, ClrInterfaceImpls = field_clrInterfaceImpls, ClrBaseImpls = field_clrBaseImpls, Extern = field_extern, Pinvoke = field_pinvoke, BodyTerminates = field_bodyTerminates, IndependentAliasSlot = field_independentAliasSlot, PhysicalSlotBridge = field_physicalSlotBridge, InlineBir = field_inlineBir, RetNothing = field_retNothing, RetNullableFlags = field_retNullableFlags, RetSuspendFnType = field_retSuspendFnType, SuspendRet = field_suspendRet, RetCtxFnType = field_retCtxFnType, EntryPoint = field_entryPoint, EntryPointAttrs = field_entryPointAttrs, LocalMethodDefinitionSlot = field_localMethodDefinitionSlot };
         return value;
     }
 
     private static void Write_cirMethod(ref MessagePackWriter writer, CirMethod node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(6 + (node.Abstract.IsPresent ? 1 : 0) + (node.Vis.IsPresent ? 1 : 0) + (node.Body.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.RetAttrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.ObjectOverride.IsPresent ? 1 : 0) + (node.ClrFinal.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.SuspendBridge.IsPresent ? 1 : 0) + (node.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (node.RequiresClrOverride.IsPresent ? 1 : 0) + (node.ClrOverrideRef.IsPresent ? 1 : 0) + (node.ClrInterfaceImpls.IsPresent ? 1 : 0) + (node.ClrBaseImpls.IsPresent ? 1 : 0) + (node.Extern.IsPresent ? 1 : 0) + (node.Pinvoke.IsPresent ? 1 : 0) + (node.BodyTerminates.IsPresent ? 1 : 0) + (node.IndependentAliasSlot.IsPresent ? 1 : 0) + (node.PhysicalSlotBridge.IsPresent ? 1 : 0) + (node.InlineBir.IsPresent ? 1 : 0) + (node.RetNothing.IsPresent ? 1 : 0) + (node.RetNullableFlags.IsPresent ? 1 : 0) + (node.RetSuspendFnType.IsPresent ? 1 : 0) + (node.SuspendRet.IsPresent ? 1 : 0) + (node.RetCtxFnType.IsPresent ? 1 : 0) + (node.EntryPoint.IsPresent ? 1 : 0) + (node.EntryPointAttrs.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(6 + (node.Abstract.IsPresent ? 1 : 0) + (node.Vis.IsPresent ? 1 : 0) + (node.Body.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.RetAttrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.ObjectOverride.IsPresent ? 1 : 0) + (node.ClrFinal.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.SuspendBridge.IsPresent ? 1 : 0) + (node.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (node.RequiresClrOverride.IsPresent ? 1 : 0) + (node.ClrOverrideRef.IsPresent ? 1 : 0) + (node.ClrInterfaceImpls.IsPresent ? 1 : 0) + (node.ClrBaseImpls.IsPresent ? 1 : 0) + (node.Extern.IsPresent ? 1 : 0) + (node.Pinvoke.IsPresent ? 1 : 0) + (node.BodyTerminates.IsPresent ? 1 : 0) + (node.IndependentAliasSlot.IsPresent ? 1 : 0) + (node.PhysicalSlotBridge.IsPresent ? 1 : 0) + (node.InlineBir.IsPresent ? 1 : 0) + (node.RetNothing.IsPresent ? 1 : 0) + (node.RetNullableFlags.IsPresent ? 1 : 0) + (node.RetSuspendFnType.IsPresent ? 1 : 0) + (node.SuspendRet.IsPresent ? 1 : 0) + (node.RetCtxFnType.IsPresent ? 1 : 0) + (node.EntryPoint.IsPresent ? 1 : 0) + (node.EntryPointAttrs.IsPresent ? 1 : 0) + (node.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
         writer.Write("name");
         Write_value1(ref writer, node.Name, depth + 1);
         writer.Write("static");
@@ -648,6 +653,11 @@ public static class CirMessagePack
         {
             writer.Write("entryPointAttrs");
             Write_value6(ref writer, node.EntryPointAttrs.Value, depth + 1);
+        }
+        if (node.LocalMethodDefinitionSlot.IsPresent)
+        {
+            writer.Write("localMethodDefinitionSlot");
+            Write_value28(ref writer, node.LocalMethodDefinitionSlot.Value, depth + 1);
         }
     }
 
@@ -6495,8 +6505,9 @@ public static class CirMessagePack
     {
         var count = ReadMap(ref reader);
         ulong seen = 0;
-        MemberRefNode field_memberRef = default!;
+        OptionalField<MemberRefNode> field_memberRef = default!;
         MemberRefNode field_fromHandleRef = default!;
+        OptionalField<int> field_localMethodDefinitionSlot = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -6507,31 +6518,43 @@ public static class CirMessagePack
                     break;
                 case "memberRef":
                     Seen(ref seen, 2UL);
-                    field_memberRef = Read_memberRef(ref reader);
+                    field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
                 case "fromHandleRef":
                     Seen(ref seen, 4UL);
                     field_fromHandleRef = Read_memberRef(ref reader);
                     break;
+                case "localMethodDefinitionSlot":
+                    Seen(ref seen, 8UL);
+                    field_localMethodDefinitionSlot = OptionalField<int>.Of(Read_value28(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 7UL) != 7UL) throw new FormatException();
+        if ((seen & 5UL) != 5UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirMethodDefinition { MemberRef = field_memberRef, FromHandleRef = field_fromHandleRef };
+        var value = new CirMethodDefinition { MemberRef = field_memberRef, FromHandleRef = field_fromHandleRef, LocalMethodDefinitionSlot = field_localMethodDefinitionSlot };
         return value;
     }
 
     private static void Write_cirMethodDefinitionNode(ref MessagePackWriter writer, CirMethodDefinition node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(3);
+        writer.WriteMapHeader(2 + (node.MemberRef.IsPresent ? 1 : 0) + (node.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("methodDefinition");
-        writer.Write("memberRef");
-        Write_memberRef(ref writer, node.MemberRef, depth + 1);
+        if (node.MemberRef.IsPresent)
+        {
+            writer.Write("memberRef");
+            Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
+        }
         writer.Write("fromHandleRef");
         Write_memberRef(ref writer, node.FromHandleRef, depth + 1);
+        if (node.LocalMethodDefinitionSlot.IsPresent)
+        {
+            writer.Write("localMethodDefinitionSlot");
+            Write_value28(ref writer, node.LocalMethodDefinitionSlot.Value, depth + 1);
+        }
     }
 
     private static CirConstructedMethodInfo Read_cirConstructedMethodInfo(ref MessagePackReader reader)

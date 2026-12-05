@@ -382,6 +382,7 @@ sealed partial class TypedCirProjection
             RetCtxFnType = ProjectOptional(value.RetCtxFnType, item => item, allowNull: false),
             EntryPoint = ProjectOptional(value.EntryPoint, item => item, allowNull: false),
             EntryPointAttrs = ProjectOptional(value.EntryPointAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
         };
     }
 
@@ -1023,8 +1024,9 @@ sealed partial class TypedCirProjection
     {
         return new CirMethodDefinition
         {
-            MemberRef = Require(value.MemberRef),
+            MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
             FromHandleRef = Require(value.FromHandleRef),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
         };
     }
 

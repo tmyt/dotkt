@@ -232,8 +232,8 @@ static partial class CapturedGenericInvocation
                 });
             if (wanted.Count == 0) return false;
             var frame = local?.TypeParams.OrEmpty() ?? site.SelectedFrame;
-            if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn declaring &&
-                TrySelectedMethod(site, declaring, refs, out var selected))
+            if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn &&
+                TrySelectedMethod(site, refs, out var selected))
                 frame = AddressTarget.ReadFrame(selected.GetGenericArguments());
             if (frame?.Length != actual.Length) return false;
             int count;
@@ -270,8 +270,8 @@ static partial class CapturedGenericInvocation
             var local = LocalConsumer(site);
             var frame = local?.TypeParams.OrDefault()
                 ?? (id != null ? references.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true) : null);
-            if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn native &&
-                TrySelectedMethod(site, native, references, out var selected))
+            if (frame == null && site.Member?.DeclaringType.OrDefault() is TypeNode.Fqn &&
+                TrySelectedMethod(site, references, out var selected))
                 frame = AddressTarget.ReadFrame(selected.GetGenericArguments());
             if (frame == null || frame.Length != actual.Length) return false;
             var ownerArgs = ((site.Member?.DeclaringType.OrDefault() ?? site.Owner) as TypeNode.Fqn)?.Args ?? [];
@@ -348,9 +348,9 @@ static partial class CapturedGenericInvocation
             bool lexicalAccess = false;
             if (member != null)
             {
-                if (!TrySelectedMethod(call, owner, refs, out var method))
+                if (!TrySelectedMethod(call, refs, out var method))
                     throw new InvalidOperationException("Fixed invocation lost its selected MethodDef");
-                target = AddressTarget.FromReference(method, member);
+                target = AddressTarget.FromReference(method, member, refs);
                 lexicalAccess = !method.IsPublic;
             }
             else
@@ -362,9 +362,7 @@ static partial class CapturedGenericInvocation
                     ? (v.Scope == "method" ? methodParameters : ownerParameters)[v.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct")
                     : HasAddress(type) || ByRefLike(SignatureValueTypes.Of(type), refs);
                 var formals = local.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
-                // A local MethodDef has no token yet. Bind its complete physical
-                // descriptor. Zero is reserved for unique lexical thunks.
-                target = new(local.Name.Value, -1, formals.Select(t => RuntimeKey(SignatureValueTypes.Of(t), refs)).ToArray(),
+                target = new(() => RuntimeMethodDefinitions.SelectLocal(local, refs),
                     ownerParameters, methodParameters, definition?.Kind.Value == "struct", formals,
                     formals.Select(Typed).ToArray(), local.Ret.Value, Typed(local.Ret.Value));
             }
@@ -393,8 +391,9 @@ static partial class CapturedGenericInvocation
             }
             return typed || access != null ? ProjectAddressCall(call, target, owner, application.Facets, refs, allocate ?? (role => AllocateAdapter(lexicalOwner, emitted, role)), generated, lexical, access, application.Arguments,
                 fixedAddresses, captures: rows, capturedResult: capturedResult, resultUse: resultUse)
-                : IntersectionCall(call, lexical?.Owner ?? owner, lexical == null ? target.Token : 0,
-                    lexical?.Method.Name.Value ?? target.Name, target.Keys, application.Arguments, application.Facets, result, unit, refs, rows);
+                : IntersectionCall(call, lexical?.Owner ?? owner,
+                    lexical == null ? target.Definition() : RuntimeMethodDefinitions.SelectLocal(lexical.Method, refs),
+                    application.Arguments, application.Facets, result, unit, refs, rows);
         }
 
         BirFunctionDeclaration LexicalForwarder(Invocation call, TypeNode.Fqn target, string lexicalOwner, BirTypeParameter[] frame,
@@ -581,9 +580,9 @@ static partial class CapturedGenericInvocation
             {
                 // Close the invariant operand from its runtime witness, but pass
                 // independent stack-only values through the typed Invoke signature.
-                if (!TrySelectedMethod(call, owner, refs, out var method))
+                if (!TrySelectedMethod(call, refs, out var method))
                     throw new InvalidOperationException("Captured invocation lost its selected MethodDef");
-                var target = AddressTarget.FromReference(method, call.Member, selectedFrame);
+                var target = AddressTarget.FromReference(method, call.Member, refs, selectedFrame);
                 constraintValidation.ValidateUncapturedArguments(call.Node, closedSlots, ownerFrame, methodFrame);
                 LexicalTarget lexical = null;
                 if (!method.IsPublic || call.Super)
@@ -669,17 +668,18 @@ static partial class CapturedGenericInvocation
             if (receiverPlan != null)
             { parameterTypes[0] = Object; body = receiverPlan.FactoryBody; generated.Add(receiverPlan.Contract); generated.Add(receiverPlan.Adapter); }
             // Nesting retains caller access, not an additional TypeDef frame.
+            var invokeMethod = Method("Invoke", fullFrame, parameterTypes.ToArray(),
+                returnsVoid && receiverPlan == null ? new TypeNode.Fqn("void") : Object, body, true, "public");
             generated.Add(new BirClassDefinition { Name = name, Kind = "class", Generated = true, Vis = "internal", NestedIn = lexicalOwner,
                 TypeParams = Array.Empty<BirTypeParameter>(), Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
-                Ctors = Array.Empty<BirConstructor>(), Attrs = Array.Empty<BirAttribute>(), Methods = new[] {
-                    Method("Invoke", fullFrame, parameterTypes.ToArray(), returnsVoid && receiverPlan == null ? new TypeNode.Fqn("void") : Object, body, true, "public") } });
+                Ctors = Array.Empty<BirConstructor>(), Attrs = Array.Empty<BirAttribute>(), Methods = new[] { invokeMethod } });
             var values = arguments.Select(argument => (IBirExpression)Cast(Object, Copy(argument))).ToList();
             if (call.Instance) values.Insert(0, receiverPlan == null ? Cast(Object, Copy(call.Receiver)) : Null());
             var fallback = call.TypeArguments.Value.Concat(Enumerable.Range(0, ownerFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)))
                 .Concat(Enumerable.Range(0, methodFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index))).ToArray();
             var runtimeMethod = returnsVoid && receiverPlan == null ? "starProjectionInvokeCapturedHelperUnit" : "starProjectionInvokeCapturedHelper";
-            var runtimeArguments = new IBirExpression[] { ClassRef(new TypeNode.Fqn(name)), Number(0), Text("Invoke"),
-                NewArray(String, parameterTypes.Select(type => (IBirExpression)Text(RuntimeKey(type, refs)))), NewArray(Type, fallback.Select(type => (IBirExpression)ClassRef(type))),
+            var runtimeArguments = new IBirExpression[] { RuntimeMethodDefinitions.SelectLocal(invokeMethod, refs),
+                NewArray(Type, fallback.Select(type => (IBirExpression)ClassRef(type))),
                 CaptureOwners(rows), CaptureCoordinates(rows, call.Instance ? 1 : 0), NewArray(Object, values) };
             var runtimeCall = RuntimeCall(runtimeMethod, runtimeArguments, returnsVoid && receiverPlan == null, refs);
             ForeignStarProjectionBinding.RequireRuntimeFallback();
@@ -701,7 +701,7 @@ static partial class CapturedGenericInvocation
             // Select through the trusted reference twin's alias vocabulary;
             // the runtime twin's physical storage is not a new overload policy.
             var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
-            var signature = new TypeNode[] { runtimeType, new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.String"), new TypeNode.Array(new TypeNode.Fqn("kotlin.String")),
+            var signature = new TypeNode[] { RuntimeMethodAlias,
                 new TypeNode.Array(runtimeType), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
                 new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))) };
             if (!refs.TryResolveStaticMemberSignature(RuntimeOwner, name, 0, true, signature, null, out _, out var declaration, out var declaringType))
@@ -711,17 +711,6 @@ static partial class CapturedGenericInvocation
                 MemberRef = member, ResolvedMemberReturn = BirGraphValue.CopyType(member.ReturnType.Value) };
         }
 
-        string RuntimeKey(TypeNode type, ReferenceMetadataIndex refs) => BirTypeLowering.CanonicalPhysicalSlotType(type) switch {
-            TypeNode.ByRef reference => "r[" + RuntimeKey(reference.Of, refs) + "]",
-            TypeNode.Tv variable => (variable.Scope == "method" ? "m" : "t") + variable.I,
-            TypeNode.Nullable nullable => nullable.Of is TypeNode.Fqn named && (definitions.TryGetValue(named.Name, out var local)
-                ? local.Type.Kind.OrDefault() is "struct" or "enum" : refs.IsValueType(named)) ? "g{System.Nullable`1}<" + RuntimeKey(nullable.Of, refs) + ">" : RuntimeKey(nullable.Of, refs),
-            TypeNode.Array array => "a" + (array.SzArray ? "s" : "m") + array.Rank + "[" + RuntimeKey(array.Elem, refs) + "]",
-            TypeNode.Fn function => RuntimeKey(BirTypeLowering.DelegateFqnOf(function) ?? throw new InvalidOperationException("Captured invocation function parameter has no physical delegate"), refs),
-            TypeNode.Fqn named => (named.Args is { Length: > 0 } ? "g{" : "n{") + PhysicalName(named, refs) + "}"
-                + (named.Args is { Length: > 0 } args ? "<" + string.Join(",", args.Select(argument => RuntimeKey(argument, refs))) + ">" : ""),
-            _ => throw new InvalidOperationException("Captured invocation has an unsupported structural parameter type"),
-        };
         string PhysicalName(TypeNode.Fqn type, ReferenceMetadataIndex refs) => type.Name switch {
             "object" => "System.Object", "int" => "System.Int32", "string" => "System.String",
             _ => definitions.ContainsKey(type.Name) ? LocalMetadataName(type.Name)
