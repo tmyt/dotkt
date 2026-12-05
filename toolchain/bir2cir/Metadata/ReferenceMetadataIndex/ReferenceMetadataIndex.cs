@@ -256,6 +256,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             HasExactOwnerPunctuation(name) ? 0 : type.Args?.Length ?? 0, throwOnAmbiguity: false);
     }
 
+    // A linked signature can explicitly name a TypeDef that exists only in the shipped image.
+    // Do not send that physical assembly identity through the compile-side stdlib alias first.
+    internal Type LinkedSlotDefinition(TypeNode.Fqn type) =>
+        type.Assembly is { } assembly && _universe.PhysicalStdlib is { } physical
+            && string.Equals(physical.GetName().Name, assembly, StringComparison.OrdinalIgnoreCase)
+            && physical.GetType(type.Name, throwOnError: false) is { } definition
+            ? definition : CallerDefinition(type);
+
     internal MetadataInterfaceOwner MetadataBaseOwner(MetadataInterfaceOwner owner)
     {
         var reader = _universe.ModuleMetadata(owner.Definition.Module);
@@ -4146,12 +4154,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // frame when that lookup answers for nothing. Combining both result sets can make different overloads look
         // equally applicable even though the incoming vector unambiguously uses the declaration frame.
         bool DescribesCall(TypeNode[] parameters) => parameters.Select((parameter, i) =>
-            DeclarationDescribesCallCore(parameter, callSignature[i], true, CompatibleDeclarationScopes)).All(match => match);
+            DeclarationDescribesCallCore(parameter, callSignature[i], true, CompatibleDeclarationScopes,
+                type => LinkedSlotDefinition(type)?.IsValueType ?? IsValueType(type))).All(match => match);
         // A generated edge can already state a physical signature, including modifiers that the
         // reflection value types do not express. Compare the actual metadata slot before its Kotlin view.
-        var keys = callSignature.Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this)).ToArray();
+        var keys = callSignature.Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this, linkedDefinition: true)).ToArray();
         bool HasPhysicalSignature(TypeNode[] parameters) => parameters != null && parameters
-            .Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this)).SequenceEqual(keys);
+            .Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this, linkedDefinition: true)).SequenceEqual(keys);
         TypeNode[] MetadataParameters(MethodInfo method, bool linked = false)
         {
             MethodBase signatureOwner = method;
@@ -4221,9 +4230,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         || DeclarationDescribesCallCore(candidate, declaration, false);
 
     static bool DeclarationDescribesCallCore(TypeNode declaration, TypeNode call, bool allowVariableErasure,
-        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null)
+        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null, Func<TypeNode.Fqn, bool> isValueType = null)
     {
-        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure, compatibleScopes);
+        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure, compatibleScopes, isValueType);
         if (declaration == call) return true;
         // A star projection states no bound, so it describes whatever the declaration says — the erasure the
         // reference twin shows as `object` is one such answer, not a different type. Without this a
@@ -4262,15 +4271,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             // must not let an intrinsic `f(Int)` capture a frontend-selected real-body `f(Int?)`. Type variables keep
             // the historical erasure seam (`T?` may be reflected as T), and arrays are reference types even when their
             // element is a value type.
-            if (declaration is not TypeNode.Nullable && !IsValueKey(ParamKey(cNull.Of)))
+            if (declaration is not TypeNode.Nullable && !IsValueKey(ParamKey(cNull.Of))
+                && (cNull.Of is not TypeNode.Fqn concrete || isValueType?.Invoke(concrete) != true))
                 return Describes(declaration, cNull.Of);
         }
         // A Kotlin primitive-array CLASS and the CLR array it IS are one type under two spellings, and which one
         // arrives here depends only on how far the call has been lowered — a call still stating kotlin.IntArray
         // meets a declaration the reference twin reflects as int[]. The kinds differ, so no same-kind arm below
         // can see them, and ParamKey is already the single place that knows the two are the same type.
-        if (declaration is TypeNode.Array != call is TypeNode.Array && ParamKey(declaration) == ParamKey(call))
-            return true;
+        if (declaration is TypeNode.Array != call is TypeNode.Array)
+        {
+            var array = (declaration as TypeNode.Array ?? (TypeNode.Array)call);
+            return array is { Rank: 1, SzArray: true } && ParamKey(declaration) == ParamKey(call);
+        }
         if (declaration is TypeNode.Fqn dfqn && call is TypeNode.Fqn cfqn)
         {
             if (ParamKey(dfqn) != ParamKey(cfqn) || compatibleScopes?.Invoke(dfqn, cfqn) == false) return false;
@@ -4281,7 +4294,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (declaration is TypeNode.Nullable dn && call is TypeNode.Nullable cn)
             return Describes(dn.Of, cn.Of);
         if (declaration is TypeNode.Array da && call is TypeNode.Array ca)
-            return Describes(da.Elem, ca.Elem);
+            return da.Rank == ca.Rank && da.SzArray == ca.SzArray && Describes(da.Elem, ca.Elem);
         if (declaration is TypeNode.ByRef db && call is TypeNode.ByRef cb)
             return Describes(db.Of, cb.Of);
         if (declaration is TypeNode.Fn dfn && call is TypeNode.Fn cfn)

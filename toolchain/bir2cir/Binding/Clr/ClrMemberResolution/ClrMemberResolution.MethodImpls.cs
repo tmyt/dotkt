@@ -105,18 +105,19 @@ static partial class ClrMemberResolution
     internal static TypeNode MethodImplComparisonType(TypeNode type, ReferenceMetadataIndex ownerIndex) =>
         PhysicalSlotIdentityKey(type, ownerIndex);
 
-    internal static TypeNode SelectedPhysicalSlotKey(TypeNode type, ReferenceMetadataIndex ownerIndex) =>
-        PhysicalSlotIdentityKey(type, ownerIndex, preserveUnresolvedName: true);
+    internal static TypeNode SelectedPhysicalSlotKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool linkedDefinition = false) =>
+        PhysicalSlotIdentityKey(type, ownerIndex, preserveUnresolvedName: true, linkedDefinition: linkedDefinition);
 
     static TypeNode PhysicalSlotIdentityKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool eraseOblivious = false,
-        bool preserveUnresolvedName = false, bool linkScopes = false)
+        bool preserveUnresolvedName = false, bool linkScopes = false, bool linkedDefinition = false)
     {
-        TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious, preserveUnresolvedName, linkScopes);
+        TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious,
+            preserveUnresolvedName, linkScopes, linkedDefinition);
 
         TypeNode.Fqn Nominal(TypeNode.Fqn head)
         {
             var args = head.Args?.Select(Compare).ToArray();
-            if (ownerIndex?.CallerDefinition(head) is { } definition)
+            if ((linkedDefinition ? ownerIndex?.LinkedSlotDefinition(head) : ownerIndex?.CallerDefinition(head)) is { } definition)
             {
                 var scope = definition.Assembly.GetName().Name;
                 return new TypeNode.Fqn(ClrDeclarationMatching.PhysicalTypeName(definition), args) {
