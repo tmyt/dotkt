@@ -5713,6 +5713,30 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirConstructorDefinition ReadBirConstructorDefinition(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "constructorDefinition") throw new FormatException(); break;
+                case "owner": break;
+                case "localCtorIndex": break;
+                case "memberRef": break;
+                case "fromHandleRef": break;
+                case "constructorDeclarationId": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirConstructorDefinition at {source.GetPath()}");
+            }
+        return new BirConstructorDefinition
+        {
+            Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
+            LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
+            MemberRef = Field<MemberRefNode>(fields, "memberRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            ConstructorDeclarationId = Field<string>(fields, "constructorDeclarationId", value => value!.GetValue<string>()),
+        };
+    }
+
     internal static BirPInvoke ReadBirPInvoke(JsonNode source)
     {
         var fields = source.AsObject();
@@ -6018,6 +6042,7 @@ internal static class BirGraphDom
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(source),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(source),
         "repeatInline" => ReadBirRepeat(source),
+        "constructorDefinition" => ReadBirConstructorDefinition(source),
         _ => throw new FormatException(),
     };
 

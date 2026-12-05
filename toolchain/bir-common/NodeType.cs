@@ -205,6 +205,8 @@ public static class NodeType
                 return TypeJson.Read(o["type"]) is TypeNode evt ? new TypeNode.Array(evt) : null;
             case "methodDefinition": case "constructedMethodInfo":
                 return new TypeNode.Fqn("System.Reflection.MethodInfo");
+            case "constructorDefinition":
+                return new TypeNode.Fqn("System.Reflection.ConstructorInfo");
             case "fieldInfo":
                 return new TypeNode.Fqn("System.Reflection.FieldInfo");
             case "classRef": case "getType":

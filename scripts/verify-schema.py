@@ -84,7 +84,8 @@ COLLECTION_TEMPLATE_REFS = {
 # Other operation-local roles whose consumer emits an external operand. These live on the operation rather than
 # on a child expression: a child can be a plain local/field value and therefore has no invocation role of its own.
 REQUIRED_OPERATION_REFS = {
-    "methodDefinition": ("memberRef", "fromHandleRef"),
+    "methodDefinition": ("fromHandleRef",),
+    "constructorDefinition": ("fromHandleRef",),
     "newArrayInit": ("invokeRef",),
     "clrStaticField": ("fieldRef",),
 }
@@ -327,6 +328,7 @@ KINDS = {
     "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate",
     "companionValue",                           # #275 BIR-only semantic access; bir2cir resolves the nested carrier.
     "enumValue", "enumBits", "enumName", "enumValues", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "methodDefinition", "typeOf", "typeParameterOf", "console",
+    "constructorDefinition",
     # §2.7 CALL-EVALUATION PLAN — BIR-only. `callEval` wraps a call in its ordered bindings; `bindRef` is a pure READ
     # of one. bir2cir's CallEvalLowering lowers both (to `var`+`valueBlock`, or to a ctor's `preStmts`) before CIR.
     "callEval", "bindRef",
@@ -1364,6 +1366,12 @@ class V:
                     if required_key not in o:
                         self.err(f, path, f"{o['k']} must carry {required_key}: the operation emits that external member operand")
                 kind = o.get("k")
+                if kind == "methodDefinition":
+                    has_local = "localMethodDefinitionSlot" in o
+                    if has_local == ("memberRef" in o):
+                        self.err(f, path, "methodDefinition must carry exactly one of localMethodDefinitionSlot or memberRef")
+                    if has_local and (type(o["localMethodDefinitionSlot"]) is not int or o["localMethodDefinitionSlot"] < 0):
+                        self.err(f, path, "methodDefinition localMethodDefinitionSlot must be a nonnegative integer")
                 if kind in ("clrEventAdd", "clrEventRemove") and o.get("handlerExact") is not True:
                     self.err(f, path, f"{kind} must carry handlerExact:true: bir2cir must state that the handler already has the event's exact nominal delegate type")
                 if kind in ("clrEventAdd", "clrEventRemove") and "localAccessor" in o:

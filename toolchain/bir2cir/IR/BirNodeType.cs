@@ -58,6 +58,7 @@ static class BirNodeType
             BirEnumValues value => Array(value.Type.OrDefault()),
             BirClassReference or BirRuntimeClass => new TypeNode.Fqn("System.Type"),
             BirMethodDefinition or BirConstructedMethodInfo => new TypeNode.Fqn("System.Reflection.MethodInfo"),
+            BirConstructorDefinition => new TypeNode.Fqn("System.Reflection.ConstructorInfo"),
             BirFieldInfo => new TypeNode.Fqn("System.Reflection.FieldInfo"),
             BirExpressionQuote value => value.Type.OrDefault(),
             BirStackAsSpan value => value.Elem.OrDefault() is { } element
