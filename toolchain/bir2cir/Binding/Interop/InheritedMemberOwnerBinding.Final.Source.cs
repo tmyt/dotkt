@@ -22,7 +22,7 @@ static partial class InheritedMemberOwnerBinding
     // A call-specific view of existing facts. Writers only replace owned scalar
     // type facts; receiver, argument and registered descendant records never move.
     sealed record PhysicalUse(TypeNode.Fqn Owner, IBirExpression Receiver, bool Super,
-        bool Resolved, bool Bound, string Method, int Arity, TypeNode[] Signature,
+        bool Bound, string Method, int Arity, TypeNode[] Signature,
         int ParameterCount, string DeclarationId, string PropertyName, string PropertyAccessor,
         IReadOnlyList<BirOverride> Overrides, Action<TypeNode.Fqn> SetOwner,
         Action<TypeNode[]> SetSignature = null, Action<bool> SetVirtual = null,
@@ -61,7 +61,7 @@ static partial class InheritedMemberOwnerBinding
                 && ReferenceEquals(type.Methods, definition.Methods.Value))
                 enclosing = new(name, type.TypeParamCount == 0 ? null : Enumerable.Range(0, type.TypeParamCount)
                     .Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
-            if (PhysicalCall(node) is { } call)
+            if (!HasSelectedPhysicalOwner(node) && PhysicalCall(node) is { } call)
             {
                 BindPhysical(call, types, declarations, refs, enclosing);
                 if (call.Owner != PhysicalCall(node)?.Owner)
@@ -84,33 +84,33 @@ static partial class InheritedMemberOwnerBinding
                 KotlinPropertyAccessors.TryCallIdentity(call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(),
                     call.Method.OrDefault(), call.Prop.OrDefault(), out var property, out var accessor);
                 return new(call.OwnerType.OrDefault() as TypeNode.Fqn, call.Recv.OrDefault(), call.Super.OrDefault(),
-                    call.ClrOwnerResolved.OrDefault(), false, call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length,
+                    false, call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length,
                     PhysicalSignature(call.Sig.OrDefault()), call.Args.HasValue ? call.Args.Value.Length : -1,
                     call.DeclarationId.OrDefault(), property, accessor, call.Overrides.OrEmpty(),
                     owner => call.OwnerType = BirGraphValue.CopyType(owner), sig => call.Sig = CopyPhysicalSignature(sig),
                     value => call.Virtual = value);
             case BirNewBoundDelegate call:
                 return new(call.OwnerType.OrDefault() as TypeNode.Fqn, call.Recv.OrDefault(), false,
-                    call.ClrOwnerResolved.OrDefault(), true, call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length,
+                    true, call.Method.OrDefault(), call.TypeArgs.OrEmpty().Length,
                     PhysicalSignature(call.Sig.OrDefault()), -1, call.DeclarationId.OrDefault(), null, null,
                     Array.Empty<BirOverride>(), owner => { call.OwnerType = BirGraphValue.CopyType(owner); call.CalleeOwner = BirGraphValue.CopyType(owner); },
                     sig => call.Sig = CopyPhysicalSignature(sig), value => call.Virtual = value, value => call.Method = value);
             case BirNativeInstance call:
-                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
+                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
             case BirBoundClrDelegate call:
-                return Clr(call.ClrType.OrDefault(), call.Recv.OrDefault(), false, call.ClrOwnerResolved.OrDefault(), owner => call.ClrType = BirGraphValue.CopyType(owner));
+                return Clr(call.ClrType.OrDefault(), call.Recv.OrDefault(), false, owner => call.ClrType = BirGraphValue.CopyType(owner));
             case BirPropertyGet call:
-                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
+                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
             case BirPropertySet call:
-                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
+                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
             case BirEventAdd call:
-                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), false, call.ClrOwnerResolved.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
+                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), false, owner => call.Type = BirGraphValue.CopyType(owner));
             case BirEventRemove call:
-                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), false, call.ClrOwnerResolved.OrDefault(), owner => call.Type = BirGraphValue.CopyType(owner));
+                return Clr(call.Type.OrDefault(), call.Recv.OrDefault(), false, owner => call.Type = BirGraphValue.CopyType(owner));
             default: return null;
         }
-        static PhysicalUse Clr(TypeNode owner, IBirExpression receiver, bool super, bool resolved, Action<TypeNode.Fqn> setOwner)
-            => new(owner as TypeNode.Fqn, receiver, super, resolved, false, null, 0, null, -1, null, null, null,
+        static PhysicalUse Clr(TypeNode owner, IBirExpression receiver, bool super, Action<TypeNode.Fqn> setOwner)
+            => new(owner as TypeNode.Fqn, receiver, super, false, null, 0, null, -1, null, null, null,
                 Array.Empty<BirOverride>(), setOwner);
     }
 
@@ -127,7 +127,7 @@ static partial class InheritedMemberOwnerBinding
     {
         PhysicalTypeDef LocalType(TypeNode.Fqn type) =>
             type.DeclarationAssembly == null ? types.GetValueOrDefault(type.Name) : null;
-        if (call.Resolved || call.Owner is not { } owner) return;
+        if (call.Owner is not { } owner) return;
         if (ProjectUseOwner(owner, PhysicalReceiverStamp(call.Receiver), call.Receiver is BirThis, call.Super,
                 enclosing, types, refs, sourceFrames: false) is { } projected)
         { owner = projected; call.SetOwner(owner); }
@@ -155,13 +155,7 @@ static partial class InheritedMemberOwnerBinding
                 }
             }
         }
-        if (!call.Super && call.ParameterCount >= 0
-            && (DeclaresPhysicalVirtual(LocalType(owner), call, sig)
-                || LocalType(owner) == null && (call.PropertyAccessor != null
-                    ? refs.DeclaresVirtualInstancePropertyAccessor(owner, call.PropertyName, call.PropertyAccessor,
-                        call.Arity, sig, call.ParameterCount, owner.Args ?? Array.Empty<TypeNode>())
-                    : refs.DeclaresVirtualInstanceMember(owner, method, call.Arity, sig, call.ParameterCount))))
-            call.SetVirtual(true);
+        MarkVirtual(owner);
         if (sig == null) return;
         if (PhysicalDeclarationSignature(LocalType(owner), call, sig, owner.Args) is { } own)
         { call.SetSignature(own); return; }
@@ -211,6 +205,20 @@ static partial class InheritedMemberOwnerBinding
         if (PhysicalDeclarationSignature(LocalType(nearest[0]), call, sig, nearest[0].Args) is { } signature)
             call.SetSignature(signature);
         if (IsInterface(nearest[0], types, refs)) call.SetVirtual(true);
+        else MarkVirtual(nearest[0]);
+
+        void MarkVirtual(TypeNode.Fqn target)
+        {
+            if (call.Super || call.ParameterCount < 0) return;
+            var arguments = target.Args ?? Array.Empty<TypeNode>();
+            var definition = LocalType(target);
+            if (definition != null ? DeclaresPhysicalVirtual(definition, call, sig, arguments)
+                : call.PropertyAccessor != null
+                    ? refs.DeclaresVirtualInstancePropertyAccessor(target, call.PropertyName, call.PropertyAccessor,
+                        call.Arity, sig, call.ParameterCount, arguments)
+                    : refs.DeclaresVirtualInstanceMember(target, method, call.Arity, sig, call.ParameterCount, arguments))
+                call.SetVirtual(true);
+        }
 
         bool ReferencedExact(TypeNode.Fqn target) => call.PropertyAccessor != null
             ? refs.DeclaresExactInstancePropertyAccessor(target, call.PropertyName, call.PropertyAccessor,
@@ -258,14 +266,14 @@ static partial class InheritedMemberOwnerBinding
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    static bool DeclaresPhysicalVirtual(PhysicalTypeDef def, PhysicalUse call, TypeNode[] sig)
+    static bool DeclaresPhysicalVirtual(PhysicalTypeDef def, PhysicalUse call, TypeNode[] sig, TypeNode[] ownerArgs)
     {
         if (def?.Methods == null) return false;
         var matches = def.Methods.Where(method => !KotlinPropertyAccessors.IsPhysicalSlotBridge(method)
             && PhysicalMethodIdentity(method, call) && method.TypeParams.OrEmpty().Length == call.Arity
             && method.Params.HasValue && method.Params.Value.Length == call.ParameterCount)
             .Where(method => sig == null || sig.Length == call.ParameterCount
-                && method.Params.Value.Select((parameter, index) => parameter.Type.OrDefault() == sig[index]).All(match => match)).ToArray();
+                && method.Params.Value.Select((parameter, index) => PhysicalParameterMatches(parameter.Type.OrDefault(), sig[index], ownerArgs)).All(match => match)).ToArray();
         return matches.Length == 1 && matches[0].Virtual.OrDefault();
     }
 }

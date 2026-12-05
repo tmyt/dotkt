@@ -5334,21 +5334,27 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // remain distinct.  Multiple identical candidates are treated as ambiguous and refused.
     public bool DeclaresExactInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
         IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, bool sourceNames = false)
+        => ExactReferenceInstanceMethod(ownerToken, memberName, methodArity, signature, signature.Count,
+            ownerTypeArguments, sourceNames) != null;
+
+    MemberBinding ExactReferenceInstanceMethod(TypeNode.Fqn ownerToken, string memberName, int methodArity,
+        IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments, bool sourceNames = false)
     {
         if (ownerToken == null || memberName == null || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
-            || !TryMembersByBirOwner(ownerToken, out var list)) return false;
+            || !TryMembersByBirOwner(ownerToken, out var list)) return null;
         // Protocol recognition precedes physical declaration binding; an accessor is not a source method slot.
         var candidates = list.Where(m => !m.IsStatic && (!sourceNames || m.AccessorKind == null)
             && (sourceNames ? m.DeclarationSourceName ?? m.SourceMethodName ?? m.Name : m.Name) == memberName
-            && m.MethodArity == methodArity
-            && m.ParamTypeNodes is { Length: var length } && length == signature.Count).ToList();
+            && m.MethodArity == methodArity && m.ParamCount == paramCount).ToArray();
+        if (signature == null) return candidates.Length == 1 ? candidates[0] : null;
+        candidates = candidates.Where(m => m.ParamTypeNodes is { Length: var length } && length == signature.Count).ToArray();
         var matches = candidates.Where(m => m.ParamTypeNodes
             .Select((p, i) => p == signature[i]).All(x => x)).ToList();
         if (matches.Count == 0)
             matches = candidates.Where(m => m.ParamTypeNodes
                 .Select((p, i) => SupertypeGraph.SubstOwnerTvs(p, ownerTypeArguments) == signature[i]).All(x => x))
                 .ToList();
-        return matches.Count == 1;
+        return matches.Count == 1 ? matches[0] : null;
     }
 
     // Property twin of DeclaresExactInstanceMember. Source property identity and accessor role select the
@@ -5369,18 +5375,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // nullary property accessors), accept only a unique name/method-arity/parameter-count match. This is a CLR
     // dispatch fact consumed by bir2cir; ilemit must not rediscover it from reflection while emitting.
     public bool DeclaresVirtualInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
-        IReadOnlyList<TypeNode> signature, int paramCount)
-    {
-        if (ownerToken == null || memberName == null || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
-            || !TryMembersByBirOwner(ownerToken, out var list)) return false;
-        var candidates = list.Where(m => !m.IsStatic && m.Name == memberName
-            && m.MethodArity == methodArity && m.ParamCount == paramCount);
-        if (signature != null)
-            candidates = candidates.Where(m => m.ParamTypeNodes is { } ps && ps.Length == signature.Count
-                && ps.Select((p, i) => p == signature[i]).All(x => x));
-        var matches = candidates.ToList();
-        return matches.Count == 1 && matches[0].IsVirtual;
-    }
+        IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments)
+        => ExactReferenceInstanceMethod(ownerToken, memberName, methodArity, signature, paramCount,
+            ownerTypeArguments)?.IsVirtual == true;
 
     // Property twin of DeclaresVirtualInstanceMember. With no call signature, require the complete
     // property/role/generic-arity/parameter-count shape to identify one declaration on this exact owner.
@@ -5404,7 +5401,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryReferenceTypeShape(TypeNode.Fqn owner, out int typeParamCount, out string kind,
         out TypeNode.Fqn baseType, out TypeNode.Fqn[] interfaces)
     {
-        if (owner != null && !IsAliasedOwner(owner.Name)
+        if (owner != null && (owner.Assembly != null || !IsAliasedOwner(owner.Name))
             && TryReferenceTypeShapeValue(owner, out var shape))
         {
             typeParamCount = shape.TypeParamCount;
@@ -5493,8 +5490,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     bool TryMembersByBirOwner(TypeNode.Fqn owner, out List<MemberBinding> members)
     {
-        if (owner.DeclarationAssembly == null) return TryMembersByBirOwner(owner.Name, out members);
-        members = _membersByPhysicalOwner.GetValueOrDefault(owner.Name)?.Where(member => MemberIsOn(member, owner)).ToList();
+        // A unique signature does not resolve an ambiguous owner TypeDef. The universe also collapses
+        // a scoped facade to the defining PE before we obtain that definition's own methods.
+        var definition = CallerDefinition(owner);
+        members = definition == null ? null : _membersByPhysicalOwner.GetValueOrDefault(ExactPhysicalMetadataName(definition))
+            ?.Where(member => member.DeclaringReference != null && ResolveDeclarationOwner(member) == definition).ToList();
         return members is { Count: > 0 };
     }
 
