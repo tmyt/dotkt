@@ -728,8 +728,7 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Fqn f => NominalDefinitionSignature(
             SignatureTypeDefinition(f), f.Args),
         DotKt.Bir.TypeNode.Tv tv => "gp:" + tv.Scope + ":" + tv.I,
-        DotKt.Bir.TypeNode.Fn fn => (fn.Suspend ? "sfunc:" : "func:") + DefinitionSigCanon(fn.Ret) + ":" +
-            string.Join(",", fn.DelegateParams.Select(DefinitionSigCanon)),
+        DotKt.Bir.TypeNode.Fn fn => DelegateDefinitionSignature(fn),
         DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerKey(pointer, DefinitionSigCanon),
         DotKt.Bir.TypeNode.Ptr pointer => "ptr:" + DefinitionSigCanon(pointer.Of),
         DotKt.Bir.TypeNode.Nullable n => IsSignatureValueType(n.Of)
@@ -754,6 +753,14 @@ sealed partial class Emitter
         var identity = "def:" + Part(definition.Assembly.FullName) + Part(definition.FullName);
         return arguments is { Length: > 0 }
             ? identity + "[" + string.Join(",", arguments.Select(DefinitionSigCanon)) + "]" : identity;
+    }
+
+    string DelegateDefinitionSignature(DotKt.Bir.TypeNode.Fn function)
+    {
+        var family = function.Clr ?? throw new NotSupportedException("CIR function type is missing its CLR delegate family");
+        var arguments = function.DelegateParams;
+        if (family is "System.Func" or "DotKt.Runtime.CompilerServices.KFunc") arguments = arguments.Append(function.Ret).ToArray();
+        return NominalDefinitionSignature(DelegateDefinition(family, arguments.Length), arguments);
     }
 
     static string FunctionPointerKey(DotKt.Bir.TypeNode.FnPtr signature, Func<DotKt.Bir.TypeNode, string> encode) =>

@@ -7,6 +7,7 @@ using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // #395 — frontend-selected Kotlin callable identity -> one physical CLR MethodDef.
 //
@@ -208,6 +209,10 @@ static partial class DeclarationIdentityBinding
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "S" } } };
         var second = first with { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 1) } } };
         Check(new[] { new BirFileDeclaration { FileClass = "Facade", Methods = new[] { first, second } } });
+        TypeNode Payload(string name) => new TypeNode.Fqn(name) { Assembly = "Scoped" };
+        if (PhysicalSignature(0, [Payload("N.Payload"), integer], null)
+            == PhysicalSignature(0, [Payload("N.Payload;System.Int32")], null))
+            throw new InvalidOperationException("A metadata identifier absorbed the physical parameter separator");
         Console.WriteLine("[typed final declarations] self-test OK (facades, generated owners, exact generics, properties)");
     }
 
@@ -273,7 +278,10 @@ static partial class DeclarationIdentityBinding
         }
         if (scope == null && type.Args is [var value] && name is "System.Nullable" or "System.Nullable`1")
             return "System.Nullable[" + PhysicalTypeSignature(value, refs) + "]";
-        var head = scope == null ? name : "[" + JsonSerializer.Serialize(scope.ToUpperInvariant()) + "]" + name;
+        if (scope == null && type.Args == null && ExactReferenceTypeName.IsPrimitiveName(name)) return name;
+        // Metadata identifiers may themselves contain signature separators.
+        var leaf = JsonSerializer.Serialize(name);
+        var head = scope == null ? leaf : "[" + JsonSerializer.Serialize(scope.ToUpperInvariant()) + "]" + leaf;
         return type.Args == null ? head : head + "[" +
             string.Join(",", type.Args.Select(argument => PhysicalTypeSignature(argument, refs))) + "]";
     }

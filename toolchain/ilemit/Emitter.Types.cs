@@ -184,11 +184,11 @@ sealed partial class Emitter
     {
         return clr switch
         {
-            "System.Action" when ret == Bcl("System.Void") && args.Length == 0 => Bcl("System.Action"),
+            "System.Action" when ret == Bcl("System.Void") && args.Length == 0 => DelegateDefinition(clr, 0),
             "System.Action" when ret == Bcl("System.Void") =>
-                ConstructedType(ResolveType("System.Action`" + args.Length), args),
+                ConstructedType(DelegateDefinition(clr, args.Length), args),
             "System.Func" when ret != Bcl("System.Void") =>
-                ConstructedType(ResolveType("System.Func`" + (args.Length + 1)), args.Append(ret).ToArray()),
+                ConstructedType(DelegateDefinition(clr, args.Length + 1), args.Append(ret).ToArray()),
             "DotKt.Runtime.CompilerServices.KAction" when ret == Bcl("System.Void") =>
                 CanonicalActionType(args),
             "DotKt.Runtime.CompilerServices.KFunc" when ret != Bcl("System.Void") =>
@@ -197,6 +197,15 @@ sealed partial class Emitter
                 $"invalid CIR delegate family `{clr}` for arity {args.Length}, return {ret}")
         };
     }
+
+    Type DelegateDefinition(string family, int arity) => family switch
+    {
+        "System.Action" when arity == 0 => Bcl(family),
+        "System.Action" or "System.Func" => ResolveType(family + "`" + arity),
+        "DotKt.Runtime.CompilerServices.KAction" => CanonicalDelegateDef("KAction", arity),
+        "DotKt.Runtime.CompilerServices.KFunc" => CanonicalDelegateDef("KFunc", arity),
+        _ => throw new NotSupportedException($"invalid CIR delegate family `{family}`"),
+    };
 
     // A type NAME slot that is NOT a structured node — a bare FQN / CLR-shorthand IDENTITY (an owner-FQN island, a
     // primitive shorthand). Every value type travels as a structured `{t:…}` node (MapType(TypeNode)); this string
