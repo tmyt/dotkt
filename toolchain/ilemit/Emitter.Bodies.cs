@@ -294,9 +294,6 @@ sealed partial class Emitter
         catch (NotSupportedException) { return null; }
     }
 
-    // Read an interface/base entry as its structured Fqn.
-    static TypeNode.Fqn ReadFqn(TypeNode type) => type as TypeNode.Fqn;
-
     // An owner slot -> (open name, constructed type).
     (string open, Type constructed) ParseOwnerSlot(TypeNode type) => ParseOwnerT((TypeNode.Fqn)type);
 

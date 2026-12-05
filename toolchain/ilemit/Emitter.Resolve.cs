@@ -79,34 +79,31 @@ sealed partial class Emitter
         // member-lookup-residual: the local axis: a field of a type this compilation is emitting (#395)
         t.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
 
+    TypeInfo EmittedMethodOwner(DotKt.Bir.TypeNode.Fqn owner) => owner switch
+    {
+        { DeclarationAssembly: null } => _types.GetValueOrDefault(owner.Name),
+        { Assembly: not null } => SelfScopedDefinition(owner),
+        _ => null,
+    };
+
     // Resolve a method for emit; out-param gives the substituted (concrete) return type for boxing decisions.
     // Structured owner overload: a constructed-generic owner slot (`kotlin.Pair[int,int]`) arriving as a native
     // TypeNode.Fqn must keep its ARGS — `SlotName` collapses the Fqn to its open name, which would resolve the member
     // on the OPEN generic def (`kotlin.Pair`2::get_first`), an invalid cross-assembly memberref -> runtime
     // TypeLoadException. ParseOwnerSlot preserves the instantiation; this overload consumes the pre-parsed owner.
-    MethodInfo ResolveMethod((string open, Type constructed) owner, string name, out Type retType,
+    MethodInfo LinkLocalMethod(DotKt.Bir.TypeNode owner, string name, out Type retType,
         DotKt.Bir.TypeNode[] sig = null, int methodArity = 0, DotKt.Bir.TypeNode declarationReturn = null)
     {
-        var (open, constructed) = owner;
-        // A REFERENCED generic owner constructed from PURE reflection types (NOT a TypeBuilder instantiation): resolve
-        // the member directly on the constructed instantiation — its GetMethods carry the substituted signature, so no
-        // TypeBuilder.GetMethod re-anchoring (below) is needed. A referenced-generic instantiated with an EMITTED
-        // (TypeBuilder) arg stays on the TypeBuilder.GetMethod path below (reflection GetMethods throws on such a type).
-        if (constructed != null && !_types.ContainsKey(open) && !IsTbInstantiation(constructed))
-        {
-            if (sig == null)
-                throw new InvalidOperationException($"ilemit: referenced call {constructed}.{name} is missing its resolved `sig` descriptor");
-            var rrm = FindReflectedMethodBySig(constructed, name, sig, methodArity)
-                ?? throw new InvalidOperationException($"ilemit: referenced method descriptor {constructed}.{SigKey(name, methodArity, sig)} does not link exactly");
-            retType = rrm.ReturnType;
-            return rrm;
-        }
+        if (owner is not DotKt.Bir.TypeNode.Fqn local || EmittedMethodOwner(local) == null)
+            throw new InvalidOperationException(
+                $"ilemit: referenced call {DotKt.Bir.TypeNode.ToJson(owner)}.{name} requires its own resolved memberRef");
+        var (open, constructed) = ParseOwnerT(local);
         // A method DECLARED on a locally-emitted constructed generic owner is keyed in MethodsBySig with the OPEN
         // owner's type variables (`set(!T)`), while the already-resolved call descriptor is expressed in the
         // constructed frame (`Owner<string>.set(string)`). Link that exact descriptor after substituting the owner's
         // arguments. This is token construction, not overload resolution: owner, name, arity, and parameter vector
         // are all CIR facts, and a non-unique match is refused.
-        var mb = constructed != null && _types.ContainsKey(open)
+        var mb = constructed != null
             ? FindDeclaredMethodOnConstructedOwner(open, constructed, name, sig, methodArity, declarationReturn)
             : null;
         mb ??= FindMethod(open, name, sig, methodArity, declarationReturn)
@@ -821,29 +818,14 @@ sealed partial class Emitter
     {
         if (sig == null)
             throw new InvalidOperationException($"ilemit: method call {typeName}.{name} is missing its resolved `sig` descriptor");
-        var seenIfaces = new HashSet<string>();
+        var seenIfaces = new HashSet<TypeInfo>();
         MethodInfo FindInInterfaces(TypeInfo ti)
         {
             if (ti?.TypeDeclaration is not { } declaration) return null;
             foreach (var i in declaration.Interfaces.OrEmpty())
             {
-                if (i is not DotKt.Bir.TypeNode.Fqn iF) continue;
-                var open = iF.Name;   // only the OPEN name matters here (avoid mapping a `[gp:T]` inner-generic arg)
-                if (!seenIfaces.Add(open)) continue;
-                if (!_types.TryGetValue(open, out var iti))
-                {
-                    // The emitted-interface chain can terminate at a REFERENCED interface
-                    // (`CompletableDeferred -> Deferred -> Job -> CoroutineContext.Element`). Link the exact
-                    // CIR-carried signature on that external interface instead of abandoning the traversal at the
-                    // assembly boundary. This is member linking only: the Kotlin overload was already selected by
-                    // kotc and is represented by `sig`; no delegate-family or overload policy is inferred here.
-                    Type refIf = null;
-                    try { refIf = MapType(iF); } catch { }
-                    if (refIf == null) continue;
-                    var reflected = FindReflectedMethodBySig(refIf, name, sig, methodArity);
-                    if (reflected != null) return reflected;
-                    continue;
-                }
+                if (i is not DotKt.Bir.TypeNode.Fqn iF || EmittedMethodOwner(iF) is not { } iti
+                    || !seenIfaces.Add(iti)) continue;
                 if (sig != null && iti.MethodsBySig.TryGetValue(
                         DefinitionSigKey(name, methodArity, sig, declarationReturn), out var exact)) return exact;
                 if (sig != null && iti.MethodsBySig.TryGetValue(SigKey(name, methodArity, sig), out var ms)
@@ -853,60 +835,19 @@ sealed partial class Emitter
             }
             return null;
         }
-        // A type NOT in this assembly's `_types` is EXTERNAL — an rt-internal helper (`ClrCollectionDefaultsKt`,
-        // referenced from an APP that links the rt via --ref). Resolve it by reflection on the loaded assembly instead
-        // of indexing `_types` (which would KeyNotFound). (indexOf/listIterator/etc. lower to such helper callStatics.)
-        if (!_types.ContainsKey(typeName))
-        {
-            // There is no descriptor fallback on the external axis. Every legitimate external call reaches the caller
-            // through PrimaryFromRef before FindMethod is entered; arriving here means the CIR dropped that identity.
-            throw new InvalidOperationException(
-                $"ilemit: referenced call {typeName}.{name} reached the local resolver without a resolved memberRef");
-        }
-        // Walk this type's own members, then its EMITTED base/interface chain. If the base is NOT emitted here (an
-        // external .NET base, e.g. an emitted class extending a BCL type), fall through to a reflected lookup on the
-        // resolved base type so inherited .NET members are still found.
-        for (var ti = _types[typeName]; ti != null; ti = ti.BaseName != null && _types.ContainsKey(ti.BaseName) ? _types[ti.BaseName] : null)
+        // Local tokens may walk only emitted declarations. Inherited external
+        // slots need the same per-use MemberRef as directly referenced slots.
+        for (var ti = _types[typeName]; ti != null; ti =
+                 EmittedMethodOwner(ti.BaseFqn))
         {
             if (sig != null && ti.MethodsBySig.TryGetValue(
                     DefinitionSigKey(name, methodArity, sig, declarationReturn), out var exact)) return exact;
             if (sig != null && ti.MethodsBySig.TryGetValue(SigKey(name, methodArity, sig), out var ms)
                 && MatchesDeclarationReturn(ti, ms, declarationReturn)) return ms;
-            // NAME-ONLY is the last resort, and only where it cannot pick the wrong member: this type declares a
-            // single member by that name, or the node carries no descriptor at all. With a carried `sig` that missed
-            // both keyed lookups AND a real overload set here, the name-keyed map (last-wins) would hand back some
-            // other overload than the one bir2cir resolved — silently. Keep walking the base/interface chain instead;
-            // an exhausted walk is reported as an unresolved method, which is diagnosable. The referenced-owner
-            // branch above already refuses on the same grounds.
             var im = FindInInterfaces(ti);
             if (im != null) return im;
-            // A REFERENCED (.NET) interface the emitted type implements (MutableList -> System...IList): reflect the
-            // member on it — its get_Item/Add/… are real BCL slots the type binds but that live in no emitted `_types`.
-            if (ti.TypeDeclaration is { } implementing)
-                foreach (var i in implementing.Interfaces.OrEmpty())
-                    if (i is DotKt.Bir.TypeNode.Fqn rif && !_types.ContainsKey(rif.Name))
-                    {
-                        Type refIf = null; try { refIf = MapType(rif); } catch { }
-                        if (refIf == null) continue;
-                        // A constructed generic over an EMITTED param arg (IList<!0>) can't GetMethods() — reflect the
-                        // OPEN definition's method, re-anchor it onto the constructed interface.
-                        try { if (sig != null && FindReflectedMethodBySig(refIf, name, sig, methodArity) is { } rrm) return rrm; }
-                        catch (NotSupportedException)
-                        {
-                            if (refIf.IsConstructedGenericType
-                                && sig != null && FindReflectedMethodBySig(refIf.GetGenericTypeDefinition(), name, sig, methodArity) is { } om)
-                                return AnchorMethod(refIf, om);
-                        }
-                    }
-            // Base is an EXTERNAL (non-emitted) type -> inherited member must come from reflection on it.
-            if (ti.BaseName != null && !_types.ContainsKey(ti.BaseName))
-            {
-                Type extBase = ti.ClrBase;
-                if (extBase == null) { try { extBase = ClrRef(ti.BaseName); } catch (NotSupportedException) { } }
-                if (extBase != null && sig != null) { var rm = FindReflectedMethodBySig(extBase, name, sig, methodArity); if (rm != null) return rm; }
-            }
         }
-        throw new NotSupportedException($"method {typeName}.{name} not found");
+        throw new NotSupportedException($"ilemit: no local declaration for {typeName}.{name}; an external target requires its own resolved memberRef");
     }
 
     // STRUCTURAL match for a sig type node MapType could not resolve (an OPEN node carrying a type variable from the
@@ -925,11 +866,8 @@ sealed partial class Emitter
                 return Matches(n.Of, p.IsGenericType && p.GetGenericTypeDefinition() == Bcl("System.Nullable`1") ? p.GetGenericArguments()[0] : p);
             case DotKt.Bir.TypeNode.Oblivious ob:
                 return Matches(ob.Of, p);   // a pure nullability annotation — the inner keeps this node's position
-            // A type variable: the candidate must be a generic-parameter slot (`gp:T`). When the owner is a CONSTRUCTED
-            // generic (SequenceScope<String>) the caller's own open param is bound by that same instantiation, so any
-            // concrete arg is accepted (_sigConstructedOwner) — see FindReflectedMethodBySig.
             case DotKt.Bir.TypeNode.Tv:
-                return p.IsGenericParameter || _sigConstructedOwner;
+                return p.IsGenericParameter;
             // A constructed generic `Owner[args]` (structured Fqn with Args): match on the generic-type-DEFINITION owner,
             // not just "is a constructed generic" — several same-arity overloads (SequenceScope.yieldAll over
             // Iterator<T> / IEnumerable<T> / Sequence<T>) all satisfy IsGenericType, so the loose test binds an
@@ -1037,57 +975,6 @@ sealed partial class Emitter
         _ => false,
     };
 
-    // Sig-aware overload pick on a REFERENCED file-class: several methods can share name+arity but differ in PARAM
-    // TYPES (a String-face vs a `dotkt$CharSequence`-face stdlib extension). Match each `sig` type node against a
-    // reflected overload's parameters; return the unique structural link or null on a miss. Callers with a carried
-    // signature treat null as an ABI mismatch and must not fall back to a name/arity pick. An open node (a `Tv`, a
-    // not-yet-emitted type) matches structurally, so a genuine generic overload is still selected.
-    MethodInfo FindReflectedMethodBySig(Type ext, string name, DotKt.Bir.TypeNode[] sig, int methodArity = 0)
-    {
-        if (sig == null) return null;
-        var bf = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-        // When `ext` is a CONSTRUCTED generic (SequenceScope<String>), its methods' params reflect the instantiation
-        // (IEnumerable<String>, not IEnumerable<T>) — so a `Tv`, which is the caller's OWN open param bound by that
-        // same instantiation, must match the concrete arg. When `ext` is OPEN/non-generic (the static _CollectionsKt),
-        // a `Tv` discriminates the method-generic overload (`maxOrNull<T>(IEnumerable<T>)`) from a concrete
-        // sibling (`maxOrNull(IEnumerable<Double>)`), so it must require a genuine generic-parameter arg.
-        _sigConstructedOwner = ext.IsConstructedGenericType;
-        // member-lookup-residual: local-axis inherited/interface binding. External operands bypass this through memberRef;
-        // AuditExternal refuses any unsanctioned result that could otherwise escape this helper.
-        MethodInfo match = null; // member-lookup-residual: local inherited/interface binding
-        foreach (var m in ext.GetMethods(bf))
-        {
-            // member-lookup-residual: local inherited/interface binding; external operands use memberRef.
-            if (m.Name != name) continue;
-            if (m.GetGenericArguments().Length != methodArity) continue;
-            var ps = m.GetParameters();
-            if (ps.Length != sig.Length) continue;
-            var ok = true;
-            for (var i = 0; i < ps.Length; i++)
-                // Matches is the combined matcher: a fully-CONCRETE node requires an EXACT type (so a String-face
-                // overload isn't confused with a CharSequence-face one), while ANY node mentioning a type variable is
-                // compared STRUCTURALLY — even when it happens to resolve here. That last point is essential: a call
-                // from INSIDE a generic method (`fun <T> mx(c) = c.maxOrNull()`) carries `sig=IEnumerable[Tv]` where the
-                // Tv is the CALLER's own T; an exact compare against the callee's OWN `T` never matches, dropping to the
-                // arity fallback which arbitrarily picks a specialized sibling. The structural path selects the generic
-                // overload in both cases. (Mirrors the in-`_types` MethodsBySig keys.)
-                if (!Matches(sig[i], ps[i].ParameterType)) { ok = false; break; }
-            if (!ok) continue;
-            if (match != null)
-            {
-                // Two methods matching the SAME sig token necessarily have identical parameter types (each was
-                // checked against the same MapType(toks)). A genuine overload set can't collide here — a distinct
-                // overload has a distinct sig. So a second exact match is a DUPLICATE method emission (the stdlib
-                // expect/actual fileClass merge can emit a top-level fn twice, e.g. `_ArraysKt.sum(int[])` x2) — NOT
-                // a real ambiguity. Keeping the first is correct (the bodies are identical); returning null here
-                // would drop to the arity fallback and pick the wrong same-arity overload (sum(int[]) -> sum(sbyte[])).
-                continue;
-            }
-            match = m;
-        }
-        return match;
-    }
-
     // Resolve an owner-less static call/delegate target ONLY through its producer-carried file-class identity.
     // A missing/misspelled hint is a malformed CIR contract: never fall back to a module-wide first name match,
     // which can silently bind a same-simple-name top-level function from another file/package (#204).
@@ -1099,9 +986,9 @@ sealed partial class Emitter
         // `calleeOwner` is a CIR TypeSpec, not just a declaration name. Preserve a carried construction such as
         // `Owner<!0>` when a lifted local function has been restored to its nearest CLR type. Collapsing through
         // SlotName/FindMethod resolves the member on the open `Owner`1` definition; the later generic-static fallback
-        // then canonicalizes it to `Owner<object>`, losing the caller's enclosing T and producing invalid IL. The
-        // structured ResolveMethod overload anchors the MethodBuilder directly on the exact owner construction.
-        return ResolveMethod(ParseOwnerSlot(ownerNode), name, out _, sig, methodArity, declarationReturn)
+        // then canonicalizes it to `Owner<object>`, losing the caller's enclosing T and producing invalid IL.
+        // The local linker anchors the MethodBuilder directly on the exact owner construction.
+        return LinkLocalMethod(ownerNode, name, out _, sig, methodArity, declarationReturn)
             ?? throw new NotSupportedException($"{kind} target '{owner}.{name}' was not found through calleeOwner");
     }
 
