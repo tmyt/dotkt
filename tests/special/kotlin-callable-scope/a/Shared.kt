@@ -2,6 +2,9 @@ package callableScope
 
 import kotlin.clr.ClrField
 
+data class CopyValue(val value: Int)
+data class FieldCopyValue(@ClrField val value: Int)
+
 internal class Twin {
     fun value(): Int = 11
 }
