@@ -1,0 +1,26 @@
+{
+  "methods": [{
+    "name": "probe",
+    "params": [],
+    "ret": { "t": "fqn", "name": "System.Reflection.MethodBase" },
+    "body": [{
+      "k": "return",
+      "expr": {
+        "k": "methodDefinition",
+        "fromHandleRef": {
+          "kind": "method",
+          "assembly": "System.Runtime",
+          "declaringType": { "t": "fqn", "name": "System.Reflection.MethodBase" },
+          "name": "GetMethodFromHandle",
+          "genericArity": 0,
+          "callingConvention": "static",
+          "returnType": { "t": "fqn", "name": "System.Reflection.MethodBase" },
+          "parameterTypes": [
+            { "t": "fqn", "name": "System.RuntimeMethodHandle" },
+            { "t": "fqn", "name": "System.RuntimeTypeHandle" }
+          ]
+        }
+      }
+    }]
+  }]
+}

@@ -923,6 +923,10 @@ sealed partial class Emitter
         // out of the re-imported Kotlin surface. This is a direct CIR flag -> metadata mapping, not name inference.
         if (m.Generated.OrDefault())
             StampCompilerGenerated(mb);
+        if (m.LocalMethodDefinitionSlot.HasValue
+            && (m.LocalMethodDefinitionSlot.Value < 0
+                || !_localMethodDefinitions.TryAdd(m.LocalMethodDefinitionSlot.Value, mb)))
+            throw new InvalidOperationException("ilemit: invalid or duplicate local method definition slot");
         ti.Methods[name] = mb;
         if (ti.IsFileClass && m.EntryPoint.OrDefault())
         {
