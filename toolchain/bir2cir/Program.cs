@@ -953,7 +953,12 @@ sealed class Pipeline
                 (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }));
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, suspendTransitions.MoveMethods);
-        OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures);
+        var externalCanonicalTypes = (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())
+            .Where(type => type.Generated.OrDefault()).Select(type => type.Name.OrDefault())
+            .Where(name => !string.IsNullOrEmpty(name) && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
+                && refs.PhysicalTypeNamed(name) != null) : Enumerable.Empty<string>())
+            .ToHashSet(StringComparer.Ordinal);
+        OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes);
         // Intrinsic reconstruction may have pruned a refused class completely.
         // Consume its existing synthesis verdict, never classify its fields again.
         ClosureSynthesis.AssertSurvivingCapturesLegal(captured);
@@ -1030,12 +1035,7 @@ sealed class Pipeline
         var declarationCollisionSources = new List<BirFileDeclaration>();
         var physicalPreparation = new PhysicalAbiPreparation(
             AnySlotRebind.CollectLocalTypes(captured).Keys.ToHashSet(StringComparer.Ordinal),
-            (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())
-                .Where(type => type.Generated.OrDefault()).Select(type => type.Name.OrDefault())
-                .Where(name => !string.IsNullOrEmpty(name)
-                    && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
-                    && refs.PhysicalTypeNamed(name) != null) : Enumerable.Empty<string>())
-                .ToHashSet(StringComparer.Ordinal),
+            externalCanonicalTypes,
             ExternalGenericConstraintValidation.Prepare(captured, refs, isValueFqn, enums.Basic),
             MemberCallSubstitution.CollectLocalPropertyAccessors(captured),
             new SourceModuleIndex(captured, refs.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));

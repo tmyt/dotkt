@@ -221,14 +221,16 @@ static class InnerRepresentationFrameTests
             throw new InvalidOperationException("Source carriers unnecessarily changed a top-level classifier");
         var inline = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, carrierMethod.InlineBir.Value);
         var suspendPayload = (TypeNode.Fn)carrierMethod.SuspendResult.Value;
-        if (((BirVariable)inline.Body.Value[0]).Type.Value != expected || ((BirVariable)inline.Body.Value[1]).Type.Value != outer
+        var scopedNested = expected with { KotlinAssembly = OpaqueCarrierTypeBinding.ProducerRelativeScope };
+        var scopedOuter = outer with { Name = "Sample.Outer`1", KotlinAssembly = OpaqueCarrierTypeBinding.ProducerRelativeScope };
+        if (((BirVariable)inline.Body.Value[0]).Type.Value != scopedNested || ((BirVariable)inline.Body.Value[1]).Type.Value != scopedOuter
             || suspendPayload.Ret != expected || suspendPayload.Params[0] != expected || suspendPayload.Params[1] != outer
             || !suspendPayload.Suspend)
-            throw new InvalidOperationException("Executable carriers must bind nested identities without retargeting their top-level owners");
+            throw new InvalidOperationException("Inline payloads must preserve producer identity without changing suspend source metadata");
         var defaultPayload = (BirValueBlock)DefaultBirCarrier.Decode(defaultAttribute);
-        if (defaultPayload.Type.Value != expected || ((BirClassReference)defaultPayload.Result.Value).Type.Value != expected
-            || ((BirVariable)defaultPayload.Stmts.Value[0]).Type.Value != outer)
-            throw new InvalidOperationException("Typed default carriers must bind nested identities without retargeting top-level owners");
+        if (defaultPayload.Type.Value != scopedNested || ((BirClassReference)defaultPayload.Result.Value).Type.Value != scopedNested
+            || ((BirVariable)defaultPayload.Stmts.Value[0]).Type.Value != scopedOuter)
+            throw new InvalidOperationException("Default payloads must preserve both nested and top-level producer identities");
         if (inline.Params.Value[0].Type.Value != source)
             throw new InvalidOperationException("Inline overload signatures must remain semantic");
     }
