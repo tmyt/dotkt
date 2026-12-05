@@ -299,6 +299,23 @@ sealed partial class Emitter
         il.Emit(opcode, PersistableConstructor(constructor));
     }
 
+    void EmitConstructorToken(ConstructorInfo constructor)
+    {
+        AuditExternal(constructor, "a constructor token operand");
+        // Persisted ILGenerator's ConstructorInfo overload is call-only. For a
+        // local constructor the exact backing MethodBuilder requests the same
+        // token and lets the generator perform its normal forward fixup.
+        if (constructor is ConstructorBuilder builder)
+        {
+            var method = builder.GetType().GetField("_methodBuilder", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.GetValue(builder) as MethodBuilder
+                ?? throw new NotSupportedException("The persisted constructor has no token-emitting MethodBuilder");
+            _il.Emit(OpCodes.Ldtoken, method);
+        }
+        else
+            _il.Emit(OpCodes.Ldtoken, _mod.GetMethodMetadataToken(PersistableConstructor(constructor)));
+    }
+
     static FieldInfo PersistableField(FieldInfo field)
     {
         if (field is SignatureField signature) return signature.AsPersistable();

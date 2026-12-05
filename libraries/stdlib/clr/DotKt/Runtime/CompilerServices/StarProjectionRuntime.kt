@@ -58,15 +58,9 @@ internal interface StarProjectionMethod : StarProjectionMember {
 
 @kotlin.clr.ClrTypeAlias("System.Reflection.ConstructorInfo")
 @PublishedApi
-internal interface StarProjectionConstructor {
+internal interface StarProjectionConstructor : StarProjectionMember {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "DeclaringType")
     val declaringType: StarProjectionType?
-
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "MetadataToken")
-    val metadataToken: Int
-
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Module")
-    val module: StarProjectionModule
 
     @kotlin.clr.ClrIntrinsic("GetParameters")
     fun getParameters(): Array<StarProjectionParameter>
@@ -844,17 +838,15 @@ internal fun starProjectionInvokeDelegate(receiver: Any?, arguments: Array<Any?>
 }
 
 // CLR has no syntax for constructing G<Capture> when the capture arrives through a Kotlin G<*> value. The compiler
-// supplies the exact open constructor descriptor and fallback bounds; this helper recovers only the hidden closed
-// owner arguments from the runtime generic witnesses carried by the constructor arguments, closes that exact owner,
-// and invokes the already-selected constructor. It never selects an overload from argument values.
+// supplies the open constructor. Runtime operands infer its owner arguments, never the overload.
 @PublishedApi
 internal fun starProjectionConstruct(
-    openGenericType: StarProjectionType,
-    parameterTypeKeys: Array<String>,
+    openConstructor: StarProjectionConstructor,
     fallbackTypeArguments: Array<StarProjectionType>,
     arguments: Array<Any?>,
 ): Any? {
-    val openConstructor = starProjectionOpenConstructor(openGenericType, parameterTypeKeys)
+    val openGenericType = openConstructor.declaringType
+        ?: throw IllegalStateException("Projected constructor lacks a declaring type")
     val parameters = openConstructor.getParameters()
     if (parameters.size != arguments.size)
         throw IllegalStateException("Projected constructor argument count changed")
@@ -874,49 +866,12 @@ internal fun starProjectionConstruct(
         inferred[slot] ?: fallbackTypeArguments[slot]
     }
     val closedOwner = openGenericType.makeGenericType(closedArguments)
-    var closedConstructor: StarProjectionConstructor? = null
-    for (candidate in closedOwner.getConstructors(StarProjectionBindingFlags.INSTANCE_PUBLIC_NON_PUBLIC)) {
-        if (candidate.metadataToken == openConstructor.metadataToken
-            && candidate.module == openConstructor.module) {
-            if (closedConstructor != null)
-                throw IllegalStateException("Ambiguous closed projected constructor")
-            closedConstructor = candidate
-        }
-    }
-    val target = closedConstructor ?: throw IllegalStateException("Missing closed projected constructor")
+    val target = closedOwner.closeMember(openConstructor) as StarProjectionConstructor
     try {
         return target.invoke(arguments)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
-}
-
-private fun starProjectionOpenConstructor(
-    openGenericType: StarProjectionType,
-    parameterTypeKeys: Array<String>,
-): StarProjectionConstructor {
-    var match: StarProjectionConstructor? = null
-    for (candidate in openGenericType.getConstructors(StarProjectionBindingFlags.INSTANCE_PUBLIC_NON_PUBLIC)) {
-        if (!starProjectionDeclaresOn(candidate.declaringType, openGenericType)) continue
-        val parameters = candidate.getParameters()
-        if (parameters.size != parameterTypeKeys.size) continue
-        var matches = true
-        var index = 0
-        while (index < parameters.size) {
-            if (starProjectionProjectedConstructorTypeKey(parameters[index].parameterType)
-                != parameterTypeKeys[index]) {
-                matches = false
-                break
-            }
-            index++
-        }
-        if (!matches) continue
-        if (match != null) throw IllegalStateException(
-            "Ambiguous projected constructor " + openGenericType.fullName
-        )
-        match = candidate
-    }
-    return match ?: throw IllegalStateException("Missing projected constructor " + openGenericType.fullName)
 }
 
 private fun starProjectionBindConstructionSlots(
@@ -957,45 +912,6 @@ private fun starProjectionBindConstructionSlots(
             methodSlots, allowedMethodSlots)
         index++
     }
-}
-
-private fun starProjectionProjectedConstructorTypeKey(type: StarProjectionType): String {
-    if (type.isGenericParameter)
-        return (if (type.declaringMethod == null) "t" else "m") + type.genericParameterPosition
-    if (type.isByRef) return "r[" + starProjectionProjectedConstructorTypeKey(type.getElementType()!!) + "]"
-    if (type.isArray)
-        return "a" + (if (type.isSzArray) "s" else "m") + type.getArrayRank() + "[" +
-            starProjectionProjectedConstructorTypeKey(type.getElementType()!!) + "]"
-    if (type.isGenericType) {
-        val definition = if (type.isGenericTypeDefinition) type else type.getGenericTypeDefinition()
-        var result = "g{" + starProjectionNormalizedTypeName(definition.fullName) + "}<"
-        val arguments = type.getGenericArguments()
-        var index = 0
-        while (index < arguments.size) {
-            if (index != 0) result += ","
-            result += starProjectionProjectedConstructorTypeKey(arguments[index])
-            index++
-        }
-        return result + ">"
-    }
-    return "n{" + starProjectionNormalizedTypeName(type.fullName) + "}"
-}
-
-private fun starProjectionNormalizedTypeName(name: String?): String {
-    if (name == null) return ""
-    var result = ""
-    var index = 0
-    while (index < name.length) {
-        val c = name[index]
-        if (c == '`') {
-            index++
-            while (index < name.length && name[index] >= '0' && name[index] <= '9') index++
-        } else {
-            result += if (c == '+') '.' else c
-            index++
-        }
-    }
-    return result
 }
 
 @PublishedApi

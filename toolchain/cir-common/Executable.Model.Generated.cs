@@ -102,6 +102,7 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirStackGet), "stackGet")]
 [JsonDerivedType(typeof(CirStackSet), "stackSet")]
 [JsonDerivedType(typeof(CirUnsupportedExpression), "unsupportedExpr")]
+[JsonDerivedType(typeof(CirConstructorDefinition), "constructorDefinition")]
 public abstract partial record CirNode : ICirNode
 {
     [JsonIgnore] public abstract string Tag { get; }
@@ -2906,6 +2907,29 @@ public sealed partial record CirUnsupportedExpression : CirNode, ICirExpression
     [JsonIgnore] public override string Tag => "unsupportedExpr";
     [JsonPropertyName("of"), JsonRequired]
     public required string Of { get; init; }
+    [JsonIgnore] public override IEnumerable<ICirNode> Children
+    {
+        get
+        {
+            yield break;
+        }
+    }
+    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
+    {
+    };
+}
+
+public sealed partial record CirConstructorDefinition : CirNode, ICirExpression
+{
+    [JsonIgnore] public override string Tag => "constructorDefinition";
+    [JsonPropertyName("owner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<TypeNode> Owner { get; init; }
+    [JsonPropertyName("localCtorIndex"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalCtorIndex { get; init; }
+    [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<MemberRefNode> MemberRef { get; init; }
+    [JsonPropertyName("fromHandleRef"), JsonRequired]
+    public required MemberRefNode FromHandleRef { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get

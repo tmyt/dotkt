@@ -30485,6 +30485,107 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
+    internal static BirConstructorDefinition ReadBirConstructorDefinition(ref MessagePackReader reader)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        OptionalField<int> field1 = default;
+        OptionalField<MemberRefNode> field2 = default;
+        OptionalField<MemberRefNode> field3 = default;
+        OptionalField<string> field4 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
+                case "owner":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "localCtorIndex":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "memberRef":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
+                    break;
+                case "fromHandleRef":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
+                    break;
+                case "constructorDeclarationId":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirConstructorDefinition
+        {
+            Owner = field0,
+            LocalCtorIndex = field1,
+            MemberRef = field2,
+            FromHandleRef = field3,
+            ConstructorDeclarationId = field4,
+        };
+    }
+
+    internal static void WriteBirConstructorDefinition(ref MessagePackWriter writer, BirConstructorDefinition value, int depth)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(1 + (value.Owner.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0));
+        writer.Write("k");
+        writer.Write("constructorDefinition");
+        if (value.Owner.IsPresent)
+        {
+            writer.Write("owner");
+            if (value.Owner.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Owner.Value, depth + 1);
+            }
+        }
+        if (value.LocalCtorIndex.IsPresent)
+        {
+            writer.Write("localCtorIndex");
+            if (value.LocalCtorIndex.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.LocalCtorIndex.Value);
+            }
+        }
+        if (value.MemberRef.IsPresent)
+        {
+            writer.Write("memberRef");
+            if (value.MemberRef.IsNull) writer.WriteNil();
+            else
+            {
+                PhysicalMemberReferenceCodec.WriteMessagePack(ref writer, value.MemberRef.Value, depth + 1);
+            }
+        }
+        if (value.FromHandleRef.IsPresent)
+        {
+            writer.Write("fromHandleRef");
+            if (value.FromHandleRef.IsNull) writer.WriteNil();
+            else
+            {
+                PhysicalMemberReferenceCodec.WriteMessagePack(ref writer, value.FromHandleRef.Value, depth + 1);
+            }
+        }
+        if (value.ConstructorDeclarationId.IsPresent)
+        {
+            writer.Write("constructorDeclarationId");
+            if (value.ConstructorDeclarationId.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.ConstructorDeclarationId.Value);
+            }
+        }
+    }
+
     internal static BirPInvoke ReadBirPInvoke(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
@@ -31521,6 +31622,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(ref reader),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(ref reader),
         "repeatInline" => ReadBirRepeat(ref reader),
+        "constructorDefinition" => ReadBirConstructorDefinition(ref reader),
         _ => throw new FormatException(),
     };
 
@@ -31646,6 +31748,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             case BirBoundClrDelegate node: WriteBirBoundClrDelegate(ref writer, node, depth); break;
             case BirClrStaticDelegate node: WriteBirClrStaticDelegate(ref writer, node, depth); break;
             case BirRepeat node: WriteBirRepeat(ref writer, node, depth); break;
+            case BirConstructorDefinition node: WriteBirConstructorDefinition(ref writer, node, depth); break;
             default: throw new FormatException();
         }
     }

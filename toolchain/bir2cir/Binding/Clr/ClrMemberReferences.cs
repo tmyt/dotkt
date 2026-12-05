@@ -11,6 +11,15 @@ using DotKt.Toolchain;
 // Selected declarations and explicit query/type facts produce exact physical references; no graph writes.
 static class ClrMemberReferences
 {
+    internal static MemberRefNode FromMethodHandle(ReferenceMetadataIndex refs)
+    {
+        TypeNode[] parameters = [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")];
+        if (!refs.TryResolveStaticMemberSignature("System.Reflection.MethodBase", "GetMethodFromHandle",
+                0, true, parameters, null, out _, out var member, out var owner))
+            throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
+        return MemberRefOf(refs, null, member, MemberRefNode.Kinds.Method, owner, null);
+    }
+
     // A member reflected off a CONSTRUCTED generic type reports its signature ALREADY SUBSTITUTED —
     // `ITransformer<string>.Transform` says `string Transform(string)` where the declaration says
     // `T Transform(T)`. A reference carries the OPEN declared signature (ECMA II.9.8: instantiation rides on

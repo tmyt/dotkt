@@ -108,7 +108,8 @@ static partial class FBoundStarProjectionErasure
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = Array.Empty<BirFunctionDeclaration>() };
             var holder = new BirClassDefinition { Name = "ConstructionHolder", Kind = "class", Vis = "public",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = Array.Empty<BirFunctionDeclaration>(),
-                Ctors = new[] { new BirConstructor { DeclarationId = "holder-constructor", Params = new[] {
+                Ctors = new[] { new BirConstructor { DeclarationId = "holder-other", Params = Array.Empty<BirParameter>(),
+                    Body = Array.Empty<IBirStatement>() }, new BirConstructor { DeclarationId = "holder-constructor", Params = new[] {
                     new BirParameter { Name = "value", Type = new TypeNode.Fqn(input.Name.Value, new TypeNode[] { t }) },
                 }, Body = Array.Empty<IBirStatement>() } } };
             var nested = Nested("projectedOperandLocal");
@@ -133,13 +134,17 @@ static partial class FBoundStarProjectionErasure
             ((BirExpressionStatement)caller.Body.Value[0]).Expr = OptionalField<IBirExpression>.Of((IBirExpression)replacement);
             var invocation = replacement is BirCast cast ? (BirCallStatic)cast.E.Value : (BirCallStatic)replacement;
             Require(invocation.Owner.Value == new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt")
-                && invocation.Method.Value == "starProjectionConstruct" && invocation.Args.Value.Length == 4
-                && invocation.Args.Value[1] is BirNewArray { Elems.Value: [BirConstant { Value.Value: BirLiteral.TextLiteral }] }
-                && invocation.Args.Value[2] is BirNewArray { Elems.Value: [BirClassReference] }
-                && invocation.Args.Value[3] is BirNewArray runtime && ReferenceEquals(runtime.Elems.Value.Single(), operand)
+                && invocation.Method.Value == "starProjectionConstruct" && invocation.Args.Value.Length == 3
+                && invocation.Args.Value[0] is BirConstructorDefinition { ConstructorDeclarationId.Value: "holder-constructor" }
+                && invocation.Args.Value[1] is BirNewArray { Elems.Value: [BirClassReference] }
+                && invocation.Args.Value[2] is BirNewArray runtime && ReferenceEquals(runtime.Elems.Value.Single(), operand)
                 && ReferenceEquals(((BirLocalFunction)operand.Stmts.Value[0]).Decl.Value, nested)
                 && ForeignStarProjectionBinding.UsedRuntimeFallback,
-                "projected construction lost structural descriptor, fallback types or actual runtime operands");
+                "projected construction lost selected declaration, fallback types or actual runtime operands");
+            var token = (BirConstructorDefinition)invocation.Args.Value[0];
+            ClrMemberResolution.ResolveLocalConstructors(new HashSet<string> { holder.Name.Value }, references, new[] { root });
+            Require(!token.ConstructorDeclarationId.IsPresent && token.LocalCtorIndex.Value == 1,
+                "projected construction did not bind to the selected local constructor ordinal");
             var custody = new SourceDeclarationProjection(new[] { root }, context.Bindings);
             custody.SealSourceContinuations();
             custody.RequireOccurrence(nested);
