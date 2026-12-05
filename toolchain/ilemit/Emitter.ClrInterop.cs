@@ -179,15 +179,7 @@ sealed partial class Emitter
 
     Type EmitFieldInfo(CirFieldInfo e)
     {
-        FieldInfo field;
-        Type physical;
-        if (e.MemberRef.HasValue)
-        {
-            field = RequiredRef<FieldInfo>(e.MemberRef.Value, "constructed field token");
-            physical = field.FieldType;
-        }
-        else
-            field = ResolveLocalField(ParseOwnerSlot(e.Owner.Value), e.Name.Value, out physical, "local field token");
+        var field = LinkField(e.Owner.OrDefault(), e.Name.OrDefault(), e.MemberRef, out var physical, "field token");
         if (!SameEmittedType(physical, MapType(e.FieldType)) || field.DeclaringType.IsGenericTypeDefinition)
             throw new InvalidOperationException("ilemit: field token does not match its physical field type");
         EmitField(_il, OpCodes.Ldtoken, field);
