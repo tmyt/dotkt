@@ -193,6 +193,12 @@ class FunctionVarianceTests {
         check(DerivedConstructorCallbacks(textCallback).selected == 4)
         check(number == 3)
         check(text == "four")
+        val fromNumber: ((Int) -> Unit) -> ConstructorCallbacks = ::ConstructorCallbacks
+        val fromText: ((String) -> Unit) -> ConstructorCallbacks = ::ConstructorCallbacks
+        number = 0
+        text = ""
+        check(fromNumber(numberCallback).selected == 3 && number == 3)
+        check(fromText(textCallback).selected == 4 && text == "four")
         val callbackSlots: CallbackSlots = CallbackImplementation()
         check(callbackSlots.select(numberCallback) == 5)
         check(callbackSlots.select(textCallback) == 6)
