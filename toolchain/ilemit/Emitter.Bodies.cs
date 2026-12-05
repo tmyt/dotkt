@@ -523,8 +523,7 @@ sealed partial class Emitter
                 // while a value owner is itself another addressable location (`array[i].box.value` recurses through
                 // `ldelema`; `holder.box.value` through the preceding `ldflda`). This is the address twin of the
                 // ordinary field read/write paths, which already make the same owner-type distinction.
-                var field = PrimaryFromRef(e.MemberRef.OrDefault()) as FieldInfo
-                    ?? ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out _, "field address");
+                var field = LinkField(e.OwnerType, e.Name, e.MemberRef, out _, "field address");
                 if (IsValueType(field.DeclaringType)) EmitAddr(e.Recv);
                 else EmitExpr(e.Recv);
                 EmitField(_il, OpCodes.Ldflda, field);
@@ -533,9 +532,7 @@ sealed partial class Emitter
             case CirStaticField e:
                 // An external owner names its field; a field this compilation emits is still found by name, which
                 // is the local axis (#395) rather than a second resolver living on here.
-                EmitField(_il, OpCodes.Ldsflda, e.FieldRef.IsPresent
-                    ? RequiredRef<FieldInfo>(e.FieldRef.Value, "field")
-                    : ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out _, "static field address"));
+                EmitField(_il, OpCodes.Ldsflda, LinkField(e.OwnerType, e.Name, e.FieldRef, out _, "static field address"));
                 return;
             case CirArrayGet e:
                 EmitExpr(e.Array);

@@ -132,4 +132,7 @@ dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEW
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
+dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release --no-build -- \
+    --field-links "$ILEMIT_DLL" "$FRAMEWORK_COMPILE_REFS" "${cir_sources[0]}" "$OUT/field-links"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/field-links/FieldLinks/FieldLinks.dll"
 bash "$ROOT/tests/special/selected-clr-scope/run.sh"

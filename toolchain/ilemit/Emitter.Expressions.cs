@@ -54,10 +54,7 @@ sealed partial class Emitter
                     var getterReturn = ReturnTypeOf(getter);
                     return RetOr(e.Ret, getterReturn);
                 }
-                var fon = ParseOwnerSlot(e.OwnerType);
-                FieldInfo fb; Type ft;
-                if (PrimaryFromRef(e.MemberRef.OrDefault()) is FieldInfo referencedField) { fb = referencedField; ft = FieldTypeOf(fb); }
-                else fb = ResolveLocalField(fon, fnm, out ft, "field read");
+                var fb = LinkField(e.OwnerType, fnm, e.MemberRef, out var ft, "field read");
                 // ECMA-335 ldfld consumes a managed pointer for a value-type receiver.  Property access already takes
                 // this path through EmitAddr above; a genuine public CLR field must do the same.  The field token is the
                 // physical source of truth here (including a referenced constructed generic owner), so this is direct
@@ -81,14 +78,7 @@ sealed partial class Emitter
                     EmitClrDispatch(setter, RequireDispatch(e.Dispatch, stype, "setFieldExpr"), stype);
                     return Bcl("System.Void");
                 }
-                var son = ParseOwnerSlot(e.OwnerType);
-                FieldInfo sfefld; Type sfet;
-                if (PrimaryFromRef(e.MemberRef.OrDefault()) is FieldInfo referencedField)
-                {
-                    sfefld = referencedField;
-                    sfet = FieldTypeOf(sfefld);
-                }
-                else sfefld = ResolveLocalField(son, snm, out sfet, "field write");
+                var sfefld = LinkField(e.OwnerType, snm, e.MemberRef, out var sfet, "field write");
                 if (IsValueType(sfefld.DeclaringType)) EmitAddr(e.Recv);
                 else EmitExpr(e.Recv);
                 EmitStoreCoerced(e.Value, sfet);
@@ -104,11 +94,7 @@ sealed partial class Emitter
                     lateinitType = EmitExpr(e.Value.Value);
                 else
                 {
-                    FieldInfo fld;
-                    if (e.FieldRef.IsPresent)
-                        fld = RequiredRef<FieldInfo>(e.FieldRef.Value, "lateinitGet");
-                    else
-                        fld = ResolveLocalField(ParseOwnerSlot(e.OwnerType.Value), e.Name.Value, out _, "lateinit field read");
+                    var fld = LinkField(e.OwnerType.OrDefault(), e.Name.OrDefault(), e.FieldRef, out lateinitType, "lateinit field read");
                     if (e.Static.OrDefault())
                     {
                         MaybeVolatile(fld, e.Volatile.OrDefault());
@@ -120,7 +106,6 @@ sealed partial class Emitter
                         MaybeVolatile(fld, e.Volatile.OrDefault());
                         EmitField(_il, OpCodes.Ldfld, fld);
                     }
-                    lateinitType = FieldTypeOf(fld);
                 }
                 _il.Emit(OpCodes.Dup);
                 var ok = _il.DefineForwardLabel();
@@ -272,14 +257,7 @@ sealed partial class Emitter
                 // have already moved to their explicit non-generic carrier, and arbitrary CIR must not be reinterpreted.
                 // An external owner names its field (#370); only a field this compilation emits is still found by
                 // name, which is the local axis (#395). The field's own type is what the read is typed by either way.
-                Type ft;
-                FieldInfo f;
-                if (e.FieldRef.IsPresent)
-                {
-                    f = RequiredRef<FieldInfo>(e.FieldRef.Value, "field");
-                    ft = f.FieldType;
-                }
-                else f = ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out ft, "static field read");
+                var f = LinkField(e.OwnerType, e.Name, e.FieldRef, out var ft, "static field read");
                 MaybeVolatile(f, e.Volatile.OrDefault());
                 EmitField(_il, OpCodes.Ldsfld, f);
                 return ft;
@@ -293,15 +271,7 @@ sealed partial class Emitter
             case CirStaticFieldSet e:
             {
                 // Preserve the exact CIR owner, for the same reason as the `staticField` read above.
-                FieldInfo sfsf;
-                Type sfsft;
-                if (e.FieldRef.IsPresent)
-                {
-                    sfsf = RequiredRef<FieldInfo>(e.FieldRef.Value, "staticFieldSet");
-                    sfsft = FieldTypeOf(sfsf);
-                }
-                else
-                    sfsf = ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out sfsft, "static field write");
+                var sfsf = LinkField(e.OwnerType, e.Name, e.FieldRef, out var sfsft, "static field write");
                 EmitStoreCoerced(e.Value, sfsft);
                 MaybeVolatile(sfsf, e.Volatile.OrDefault());
                 EmitField(_il, OpCodes.Stsfld, sfsf);

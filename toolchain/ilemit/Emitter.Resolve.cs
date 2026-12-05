@@ -9,22 +9,21 @@ using DotKt.Cir;
 // Member resolution: fields/methods/ctors against TypeBuilders + reflected BCL, sig-key matching, type lookup.
 sealed partial class Emitter
 {
-    // Resolve a field for emit; out-param gives the substituted (concrete) field type for boxing decisions.
-    // Structured owner overload (keeps the constructed-generic instantiation — see ResolveMethod's overload note).
-    FieldInfo ResolveField((string open, Type constructed) owner, string name, out Type fieldType)
+    // Local field descriptors can link only against actual emitted definitions.
+    TypeInfo EmittedFieldOwner(DotKt.Bir.TypeNode.Fqn owner) => owner switch
     {
-        var (open, constructed) = owner;
-        // A REFERENCED generic owner constructed from PURE reflection types (NOT a TypeBuilder instantiation): reflect
-        // the field directly on the constructed instantiation — its GetField carries the substituted field type, so no
-        // TypeBuilder.GetField re-anchoring is needed. Mirrors ResolveMethod's external-constructed branch. (Reaches a
-        // referenced data class's public fields, e.g. `kotlin.Pair[..]`.first/.second from `partition`/`associate`.)
-        if (constructed != null && !_types.ContainsKey(open) && !IsTbInstantiation(constructed))
-        {
-            var rf = FindReflectedField(constructed, name) ?? throw new NotSupportedException($"field {open}.{name} not found");
-            fieldType = rf.FieldType;
-            return rf;
-        }
-        var fb = FindField(open, name);
+        { DeclarationAssembly: null } => _types.GetValueOrDefault(owner.Name),
+        { Assembly: not null } => SelfScopedDefinition(owner),
+        _ => null,
+    };
+
+    FieldInfo LinkLocalField(DotKt.Bir.TypeNode owner, string name, out Type fieldType, string position)
+    {
+        if (owner is not DotKt.Bir.TypeNode.Fqn spec || EmittedFieldOwner(spec) is not { } local)
+            throw new InvalidOperationException(
+                $"ilemit: {position} on {DotKt.Bir.TypeNode.ToJson(owner)}.{name} requires its own resolved field reference");
+        var (_, constructed) = ParseOwnerT(spec);
+        var fb = FindField(local, name);
         if (constructed == null)
         {
             fieldType = fb.FieldType;
@@ -35,22 +34,26 @@ sealed partial class Emitter
             // CONSTRUCTED base instantiation (`Base<Int>`, set as the owner TypeBuilder's parent) via
             // AnchorInheritedFieldOnBase — the same re-anchoring the constructed-owner path does below.
             if (fb.DeclaringType is { IsGenericTypeDefinition: true }
-                && _types.TryGetValue(open, out var oti) && oti.TB is { } ownerTb
+                && local.TB is { } ownerTb
                 && !ReferenceEquals(fb.DeclaringType, ownerTb)
                 && AnchorInheritedFieldOnBase(ownerTb, fb, out var bft) is { } anchoredF)
             { fieldType = bft; return anchoredF; }
             return fb;
         }
-        fieldType = Subst(fb.FieldType, constructed.GetGenericArguments());
-        // A field DECLARED on `constructed`'s own generic def anchors directly (`Cell<!T>`'s own `item`, or an
-        // external `Sub<String>`'s own field). An INHERITED field — `fb` declared on a generic BASE, not on
-        // `constructed`'s def — makes TypeBuilder.GetField throw "field must be declared on the generic type
-        // definition" (the #91 fault: `Wrap<T> : Base<T>` reading `this.slot` self-instantiated, or `Sub<String>.slot`
-        // via a constructed receiver). Anchor it onto the constructed base instantiation (`Base<!T>` / `Base<String>`),
-        // mirroring ResolveMethod's inherited-method path. Self-references reach here as `def.MakeGenericType(def's own
-        // GenericTypeParameterBuilders)` (never the bare def), so the own-field anchoring and base-walk are both valid.
-        try { return AnchorField(constructed, fb); }
-        catch (ArgumentException) { return AnchorInheritedFieldOnBase(constructed, fb, out fieldType) ?? fb; }
+        if (ReferenceEquals(fb.DeclaringType, local.TB))
+        {
+            fieldType = SubstituteSignatureType(fb.FieldType, fb.DeclaringType, constructed.GetGenericArguments());
+            return AnchorField(constructed, fb);
+        }
+        // Inherited storage is linked on the base's actual application, not
+        // on the derived type's frame. A non-generic base needs no anchoring.
+        if (!fb.DeclaringType.IsGenericTypeDefinition)
+        {
+            fieldType = fb.FieldType;
+            return fb;
+        }
+        return AnchorInheritedFieldOnBase(constructed, fb, out fieldType)
+            ?? throw new InvalidOperationException($"ilemit: {position} has no constructed declaring base for {fb.DeclaringType}.{name}");
     }
 
     // `fb` is INHERITED — declared on a generic BASE class, not on `constructed`'s own generic def. A field access must
@@ -67,17 +70,11 @@ sealed partial class Emitter
         for (var bt = constructed.BaseType; bt != null; bt = bt.BaseType)
             if (bt.IsGenericType && !bt.IsGenericTypeDefinition && ReferenceEquals(bt.GetGenericTypeDefinition(), targetDef))
             {
-                try { var anchored = AnchorField(bt, fb); fieldType = Subst(fb.FieldType, bt.GetGenericArguments()); return anchored; }
+                try { var anchored = AnchorField(bt, fb); fieldType = SubstituteSignatureType(fb.FieldType, targetDef, bt.GetGenericArguments()); return anchored; }
                 catch (ArgumentException) { return null; }
             }
         return null;
     }
-
-    // Resolve a field by name on an already-RESOLVED (referenced .NET / baked) type, walking its base-class chain
-    // (reflection's GetField already includes inherited members). Pure CLR resolution; null if absent.
-    static FieldInfo FindReflectedField(Type t, string name) =>
-        // member-lookup-residual: the local axis: a field of a type this compilation is emitting (#395)
-        t.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
 
     // Resolve a method for emit; out-param gives the substituted (concrete) return type for boxing decisions.
     // Structured owner overload: a constructed-generic owner slot (`kotlin.Pair[int,int]`) arriving as a native
@@ -672,28 +669,12 @@ sealed partial class Emitter
         return m;
     }
 
-    // Members may be declared on a base type (inherited / fake-overridden); walk the chain.
-    FieldInfo FindField(string typeName, string name)
+    // Only emitted base definitions participate in the local field chain.
+    FieldInfo FindField(TypeInfo owner, string name)
     {
-        // A type NOT in this assembly's `_types` is EXTERNAL (a referenced .NET / rt-stdlib type) -> reflect the field
-        // on the resolved type instead of indexing `_types` (which would KeyNotFound). Mirrors FindMethod's external
-        // branch; reaches a referenced type's public/static fields (e.g. a data class field on the rt stdlib dll).
-        if (!_types.ContainsKey(typeName))
-        {
-            Type ext = null;
-            try { ext = ClrRef(typeName); } catch (NotSupportedException) { }
-            if (ext == null && !typeName.Contains('`'))
-                for (int arity = 1; arity <= 8; arity++)
-                    if (TryResolveType(typeName + "`" + arity) is { } cand)
-                    {
-                        if (ext != null) { ext = null; break; }
-                        ext = cand;
-                    }
-            return ext == null ? null : FindReflectedField(ext, name);
-        }
-        for (var ti = _types[typeName]; ti != null; ti = ti.BaseName != null && _types.ContainsKey(ti.BaseName) ? _types[ti.BaseName] : null)
+        for (var ti = owner; ti != null; ti = EmittedFieldOwner(ti.BaseFqn))
             if (ti.Fields.TryGetValue(name, out var f)) return f;
-        throw new NotSupportedException($"field {typeName}.{name} not found");
+        throw new NotSupportedException($"ilemit: no emitted field {owner.TB.FullName}.{name}; an external field requires its own resolved field reference");
     }
 
     // Partial call-side alias: NAME + METHOD generic arity + parameter vector. Return-distinct declarations cannot
