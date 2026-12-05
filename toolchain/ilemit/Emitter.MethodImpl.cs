@@ -80,8 +80,11 @@ sealed partial class Emitter
             finally { _curMethodParams = null; }
         }
 
+        // Re-mapping a generic modifier can allocate a different TypeBuilderInstantiation for the same slot.
+        bool MatchModifiers(Type[] left, Type[] right) => left.Length == right.Length
+            && left.Zip(right, SlotParamMatches).All(equal => equal);
         bool MatchSlot(DeclaredSignatureSlot left, DeclaredSignatureSlot right) => SlotParamMatches(left.Type, right.Type)
-            && left.Required.SequenceEqual(right.Required) && left.Optional.SequenceEqual(right.Optional);
+            && MatchModifiers(left.Required, right.Required) && MatchModifiers(left.Optional, right.Optional);
         bool MatchSlots(DeclaredSignatureSlot[] left, DeclaredSignatureSlot[] right) => left.Length == right.Length
             && left.Zip(right, MatchSlot).All(equal => equal);
         bool MatchBody(MethodBuilder body, DeclaredSignatureSlot[] parameters, DeclaredSignatureSlot result) =>
