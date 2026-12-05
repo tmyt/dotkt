@@ -8,7 +8,7 @@ static partial class ClrEventSubscriptionBinding
     {
         TypeNode.Tv { Scope: "type" } tv when ownerArgs != null && tv.I >= 0 && tv.I < ownerArgs.Length => ownerArgs[tv.I],
         TypeNode.Fqn { Args: { Length: > 0 } args } f =>
-            new TypeNode.Fqn(f.Name, args.Select(argument => SubstituteTypeVariables(argument, ownerArgs)).ToArray()),
+            f with { Args = args.Select(argument => SubstituteTypeVariables(argument, ownerArgs)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(SubstituteTypeVariables(n.Of, ownerArgs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteTypeVariables(o.Of, ownerArgs)),
         TypeNode.Array a => new TypeNode.Array(SubstituteTypeVariables(a.Elem, ownerArgs)),

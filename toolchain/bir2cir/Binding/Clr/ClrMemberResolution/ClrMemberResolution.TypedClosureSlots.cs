@@ -4,7 +4,8 @@ using DotKt.Bir.Lowering;
 static partial class ClrMemberResolution
 {
     internal static bool MarkDelegateSlot(BirGraphValue construction, TypeNode slotType,
-        ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes, bool metadataBuild = false)
+        ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes, bool metadataBuild = false,
+        bool sourceProjection = false)
     {
         var previous = construction switch {
             BirNewDelegate value => value.DotktDelegateSlot,
@@ -16,9 +17,11 @@ static partial class ClrMemberResolution
         };
         if (construction is not (BirNewDelegate or BirNewClosure or BirNewBoundDelegate
             or BirBoundClrDelegate or BirClrStaticDelegate)) return false;
-        // Share the construction owner's physical slot selection, including its
-        // configured aliases, reference universe and last-writer-wins contract.
-        if (DelegateFqnOfSlot(slotType, refs, localTypes, metadataBuild) is not TypeNode.Fqn slot) return previous.IsPresent;
+        // Explicit SAM syntax has the same Kotlin type as its storage. Keep
+        // that source type until carrier projection chooses both shapes.
+        // A parameter selected from CLR metadata already owns a physical slot.
+        var slot = sourceProjection ? slotType as TypeNode.Fqn : DelegateFqnOfSlot(slotType, refs, localTypes, metadataBuild);
+        if (slot == null) return previous.IsPresent;
         // Only a nominal delegate is a native callback contract. The CLR
         // Func used to store an ordinary Kotlin function is not publication.
         var sourceSlot = slotType;

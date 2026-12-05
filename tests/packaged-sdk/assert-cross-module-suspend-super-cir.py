@@ -103,10 +103,10 @@ expected_member_ref = {
     "genericArity": 0,
     "returnType": object_type,
     "callingConvention": "instance",
-    "parameterTypes": [string_type, continuation_type],
+    "parameterTypes": [string_type, {**continuation_type, "assembly": "DotKt.Stdlib"}],
 }
 if (
-    base_call.get("ownerType") != base_type
+    base_call.get("ownerType") != {**base_type, "assembly": "DotKt.AsyncGate"}
     or base_call.get("recv") != {"k": "this"}
     or base_call.get("virtual") is not False
     or member_ref != expected_member_ref

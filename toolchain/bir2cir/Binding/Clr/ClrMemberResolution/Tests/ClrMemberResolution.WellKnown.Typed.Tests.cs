@@ -25,7 +25,8 @@ static partial class ClrMemberResolution
                 || !ReferenceEquals(root.Methods.Value[0], method) || root.Types.IsPresent || root.Fields.IsPresent)
                 throw new InvalidOperationException("Typed fixed-member resolution changed role order, completeness or continuing declarations");
 
-            TypeNode Fqn(string name) => new TypeNode.Fqn("System." + name);
+            TypeNode.Fqn Fqn(string name) => new("System." + name);
+            TypeNode Scoped(string name) => Fqn(name) with { Assembly = typeof(object).Assembly.GetName().Name };
             void Check(string role, TypeNode owner, string name, TypeNode result, string convention, params TypeNode[] parameters)
             {
                 var reference = table.Members[role];
@@ -39,13 +40,13 @@ static partial class ClrMemberResolution
                     throw new InvalidOperationException("Fixed-member selection changed exact identity/signature for " + role);
             }
             Check("String.ConcatArray", Fqn("String"), "Concat", Fqn("String"), MemberRefNode.Static, new TypeNode.Array(Fqn("Object")));
-            Check("Type.FromHandle", Fqn("Type"), "GetTypeFromHandle", Fqn("Type"), MemberRefNode.Static, Fqn("RuntimeTypeHandle"));
-            Check("Object.GetType", Fqn("Object"), "GetType", Fqn("Type"), MemberRefNode.Instance);
+            Check("Type.FromHandle", Fqn("Type"), "GetTypeFromHandle", Scoped("Type"), MemberRefNode.Static, Scoped("RuntimeTypeHandle"));
+            Check("Object.GetType", Fqn("Object"), "GetType", Scoped("Type"), MemberRefNode.Instance);
             Check("Object.ToString", Fqn("Object"), "ToString", Fqn("String"), MemberRefNode.Instance);
             Check("Object.GetHashCode", Fqn("Object"), "GetHashCode", Fqn("Int32"), MemberRefNode.Instance);
             Check("Object.Equals", Fqn("Object"), "Equals", Fqn("Boolean"), MemberRefNode.Instance, Fqn("Object"));
-            Check("Enum.GetValues", Fqn("Enum"), "GetValues", Fqn("Array"), MemberRefNode.Static, Fqn("Type"));
-            Check("Enum.Parse", Fqn("Enum"), "Parse", Fqn("Object"), MemberRefNode.Static, Fqn("Type"), Fqn("String"));
+            Check("Enum.GetValues", Fqn("Enum"), "GetValues", Scoped("Array"), MemberRefNode.Static, Scoped("Type"));
+            Check("Enum.Parse", Fqn("Enum"), "Parse", Fqn("Object"), MemberRefNode.Static, Scoped("Type"), Fqn("String"));
             Check("Object.ctor", Fqn("Object"), MemberRefNode.CtorName, MemberRefNode.Void, MemberRefNode.Instance);
             Check("IndexOutOfRangeException.ctor", Fqn("IndexOutOfRangeException"), MemberRefNode.CtorName,
                 MemberRefNode.Void, MemberRefNode.Instance, Fqn("String"));

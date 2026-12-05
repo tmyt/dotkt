@@ -160,7 +160,7 @@ static partial class InheritedClassInterfaceBridge
     static TypeNode SubstOwnerTvs(TypeNode type, TypeNode[] args) => type switch
     {
         TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn f when f.Args is not null => new TypeNode.Fqn(f.Name, f.Args.Select(a => SubstOwnerTvs(a, args)).ToArray()),
+        TypeNode.Fqn f when f.Args is not null => f with { Args = f.Args.Select(a => SubstOwnerTvs(a, args)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(SubstOwnerTvs(n.Of, args)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstOwnerTvs(o.Of, args)),
         TypeNode.Array a => new TypeNode.Array(SubstOwnerTvs(a.Elem, args)),

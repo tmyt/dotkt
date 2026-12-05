@@ -12,13 +12,15 @@ static partial class KotlinOverrideSlotBridge
         System.Reflection.MethodInfo NativeInterfaceMethod = null, TypeNode[] NativeBaseParameterViews = null,
         System.Reflection.MethodInfo NativeBaseMethod = null, OverrideEdge SelectedReferenceOverride = null);
 
-    static string SelectedSlotKey(SelectedSlot slot)
+    static string SelectedSlotKey(SelectedSlot slot, ReferenceMetadataIndex refs = null, Func<TypeNode,TypeNode> lower = null)
     {
-        static string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(type));
+        TypeNode Physical(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(
+            lower == null ? type : lower(type), refs);
+        string Key(TypeNode type) => SupertypeGraph.TypeKey(Physical(type));
         return Key(slot.DescriptorSpec) + "::" + slot.DescriptorMember
             + "`" + slot.Implementation.Arity + "(" + string.Join(",", (slot.Signature ?? slot.Parameters).Select(Key))
             + ")->" + Key(slot.Return)
-            + MethodTypeParameterShapeKey(slot.TypeParameters, slot.SemanticSpec.Args ?? [], BirTypeLowering.CanonicalPhysicalSlotType);
+            + MethodTypeParameterShapeKey(slot.TypeParameters, slot.SemanticSpec.Args ?? [], Physical);
     }
 
     static void SelectSlots(OverrideOwner owner, IReadOnlyDictionary<string, Def> defs, OverrideViews views,
@@ -27,7 +29,8 @@ static partial class KotlinOverrideSlotBridge
         GenericRepresentationPolicy representations, Func<TypeNode,TypeNode,bool> carrierSeam, Action<SelectedSlot> fill,
         IReadOnlyDictionary<OverrideMethod,TypeNode[]> inheritedSignatures = null,
         IReadOnlyDictionary<OverrideMethod,TypeNode[]> sourceParameters = null,
-        BirTypeLowering.PhysicalTypeContext metadataProjection = null)
+        BirTypeLowering.PhysicalTypeContext metadataProjection = null, Func<TypeNode,TypeNode> physicalSlotType = null,
+        Func<OverrideMethod, TypeNode.Fqn> inheritedOwner = null)
     {
         var cls = owner.Definition;
         var inheritedSlots = new List<(SelectedSlot Slot, string Key)>();
@@ -36,7 +39,9 @@ static partial class KotlinOverrideSlotBridge
         {
             if (inheritedSignatures is { Count: > 0 })
             {
-                var key = SelectedSlotKey(slot);
+                // Compare the ABI written by this phase: an inherited view can
+                // still carry a Kotlin alias where an owned slot has its CLR type.
+                var key = SelectedSlotKey(slot, refs, physicalSlotType);
                 if (inheritedSignatures.ContainsKey(slot.Implementation))
                 {
                     inheritedSlots.Add((slot, key));
@@ -155,8 +160,7 @@ static partial class KotlinOverrideSlotBridge
                 }
                 if (propertyName == null && refs != null && loweredDescriptorOwner != null
                     && loweredDescriptorOwner.Name != spec.Name
-                    && refs.ResolveNetType(loweredDescriptorOwner.Name,
-                        loweredDescriptorOwner.Args?.Length ?? 0) is { IsInterface: true }
+                    && refs.ResolveNetType(loweredDescriptorOwner) is { IsInterface: true }
                     && aliasedPhysicalMember != null)
                 {
                     var comparableParams = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(
@@ -164,7 +168,7 @@ static partial class KotlinOverrideSlotBridge
                         localTypeNames, nullableFrames: refs.NullableTypeFrames)).ToArray();
                     if (!ClrMemberResolution.TryResolveAliasedInterfaceSlotByShape(
                             null, refs, loweredDescriptorOwner, aliasedPhysicalMember, methodArity, comparableParams,
-                            MethodTypeParameterShapeKey(slot.TypeParameters, supArgs),
+                            MethodTypeParameterShapeKey(slot.TypeParameters, supArgs, refs.WitnessConstraintKey),
                             out var declarationOwner, out var declarationMember,
                             out var physicalParams, out var physicalRet))
                         throw new InvalidOperationException(
@@ -225,8 +229,23 @@ static partial class KotlinOverrideSlotBridge
         }
         // Resolve owned claims across the complete supertype closure before admitting inherited
         // bodies. Different semantic paths may state the same physical CLR declaration.
-        foreach (var (slot, key) in inheritedSlots)
-            if (!ownedSlots.Contains(key)) fill(slot);
+        foreach (var claims in inheritedSlots.GroupBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            if (ownedSlots.Contains(claims.Key)) continue;
+            var inheritedBodies = claims.DistinctBy(entry => entry.Slot.Implementation).ToArray();
+            foreach (var (slot, _) in inheritedBodies)
+            {
+                // A class reintroducing a face inherits its nearest class
+                // implementation of each exact slot. Do not let a base of
+                // that class claim the same TypeSpec again.
+                if (inheritedOwner?.Invoke(slot.Implementation) is { } current
+                    && inheritedBodies.Any(other => other.Slot.Implementation != slot.Implementation
+                        && inheritedOwner(other.Slot.Implementation) is { } nearer
+                        && SupertypeGraph.ReachesClassDeclaration(nearer, current, defs, refs)
+                        && !SupertypeGraph.ReachesClassDeclaration(current, nearer, defs, refs))) continue;
+                fill(slot);
+            }
+        }
     }
 
     static void SelectReferenceSlots(OverrideOwner implementingTypeView, IReadOnlyDictionary<string, Def> defs, TypeNode.Fqn spec,
@@ -288,13 +307,13 @@ static partial class KotlinOverrideSlotBridge
                 // the same carrier. A fake override on an intermediate type is not a MethodDef.
                 if (phase == Phase.DeclarationMoves && !supIsInterface && o.Row != null && !refs.HasDotKtOwner(owner.Name)
                     && !o.Row.ProjectedNativeBase.Selected && (accessorKind != null || FBoundStarProjectionErasure.ContainsExistentialProjection(owner))
-                    && refs.ResolveNetType(owner.Name, owner.Args?.Length ?? 0) is { IsInterface: false } open)
+                    && refs.ResolveNetType(owner) is { IsInterface: false } open)
                     o.Row.ProjectedNativeBase = (true, accessorKind == null
                         ? refs.SelectProjectedNativeBase(open, member, o.Row.NativeMethodKey.OrDefault())
                         : refs.SelectNativePropertyOverride(open, owner, member, accessorKind, ps.Select(p => p.Type).ToArray()));
                 var nativeSelection = o.Row?.ProjectedNativeBase ?? default;
                 if (nativeSelection.Selected && (supIsInterface || nativeSelection.Method == null
-                    || refs.ResolveNetType(spec.Name, supArgs.Length) != nativeSelection.Method.DeclaringType)) continue;
+                    || refs.ResolveNetType(spec) != nativeSelection.Method.DeclaringType)) continue;
                 // dll2klib preserves every flattened property override owner even when the emitted CLR interface
                 // hierarchy cannot preserve the semantic @ClrTypeAlias edge (Collection -> IReadOnlyCollection).
                 // That exact frontend-selected owner is sufficient for a property slot. Ordinary methods need
@@ -316,14 +335,24 @@ static partial class KotlinOverrideSlotBridge
                     var nativeDeclaration = BirTypeLowering.LowerPhysicalType(
                         (TypeNode.Fqn)sourceMapping.Slot(owner), refs.Aliases, isValue, refs.PhysicalTypeNames,
                         typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
-                    var reached = refs.ResolveNetType(spec.Name, supArgs.Length);
+                    var reached = refs.ResolveNetType(spec);
                     if (nativeDeclaration == null || reached == null
-                        || reached != refs.ResolveNetType(nativeDeclaration.Name, nativeDeclaration.Args?.Length ?? 0))
+                        || reached != refs.ResolveNetType(nativeDeclaration))
                         continue;
                     selectedSlotSpec = owner;
                     sameNativeDeclaration = true;
                 }
                 var selectedSlotArgs = selectedSlotSpec.Args ?? Array.Empty<TypeNode>();
+                System.Reflection.MethodInfo nativeInterfaceSlot = null;
+                if (phase == Phase.PhysicalBridges && supIsInterface && accessorKind == null
+                    && o.Row?.NativeMethodKey.OrDefault() is { } nativeKey
+                    && refs.ResolveNetType(owner) is { IsInterface: true } markerDefinition)
+                {
+                    // The persisted CLR declaration key selects the MethodDef.
+                    // The reached edge supplies only the declaring TypeSpec.
+                    nativeInterfaceSlot = ClrDeclarationMatching.OverrideForNativeKey(refs, markerDefinition, member, nativeKey);
+                    if (refs.ResolveNetType(spec) != nativeInterfaceSlot.DeclaringType) continue;
+                }
                 // For a native class the authored override and the single reached
                 // base can close the same MethodDef at different representations.
                 // Select the overload in the former frame, emit its slot in the latter.
@@ -340,13 +369,13 @@ static partial class KotlinOverrideSlotBridge
                 var physicalSelectedSpec = accessorKind != null
                     ? (TypeNode.Fqn)sourceMapping.Slot(selectedSpec) : selectedSpec;
                 var nativeOwner = accessorKind != null && !refs.HasDotKtOwner(selectedSpec.Name)
-                    ? refs.ResolveNetType(selectedSpec.Name, selectedArgs.Length) : null;
+                    ? refs.ResolveNetType(selectedSpec) : null;
                 if (nativeOwner != null)
                 {
                     // Wait for the actual erased graph, then close this declaration through its reached
                     // application. A native ancestor can fix Nullable<V> independently of Kotlin's arguments.
                     if (phase != Phase.PhysicalBridges
-                        || refs.ResolveNetType(spec.Name, supArgs.Length) != nativeOwner) continue;
+                        || refs.ResolveNetType(spec) != nativeOwner) continue;
                     physicalSelectedSpec = spec;
                 }
                 // A class has one base chain. Bind its property only at the reached
@@ -416,13 +445,16 @@ static partial class KotlinOverrideSlotBridge
                         semanticConstraints: semanticSelection,
                         selectedDeclarationId: o.DeclarationId))
                     continue;
-                if (phase == Phase.PhysicalBridges && nativeSelection.Method is { } selectedNative)
+                if (phase == Phase.PhysicalBridges
+                    && (nativeInterfaceSlot ?? nativeSelection.Method ?? (selectedSpec.Assembly != null && nativeOwner != null
+                        ? refs.SelectNativePropertyOverride(nativeOwner, selectedSpec, member, accessorKind, implementationSignature) : null))
+                        is { } selectedNative)
                 {
-                    signatureParameters = ClrMemberReferences.RefParamsOf(refs, null, selectedNative);
+                    var nativeSignature = refs.LinkMethodSignature(selectedNative, required: true);
+                    signatureParameters = nativeSignature.Parameters;
                     slotParams0 = signatureParameters.Select(SignatureValueTypes.Of).ToArray();
-                    slotRet0 = ClrMemberReferences.RefReturnOf(refs, null, selectedNative);
-                    selectedSlotTypeParams = selectedNative.GetGenericArguments().Select(v =>
-                        ReferenceMetadataReader.GenericParamDeclaration(v, native: true)).ToArray();
+                    slotRet0 = nativeSignature.Return;
+                    selectedSlotTypeParams = selectedNative.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
                     selectedPhysicalMember = selectedNative.Name;
                     slotReturnsValue = !IsVoid(slotRet0);
                     refused = null;
@@ -515,9 +547,9 @@ static partial class KotlinOverrideSlotBridge
                 // fills a differently-named member (`compareTo` -> `CompareTo`), and the MethodImpl has to name the
                 // member the interface actually declares.
                 var descriptorOwner = accessorKind != null ? physicalSelectedSpec : spec;
-                System.Reflection.MethodInfo selectedInterfaceMethod = null;
+                var selectedInterfaceMethod = nativeInterfaceSlot;
                 var descriptorMember = selectedPhysicalMember ?? ownName;
-                if (accessorKind != null)
+                if (accessorKind != null && selectedSpec.Assembly == null)
                 {
                     if (refs.TryExternalPropertyAccessor(selectedSpec.Name, member, accessorKind,
                             ps.Length, methodArity, implementationSignature, selectedArgs,
@@ -530,11 +562,11 @@ static partial class KotlinOverrideSlotBridge
                         var currentPhysicalOwner = refs.ExactReflectedOwner(
                             selectedSpec.Name, projectedOwner.Args?.Length ?? 0);
                         if (physicalOwner != currentPhysicalOwner) continue;
-                        descriptorOwner = new TypeNode.Fqn(physicalOwner, projectedOwner.Args);
+                        descriptorOwner = projectedOwner with { Name = physicalOwner };
                         descriptorMember = externalAccessor;
                     }
                 }
-                else
+                else if (accessorKind == null && nativeInterfaceSlot == null)
                 {
                     // The override marker names the exact semantic declaration. A derived @ClrTypeAlias interface
                     // may redeclare that Kotlin member even though its physical CLR face only INHERITS the base slot
@@ -589,9 +621,12 @@ static partial class KotlinOverrideSlotBridge
                     var loweredOwner = BirTypeLowering.LowerPhysicalType(
                         selectedDescriptorOwner, refs.Aliases, isValue, refs.PhysicalTypeNames,
                         typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                    // A scoped CLR name is not proof that the interface is native.
+                    // For a Kotlin interface the selected declaration above already
+                    // owns its semantic constraints and its emitted signature.
                     if (loweredOwner != null
-                        && refs.ResolveNetType(loweredOwner.Name, loweredOwner.Args?.Length ?? 0)
-                            is { IsInterface: true })
+                        && refs.ResolveNetType(loweredOwner) is { IsInterface: true } reflectedOwner
+                        && !ReferenceMetadataReader.IsDotKtEmittedAssembly(reflectedOwner.Assembly))
                     {
                         var usesSelectionFrame = selectionOwnerArgs != null
                             && selectionOwnerArgs.Length == (loweredOwner.Args?.Length ?? 0);
@@ -604,7 +639,8 @@ static partial class KotlinOverrideSlotBridge
                                 BirTypeLowering.PhysicalSlotRole.Owner) : null;
                         selectedInterfaceMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(
                                 null, refs, loweredOwner, descriptorMember, methodArity, comparableParams,
-                                MethodTypeParameterShapeKey(selectedSlotTypeParams, metadataOwner != null ? loweredOwner.Args : selectedSlotArgs),
+                                MethodTypeParameterShapeKey(selectedSlotTypeParams,
+                                    metadataOwner != null ? loweredOwner.Args : selectedSlotArgs, refs.WitnessConstraintKey),
                                 out var declarationOwner, out var declarationMember,
                                 out var physicalParams, out var physicalRet,
                                 // Bindings such as Comparable deliberately collapse their owner arguments.

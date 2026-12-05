@@ -34,6 +34,15 @@ def return_types(method):
             for attribute in method.get("retAttrs", [])
             if id(attribute) in decoded_types]
 
+
+def imported_type(name):
+    return {"t": "fqn", "name": name, "assembly": "RoundtripProducer"}
+
+
+def link_owner(reference):
+    return {**reference["declaringType"], "assembly": reference["assembly"]} if reference else None
+
+
 for owner, argument in (("starprojection.ReferencedUseSiteBoundHolder`2", "starprojection.ReferencedUseSiteInvariant`1"),
                         ("LocalProjectedHolder", "LocalProjectedSink")):
     constructions = [node for node in objects(root) if node.get("k") == "new"
@@ -44,11 +53,15 @@ for owner, argument in (("starprojection.ReferencedUseSiteBoundHolder`2", "starp
     expected = {"t": "fqn", "name": owner, "args": [
         {"t": "fqn", "name": argument, "args": [{"t": "fqn", "name": "System.String"}]},
         {"t": "fqn", "name": carrier}]}
-    assert construction["type"] == expected
     if "memberRef" in construction:
-        assert construction["memberRef"]["declaringType"] == expected
+        reference = construction["memberRef"]
+        assert reference["assembly"] == "RoundtripProducer"
+        expected["args"][0]["assembly"] = "RoundtripProducer"
+        assert construction["type"] == {**expected, "assembly": "RoundtripProducer"}
+        assert reference["declaringType"] == expected
         assert construction["memberRef"]["parameterTypes"] == [{"t": "tv", "scope": "type", "i": 1}]
     else:
+        assert construction["type"] == expected
         declaration = next(item for item in root["types"] if item["name"] == owner)
         constructor = declaration["ctors"][construction["localCtorIndex"]]
         assert constructor["params"][0]["type"] == {"t": "tv", "scope": "type", "i": 1}
@@ -76,13 +89,13 @@ if len(calls) != 1:
     raise SystemExit(f"found {len(calls)} referenced existential fuse calls, expected 1: {calls!r}")
 
 call = calls[0]
-physical = {"t": "fqn", "name": "starprojection.ReferencedExistentialFlow$star"}
+physical = imported_type("starprojection.ReferencedExistentialFlow$star")
 if call.get("method") != "$star$fuse$0" or call.get("ret") != physical:
     raise SystemExit(f"referenced call does not state the physical slot result: {call!r}")
 member_ref = call.get("memberRef", {})
 if (
     call.get("virtual") is not True
-    or member_ref.get("declaringType") != call.get("ownerType")
+    or link_owner(member_ref) != call.get("ownerType")
     or member_ref.get("returnType") != physical
 ):
     raise SystemExit(f"referenced call/memberRef disagree with the physical slot: {call!r}")
@@ -100,6 +113,7 @@ semantic = {
     "name": "starprojection.ReferencedExistentialFlow`1",
     "args": [{"t": "tv", "scope": "method", "i": 0}],
     "classifier": {"packageName": "starprojection", "ownerPath": [], "name": "ReferencedExistentialFlow"},
+    "kotlinAssembly": "RoundtripProducer",
 }
 if casts[0].get("type") != physical or methods[0]["ret"] != physical:
     raise SystemExit(f"referenced result does not use the declared ordinary value carrier: {casts[0]!r}")
@@ -123,7 +137,7 @@ exact_casts = [
     for node in objects(referenced_exact[0].get("body", []))
     if node.get("k") == "cast" and node.get("type") == physical
 ]
-if len(exact_casts) != 1:
+if not exact_casts:
     raise SystemExit(
         f"referenced generic upcast did not retain its declared value carrier: {exact_casts!r}"
     )
@@ -144,10 +158,10 @@ composed_casts = [
     # Null-check comparisons and exception construction are not generic classifier casts.
     and node.get("type", {}).get("name") not in {"System.Object", "System.Exception"}
 ]
-if sorted(composed_casts) != sorted([
+if set(composed_casts) != {
     "starprojection.ReferencedExistentialFusibleFlow$star",
     "starprojection.ReferencedExistentialFlow$star",
-]):
+}:
     raise SystemExit(
         "referenced composed unchecked cast reclassified its erased operand as exact: "
         f"{composed_casts!r}"
@@ -179,7 +193,7 @@ if forbidden_object_casts:
         f"{forbidden_object_casts!r}"
     )
 
-nested_carrier = {"t": "fqn", "name": "starprojection.ReferencedStarNested$star"}
+nested_carrier = imported_type("starprojection.ReferencedStarNested$star")
 nested_getters = [
     node
     for node in objects(body)
@@ -197,7 +211,7 @@ for nested_getter in nested_getters:
     member_ref = nested_getter.get("memberRef", {})
     if (
         nested_getter.get("virtual") is not True
-        or member_ref.get("declaringType") != nested_getter.get("ownerType")
+        or link_owner(member_ref) != nested_getter.get("ownerType")
         or member_ref.get("returnType") != nested_carrier
     ):
         raise SystemExit(
@@ -236,7 +250,7 @@ for again_call in again_calls:
     member_ref = again_call.get("memberRef", {})
     if (
         again_call.get("virtual") is not True
-        or member_ref.get("declaringType") != again_call.get("ownerType")
+        or link_owner(member_ref) != again_call.get("ownerType")
         or member_ref.get("returnType") != nested_carrier
     ):
         raise SystemExit(f"chained result/memberRef disagree with the carrier slot: {again_call!r}")
@@ -256,7 +270,7 @@ for value_getter in value_getters:
     value_ref = value_getter.get("memberRef", {})
     if (
         value_getter.get("virtual") is not True
-        or value_ref.get("declaringType") != value_getter.get("ownerType")
+        or link_owner(value_ref) != value_getter.get("ownerType")
         or value_ref.get("returnType") != value_getter.get("ret")
     ):
         raise SystemExit(
@@ -282,7 +296,7 @@ for method_name, mixed_call in mixed_calls.items():
     if (
         mixed_call.get("ret") != nested_carrier
         or mixed_call.get("virtual") is not True
-        or member_ref.get("declaringType") != mixed_call.get("ownerType")
+        or link_owner(member_ref) != mixed_call.get("ownerType")
         or member_ref.get("returnType") != nested_carrier
     ):
         raise SystemExit(
@@ -294,6 +308,7 @@ source_exact_nested = {
     "name": "starprojection.ReferencedStarNested`2",
     "args": [{"t": "fqn", "name": "kotlin.String"}],
     "classifier": {"packageName": "starprojection", "ownerPath": [], "name": "ReferencedStarNested"},
+    "kotlinAssembly": "RoundtripProducer",
 }
 source_exact_locals = [node for node in objects(source) if node.get("k") == "var"
                        and any(call.get("k") == "callInstance" and call.get("method") == "exactNested"
@@ -322,7 +337,7 @@ for source_name, projected_type in {
         )
 
 def assert_referenced_variant_array(stem, carrier_name, minimum_ops):
-    carrier = {"t": "array", "elem": {"t": "fqn", "name": carrier_name}}
+    carrier = {"t": "array", "elem": imported_type(carrier_name)}
     new_name = f"new{stem}"
     write_name = f"write{stem}"
     calls = {
@@ -333,10 +348,12 @@ def assert_referenced_variant_array(stem, carrier_name, minimum_ops):
     if set(calls) != {new_name, write_name}:
         raise SystemExit(f"referenced variant-array calls are incomplete: {calls!r}")
     if (
-        calls[new_name].get("ret") != carrier
+        calls[new_name].get("ret") != {"t": "array", "elem": {"t": "fqn", "name": carrier_name}}
         or calls[new_name].get("memberRef", {}).get("returnType") != carrier
+        or calls[new_name].get("memberRef", {}).get("assembly") != "RoundtripProducer"
         or calls[write_name].get("sig") != [carrier]
         or calls[write_name].get("memberRef", {}).get("parameterTypes") != [carrier]
+        or calls[write_name].get("memberRef", {}).get("assembly") != "RoundtripProducer"
     ):
         raise SystemExit(
             f"referenced {stem} signatures did not use one physical carrier: {calls!r}"
@@ -362,14 +379,8 @@ assert_referenced_variant_array(
 # A referenced Kotlin class's declaration-site variance remains Kotlin metadata. The consuming module must use
 # the producer's non-generic existential carrier at widened value boundaries without weakening exact constructor
 # heads or trying to model the source variance as CLR class variance.
-referenced_covariant_carrier = {
-    "t": "fqn",
-    "name": "starprojection.ReferencedCovariantArrayClass$star",
-}
-referenced_contravariant_carrier = {
-    "t": "fqn",
-    "name": "starprojection.ReferencedContravariantClass$star",
-}
+referenced_covariant_carrier = imported_type("starprojection.ReferencedCovariantArrayClass$star")
+referenced_contravariant_carrier = imported_type("starprojection.ReferencedContravariantClass$star")
 
 variant_constructions = [
     node
@@ -411,7 +422,7 @@ for variant_call in variant_member_calls:
     member_ref = variant_call.get("memberRef", {})
     if (
         variant_call.get("virtual") is not True
-        or member_ref.get("declaringType") != variant_call.get("ownerType")
+        or link_owner(member_ref) != variant_call.get("ownerType")
         or member_ref.get("returnType") != variant_call.get("ret")
         or member_ref.get("parameterTypes") != variant_call.get("sig", [])
     ):

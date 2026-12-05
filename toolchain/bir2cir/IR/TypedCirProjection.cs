@@ -78,7 +78,7 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
         // A declaration token names its final physical definition, not one constructed
         // storage use of it. Keep any ownership/nesting renames, omit use-site arguments.
         BirClassReference reference when reference.DefinitionToken.OrDefault() && reference.Type.OrDefault() is TypeNode.Fqn physical
-            => new A.TypeValue(new TypeNode.Fqn(physical.Name)),
+            => new A.TypeValue(physical with { Args = null, Classifier = null }),
         BirClassReference reference => new A.TypeValue(Require(reference.Type)),
         BirNewArray array => new A.ArrayValue(Require(array.Elems).Select(ProjectAttributeArgument).ToArray(), array.Elem.OrDefault()),
         BirEnumValue constant => new A.EnumValue(constant.Underlying.OrDefault(), constant.PhysicalValue.OrDefault(),

@@ -634,7 +634,7 @@ static partial class MemberCallSubstitution
     static TypeNode SubstMethodTv(TypeNode t, TypeNode[] methodArgs) => t switch
     {
         TypeNode.Tv { Scope: "method" } tv when methodArgs != null && tv.I >= 0 && tv.I < methodArgs.Length && methodArgs[tv.I] != null => methodArgs[tv.I],
-        TypeNode.Fqn { Args: { } fa } f => new TypeNode.Fqn(f.Name, fa.Select(a => SubstMethodTv(a, methodArgs)).ToArray()),
+        TypeNode.Fqn { Args: { } fa } f => f with { Args = fa.Select(a => SubstMethodTv(a, methodArgs)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(SubstMethodTv(n.Of, methodArgs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstMethodTv(o.Of, methodArgs)),
         TypeNode.Array a => new TypeNode.Array(SubstMethodTv(a.Elem, methodArgs)),
@@ -738,7 +738,7 @@ static partial class MemberCallSubstitution
     {
         TypeNode.Tv { Scope: "type" } tv => new TypeNode.Tv("method", tv.I),
         TypeNode.Tv { Scope: "method" } tv => new TypeNode.Tv("method", classArity + tv.I),
-        TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args?.Select(a => RemapHoistedTypeVars(a, classArity)).ToArray()),
+        TypeNode.Fqn f => f with { Args = f.Args?.Select(a => RemapHoistedTypeVars(a, classArity)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(RemapHoistedTypeVars(n.Of, classArity)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(RemapHoistedTypeVars(o.Of, classArity)),
         TypeNode.Array a => new TypeNode.Array(RemapHoistedTypeVars(a.Elem, classArity)),

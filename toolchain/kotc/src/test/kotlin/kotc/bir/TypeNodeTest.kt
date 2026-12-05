@@ -391,4 +391,16 @@ class TypeNodeTest {
         )
         println("IR_TYPE_SAMPLE " + type.toJson())
     }
+
+    @Test
+    fun nominalAssemblyScopesSurviveBothCodecs() {
+        val physical = TypeNode.Fqn("demo.Item", assembly = "ClrProducer")
+        val authored = TypeNode.Fqn("demo.Item", kotlinAssembly = "KotlinProducer")
+        assertEquals("""{"t":"fqn","name":"demo.Item","assembly":"ClrProducer"}""", physical.toJson())
+        assertEquals("""{"t":"fqn","name":"demo.Item","kotlinAssembly":"KotlinProducer"}""", authored.toJson())
+        for (type in listOf(physical, authored)) {
+            println("IR_TYPE_SAMPLE " + type.toJson())
+            reportBinaryNode(BirLocal("selected", sty = type))
+        }
+    }
 }

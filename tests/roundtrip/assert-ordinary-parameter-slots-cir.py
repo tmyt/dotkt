@@ -27,7 +27,7 @@ identity = facts(implementation, "KotlinDeclarationIdentity")[0]
 assert "name" not in identity, "A matching MethodDef name is not a source override"
 assert implementation["vis"] == "public" and implementation["virtual"]
 physical = [parameter["type"] for parameter in implementation["params"]]
-assert physical == [{"t": "fqn", "name": "roundtrip.genericvalueinterop.Box`2", "args": [
+assert physical == [{"t": "fqn", "name": "roundtrip.genericvalueinterop.Box`2", "assembly": "RoundtripProducer", "args": [
     {"t": "fqn", "name": "System.String"}, {"t": "fqn", "name": "System.String"}]}]
 bridges = [method for method in owner["methods"] if method.get("clrInterfaceImpls")]
 assert len(bridges) == 1

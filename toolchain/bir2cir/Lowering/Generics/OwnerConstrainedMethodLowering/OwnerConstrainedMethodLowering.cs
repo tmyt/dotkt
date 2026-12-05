@@ -116,7 +116,7 @@ static partial class OwnerConstrainedMethodLowering
     static TypeNode MapVariables(TypeNode type, Func<TypeNode.Tv, TypeNode> map) => type switch
     {
         TypeNode.Tv tv => map(tv),
-        TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args?.Select(arg => MapVariables(arg, map)).ToArray()),
+        TypeNode.Fqn f => f with { Args = f.Args?.Select(arg => MapVariables(arg, map)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(MapVariables(n.Of, map)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(MapVariables(o.Of, map)),
         TypeNode.Projection p => new TypeNode.Projection(p.Variance, MapVariables(p.Of, map)),

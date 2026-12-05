@@ -87,6 +87,18 @@ static partial class DeclarationRename
         physicalOwner = physicalProperty = physicalMethod = null;
         slotReturn = null;
         if (overrideKind is not ("getter" or "setter")) return false;
+        if (owner.Assembly != null)
+        {
+            var native = refs.ResolveNetType(owner);
+            var selected = refs.SelectNativePropertyOverride(native, owner, member,
+                overrideKind == "setter" ? "set" : "get", signature, out var property);
+            if (selected == null) return false;
+            physicalOwner = native.FullName;
+            physicalProperty = property.Name;
+            physicalMethod = selected.Name;
+            slotReturn = SupertypeGraph.SubstOwnerTvs(refs.LinkMethodSignature(selected, required: true).Return, owner.Args ?? []);
+            return true;
+        }
         if (!refs.TryExternalPropertyAccessor(owner.Name, member,
             overrideKind == "setter" ? "set" : "get", signature.Length, methodArity, signature,
             owner.Args ?? Array.Empty<TypeNode>(), out physicalOwner, out physicalProperty, out physicalMethod)

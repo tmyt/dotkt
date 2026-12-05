@@ -28,7 +28,7 @@ for name in methods:
     assert not any(node.get("method") == name or node.get("method", "").startswith(f"$star${name}$")
                    for node in walk(consumer)), f"ordinary wrapper call remains: {name}"
 
-carrier = {"t": "fqn", "name": owner + "$star"}
+carrier = {"t": "fqn", "name": owner + "$star", "assembly": "RoundtripProducer"}
 temps = [node for node in walk(consumer) if node.get("k") == "var"
          and node.get("name", "").endswith("$this") and node.get("type") == carrier]
 assert len(temps) == 4, "missing actual spliced receiver temporaries"

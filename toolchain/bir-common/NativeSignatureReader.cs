@@ -11,6 +11,10 @@ namespace DotKt.Bir;
 
 public sealed class NativeSignatureReader
 {
+    readonly NodeFactory _linkNodes;
+
+    public NativeSignatureReader(Func<string, string, TypeNode.Fqn>? nominal = null) => _linkNodes = new(nominal);
+
     public static (string Scope, string Name) NominalLeaf(MetadataReader md, EntityHandle type)
     {
         // Assembly.GetType consumes reflection names, in which '+' separates nested
@@ -57,10 +61,10 @@ public sealed class NativeSignatureReader
             _ => throw new InvalidDataException("Native declaration owner is not a type"),
         };
 
-    // Selection evidence never crosses the BIR/CIR boundary. The ordinary shape
-    // and the scope-sensitive identity are produced by the SAME signature decoder.
+    // The link shape and the scope-sensitive selection evidence use one decoder.
     // Shape may remain in an open declaration frame while Identity is instantiated
-    // with the caller's correlated arguments; neither role is reconstructed later.
+    // with the caller's correlated arguments. Nominal heads in the shape retain
+    // the selected link scope; emitter inputs do not have the reflection evidence.
     public static ScopedType TypeWithIdentity(MetadataReader reader, EntityHandle handle, ScopedType[] arguments,
         Func<string, string, Type?> nominal, Func<string, Type?> core) =>
         ReadType(reader, handle, new Provider<ScopedType>(new ScopedFactory(nominal, core), arguments));
@@ -91,8 +95,15 @@ public sealed class NativeSignatureReader
             return hash.ToHashCode();
         }
 
-        internal static ScopedType Nominal(string name, Type? definition, string? scope = null) => new(new TypeNode.Fqn(name),
-            new TypeNode.Fqn(definition?.FullName ?? name), [new(definition, definition == null ? scope : null)]);
+        internal static ScopedType Nominal(string name, Type? definition, string? scope = null, bool primitive = false)
+        {
+            var exact = definition?.FullName ?? name;
+            var assembly = definition?.Assembly.GetName().Name
+                ?? (scope is not null && !scope.StartsWith("module:", StringComparison.Ordinal)
+                    ? new AssemblyName(scope).Name : null);
+            return new(new TypeNode.Fqn(exact) { Assembly = primitive ? null : assembly },
+                new TypeNode.Fqn(exact), [new(definition, definition == null ? scope : null)]);
+        }
 
         internal static ScopedType Compose(Func<TypeNode[], TypeNode> construct, ScopedType[] children,
             ScopedType[]? arguments = null) => new(construct(children.Select(child => child.Shape).ToArray()),
@@ -100,7 +111,7 @@ public sealed class NativeSignatureReader
                 children.SelectMany(child => child.Origins).ToImmutableArray(), arguments?.ToImmutableArray() ?? []);
 
         public static ScopedType Owner(Type definition, ScopedType[] arguments) => Compose(
-            nodes => new TypeNode.Fqn(((TypeNode.Fqn)nodes[0]).Name, nodes.Length == 1 ? null : nodes[1..]),
+            nodes => ((TypeNode.Fqn)nodes[0]) with { Args = nodes.Length == 1 ? null : nodes[1..] },
             [Nominal(definition.FullName!, definition), .. arguments], arguments);
 
         // An unbound source TV stays its original symbol. Only a uniquely bound
@@ -115,8 +126,7 @@ public sealed class NativeSignatureReader
             ScopedType Named(TypeNode.Fqn named)
             {
                 var arguments = named.Args?.Select(Child).ToArray();
-                return Compose(nodes => new TypeNode.Fqn(((TypeNode.Fqn)nodes[0]).Name,
-                    nodes.Length == 1 ? null : nodes[1..]),
+                return Compose(nodes => ((TypeNode.Fqn)nodes[0]) with { Args = nodes.Length == 1 ? null : nodes[1..] },
                     [Nominal(named.Name, definition(named)), .. arguments ?? []], arguments).WithShape(type);
             }
             if (nominalRepresentation(type) is { } representation) return Named(representation);
@@ -152,11 +162,15 @@ public sealed class NativeSignatureReader
         T Primitive(string name);
     }
 
-    sealed class NodeFactory : IFactory<TypeNode>
+    sealed class NodeFactory(Func<string, string, TypeNode.Fqn>? nominal = null) : IFactory<TypeNode>
     {
         internal static readonly NodeFactory Instance = new();
         public TypeNode Compose(Func<TypeNode[], TypeNode> construct, TypeNode[] children, TypeNode[]? arguments = null) => construct(children);
-        public TypeNode Nominal(MetadataReader reader, EntityHandle handle) => new TypeNode.Fqn(NominalLeaf(reader, handle).Name);
+        public TypeNode Nominal(MetadataReader reader, EntityHandle handle)
+        {
+            var leaf = NominalLeaf(reader, handle);
+            return nominal?.Invoke(leaf.Scope, leaf.Name) ?? new TypeNode.Fqn(leaf.Name);
+        }
         public TypeNode Primitive(string name) => new TypeNode.Fqn(name);
     }
 
@@ -169,7 +183,7 @@ public sealed class NativeSignatureReader
             var leaf = NominalLeaf(reader, handle);
             return ScopedType.Nominal(leaf.Name, nominal(leaf.Scope, leaf.Name), leaf.Scope);
         }
-        public ScopedType Primitive(string name) => ScopedType.Nominal(name, core(name));
+        public ScopedType Primitive(string name) => ScopedType.Nominal(name, core(name), primitive: true);
     }
     public sealed record Signature(TypeNode Return, TypeNode[] Parameters);
     public static MethodSignature<TypeNode> Declaration(MetadataReader reader, EntityHandle method) =>
@@ -197,7 +211,8 @@ public sealed class NativeSignatureReader
         using var stream = File.OpenRead(key.FullyQualifiedName);
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
-        var signature = Declaration(reader, (MethodDefinitionHandle)MetadataTokens.Handle(key.MetadataToken));
+        var signature = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(key.MetadataToken))
+            .DecodeSignature(new Provider<TypeNode>(_linkNodes), reader);
         var result = new Signature(signature.ReturnType, signature.ParameterTypes.ToArray());
         _methods.Add(key, result);
         return result;
@@ -217,7 +232,7 @@ public sealed class NativeSignatureReader
         using var pe = new PEReader(stream);
         var reader = pe.GetMetadataReader();
         var type = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(key.MetadataToken))
-            .DecodeSignature(new Provider<TypeNode>(NodeFactory.Instance), reader);
+            .DecodeSignature(new Provider<TypeNode>(_linkNodes), reader);
         _fields.Add(key, type);
         return type;
     }
@@ -242,7 +257,7 @@ public sealed class NativeSignatureReader
         public T GetGenericTypeParameter(MetadataReader reader, int index) =>
             arguments is not null && index < arguments.Length ? arguments[index] : factory.Compose(_ => new TypeNode.Tv("type", index), []);
         public T GetGenericInstantiation(T generic, ImmutableArray<T> arguments) => factory.Compose(nodes => nodes[0] is TypeNode.Fqn named
-            ? new TypeNode.Fqn(named.Name, nodes[1..])
+            ? named with { Args = nodes[1..] }
             : throw new InvalidDataException("Native generic signature has no named definition"), [generic, .. arguments], arguments.ToArray());
         public T GetPrimitiveType(PrimitiveTypeCode code) => factory.Primitive(code switch {
             PrimitiveTypeCode.Void => "System.Void", PrimitiveTypeCode.Boolean => "System.Boolean",

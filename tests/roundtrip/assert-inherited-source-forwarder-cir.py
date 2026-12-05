@@ -66,7 +66,10 @@ for owner, count in (("genq.SlotBase", 5), ("genq.SlotConsumer", 2)):
              and node.get("ownerType", {}).get("name") == owner + "$star"
              and node.get("method") == slots[owner]["name"]]
     assert len(calls) == count
-    assert all(call["memberRef"]["declaringType"] == call["ownerType"] for call in calls)
+    assert all(call["memberRef"]["assembly"] == "RoundtripProducer"
+               and call["memberRef"]["declaringType"] == {"t": "fqn", "name": owner + "$star"}
+               and call["ownerType"].get("assembly", "RoundtripProducer") == "RoundtripProducer"
+               for call in calls)
 assert not any(node.get("ownerType", {}).get("name") == "genq.SlotDerived$star"
                and node.get("method") == "accept" for node in nodes(lowered_method))
 print("physical inherited forwarders preserve source declaration IDs and every exact CLR implementation slot")

@@ -25,7 +25,7 @@ static partial class ClrMemberResolution
     {
         if (descriptor.MemberRef.HasValue) return;
         if (descriptor.Owner.OrDefault() is not TypeNode.Fqn ownerSpec
-            || localTypes.Contains(ownerSpec.Name)) return;
+            || (ownerSpec.DeclarationAssembly == null && localTypes.Contains(ownerSpec.Name))) return;
         var name = descriptor.Member.OrDefault();
         // A metadata-only Kotlin declaration can retain its source MethodDef
         // name while the runtime declaration adopts its selected CLR override
@@ -80,13 +80,17 @@ static partial class ClrMemberResolution
         candidate = (MethodInfo)ClrMemberReferences.OpenDeclarationOf(candidate);
         var declarer = ClrMemberReferences.DeclaringTypeRef(bindingReferences, bindingLocalTypes, candidate, open, ownerArgs ?? Array.Empty<TypeNode>()) as TypeNode.Fqn;
         var declaringArgs = declarer?.Args ?? Array.Empty<TypeNode>();
-        var candidateParameters = ClrMemberReferences.RefParamsOf(bindingReferences, bindingLocalTypes, candidate)
+        var signature = bindingReferences.LinkMethodSignature(candidate, required: false);
+        var candidateParameters = (signature?.Parameters
+                ?? ClrMemberReferences.RefParamsOf(bindingReferences, bindingLocalTypes, candidate, scoped: true))
             .Select(type => MethodImplComparisonType(
-                SupertypeGraph.SubstOwnerTvs(type, declaringArgs))).ToArray();
+                SupertypeGraph.SubstOwnerTvs(type, declaringArgs), bindingReferences)).ToArray();
         var candidateReturn = MethodImplComparisonType(
-            SupertypeGraph.SubstOwnerTvs(ClrMemberReferences.RefReturnOf(bindingReferences, bindingLocalTypes, candidate), declaringArgs));
-        var descriptorParameters = parameters.Select(MethodImplComparisonType).ToArray();
-        var descriptorReturn = MethodImplComparisonType(ret);
+            SupertypeGraph.SubstOwnerTvs(signature?.Return
+                ?? ClrMemberReferences.RefReturnOf(bindingReferences, bindingLocalTypes, candidate, scoped: true), declaringArgs),
+            bindingReferences);
+        var descriptorParameters = parameters.Select(type => MethodImplComparisonType(type, bindingReferences)).ToArray();
+        var descriptorReturn = MethodImplComparisonType(ret, bindingReferences);
         return candidateParameters.Length == parameters.Count
             && candidateParameters.Where((type, index) => type != descriptorParameters[index]).Any() == false
             && candidateReturn == descriptorReturn;
@@ -98,19 +102,45 @@ static partial class ClrMemberResolution
     // resolves their classifiers through the reference index, since flattening can merge distinct TypeDefs.
     static TypeNode MethodImplComparisonType(TypeNode type) => MethodImplComparisonType(type, null);
 
-    internal static TypeNode MethodImplComparisonType(TypeNode type, ReferenceMetadataIndex ownerIndex)
+    internal static TypeNode MethodImplComparisonType(TypeNode type, ReferenceMetadataIndex ownerIndex) =>
+        PhysicalSlotIdentityKey(type, ownerIndex);
+
+    internal static TypeNode SelectedPhysicalSlotKey(TypeNode type, ReferenceMetadataIndex ownerIndex) =>
+        PhysicalSlotIdentityKey(type, ownerIndex, preserveUnresolvedName: true);
+
+    static TypeNode PhysicalSlotIdentityKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool eraseOblivious = false,
+        bool preserveUnresolvedName = false, bool linkScopes = false)
     {
-        TypeNode Compare(TypeNode child) => MethodImplComparisonType(child, ownerIndex);
-        type = BirTypeLowering.CanonicalPhysicalSlotType(type);
+        TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious, preserveUnresolvedName, linkScopes);
+
+        TypeNode.Fqn Nominal(TypeNode.Fqn head)
+        {
+            var args = head.Args?.Select(Compare).ToArray();
+            if (ownerIndex?.CallerDefinition(head) is { } definition)
+            {
+                var scope = definition.Assembly.GetName().Name;
+                return new TypeNode.Fqn(ClrDeclarationMatching.PhysicalTypeName(definition), args) {
+                    Assembly = ownerIndex.IsCoreSignaturePrimitive(definition) ? null
+                        : linkScopes ? ownerIndex.LinkAssemblyName(scope) : scope,
+                };
+            }
+            if (head.DeclarationAssembly != null || preserveUnresolvedName)
+                return head with { Args = args, Classifier = null };
+            return new TypeNode.Fqn(ownerIndex?.HierarchyComparisonName(head.Name, args?.Length ?? 0)
+                ?? ReferenceMetadataIndex.BareOwnerFqn(head.Name).Replace('+', '.'), args);
+        }
+        // Comparison may normalize wrappers such as Nullable<T> and delegate shapes. Emission may only
+        // attach the selected nominal TypeDefs: these arguments have already been physically lowered.
+        if (!linkScopes) type = BirTypeLowering.CanonicalPhysicalSlotType(type);
         return type switch
         {
-            TypeNode.Fqn f => new TypeNode.Fqn(ownerIndex?.HierarchyComparisonName(f.Name, f.Args?.Length ?? 0)
-                ?? ReferenceMetadataIndex.BareOwnerFqn(f.Name).Replace('+', '.'), f.Args?.Select(Compare).ToArray()),
+            TypeNode.Fqn f => Nominal(f),
             TypeNode.Array array => new TypeNode.Array(
                 Compare(array.Elem), array.Rank, array.SzArray),
             // Compare the document's physical nullable wrapper with metadata's constructed Nullable`1<V>.
-            TypeNode.Nullable nullable => new TypeNode.Fqn("System.Nullable",
-                new[] { Compare(nullable.Of) }),
+            TypeNode.Nullable nullable => linkScopes ? new TypeNode.Nullable(Compare(nullable.Of))
+                : Nominal(new TypeNode.Fqn("System.Nullable", [nullable.Of])),
+            TypeNode.Oblivious oblivious when eraseOblivious => Compare(oblivious.Of),
             TypeNode.Oblivious oblivious => new TypeNode.Oblivious(Compare(oblivious.Of)),
             TypeNode.ByRef byRef => new TypeNode.ByRef(Compare(byRef.Of)),
             TypeNode.Ptr pointer => new TypeNode.Ptr(Compare(pointer.Of)),
@@ -120,7 +150,7 @@ static partial class ClrMemberResolution
                 Ret = Compare(pointer.Ret),
                 Params = pointer.Params.Select(Compare).ToArray(),
             },
-            TypeNode.Fn { Clr: not null } fn => Compare(BirTypeLowering.DelegateFqnOf(fn)),
+            TypeNode.Fn { Clr: not null } fn when !linkScopes => Compare(BirTypeLowering.DelegateFqnOf(fn)),
             TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend,
                 Compare(fn.Ret), fn.Params.Select(Compare).ToArray(),
                 fn.Recv == null ? null : Compare(fn.Recv), fn.Clr,

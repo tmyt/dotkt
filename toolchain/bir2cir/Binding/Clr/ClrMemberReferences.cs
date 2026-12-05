@@ -72,7 +72,7 @@ static class ClrMemberReferences
         var method = shipped as MethodInfo ?? member as MethodInfo;
         if (ctor == null && member as MethodInfo == null)
             throw new InvalidOperationException($"bir2cir: cannot reference '{member}' — neither a method nor a constructor");
-        var exact = exactSignature ? references.MetadataMethodSignature(shipped) : null;
+        var exact = references.LinkMethodSignature(shipped, required: exactSignature);
         var node = new MemberRefNode(
             Kind: kind,
             Assembly: PhysicalAssemblyOf(references, member),
@@ -81,9 +81,9 @@ static class ClrMemberReferences
             GenericArity: member.IsGenericMethod ? member.GetGenericArguments().Length : 0,
             ReturnType: ctor != null
                 ? MemberRefNode.Void
-                : exact?.Return ?? RefReturnOf(references, localTypes, method),
+                : exact?.Return ?? RefReturnOf(references, localTypes, method, scoped: true),
             CallingConvention: ConventionOf(member),
-            ParameterTypes: exact?.Parameters ?? RefParamsOf(references, localTypes, shipped));
+            ParameterTypes: exact?.Parameters ?? RefParamsOf(references, localTypes, shipped, scoped: true));
         ValidateDeclaringArity(references, member, node.DeclaringType);
         node.Validate();
         if (node.ParameterTypes.Any(t => SignatureValueTypes.Of(t) is TypeNode.ByRef))
@@ -109,10 +109,10 @@ static class ClrMemberReferences
     internal static MemberRefNode MetadataDeclaration(ReferenceMetadataIndex refs, MethodBase selected, TypeNode.Fqn owner)
     {
         var member = OpenDeclarationOf(selected);
-        var signature = refs.MetadataMethodSignature(member);
+        var signature = refs.LinkMethodSignature(member, required: true);
         var ctor = member is ConstructorInfo;
         var reference = new MemberRefNode(ctor ? MemberRefNode.Kinds.Ctor : MemberRefNode.Kinds.Method,
-            member.Module.Assembly.GetName().Name, owner, ctor ? MemberRefNode.CtorName : member.Name,
+            member.Module.Assembly.GetName().Name, owner with { Assembly = null }, ctor ? MemberRefNode.CtorName : member.Name,
             member.IsGenericMethod ? member.GetGenericArguments().Length : 0,
             ctor ? MemberRefNode.Void : signature.Return,
             ConventionOf(member), signature.Parameters);
@@ -124,7 +124,7 @@ static class ClrMemberReferences
     {
         var field = OpenFieldDeclarationOf(selected);
         var reference = new MemberRefNode(MemberRefNode.Kinds.Field,
-            field.Module.Assembly.GetName().Name, owner, field.Name, 0, refs.MetadataFieldSignature(field));
+            field.Module.Assembly.GetName().Name, owner, field.Name, 0, refs.LinkFieldSignature(field, required: true));
         ValidateDeclaringArity(refs, field, owner);
         reference.Validate();
         return reference;
@@ -164,8 +164,9 @@ static class ClrMemberReferences
     static TypeNode ShippedFieldType(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field)
     {
         var shipped = references.PhysicalTwinOf(field, DeclaringDefOf(references, field)) ?? field;
-        return references.NativeFieldSignature(shipped) ?? Modified(references, localTypes, ClrDeclarationMatching.RefTypeOf(references, localTypes, shipped.FieldType),
-            shipped.GetRequiredCustomModifiers(), shipped.GetOptionalCustomModifiers());
+        return references.LinkFieldSignature(shipped, required: false) ?? Modified(references, localTypes,
+            ClrDeclarationMatching.RefTypeOf(references, localTypes, shipped.FieldType, scoped: true),
+            shipped.GetRequiredCustomModifiers(), shipped.GetOptionalCustomModifiers(), scoped: true);
     }
 
     // ---- the identity's three parts -----------------------------------------------------------------
@@ -196,7 +197,7 @@ static class ClrMemberReferences
         if (string.IsNullOrEmpty(name))
             throw new InvalidOperationException(
                 $"bir2cir: declaring type '{declaring}' of '{DescribeMember(member)}' has no assembly identity");
-        return ManagedReferenceCatalog.PhysicalAssemblyName(name);
+        return references.LinkAssemblyName(name);
     }
 
     static Type DeclaringTypeOf(MemberInfo member) =>
@@ -296,13 +297,13 @@ static class ClrMemberReferences
 
     // ---- signature ----------------------------------------------------------------------------------
 
-    internal static TypeNode[] RefParamsOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member) =>
+    internal static TypeNode[] RefParamsOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member, bool scoped = false) =>
         references.NativeMethodSignature(member)?.Parameters ?? member.GetParameters()
-            .Select(p => Modified(references, localTypes, ClrDeclarationMatching.RefTypeOf(references, localTypes, p.ParameterType),
-                p.GetRequiredCustomModifiers(), p.GetOptionalCustomModifiers()))
+            .Select(p => Modified(references, localTypes, ClrDeclarationMatching.RefTypeOf(references, localTypes, p.ParameterType, scoped),
+                p.GetRequiredCustomModifiers(), p.GetOptionalCustomModifiers(), scoped))
             .ToArray();
 
-    internal static TypeNode RefReturnOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodInfo method)
+    internal static TypeNode RefReturnOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodInfo method, bool scoped = false)
     {
         if (references.NativeMethodSignature(method) is { } native) return native.Return;
         var ret = method.ReturnType;
@@ -311,10 +312,10 @@ static class ClrMemberReferences
         // is carried to make.
         var node = ret == null || ret == typeof(void) || ret.FullName == "System.Void"
             ? MemberRefNode.Void
-            : ClrDeclarationMatching.RefTypeOf(references, localTypes, ret);
+            : ClrDeclarationMatching.RefTypeOf(references, localTypes, ret, scoped);
         var rp = method.ReturnParameter;
         return rp == null ? node
-            : Modified(references, localTypes, node, rp.GetRequiredCustomModifiers(), rp.GetOptionalCustomModifiers());
+            : Modified(references, localTypes, node, rp.GetRequiredCustomModifiers(), rp.GetOptionalCustomModifiers(), scoped);
     }
 
     // Custom modifiers wrap the position they modify: `in DateTime` is modreq(InAttribute) around a by-ref
@@ -325,10 +326,10 @@ static class ClrMemberReferences
     // metadata order. Both sides of this pipeline read the same two lists the same way, which is what makes
     // the shape comparable; it is not a faithful rendering of the blob's order, and a member distinguished
     // ONLY by the interleaving of a modreq and a modopt would be beyond what reflection can tell us.
-    static TypeNode Modified(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, TypeNode node, Type[] required, Type[] optional)
+    static TypeNode Modified(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, TypeNode node, Type[] required, Type[] optional, bool scoped = false)
     {
-        foreach (var m in required) node = new TypeNode.Mod(true, ClrDeclarationMatching.RefTypeOf(references, localTypes, m), node);
-        foreach (var m in optional) node = new TypeNode.Mod(false, ClrDeclarationMatching.RefTypeOf(references, localTypes, m), node);
+        foreach (var m in required) node = new TypeNode.Mod(true, ClrDeclarationMatching.RefTypeOf(references, localTypes, m, scoped), node);
+        foreach (var m in optional) node = new TypeNode.Mod(false, ClrDeclarationMatching.RefTypeOf(references, localTypes, m, scoped), node);
         return node;
     }
 

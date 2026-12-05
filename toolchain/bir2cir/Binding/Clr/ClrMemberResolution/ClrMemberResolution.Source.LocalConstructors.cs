@@ -122,7 +122,8 @@ static partial class ClrMemberResolution
                 if (constructor.ThisArgs.HasValue)
                     Bind(constructor, own, constructor.ThisArgs.Value, constructor.DelegationSig.OrDefault(),
                         null, constructor.DelegationDeclarationId.OrDefault(), true, $"this-delegation in {own.Name}");
-                else if (baseType != null && definitions.ContainsKey(baseType.Name) && constructor.BaseArgs.HasValue)
+                else if (baseType is { DeclarationAssembly: null }
+                    && definitions.ContainsKey(baseType.Name) && constructor.BaseArgs.HasValue)
                     Bind(constructor, baseType, constructor.BaseArgs.Value, constructor.DelegationSig.OrDefault(),
                         null, constructor.DelegationDeclarationId.OrDefault(), true, $"base-delegation in {own.Name}");
             }
@@ -134,7 +135,7 @@ static partial class ClrMemberResolution
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.FrozenSourceFact) Walk(slot.Value);
             });
-            if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn owner
+            if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } owner
                 && definitions.ContainsKey(owner.Name) && construction.Args.HasValue)
                 Bind(construction, owner, construction.Args.Value, construction.ArgTypes.OrDefault(),
                     construction.MemberSignature.OrDefault(), construction.ConstructorDeclarationId.OrDefault(), false,

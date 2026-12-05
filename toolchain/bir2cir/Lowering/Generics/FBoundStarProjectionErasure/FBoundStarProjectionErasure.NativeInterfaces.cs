@@ -19,7 +19,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode Interface(TypeNode t)
         {
             if (!Native(t) || t is not TypeNode.Fqn face) return t;
-            var formals = refs.PhysicalOwnerTypeParametersInPhysicalFrame(face.Name);
+            var formals = refs.SelectedOwnerTypeParametersInPhysicalFrame(face);
             return face with { Args = face.Args.Select((a, i) =>
                 formals[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(b => !IsObjectish(b) && refs.IsClassType(b))
                     ? a : Map(a)).ToArray() };

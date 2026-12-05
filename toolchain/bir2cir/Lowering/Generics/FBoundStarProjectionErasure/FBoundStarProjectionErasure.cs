@@ -48,7 +48,7 @@ static partial class FBoundStarProjectionErasure
         localClrAliases?.ContainsKey(owner.Name) == true
         || refs?.TryResolveClrOwner(owner.Name, out _, out _) == true
         || refs != null && !refs.HasDotKtOwner(owner.Name)
-            && refs.ResolveRefType(owner.Name, owner.Args?.Length ?? 0) != null;
+            && refs.ResolveRefType(owner) != null;
 
 
     // The physical name is not an ABI oracle: the trusted type representation record carries the relation.
@@ -354,8 +354,8 @@ static partial class FBoundStarProjectionErasure
             => new TypeNode.Tv("method", index),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             ProjectInnerFactoryType(projection.Of, capturedCount, witnesses, methodIndex)),
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name,
-            args.Select(arg => ProjectInnerFactoryType(arg, capturedCount, witnesses, methodIndex)).ToArray()),
+        TypeNode.Fqn { Args: { } args } f => f with {
+            Args = args.Select(arg => ProjectInnerFactoryType(arg, capturedCount, witnesses, methodIndex)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(
             ProjectInnerFactoryType(n.Of, capturedCount, witnesses, methodIndex)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(
@@ -395,7 +395,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode Project(TypeNode node) => node switch
         {
             TypeNode.Tv { Scope: "type" } tv when tv.I < ownerCount => new TypeNode.Star(),
-            TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args?.Select(Project).ToArray()),
+            TypeNode.Fqn f => f with { Args = f.Args?.Select(Project).ToArray() },
             TypeNode.Nullable n => new TypeNode.Nullable(Project(n.Of)),
             TypeNode.Oblivious o => new TypeNode.Oblivious(Project(o.Of)),
             TypeNode.Array a => new TypeNode.Array(Project(a.Elem), a.Rank, a.SzArray),
@@ -405,8 +405,8 @@ static partial class FBoundStarProjectionErasure
         // receiver: Kotlin variance does not imply the same closed CLR generic construction for value arguments.
         if (bound is TypeNode.Tv) return bound;
         var projected = Project(bound);
-        return physical && projected is TypeNode.Fqn named && context.TryExistentialCarrier(named.Name, out var carrier)
-            ? new TypeNode.Fqn(carrier) : projected;
+        return physical && projected is TypeNode.Fqn named && context.TryExistentialCarrier(named, out var carrier)
+            ? carrier : projected;
     }
 
     // Kotlin generic bounds relate source views, not necessarily the physical constructions used as method/type
@@ -416,8 +416,8 @@ static partial class FBoundStarProjectionErasure
     static TypeNode PhysicalBoundClassifier(TypeNode bound, CarrierProjectionContext context) =>
         StripSourceNullability(bound) is TypeNode.Fqn { Args: { Length: > 0 } } named
             && !context.References.TryResolveClrOwner(named.Name, out _, out _)
-            && context.TryExistentialCarrier(named.Name, out var carrier)
-                ? new TypeNode.Fqn(carrier) : null;
+            && context.TryExistentialCarrier(named, out var carrier)
+                ? carrier : null;
 
     static bool ProjectsCapturedBound(TypeNode bound, int index, int outerTypeParamCount,
         NullableRepresentationFrame frame, ReferenceMetadataIndex references = null) =>
@@ -519,8 +519,8 @@ static partial class FBoundStarProjectionErasure
         if (SupertypeGraph.TypeKey(type) == SupertypeGraph.TypeKey(expected)) return replacement;
         return type switch
         {
-            TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name,
-                args.Select(argument => ReplaceEquivalentType(argument, expected, replacement)).ToArray()),
+            TypeNode.Fqn { Args: { } args } f => f with {
+                Args = args.Select(argument => ReplaceEquivalentType(argument, expected, replacement)).ToArray() },
             TypeNode.Nullable nullable => new TypeNode.Nullable(
                 ReplaceEquivalentType(nullable.Of, expected, replacement)),
             TypeNode.Oblivious oblivious => new TypeNode.Oblivious(
@@ -608,8 +608,8 @@ static partial class FBoundStarProjectionErasure
             => methodArgs[tv.I] is TypeNode.Star ? new TypeNode.Fqn("kotlin.Any") : methodArgs[tv.I],
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             CloseDeclarationType(projection.Of, ownerArgs, methodArgs)),
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name,
-            args.Select(arg => CloseDeclarationType(arg, ownerArgs, methodArgs)).ToArray()),
+        TypeNode.Fqn { Args: { } args } f => f with {
+            Args = args.Select(arg => CloseDeclarationType(arg, ownerArgs, methodArgs)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(CloseDeclarationType(n.Of, ownerArgs, methodArgs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(CloseDeclarationType(o.Of, ownerArgs, methodArgs)),
         TypeNode.Array a => new TypeNode.Array(CloseDeclarationType(a.Elem, ownerArgs, methodArgs)),
@@ -628,8 +628,8 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Count => args[tv.I],
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteMethodTypeArguments(projection.Of, args)),
-        TypeNode.Fqn { Args: { } nested } f => new TypeNode.Fqn(f.Name,
-            nested.Select(argument => SubstituteMethodTypeArguments(argument, args)).ToArray()),
+        TypeNode.Fqn { Args: { } nested } f => f with {
+            Args = nested.Select(argument => SubstituteMethodTypeArguments(argument, args)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(SubstituteMethodTypeArguments(n.Of, args)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteMethodTypeArguments(o.Of, args)),
         TypeNode.Array a => new TypeNode.Array(SubstituteMethodTypeArguments(a.Elem, args), a.Rank, a.SzArray),
@@ -654,9 +654,9 @@ static partial class FBoundStarProjectionErasure
             => methodArguments[tv.I],
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteDeclarationTypeArguments(projection.Of, ownerArguments, methodArguments)),
-        TypeNode.Fqn { Args: { } nested } f => new TypeNode.Fqn(f.Name,
-            nested.Select(argument => SubstituteDeclarationTypeArguments(
-                argument, ownerArguments, methodArguments)).ToArray()),
+        TypeNode.Fqn { Args: { } nested } f => f with {
+            Args = nested.Select(argument => SubstituteDeclarationTypeArguments(
+                argument, ownerArguments, methodArguments)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(SubstituteDeclarationTypeArguments(
             n.Of, ownerArguments, methodArguments)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteDeclarationTypeArguments(
@@ -690,8 +690,8 @@ static partial class FBoundStarProjectionErasure
         while (type is TypeNode.Nullable nullable) type = nullable.Of;
         while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;
         return type is TypeNode.Fqn { Args: null } f
-            && (owners.Values.Any(owner => owner.ErasedName == f.Name)
-                || refs.IsExistentialPhysicalOwner(f.Name));
+            && (f.DeclarationAssembly == null && owners.Values.Any(owner => owner.ErasedName == f.Name)
+                || refs.IsExistentialPhysicalOwner(f));
     }
 
     static bool ContainsPhysicalExistential(TypeNode type,
@@ -721,7 +721,6 @@ static partial class FBoundStarProjectionErasure
     static TypeNode RewriteType(TypeNode type, CarrierProjectionContext context, bool boundDeclaration = false,
         bool preserveConstructedHead = false, bool preserveArrayShape = false, bool sourceOverrideOwner = false)
     {
-        var owners = context.Owners;
         var refs = context.References;
         var localClrAliases = context.LocalClrAliases;
         TypeNode[] Arguments(TypeNode.Fqn application)
@@ -731,7 +730,7 @@ static partial class FBoundStarProjectionErasure
             // owns its storage projection, even when its physical head is a native generic definition.
             var nativeArguments = nativeOwner && context.Values?.IsBindingAlias(application.Name) != true
                 && localClrAliases?.ContainsKey(application.Name) != true;
-            var frame = nativeOwner ? null : context.ClassApplicationLayout(application.Name);
+            var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
             // A retained generic head carries native witnesses as well as value
             // companions. Its recorded physical frame applies equally to a new,
             // its value slot, and an exact lexical declaration owner.
@@ -741,7 +740,7 @@ static partial class FBoundStarProjectionErasure
                 var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
                 var element = role is NullableRepresentationFrame.Role.Element or NullableRepresentationFrame.Role.NullableElement;
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
-                    || context.NativeProofs?.ExactTypeArgument(application.Name, index) == true;
+                    || context.NativeProofs?.ExactTypeArgument(application, index) == true;
                 // A native construction consumes a CLR argument, not the opaque value
                 // slot used to hold an arbitrary imported projection. Retain a nested
                 // native head whose own arguments are specified, and close them in turn.
@@ -779,7 +778,7 @@ static partial class FBoundStarProjectionErasure
         switch (type)
         {
             case TypeNode.Fqn { Args: { } preservedArgs } preserved when preserveConstructedHead:
-                return new TypeNode.Fqn(preserved.Name, Arguments(preserved));
+                return preserved with { Args = Arguments(preserved) };
             case TypeNode.Fqn preserved when preserveConstructedHead:
                 return preserved;
             case TypeNode.Fqn f when !boundDeclaration
@@ -787,8 +786,8 @@ static partial class FBoundStarProjectionErasure
                 return new TypeNode.Fqn("kotlin.Any");
             case TypeNode.Fqn f when !boundDeclaration
                 && context.RequiresKotlinValueCarrier(f)
-                && context.TryExistentialCarrier(f.Name, out var variantCarrier):
-                return new TypeNode.Fqn(variantCarrier);
+                && context.TryExistentialCarrier(f, out var variantCarrier):
+                return variantCarrier;
             case TypeNode.Fqn { Args: { } nestedArgs } nestedForeign
                 when !boundDeclaration && nestedArgs.Any(ContainsExistentialProjection)
                     && IsOpaqueForeignProjection(nestedForeign, refs, localClrAliases):
@@ -802,10 +801,8 @@ static partial class FBoundStarProjectionErasure
                 return new TypeNode.Fqn("kotlin.Any");
             case TypeNode.Fqn { Args: { } args } f when !boundDeclaration && args.Any(IsExistentialArgument):
             {
-                var erased = owners.TryGetValue(f.Name, out var local) ? local.ErasedName : null;
-                if (local != null && local.Needed) return new TypeNode.Fqn(erased);
-                if (refs.TryExistentialPhysicalOwner(f.Name, out var referenced))
-                    return new TypeNode.Fqn(referenced);
+                if (context.TryExistentialCarrier(f, out var carrier))
+                    return carrier;
                 if (context.Values?.UsesLocalNativeSlots(f.Name) == true)
                     return new TypeNode.Fqn("kotlin.Any");
                 // A foreign CLR generic cannot be retrofitted to implement DotKt's nominal existential. Its value
@@ -818,7 +815,7 @@ static partial class FBoundStarProjectionErasure
                             $"bir2cir: foreign byref-like generic star projection `{f.Name}<*>` has no boxable CLR existential representation");
                     return new TypeNode.Fqn("kotlin.Any");
                 }
-                return new TypeNode.Fqn(f.Name, Arguments(f));
+                return f with { Args = Arguments(f) };
             }
             case TypeNode.Star:
                 // A residual star belongs to an unsupported shape (multi-parameter mask / external CLR generic).
@@ -834,15 +831,13 @@ static partial class FBoundStarProjectionErasure
                 var projected = StripProjectionShell(p.Of);
                 if (projected is TypeNode.Fqn f && context.ProjectionCanChangeConstruction(f))
                 {
-                    if (owners.TryGetValue(f.Name, out var local) && local.Needed)
-                        return ReplaceProjectionCore(p.Of, f, new TypeNode.Fqn(local.ErasedName));
-                    if (refs.TryExistentialPhysicalOwner(f.Name, out var referenced))
-                        return ReplaceProjectionCore(p.Of, f, new TypeNode.Fqn(referenced));
+                    if (context.TryExistentialCarrier(f, out var carrier))
+                        return ReplaceProjectionCore(p.Of, f, carrier);
                 }
                 return RewriteType(p.Of, context, boundDeclaration, sourceOverrideOwner: sourceOverrideOwner);
             }
             case TypeNode.Fqn { Args: { } args } f:
-                return new TypeNode.Fqn(f.Name, Arguments(f));
+                return f with { Args = Arguments(f) };
             case TypeNode.Nullable n: return new TypeNode.Nullable(RewriteType(
                 n.Of, context, boundDeclaration,
                 preserveConstructedHead: preserveConstructedHead, preserveArrayShape: preserveArrayShape, sourceOverrideOwner: sourceOverrideOwner));
@@ -1008,11 +1003,11 @@ static partial class FBoundStarProjectionErasure
     {
         TypeNode.Tv { Scope: "type" } => new TypeNode.Fqn("kotlin.Any"),
         TypeNode.Fqn { Args: { } args } f when args.Any(ContainsOwnerTv)
-            && owners.TryGetValue(f.Name, out var nested) && nested.Needed
+            && f.DeclarationAssembly == null && owners.TryGetValue(f.Name, out var nested) && nested.Needed
             => new TypeNode.Fqn(nested.ErasedName),
         TypeNode.Fqn { Args: { } args } f when args.Any(ContainsOwnerTv)
-            && refs.TryExistentialPhysicalOwner(f.Name, out var referenced)
-            => new TypeNode.Fqn(referenced),
+            && refs.TryReferenceExistentialCarrier(f, out var referenced)
+            => referenced,
         // A foreign/reified construction containing an owner slot is not covariantly substitutable in general:
         // List<T> is not List<object>, T[] is not object[] for value T, and Func<T,R> has variance of its own.
         // The existential slot therefore carries the whole value as object; the forwarding bridge casts that object
@@ -1026,8 +1021,9 @@ static partial class FBoundStarProjectionErasure
             => new TypeNode.Fqn("kotlin.Any"),
         TypeNode.Fn fn when ContainsOwnerTv(fn)
             => new TypeNode.Fqn("kotlin.Any"),
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(
-            f.Name, args.Select(a => EraseOwnerTv(a, owners, refs)).ToArray()),
+        TypeNode.Fqn { Args: { } args } f => f with {
+            Args = args.Select(a => EraseOwnerTv(a, owners, refs)).ToArray(),
+        },
         TypeNode.Nullable n => new TypeNode.Nullable(EraseOwnerTv(n.Of, owners, refs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(EraseOwnerTv(o.Of, owners, refs)),
         TypeNode.Array a => new TypeNode.Array(EraseOwnerTv(a.Elem, owners, refs)),

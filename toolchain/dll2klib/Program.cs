@@ -1677,8 +1677,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         if ((_hiddenAnnotationDependencies.GetValueOrDefault(handle) ?? _attrs.SourceTypeVisibility(handle)) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
         var binding = ClrExternalAnnotation(names, handle);
-        if (!kotlinAbi && def.GetGenericParameters().Count != 0 && _md.IsAssembly)
-            AddStringAnnotationArgument(binding, names, "declaringAssembly", AssemblySimpleName(_md));
+        if (_md.IsAssembly)
+            AddStringAnnotationArgument(binding, names, kotlinAbi ? "kotlinAssembly" : "declaringAssembly", AssemblySimpleName(_md));
         result.ClassAnnotation.Add(binding);
         if (isAnnotation)
             result.ClassAnnotation.Add(KotlinMarkerAnnotations(handle, names));
@@ -2033,9 +2033,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                         ProjectStaticOwnerParameters(handle, methodHandle, function, names, signatures, context);
                 }
                 ApplyPInvokeProjection(method, function, names);
-                // Function projection can erase the distinction between a delegate
-                // returning a Unit value and one returning void. Keep the declaration
-                // identity independent of the Kotlin signature used for adaptation.
                 AttachMethodKey(function, names, handle, methodHandle);
                 if (declarationIdentity is { } identity)
                 {
@@ -5952,16 +5949,10 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private void AttachMethodKey(Function function, NameTable names, TypeDefinitionHandle owner, MethodDefinitionHandle method)
     {
-        var definition = _md.GetTypeDefinition(owner);
-        var declaration = _md.GetMethodDefinition(method);
-        var flags = declaration.Attributes;
-        var overridableClassMethod = (definition.Attributes & TypeAttributes.Interface) == 0 &&
-            definition.GetGenericParameters().Count != 0 &&
-            (flags & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual;
-        // Both ends of an inherited implementation edge need the exact declaration:
-        // the interface requiring admission and the native base capable of providing it.
-        if (!_attrs.OwnsKotlinAbi(owner) && (overridableClassMethod || NeedsInheritedGenericKey(_md, method) || function.ReceiverType is { } receiver && ContainsFunction(receiver, names)
-            || function.ValueParameter.Any(p => ContainsFunction(p.Type, names))))
+        // Projection may hide physical slots anywhere in a CLR signature,
+        // including arguments of a nominal type supplied by another assembly.
+        // Preserve the MethodDef independently of its Kotlin surface.
+        if (!_attrs.OwnsKotlinAbi(owner))
             AddStringAnnotationArgument(ExternalMethodBinding(function, names, owner), names,
                 "methodKey", RawSignatureTypeProvider.MethodKey(_md, method));
     }
@@ -5977,12 +5968,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             || parameters.Any(p => (reader.GetGenericParameter(p).Attributes &
                 (GenericParameterAttributes.SpecialConstraintMask | GenericParameterAttributes.AllowByRefLike)) != 0);
     }
-
-    private static bool ContainsFunction(KType type, NameTable names) =>
-        type.HasClassName && names.ClassName(type.ClassName) is string name &&
-        name.StartsWith("kotlin.Function", StringComparison.Ordinal) &&
-        int.TryParse(name.AsSpan("kotlin.Function".Length), out _) ||
-        type.Argument.Any(a => a.Type != null && ContainsFunction(a.Type, names));
 
     private static void AddStringAnnotationArgument(
         Annotation annotation, NameTable names, string name, string value) =>

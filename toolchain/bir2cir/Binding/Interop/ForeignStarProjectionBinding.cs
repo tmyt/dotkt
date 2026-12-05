@@ -113,7 +113,7 @@ static partial class ForeignStarProjectionBinding
         return owner?.Args is { Length: > 0 } args
             && (args.Any(ContainsExistential) || AliasVarianceRepresentation.RequiresErasure(owner, refs))
             && !refs.TryExistentialPhysicalOwner(owner.Name, out _)
-            && refs.ResolveForeignProjectionType(owner.Name, args) != null;
+            && refs.ResolveForeignProjectionType(owner, args) != null;
     }
 
     public static bool IsForeignStarType(TypeNode type, ReferenceMetadataIndex refs) =>
@@ -135,24 +135,24 @@ static partial class ForeignStarProjectionBinding
     };
 
     internal static JsonObject TypeClassifierCheck(TypeNode.Fqn owner, JsonNode runtimeType,
-        ReferenceMetadataIndex refs) => OpenType(owner, refs) is string openType
+        ReferenceMetadataIndex refs) => OpenType(owner, refs) is { } openType
         ? Call("starProjectionHasView", new[] { Type, Type }, Bool,
             runtimeType.DeepClone(), ClassRef(openType)) : null;
 
-    internal static string OpenClassifierType(TypeNode.Fqn owner, ReferenceMetadataIndex refs) =>
+    internal static TypeNode.Fqn OpenClassifierType(TypeNode.Fqn owner, ReferenceMetadataIndex refs) =>
         IsForeignStarType(owner, refs) ? OpenType(owner, refs) : null;
 
-    static string OpenType(TypeNode.Fqn owner, ReferenceMetadataIndex refs)
+    static TypeNode.Fqn OpenType(TypeNode.Fqn owner, ReferenceMetadataIndex refs)
     {
-        var type = refs.ResolveForeignProjectionType(owner.Name, owner.Args);
+        var type = refs.ResolveForeignProjectionType(owner);
         if (type == null) return null;
         if (type.IsConstructedGenericType) type = type.GetGenericTypeDefinition();
-        return type.IsGenericTypeDefinition ? type.FullName : null;
+        return type.IsGenericTypeDefinition ? ReferenceMetadataIndex.ClrDefinitionType(type) : null;
     }
 
-    static JsonObject ClassRef(string openType) => new()
+    static JsonObject ClassRef(TypeNode.Fqn openType) => new()
     {
-        ["k"] = "classRef", ["type"] = TypeJson.Write(new TypeNode.Fqn(openType)),
+        ["k"] = "classRef", ["type"] = TypeJson.Write(openType),
     };
 
     static TypeNode ClosedViewHintType(string receiverLocal, TypeNode.Fqn owner, TypeNode declaringView,
@@ -181,11 +181,11 @@ static partial class ForeignStarProjectionBinding
             // In that case the selected preferred closure already is the declaring view; emitting the bare generic as a
             // classRef would be an invalid/absent CLR type token.
             if (declaringView is TypeNode.Fqn { Args: null } direct
-                && refs.ResolveForeignProjectionType(view.Name, view.Args) is { } preferredOwner
-                && refs.ResolveForeignProjectionType(direct.Name, arguments) is { } declaringOwner
+                && refs.ResolveForeignProjectionType(view) is { } preferredOwner
+                && refs.ResolveForeignProjectionType(direct, arguments) is { } declaringOwner
                 && (preferredOwner.IsConstructedGenericType ? preferredOwner.GetGenericTypeDefinition() : preferredOwner)
                     == (declaringOwner.IsConstructedGenericType ? declaringOwner.GetGenericTypeDefinition() : declaringOwner))
-                return new TypeNode.Fqn(direct.Name, arguments);
+                return direct with { Args = arguments };
             var translated = SubstituteOwnerSlots(declaringView, arguments);
             if (translated is TypeNode.Fqn translatedFqn && !ContainsExistential(translatedFqn))
                 return translatedFqn;
@@ -199,8 +199,8 @@ static partial class ForeignStarProjectionBinding
         var leftArity = left.Args?.Length ?? 0;
         var rightArity = right.Args?.Length ?? 0;
         if (leftArity != rightArity) return false;
-        var leftType = refs.ResolveForeignProjectionType(left.Name, left.Args);
-        var rightType = refs.ResolveForeignProjectionType(right.Name, right.Args);
+        var leftType = refs.ResolveForeignProjectionType(left);
+        var rightType = refs.ResolveForeignProjectionType(right);
         if (leftType == null || rightType == null) return left.Name == right.Name;
         if (leftType.IsConstructedGenericType) leftType = leftType.GetGenericTypeDefinition();
         if (rightType.IsConstructedGenericType) rightType = rightType.GetGenericTypeDefinition();
@@ -347,7 +347,7 @@ static partial class ForeignStarProjectionBinding
                     exact = inherited;
                 if (exact?.Args is not { Length: > 0 } args || exact.Name != starOwner.Name
                     || args.Length != starOwner.Args.Length || args.Any(ContainsExistential)
-                    || refs.ResolveForeignProjectionType(exact.Name, args) == null) continue;
+                    || refs.ResolveForeignProjectionType(exact, args) == null) continue;
                 result[name] = exact;
                 changed = true;
             }
@@ -401,7 +401,7 @@ static partial class ForeignStarProjectionBinding
                     return new TypeNode.Fqn(referencedExistential);
             }
             if (type is TypeNode.Fqn dependentFqn && dependentFqn.Args is { Length: > 0 } dependentArgs
-                && refs.ResolveNetType(dependentFqn.Name, dependentArgs.Length) != null)
+                && refs.ResolveNetType(dependentFqn) != null)
                 return new TypeNode.Fqn(dependentFqn.Name, dependentArgs.Select(a =>
                     DependsOnProjectedOwnerSlot(a, ownerArgs)
                         ? (TypeNode)new TypeNode.Star()

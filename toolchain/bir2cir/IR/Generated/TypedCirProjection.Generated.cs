@@ -1011,7 +1011,7 @@ sealed partial class TypedCirProjection
 
     internal CirClassReference ProjectCirClassReference(BirClassReference value)
     {
-        if (value.DeclaringAssembly.IsPresent || value.DefinitionToken.IsPresent || value.KotlinClassifierRef.IsPresent || value.ReifiedLiteral.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value.DefinitionToken.IsPresent || value.KotlinClassifierRef.IsPresent || value.ReifiedLiteral.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirClassReference");
         return new CirClassReference
         {

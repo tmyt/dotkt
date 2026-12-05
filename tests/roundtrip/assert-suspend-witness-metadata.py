@@ -101,14 +101,14 @@ for call in objects(consumer):
     assert len(target["parameterTypes"]) == parameter_count, (name, target)
     if witness_count:
         assert target["parameterTypes"][-2] == {
-            "t": "fqn", "name": "System.ValueTuple`4", "args": [
-                {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type"},
-                {"t": "fqn", "name": "System.Func`2", "args": [
+            "t": "fqn", "name": "System.ValueTuple`4", "assembly": "System.Runtime", "args": [
+                {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type", "assembly": "System.Runtime"},
+                {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [
                     {"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"},
                 ]},
                 {"t": "fqn", "name": "System.Object"},
             ],
         }
-    assert target["parameterTypes"][-1]["name"] == "kotlin.coroutines.Continuation$star"
+    assert target["parameterTypes"][-1] == {"t": "fqn", "name": "kotlin.coroutines.Continuation$star", "assembly": "DotKt.Stdlib"}
 assert called == set(cold_names.values()), (called, "Cross-DLL cold calls must actually be exercised")
 print("Suspend Task bridges retain source reified indices and hidden witness metadata")

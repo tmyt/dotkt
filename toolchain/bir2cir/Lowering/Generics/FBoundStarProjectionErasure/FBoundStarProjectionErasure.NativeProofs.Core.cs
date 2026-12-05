@@ -13,7 +13,7 @@ static partial class FBoundStarProjectionErasure
         readonly IReadOnlyDictionary<string, SupertypeGraph.Def> sourceSupertypes;
         readonly Dictionary<DeclarationBinding, Dictionary<int, List<TypeNode>>> rows = new();
         readonly Dictionary<string, DeclarationBinding> methods;
-        readonly Dictionary<string, Dictionary<int, List<TypeNode>>> foreignTypes = new(StringComparer.Ordinal);
+        readonly Dictionary<(string Name, string Assembly), Dictionary<int, List<TypeNode>>> foreignTypes = new();
         readonly Dictionary<string, Dictionary<int, List<TypeNode>>> foreignMethods = new(StringComparer.Ordinal);
         readonly Dictionary<string, Dictionary<int, List<TypeNode>>> lateLocalTypes = new(StringComparer.Ordinal);
 
@@ -45,16 +45,21 @@ static partial class FBoundStarProjectionErasure
 
         bool ExactNative(TypeNode.Fqn bound) => !IsObjectish(bound) && !ContainsUseSiteProjection(bound)
             && !definitions.ContainsKey(bound.Name) && !references.HasDotKtOwner(bound.Name)
-            && references.ResolveForeignProjectionType(bound.Name, bound.Args) != null;
+            && references.ResolveForeignProjectionType(bound) != null;
 
         bool ExactPhysicalProof(TypeNode.Fqn bound) => !IsObjectish(bound) && !ContainsUseSiteProjection(bound)
             && !references.IsExistentialPhysicalOwner(bound.Name) && ProofType(bound) != null;
 
-        Type ProofType(TypeNode.Fqn bound) => references.ResolveForeignProjectionType(bound.Name, bound.Args)
-            ?? references.ResolveRefType(bound.Name, bound.Args?.Length ?? 0);
+        Type ProofType(TypeNode.Fqn bound) => references.ResolveForeignProjectionType(bound)
+            ?? references.ResolveRefType(bound);
 
-        TypeNode.Fqn NativeIdentity(TypeNode.Fqn bound) => new(ProofType(bound).FullName,
-            bound.Args?.Select(BirGraphValue.CopyType).ToArray());
+        TypeNode.Fqn NativeIdentity(TypeNode.Fqn bound)
+        {
+            var definition = ProofType(bound);
+            return new TypeNode.Fqn(definition.FullName, bound.Args?.Select(BirGraphValue.CopyType).ToArray()) {
+                Assembly = references.IsCoreSignaturePrimitive(definition) ? null : references.LinkAssemblyName(definition.Assembly.GetName().Name),
+            };
+        }
 
         IEnumerable<TypeNode.Fqn> NativeAncestors(TypeNode.Fqn bound)
         {
@@ -63,7 +68,7 @@ static partial class FBoundStarProjectionErasure
                 sourceSupertypes, references))
             {
                 if (!ExactNative(edge.spec)) continue;
-                var type = references.ResolveForeignProjectionType(edge.spec.Name, edge.spec.Args);
+                var type = references.ResolveForeignProjectionType(edge.spec);
                 if (!type.IsInterface)
                 {
                     if (classBound) continue;
@@ -88,7 +93,8 @@ static partial class FBoundStarProjectionErasure
                 is not (NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable)) return false;
             if (!rows.TryGetValue(declaration, out var slots)) rows[declaration] = slots = new();
             if (!slots.TryGetValue(index, out var constraints)) slots[index] = constraints = new();
-            if (constraints.Contains(bound)) return false;
+            var identity = references.WitnessConstraintKey(bound);
+            if (constraints.Any(previous => references.WitnessConstraintKey(previous) == identity)) return false;
             constraints.Add(BirGraphValue.CopyType(bound));
             return true;
         }
@@ -96,13 +102,15 @@ static partial class FBoundStarProjectionErasure
         IReadOnlyDictionary<int, List<TypeNode>> Rows(DeclarationBinding declaration) =>
             declaration != null && rows.TryGetValue(declaration, out var value) ? value : new Dictionary<int, List<TypeNode>>();
 
-        IReadOnlyDictionary<int, List<TypeNode>> TypeRows(string owner)
+        IReadOnlyDictionary<int, List<TypeNode>> TypeRows(TypeNode.Fqn owner)
         {
-            if (lateLocalTypes.TryGetValue(owner, out var physicalRows)) return physicalRows;
-            if (definitions.TryGetValue(owner, out var local)) return Rows(local);
-            if (!foreignTypes.TryGetValue(owner, out var constraints))
-                foreignTypes[owner] = constraints = ReadRows(references.PhysicalOwnerTypeParametersInPhysicalFrame(owner), false,
-                    references.NullableTypeFrames.GetValueOrDefault(owner), physicalDeclaration: true);
+            if (owner.Assembly == null && lateLocalTypes.TryGetValue(owner.Name, out var physicalRows)) return physicalRows;
+            if (owner.Assembly == null && definitions.TryGetValue(owner.Name, out var local)) return Rows(local);
+            var key = (owner.Name, owner.Assembly);
+            if (!foreignTypes.TryGetValue(key, out var constraints))
+                foreignTypes[key] = constraints = ReadRows(references.SelectedOwnerTypeParametersInPhysicalFrame(owner), false,
+                    owner.Assembly == null ? references.NullableTypeFrames.GetValueOrDefault(owner.Name) : null,
+                    physicalDeclaration: true);
             return constraints;
         }
 
@@ -136,8 +144,8 @@ static partial class FBoundStarProjectionErasure
                 if (ContainsUseSiteProjection(bound) || !typeDeclaration && ContainsOwnerTv(bound)
                     || OwnerConstrainedMethodLowering.HasConstructedDependency(bound,
                         typeDeclaration ? "type" : "method", index, frame, references) && (ownsClassifier || !typeDeclaration)) continue;
-                var alias = references.ResolveForeignProjectionType(bound.Name, bound.Args);
-                var existing = alias == null ? bound : new TypeNode.Fqn(alias.FullName, alias.IsGenericTypeDefinition ? bound.Args : null);
+                var alias = references.ResolveForeignProjectionType(bound);
+                var existing = alias == null ? bound : NativeIdentity(bound) with { Args = alias.IsGenericTypeDefinition ? bound.Args : null };
                 if (SupertypeGraph.Reaches(existing, target, sourceSupertypes, references)) return true;
             }
             return false;

@@ -103,7 +103,7 @@ sealed partial class GenericRepresentationPolicy
 
     internal bool HasNativeConstraint(TypeNode.Fqn bound) => UsesNativeOwnerSlots(bound.Name)
         || !_localOwners.Contains(bound.Name)
-            && _references?.ResolveNetType(bound.Name, bound.Args?.Length ?? 0) != null;
+            && _references?.ResolveNetType(bound) != null;
 
     internal TypeNode StorageConstraint(TypeNode.Fqn bound) => OwnsValueSlots(bound.Name)
         ? bound.Args is { Length: > 0 }

@@ -37,7 +37,8 @@ static partial class FBoundStarProjectionErasure
             "split source layout changed the original proof frame or its retained-bound suppression");
         var ownConstraints = own.Constraints;
         own.Constraints = default;
-        Require(proofs.Bounds(original, 1).SequenceEqual(new[] { ownBound }) && !proofs.Bounds(original, 0).Any(),
+        Require(proofs.Bounds(original, 1).SequenceEqual(new[] { ReferenceMetadataIndex.ClrDefinitionType(typeof(ICloneable)) })
+            && !proofs.Bounds(original, 0).Any(),
             "source queries did not read the live own constraint at its captured-prefix offset");
         own.Constraints = ownConstraints;
 

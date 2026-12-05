@@ -3,15 +3,14 @@ using System.Reflection;
 using DotKt.Toolchain;
 
 // The exact target metadata universe selected by the build. Compile references are the sole source of available
-// types and members. Runtime references only disambiguate multiple genuine compile-time definitions by naming the
-// implementation assembly MSBuild selected for deployment; they never add a type to this universe.
+// types and members. Deployment choices do not change declaration identity, so runtime references neither add
+// candidates nor choose between compile-time definitions.
 sealed class TargetReferenceUniverse : IDisposable
 {
     readonly MetadataLoadContext _context;
     readonly Assembly[] _assemblies;
     readonly MetadataTypeCandidates _typeCandidates;
     readonly HashSet<Assembly> _assemblySet;
-    readonly HashSet<string> _runtimeAssemblyIdentities;
     readonly Dictionary<string, Type> _types = new(StringComparer.Ordinal);
     readonly Dictionary<(string type, string assembly), Type> _ownedTypes = new();
 
@@ -23,11 +22,8 @@ sealed class TargetReferenceUniverse : IDisposable
         string targetRid = null, string ridGraphPath = null)
     {
         var catalog = ManagedReferenceCatalog.Create(paths, "ilemit target");
-        var runtimeCatalog = ManagedReferenceCatalog.Create(runtimePaths, "ilemit runtime", runtimeSelection: true,
+        _ = ManagedReferenceCatalog.Create(runtimePaths, "ilemit runtime", runtimeSelection: true,
             targetRid: targetRid, ridGraphPath: ridGraphPath);
-        _runtimeAssemblyIdentities = runtimeCatalog.Entries
-            .Select(e => e.Identity.FullName!)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _context = catalog.CreateMetadataLoadContext();
         ReferencePaths = catalog.Paths.ToArray();
         _assemblies = catalog.Paths.Select(LoadExact).ToArray();
@@ -60,6 +56,10 @@ sealed class TargetReferenceUniverse : IDisposable
     // two genuine definers are a malformed target set and must never degrade to first-match behavior.
     public Type ResolveType(string fullName)
     {
+        // An unscoped ECMA primitive token names a canonical core slot. A scoped
+        // nominal TypeRef of the same spelling goes through the scoped overload.
+        if (ExactReferenceTypeName.IsPrimitiveName(fullName))
+            return CoreAssembly.GetType(fullName, throwOnError: true, ignoreCase: false);
         if (_types.TryGetValue(fullName, out var cached)) return cached;
         var matches = new List<Type>();
         foreach (var assembly in _typeCandidates.For(fullName))
@@ -94,17 +94,16 @@ sealed class TargetReferenceUniverse : IDisposable
         }
         if (matches.Count > 1)
         {
-            // A compile surface may intentionally contain a metadata-only contract twin and its copy-local runtime
-            // implementation under distinct assembly identities. CIR carries the resolved CLR type FQN, not a
-            // deployment choice. If exactly one definer is the implementation assembly selected by MSBuild, use it.
-            // This is a disambiguator over compile definitions, never a runtime lookup/fallback.
-            var implementations = matches
-                .Where(t => _runtimeAssemblyIdentities.Contains(t.Assembly.GetName().FullName!))
-                .ToList();
-            if (implementations.Count == 1)
+            // Only the catalog's explicit reference/implementation relationship can unify different definers.
+            // Copy-local is a deployment fact and cannot identify a declaration.
+            var linkNames = matches.Select(t => ManagedReferenceCatalog.PhysicalAssemblyName(t.Assembly.GetName().Name))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (linkNames is [var linkName] &&
+                matches.SingleOrDefault(t => string.Equals(t.Assembly.GetName().Name, linkName, StringComparison.OrdinalIgnoreCase))
+                    is { } implementation)
             {
-                _types[fullName] = implementations[0];
-                return implementations[0];
+                _types[fullName] = implementation;
+                return implementation;
             }
             throw new InvalidOperationException(
                 $"target type '{fullName}' is defined by multiple compile references: " +

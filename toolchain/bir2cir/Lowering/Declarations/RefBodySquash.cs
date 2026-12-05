@@ -85,9 +85,10 @@ static partial class RefBodySquash
                 // change the evaluation-stack type of its value operand.
                 while (parameter is TypeNode.Mod modifier) parameter = modifier.Of;
                 var physical = BirTypeLowering.LowerSlot(facade, context, BirTypeLowering.PhysicalSlotRole.Value, force: true);
-                // The shared physical key also normalizes Kotlin primitive names;
-                // it must not turn a still-retained facade parameter into a CLR slot.
-                if (physical != facade && parameter is TypeNode.Fqn target
+                // Native literal slots use unscoped CLI primitives. A scoped
+                // TypeDef is not a primitive token, even when its spelling
+                // normalizes to one (e.g. the reference stdlib's kotlin.Int).
+                if (physical != facade && parameter is TypeNode.Fqn { Assembly: null } target
                     && BirTypeLowering.LowerSlot(target, context, BirTypeLowering.PhysicalSlotRole.Value, force: true) == target
                     && DeclarationIdentityBinding.PhysicalTypeSignature(physical)
                     == DeclarationIdentityBinding.PhysicalTypeSignature(target))

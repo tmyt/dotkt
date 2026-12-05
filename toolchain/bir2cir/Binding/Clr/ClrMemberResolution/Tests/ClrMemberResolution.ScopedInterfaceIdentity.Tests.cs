@@ -22,13 +22,35 @@ static partial class ClrMemberResolution
             var core = typeof(object).Assembly.Location;
             var forwarder = Assembly.Load("System.Runtime").Location;
             using var refs = ReferenceMetadataIndex.Build([core, forwarder, a, b, join]);
+            var firstValue = new TypeNode.Fqn("N.Value") { Assembly = "ScopedValueA" };
+            var secondValue = new TypeNode.Fqn("N.Value") { Assembly = "ScopedValueB" };
+            if (!refs.HasReferencedFieldLocation(firstValue, "Slot", isStatic: true)
+                || refs.HasReferencedFieldLocation(secondValue, "Slot", isStatic: true))
+                throw new InvalidOperationException("A field location was read from the wrong declaring TypeDef");
+            TypeNode Callback(TypeNode element) => new TypeNode.Fqn("System.Func`1", [new TypeNode.Array(element)]);
+            if (MethodImplComparisonType(Callback(firstValue), refs) == MethodImplComparisonType(Callback(secondValue), refs)
+                || SameDelegate(Callback(firstValue), Callback(secondValue), refs))
+                throw new InvalidOperationException("Physical slot comparison merged nested operands defined in different assemblies");
+            if (!SameDelegate(new TypeNode.Fn(false, new TypeNode.Array(firstValue), [], Clr: "System.Func"),
+                    Callback(firstValue), refs))
+                throw new InvalidOperationException("Two spellings of the same bound delegate compared unequal");
+            TypeNode Pointer(TypeNode parameter) => new TypeNode.FnPtr(0, 0, 1, MemberRefNode.Void, [parameter]);
+            var nativeInt = new TypeNode.Fqn("System.IntPtr");
+            PhysicalValueCoercion.ValidateNativePointerConversion(Pointer(nativeInt),
+                Pointer(nativeInt with { Assembly = typeof(object).Assembly.GetName().Name }), refs);
+            try
+            {
+                PhysicalValueCoercion.ValidateNativePointerConversion(Pointer(firstValue), Pointer(secondValue), refs);
+                throw new Exception("Native pointer conversion confused two same-name TypeDefs");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("its exact signature")) { }
             ReferenceMetadataIndex.MetadataInterfaceOwner[] Slots(string name) =>
                 refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn(name, "ScopedJoin"), [])
                     .Where(row => row.Definition.Name == "ISlot`1").ToArray();
             foreach (var name in new[] { "IDirect", "IJoin" })
             {
                 var rows = Slots(name);
-                if (rows.Length != 2 || rows[0].Owner != rows[1].Owner || rows[0].Equals(rows[1])
+                if (rows.Length != 2 || rows[0].Owner == rows[1].Owner || rows[0].Equals(rows[1])
                     || rows.SelectMany(row => row.Signature.Origins).Select(leaf => leaf.Definition).Where(type => type?.FullName == "N.Value")
                         .Select(type => type.Assembly.GetName().Name).Distinct().Count() != 2)
                     throw new InvalidOperationException("Same-name nested TypeDefs collapsed before interface selection");
@@ -47,7 +69,7 @@ static partial class ClrMemberResolution
                 if (selected.Owner.Value != hiddenA.Owner || selected.Member.Value != "Ping")
                     throw new InvalidOperationException("An unused same-name peer rejected a unique interface slot");
                 if (!TryResolveAliasedInterfaceSlotByShape(null, refs, new TypeNode.Fqn("IOnlyA"), "Ping", 0, [], null,
-                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner)
+                        out var ordinary, out _, out _, out _) || ordinary != hiddenA.Owner with { Assembly = null })
                     throw new InvalidOperationException("Ordinary unique selection changed its existing public owner shape");
                 foreach (var owner in new[] { "IDirect", "IJoin" })
                 {
@@ -84,7 +106,8 @@ static partial class ClrMemberResolution
                         ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = face, Member = "Ping", Arity = 0,
                             Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void } } }).ToArray() };
                 ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { derived } }], refs, metadataBuild: metadata);
-                if (!derived.Interfaces.HasValue || !separate.All(face => derived.Interfaces.Value.Contains(face)))
+                if (!derived.Interfaces.HasValue || !separate.All(face =>
+                        derived.Interfaces.Value.Contains(face with { Assembly = "ScopedJoin" })))
                     throw new InvalidOperationException("An open declaration frame covered a different constructed interface");
             }
             var valueArg = new TypeNode.Fqn("System.Int32");
@@ -117,8 +140,9 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException("Scoped candidate identity lost exact function-pointer conventions");
             var first = Slots("IClosedA").Single();
             var second = Slots("IClosedB").Single();
-            if (first.Equals(second) || first.Owner != second.Owner
-                || first.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Fqn { Name: "N.Value" } }])
+            if (first.Equals(second) || first.Owner == second.Owner
+                || first.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Fqn { Name: "N.Value", Assembly: "ScopedValueA" } }]
+                || second.Owner.Args is not [TypeNode.Array { Elem: TypeNode.Fqn { Name: "N.Value", Assembly: "ScopedValueB" } }])
                 throw new InvalidOperationException("Correlated owner substitution lost a scoped nested argument");
             foreach (var metadata in new[] { false, true })
             {
@@ -179,6 +203,9 @@ static partial class ClrMemberResolution
         var parent = metadata.AddTypeReference(core, metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
         metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("N"), metadata.GetOrAddString("Value"), parent,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        if (name == "ScopedValueA")
+            metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static, metadata.GetOrAddString("Slot"),
+                metadata.GetOrAddBlob(new byte[] { 0x06, 0x08 })); // FIELD, I4
         return ScopedImage(metadata);
     }
 

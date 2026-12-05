@@ -506,7 +506,7 @@ static partial class NullableTvErasureCallRealign
                 var na = new TypeNode[a.Length];
                 for (var i = 0; i < a.Length; i++)
                     if (Subst(a[i], typeArgs, methodArgs) is TypeNode s) na[i] = s; else return null;
-                return new TypeNode.Fqn(f.Name, na);
+                return f with { Args = na };
             }
             case TypeNode.Fqn f:
                 return f;

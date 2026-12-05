@@ -40,7 +40,7 @@ for call in calls:
     assert selected["parameterTypes"] == [{"t": "fqn", "name": name}
                                           for name in ("System.Object", "System.Object", "System.Int32", "System.Object")]
     assert selected["returnType"] == {"t": "fqn", "name": "System.Boolean"}
-    assert call["owner"] == selected["declaringType"]
+    assert call["owner"] == {**selected["declaringType"], "assembly": "DotKt.Stdlib"}
     assert call["typeArgs"] == [{"t": "tv", "scope": "method", "i": 0}]
     assert call["args"][1] == {"k": "classRef", "type": {
         "t": "fqn", "name": "System.Collections.Generic.IReadOnlyCollection`1", "args": call["typeArgs"]}}

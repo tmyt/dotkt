@@ -28,11 +28,12 @@ string = {"t": "fqn", "name": "System.String"}
 call, = [node for node in objects(closure["methods"]) if node.get("k") == "callInstance"
          and node.get("method") == "snapshot"]
 assert call["ownerType"] == base and call["typeArgs"] == [string, string]
-assert call["sig"] == [storage] and len(call["args"]) == 1 and call["virtual"] is False
+referenced_storage = {**storage, "assembly": "System.Runtime"}
+assert call["sig"] == [referenced_storage] and len(call["args"]) == 1 and call["virtual"] is False
 member = call["memberRef"]
 assert member == {"kind": "method", "assembly": "RoundtripProducer", "declaringType": base,
-                  "name": "snapshot", "genericArity": 2, "returnType": storage,
-                  "callingConvention": "instance", "parameterTypes": [storage]}
+                  "name": "snapshot", "genericArity": 2, "returnType": referenced_storage,
+                  "callingConvention": "instance", "parameterTypes": [referenced_storage]}
 assert any(node.get("k") == "cast" and node.get("type") == {"t": "array", "elem": string}
            and node.get("e") is call for node in objects(closure["methods"]))
 assert not any(method.get("extern") and method.get("name", "").startswith("dotkt$unsafe$")

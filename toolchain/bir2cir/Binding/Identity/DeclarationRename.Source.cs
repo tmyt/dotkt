@@ -105,16 +105,15 @@ static partial class DeclarationRename
         foreach (var marker in overrides)
         {
             var owner = marker.Owner;
-            var reflected = ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name);
-            if (refs.ResolveNetType(reflected, owner.Args?.Length ?? 0) is not { IsClass: true } native) continue;
+            if (refs.ResolveNetType(owner) is not { IsClass: true } native) continue;
             if (marker.Kind == "method" && callable.Signature != null
                 && refs.TryProjectedIndexerSlot(owner, marker.Member, callable.MethodArity, callable.Signature,
-                    out var indexer, out var indexerReturn)) return (new TypeNode.Fqn(reflected, owner.Args), indexer, indexerReturn);
+                    out var indexer, out var indexerReturn)) return (owner, indexer, indexerReturn);
             if (!callable.Declaration || callable.Signature == null
                 || !TryExactPropertySlot(callable.Signature, callable.MethodArity, refs, owner, marker.Member, marker.Kind,
                     out _, out var property, out var accessor, out var result)
                 || !HasOverridableAccessor(native, property, marker.Kind)) continue;
-            return (new TypeNode.Fqn(reflected, owner.Args), accessor, result);
+            return (owner, accessor, result);
         }
         // A Kotlin alias class reaches its actual BCL base through the same
         // exact projected property identity, not an accessor-name convention.

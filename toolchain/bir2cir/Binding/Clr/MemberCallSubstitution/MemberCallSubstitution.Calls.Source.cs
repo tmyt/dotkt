@@ -423,7 +423,7 @@ static partial class MemberCallSubstitution
     static (TypeNode Owner, Type Type) ResolveInjectedPropertyOwnerValue(ReferenceMetadataIndex refs, TypeNode.Fqn owner) =>
         refs.TryGenericStaticCarrier(owner.Name, out var carrier)
             ? (new TypeNode.Fqn(carrier), refs.ResolveRefType(carrier, 0))
-            : (CopyCallType(owner), refs.ResolveRefType(owner.Name, owner.Args?.Length ?? 0));
+            : (CopyCallType(owner), refs.ResolveRefType(owner));
 
     static BirGraphValue Constrainify(BirGraphValue built, SourceCall source, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, string ownerToken)

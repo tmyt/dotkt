@@ -38,7 +38,7 @@ static partial class ExistentialReceiverBinding
                 }
                 index.Members[name] = members;
                 index.SemanticOwnerByPhysical[name] = semantic;
-                index.Bases[name] = owner.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().Select(parent => parent.Name).ToArray();
+                index.Bases[name] = owner.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().ToArray();
             }
         return index;
     }
@@ -138,10 +138,12 @@ static partial class ExistentialReceiverBinding
             node is BirCallInstance ? method : null, prop, out var propertyName, out var accessor);
         if (!property && node is BirPropertyGet or BirPropertySet) return node;
         var authoredOwner = owner as TypeNode.Fqn;
-        var physicalReceiver = authoredOwner != null && (index.SemanticOwnerByPhysical.ContainsKey(authoredOwner.Name)
-            || refs.IsExistentialPhysicalOwner(authoredOwner.Name)) ? authoredOwner : SourceReceiverType(receiver as BirGraphValue, locals, index) as TypeNode.Fqn;
-        if (physicalReceiver == null || !index.SemanticOwnerByPhysical.ContainsKey(physicalReceiver.Name)
-            && !refs.IsExistentialPhysicalOwner(physicalReceiver.Name)) return node;
+        bool IsCarrier(TypeNode.Fqn type) =>
+            (type.DeclarationAssembly == null && index.SemanticOwnerByPhysical.ContainsKey(type.Name))
+            || refs.IsExistentialPhysicalOwner(type);
+        var physicalReceiver = authoredOwner != null && IsCarrier(authoredOwner)
+            ? authoredOwner : SourceReceiverType(receiver as BirGraphValue, locals, index) as TypeNode.Fqn;
+        if (physicalReceiver == null || !IsCarrier(physicalReceiver)) return node;
         var count = signature?.Length ?? arguments?.Length ?? (node is BirPropertySet ? 1 : 0);
         if (signature?.Any(type => type == null) == true) signature = null;
         var selected = SelectSlot(index, refs, physicalReceiver, authoredOwner, property ? propertyName : method,

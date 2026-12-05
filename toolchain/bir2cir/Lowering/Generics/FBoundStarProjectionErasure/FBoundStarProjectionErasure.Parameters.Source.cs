@@ -113,7 +113,7 @@ static partial class FBoundStarProjectionErasure
                 || KotlinPropertyAccessors.TryIdentity(method, out _, out var kind)
                     && (kind, edge.Kind.OrDefault()) is ("get", "getter") or ("set", "setter"))
             && edge.Owner.OrDefault() is TypeNode.Fqn owner && ContainsExistentialProjection(owner)
-            && context.References?.ResolveNetType(owner.Name, owner.Args?.Length ?? 0) is { IsInterface: false });
+            && context.References?.ResolveNetType(owner) is { IsInterface: false });
 
     static bool UsesProjectedValueCarrier(TypeNode type, TypeNode value, CarrierProjectionContext context) =>
         StripSourceNullability(type) is TypeNode.Fqn named && ContainsExistentialProjection(named)

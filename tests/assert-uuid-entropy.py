@@ -37,7 +37,7 @@ create, = [node for node in nodes if native_call(node, "Create")]
 fill, = [node for node in nodes if native_call(node, "GetBytes")]
 dispose, = [node for node in nodes if native_call(node, "Dispose")]
 for node, name, convention, parameters, result in (
-    (create, "Create", "static", [], rng_type),
+    (create, "Create", "static", [], {**rng_type, "assembly": "System.Security.Cryptography"}),
     (fill, "GetBytes", "instance", [byte_array], void),
     (dispose, "Dispose", "instance", [], void),
 ):

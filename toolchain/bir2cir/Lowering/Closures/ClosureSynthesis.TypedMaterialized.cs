@@ -77,7 +77,7 @@ static partial class ClosureSynthesis
                 if (conversion.Type.OrDefault() is not TypeNode.Fqn target || refs?.IsClrDelegate(target) != true
                     || !conversion.E.HasValue)
                     throw new InvalidOperationException("SAM conversion has no projected CLR delegate target or operand");
-                if (ClrMemberResolution.MarkDelegateSlot((BirGraphValue)conversion.E.Value, target, refs, new HashSet<string>()))
+                if (ClrMemberResolution.MarkDelegateSlot((BirGraphValue)conversion.E.Value, target, refs, new HashSet<string>(), sourceProjection: true))
                 {
                     node = (BirGraphValue)conversion.E.Value;
                     slot.Replace(node);
@@ -161,7 +161,7 @@ static partial class ClosureSynthesis
                 _syntheticFrameBound = source._syntheticFrameBound,
             },
         };
-        ClrMemberResolution.MarkDelegateSlot(closure, target, refs, new HashSet<string>());
+        ClrMemberResolution.MarkDelegateSlot(closure, target, refs, new HashSet<string>(), sourceProjection: true);
         return closure;
     }
 

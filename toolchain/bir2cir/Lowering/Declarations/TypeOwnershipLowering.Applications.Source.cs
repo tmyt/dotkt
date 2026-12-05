@@ -119,6 +119,6 @@ static partial class TypeOwnershipLowering
         if (type.Args == null) return type;
         var arguments = type.Args.Select(argument => ProjectInnerApplication(argument, order)).ToArray();
         var ordered = order.DeclarationArguments(type with { Args = arguments });
-        return ReferenceEquals(arguments, ordered) ? type with { Args = arguments } : new TypeNode.Fqn(type.Name, ordered);
+        return ReferenceEquals(arguments, ordered) ? type with { Args = arguments } : type with { Args = ordered };
     }
 }
