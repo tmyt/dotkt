@@ -98,8 +98,8 @@ foreach (var line in samples)
     Same(json, BirFileCodec.Decode(BirFileCodec.Encode(graph)), "C# MessagePack rewrite");
     binarySamples++;
 }
-if (binarySamples != 30) throw new Exception($"Expected 30 actual Kotlin binary files, got {binarySamples}");
-Console.WriteLine($"Kotlin -> C# BIR MessagePack: {binarySamples} files preserve literals, aliases, UTF16, source IDs and generic frames");
+if (binarySamples != 32) throw new Exception($"Expected 32 actual Kotlin binary files, got {binarySamples}");
+Console.WriteLine($"Kotlin -> C# BIR MessagePack: {binarySamples} files preserve literals, aliases, UTF16, source IDs, declaration scopes and generic frames");
 var nullReader = Reader("{\"k\":\"const\",\"value\":null}");
 if (BirGraphJson.ReadNode(ref nullReader) is not BirConstant { Value.HasValue: true, Value.Value: BirLiteral.NullLiteral })
     throw new Exception("A semantic null literal was decoded as an untyped null field");

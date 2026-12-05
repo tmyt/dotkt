@@ -30,6 +30,22 @@ static partial class TypedAttributeBinding
     {
         AttrExternalNormalize.Apply(root);
         ClrMemberResolution.ResolveAttributeCtors(localTypes, root, references, file);
+        Visit(root, attribute => {
+            if (attribute.Attr.OrDefault() is not TypeNode.Fqn { KotlinAssembly: not null } owner) return;
+            // The semantic scope is used by binding, not by the emitter. If a
+            // constructor was selected, its exact owner is the linking fact.
+            var constructor = attribute.MemberRef.OrDefault();
+            if (constructor?.DeclaringType.OrDefault() is TypeNode.Fqn declaringType)
+                attribute.Attr = declaringType with { Assembly = constructor.Assembly.Value };
+            else
+            {
+                var definition = references.ResolveSelectedType(owner);
+                attribute.Attr = ReferenceMetadataIndex.ClrDefinitionType(definition) with {
+                    Args = owner.Args,
+                    Assembly = references.LinkAssemblyName(definition.Assembly.GetName().Name),
+                };
+            }
+        });
     }
 
     internal static void Visit(BirGraphValue root, Action<BirAttribute> visit)

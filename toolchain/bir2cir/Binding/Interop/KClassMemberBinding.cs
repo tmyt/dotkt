@@ -103,7 +103,7 @@ static class KClassMemberBinding
     static string FqnOf(TypeNode typeNode, ReferenceMetadataIndex refs) => typeNode switch
     {
         TypeNode.Fqn f => ReflectedKotlinType.CollectionLiteralName(f.Name)
-            ?? (refs?.TryExistentialPhysicalOwner(f.Name, out _) == true ? ReflectedKotlinType.SourceName(f) : f.Name),
+            ?? (refs?.TryReferenceExistentialCarrier(f, out _) == true ? ReflectedKotlinType.SourceName(f) : f.Name),
         TypeNode.Nullable nullable => FqnOf(nullable.Of, refs),
         _ => null,
     };

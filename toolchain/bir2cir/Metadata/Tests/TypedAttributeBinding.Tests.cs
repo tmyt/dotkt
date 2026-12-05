@@ -40,11 +40,14 @@ static partial class TypedAttributeBinding
             } },
         };
         var selected = attributes.Select(attribute => attribute.MemberRef.Value).ToArray();
+        attributes[0].Attr = new TypeNode.Fqn("System.ObsoleteAttribute") { KotlinAssembly = "probe.FrontendProducer" };
         Apply(null, root, ReferenceMetadataIndex.Build(Array.Empty<string>()), "attributes");
         for (var index = 0; index < attributes.Count; index++)
             if (attributes[index].AttrClr.IsPresent || !attributes[index].AttrExternal.OrDefault()
                 || !ReferenceEquals(attributes[index].MemberRef.Value, selected[index]))
                 throw new InvalidOperationException("Typed attribute binding missed a carrier or replaced an exact selected constructor");
+        if (attributes[0].Attr.Value != new TypeNode.Fqn("System.ObsoleteAttribute") { Assembly = selected[0].Assembly.Value })
+            throw new InvalidOperationException("Typed attribute binding leaked a semantic origin rather than the selected CLR declaration");
         if (!falseOrigin.AttrClr.HasValue || falseOrigin.AttrClr.Value || falseOrigin.AttrExternal.IsPresent
             || !nullOrigin.AttrClr.IsNull || nullOrigin.AttrExternal.IsPresent || !nullReference.MemberRef.IsNull
             || unresolved.AttrClr.IsPresent || !unresolved.AttrExternal.OrDefault() || unresolved.MemberRef.IsPresent)

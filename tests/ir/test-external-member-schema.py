@@ -67,6 +67,11 @@ for scope in ("", None, 1, owner):
 source_scoped = dict(owner, kotlinAssembly="Foreign")
 assert not errors(dict(class_ref, type=source_scoped)), errors(dict(class_ref, type=source_scoped))
 assert errors(dict(class_ref, type=source_scoped), "cir")
+source_suspend = {"t": "fn", "suspend": True, "params": [], "ret": source_scoped}
+for metadata_slot in ("suspendFnType", "retSuspendFnType"):
+    metadata = {metadata_slot: source_suspend}
+    assert not errors(metadata, "cir"), errors(metadata, "cir")
+assert errors({"lookalikesuspendFnType": source_suspend}, "cir"), "only the retained source metadata slots are exempt"
 assert errors(dict(class_ref, type=dict(source_scoped, assembly="Foreign")))
 for scope in ("", " ", None, 1, owner):
     assert errors(dict(class_ref, type=dict(owner, kotlinAssembly=scope))), scope

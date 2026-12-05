@@ -834,8 +834,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val companionOwner = ownerClass.parent as? IrClass
 				?: return unsupported(node, "this companion function reference",
 					"its companion owner is not a class")
-			val adapterReceiver = kotc.bir.BirCompanionValue(TypeNode.Fqn(typeName(companionOwner)),
-				TypeNode.Fqn(typeName(ownerClass)), ownerClass.name.asString())
+			val adapterReceiver = companionValueType(companionOwner, ownerClass)
 			val lname = freshLiftedMethodName("fnref")
 			val freeTps = freeTypeParams(listOf(node.type))
 			val adapterTypeArgs = liftedTypeArguments(freeTps)
@@ -847,7 +846,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val arguments = regs.map { BirLocal(it.name.asString()) }
 				val liftedOwner = if (externalMember != null)
 					externalMemberDeclarationOwner(physicalIdentityDeclaration, boundRecv.type)
-					else ownerSpec(ownerClass, boundRecv.type)
+					else importedTypeHead(ownerClass) ?: ownerSpec(ownerClass, boundRecv.type)
 				val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 					?: error("validated companion function reference lost its type arguments in its lifted method frame")
 				val rawCall = BirCallInstance(ownerType = liftedOwner, virtual = virtual, recv = adapterReceiver,
@@ -1078,6 +1077,7 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 	val physicalParamTypes = listOfNotNull(fnType.recv) + fnType.params
 	val paramNames = physicalParamTypes.indices.map { "__p$it" }
 	val parameters = physicalParamTypes.mapIndexed { i, t -> BirLambdaParameter(paramNames[i], t) }
+	val externalCompanionOwner = companionClass?.takeIf { clrExternalOwner(it) != null }?.let { importedTypeHead(it) }
 	fun localArg(name: String) = BirLocal(name)
 	// Build (captures, capValues, bodyCall) by reference kind. The inner call MIRRORS the direct-call shape for this
 	// callee so bir2cir attributes it identically; `suspendCall:true` is the fact SuspendColdLowering's FunGen segments on.
@@ -1135,10 +1135,9 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 			captures = listOf(BirCaptureDescriptor("__recv", birType(boundRecv.type)))
 			capValues = listOf(expr(boundRecv))
 			val semanticOwner = companionClass ?: ownerClass
-			val externalCompanionOwner = companionClass?.let { clrExternalOwner(it) }
 			val receiverType = birType(boundRecv.type)
 			val trustedStarOwner = receiverType.containsStarProjection() && declarationIdentity != null
-			val owner = externalCompanionOwner?.let { TypeNode.Fqn(it) }
+			val owner = externalCompanionOwner
 				?: semanticCompanionType ?: if (trustedStarOwner) receiverType else ownerSpec(semanticOwner, boundRecv.type)
 			bodyCall = BirCallInstance(ownerType = owner, virtual = virtual, recv = localArg("__recv"), method = member,
 				sig = overloadSignature(fn), typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, args = args, anySlot = anySlot,
@@ -1161,12 +1160,10 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 			// declarations: their declaring class remains the semantic owner that bir2cir must realize physically.
 			// Keep the same owner-bearing call shape as a direct static invocation so the suspend adapter cannot
 			// degrade to an ownerless file-facade call (whose lazy declaration has no calleeOwner in this module).
-			val staticOwner = (if (isExternalNetType(ownerClass)) clrName(ownerClass) else typeName(ownerClass))
-				?: return unsupported(node, "a suspend static function reference",
-					"its declaring owner identity is missing")
+			val staticOwner = importedTypeHead(ownerClass) ?: TypeNode.Fqn(typeName(ownerClass))
 			val args = paramNames.map(::localArg)
 			captures = emptyList(); capValues = null
-			bodyCall = BirCallStatic(ownerType = TypeNode.Fqn(staticOwner), method = member, sig = overloadSignature(fn),
+			bodyCall = BirCallStatic(ownerType = staticOwner, method = member, sig = overloadSignature(fn),
 				typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, args = args, suspendCall = true, declarationId = declarationIdentity)
 		}
 		dispatchIdx < 0 -> {
@@ -1191,9 +1188,8 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 		))
 	val typeParameters = typeParameterDeclarations(freeTps)
 	val typeArgs = liftedTypeArguments(freeTps)
-	val externalCompanionOwner = companionClass?.let { clrExternalOwner(it) }
 	val localCompanionCaptureOwner = semanticCompanionType?.name
-		?: companionClass?.takeIf { clrExternalOwner(it) == null }?.let { typeName(it) }
+		?: companionClass?.takeIf { externalCompanionOwner == null }?.let { typeName(it) }
 	return BirNewSuspendLambda(physicalParamTypes.size, captures, parameters, ret, typeParameters, listOf(body), fnType,
 		capValues = capValues, typeArgs = typeArgs, externalCompanionOwner = externalCompanionOwner, companionCaptureOwner = localCompanionCaptureOwner)
 }
@@ -1455,8 +1451,11 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			?: declClass?.takeIf { it.isCompanion }
 	val semanticCompanionType = (capturedRecv?.let { birType(it.type) } as? TypeNode.Fqn)
 		?.takeIf { ".<companion:" in it.name }
-	val companionCaptureOwner = semanticCompanionType?.name
-		?: companionCaptureClass?.let { clrExternalOwner(it) ?: typeName(it) }
+	val importedCompanion = companionCaptureClass?.let { importedTypeHead(it) }
+	// Imported captures already carry the selected classifier in their types and
+	// values. The marker is only for placing a companion defined in this module.
+	val companionCaptureOwner = if (importedCompanion == null)
+		semanticCompanionType?.name ?: companionCaptureClass?.let { typeName(it) } else null
 
 	val ifaceSpec = birType(node.type) as TypeNode.Fqn
 	val ifaceArgs = ifaceSpec.args.orEmpty()
@@ -1520,6 +1519,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 					?: error("field property reference '$name' has no receiver type")
 			fieldDeclarationOwner(getterFn, receiverType)
 		}
+		bound && importedCompanion != null -> importedCompanion
 		bound && semanticCompanionType != null -> semanticCompanionType
 		bound && companionCaptureClass != null -> ownerSpec(companionCaptureClass, boundRecv!!.type)
 		bound && declClass != null -> ownerSpec(declClass, boundRecv!!.type)
