@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Reflection.Emit;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -76,6 +78,59 @@ static partial class ForeignNullableGenericCrossing
             || method.NullableGenericRet.IsPresent || stampedMethod.NullableGenericRet.IsPresent || capture.NullableGeneric.IsPresent
             || !ReferenceEquals(stamped.RoundtripSlot.Value, pending) || !ReferenceEquals(pending.Erased.Value, foreign))
             throw new InvalidOperationException("Owning slot validation did not consume the raw stash or modified pending output metadata");
+        CheckScopedInheritedSlots();
         Console.WriteLine("[owning foreign boundary] self-test OK (selected parameter/return, source-slot correspondence, record consumption)");
+    }
+
+    static void CheckScopedInheritedSlots()
+    {
+        const string common = "Crossing.IContract";
+        const string left = "CrossingLeft", right = "CrossingRight";
+        var directory = Directory.CreateTempSubdirectory("dotkt-crossing-scope-");
+        try
+        {
+            string Emit(string scope, string view, Type result)
+            {
+                var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+                var module = assembly.DefineDynamicModule(scope);
+                const TypeAttributes face = TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Interface;
+                var contract = module.DefineType(common, face);
+                contract.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract, result, []);
+                var parent = contract.CreateType();
+                var distinct = module.DefineType(view, face);
+                distinct.AddInterfaceImplementation(parent);
+                distinct.CreateType();
+                var path = Path.Combine(directory.FullName, scope + ".dll");
+                assembly.Save(path);
+                return path;
+            }
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location,
+                Emit(left, "Crossing.ILeft", typeof(List<int?>)), Emit(right, "Crossing.IRight", typeof(int))]);
+            BirClassDefinition Derive(string name, string parent, string scope, bool isAbstract = false) => new() {
+                Kind = "class", Name = name, Abstract = isAbstract,
+                Interfaces = new TypeNode[] { new TypeNode.Fqn(parent) { Assembly = scope } },
+            };
+            var warm = Derive("Warm", "Crossing.ILeft", left, isAbstract: true);
+            var healthy = Derive("Healthy", "Crossing.IRight", right);
+            healthy.Methods = new[] { new BirFunctionDeclaration { Name = "Read", Override = true, Params = Array.Empty<BirParameter>(),
+                Ret = new TypeNode.Fqn("System.Int32"), Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
+                    Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(42),
+                } } } } };
+            var bad = Derive("Uninhabitable", "Crossing.ILeft", left);
+            void Check(params IBirTypeDeclaration[] types) => CheckImplementedSlots(
+                [(new BirFileDeclaration { FileClass = "ScopeProbe", Types = types }, "scoped-foreign-boundary")], refs);
+            void Reject(params IBirTypeDeclaration[] types)
+            {
+                try { Check(types); }
+                catch (InvalidOperationException error) when (error.Message.Contains("'Uninhabitable'", StringComparison.Ordinal)
+                    && error.Message.Contains("'Read'", StringComparison.Ordinal)
+                    && error.Message.Contains("at its return", StringComparison.Ordinal)) { return; }
+                throw new InvalidOperationException("Scoped inherited slot validation used a different declaration in place of the crossing");
+            }
+            Check(warm, healthy);
+            Reject(healthy, bad);
+            Reject(new BirInterfaceDefinition { Kind = "interface", Name = common, Abstract = true }, bad);
+        }
+        finally { directory.Delete(recursive: true); }
     }
 }
