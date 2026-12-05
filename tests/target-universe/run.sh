@@ -118,6 +118,7 @@ dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Relea
 cir_sources=("$OUT"/obj/Release/net10.0/cir/*.cir.json)
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release --no-build -- \
     --per-call-link "$ILEMIT_DLL" "$FRAMEWORK_COMPILE_REFS" "${cir_sources[0]}" "$OUT/per-call-link"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/per-call-link/Bound/Bound.dll"
 constraint_project="$ROOT/tests/constraint-emission/ConstraintProbe.csproj"
 dotnet run --project "$constraint_project" -c Release -- generate \
     "${cir_sources[0]}" "$OUT/constraints.cir.json"

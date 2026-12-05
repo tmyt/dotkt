@@ -10,13 +10,13 @@ using DotKt.Cir;
 sealed partial class Emitter
 {
     // Resolve a field for emit; out-param gives the substituted (concrete) field type for boxing decisions.
-    // Structured owner overload (keeps the constructed-generic instantiation — see ResolveMethod's overload note).
+    // Structured owner overload keeps the constructed-generic instantiation.
     FieldInfo ResolveField((string open, Type constructed) owner, string name, out Type fieldType)
     {
         var (open, constructed) = owner;
         // A REFERENCED generic owner constructed from PURE reflection types (NOT a TypeBuilder instantiation): reflect
         // the field directly on the constructed instantiation — its GetField carries the substituted field type, so no
-        // TypeBuilder.GetField re-anchoring is needed. Mirrors ResolveMethod's external-constructed branch. (Reaches a
+        // TypeBuilder.GetField re-anchoring is needed. (Reaches a
         // referenced data class's public fields, e.g. `kotlin.Pair[..]`.first/.second from `partition`/`associate`.)
         if (constructed != null && !_types.ContainsKey(open) && !IsTbInstantiation(constructed))
         {
@@ -28,7 +28,7 @@ sealed partial class Emitter
         if (constructed == null)
         {
             fieldType = fb.FieldType;
-            // Mirror of ResolveMethod's #84-I generic-base fix, FIELD side: a NON-generic subclass
+            // Like the local method linker, a NON-generic subclass
             // (`class IntBox : Base<Int>`) reading a FIELD INHERITED from a GENERIC base. FindField walked the base
             // chain and returned the OPEN `Base`1::slot` FieldBuilder, whose bare operand is "not fully instantiated"
             // at the access site (ilverify: get_GenericParameters IndexOutOfRange). Anchor it onto the owner's
@@ -47,7 +47,7 @@ sealed partial class Emitter
         // `constructed`'s def — makes TypeBuilder.GetField throw "field must be declared on the generic type
         // definition" (the #91 fault: `Wrap<T> : Base<T>` reading `this.slot` self-instantiated, or `Sub<String>.slot`
         // via a constructed receiver). Anchor it onto the constructed base instantiation (`Base<!T>` / `Base<String>`),
-        // mirroring ResolveMethod's inherited-method path. Self-references reach here as `def.MakeGenericType(def's own
+        // mirroring the inherited-method link path. Self-references reach here as `def.MakeGenericType(def's own
         // GenericTypeParameterBuilders)` (never the bare def), so the own-field anchoring and base-walk are both valid.
         try { return AnchorField(constructed, fb); }
         catch (ArgumentException) { return AnchorInheritedFieldOnBase(constructed, fb, out fieldType) ?? fb; }
@@ -86,11 +86,8 @@ sealed partial class Emitter
         _ => null,
     };
 
-    // Resolve a method for emit; out-param gives the substituted (concrete) return type for boxing decisions.
-    // Structured owner overload: a constructed-generic owner slot (`kotlin.Pair[int,int]`) arriving as a native
-    // TypeNode.Fqn must keep its ARGS — `SlotName` collapses the Fqn to its open name, which would resolve the member
-    // on the OPEN generic def (`kotlin.Pair`2::get_first`), an invalid cross-assembly memberref -> runtime
-    // TypeLoadException. ParseOwnerSlot preserves the instantiation; this overload consumes the pre-parsed owner.
+    // Link an emitted method with its stated owner application. The return
+    // type is substituted into that application for operand emission.
     MethodInfo LinkLocalMethod(DotKt.Bir.TypeNode owner, string name, out Type retType,
         DotKt.Bir.TypeNode[] sig = null, int methodArity = 0, DotKt.Bir.TypeNode declarationReturn = null)
     {
@@ -106,8 +103,7 @@ sealed partial class Emitter
         var mb = constructed != null
             ? FindDeclaredMethodOnConstructedOwner(open, constructed, name, sig, methodArity, declarationReturn)
             : null;
-        mb ??= FindMethod(open, name, sig, methodArity, declarationReturn)
-            ?? throw new NotSupportedException($"method {open}.{name}({sig}) not found (external owner did not resolve or lacks the member)");
+        mb ??= FindMethod(open, name, sig, methodArity, declarationReturn);
         if (constructed == null)
         {
             retType = mb.ReturnType;
@@ -211,7 +207,7 @@ sealed partial class Emitter
     // A BCL constructed generic (List<T>, HashSet<T>, Dictionary<K,V>) whose type argument is an EMITTED type
     // (a TypeBuilderInstantiation) refuses reflection — `GetConstructor`/`GetMethod` throw "does not support
     // resolving members" (feedback item 12). Re-anchor the OPEN definition's member onto the constructed type via
-    // the static TypeBuilder.GetX helpers, exactly like ResolveField/ResolveMethod do for emitted generics.
+    // the static TypeBuilder.GetX helpers, like the local field and method linkers for emitted generics.
     static bool IsTbInstantiation(Type t) =>
         t.IsGenericType && !t.IsGenericTypeDefinition &&
         // The type's own open definition is a TypeBuilder (`Iterator<int>` while Iterator is being emitted), OR one of
@@ -850,131 +846,6 @@ sealed partial class Emitter
         throw new NotSupportedException($"ilemit: no local declaration for {typeName}.{name}; an external target requires its own resolved memberRef");
     }
 
-    // STRUCTURAL match for a sig type node MapType could not resolve (an OPEN node carrying a type variable from the
-    // declared callee's sig, e.g. `Tv` / `array:Tv` / `Collection[Tv]`, unbound at a cross-module call site): the
-    // node's SHAPE must agree with the candidate parameter's (generic param / array-of / constructed-generic). Concrete
-    // nodes never reach here (Matches resolves them via MapType), so this cannot loosen an exact-type comparison.
-    bool MatchesOpen(DotKt.Bir.TypeNode t, Type p)
-    {
-        switch (t)
-        {
-            case DotKt.Bir.TypeNode.ByRef b:
-                return p.IsByRef && Matches(b.Of, p.GetElementType());
-            case DotKt.Bir.TypeNode.Array a:
-                return p.IsArray && Matches(a.Elem, p.GetElementType());
-            case DotKt.Bir.TypeNode.Nullable n:
-                return Matches(n.Of, p.IsGenericType && p.GetGenericTypeDefinition() == Bcl("System.Nullable`1") ? p.GetGenericArguments()[0] : p);
-            case DotKt.Bir.TypeNode.Oblivious ob:
-                return Matches(ob.Of, p);   // a pure nullability annotation — the inner keeps this node's position
-            case DotKt.Bir.TypeNode.Tv:
-                return p.IsGenericParameter;
-            // A constructed generic `Owner[args]` (structured Fqn with Args): match on the generic-type-DEFINITION owner,
-            // not just "is a constructed generic" — several same-arity overloads (SequenceScope.yieldAll over
-            // Iterator<T> / IEnumerable<T> / Sequence<T>) all satisfy IsGenericType, so the loose test binds an
-            // arbitrary one; the OWNER (`System.Collections.Generic.IEnumerable`) still distinguishes them.
-            case DotKt.Bir.TypeNode.Fqn { Args: { } fargs } f:
-            {
-                if (!p.IsGenericType) return false;
-                var def = TryResolveType(f.Name + "`" + fargs.Length);
-                // Owner unresolvable (a Kotlin-only alias not in any referenced .NET assembly) -> keep the loose shape
-                // match rather than falsely reject (strictly additive).
-                if (def == null) return true;
-                if (!ReferenceEquals(p.GetGenericTypeDefinition(), def)) return false;
-                // Recurse into the type-ARGUMENTS. An open arg (`Tv`) must line up with a generic-parameter position, so
-                // `IEnumerable[Tv]` selects `maxOrNull<T>(IEnumerable<T>)` over the Double-specialized sibling; a concrete
-                // sub-node requires the candidate's actual type-argument to equal it.
-                var actualArgs = p.GetGenericArguments();
-                for (var i = 0; i < fargs.Length && i < actualArgs.Length; i++)
-                    if (!Matches(fargs[i], actualArgs[i])) return false;
-                return true;
-            }
-            // A (non-suspend) function type -> Func<...>/Action<...>. Match the return type AND each parameter type
-            // structurally so overloads that differ ONLY by the selector's return type stay distinguishable — e.g.
-            // `sumOf`'s Int/Long/Double/UInt/ULong family. A suspend fn never exact-matches (it renders no delegate
-            // slot here) -> false, mirroring the pre-#48 `sfunc:` fall-through.
-            case DotKt.Bir.TypeNode.Fn { Suspend: false } fn:
-            {
-                var dparams = fn.DelegateParams;
-                var retVoid = fn.Ret is DotKt.Bir.TypeNode.Fqn { Args: null, Name: "void" or "System.Void" };
-                var expectedNs = fn.Clr switch
-                {
-                    "System.Action" or "System.Func" => "System",
-                    "DotKt.Runtime.CompilerServices.KAction" or "DotKt.Runtime.CompilerServices.KFunc"
-                        => "DotKt.Runtime.CompilerServices",
-                    _ => null,
-                };
-                var expectedName = fn.Clr switch
-                {
-                    "System.Action" => "Action",
-                    "System.Func" => "Func",
-                    "DotKt.Runtime.CompilerServices.KAction" => "KAction",
-                    "DotKt.Runtime.CompilerServices.KFunc" => "KFunc",
-                    _ => null,
-                };
-                if (expectedName == null) return false;
-                if (!p.IsGenericType)
-                    return retVoid && dparams.Length == 0
-                        && expectedNs == "System" && expectedName == "Action"
-                        // member-lookup-residual: a TYPE-shape predicate, not a member lookup
-                        && p.Namespace == "System" && p.Name == "Action";
-                Type delegateDef;
-                try { delegateDef = p.GetGenericTypeDefinition(); } catch { return false; }
-                if (delegateDef.Namespace != expectedNs
-                    || !delegateDef.Name.StartsWith(expectedName + "`", StringComparison.Ordinal))
-                    return false;
-                var gargs = p.GetGenericArguments();
-                if (retVoid)
-                {
-                    if (expectedName is not ("Action" or "KAction") || gargs.Length != dparams.Length) return false;
-                    for (var i = 0; i < dparams.Length; i++)
-                        if (!Matches(dparams[i], gargs[i])) return false;
-                    return true;
-                }
-                if (expectedName is not ("Func" or "KFunc") || gargs.Length != dparams.Length + 1) return false;
-                for (var i = 0; i < dparams.Length; i++)
-                    if (!Matches(dparams[i], gargs[i])) return false;
-                return Matches(fn.Ret, gargs[gargs.Length - 1]);
-            }
-            default:
-                return false;
-        }
-    }
-
-    // Combined structural match: a node with NO unbound type variable (and no suspend fn) that MapType can fully resolve
-    // must EQUAL the candidate's type exactly; anything open falls to the structural shape match. Used to recurse into a
-    // constructed-generic type-argument or a func's ret/param slot, so a concrete inner node (a func's Int-vs-Double
-    // return, `IEnumerable[Double]` vs `[Tv]`) stays discriminating instead of collapsing onto the loose shape.
-    bool Matches(DotKt.Bir.TypeNode t, Type p)
-    {
-        // A node mentioning a type variable is inherently OPEN — compare by SHAPE (MapType would resolve a `Tv` to a
-        // placeholder that never ReferenceEquals the candidate's actual generic parameter, wrongly rejecting the right
-        // overload). A suspend fn likewise routes to the structural path (-> false). Only a fully-concrete node uses MapType.
-        if (!MentionsOpen(t))
-        {
-            Type want; try { want = MapType(t); } catch { want = null; }
-            if (want != null) return want == p;
-        }
-        return MatchesOpen(t, p);
-    }
-
-    // True iff the node carries a type variable or a suspend function type anywhere — the "open, compare structurally"
-    // predicate (the structured successor of the old `tok.Contains("gp:")` test, plus the suspend-fn exclusion).
-    static bool MentionsOpen(DotKt.Bir.TypeNode t) => t switch
-    {
-        DotKt.Bir.TypeNode.Tv => true,
-        DotKt.Bir.TypeNode.Fn { Suspend: true } => true,
-        DotKt.Bir.TypeNode.Fn fn => MentionsOpen(fn.Ret) || fn.DelegateParams.Any(MentionsOpen),
-        DotKt.Bir.TypeNode.FnPtr pointer => MentionsOpen(pointer.Ret) || pointer.Params.Any(MentionsOpen),
-        DotKt.Bir.TypeNode.Mod modifier => MentionsOpen(modifier.M) || MentionsOpen(modifier.Of),
-        DotKt.Bir.TypeNode.Ptr pointer => MentionsOpen(pointer.Of),
-        DotKt.Bir.TypeNode.Fqn { Args: { } fa } => fa.Any(MentionsOpen),
-        DotKt.Bir.TypeNode.Nullable n => MentionsOpen(n.Of),
-        DotKt.Bir.TypeNode.Oblivious ob => MentionsOpen(ob.Of),
-        DotKt.Bir.TypeNode.Array a => MentionsOpen(a.Elem),
-        DotKt.Bir.TypeNode.ByRef b => MentionsOpen(b.Of),
-        _ => false,
-    };
-
     // Resolve an owner-less static call/delegate target ONLY through its producer-carried file-class identity.
     // A missing/misspelled hint is a malformed CIR contract: never fall back to a module-wide first name match,
     // which can silently bind a same-simple-name top-level function from another file/package (#204).
@@ -988,8 +859,7 @@ sealed partial class Emitter
         // SlotName/FindMethod resolves the member on the open `Owner`1` definition; the later generic-static fallback
         // then canonicalizes it to `Owner<object>`, losing the caller's enclosing T and producing invalid IL.
         // The local linker anchors the MethodBuilder directly on the exact owner construction.
-        return LinkLocalMethod(ownerNode, name, out _, sig, methodArity, declarationReturn)
-            ?? throw new NotSupportedException($"{kind} target '{owner}.{name}' was not found through calleeOwner");
+        return LinkLocalMethod(ownerNode, name, out _, sig, methodArity, declarationReturn);
     }
 
     bool MatchesDeclarationReturn(TypeInfo owner, MethodBuilder method, DotKt.Bir.TypeNode declarationReturn) =>

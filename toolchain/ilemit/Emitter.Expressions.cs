@@ -163,7 +163,7 @@ sealed partial class Emitter
                 // member into a runtime name lookup, which is not a call identity at all.
                 if (e.MemberRef.IsPresent)
                 {
-                    m0 = RequiredRef<MethodInfo>(e.MemberRef.Value, "method");
+                    m0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method");
                     rt = m0.ReturnType;
                 }
                 else m0 = LinkLocalMethod(e.OwnerType, e.Method, out rt, cisig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
@@ -205,7 +205,7 @@ sealed partial class Emitter
                 MethodInfo mi0;
                 if (e.MemberRef.IsPresent)
                 {
-                    mi0 = RequiredRef<MethodInfo>(e.MemberRef.Value, "an external constrained-call interface slot");
+                    mi0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "an external constrained-call interface slot");
                     declaredReturn = ReturnTypeOf(mi0);
                 }
                 else mi0 = LinkLocalMethod(ifaceNode, e.Method,
@@ -242,7 +242,7 @@ sealed partial class Emitter
                 // candidate set abort before the answer that was already resolved could be read. A member of THIS
                 // compilation carries no reference, and the search below still answers for it.
                 var arity = MethodTypeArguments(e.TypeArgs).Length;
-                var resolved = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
+                var resolved = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
                     : e.Owner.HasValue ? LinkLocalMethod(e.Owner.Value, name, out _, csig, arity, e.CalleeRet.OrDefault())
                     : FindCalleeOwnedStatic(e.CalleeOwner.OrDefault(), "callStatic", name, csig, arity, e.CalleeRet.OrDefault());
                 var mb = ApplyTypeArgs(resolved, MethodTypeArguments(e.TypeArgs), out var srt, out var sps);
@@ -678,7 +678,7 @@ sealed partial class Emitter
                 // lifted __lambda/__ctorref/__mref targets carry their synthesizing file class too; no global fallback.
                 var dname = e.Method;
                 var dsig = CallSignature(e.CalleeParams, e.Sig);
-                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
+                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
                     : FindCalleeOwnedStatic(e.CalleeOwner, "newDelegate", dname, dsig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 // A GENERIC lifted lambda (e.g. the comparator inside a generic `sort<T>`) MUST be instantiated with its
                 // typeArgs before Ldftn -- loading the open generic-method-DEFINITION's ftn throws "the method itself or
@@ -693,17 +693,14 @@ sealed partial class Emitter
             }
             case CirBoundDelegate e:
             {
-                // `obj::method` -> a delegate bound to the receiver. The carried declaration `sig` selects the exact
-                // overload within ownerType (#203). ldvirtftn needs the object twice (dup); a
-                // final method uses ldftn (the target stays on the stack as the delegate's first ctor arg).
+                // Match the full physical owner, not just the name: a local
+                // namesake cannot stand in for the selected external callee.
                 var ft = MapType(e.FuncType);
                 var boundName = e.Method;
-                var boundOwnerNode = e.OwnerType;
-                var boundOwner = SlotName(boundOwnerNode);
-                if (SlotName(e.CalleeOwner) is not string bcoName || bcoName != boundOwner)
-                    throw new NotSupportedException($"newBoundDelegate target '{boundOwner}.{boundName}' is missing or mismatches required calleeOwner");
-                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
-                    : LinkLocalMethod(boundOwnerNode, boundName, out _, CallSignature(e.CalleeParams, e.Sig),
+                if (e.CalleeOwner is not TypeNode.Fqn callee || callee != e.OwnerType)
+                    throw new NotSupportedException($"newBoundDelegate target '{SlotName(e.OwnerType)}.{boundName}' is missing or mismatches required calleeOwner");
+                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
+                    : LinkLocalMethod(callee, boundName, out _, CallSignature(e.CalleeParams, e.Sig),
                         MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 MethodInfo boundTarget = e.TypeArgs.IsPresent
                     && e.TypeArgs.Value.Length > 0 && mb.IsGenericMethodDefinition
