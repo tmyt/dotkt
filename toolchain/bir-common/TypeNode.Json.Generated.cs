@@ -75,6 +75,11 @@ public abstract partial record TypeNode
                     writer.WritePropertyName("kotlinAssembly");
                     writer.WriteStringValue(value_kotlinAssembly);
                 }
+                if ((node.ProducerRelative) is { } value_producerRelative)
+                {
+                    writer.WritePropertyName("producerRelative");
+                    writer.WriteBooleanValue(value_producerRelative);
+                }
                 writer.WriteEndObject();
                 break;
             }
@@ -259,6 +264,7 @@ public abstract partial record TypeNode
         SourceClassifier? value_classifier = null;
         string? value_assembly = null;
         string? value_kotlinAssembly = null;
+        bool? value_producerRelative = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             RequireToken(reader, JsonTokenType.PropertyName);
@@ -281,11 +287,14 @@ public abstract partial record TypeNode
                 case "kotlinAssembly":
                     value_kotlinAssembly = reader.GetString();
                     break;
+                case "producerRelative":
+                    value_producerRelative = reader.GetBoolean();
+                    break;
                 default: reader.Skip(); break;
             }
         }
         RequireToken(reader, JsonTokenType.EndObject);
-        return new Fqn(value_name ?? throw new FormatException(), value_args) { Classifier = value_classifier, Assembly = value_assembly, KotlinAssembly = value_kotlinAssembly };
+        return new Fqn(value_name ?? throw new FormatException(), value_args) { Classifier = value_classifier, Assembly = value_assembly, KotlinAssembly = value_kotlinAssembly, ProducerRelative = value_producerRelative };
     }
 
     private static Tv ReadTvJson(ref Utf8JsonReader reader)
