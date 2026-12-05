@@ -13,7 +13,11 @@ static partial class KotlinOverrideSlotBridge
             || !AliasVarianceRepresentation.RequiresErasure(source, refs)) return null;
         var bound = BirTypeLowering.LowerPhysicalType(source, refs.Aliases, isValue, refs.PhysicalTypeNames,
             typeArg: false, nullableFrames: refs.NullableTypeFrames);
-        return ClrMemberResolution.SameInterfaceSlotType(bound, required) ? cursor : null;
+        // The selected MethodDef states a scoped native return. The Kotlin
+        // alias can supply the same TypeDef without a scope on its lowered
+        // spelling. Compare the definitions, not those two spellings.
+        return ClrMemberResolution.MethodImplComparisonType(bound, refs)
+            == ClrMemberResolution.MethodImplComparisonType(required, refs) ? cursor : null;
     }
 
     internal static BirFunctionDeclaration BuildBridgeSource(IBirTypeDeclaration owner,

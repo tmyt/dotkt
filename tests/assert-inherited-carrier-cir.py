@@ -44,7 +44,8 @@ elif lane == "consumer":
     }
 elif lane == "interop":
     required = {"ClrInheritedCarrierTask$star": [
-        fqn("InheritedCarrierInterop.IValue`1", "System.String"), fqn("InheritedCarrierInterop.IStamp")
+        {**fqn("InheritedCarrierInterop.IValue`1", "System.String"), "assembly": "InteropProducer"},
+        {**fqn("InheritedCarrierInterop.IStamp"), "assembly": "InteropProducer"},
     ]}
 else:
     raise AssertionError(f"unknown fixture lane: {lane}")

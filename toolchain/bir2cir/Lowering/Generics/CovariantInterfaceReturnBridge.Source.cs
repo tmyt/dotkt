@@ -216,7 +216,7 @@ static partial class CovariantInterfaceReturnBridge
                         isValue, refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames)).ToArray();
                     if (!ClrMemberResolution.TryResolveAliasedInterfaceSlotByShape(null, refs, descriptorOwner, descriptorMember, arity,
                             comparable, declarationParameters == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                                declarationParameters, physicalArguments), out descriptorOwner, out descriptorMember,
+                                declarationParameters, physicalArguments, refs.WitnessConstraintKey), out descriptorOwner, out descriptorMember,
                             out slotParameters, out slotReturn)) continue;
                     var referenceReturn = SupertypeGraph.SubstOwnerTvs(declaration.PhysicalReturn, physicalArguments);
                     if (!BirTypeLowering.SamePhysicalSlotType(referenceReturn, slotReturn, refs.Aliases, isValue,

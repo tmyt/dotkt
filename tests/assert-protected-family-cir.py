@@ -40,7 +40,8 @@ if mode == "fields":
         require(field.get("member") != "accessor" and "accessor" not in field, "Field reclassified as a property")
 elif mode == "native":
     owner = "ProtectedFamilySignature.Base`1"
-    token = {"t": "fqn", "name": owner + "+Token", "args": [{"t": "tv", "scope": "type", "i": 0}]}
+    token = {"t": "fqn", "name": owner + "+Token", "args": [{"t": "tv", "scope": "type", "i": 0}],
+             "assembly": "InteropProducer"}
     members = [node["memberRef"] for node in walk(document) if isinstance(node.get("memberRef"), dict)
                and node["memberRef"].get("declaringType", {}).get("name") == owner]
     require(any(member.get("name") == "MakeToken" and member.get("returnType") == token for member in members),

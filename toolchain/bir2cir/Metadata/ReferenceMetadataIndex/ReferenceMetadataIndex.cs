@@ -1512,23 +1512,25 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // The static counterpart of kotlinCollectionStorageMatches. Reflection supplies the exact
     // constructed interface identities, including substitutions through foreign base classes.
     // A Kotlin subclass must not turn an inherited alias's storage into a permanent nominal marker.
-    public bool HasIndependentForeignCollectionFace(TypeNode.Fqn owner, string name, int arity = 0)
+    internal Type CoreCollectionType(string metadataName) => _universe.CoreType(metadataName);
+
+    internal (HashSet<Type> All, HashSet<Type> Independent)? ForeignCollectionFaces(TypeNode.Fqn owner)
     {
-        var type = ResolveNetType(owner)
-            ?? throw new InvalidOperationException($"missing reflected foreign collection owner '{owner.Name}'");
+        if (ResolveNetType(owner) is not { } type || ReferenceMetadataReader.IsDotKtEmittedAssembly(type.Assembly))
+            return null;
+        static Type Definition(Type face) => face.IsGenericType ? face.GetGenericTypeDefinition() : face;
         var storageDefinitions = KotlinMapStorageDefinitions();
+        var storageTypes = storageDefinitions.Select(name => _universe.CoreType(name)
+            ?? _universe.ResolveType(name, 0, throwOnAmbiguity: false)).ToHashSet();
         var storageFaces = new HashSet<Type>();
         for (var current = type; current != null; current = current.BaseType)
         {
-            var definition = current.IsGenericType ? current.GetGenericTypeDefinition() : current;
-            if (!storageDefinitions.Contains(ExactPhysicalMetadataName(definition))) continue;
+            if (!storageTypes.Contains(Definition(current))) continue;
             storageFaces.UnionWith(current.GetInterfaces());
             break;
         }
-        return type.GetInterfaces().Append(type).Any(face =>
-            BareOwnerFqn(ExactPhysicalMetadataName(face.IsGenericType ? face.GetGenericTypeDefinition() : face)) == name
-            && (face.IsGenericType ? face.GetGenericArguments().Length : 0) == arity
-            && !storageFaces.Contains(face));
+        var faces = type.GetInterfaces().Append(type).ToArray();
+        return (faces.Select(Definition).ToHashSet(), faces.Where(face => !storageFaces.Contains(face)).Select(Definition).ToHashSet());
     }
 
     // Compare TypeDefs in this compile set: a user-defined interface can have the same

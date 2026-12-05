@@ -105,9 +105,13 @@ static partial class ClrMemberResolution
     internal static TypeNode MethodImplComparisonType(TypeNode type, ReferenceMetadataIndex ownerIndex) =>
         PhysicalSlotIdentityKey(type, ownerIndex);
 
-    static TypeNode PhysicalSlotIdentityKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool eraseOblivious = false)
+    internal static TypeNode SelectedPhysicalSlotKey(TypeNode type, ReferenceMetadataIndex ownerIndex) =>
+        PhysicalSlotIdentityKey(type, ownerIndex, preserveUnresolvedName: true);
+
+    static TypeNode PhysicalSlotIdentityKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool eraseOblivious = false,
+        bool preserveUnresolvedName = false)
     {
-        TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious);
+        TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious, preserveUnresolvedName);
 
         TypeNode.Fqn Nominal(TypeNode.Fqn head)
         {
@@ -116,7 +120,8 @@ static partial class ClrMemberResolution
                 return new TypeNode.Fqn(ClrDeclarationMatching.PhysicalTypeName(definition), args) {
                     Assembly = ownerIndex.IsCoreSignaturePrimitive(definition) ? null : definition.Assembly.GetName().Name,
                 };
-            if (head.DeclarationAssembly != null) return head with { Args = args, Classifier = null };
+            if (head.DeclarationAssembly != null || preserveUnresolvedName)
+                return head with { Args = args, Classifier = null };
             return new TypeNode.Fqn(ownerIndex?.HierarchyComparisonName(head.Name, args?.Length ?? 0)
                 ?? ReferenceMetadataIndex.BareOwnerFqn(head.Name).Replace('+', '.'), args);
         }

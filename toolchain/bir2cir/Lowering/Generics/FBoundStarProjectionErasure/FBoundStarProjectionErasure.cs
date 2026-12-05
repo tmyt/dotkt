@@ -1021,8 +1021,9 @@ static partial class FBoundStarProjectionErasure
             => new TypeNode.Fqn("kotlin.Any"),
         TypeNode.Fn fn when ContainsOwnerTv(fn)
             => new TypeNode.Fqn("kotlin.Any"),
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(
-            f.Name, args.Select(a => EraseOwnerTv(a, owners, refs)).ToArray()),
+        TypeNode.Fqn { Args: { } args } f => f with {
+            Args = args.Select(a => EraseOwnerTv(a, owners, refs)).ToArray(),
+        },
         TypeNode.Nullable n => new TypeNode.Nullable(EraseOwnerTv(n.Of, owners, refs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(EraseOwnerTv(o.Of, owners, refs)),
         TypeNode.Array a => new TypeNode.Array(EraseOwnerTv(a.Elem, owners, refs)),

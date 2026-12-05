@@ -126,18 +126,27 @@ static partial class FBoundStarProjectionErasure
             // its Kotlin interface through its declaration's existing carrier.
             TypeNode ProjectInterface(TypeNode type)
             {
-                if (type is not TypeNode.Fqn { Args: { } args } face ||
-                    !carriers.LocalOwners.TryGetValue(face.Name, out var erased) &&
-                    !references.TryExistentialPhysicalOwner(face.Name, out erased)) return type;
-                var formal = declarations[face.Name].FirstOrDefault().type is { } local
-                    ? TypeParameterFrame.Declarations(local).ToArray()
-                    : references.PhysicalOwnerTypeParametersInPhysicalFrame(face.Name);
+                if (type is not TypeNode.Fqn { Args: { } args } face) return type;
+                TypeNode.Fqn erased;
+                BirTypeParameter[] formal;
+                if (face.DeclarationAssembly == null && declarations[face.Name].FirstOrDefault().type is { } local)
+                {
+                    if (!carriers.LocalOwners.TryGetValue(face.Name, out var localCarrier)) return type;
+                    erased = new TypeNode.Fqn(localCarrier);
+                    formal = TypeParameterFrame.Declarations(local).ToArray();
+                }
+                else
+                {
+                    if (!references.TryReferenceExistentialCarrier(face, out erased)) return type;
+                    formal = references.SelectedOwnerTypeParametersInPhysicalFrame(face);
+                }
                 if (formal == null || formal.Length != args.Length) return type;
                 for (var i = 0; i < args.Length; i++)
                     if (args[i] is TypeNode.Tv { Scope: "type" } actual &&
-                        formal[i].Constraints.OrEmpty().Any(constraint => plan.Slots.Any(s => s.OwnerIndex == actual.I &&
-                            s.Bound.Equals(SupertypeGraph.SubstOwnerTvs(constraint, args)))))
-                        return new TypeNode.Fqn(erased);
+                        formal[i].Constraints.OrEmpty().Any(constraint => plan.Slots.Any(slot => slot.OwnerIndex == actual.I &&
+                            references.WitnessConstraintKey(slot.Bound) ==
+                            references.WitnessConstraintKey(SupertypeGraph.SubstOwnerTvs(constraint, args)))))
+                        return erased;
                 return type;
             }
             storage.Interfaces = storage.Interfaces.OrEmpty().Select(ProjectInterface).DistinctBy(SupertypeGraph.TypeKey).ToArray();

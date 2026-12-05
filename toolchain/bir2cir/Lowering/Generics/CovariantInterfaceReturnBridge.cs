@@ -12,17 +12,15 @@ static partial class CovariantInterfaceReturnBridge
     internal static string DescriptorKey(TypeNode.Fqn descriptorOwner, string descriptorMember, int methodArity,
         IEnumerable<TypeNode> slotParams, TypeNode slotRet, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
     {
-        var ownerName = refs.ExactReflectedOwner(descriptorOwner.Name, descriptorOwner.Args?.Length ?? 0);
-        var ownerArgs = descriptorOwner.Args == null ? "" : "<" + string.Join(",", descriptorOwner.Args.Select(type =>
-            ReferencedPhysicalTypeKey(type, refs, isValue))) + ">";
-        return ownerName + ownerArgs + "::" + descriptorMember + "`" + methodArity + "("
+        return ReferencedPhysicalTypeKey(descriptorOwner, refs, isValue) + "::" + descriptorMember + "`" + methodArity + "("
             + string.Join(",", slotParams.Select(type => ReferencedPhysicalTypeKey(type, refs, isValue))) + ")->"
             + ReferencedPhysicalTypeKey(slotRet, refs, isValue);
     }
 
     static string ReferencedPhysicalTypeKey(TypeNode type, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
-        => TypeKey(BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue, refs.PhysicalTypeNames,
-            typeArg: false, nullableFrames: refs.NullableTypeFrames));
+        => TypeKey(ClrMemberResolution.SelectedPhysicalSlotKey(
+            BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue, refs.PhysicalTypeNames,
+                typeArg: false, nullableFrames: refs.NullableTypeFrames), refs));
 
     static bool ParametersEqual(IReadOnlyList<TypeNode> implementation, IReadOnlyList<TypeNode> slots, TypeNode[] ownerArgs)
     {

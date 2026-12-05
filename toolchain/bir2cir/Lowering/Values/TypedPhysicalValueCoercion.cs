@@ -1433,7 +1433,9 @@ static partial class TypedPhysicalValueCoercion
                 BirNativeInstance value => value.Type.OrDefault(),
                 BirPropertyGet value => value.Type.OrDefault(),
                 BirPropertySet value => value.Type.OrDefault(),
-                _ => member.DeclaringType.OrDefault(),
+                _ => member.DeclaringType.OrDefault() is TypeNode.Fqn declaring
+                    && member.Assembly.OrDefault() is { Length: > 0 } assembly
+                    ? declaring with { Assembly = assembly } : member.DeclaringType.OrDefault(),
             };
             if (target != null) SetReceiver(node, CoerceExpression(receiver, target, scope, index));
         }
@@ -1845,7 +1847,7 @@ static partial class TypedPhysicalValueCoercion
             methods.Add(new BirFunctionDeclaration { Name = "boundReceiver" + methods.Count,
                 Params = new[] { new BirParameter { Name = "receiver", Type = receiverType } }, Ret = Void,
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = Field(bound) } } });
-            delegateReceivers.Add((Graph(bound), receiver, declaringType));
+            delegateReceivers.Add((Graph(bound), receiver, ((TypeNode.Fqn)declaringType) with { Assembly = "Probe" }));
         }
         var root = new BirFileDeclaration { FileClass = "PhysicalValues", Methods = methods.ToArray() };
         ApplyAll(null, new PhysicalDelegateDeclarations(), null, new[] { root }, () => new BirConstant { Type = new TypeNode.Fqn("kotlin.Unit"), Value = new BirLiteral.NullLiteral() }, _ => false);

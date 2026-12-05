@@ -99,7 +99,7 @@ static partial class ClrMemberResolution
             .Where(descriptor => descriptor.Owner.OrDefault() is TypeNode.Fqn)
             .Select(descriptor => (Owner: (TypeNode.Fqn)descriptor.Owner.Value, Descriptor: descriptor)).ToArray();
         if (descriptors.Length == 0) return;
-        var slotSets = new Dictionary<string, BirInterfaceSlotSet>(StringComparer.Ordinal);
+        var slotSets = new Dictionary<TypeNode, (BirInterfaceSlotSet Set, HashSet<(Module, int)> Slots)>();
         var owners = new List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)>();
         var slotComparer = new InterfaceSlotTypeComparer(refs);
         foreach (var group in descriptors.GroupBy(entry => SupertypeGraph.TypeKey(entry.Owner), StringComparer.Ordinal))
@@ -139,11 +139,13 @@ static partial class ClrMemberResolution
                     && slotComparer.Equals(candidate.Return, result)).ToList();
                 if (descriptor.TypeParams.HasValue)
                 {
-                    var shape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(descriptor.TypeParams.Value, Array.Empty<TypeNode>());
+                    var shape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(descriptor.TypeParams.Value,
+                        Array.Empty<TypeNode>(), refs.WitnessConstraintKey);
                     candidates = candidates.Where(candidate => {
                         var declared = candidate.Method.GetGenericArguments()
                             .Select(gp => ReferenceMetadataReader.GenericParamDeclaration(gp, native: !refs.HasDotKtOwner(iface.Name))).ToArray();
-                        return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments) == shape;
+                        return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
+                            refs.WitnessConstraintKey) == shape;
                     }).ToList();
                 }
                 var declarations = ConstructedInterfaceWinners(candidates, refs);
@@ -171,23 +173,27 @@ static partial class ClrMemberResolution
                 declaringOwner = declaringOwner with { Assembly = assembly };
                 descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
                 owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
-                var setKey = assembly + "::" + SupertypeGraph.TypeKey(declaringOwner);
-                if (!slotSets.TryGetValue(setKey, out var set))
+                // Different paths can carry scoped and unscoped spellings of
+                // the same constructed interface. Assemble one table for the
+                // exact physical TypeSpec, without merging namesake TypeDefs.
+                var setKey = PhysicalSlotIdentityKey(declaringOwner, refs, eraseOblivious: true);
+                if (!slotSets.TryGetValue(setKey, out var slotSet))
                 {
-                    set = new BirInterfaceSlotSet { Owner = BirGraphValue.CopyType(declaringOwner), Assembly = assembly,
-                        Slots = Array.Empty<BirMemberReference>() };
-                    slotSets.Add(setKey, set);
+                    slotSet = (new BirInterfaceSlotSet {
+                        Owner = BirGraphValue.CopyType(declaringOwner), Assembly = assembly,
+                        Slots = Array.Empty<BirMemberReference>(),
+                    }, new());
+                    slotSets.Add(setKey, slotSet);
                 }
-                var slot = BirMemberReference.FromPhysical(selected.Reference);
-                if (!set.Slots.Value.Any(existing => existing.StructurallyEquals(slot)))
-                    set.Slots = set.Slots.Value.Append(slot).ToArray();
+                if (slotSet.Slots.Add((selected.Method.Module, selected.Method.MetadataToken)))
+                    slotSet.Set.Slots = slotSet.Set.Slots.Value.Append(BirMemberReference.FromPhysical(selected.Reference)).ToArray();
             }
         }
         // Normalize to exact declarations before deduplication: mixed Kotlin/CLR
         // spellings such as int/System.Int32 must not be guessed equivalent early.
         DeduplicateResolvedInterfaceDescriptors(methods);
         DeclareReimplementedInterfaces(type, owners, definitions, refs, makeInheritedEdge);
-        if (slotSets.Count != 0) SetInterfaceSlotSets(type, slotSets.Values.ToArray());
+        if (slotSets.Count != 0) SetInterfaceSlotSets(type, slotSets.Values.Select(value => value.Set).ToArray());
     }
 
     // Preserve the old physical comparison policy AND the defining identity of
