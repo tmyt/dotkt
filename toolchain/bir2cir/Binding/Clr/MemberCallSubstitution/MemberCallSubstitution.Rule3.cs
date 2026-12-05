@@ -65,7 +65,7 @@ static partial class MemberCallSubstitution
         var helper = new TypeNode.Fqn(ReferenceMetadataIndex.HelperTypeName(ownerName));
         var needsRuntimeTarget = projected && !opaqueReceiver;
         MemberRefNode reference = null;
-        if (needsRuntimeTarget && sourceIdentity != null && !local)
+        if (sourceIdentity != null && !local)
         {
             var selected = refs.SelectedPhysicalAliasHelper(sourceIdentity, helper);
             reference = ClrMemberReferences.MemberRefOf(refs, null, selected, MemberRefNode.Kinds.Method,
