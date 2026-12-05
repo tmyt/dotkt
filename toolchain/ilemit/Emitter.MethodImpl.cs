@@ -8,8 +8,7 @@ sealed partial class Emitter
     void WireInterfaceMethodImpls(TypeInfo type)
     {
         _curTypeParams = EffectiveTps(type);
-        Dictionary<MemberRefNode, MethodBuilder> externalSlots = null;
-        Dictionary<(TypeNode Owner, MethodInfo Declaration), MethodBuilder> localSlots = null;
+        Dictionary<MethodInfo, List<(Type Owner, MethodBuilder Body)>> slots = null;
         foreach (var method in type.Def.DeclaredMethods)
         {
             if (!method.ClrInterfaceImpls.HasValue) continue;
@@ -23,7 +22,11 @@ sealed partial class Emitter
                 {
                     if (impl.Owner is not TypeNode.Fqn owner)
                         throw new InvalidOperationException("ilemit: interface MethodImpl owner must be an FQN");
+                    if (DeclaredMethodArity(method) != impl.Arity || method.Static)
+                        throw new InvalidOperationException($"ilemit: interface MethodImpl body '{type.TB}.{name}' has a different arity or calling convention");
+                    MethodInfo definition;
                     MethodInfo declaration;
+                    var closed = InterfaceOwnerType(owner, out _);
                     if (impl.MemberRef.HasValue)
                     {
                         // Exactly the reference attached to this implementing MethodDef, with its open signature
@@ -31,23 +34,25 @@ sealed partial class Emitter
                         var reference = impl.MemberRef.Value;
                         if (reference.Kind != MemberRefNode.Kinds.Method || reference.Name != impl.Member
                             || reference.GenericArity != impl.Arity || reference.DeclaringType is not TypeNode.Fqn referencedOwner
-                            || owner != (referencedOwner with { Assembly = reference.Assembly }))
+                            || !SlotParamMatches(closed, InterfaceOwnerType(referencedOwner with { Assembly = reference.Assembly }, out _)))
                             throw new InvalidOperationException($"ilemit: interface MethodImpl disagrees with its selected reference: {reference.Describe()}");
-                        if (!OneBody(externalSlots ??= new(), reference, body)) continue;
-                        declaration = RequiredRef<MethodInfo>(reference, "an external interface MethodImpl");
-                        if (!UnwrapSignatureView(declaration).DeclaringType.IsInterface || declaration.IsStatic)
+                        definition = (MethodInfo)ResolveMemberRef(reference);
+                        if (!definition.DeclaringType.IsInterface || definition.IsStatic)
                             throw new InvalidOperationException($"ilemit: interface MethodImpl target is not an interface instance method: {reference.Describe()}");
-                        var parameters = ParametersOf(declaration).Select(parameter => parameter.ParameterType).ToArray();
-                        if (!_mparams.TryGetValue(body, out var bodyParameters) || parameters.Length != bodyParameters.Length
-                            || !bodyParameters.Zip(parameters, SlotParamMatches).All(equal => equal)
-                            || !SlotParamMatches(body.ReturnType, ReturnTypeOf(declaration)))
+                        // The exact reference has already been checked against the open MethodDef. Use its CIR
+                        // signature to validate the closed slot without the lossy reflection function-pointer view.
+                        var parameters = (reference.ParameterTypes ?? []).Select(t => MapSignatureSlot(SubstTv(t, referencedOwner.Args))).ToArray();
+                        var result = MapSignatureSlot(SubstTv(reference.ReturnType, referencedOwner.Args));
+                        if (!MatchSlots(parameters, impl.Params.Select(MapSignatureSlot).ToArray()) || !MatchSlot(result, MapSignatureSlot(impl.Ret)))
+                            throw new InvalidOperationException($"ilemit: interface MethodImpl closed signature disagrees with {reference.Describe()}");
+                        if (!MatchBody(body, parameters, result))
                             throw new InvalidOperationException($"ilemit: interface MethodImpl body '{type.TB}.{name}' does not match {reference.Describe()}");
+                        declaration = (MethodInfo)Sanction(AnchorOnUseSite(definition, reference));
                     }
                     else
                     {
                         if (EmittedMemberOwner(owner) is not { IsInterface: true } local)
                             throw new InvalidOperationException($"ilemit: external interface MethodImpl '{owner.Name}.{impl.Member}' has no selected reference");
-                        var closed = InterfaceOwnerType(owner, out _);
                         var candidates = local.Def.DeclaredMethods.Where(slot =>
                             !slot.Static && !slot.ClrInterfaceSlotBridge.OrDefault() && slot.Name == impl.Member
                             && DeclaredMethodArity(slot) == impl.Arity
@@ -57,20 +62,33 @@ sealed partial class Emitter
                         if (candidates.Length != 1 || !local.MethodsBySig.TryGetValue(
                                 DefinitionSigKey(impl.Member, candidates[0]), out var selected))
                             throw new InvalidOperationException($"ilemit: local interface MethodImpl '{owner.Name}.{impl.Member}' has no unique stated declaration");
-                        if (!OneBody(localSlots ??= new(), (owner, selected), body)) continue;
+                        definition = selected;
                         declaration = owner.Args is { Length: > 0 } ? AnchorMethod(closed, selected) : selected;
                     }
+                    slots ??= new();
+                    if (!slots.TryGetValue(definition, out var applications)) slots[definition] = applications = [];
+                    var prior = applications.FindIndex(application => SlotParamMatches(application.Owner, closed));
+                    if (prior >= 0)
+                    {
+                        if (ReferenceEquals(applications[prior].Body, body)) continue;
+                        throw new InvalidOperationException($"ilemit: distinct bodies implement the same interface MethodImpl {definition} on '{type.TB}'");
+                    }
+                    applications.Add((closed, body));
                     WireMethodOverride(type.TB, body, declaration);
                 }
             }
             finally { _curMethodParams = null; }
         }
 
-        bool OneBody<TKey>(Dictionary<TKey, MethodBuilder> slots, TKey key, MethodBuilder body)
-        {
-            if (slots.TryAdd(key, body)) return true;
-            if (ReferenceEquals(slots[key], body)) return false;
-            throw new InvalidOperationException($"ilemit: distinct bodies implement the same interface MethodImpl {key} on '{type.TB}'");
-        }
+        bool MatchSlot(DeclaredSignatureSlot left, DeclaredSignatureSlot right) => SlotParamMatches(left.Type, right.Type)
+            && left.Required.SequenceEqual(right.Required) && left.Optional.SequenceEqual(right.Optional);
+        bool MatchSlots(DeclaredSignatureSlot[] left, DeclaredSignatureSlot[] right) => left.Length == right.Length
+            && left.Zip(right, MatchSlot).All(equal => equal);
+        bool MatchBody(MethodBuilder body, DeclaredSignatureSlot[] parameters, DeclaredSignatureSlot result) =>
+            _declaredMethodSignatures.TryGetValue(body, out var signature)
+                ? MatchSlots(parameters, signature.Parameters) && MatchSlot(result, signature.Return)
+                : _mparams.TryGetValue(body, out var plain) && parameters.Length == plain.Length
+                    && parameters.Zip(plain, (slot, actual) => !slot.HasModifiers && SlotParamMatches(slot.Type, actual)).All(equal => equal)
+                    && !result.HasModifiers && SlotParamMatches(result.Type, body.ReturnType);
     }
 }

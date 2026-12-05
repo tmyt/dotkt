@@ -9,7 +9,7 @@ static class ScopedMethodImplProbe
 {
     public static void Run(string emitter, string framework, string template, string output)
     {
-        const string face = "Scoped.ISlot", box = "Scoped.Box`1";
+        const string face = "Scoped.ISlot", box = "Scoped.Box`1", closedFace = "Scoped.IClosed`1";
         Directory.CreateDirectory(output);
         using var target = new MetadataLoadContext(new PathAssemblyResolver(framework.Split(';')), "System.Runtime");
         var core = target.CoreAssembly!;
@@ -20,7 +20,8 @@ static class ScopedMethodImplProbe
         var root = new JsonObject {
             ["fileClass"] = "ScopedMethodImplProbe", ["methods"] = new JsonArray(), ["fields"] = new JsonArray(),
             ["wellKnownRefs"] = known.DeepClone(), ["types"] = new JsonArray(
-                Implements("Direct", "class", 10), Implements("Defaults", "interface", 20),
+                Implements("Direct", "class", 10), Implements("Defaults", "interface", 20), ClosedSlots(),
+                new JsonObject { ["name"] = face, ["kind"] = "interface", ["vis"] = "public", ["methods"] = new JsonArray() },
                 new JsonObject { ["name"] = "FromDefaults", ["kind"] = "class", ["vis"] = "public",
                     ["base"] = Named("System.Object"), ["interfaces"] = new JsonArray(Named("Defaults")),
                     ["methods"] = new JsonArray(), ["ctors"] = new JsonArray(Constructor()) })
@@ -41,9 +42,25 @@ static class ScopedMethodImplProbe
                 }).Order().ToArray();
                 if (!actual.SequenceEqual(scopes)) throw new Exception($"{md.GetString(type.Name)} lost a scoped MethodImpl row");
             }
+            var closed = md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == "ClosedSlots");
+            var constructed = closed.GetMethodImplementations().Select(row =>
+                md.GetMemberReference((MemberReferenceHandle)md.GetMethodImplementation(row).MethodDeclaration)).ToArray();
+            if (constructed.Length != 3 || constructed.Select(r => r.Parent).Distinct().Count() != 3
+                || constructed.Any(r => r.Parent.Kind != HandleKind.TypeSpecification
+                    || !md.GetBlobBytes(r.Signature).SequenceEqual(new byte[] { 0x20, 1, 0x08, 0x13, 0 })))
+                throw new Exception("Constructed MethodImpls must keep three distinct TypeSpecs with the same open (!0) slot signature");
         }
         var providers = paths.Select(Assembly.LoadFrom).ToArray();
         var assembly = Assembly.LoadFrom(assemblyPath);
+        var closedReceiver = Activator.CreateInstance(assembly.GetType("ClosedSlots", true)!)!;
+        var closedDefinition = providers[0].GetType(closedFace, true)!;
+        foreach (var (argument, expected) in providers.Select((provider, index) =>
+                     (provider.GetType(box, true)!.MakeGenericType(typeof(string)), 30 + index)).Append((typeof(string), 32)))
+        {
+            var slot = closedDefinition.MakeGenericType(argument).GetMethod("Read")!;
+            var value = argument == typeof(string) ? "closed" : Activator.CreateInstance(argument);
+            if (!Equals(slot.Invoke(closedReceiver, [value]), expected)) throw new Exception("Wrong constructed interface slot");
+        }
         foreach (var (type, start) in new[] { ("Direct", 10), ("FromDefaults", 20) })
         {
             var receiver = Activator.CreateInstance(assembly.GetType(type, true)!)!;
@@ -66,6 +83,11 @@ static class ScopedMethodImplProbe
         rejected = Emit(wrongBody, "WrongMethodImplBody");
         if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("does not match", StringComparison.Ordinal))
             throw new Exception("A body taking the other assembly's same-named type was accepted: " + rejected.Diagnostic);
+        var wrongDescriptor = root.DeepClone().AsObject();
+        wrongDescriptor["types"]![0]!["methods"]![0]!["clrInterfaceImpls"]![0]!["ret"] = Named("System.String");
+        rejected = Emit(wrongDescriptor, "WrongMethodImplDescriptor");
+        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("closed signature disagrees", StringComparison.Ordinal))
+            throw new Exception("A contradictory closed descriptor was accepted: " + rejected.Diagnostic);
         Console.WriteLine("PASS scoped interface MethodImpls: class and default bodies, generic member signatures, exact PE scopes");
 
         string WriteProvider(string name)
@@ -81,9 +103,56 @@ static class ScopedMethodImplProbe
             var generic = method.DefineGenericParameters("T")[0];
             method.SetSignature(core.GetType("System.Int32", true), null, null, [payload.MakeGenericType(generic)], null, null);
             contract.CreateType();
+            if (name == scopes[0])
+            {
+                var genericContract = module.DefineType(closedFace, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                var value = genericContract.DefineGenericParameters("Value")[0];
+                genericContract.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual
+                    | MethodAttributes.Abstract | MethodAttributes.NewSlot, core.GetType("System.Int32", true), [value]);
+                genericContract.CreateType();
+            }
             var path = Path.Combine(output, name + ".dll");
             provider.Save(path);
             return path;
+        }
+        JsonObject ClosedSlots()
+        {
+            var interfaces = new JsonArray();
+            var methods = new JsonArray();
+            var arguments = scopes.Select(scope => Named(box, scope)).Append(Named("System.String")).ToArray();
+            for (int i = 0; i < scopes.Length; i++) arguments[i]["args"] = new JsonArray(Named("System.String"));
+            foreach (var (argument, index) in arguments.Select((argument, index) => (argument, index)))
+            {
+                var slot = Named(closedFace, scopes[0]);
+                slot["args"] = new JsonArray(argument.DeepClone());
+                interfaces.Add(slot);
+                var body = Body(scopes[0], 30 + index);
+                body.Remove("typeParams");
+                body["params"]![0]!["type"] = argument.DeepClone();
+                var target = slot.DeepClone().AsObject();
+                target.Remove("assembly");
+                var directive = new JsonObject {
+                    ["owner"] = slot.DeepClone(), ["member"] = "Read", ["arity"] = 0,
+                    ["params"] = new JsonArray(argument.DeepClone()), ["ret"] = Named("System.Int32"),
+                    ["memberRef"] = new JsonObject { ["kind"] = "method", ["assembly"] = scopes[0],
+                        ["declaringType"] = target, ["name"] = "Read", ["callingConvention"] = "instance", ["genericArity"] = 0,
+                        ["parameterTypes"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 }),
+                        ["returnType"] = Named("System.Int32") }
+                };
+                var implemented = new JsonArray(directive);
+                if (index == 2)
+                {
+                    var duplicate = directive.DeepClone();
+                    duplicate["owner"]!["args"]![0] = Named("string");
+                    duplicate["memberRef"]!["declaringType"]!["args"]![0] = Named("string");
+                    implemented.Add(duplicate);
+                }
+                body["clrInterfaceImpls"] = implemented;
+                methods.Add(body);
+            }
+            return new JsonObject { ["kind"] = "class", ["name"] = "ClosedSlots", ["vis"] = "public",
+                ["base"] = Named("System.Object"), ["ctors"] = new JsonArray(Constructor()),
+                ["interfaces"] = interfaces, ["methods"] = methods };
         }
 
         JsonObject Constructor() => new() {

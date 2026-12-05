@@ -127,6 +127,7 @@ dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Relea
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/field-links/FieldLinks/FieldLinks.dll"
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release --no-build -- \
     --scoped-methodimpls "$ILEMIT_DLL" "$FRAMEWORK_COMPILE_REFS" "${cir_sources[0]}" "$OUT/scoped-methodimpls"
+python3 "$ROOT/scripts/verify-schema.py" "$OUT/scoped-methodimpls/ScopedMethodImpls.cir.json"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/scoped-methodimpls/ScopedMethodImpls.dll"
 
 # Preserve all physical generic-constraint rows, independently of Kotlin lowering choices.

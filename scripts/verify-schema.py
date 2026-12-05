@@ -827,7 +827,11 @@ class V:
                     external_attribute = (key == "memberRef" and o.get("attrExternal") is True
                                           and isinstance(o.get("attr"), dict) and o["attr"].get("name") == name
                                           and bool(o.get("attrAssembly")) and o["attrAssembly"] == ref.get("assembly"))
-                    if name in local and not external_attribute:
+                    # A MethodImpl carries the same explicitly scoped owner in its directive and reference.
+                    external_interface_slot = (key == "memberRef" and path.rsplit("/", 1)[-1].startswith("clrInterfaceImpls[")
+                                               and isinstance(o.get("owner"), dict) and o["owner"].get("name") == name
+                                               and bool(o["owner"].get("assembly")) and o["owner"]["assembly"] == ref.get("assembly"))
+                    if name in local and not (external_attribute or external_interface_slot):
                         self.err(f, path + "/" + key,
                                  f"{key} names `{name}`, which this compilation emits — a reference scoped to "
                                  f"`{ref.get('assembly')}` would call another assembly's copy of it")
