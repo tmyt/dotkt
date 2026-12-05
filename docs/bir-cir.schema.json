@@ -631,6 +631,8 @@
         "fileClass": { "type": ["string", "null"] }, "recv": { "type": "string" }, "static": { "type": "boolean" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "params": { "type": "array", "items": { "$ref": "#/$defs/birParameter" } },
+        "parameterStorage": { "type": "array", "items": { "$ref": "#/$defs/type" }, "description": "Executable parameter storage types, when different from the source signature used for selection." },
+        "dispatchType": { "$ref": "#/$defs/type", "description": "Exact open declaring type for executable dispatch-receiver storage." },
         "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },
         "lifted": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
@@ -1509,7 +1511,7 @@
     },
     "tFqn": {
       "type": "object",
-      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier", "assembly", "kotlinAssembly"] },
+      "x-dotkt-model": { "name": "Fqn", "csharpInit": ["classifier", "assembly", "kotlinAssembly", "producerRelative"] },
       "description": "A named type — a PURE Kotlin/CLR FQN identity. kotc emits identity ONLY; bir2cir DERIVES the CLR form (primitive opcode / generic construction / referenced-type resolution). Replaces plain-FQN, clr:, clrg:Name[..], @Name, and the primitive shorthand (int/string/void/object/…).",
       "properties": {
         "t":    { "const": "fqn" },
@@ -1517,9 +1519,11 @@
         "args": { "type": "array", "items": { "$ref": "#/$defs/type" }, "description": "generic type arguments; absent = non-generic" },
         "classifier": { "$ref": "#/$defs/sourceClassifier", "description": "Kotlin classifier identity, including a top-level declaration whose binding name differs from its Kotlin name. It does not occur in a physical member signature." },
         "assembly": { "type": "string", "minLength": 1, "description": "Explicit reference scope for the exact metadata name, including arity. BIR carries the selected native declaration scope; CIR carries the physical link scope. Neither is a preference among global matches." },
-        "kotlinAssembly": { "type": "string", "minLength": 1, "description": "BIR only: assembly that supplied an imported Kotlin declaration under this exact metadata name. This is an origin, not a physical representation decision, and must be consumed before CIR." }
+        "kotlinAssembly": { "type": "string", "minLength": 1, "description": "BIR only: assembly that supplied an imported Kotlin declaration under this exact metadata name. This is an origin, not a physical representation decision, and must be consumed before CIR." },
+        "producerRelative": { "type": "boolean", "const": true, "x-dotkt-kotlin": false, "description": "Opaque executable carrier only: this nominal declaration belongs to the assembly that owns the carrier. The reader replaces this marker with its actual Kotlin assembly scope before splicing." }
       },
       "required": ["t", "name"],
+      "not": { "required": ["producerRelative"], "anyOf": [{ "required": ["assembly"] }, { "required": ["kotlinAssembly"] }] },
       "additionalProperties": false
     },
     "sourceClassifier": {

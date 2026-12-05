@@ -79,7 +79,7 @@ static class ScopedMethodImplProbe
         if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("has no selected reference", StringComparison.Ordinal))
             throw new Exception("An unresolved external MethodImpl did not fail closed: " + rejected.Diagnostic);
         var wrongBody = root.DeepClone().AsObject();
-        wrongBody["types"]![0]!["methods"]![0]!["params"]![0]!["type"]!["assembly"] = scopes[1];
+        wrongBody["types"]![0]!["methods"]![0]!["params"]![0]!["type"]!["of"]!["assembly"] = scopes[1];
         rejected = Emit(wrongBody, "WrongMethodImplBody");
         if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("does not match", StringComparison.Ordinal))
             throw new Exception("A body taking the other assembly's same-named type was accepted: " + rejected.Diagnostic);
@@ -88,6 +88,11 @@ static class ScopedMethodImplProbe
         rejected = Emit(wrongDescriptor, "WrongMethodImplDescriptor");
         if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("closed signature disagrees", StringComparison.Ordinal))
             throw new Exception("A contradictory closed descriptor was accepted: " + rejected.Diagnostic);
+        var wrongModifier = root.DeepClone().AsObject();
+        wrongModifier["types"]![0]!["methods"]![0]!["clrInterfaceImpls"]![0]!["params"]![0]!["m"]!["assembly"] = scopes[1];
+        rejected = Emit(wrongModifier, "WrongMethodImplModifier");
+        if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("closed signature disagrees", StringComparison.Ordinal))
+            throw new Exception("The other assembly's same-named generic modifier was accepted: " + rejected.Diagnostic);
         Console.WriteLine("PASS scoped interface MethodImpls: class and default bodies, generic member signatures, exact PE scopes");
 
         string WriteProvider(string name)
@@ -101,7 +106,8 @@ static class ScopedMethodImplProbe
             var method = contract.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Virtual
                 | MethodAttributes.Abstract | MethodAttributes.NewSlot);
             var generic = method.DefineGenericParameters("T")[0];
-            method.SetSignature(core.GetType("System.Int32", true), null, null, [payload.MakeGenericType(generic)], null, null);
+            var openParameter = payload.MakeGenericType(generic);
+            method.SetSignature(core.GetType("System.Int32", true), null, null, [openParameter], null, [[openParameter]]);
             contract.CreateType();
             if (name == scopes[0])
             {
@@ -169,8 +175,9 @@ static class ScopedMethodImplProbe
         }
         JsonObject Body(string scope, int value)
         {
-            var parameter = Named(box, scope);
-            parameter["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 });
+            var openParameter = Named(box, scope);
+            openParameter["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 });
+            var parameter = new JsonObject { ["t"] = "mod", ["req"] = false, ["m"] = openParameter.DeepClone(), ["of"] = openParameter };
             var directive = new JsonObject {
                 ["owner"] = Named(face, scope), ["member"] = "Read", ["arity"] = 1,
                 ["params"] = new JsonArray(parameter.DeepClone()), ["ret"] = Named("System.Int32"),

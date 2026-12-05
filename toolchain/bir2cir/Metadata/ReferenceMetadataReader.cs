@@ -769,6 +769,7 @@ static class ReferenceMetadataReader
                             try
                             {
                                 var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!);
+                                OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!);
                                 // §4.2 (#75 S4b): key `owner|name|pc|ga` -> a LIST of candidate overload payloads. pc/ga come
                                 // from the .NET method (the payload counts them identically: an extension receiver rides as a
                                 // leading `__self` param). InlineSplice picks the UNIQUE candidate whose decoded `params[i].type`
@@ -1869,6 +1870,7 @@ static class ReferenceMetadataReader
             var a = ExecutableCarrier(method.Module, p.MetadataToken, DefaultBirCarrier.AttributeName);
             if (a == null) continue;
             var bir = ExecutableBirCodec.ReadExpression(a.StringValue!, a.BytesValue!);
+            OpaqueCarrierTypeBinding.BindImportedExecutablePayload((BirGraphValue)bir, method.Module.Assembly.GetName().Name!);
             (map ??= new Dictionary<int, IBirExpression>())[a.Int32Value!.Value] = bir;
         }
         return map;

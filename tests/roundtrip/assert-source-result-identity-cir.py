@@ -132,5 +132,9 @@ spliced, = [item for item in nodes(iterable) if item.get("k") == "new"
 assert spliced["type"]["args"] == [{"t": "fqn", "name": "System.String"}] * len(declaration["typeParams"])
 constructor = spliced["memberRef"]
 assert constructor["kind"] == "ctor" and constructor["assembly"] == "RoundtripProducer"
-assert constructor["declaringType"] == spliced["type"]
+# MemberRef already scopes its declaring type. If also carried on the
+# nested type token, the assembly must agree with the MemberRef itself.
+declaring_type = constructor["declaringType"]
+assert declaring_type.get("assembly", constructor["assembly"]) == constructor["assembly"]
+assert {**declaring_type, "assembly": constructor["assembly"]} == spliced["type"]
 print("opaque direct/chained results retain exact constructor frames; imported/inline classifiers stay readonly")
