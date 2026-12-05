@@ -511,6 +511,7 @@ static partial class MemberCallSubstitution
             _localDeclarationIds, _representations);
         return new BirCallStatic {
             Owner = CopyCallType(plan.Owner), Method = plan.Method, Args = operands.ToArray(),
+            MemberRef = plan.MemberRef == null ? default : BirMemberReference.FromPhysical(plan.MemberRef),
             DeclarationId = plan.DeclarationId == null ? default : OptionalField<string>.Of(plan.DeclarationId),
             TypeArgs = plan.TypeArgs == null ? default : OptionalField<TypeNode[]>.Of(plan.TypeArgs.Select(CopyCallType).ToArray()),
             Sig = plan.Signature == null ? default : OptionalField<TypeNode[]>.Of(plan.Signature.Select(CopyCallType).ToArray()),

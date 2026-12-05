@@ -80,6 +80,24 @@ class NativeJoined<T> : RoundtripDependentNative.IJoined<T>
     where T : RoundtripDependentNative.Base, T : RoundtripDependentNative.Family.IMark<String>,
           T : RoundtripDependentNative.IMarker<String> { var item: T? = null }
 
+class ProjectedChoiceOwner<T> : Selector(), RoundtripDependentNative.IJoined<T>
+    where T : Base, T : RoundtripDependentNative.Family.IMark<String>, T : IMarker<String> {
+    var item: T? = null
+
+    fun base(first: NativeChoice<*>, last: NativeChoice<*>) = super.Choose<NativeChoice<*>>(first, last)
+
+    fun baseRef(first: NativeChoice<*>, last: NativeChoice<*>): Boolean {
+        var visits = 0
+        return super.Choose<NativeChoice<*>>(first, last, byref(visits)) === first && visits == 1
+    }
+}
+
+fun <T> exerciseProjectedChoiceOwner(first: NativeChoice<*>, last: NativeChoice<*>): Boolean
+    where T : Base, T : RoundtripDependentNative.Family.IMark<String>, T : IMarker<String> {
+    val owner = ProjectedChoiceOwner<T>()
+    return owner.base(first, last) === first && owner.baseRef(first, last)
+}
+
 class JoinedValue<T>(val item: T) : RoundtripDependentNative.IJoinedValue<T>
     where T : RoundtripDependentNative.ILeft, T : RoundtripDependentNative.IRight
 

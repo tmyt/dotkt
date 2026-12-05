@@ -191,7 +191,7 @@ static partial class CapturedGenericInvocation
                 {
                     resultScopes.Remove(node, out var projectedScope);
                     if (FixedIntersection(new Invocation(node), lexicalOwner, ownerFrame, refs, emittedLocalTypes, generated,
-                        deferVariableArguments: !finishFixedCalls, classScope: projectedScope.Owner,
+                        deferUntilOwnerShapesFixed: !finishFixedCalls, classScope: projectedScope.Owner,
                         methodScope: projectedScope.Method, resultUse: resultUse, locations: projectedScope.Locations) is { } fixedCall)
                     { slot.Replace(fixedCall); return; }
                 }
@@ -309,7 +309,7 @@ static partial class CapturedGenericInvocation
         }
 
         internal BirGraphValue FixedIntersection(Invocation call, string lexicalOwner, BirTypeParameter[] ownerFrame, ReferenceMetadataIndex refs,
-            HashSet<string> emitted, List<IBirTypeDeclaration> generated, bool deferVariableArguments = false,
+            HashSet<string> emitted, List<IBirTypeDeclaration> generated, bool deferUntilOwnerShapesFixed = false,
             CallableWitnessScope classScope = default, CallableWitnessScope methodScope = default,
             Func<string,string> allocate = null, IBirTypeDeclaration lexicalDefinition = null, LiveResultUse resultUse = null,
             bool projectingBody = false, IReadOnlyDictionary<string, TypeNode> locations = null, bool splitDependency = false,
@@ -318,7 +318,8 @@ static partial class CapturedGenericInvocation
             var occurrence = call.Node;
             call = SelectedInvocation(call, out var access);
             var id = call.Node.SelectedGenericCallable ?? (splitDependency ? call.Node.DeclarationIdentityFact.OrDefault() : null);
-            var owner = (TypeNode.Fqn)(call.Member?.DeclaringType.OrDefault() ?? call.Owner);
+            var owner = call.Member is { } selectedReference
+                ? RuntimeMethodDefinitions.ExternalOwner(selectedReference) : (TypeNode.Fqn)call.Owner;
             var binding = id != null && declarations.TryGetValue(id, out var bindings)
                 ? bindings.SingleOrDefault(b => b.Owner == owner.Name && b.Method.Name.OrDefault() == call.Method) : null;
             var local = physicalTarget ?? binding?.Method;
@@ -335,9 +336,10 @@ static partial class CapturedGenericInvocation
                 resultScopes[occurrence] = (classScope, methodScope, locations);
                 return occurrence;
             }
-            // A physical copy may split a second argument that still names a lexical
-            // variable here. Keep the selected call until that copy has its own frame.
-            if (deferVariableArguments && call.TypeArguments.Value.Any(t => t is TypeNode.Tv))
+            // Storage and callable projection may copy the lexical owner, even
+            // when the method arguments themselves are concrete. Keep the call
+            // until each physical body can select its own emitted target.
+            if (deferUntilOwnerShapesFixed)
             {
                 HasDeferredFixedCalls = true;
                 return occurrence;
@@ -521,8 +523,7 @@ static partial class CapturedGenericInvocation
             }
             else
             {
-                owner = call.Member.DeclaringType.OrDefault() as TypeNode.Fqn
-                    ?? throw new InvalidOperationException("Captured invocation has no selected declaring type");
+                owner = RuntimeMethodDefinitions.ExternalOwner(call.Member);
                 declarationParameters = call.Member.ParameterTypes.Value.Select(SignatureValueTypes.Of).ToArray();
                 declaredReturn = SignatureValueTypes.Of(call.Member.ReturnType.OrDefault());
             }

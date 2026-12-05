@@ -9,6 +9,12 @@ internal sealed class MethodDefinitionIdentity;
 
 static class RuntimeMethodDefinitions
 {
+    internal static TypeNode.Fqn ExternalOwner(BirMemberReference reference)
+    {
+        var owner = (TypeNode.Fqn)reference.DeclaringType.Value;
+        return new TypeNode.Fqn(owner.Name, owner.Args) { Assembly = reference.Assembly.Value };
+    }
+
     internal static BirMethodDefinition SelectExternal(MethodInfo method, ReferenceMetadataIndex refs)
     {
         if (method.IsConstructedGenericMethod) method = method.GetGenericMethodDefinition();

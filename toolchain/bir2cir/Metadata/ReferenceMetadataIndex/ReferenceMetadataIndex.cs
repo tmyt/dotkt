@@ -173,6 +173,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return (binding.Name, signature.Parameters, signature.Return);
     }
 
+    internal MethodInfo SelectedPhysicalAliasHelper(string id, TypeNode.Fqn helper)
+    {
+        var source = SelectedReferenceMethod(id)
+            ?? throw new InvalidOperationException($"Alias helper source '{id}' has no selected reference declaration");
+        var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(source.DeclaringType.Assembly.GetName().Name);
+        var owner = ResolvePhysicalMemberOwner(helper, assembly)
+            ?? throw new InvalidOperationException($"Alias helper '{helper.Name}' is not declared in '{assembly}'");
+        return SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags).Where(method => method.IsStatic),
+            method => KotlinDeclarationIdentityPayload(method)?.Id, AliasHelperHoist.DeclarationIdentity(id));
+    }
+
     static (TypeNode[] Parameters, TypeNode Return) PhysicalDeclarationSignature(MemberBinding binding) =>
         (binding.SignatureParameters, binding.SignatureReturn);
 
@@ -4007,7 +4018,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// </summary>
     public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
         IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner, Type selectedOwner = null)
+        out MethodInfo declaration, out Type declaringOwner, Type selectedOwner = null,
+        bool requireExactDeclaration = false)
     {
         declarationSignature = null;
         declaration = null;
@@ -4086,6 +4098,25 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (candidates.Count == 0)
             return false;
+
+        if (requireExactDeclaration)
+        {
+            // A MethodDef used as a runtime operand cannot be chosen by an
+            // assembly-blind descriptor or by the last remaining arity match.
+            var signature = callSignature.ToList();
+            var matching = candidates.Where(candidate => ClrDeclarationMatching.Match(this,
+                    candidate.method.GetParameters(), signature, ownerTypeArguments, selectedDeclaration: true)
+                    == ClrDeclarationMatching.MatchKind.Exact)
+                .DistinctBy(candidate => (candidate.method.Module, candidate.method.MetadataToken, candidate.method.DeclaringType))
+                .ToArray();
+            var own = matching.Where(candidate => candidate.method.DeclaringType == owner).ToArray();
+            var selected = own.Length > 0 ? own : matching;
+            if (selected.Length != 1) return false;
+            declarationSignature = selected[0].ps;
+            declaration = selected[0].method;
+            declaringOwner = owner;
+            return true;
+        }
 
         TypeNode[] ConstructedParameters((MethodInfo method, TypeNode[] ps) candidate) =>
             ownerTypeArguments == null

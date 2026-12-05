@@ -127,7 +127,8 @@ static partial class CapturedGenericInvocation
         var site = SelectedInvocation(new Invocation(call), out var access);
         var (member, arguments, values, receiver) = (site.Member, site.TypeArguments.OrDefault(),
             site.Arguments.OrDefault(), site.Receiver);
-        if (member?.DeclaringType.OrDefault() is not TypeNode.Fqn owner || arguments == null || values == null) return call;
+        if (member?.DeclaringType.OrDefault() is not TypeNode.Fqn || arguments == null || values == null) return call;
+        var owner = RuntimeMethodDefinitions.ExternalOwner(member);
         var fixedAddresses = FixedAddresses(member.ParameterTypes.Value, values, locations);
         var candidates = LexicalCandidates(arguments, ownerScope, methodScope);
         if ((candidates.Length == 0 && fixedAddresses == null) || !TrySelectedMethod(site, refs, out var selected)) return call;

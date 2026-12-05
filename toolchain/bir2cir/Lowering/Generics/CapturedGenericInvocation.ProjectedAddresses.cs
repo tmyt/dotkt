@@ -51,7 +51,7 @@ static partial class CapturedGenericInvocation
             variable.Name = "T" + index; variable.Variance = default; return variable;
         }).ToArray();
         TypeNode[] Frame(int start, int count) => Enumerable.Range(start, count).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
-        var adapterOwner = new TypeNode.Fqn(owner.Name, ownerParameters.Length == 0 ? null : Frame(0, ownerParameters.Length));
+        var adapterOwner = owner with { Args = ownerParameters.Length == 0 ? null : Frame(0, ownerParameters.Length) };
         var contractArgs = new List<TypeNode>();
         var implementationArgs = new List<TypeNode>();
         var signature = new List<TypeNode>();

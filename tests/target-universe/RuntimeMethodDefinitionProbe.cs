@@ -57,6 +57,20 @@ static class RuntimeMethodDefinitionProbe
             emitted.WaitForExit();
             if (emitted.ExitCode != 0) throw new Exception("Selected MethodDef CIR did not emit");
         }
+        var invalid = ReadDefinition("InvalidConversion", slot: 0);
+        invalid["body"]![0]!["value"]!["fromHandleRef"] =
+            Reference("System.Runtime", "System.GC", "Collect", 0, Fqn("System.Void"));
+        var badPart = Write("Invalid", Local(0, Fqn("System.Object"), 43), invalid);
+        var reject = new ProcessStartInfo("dotnet") { RedirectStandardError = true };
+        foreach (var arg in new[] { emitter, output, "InvalidDefinitions", "--compile-refs", refs, badPart })
+            reject.ArgumentList.Add(arg);
+        using (var rejected = Process.Start(reject)!)
+        {
+            var diagnostic = rejected.StandardError.ReadToEnd();
+            rejected.WaitForExit();
+            if (rejected.ExitCode == 0 || !diagnostic.Contains("invalid method-definition handle conversion", StringComparison.Ordinal))
+                throw new Exception("Invalid method-definition handle conversion was not diagnosed: " + diagnostic);
+        }
         Assembly.LoadFrom(Path.Combine(output, "ExternalMethods.dll"));
         var selected = Assembly.LoadFrom(Path.Combine(output, "SelectedDefinitions.dll")).GetType("SelectedDefinitions", true)!;
         var runtime = Assembly.LoadFrom(stdlib).GetType("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt", true)!;

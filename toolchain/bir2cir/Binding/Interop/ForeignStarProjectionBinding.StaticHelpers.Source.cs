@@ -27,7 +27,8 @@ static partial class ForeignStarProjectionBinding
             // The binding here owns the one selection; the runtime only closes it.
             if (!refs.TryResolveStaticMemberSignature(owner.Name, call.Method.OrDefault(), typeArguments.Length, true,
                     call.CalleeParams.OrDefault() ?? signature, owner.Args, out _, out var declaration, out _,
-                    owner.DeclarationAssembly == null ? null : refs.ResolveSelectedType(owner)))
+                    owner.DeclarationAssembly == null ? null : refs.ResolveSelectedType(owner),
+                    requireExactDeclaration: true))
                 throw new InvalidOperationException("Projected alias helper has no exact static declaration");
             definition = RuntimeMethodDefinitions.SelectExternal(declaration, refs);
         }
@@ -39,7 +40,7 @@ static partial class ForeignStarProjectionBinding
             || signature.Any(type => type is TypeNode.ByRef)
             || signature.Any(type => ContainsByRefLike(type, refs)))
             throw new NotSupportedException("Projected helper reflection cannot preserve managed-reference arguments or results");
-        var returnsVoid = MemberRefNode.Void.Equals(selected.ReturnType);
+        var returnsVoid = SignatureValueTypes.Of(selected.ReturnType) is TypeNode.Fqn { Name: "void" or "System.Void" };
         var invocation = SourceCall(returnsVoid ? "starProjectionInvokeStaticHelperUnit" : "starProjectionInvokeStaticHelper",
             new TypeNode[] { new TypeNode.Fqn("System.Reflection.MethodInfo"), new TypeNode.Array(Type), Int, new TypeNode.Array(AnyN) },
             returnsVoid ? new TypeNode.Fqn("kotlin.Unit") : AnyN,

@@ -139,11 +139,18 @@ sealed partial class Emitter
                     || parameter.I != index).Any())
                 throw new InvalidOperationException("ilemit: methodDefinition must use its declaring type's own frame");
         }
+        var convert = RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion");
+        var inputs = convert.GetParameters();
+        if (!convert.IsStatic || convert.IsGenericMethod || inputs.Length != 2
+            || inputs[0].ParameterType != Bcl("System.RuntimeMethodHandle")
+            || inputs[1].ParameterType != Bcl("System.RuntimeTypeHandle")
+            || convert.ReturnType != Bcl("System.Reflection.MethodBase"))
+            throw new InvalidOperationException("ilemit: invalid method-definition handle conversion");
         // This operand names the MethodDef, not a TypeSpec in the current call frame.
         Sanction(method);
         EmitMethod(_il, OpCodes.Ldtoken, method);
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
-        EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion"));
+        EmitMethod(_il, OpCodes.Call, convert);
         var result = Bcl("System.Reflection.MethodInfo");
         _il.Emit(OpCodes.Castclass, result);
         return result;
