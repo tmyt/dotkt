@@ -104,6 +104,7 @@ sealed partial class TypedCirProjection
         BirStackGet node => ProjectCirStackGet(node),
         BirStackSet node => ProjectCirStackSet(node),
         BirUnsupportedExpression node => ProjectCirUnsupportedExpression(node),
+        BirConstructorDefinition node => ProjectCirConstructorDefinition(node),
         _ => throw new InvalidOperationException("Unconsumed executable lowering node"),
     };
 
@@ -1801,6 +1802,19 @@ sealed partial class TypedCirProjection
             F = Require(value.F),
             L = ProjectOptional(value.L, item => item, allowNull: false),
             C = ProjectOptional(value.C, item => item, allowNull: false),
+        };
+    }
+
+    internal CirConstructorDefinition ProjectCirConstructorDefinition(BirConstructorDefinition value)
+    {
+        if (value.ConstructorDeclarationId.IsPresent)
+            throw new InvalidOperationException("Unconsumed lowering fact on BirConstructorDefinition");
+        return new CirConstructorDefinition
+        {
+            Owner = ProjectOptional(value.Owner, item => item, allowNull: false),
+            LocalCtorIndex = ProjectOptional(value.LocalCtorIndex, item => item, allowNull: false),
+            MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
+            FromHandleRef = Require(value.FromHandleRef),
         };
     }
 

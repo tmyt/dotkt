@@ -85,6 +85,7 @@ COLLECTION_TEMPLATE_REFS = {
 # on a child expression: a child can be a plain local/field value and therefore has no invocation role of its own.
 REQUIRED_OPERATION_REFS = {
     "methodDefinition": ("memberRef", "fromHandleRef"),
+    "constructorDefinition": ("fromHandleRef",),
     "newArrayInit": ("invokeRef",),
     "clrStaticField": ("fieldRef",),
 }
@@ -327,6 +328,7 @@ KINDS = {
     "newBoundDelegate", "newBoundClrDelegate", "newClrStaticDelegate",
     "companionValue",                           # #275 BIR-only semantic access; bir2cir resolves the nested carrier.
     "enumValue", "enumBits", "enumName", "enumValues", "enumParse", "enumOrdinal", "default", "defaultArg", "classRef", "methodDefinition", "typeOf", "typeParameterOf", "console",
+    "constructorDefinition",
     # §2.7 CALL-EVALUATION PLAN — BIR-only. `callEval` wraps a call in its ordered bindings; `bindRef` is a pure READ
     # of one. bir2cir's CallEvalLowering lowers both (to `var`+`valueBlock`, or to a ctor's `preStmts`) before CIR.
     "callEval", "bindRef",

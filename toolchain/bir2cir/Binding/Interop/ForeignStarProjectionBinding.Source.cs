@@ -381,14 +381,9 @@ static partial class ForeignStarProjectionBinding
             exactSignature: true);
         // Both the signature and the identity argument vector belong to the
         // definition. An ordinary call would instead carry a caller instantiation.
-        var handleParameters = new TypeNode[] { new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle") };
-        if (!refs.TryResolveStaticMemberSignature("System.Reflection.MethodBase", "GetMethodFromHandle",
-                0, true, handleParameters, null, out _, out var fromHandle, out var owner))
-            throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
         return new BirMethodDefinition {
             MemberRef = selected,
-            FromHandleRef = ClrMemberReferences.MemberRefOf(refs, null,
-                fromHandle, MemberRefNode.Kinds.Method, owner, null),
+            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
         };
     }
 

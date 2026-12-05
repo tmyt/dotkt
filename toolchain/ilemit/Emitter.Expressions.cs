@@ -530,6 +530,8 @@ sealed partial class Emitter
             {
                 return EmitClrMethodDefinition(e);
             }
+            case CirConstructorDefinition e:
+                return EmitClrConstructorDefinition(e);
             case CirConstructedMethodInfo e:
                 return EmitConstructedMethodInfo(e);
             case CirFieldInfo e:

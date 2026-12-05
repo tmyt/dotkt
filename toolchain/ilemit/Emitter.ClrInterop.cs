@@ -150,6 +150,33 @@ sealed partial class Emitter
         return result;
     }
 
+    Type EmitClrConstructorDefinition(CirConstructorDefinition e)
+    {
+        ConstructorInfo constructor;
+        if (e.MemberRef.HasValue && !e.Owner.IsPresent && !e.LocalCtorIndex.IsPresent)
+        {
+            constructor = ResolveMemberRef(e.MemberRef.Value) as ConstructorInfo
+                ?? throw new InvalidOperationException("ilemit: constructorDefinition does not name a constructor");
+            var arguments = ((TypeNode.Fqn)e.MemberRef.Value.DeclaringType).Args ?? [];
+            if (arguments.Length != constructor.DeclaringType.GetGenericArguments().Length
+                || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
+                    || parameter.I != index).Any())
+                throw new InvalidOperationException("ilemit: constructorDefinition must use its declaring type's own frame");
+        }
+        else if (!e.MemberRef.IsPresent && e.Owner.OrDefault() is TypeNode.Fqn { Args: null, DeclarationAssembly: null } owner
+            && e.LocalCtorIndex.HasValue && _types.TryGetValue(owner.Name, out var local))
+            constructor = LinkLocalCtor(local, e.LocalCtorIndex.Value);
+        else
+            throw new InvalidOperationException("ilemit: constructorDefinition lacks a selected declaration");
+        Sanction(constructor);
+        EmitConstructorToken(constructor);
+        _il.Emit(OpCodes.Ldtoken, constructor.DeclaringType);
+        EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructor handle conversion"));
+        var result = Bcl("System.Reflection.ConstructorInfo");
+        _il.Emit(OpCodes.Castclass, result);
+        return result;
+    }
+
     Type EmitFieldInfo(CirFieldInfo e)
     {
         var field = LinkField(e.Owner.OrDefault(), e.Name.OrDefault(), e.MemberRef, out var physical, "field token");
