@@ -6,6 +6,16 @@ sealed partial class ReferenceMetadataIndex
 {
     static string CarrierKey(string name) => StripGenericArity(DottedFqn(name));
 
+    internal TypeNode.Fqn SelectedStdlibKotlinType(string sourceName, TypeNode[] arguments)
+    {
+        var scope = CompileStdlibName;
+        var reference = _assemblies.SingleOrDefault(assembly => assembly.Name == scope);
+        if (reference == null || !reference.DotKt.ExactPhysicalTypeByDottedName.TryGetValue(
+                OwnerIdentity(sourceName, arguments.Length), out var definition) || definition == null)
+            throw new InvalidOperationException($"The selected stdlib does not uniquely declare '{sourceName}'/{arguments.Length}");
+        return new(definition, arguments) { KotlinAssembly = reference.Name };
+    }
+
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.
     string CarrierFactScope(TypeNode.Fqn owner)

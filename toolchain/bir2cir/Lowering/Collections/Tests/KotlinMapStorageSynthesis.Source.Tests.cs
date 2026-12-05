@@ -21,13 +21,14 @@ static partial class KotlinMapStorageSynthesis
         var first = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { hidden, plain } };
         var second = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { current } };
         var callbacks = 0;
-        var names = ApplyAll(new[] { first, second }, refs, false, type => type, (_, _) => callbacks++);
+        var protocol = new Lazy<KotlinIteratorPhysicalProtocol>(() => throw new InvalidOperationException("no adapter is required"));
+        var names = ApplyAll(new[] { first, second }, refs, false, type => type, (_, _) => callbacks++, protocol);
         Check(names.Count == 0 && callbacks == 0 && first.Types.Value.Length == 2 && second.Types.Value.Length == 1,
             "application face admission manufactured a canonical definition or birth notice");
         Check(hidden.Interfaces.Value.Length == 2 && plain.Interfaces.Value.Length == 1
             && current.Interfaces.Value.Length == 3 && current.Interfaces.Value[2] is TypeNode.Fqn { Name: CarrierName, Args: [var k, var v] }
             && k == key && v == value, "current last-winner or exact Kotlin-map gate/constructed dictionary arguments changed");
-        ApplyAll(new[] { first, second }, refs, false, type => type, (_, _) => callbacks++);
+        ApplyAll(new[] { first, second }, refs, false, type => type, (_, _) => callbacks++, protocol);
         Check(current.Interfaces.Value.Length == 3 && callbacks == 0, "an existing exact storage face was duplicated");
         var before = first.Types.Value;
         var reference = EmitReferenceSurface(new[] { first, second }, (file, appended) => {
