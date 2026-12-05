@@ -779,6 +779,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly ReferenceMetadataUniverse _universe;
     NativeSignatureReader _nativeSignatures;
     readonly NativeSignatureReader _linkSignatures;
+    readonly bool _metadataBuild;
+
+    internal string LinkAssemblyName(string definingName)
+    {
+        if (!_metadataBuild) return ManagedReferenceCatalog.PhysicalAssemblyName(definingName);
+        // A metadata assembly links to the reference definitions it actually uses.
+        // The catalog's stdlib alias is the only permitted change of scope.
+        return definingName != null && _compileRefs.TryGet(new AssemblyName { Name = definingName }, out var selected)
+            ? selected.Identity.Name : definingName;
+    }
     readonly record struct FieldLookup(string Assembly, string Owner, int Arity, string Name)
     {
         public FieldLookup(TypeNode.Fqn owner, string name)
@@ -845,18 +855,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static bool IsFoundationalValuePrimitive(string name) => ValueTypePrimitiveFqns.Contains(name);
 
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
-        NativeSignatureReader nativeSignatures = null)
+        NativeSignatureReader nativeSignatures = null, bool metadataBuild = false)
     {
         _nativeSignatures = nativeSignatures ?? new NativeSignatureReader();
         _assemblies = assemblies;
         _compileRefs = compileRefs;
+        _metadataBuild = metadataBuild;
         _universe = new ReferenceMetadataUniverse(compileRefs);
         _linkSignatures = new NativeSignatureReader(
             nominal: (scope, name) => ResolveRefTypeIn(name, scope) is { } declaration
                 ? new TypeNode.Fqn(ExactPhysicalMetadataName(declaration)) {
-                    Assembly = ManagedReferenceCatalog.PhysicalAssemblyName(declaration.Assembly.GetName().Name) }
+                    Assembly = LinkAssemblyName(declaration.Assembly.GetName().Name) }
                 : new TypeNode.Fqn(name) {
-                    Assembly = ManagedReferenceCatalog.PhysicalAssemblyName(new AssemblyName(scope).Name) });
+                    Assembly = LinkAssemblyName(new AssemblyName(scope).Name) });
         _executablePayloads = new ReferenceExecutablePayloads(assemblies.Select(assembly =>
             new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaults,
                 assembly.DotKt.KotlinDefaultsConflicted, assembly.DotKt.KotlinDefaultsByDeclarationId,
@@ -5495,7 +5506,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var catalog = ManagedReferenceCatalog.Create(refs, "bir2cir", refStdlibAliasesRuntime: true);
         var assemblies = new List<ReferenceAssembly>();
         var nativeSignatures = new NativeSignatureReader();
-        if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures);
+        if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild);
         using var mlc = catalog.CreateMetadataLoadContext();
         foreach (var entry in catalog.Entries)
         {
@@ -5509,7 +5520,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures))));
         }
 
-        return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures);
+        return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild);
     }
 
     internal Type FunctionSignatureDiscriminator(ParameterInfo parameter)

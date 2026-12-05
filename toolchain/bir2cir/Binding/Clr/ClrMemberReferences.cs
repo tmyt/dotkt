@@ -197,7 +197,7 @@ static class ClrMemberReferences
         if (string.IsNullOrEmpty(name))
             throw new InvalidOperationException(
                 $"bir2cir: declaring type '{declaring}' of '{DescribeMember(member)}' has no assembly identity");
-        return ManagedReferenceCatalog.PhysicalAssemblyName(name);
+        return references.LinkAssemblyName(name);
     }
 
     static Type DeclaringTypeOf(MemberInfo member) =>

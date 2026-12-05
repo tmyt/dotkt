@@ -39,11 +39,11 @@ static class KotlinIteratorPhysicalProtocol
                 out var signature, out _, out var physicalReturn, out _))
             throw new InvalidOperationException($"Iterator member {member} has no existential physical slot");
         // This bridge authors physical calls after source member selection.
-        // The selected carrier is already the concrete TypeDef; link it in
-        // the runtime scope even during the stdlib's own runtime build.
+        // The selected carrier is already the concrete TypeDef. Link to the
+        // appropriate stdlib declaration for this output.
         if (owner.KotlinAssembly != null)
             owner = owner with {
-                Assembly = DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(owner.KotlinAssembly),
+                Assembly = refs.LinkAssemblyName(owner.KotlinAssembly),
                 KotlinAssembly = null,
             };
         return (owner, name, signature, physicalReturn);

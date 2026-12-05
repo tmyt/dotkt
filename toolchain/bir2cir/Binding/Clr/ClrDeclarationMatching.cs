@@ -726,7 +726,7 @@ static class ClrDeclarationMatching
 
     static string LinkScope(ReferenceMetadataIndex references, Type definition) =>
         references.IsCoreSignaturePrimitive(definition) ? null
-            : DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(definition.Assembly.GetName().Name);
+            : references.LinkAssemblyName(definition.Assembly.GetName().Name);
 
     /// <summary>
     /// True when this constructed generic's arguments reach the target as method slots rather than storage —
