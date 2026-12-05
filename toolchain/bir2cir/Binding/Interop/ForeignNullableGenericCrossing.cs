@@ -78,6 +78,7 @@ static partial class ForeignNullableGenericCrossing
     {
         var defs = SupertypeGraph.CollectSource(roots.Select(r => r.Root));
         var selected = new Dictionary<string, BirGraphValue>(StringComparer.Ordinal);
+        var reflectedSlots = new Dictionary<Type, Slot[]>();
         foreach (var (root, _) in roots)
             foreach (var declaration in root.Types.OrEmpty())
             {
@@ -89,13 +90,13 @@ static partial class ForeignNullableGenericCrossing
             {
                 var type = ReadType(declaration);
                 if (type.Name != null && ReferenceEquals(selected.GetValueOrDefault(type.Name), type.Declaration))
-                    CheckTypeSlots(type, defs, refs, file);
+                    CheckTypeSlots(type, defs, refs, reflectedSlots, file);
             }
         foreach (var (root, _) in roots) DropSlotRecords(root);
     }
 
     static void CheckTypeSlots(TypeView type, IReadOnlyDictionary<string, SupertypeGraph.Def> defs,
-        ReferenceMetadataIndex refs, string file)
+        ReferenceMetadataIndex refs, Dictionary<Type, Slot[]> reflectedSlots, string file)
     {
         if (!defs.TryGetValue(type.Name, out var cls))
             return;
@@ -119,9 +120,9 @@ static partial class ForeignNullableGenericCrossing
         var groups = new Dictionary<string, Slot>(StringComparer.Ordinal);
         foreach (var (spec, _) in SupertypeGraph.Reachable(cls, defs, refs))
         {
-            if (defs.ContainsKey(spec.Name)) continue;   // declared here: erased consistently with its users
+            if (spec.DeclarationAssembly == null && defs.ContainsKey(spec.Name)) continue; // declared here
             var supArgs = spec.Args ?? Array.Empty<TypeNode>();
-            foreach (var m in ReflectedSlots(spec, refs))
+            foreach (var m in ReflectedSlots(spec, refs, reflectedSlots))
             {
                 var ps = m.Params.Select(p => SupertypeGraph.SubstOwnerTvs(p, supArgs)).ToArray();
                 var ret = m.Ret == null ? null : SupertypeGraph.SubstOwnerTvs(m.Ret, supArgs);
@@ -164,11 +165,8 @@ static partial class ForeignNullableGenericCrossing
         public bool SuspendResult;
     }
 
-    // The virtual slots a referenced type DECLARES, in this pass's vocabulary, read off its OPEN definition. Cached
-    // by name AND generic arity — which is what selects the definition, so a generic type and a same-named
-    // non-generic sibling are different entries — because the graph above is walked once per deriving type and a
-    // common supertype sits on very many of them; without the cache the stdlib build reflects the same BCL
-    // interface thousands of times.
+    // Cache slots on the selected open TypeDef in this reference universe.
+    // Several deriving types can share it; same-name definitions cannot.
     //
     // EVERY VIRTUAL MEMBER IS A SLOT, accessors included — a C# `List<int?> Items { get; }` is a virtual `get_Items`
     // carrying IsSpecialName, and so are `add_E`/`remove_E` for an event and `get_Item` for an indexer. Skipping
@@ -183,18 +181,15 @@ static partial class ForeignNullableGenericCrossing
     //
     // The OWNER is the member's DECLARING type, not the supertype the walk happened to reach it through: reflection
     // hands a class its inherited members too, and the message must name the type that states the slot.
-    static readonly Dictionary<string, Slot[]> ReflectedSlotCache = new(StringComparer.Ordinal);
-
-    static Slot[] ReflectedSlots(TypeNode.Fqn spec, ReferenceMetadataIndex refs)
+    static Slot[] ReflectedSlots(TypeNode.Fqn spec, ReferenceMetadataIndex refs, Dictionary<Type, Slot[]> cache)
     {
-        var cacheKey = spec.Name + "`" + (spec.Args?.Length ?? 0);
-        if (ReflectedSlotCache.TryGetValue(cacheKey, out var cached)) return cached;
-        var result = new List<Slot>();
         var open = ClrMemberResolution.ResolveOwnerType(spec, refs: refs);
-        MethodInfo[] members = Array.Empty<MethodInfo>();
-        if (open != null)
-            try { members = open.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance); }
-            catch (NotSupportedException) { }
+        if (open == null) return [];
+        if (cache.TryGetValue(open, out var cached)) return cached;
+        var result = new List<Slot>();
+        MethodInfo[] members;
+        try { members = open.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance); }
+        catch (NotSupportedException) { return cache[open] = []; }
         foreach (var m in members)
         {
             if (!m.IsVirtual) continue;
@@ -225,7 +220,7 @@ static partial class ForeignNullableGenericCrossing
             }
             catch (Exception e) when (e is NotSupportedException or TypeLoadException or FileNotFoundException) { }
         }
-        return ReflectedSlotCache[cacheKey] = result.ToArray();
+        return cache[open] = result.ToArray();
     }
 
     static string DeclaringName(MethodInfo m, ReferenceMetadataIndex refs)
