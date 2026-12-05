@@ -81,7 +81,7 @@ static partial class CompanionRepresentationLowering
             if (member.Receiver is BirCompanionValue direct
                 && ResolveUse(direct, [], refs, bindExternal: true) is { } directRepresentation
                 && member.Owner is TypeNode.Fqn directOwner
-                && SameCompanionMemberOwner(directOwner, directRepresentation))
+                && SameCompanionMemberOwner(directOwner, directRepresentation, refs))
             {
                 member.SetOwner(directRepresentation.Carrier);
                 member.SetReceiver(SingletonLoad(directRepresentation.Carrier));

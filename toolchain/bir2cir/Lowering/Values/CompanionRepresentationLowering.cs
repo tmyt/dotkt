@@ -60,10 +60,11 @@ static partial class CompanionRepresentationLowering
             ? new(semantic, new TypeNode.Fqn(carrier)) : null;
     }
 
-    static bool SameCompanionMemberOwner(TypeNode.Fqn owner, UseRepresentation representation) =>
-        owner.DeclarationAssembly == representation.Carrier.DeclarationAssembly
-        && (owner.Name == representation.SemanticType || owner.Name == representation.Carrier.Name
-            || owner.Name.Replace('+', '.') == representation.Carrier.Name.Replace('+', '.'));
+    static bool SameCompanionMemberOwner(TypeNode.Fqn owner, UseRepresentation representation, ReferenceMetadataIndex refs) =>
+        owner == representation.Carrier
+        || ((refs.TryCompanionPhysicalOwner(owner, out var selected)
+                || refs.TryCompanionMetadataCarrier(owner, out selected))
+            && selected == representation.Carrier);
     static bool IsCompanionMemberOwner(string owner, Association association) =>
         owner == association.SemanticName || owner == association.PhysicalName;
 

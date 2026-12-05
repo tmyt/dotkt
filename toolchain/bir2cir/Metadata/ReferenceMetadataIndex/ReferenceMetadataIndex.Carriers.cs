@@ -18,18 +18,23 @@ sealed partial class ReferenceMetadataIndex
     bool TryCarrier(ScopedOwnerFacts<string> index, TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
         carrier = null;
-        if (!index.TryGetValue(CarrierKey(owner.Name), CarrierFactScope(owner), out _, out var name))
+        if (!index.TryGetValue(CarrierKey(owner.Name), CarrierFactScope(owner), out var producer, out var name))
             return false;
-        carrier = CarrierAt(owner, name);
+        carrier = CarrierAt(producer, name);
         return true;
     }
 
-    static TypeNode.Fqn CarrierAt(TypeNode.Fqn owner, string name) => new(name) {
-        KotlinAssembly = owner.DeclarationAssembly,
+    // A relation's target belongs to the producer of the selected row, not to
+    // the incoming spelling. Keep the Kotlin scope until physical lowering.
+    static TypeNode.Fqn CarrierAt(string producer, string name) => new(name) {
+        KotlinAssembly = producer,
     };
 
     internal bool TryGenericStaticCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
         TryCarrier(_genericStaticCarrierBySemanticOwner, owner, out carrier);
+
+    internal bool TryDeclaredGenericStaticCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
+        TryCarrier(_genericStaticCarriers, owner, out carrier);
 
     internal bool TryCompanionPhysicalOwner(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
         TryCarrier(_companionPhysicalOwnerBySemanticType, owner, out carrier);
@@ -51,9 +56,9 @@ sealed partial class ReferenceMetadataIndex
         var key = CarrierKey(owner.Name);
         if (!_companionSourceNameByPhysicalOwner.TryGetValue(key, scope, out var scopeOfName, out var sourceName)
             || member != sourceName
-            || !_companionCarrierByPhysicalOwner.TryGetValue(key, scopeOfName, out _, out var name))
+            || !_companionCarrierByPhysicalOwner.TryGetValue(key, scopeOfName, out var producer, out var name))
             return false;
-        carrier = CarrierAt(owner, name);
+        carrier = CarrierAt(producer, name);
         return true;
     }
 
@@ -62,9 +67,9 @@ sealed partial class ReferenceMetadataIndex
         carrier = null;
         if (!_companionSemanticTypeByPhysicalOwner.TryGetValue(
                 CarrierKey(owner.Name), CarrierFactScope(owner), out var scope, out var semantic)
-            || !_companionPhysicalOwnerBySemanticType.TryGetValue(semantic, scope, out _, out var name))
+            || !_companionPhysicalOwnerBySemanticType.TryGetValue(semantic, scope, out var producer, out var name))
             return false;
-        carrier = CarrierAt(owner, name);
+        carrier = CarrierAt(producer, name);
         return true;
     }
 }

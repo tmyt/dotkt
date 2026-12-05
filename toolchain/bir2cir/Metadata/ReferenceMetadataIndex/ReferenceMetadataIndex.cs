@@ -83,7 +83,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly Dictionary<string, string> _companionExtensionMembers = new(StringComparer.Ordinal);
     readonly ScopedOwnerFacts<string> _companionPhysicalOwnerBySemanticType = new();
     readonly ScopedOwnerFacts<string> _genericStaticCarrierBySemanticOwner = new();
-    readonly HashSet<string> _genericStaticCarriers = new(StringComparer.Ordinal);
+    readonly ScopedOwnerFacts<string> _genericStaticCarriers = new();
     readonly ScopedOwnerFacts<string> _companionSemanticTypeByPhysicalOwner = new();
     readonly Dictionary<string, int> _ownerArity = new(StringComparer.Ordinal);      // Kotlin FQN -> generic arity
     readonly Dictionary<string, string[]> _ownerTypeParams = new(StringComparer.Ordinal); // Kotlin FQN -> generic param names
@@ -983,7 +983,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             {
                 var semantic = StripGenericArity(DottedFqn(kv.Key));
                 _genericStaticCarrierBySemanticOwner.Add(asm.Name, semantic, kv.Value);
-                _genericStaticCarriers.Add(StripGenericArity(DottedFqn(kv.Value)));
+                _genericStaticCarriers.Add(asm.Name, CarrierKey(kv.Value), kv.Value);
             }
             foreach (var kv in asm.DotKt.TypeArity) _ownerArity[kv.Key] = kv.Value;
             foreach (var kv in asm.DotKt.KotlinConstructorOwnerFrames)
@@ -2922,13 +2922,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _companionPhysicalOwnerBySemanticType.TryGetValue(
             StripGenericArity(DottedFqn(semanticType)), out physicalOwner);
 
-    public bool TryGenericStaticCarrier(string semanticOwner, out string physicalOwner) =>
-        _genericStaticCarrierBySemanticOwner.TryGetValue(
-            StripGenericArity(DottedFqn(semanticOwner)), out physicalOwner);
-
-    public bool IsGenericStaticCarrier(string physicalOwner) =>
-        _genericStaticCarriers.Contains(StripGenericArity(DottedFqn(physicalOwner)));
-
     public bool TryCompanionSemanticType(string physicalOwner, out string semanticType) =>
         _companionSemanticTypeByPhysicalOwner.TryGetValue(
             StripGenericArity(DottedFqn(physicalOwner)), out semanticType);
@@ -2944,15 +2937,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         metadataCarrier = null;
         return TryCompanionSemanticType(physicalType, out var semanticType) &&
             _companionPhysicalOwnerBySemanticType.TryGetValue(semanticType, out metadataCarrier);
-    }
-
-    public Type ResolveCompanionMetadataCarrier(string physicalType, int genericArity = 0)
-    {
-        if (!TryCompanionMetadataCarrier(physicalType, out var metadataCarrier))
-            throw new InvalidOperationException(
-                $"trusted companion physical type '{physicalType}' has no exact metadata carrier mapping");
-        return ProbeNetType(metadataCarrier, genericArity) ?? throw new InvalidOperationException(
-            $"trusted companion metadata carrier '{metadataCarrier}' is absent from the exact compile references");
     }
 
     // The frontend deliberately preserves the Kotlin surface of a CLR static class as an `object`: an event read on
