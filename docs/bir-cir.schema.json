@@ -1967,7 +1967,7 @@
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
         { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
-        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" },
+        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" }, { "$ref": "#/$defs/cirConstructorDefinition" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -2020,7 +2020,7 @@
         { "$ref": "#/$defs/cirNullableWrapNode" }, { "$ref": "#/$defs/cirNullableHasValueNode" },
         { "$ref": "#/$defs/cirNullableValueNode" }, { "$ref": "#/$defs/cirIsInstanceNode" },
         { "$ref": "#/$defs/cirIsInstanceReferenceNode" }, { "$ref": "#/$defs/cirClassReferenceNode" }, { "$ref": "#/$defs/cirMethodDefinitionNode" },
-        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" },
+        { "$ref": "#/$defs/cirConstructedMethodInfo" }, { "$ref": "#/$defs/cirFieldInfo" }, { "$ref": "#/$defs/cirConstructorDefinition" },
         { "$ref": "#/$defs/cirGetTypeNode" }, { "$ref": "#/$defs/cirDefaultNode" },
         { "$ref": "#/$defs/cirConditionalNode" }, { "$ref": "#/$defs/cirObjectEqualNode" },
         { "$ref": "#/$defs/cirNewNode" }, { "$ref": "#/$defs/cirNewClrNode" },
@@ -3358,6 +3358,21 @@
     "attributeType": { "type": "object", "x-dotkt-model": { "name": "TypeValue" }, "properties": { "a": { "const": "type" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a", "type"], "additionalProperties": false },
     "attributeArray": { "type": "object", "x-dotkt-model": { "name": "ArrayValue" }, "properties": { "a": { "const": "array" }, "elems": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeArgument" } }, "elem": { "$ref": "#/$defs/type" } }, "required": ["a", "elems"], "additionalProperties": false },
     "attributeEnum": { "type": "object", "x-dotkt-model": { "name": "EnumValue" }, "properties": { "a": { "const": "enum" }, "underlying": { "type": "string" }, "physicalValue": { "type": "string" }, "ordinal": { "type": "integer" }, "type": { "$ref": "#/$defs/type" } }, "required": ["a"], "additionalProperties": false },
-    "attributeUnencodable": { "type": "object", "x-dotkt-model": { "name": "UnencodableValue" }, "properties": { "a": { "const": "unencodable" } }, "required": ["a"], "additionalProperties": false }
+    "attributeUnencodable": { "type": "object", "x-dotkt-model": { "name": "UnencodableValue" }, "properties": { "a": { "const": "unencodable" } }, "required": ["a"], "additionalProperties": false },
+    "cirConstructorDefinition": {
+      "type": "object",
+      "x-dotkt-model": { "name": "CirConstructorDefinition", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["constructorDeclarationId"], "sourceProperties": { "constructorDeclarationId": { "type": "string" } } },
+      "description": "Read an exact CLR constructor definition as ConstructorInfo. Local constructors use the unconstructed owner and selected constructor ordinal; referenced constructors use a MemberRef in its declaring TypeDef's own frame.",
+      "properties": {
+        "k": { "const": "constructorDefinition" },
+        "owner": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Structural" },
+        "localCtorIndex": { "type": "integer", "minimum": 0 },
+        "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
+        "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
+      },
+      "required": ["k", "fromHandleRef"],
+      "oneOf": [{ "required": ["owner", "localCtorIndex"], "not": { "required": ["memberRef"] } }, { "required": ["memberRef"], "not": { "anyOf": [{ "required": ["owner"] }, { "required": ["localCtorIndex"] }] } }],
+      "additionalProperties": false
+    }
   }
 }

@@ -13443,6 +13443,57 @@ internal static partial class BirGraphJson
         };
     }
 
+    internal static BirConstructorDefinition ReadBirConstructorDefinition(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        OptionalField<int> field1 = default;
+        OptionalField<MemberRefNode> field2 = default;
+        OptionalField<MemberRefNode> field3 = default;
+        OptionalField<string> field4 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "k": Seen(ref seen, 1UL << 5); if (ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
+                case "owner":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                case "localCtorIndex":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    break;
+                case "memberRef":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.Read(ref reader));
+                    break;
+                case "fromHandleRef":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.Read(ref reader));
+                    break;
+                case "constructorDeclarationId":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirConstructorDefinition
+        {
+            Owner = field0,
+            LocalCtorIndex = field1,
+            MemberRef = field2,
+            FromHandleRef = field3,
+            ConstructorDeclarationId = field4,
+        };
+    }
+
     internal static BirPInvoke ReadBirPInvoke(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -13985,6 +14036,7 @@ internal static partial class BirGraphJson
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(ref reader),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(ref reader),
         "repeatInline" => ReadBirRepeat(ref reader),
+        "constructorDefinition" => ReadBirConstructorDefinition(ref reader),
         var kind => throw new FormatException($"malformed current node: unknown k={kind}"),
     };
     internal static IBirExpression ReadBirExpression(ref Utf8JsonReader reader) => ReadNode(ref reader) as IBirExpression ?? throw new FormatException();

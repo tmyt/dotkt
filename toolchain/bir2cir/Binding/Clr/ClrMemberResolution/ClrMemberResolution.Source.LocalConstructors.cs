@@ -139,6 +139,18 @@ static partial class ClrMemberResolution
                 Bind(construction, owner, construction.Args.Value, construction.ArgTypes.OrDefault(),
                     construction.MemberSignature.OrDefault(), construction.ConstructorDeclarationId.OrDefault(), false,
                     $"new {owner.Name}");
+            if (node is BirConstructorDefinition { ConstructorDeclarationId.HasValue: true } token)
+            {
+                if (token.Owner.OrDefault() is not TypeNode.Fqn { Args: null } tokenOwner
+                    || !definitions.TryGetValue(tokenOwner.Name, out var definition))
+                    throw new InvalidOperationException("bir2cir: projected constructor token lacks a local declaration owner");
+                var matches = definition.Ctors.OrEmpty().Select((ctor, index) => (ctor, index))
+                    .Where(entry => entry.ctor.DeclarationId.OrDefault() == token.ConstructorDeclarationId.Value).ToArray();
+                if (matches.Length != 1)
+                    throw new InvalidOperationException($"bir2cir: projected constructor token resolves to {matches.Length} local declarations on '{tokenOwner.Name}'");
+                token.LocalCtorIndex = matches[0].index;
+                token.ConstructorDeclarationId = default;
+            }
         }
         foreach (var root in roots) Walk(root);
     }
