@@ -178,23 +178,25 @@ static partial class TypedPhysicalValueCoercion
             static TypeNode.Fqn Open(string name, int arity) =>
                 new(name, arity == 0 ? null : Enumerable.Repeat<TypeNode>(new TypeNode.Star(), arity).ToArray());
             TypeNode.Fqn owner = null;
-            if (CarrierClasses.TryGetValue(carrier.Name, out var name) && types.TryGetValue(name, out var def))
+            if (carrier.DeclarationAssembly == null && CarrierClasses.TryGetValue(carrier.Name, out var name) && types.TryGetValue(name, out var def))
                 owner = Open(name, def.Arity);
-            else if (References?.ExistentialSourceType(carrier.Name) is { } source)
-                owner = Open(References.RecordedPhysicalTypeName(source.Name), source.Args?.Length ?? 0);
+            else if (References?.ExistentialSourceType(carrier) is { } source)
+                owner = source with { Args = Open(source.Name, source.Args?.Length ?? 0).Args };
             return classBases[(target, carrier)] = owner != null && !IsValue(target) &&
-                (types.TryGetValue(target.Name, out var dest) ? dest.Kind == "class" : References?.IsClassType(target) == true)
+                (target.DeclarationAssembly == null && types.TryGetValue(target.Name, out var dest)
+                    ? dest.Kind == "class" : References?.IsClassType(target) == true)
                 && SupertypeGraph.Reaches(owner, target, types, References);
         }
         internal bool IsStackOnly(TypeNode type) => type is TypeNode.Fqn named
             && !(types.TryGetValue(named.Name, out var local) && local.Arity == (named.Args?.Length ?? 0))
             && References?.IsByRefLikeFqn(named) == true;
         internal bool HasDeclaredCarrier(TypeNode.Fqn target, TypeNode.Fqn source) =>
-            declaredCarriers.Contains((target.Name, source.Name)) || ReferencedCarrier?.Invoke(target, source) == true
-            || declaredCarriers.Any(edge => edge.Class == target.Name
+            (target.DeclarationAssembly == null && source.DeclarationAssembly == null && declaredCarriers.Contains((target.Name, source.Name)))
+            || ReferencedCarrier?.Invoke(target, source) == true
+            || target.DeclarationAssembly == null && declaredCarriers.Any(edge => edge.Class == target.Name
                 && SupertypeGraph.Reaches(source, new TypeNode.Fqn(edge.Carrier), types, References))
-            || References?.TryExistentialPhysicalOwner(target.Name, out var carrier) == true
-                && SupertypeGraph.Reaches(source, new TypeNode.Fqn(carrier), types, References);
+            || References?.TryReferenceExistentialCarrier(target, out var carrier) == true
+                && SupertypeGraph.Reaches(source, carrier, types, References);
         internal bool NarrowsReference(TypeNode source, TypeNode target)
         {
             source = SignatureValueTypes.Of(source);

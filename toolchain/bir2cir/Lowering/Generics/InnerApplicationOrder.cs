@@ -77,22 +77,19 @@ sealed class InnerApplicationOrder
     public TypeNode[] DeclarationArguments(TypeNode.Fqn application)
     {
         if (application?.Args is not { } arguments) return null;
-        _locals.TryGetValue(application.Name, out var local);
+        if (application.Assembly != null) return arguments;
+        Shape local = null;
+        if (application.KotlinAssembly == null) _locals.TryGetValue(application.Name, out local);
         while (local != null && _visibleThrough is { } through && local.Version > through) local = local.Previous;
-        var found = local != null;
-        var shape = found ? (local.Count, local.Owner) : default;
-        if (!found && _references?.TryInnerCapturedCount(application.Name, out var count) == true)
-        {
-            if (!_references.TryInnerSemanticOwner(application.Name, out var owner))
-                throw new InvalidOperationException($"Referenced Kotlin inner type '{application.Name}' has no semantic owner fact");
-            shape = (count, owner);
-            found = true;
-        }
-        if (!found || shape.Count == 0) return arguments;
-        if (shape.Count > arguments.Length)
-            throw new InvalidOperationException($"Kotlin inner application '{application.Name}' supplies {arguments.Length} arguments for {shape.Count} captured slots");
-        var ownCount = arguments.Length - shape.Count;
-        var enclosing = DeclarationArguments(new TypeNode.Fqn(shape.Owner, arguments.Skip(ownCount).ToArray()));
+        int count;
+        TypeNode.Fqn owner;
+        if (local != null) (count, owner) = (local.Count, new TypeNode.Fqn(local.Owner));
+        else if (_references?.TryInnerCapturedOwner(application, out count, out owner) != true) return arguments;
+        if (count == 0) return arguments;
+        if (count > arguments.Length)
+            throw new InvalidOperationException($"Kotlin inner application '{application.Name}' supplies {arguments.Length} arguments for {count} captured slots");
+        var ownCount = arguments.Length - count;
+        var enclosing = DeclarationArguments(owner with { Args = arguments.Skip(ownCount).ToArray() });
         return enclosing.Concat(arguments.Take(ownCount)).ToArray();
     }
 }

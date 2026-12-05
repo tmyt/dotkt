@@ -39,15 +39,18 @@ sealed partial class ReferenceMetadataIndex
         => PhysicalOwnerForParameterFacts(owner) is { } type
             ? type.GetGenericArguments().Select(p => GenericParamDeclaration(p, nativeNames)).ToArray() : null;
 
-    internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner, bool nativeNames = false)
-        => owner.DeclarationAssembly == null ? PhysicalOwnerTypeParametersInPhysicalFrame(owner.Name, nativeNames)
-            : PhysicalProofOwner(ResolveSelectedType(owner))?.GetGenericArguments()
-                .Select(p => GenericParamDeclaration(p, nativeNames)).ToArray();
+    internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner, bool nativeNames = false,
+        bool scopedConstraints = false)
+        => (owner.DeclarationAssembly == null ? PhysicalOwnerForParameterFacts(owner.Name)
+            : PhysicalProofOwner(ResolveSelectedType(owner)))?.GetGenericArguments()
+            .Select(p => scopedConstraints ? SelectedNativeTypeParameter(p) : GenericParamDeclaration(p, nativeNames)).ToArray();
 
     // The identity selects an exact reference MethodDef token, then the existing
     // twin resolver selects its shipped declaration. Do not reuse the owner's
     // local/admission guard or a source parameter row as another selector here.
-    internal BirTypeParameter[] PhysicalMethodTypeParametersInPhysicalFrame(string identity, bool nativeNames = false)
+    internal BirTypeParameter[] PhysicalMethodTypeParametersInPhysicalFrame(string identity, bool nativeNames = false,
+        bool scopedConstraints = false)
         => SelectedPhysicalMethod(identity) is { } method
-            ? method.GetGenericArguments().Select(p => GenericParamDeclaration(p, native: nativeNames)).ToArray() : null;
+            ? method.GetGenericArguments().Select(p => scopedConstraints ? SelectedNativeTypeParameter(p)
+                : GenericParamDeclaration(p, native: nativeNames)).ToArray() : null;
 }
