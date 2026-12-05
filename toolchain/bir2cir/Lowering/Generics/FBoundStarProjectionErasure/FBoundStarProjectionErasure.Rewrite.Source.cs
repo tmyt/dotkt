@@ -173,25 +173,25 @@ static partial class FBoundStarProjectionErasure
                 return type;
             var index = positions.GetValueOrDefault(field);
             positions[field] = index + 1;
-            var facts = SourceTypeSlotFacts(node, state.Projection, scope.Descriptor, state.LocalClrAliases, state.SharedOuters);
+            var facts = SourceTypeSlotFacts(node, state.Projection, scope.Descriptor, state.LocalClrAliases, state);
             var bound = scope.Bound || BoundTypeSlot(facts, field) || field == "type" && (node is BirIsInstance { ExactDispatchOwner: true }
                 || node is BirCast && exact && runtimeOperand is BirGraphValue operand && SourceExactOuter(operand));
             var shape = scope.ArrayShape || NativeArrayTypeSlot(facts, field);
             // An inner still captures its actual enclosing instance. Where
             // that declaration has two implementations, store the common
             // Kotlin carrier rather than asserting one exact CLR TypeDef.
-            var sharedOuter = type is TypeNode.Fqn o && state.SharedOuters.Contains(o.Name);
             if (field == "typeArgs") return RewriteSourceMethodArgument(node, type, index, state, bound, shape);
             if (field is "argTypes" or "memberSignature" && SourceArguments(node) is { } arguments)
                 return state.Projection.Rewrite(type, bound,
-                    preserveConstructedHead: !sharedOuter && (field == "argTypes" && index < arguments.Length && SourceExactOuter((BirGraphValue)arguments[index])
-                        || IsSourceInnerOuterSlot(node, index, state)), preserveArrayShape: shape);
+                    preserveConstructedHead: (field == "argTypes" && index < arguments.Length && SourceExactOuter((BirGraphValue)arguments[index])
+                        || IsSourceInnerOuterSlot(node, index, state)) && !state.SharesOuterStorage(type), preserveArrayShape: shape);
             if (field == "delegationSig" && node is BirConstructor constructor)
             {
                 var nativeBase = !constructor.ThisArgs.HasValue && constructor.BaseArgs.HasValue
                     && scope.BaseType != null && IsNativeArrayOwner(scope.BaseType, state.References, state.LocalClrAliases);
                 return state.Projection.Rewrite(type, bound,
-                    preserveConstructedHead: !sharedOuter && constructor.DelegationOuterSlot.HasValue && constructor.DelegationOuterSlot.Value == index
+                    preserveConstructedHead: constructor.DelegationOuterSlot.HasValue && constructor.DelegationOuterSlot.Value == index
+                        && !state.SharesOuterStorage(type)
                         || nativeBase && IsExactNativeArrayWitness(type, state.Projection),
                     preserveArrayShape: nativeBase);
             }
@@ -213,7 +213,7 @@ static partial class FBoundStarProjectionErasure
             var projectedType = state.Projection.Rewrite(type, bound, preserveConstructedHead:
                 ConstructionHeadSlot(facts, field)
                 || (ArrayComponentTypeSlot(facts, field) || NativeLocationTypeSlot(facts, field)) && PreservesNativeWitnessHead(type, state.Projection)
-                || ExactLexicalTypeSlot(facts, field) && !(facts.ExactOuter && sharedOuter && field != "ownerType")
+                || ExactLexicalTypeSlot(facts, field) && !(facts.ExactOuter && field != "ownerType" && state.SharesOuterStorage(type))
                 || facts.TypeDefinition && field is "base" or "interfaces"
                 || node is BirFunctionDeclaration && field == "pendingOverrideOwner"
                 || facts.DeclarationDescriptor && field == "owner", preserveArrayShape: shape,

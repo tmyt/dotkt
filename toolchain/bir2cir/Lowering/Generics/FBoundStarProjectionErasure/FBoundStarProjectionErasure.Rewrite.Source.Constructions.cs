@@ -16,7 +16,7 @@ static partial class FBoundStarProjectionErasure
         if (signature is not { Length: > 0 } || signature[0] is not TypeNode.Fqn selectedOuter) return node;
         var suppliedOuter = SourceCarrierExpressionType(arguments[0] as BirGraphValue);
         var exact = arguments[0] is BirThis or BirNew || SourceExactOuter((BirGraphValue)arguments[0])
-            && !state.SharedOuters.Contains(selectedOuter.Name);
+            && !state.SharesOuterStorage(selectedOuter);
         var variant = !exact && state.Projection.RequiresKotlinValueCarrier(selectedOuter);
         if (!variant && (suppliedOuter == null || !ContainsExistential(suppliedOuter, existentialTypes, existentialMethods))) return node;
         var innerDefinition = state.Definition(innerType.Name);
