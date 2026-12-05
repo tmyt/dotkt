@@ -22,7 +22,7 @@ static partial class FBoundStarProjectionErasure
             || receiver is BirThis || SourceExactOuter((BirGraphValue)receiver) && !state.SharedOuters.Contains(owner.Name)) return node;
         var setter = node is BirFieldSetExpression or BirSetField;
         var role = setter ? "set" : "get";
-        if (state.Owners.TryGetValue(owner.Name, out var local))
+        if (owner.DeclarationAssembly == null && state.Owners.TryGetValue(owner.Name, out var local))
         {
             if (!state.Declarations.Slots(local).Values.Any(row =>
                 row.Declaration.PropertyAssociation.OrDefault() == local.Name + ":field:" + name

@@ -1,0 +1,96 @@
+using DotKt.Bir;
+using System.Reflection;
+using static ReferenceMetadataReader;
+
+sealed partial class ReferenceMetadataIndex
+{
+    static string CarrierKey(string name) => StripGenericArity(DottedFqn(name));
+
+    internal TypeNode.Fqn SelectedStdlibKotlinType(string sourceName, TypeNode[] arguments)
+    {
+        var scope = CompileStdlibName;
+        var reference = _assemblies.SingleOrDefault(assembly => assembly.Name == scope);
+        if (reference == null || !reference.DotKt.ExactPhysicalTypeByDottedName.TryGetValue(
+                OwnerIdentity(sourceName, arguments.Length), out var definition) || definition == null)
+            throw new InvalidOperationException($"The selected stdlib does not uniquely declare '{sourceName}'/{arguments.Length}");
+        return new(definition, arguments) { KotlinAssembly = reference.Name };
+    }
+
+    // Carrier relations are facts of the selected Kotlin declaration. A
+    // scope-bearing owner never consults another assembly's relation.
+    string CarrierFactScope(TypeNode.Fqn owner)
+    {
+        var scope = owner.DeclarationAssembly;
+        return scope != null && _compileRefs.TryGet(new AssemblyName { Name = scope }, out var reference)
+            ? reference.Identity.Name : scope;
+    }
+
+    bool CompatibleDeclarationScopes(TypeNode.Fqn left, TypeNode.Fqn right)
+    {
+        var leftScope = CarrierFactScope(left);
+        var rightScope = CarrierFactScope(right);
+        // A spelling/shape comparison cannot join independently declared
+        // types. CLR forwarding can only join them through the same TypeDef.
+        return leftScope == null || rightScope == null
+            || string.Equals(leftScope, rightScope, System.StringComparison.OrdinalIgnoreCase)
+            || (ResolveRefTypeIn(left.Name, leftScope) is { } definition
+                && definition == ResolveRefTypeIn(right.Name, rightScope));
+    }
+
+    bool TryCarrier(ScopedOwnerFacts<string> index, TypeNode.Fqn owner, out TypeNode.Fqn carrier)
+    {
+        carrier = null;
+        if (!index.TryGetValue(CarrierKey(owner.Name), CarrierFactScope(owner), out var producer, out var name))
+            return false;
+        carrier = CarrierAt(producer, name);
+        return true;
+    }
+
+    // A relation's target belongs to the producer of the selected row, not to
+    // the incoming spelling. Keep the Kotlin scope until physical lowering.
+    static TypeNode.Fqn CarrierAt(string producer, string name) => new(name) {
+        KotlinAssembly = producer,
+    };
+
+    internal bool TryGenericStaticCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
+        TryCarrier(_genericStaticCarrierBySemanticOwner, owner, out carrier);
+
+    internal bool TryDeclaredGenericStaticCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
+        TryCarrier(_genericStaticCarriers, owner, out carrier);
+
+    internal bool TryCompanionPhysicalOwner(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
+        TryCarrier(_companionPhysicalOwnerBySemanticType, owner, out carrier);
+
+    internal bool TryCompanionSemanticType(TypeNode.Fqn physical, out TypeNode.Fqn owner) =>
+        TryCarrier(_companionSemanticTypeByPhysicalOwner, physical, out owner);
+
+    internal bool TryCompanionCarrierByPhysicalOwner(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
+        TryCarrier(_companionCarrierByPhysicalOwner, owner, out carrier);
+
+    internal bool TryCompanionSemanticOwner(TypeNode.Fqn carrier, out TypeNode.Fqn owner) =>
+        TryCarrier(_semanticOwnerByCompanionCarrier, carrier, out owner);
+
+    internal bool TryCompanionIsStatic(TypeNode.Fqn owner, out bool isStatic) =>
+        _companionStaticByPhysicalOwner.TryGetValue(
+            CarrierKey(owner.Name), CarrierFactScope(owner), out _, out isStatic);
+
+    internal bool TryCompanionAccessor(TypeNode.Fqn owner, string member, out TypeNode.Fqn carrier)
+    {
+        carrier = null;
+        if (owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return false;
+        var scope = CarrierFactScope(owner);
+        var key = CarrierKey(owner.Name);
+        if (!_companionSourceNameByPhysicalOwner.TryGetValue(key, scope, out var scopeOfName, out var sourceName)
+            || member != sourceName
+            || !_companionCarrierByPhysicalOwner.TryGetValue(key, scopeOfName, out var producer, out var name))
+            return false;
+        carrier = CarrierAt(producer, name);
+        return true;
+    }
+
+    internal bool TryCompanionMetadataCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
+    {
+        carrier = null;
+        return TryCompanionSemanticType(owner, out var semantic) && TryCompanionPhysicalOwner(semantic, out carrier);
+    }
+}

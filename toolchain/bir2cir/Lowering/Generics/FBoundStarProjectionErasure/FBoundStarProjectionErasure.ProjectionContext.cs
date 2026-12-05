@@ -735,9 +735,8 @@ static partial class FBoundStarProjectionErasure
 
         internal bool TryExistentialCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
         {
-            if (owner.KotlinAssembly != null) return References.TrySelectedExistentialCarrier(owner, out carrier);
-            carrier = owner.Assembly == null && TryExistentialCarrier(owner.Name, out var physicalOwner)
-                ? new TypeNode.Fqn(physicalOwner) : null;
+            if (owner.DeclarationAssembly != null) return References.TryReferenceExistentialCarrier(owner, out carrier);
+            carrier = TryExistentialCarrier(owner.Name, out var physicalOwner) ? new TypeNode.Fqn(physicalOwner) : null;
             return carrier != null;
         }
     }
