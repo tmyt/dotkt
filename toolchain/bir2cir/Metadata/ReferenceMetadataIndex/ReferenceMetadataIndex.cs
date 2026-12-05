@@ -4152,9 +4152,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var keys = callSignature.Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this)).ToArray();
         bool HasPhysicalSignature(TypeNode[] parameters) => parameters != null && parameters
             .Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this)).SequenceEqual(keys);
-        TypeNode[] MetadataParameters(MethodInfo method)
+        TypeNode[] MetadataParameters(MethodInfo method, bool linked = false)
         {
-            var parameters = LinkMethodSignature(method, required: true).Parameters;
+            MethodBase signatureOwner = method;
+            if (linked)
+            {
+                if (KotlinDeclarationIdentityPayload(method)?.Id == null) return null;
+                var definition = ClrDeclarationMatching.SafeDef(ClrDeclarationMatching.AliasResolve(this, method.DeclaringType));
+                signatureOwner = PhysicalTwinOf(method, definition);
+                if (signatureOwner == null) return null;
+            }
+            var parameters = LinkMethodSignature(signatureOwner, required: true).Parameters;
             if (method.DeclaringType is not { IsConstructedGenericType: true } declaredOn) return parameters;
             var arguments = declaredOn.GetGenericArguments().Select(argument => SelectedDeclarationTypeNode(argument, this)).ToArray();
             return parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, arguments)).ToArray();
@@ -4172,6 +4180,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             source = candidates.Where(c => DescribesCall(c.ps)).ToList();
         if (source.Count == 0)
             source = candidates.Where(c => DescribesCall(ConstructedParameters(c.ps))).ToList();
+        if (source.Count == 0 && !_metadataBuild)
+        {
+            // The stdlib's compile and shipped MethodDefs can express different representations.
+            // Compare the exact runtime twin of each candidate, not a new name lookup on the runtime type.
+            var linked = candidates.Select(candidate => (Candidate: candidate, Parameters: MetadataParameters(candidate.method, linked: true)))
+                .Where(candidate => candidate.Parameters != null).ToArray();
+            source = linked.Where(c => HasPhysicalSignature(c.Parameters)).Select(c => c.Candidate).ToList();
+            if (source.Count == 0 && ownerTypeArguments != null)
+                source = linked.Where(c => HasPhysicalSignature(ConstructedParameters(c.Parameters))).Select(c => c.Candidate).ToList();
+        }
         // Type.GetMethods includes inherited declarations.  When this exact owner declares a matching member, normal
         // CLR member lookup selects that declaration (including a `new` forwarding slot) rather than treating the
         // hidden base member as a second overload.  Keep inherited candidates only when the stated owner has no
