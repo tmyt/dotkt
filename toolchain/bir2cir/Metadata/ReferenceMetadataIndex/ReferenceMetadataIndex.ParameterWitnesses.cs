@@ -21,7 +21,7 @@ sealed partial class ReferenceMetadataIndex
         foreach (var (semantic, named) in _physicalTypeBySemanticName)
             if (frames.TryGetValue(named, out var frame)) frames[semantic] = frame;
         var policy = new GenericRepresentationPolicy(_ownerAlias, this);
-        var types = new NullableRepresentationTypes(SourceHierarchyFrame(binding.Owner), binding.NullableFrame,
+        var types = new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
             frames, IsValueType, policy: policy, nativeOwnerSlots: policy.UsesNativeOwnerSlots(binding.Owner));
         TypeNode Core(TypeNode type) => type switch {
             TypeNode.Nullable nullable => Core(nullable.Of),

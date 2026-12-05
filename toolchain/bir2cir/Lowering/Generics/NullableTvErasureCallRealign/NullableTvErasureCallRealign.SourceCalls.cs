@@ -80,7 +80,7 @@ static partial class NullableTvErasureCallRealign
     {
         var count = construction.Args.OrEmpty().Length;
         var owner = construction.Type.OrDefault() as TypeNode.Fqn;
-        var selected = SelectConstructorUse(owner, count, context.Idx);
+        var selected = SelectConstructorUse(owner, construction.ConstructorDeclarationId.OrDefault(), count, context.Idx);
         SourceRealignArguments(construction, selected.Parameters, selected.Refusals, OwnerArguments(owner), null, context);
         result = construction.Type.OrDefault();
         return construction;
