@@ -104,6 +104,21 @@ if (args[0] == "generate")
                 ["args"] = new JsonArray(new JsonObject { ["k"] = "const", ["type"] = Named("System.Object"), ["value"] = new JsonObject { ["a"] = "null" } })
             } })
         });
+        root["methods"]!.AsArray().Add(new JsonObject {
+            ["name"] = "ReadConstructorDefinition" + i, ["static"] = true, ["vis"] = "public",
+            ["override"] = false, ["virtual"] = false, ["params"] = new JsonArray(),
+            ["ret"] = Named("System.Reflection.ConstructorInfo"),
+            ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
+                ["k"] = "constructorDefinition", ["owner"] = Named("GenericConstructors"), ["localCtorIndex"] = i,
+                ["fromHandleRef"] = new JsonObject {
+                    ["kind"] = "method", ["assembly"] = "System.Runtime",
+                    ["declaringType"] = Named("System.Reflection.MethodBase"), ["name"] = "GetMethodFromHandle",
+                    ["genericArity"] = 0, ["returnType"] = Named("System.Reflection.MethodBase"),
+                    ["callingConvention"] = "static",
+                    ["parameterTypes"] = new JsonArray(Named("System.RuntimeMethodHandle"), Named("System.RuntimeTypeHandle"))
+                }
+            } })
+        });
     }
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "GenericConstructors", ["kind"] = "class", ["vis"] = "public", ["typeParams"] = TypeParameters("T"),
@@ -226,6 +241,13 @@ for (var i = 0; i < 2; i++)
     if (constructed.GetType().GetGenericArguments().Single() != typeof(int)
         || (int)constructed.GetType().GetField("Tag")!.GetValue(constructed)! != i + 1)
         throw new Exception("Generic constructor call lost its exact modifier-selected body");
+    var closed = constructed.GetType();
+    var selected = (ConstructorInfo)emitted.GetMethod("ReadConstructorDefinition" + i)!.Invoke(null, null)!;
+    if (selected.DeclaringType != closed.GetGenericTypeDefinition())
+        throw new Exception("Constructor token did not retain the open declaring type");
+    var invoked = ((ConstructorInfo)closed.GetMemberWithSameMetadataDefinitionAs(selected)).Invoke([null]);
+    if ((int)closed.GetField("Tag")!.GetValue(invoked)! != i + 1)
+        throw new Exception("Constructor token lost its exact modifier-selected body");
 }
 var modifiers = emitted.GetMethods().Where(m => m.Name == "Select")
     .Select(m => m.GetParameters()[0].GetOptionalCustomModifiers().Single()).ToHashSet();

@@ -118,18 +118,39 @@ sealed partial class Emitter
 
     Type EmitClrMethodDefinition(CirMethodDefinition e)
     {
-        var method = ResolveMemberRef(e.MemberRef) as MethodInfo
-            ?? throw new InvalidOperationException("ilemit: methodDefinition does not name a method");
-        var arguments = ((TypeNode.Fqn)e.MemberRef.DeclaringType).Args ?? [];
-        if (arguments.Length != method.DeclaringType.GetGenericArguments().Length
-            || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
-                || parameter.I != index).Any())
-            throw new InvalidOperationException("ilemit: methodDefinition must use its declaring type's own frame");
+        if (e.LocalMethodDefinitionSlot.IsNull || e.MemberRef.IsNull
+            || e.LocalMethodDefinitionSlot.HasValue == e.MemberRef.HasValue)
+            throw new InvalidOperationException("ilemit: methodDefinition must select exactly one local or external definition");
+        MethodInfo method;
+        if (e.LocalMethodDefinitionSlot.HasValue)
+        {
+            if (!_localMethodDefinitions.TryGetValue(e.LocalMethodDefinitionSlot.Value, out var local))
+                throw new InvalidOperationException("ilemit: methodDefinition references an unknown local slot");
+            method = local;
+        }
+        else
+        {
+            var reference = e.MemberRef.Value;
+            method = ResolveMemberRef(reference) as MethodInfo
+                ?? throw new InvalidOperationException("ilemit: methodDefinition does not name a method");
+            var arguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
+            if (arguments.Length != method.DeclaringType.GetGenericArguments().Length
+                || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
+                    || parameter.I != index).Any())
+                throw new InvalidOperationException("ilemit: methodDefinition must use its declaring type's own frame");
+        }
+        var convert = RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion");
+        var inputs = convert.GetParameters();
+        if (!convert.IsStatic || convert.IsGenericMethod || inputs.Length != 2
+            || inputs[0].ParameterType != Bcl("System.RuntimeMethodHandle")
+            || inputs[1].ParameterType != Bcl("System.RuntimeTypeHandle")
+            || convert.ReturnType != Bcl("System.Reflection.MethodBase"))
+            throw new InvalidOperationException("ilemit: invalid method-definition handle conversion");
         // This operand names the MethodDef, not a TypeSpec in the current call frame.
         Sanction(method);
         EmitMethod(_il, OpCodes.Ldtoken, method);
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
-        EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion"));
+        EmitMethod(_il, OpCodes.Call, convert);
         var result = Bcl("System.Reflection.MethodInfo");
         _il.Emit(OpCodes.Castclass, result);
         return result;
@@ -146,6 +167,33 @@ sealed partial class Emitter
         _il.Emit(OpCodes.Ldtoken, method.DeclaringType);
         EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructed method handle conversion"));
         var result = Bcl("System.Reflection.MethodInfo");
+        _il.Emit(OpCodes.Castclass, result);
+        return result;
+    }
+
+    Type EmitClrConstructorDefinition(CirConstructorDefinition e)
+    {
+        ConstructorInfo constructor;
+        if (e.MemberRef.HasValue && !e.Owner.IsPresent && !e.LocalCtorIndex.IsPresent)
+        {
+            constructor = ResolveMemberRef(e.MemberRef.Value) as ConstructorInfo
+                ?? throw new InvalidOperationException("ilemit: constructorDefinition does not name a constructor");
+            var arguments = ((TypeNode.Fqn)e.MemberRef.Value.DeclaringType).Args ?? [];
+            if (arguments.Length != constructor.DeclaringType.GetGenericArguments().Length
+                || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
+                    || parameter.I != index).Any())
+                throw new InvalidOperationException("ilemit: constructorDefinition must use its declaring type's own frame");
+        }
+        else if (!e.MemberRef.IsPresent && e.Owner.OrDefault() is TypeNode.Fqn { Args: null, DeclarationAssembly: null } owner
+            && e.LocalCtorIndex.HasValue && _types.TryGetValue(owner.Name, out var local))
+            constructor = LinkLocalCtor(local, e.LocalCtorIndex.Value);
+        else
+            throw new InvalidOperationException("ilemit: constructorDefinition lacks a selected declaration");
+        Sanction(constructor);
+        EmitConstructorToken(constructor);
+        _il.Emit(OpCodes.Ldtoken, constructor.DeclaringType);
+        EmitMethod(_il, OpCodes.Call, RequiredRef<MethodInfo>(e.FromHandleRef, "constructor handle conversion"));
+        var result = Bcl("System.Reflection.ConstructorInfo");
         _il.Emit(OpCodes.Castclass, result);
         return result;
     }

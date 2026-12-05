@@ -319,7 +319,7 @@ static partial class CapturedGenericInvocation
     internal static TypeNode Map(TypeNode type, Func<TypeNode.Tv, TypeNode> tv) => type switch
     {
         TypeNode.Tv variable => tv(variable),
-        TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args?.Select(arg => Map(arg, tv)).ToArray()),
+        TypeNode.Fqn f => f with { Args = f.Args?.Select(arg => Map(arg, tv)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(Map(n.Of, tv)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(Map(o.Of, tv)),
         TypeNode.Fn f => new TypeNode.Fn(f.Suspend, Map(f.Ret, tv), f.Params.Select(type => Map(type, tv)).ToArray(),
