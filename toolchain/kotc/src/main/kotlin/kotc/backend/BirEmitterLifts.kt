@@ -824,8 +824,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val companionOwner = ownerClass.parent as? IrClass
 				?: return unsupported(node, "this companion function reference",
 					"its companion owner is not a class")
-			val adapterReceiver = kotc.bir.BirCompanionValue(TypeNode.Fqn(typeName(companionOwner)),
-				TypeNode.Fqn(typeName(ownerClass)), ownerClass.name.asString())
+			val adapterReceiver = companionValueType(companionOwner, ownerClass)
 			val lname = freshLiftedMethodName("fnref")
 			val freeTps = freeTypeParams(listOf(node.type))
 			val adapterTypeArgs = liftedTypeArguments(freeTps)

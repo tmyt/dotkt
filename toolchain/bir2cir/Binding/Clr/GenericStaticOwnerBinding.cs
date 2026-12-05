@@ -13,12 +13,14 @@ static partial class GenericStaticOwnerBinding
     const string CarrierInitMarker = "dotkt$initialized";
     const string OwnerInitTrigger = "dotkt$staticInit";
 
-    static string SelectCarrier(TypeNode type, string kind, IReadOnlyDictionary<string, string> local,
+    static TypeNode.Fqn SelectCarrier(TypeNode type, string kind, IReadOnlyDictionary<string, string> local,
         IReadOnlySet<string> localGenericOwners, ReferenceMetadataIndex refs)
     {
         // A constructed owner already states an exact CLR frame; only the
         // receiverless Kotlin static surface selects a non-generic carrier.
         if (type is not TypeNode.Fqn owner || owner.Args is { Length: > 0 }) return null;
+        if (owner.DeclarationAssembly != null)
+            return refs.TryGenericStaticCarrier(owner, out var selected) ? selected : null;
         var bare = owner.Name;
         if (!local.TryGetValue(bare, out var carrier) && !refs.TryGenericStaticCarrier(bare, out carrier))
         {
@@ -32,7 +34,7 @@ static partial class GenericStaticOwnerBinding
             }
             carrier = bare;
         }
-        return carrier;
+        return new TypeNode.Fqn(carrier);
     }
 
 }

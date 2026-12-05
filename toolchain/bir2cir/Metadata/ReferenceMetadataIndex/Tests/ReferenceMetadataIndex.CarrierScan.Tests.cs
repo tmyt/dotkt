@@ -74,7 +74,24 @@ sealed partial class ReferenceMetadataIndex
         AssemblyAndFacadeMarkerIdentity(semantic);
         MemberMetadataReadback();
         TypeMetadataReadback();
+        ScopedCarrierRelations();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
+    }
+
+    static void ScopedCarrierRelations()
+    {
+        using var index = Build([typeof(object).Assembly.Location]);
+        const string semantic = "CarrierProbe.Widget.<companion:Companion>";
+        index._companionPhysicalOwnerBySemanticType.Add("First", semantic, "CarrierProbe.Widget+$Companion");
+        index._companionPhysicalOwnerBySemanticType.Add("Second", semantic, "Different.Widget$Companion");
+        var source = new TypeNode.Fqn(semantic);
+        if (index.TryCompanionPhysicalOwner(source, out _)
+            || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "First" }, out var first)
+            || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "Second" }, out var second)
+            || first != new TypeNode.Fqn("CarrierProbe.Widget+$Companion") { KotlinAssembly = "First" }
+            || second != new TypeNode.Fqn("Different.Widget$Companion") { KotlinAssembly = "Second" }
+            || index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "Unrelated" }, out _))
+            throw new InvalidOperationException("A companion relation escaped its declaring assembly");
     }
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,

@@ -20,35 +20,36 @@ static partial class CompanionRepresentationLowering
     public static void BindSpliceUses(BirFileDeclaration root, ReferenceMetadataIndex refs)
         => root.Visit(node => {
             if (node is BirCallInline call && call.Owner.OrDefault() is TypeNode.Fqn owner
-                && refs.TryCompanionPhysicalOwner(owner.Name, out var physicalOwner))
-                call.Owner = owner with { Name = physicalOwner };
+                && refs.TryCompanionPhysicalOwner(owner, out var physicalOwner))
+                call.Owner = physicalOwner;
         });
 
-    sealed record UseRepresentation(string SemanticType, string Carrier);
+    sealed record UseRepresentation(string SemanticType, TypeNode.Fqn Carrier);
 
     static UseRepresentation ResolveUse(
         BirCompanionValue value, IReadOnlyList<Association> local, ReferenceMetadataIndex refs, bool bindExternal)
     {
-        var semantic = (value.CompanionType.OrDefault() as TypeNode.Fqn)?.Name;
-        if (semantic != null)
+        var semantic = value.CompanionType.OrDefault() as TypeNode.Fqn;
+        if (semantic is { DeclarationAssembly: null })
         {
-            var association = local.SingleOrDefault(a => a.SemanticName == semantic);
-            if (association != null) return new(association.SemanticName, association.PhysicalName);
+            var association = local.SingleOrDefault(a => a.SemanticName == semantic.Name);
+            if (association != null) return new(association.SemanticName, new TypeNode.Fqn(association.PhysicalName));
         }
         if (!bindExternal) return null;
         if (semantic != null && (refs.TryCompanionPhysicalOwner(semantic, out var selectedCarrier)
                 || refs.TryCompanionMetadataCarrier(semantic, out selectedCarrier)))
-            return new(semantic, selectedCarrier);
+            return new(semantic.Name, selectedCarrier);
         if (value.OwnerType.OrDefault() is not TypeNode.Fqn physicalOwner) return null;
-        return refs.TryCompanionMetadataCarrier(physicalOwner.Name, out var carrier)
-                || refs.TryCompanionCarrierByPhysicalOwner(physicalOwner.Name, out carrier)
-            ? new(semantic, carrier) : null;
+        if (semantic?.DeclarationAssembly is { } scope && physicalOwner.DeclarationAssembly != scope) return null;
+        return refs.TryCompanionMetadataCarrier(physicalOwner, out var carrier)
+                || refs.TryCompanionCarrierByPhysicalOwner(physicalOwner, out carrier)
+            ? new(semantic?.Name, carrier) : null;
     }
 
     static UseRepresentation ResolveMarker(string marker, IReadOnlyList<Association> local, ReferenceMetadataIndex refs, bool bindExternal)
     {
         var association = local.SingleOrDefault(a => a.SemanticName == marker);
-        if (association != null) return new(association.SemanticName, association.PhysicalName);
+        if (association != null) return new(association.SemanticName, new TypeNode.Fqn(association.PhysicalName));
         if (!bindExternal) return null;
         var semantic = marker;
         var physical = marker;
@@ -56,12 +57,13 @@ static partial class CompanionRepresentationLowering
         else if (!refs.TryCompanionSemanticType(marker, out semantic)) return null;
         return refs.TryCompanionMetadataCarrier(physical, out var carrier)
                 || refs.TryCompanionCarrierByPhysicalOwner(physical, out carrier)
-            ? new(semantic, carrier) : null;
+            ? new(semantic, new TypeNode.Fqn(carrier)) : null;
     }
 
-    static bool SameCompanionMemberOwner(string owner, UseRepresentation representation) =>
-        owner == representation.SemanticType || owner == representation.Carrier
-        || owner.Replace('+', '.') == representation.Carrier.Replace('+', '.');
+    static bool SameCompanionMemberOwner(TypeNode.Fqn owner, UseRepresentation representation) =>
+        owner.DeclarationAssembly == representation.Carrier.DeclarationAssembly
+        && (owner.Name == representation.SemanticType || owner.Name == representation.Carrier.Name
+            || owner.Name.Replace('+', '.') == representation.Carrier.Name.Replace('+', '.'));
     static bool IsCompanionMemberOwner(string owner, Association association) =>
         owner == association.SemanticName || owner == association.PhysicalName;
 

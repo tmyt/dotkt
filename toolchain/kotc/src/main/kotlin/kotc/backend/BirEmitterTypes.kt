@@ -585,6 +585,17 @@ internal fun BirEmitter.importedTypeHead(klass: IrClass): TypeNode.Fqn? =
 		assembly = nativeDeclarationKey(klass, "declaringAssembly"),
 		kotlinAssembly = nativeDeclarationKey(klass, "kotlinAssembly")) }
 
+internal fun BirEmitter.companionValueType(owner: IrClass, companion: IrClass): kotc.bir.BirCompanionValue {
+	val parent = importedTypeHead(owner)
+	val selected = importedTypeHead(companion)?.takeIf { it.assembly != null || it.kotlinAssembly != null } ?: parent
+	// The semantic companion name requests the representation association.
+	// The selected class (or its own containing declaration) supplies the
+	// reference scope; it is not inferred from that name.
+	val semantic = TypeNode.Fqn(typeName(companion),
+		assembly = selected?.assembly, kotlinAssembly = selected?.kotlinAssembly)
+	return kotc.bir.BirCompanionValue(parent ?: TypeNode.Fqn(typeName(owner)), semantic, companion.name.asString())
+}
+
 /** Exact projected declaration facts. No CLR lookup or frame substitution belongs in kotc. */
 internal fun BirEmitter.clrExternalMember(
 	decl: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer
