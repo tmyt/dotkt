@@ -541,8 +541,9 @@ inside the companion keeps its Kotlin source path and explicit BIR owner. It is 
 carrier; dll2klib uses the carrier's Kotlin owner/name metadata to restore that source path.
 A CLR-static callable reference is the distinct
 `newClrStaticDelegate` node after external binding; ilemit consumes that already-resolved physical decision. The
-temporary `companionCaptureOwner`/`externalCompanionOwner` strings are declaration-association keys for lifted and
-suspend captures, not Type slots, and must be consumed before CIR. The schema gate enforces those phase boundaries:
+temporary `companionCaptureOwner` is a local association key for lifted captures. An imported suspend companion
+reference carries the selected scoped classifier in `externalCompanionOwner`. Both are consumed before CIR;
+the schema gate enforces those phase boundaries:
 `companionValue`, `kotlinCompanion`, and both capture-owner keys are forbidden in CIR; `newClrStaticDelegate` and
 `capturedTypeParams` are forbidden in BIR. A CIR `newClrStaticDelegate` must already carry the resolved
 `memberRef` of the method it binds.

@@ -273,9 +273,9 @@ sealed partial class GenericRepresentationPolicy
     // BirTypeLowering owns the eventual alias substitution for both positions.
     public TypeNode ProjectArgumentHead(TypeNode.Fqn source, bool storage, NullableRepresentationFrame frame) =>
         storage && OwnsValueSlots(source.Name) && source.Args is { Length: > 0 }
-            && (_localOwners.Contains(source.Name) ? _existentialOwners.Contains(source.Name)
-                : _references?.TryExistentialPhysicalOwner(source.Name, out _) == true)
-            ? new TypeNode.Fqn(source.Name, source.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray())
+            && (source.DeclarationAssembly == null && _localOwners.Contains(source.Name) ? _existentialOwners.Contains(source.Name)
+                : _references?.TryReferenceExistentialCarrier(source, out _) == true)
+            ? source with { Args = source.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray() }
             : source;
 
     public static void SelfTest()

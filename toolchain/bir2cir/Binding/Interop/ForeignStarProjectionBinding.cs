@@ -112,7 +112,7 @@ static partial class ForeignStarProjectionBinding
         owner = type as TypeNode.Fqn;
         return owner?.Args is { Length: > 0 } args
             && (args.Any(ContainsExistential) || AliasVarianceRepresentation.RequiresErasure(owner, refs))
-            && !refs.TryExistentialPhysicalOwner(owner.Name, out _)
+            && !refs.TryReferenceExistentialCarrier(owner, out _)
             && refs.ResolveForeignProjectionType(owner, args) != null;
     }
 
@@ -395,17 +395,17 @@ static partial class ForeignStarProjectionBinding
         {
             if (type is TypeNode.Fqn f)
             {
-                if (_localExistentialOwners.TryGetValue(f.Name, out var localExistential))
+                if (f.DeclarationAssembly == null && _localExistentialOwners.TryGetValue(f.Name, out var localExistential))
                     return new TypeNode.Fqn(localExistential);
-                if (refs.TryExistentialPhysicalOwner(f.Name, out var referencedExistential))
-                    return new TypeNode.Fqn(referencedExistential);
+                if (refs.TryReferenceExistentialCarrier(f, out var referencedExistential))
+                    return referencedExistential;
             }
             if (type is TypeNode.Fqn dependentFqn && dependentFqn.Args is { Length: > 0 } dependentArgs
                 && refs.ResolveNetType(dependentFqn) != null)
-                return new TypeNode.Fqn(dependentFqn.Name, dependentArgs.Select(a =>
+                return dependentFqn with { Args = dependentArgs.Select(a =>
                     DependsOnProjectedOwnerSlot(a, ownerArgs)
                         ? (TypeNode)new TypeNode.Star()
-                        : ProjectResult(a, ownerArgs, refs, methodArgs)).ToArray());
+                        : ProjectResult(a, ownerArgs, refs, methodArgs)).ToArray() };
             if (type is TypeNode.Nullable dependentNullable)
                 return new TypeNode.Nullable(ProjectResult(dependentNullable.Of, ownerArgs, refs, methodArgs));
             if (type is TypeNode.Oblivious dependentOblivious)
@@ -415,8 +415,9 @@ static partial class ForeignStarProjectionBinding
 
         return type switch
         {
-            TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name,
-                args.Select(a => ProjectResult(a, ownerArgs, refs, methodArgs)).ToArray()),
+            TypeNode.Fqn { Args: { } args } f => f with {
+                Args = args.Select(a => ProjectResult(a, ownerArgs, refs, methodArgs)).ToArray(),
+            },
             TypeNode.Nullable n => new TypeNode.Nullable(ProjectResult(n.Of, ownerArgs, refs, methodArgs)),
             TypeNode.Oblivious o => new TypeNode.Oblivious(ProjectResult(o.Of, ownerArgs, refs, methodArgs)),
             TypeNode.Array a => new TypeNode.Array(ProjectResult(a.Elem, ownerArgs, refs, methodArgs)),

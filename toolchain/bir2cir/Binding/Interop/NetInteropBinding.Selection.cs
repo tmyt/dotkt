@@ -28,18 +28,17 @@ static partial class NetInteropBinding
         var owner = UnwrapFqn(ownerType);
         if (owner == null) return null;
         var bare = ReferenceMetadataIndex.BareOwnerFqn(owner.Name);
-        var physicalOwner = ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name);
-        var reflectedOwner = refs.TryCompanionMetadataCarrier(bare, out var metadataCarrier) ? metadataCarrier : physicalOwner;
-        bool? companionStatic = companionCall && refs.TryCompanionIsStatic(bare, out var resolvedStatic) ? resolvedStatic : null;
+        var reflectedOwner = refs.TryCompanionMetadataCarrier(owner, out var metadataCarrier) ? metadataCarrier : owner;
+        bool? companionStatic = companionCall && refs.TryCompanionIsStatic(owner, out var resolvedStatic) ? resolvedStatic : null;
         var selected = refs.SelectedCallOwner(declarationIdentity, owner);
         var native = selected == null ? refs.ResolveNetType(owner) : null;
         if (selected == null && native == null && method == "invoke" && refs.IsClrDelegate(owner))
             native = ClrMemberResolution.ResolveOwnerType(owner, refs);
-        Type emitted = selected ?? (owner.KotlinAssembly != null ? refs.ResolveSelectedType(owner) : null);
+        Type emitted = selected ?? (reflectedOwner.KotlinAssembly != null ? refs.ResolveSelectedType(reflectedOwner) : null);
         if (emitted == null && native == null && companionStatic != null)
-            emitted = refs.ResolveCompanionMetadataCarrier(bare, owner.Args?.Length ?? 0);
+            emitted = refs.ResolveRefType(reflectedOwner);
         else if (emitted == null && native == null && refs.HasDotKtOwner(bare))
-            emitted = refs.ResolveRefType(reflectedOwner, owner.Args?.Length ?? 0);
+            emitted = refs.ResolveRefType(reflectedOwner);
         if (companionCall && companionStatic == null && method != null && refs.HasDotKtOwner(bare)
             && refs.TryKotlinRichEnumStaticApi(bare, method, declarationArgs.Count, out var enumApi, out var enumMethod))
             return new(ownerType, enumMethod.DeclaringType, enumApi, true, NativeCallKind.Method, EnumApi: enumMethod);
@@ -48,10 +47,10 @@ static partial class NetInteropBinding
         if (companionStatic == false) return null;
         if (companionStatic != null)
         {
-            native = emitted ?? native ?? refs.ResolveRefType(reflectedOwner, owner.Args?.Length ?? 0)
+            native = emitted ?? native ?? refs.ResolveRefType(reflectedOwner)
                 ?? throw new InvalidOperationException($"companion call owner '{bare}' is absent from the selected references");
             if (metadataCarrier != null && ownerType is TypeNode.Fqn direct)
-                ownerType = new TypeNode.Fqn(metadataCarrier, direct.Args);
+                ownerType = metadataCarrier with { Args = direct.Args };
         }
         if (native == null && emitted?.IsEnum == true) native = emitted;
         if (native == null && !staticCall && method == "compareTo" && emitted is Type comparable
@@ -101,14 +100,13 @@ static partial class NetInteropBinding
         var owner = UnwrapFqn(ownerType);
         if (owner == null) return null;
         var bare = ReferenceMetadataIndex.BareOwnerFqn(owner.Name);
-        var physicalOwner = ReferenceMetadataIndex.ReflectedOwnerFqn(owner.Name);
-        bool? companionStatic = companionCall && refs.TryCompanionIsStatic(bare, out var resolvedStatic) ? resolvedStatic : null;
-        var native = companionStatic != null ? refs.ResolveRefType(physicalOwner, owner.Args?.Length ?? 0)
+        bool? companionStatic = companionCall && refs.TryCompanionIsStatic(owner, out var resolvedStatic) ? resolvedStatic : null;
+        var native = companionStatic != null ? refs.ResolveRefType(owner)
             : refs.ResolveNetType(owner);
         if (native == null && method == "invoke" && refs.IsClrDelegate(owner)) native = ClrMemberResolution.ResolveOwnerType(owner, refs);
         if (companionCall && companionStatic == null)
         {
-            native ??= refs.HasDotKtOwner(bare) ? refs.ResolveRefType(physicalOwner, owner.Args?.Length ?? 0) : null;
+            native ??= refs.HasDotKtOwner(bare) ? refs.ResolveRefType(owner) : null;
             if (native == null || !refs.TryKotlinRichEnumEntryField(bare, name, out var field))
                 throw new InvalidOperationException($"DotKt companion field owner '{bare}' has no trusted companion carrier");
             companionStatic = true;
@@ -131,16 +129,15 @@ static partial class NetInteropBinding
 
     static bool CompanionEventStatic(ReferenceMetadataIndex refs, TypeNode owner)
     {
-        var bare = owner is TypeNode.Fqn fqn ? ReferenceMetadataIndex.BareOwnerFqn(fqn.Name) : null;
-        if (bare == null) throw new InvalidOperationException("companion event has no owner");
-        if (!refs.TryCompanionIsStatic(bare, out var isStatic))
-            throw new InvalidOperationException($"DotKt companion event owner '{bare}' has no trusted companion carrier");
+        if (owner is not TypeNode.Fqn named) throw new InvalidOperationException("companion event has no owner");
+        if (!refs.TryCompanionIsStatic(named, out var isStatic))
+            throw new InvalidOperationException($"DotKt companion event owner '{named.Name}' has no trusted companion carrier");
         return isStatic;
     }
 
-    static void ValidateSuspendCompanion(ReferenceMetadataIndex refs, string owner)
+    static void ValidateSuspendCompanion(ReferenceMetadataIndex refs, TypeNode owner)
     {
-        if (!refs.TryCompanionIsStatic(owner, out var isStatic) || isStatic)
+        if (owner is not TypeNode.Fqn named || !refs.TryCompanionIsStatic(named, out var isStatic) || isStatic)
             throw new InvalidOperationException($"external companion callable reference owner '{owner}' has no trusted instance carrier");
     }
 
