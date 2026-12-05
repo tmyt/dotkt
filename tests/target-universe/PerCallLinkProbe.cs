@@ -1,0 +1,148 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text.Json.Nodes;
+
+// Two different open MethodDefs have the same closed argument type.
+public static class PerCallProbeOverloads<T>
+{
+    public static int Pick(T value) => 11;
+    public static int Pick(string value) => 22;
+}
+
+public sealed class PerCallProbeOwner
+{
+    public int Read() => 44;
+}
+
+static class PerCallLinkProbe
+{
+    internal static void Run(string emitter, string frameworkReferences, string template, string output)
+    {
+        var assembly = typeof(PerCallProbeOverloads<>).Assembly;
+        var stringType = Fqn("System.String");
+        var intType = Fqn("System.Int32");
+        var owner = Fqn(typeof(PerCallProbeOverloads<>).FullName!);
+        owner["args"] = new JsonArray(stringType.DeepClone());
+
+        JsonObject Call(JsonNode parameter) => new() {
+            ["k"] = "callStatic", ["method"] = "Pick", ["ret"] = intType.DeepClone(),
+            ["args"] = new JsonArray(new JsonObject {
+                ["k"] = "const", ["type"] = stringType.DeepClone(), ["value"] = new JsonObject { ["a"] = "null" },
+            }),
+            ["memberRef"] = new JsonObject {
+                ["kind"] = "method", ["name"] = "Pick", ["assembly"] = assembly.GetName().Name,
+                ["declaringType"] = owner.DeepClone(), ["genericArity"] = 0, ["callingConvention"] = "static",
+                ["returnType"] = intType.DeepClone(), ["parameterTypes"] = new JsonArray(parameter),
+            },
+        };
+        JsonObject Method(string name, JsonObject value) => new() {
+            ["name"] = name, ["static"] = true, ["override"] = false, ["virtual"] = false,
+            ["vis"] = "public", ["params"] = new JsonArray(), ["ret"] = intType.DeepClone(),
+            ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = value }),
+        };
+        var generic = Call(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 });
+        var text = Call(stringType.DeepClone());
+        var localOwner = Fqn("PerCallProbeOverloads");
+        localOwner["args"] = new JsonArray(stringType.DeepClone());
+        var local = Call(stringType.DeepClone());
+        local.Remove("memberRef");
+        local["owner"] = localOwner;
+        local["sig"] = new JsonArray(stringType.DeepClone());
+        var localDeclaration = Method("Pick", new JsonObject {
+            ["k"] = "const", ["type"] = intType.DeepClone(),
+            ["value"] = new JsonObject { ["a"] = "i32", ["value"] = 33 },
+        });
+        localDeclaration["params"] = new JsonArray(new JsonObject {
+            ["name"] = "value", ["type"] = stringType.DeepClone(),
+        });
+        var known = JsonNode.Parse(File.ReadAllText(template))!["wellKnownRefs"]!.DeepClone();
+        var instanceOwner = Fqn(nameof(PerCallProbeOwner));
+        var delegateType = Fqn("System.Func`1");
+        delegateType["args"] = new JsonArray(intType.DeepClone());
+        var bound = new JsonObject {
+            ["k"] = "newBoundDelegate", ["funcType"] = delegateType.DeepClone(),
+            ["ownerType"] = instanceOwner.DeepClone(), ["calleeOwner"] = instanceOwner.DeepClone(),
+            ["method"] = "Read", ["sig"] = new JsonArray(), ["recv"] = new JsonObject {
+                ["k"] = "new", ["type"] = instanceOwner.DeepClone(), ["localCtorIndex"] = 0,
+                ["args"] = new JsonArray(), ["argTypes"] = new JsonArray(),
+            },
+            ["delegateCtorRef"] = new JsonObject {
+                ["kind"] = "ctor", ["name"] = ".ctor", ["assembly"] = "System.Runtime",
+                ["declaringType"] = delegateType.DeepClone(), ["genericArity"] = 0, ["callingConvention"] = "instance",
+                ["returnType"] = Fqn("System.Void"),
+                ["parameterTypes"] = new JsonArray(Fqn("System.Object"), Fqn("System.IntPtr")),
+            },
+        };
+        var delegateFactory = Method("BindLocal", bound);
+        delegateFactory["ret"] = delegateType;
+        var localRead = Method("Read", new JsonObject {
+            ["k"] = "const", ["type"] = intType.DeepClone(), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = 34 },
+        });
+        localRead["static"] = false;
+        var root = new JsonObject {
+            ["fileClass"] = "PerCallLink", ["fields"] = new JsonArray(),
+            ["types"] = new JsonArray(new JsonObject {
+                ["name"] = "PerCallProbeOverloads", ["kind"] = "class", ["vis"] = "public",
+                ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }),
+                ["base"] = Fqn("System.Object"), ["fields"] = new JsonArray(), ["interfaces"] = new JsonArray(),
+                ["ctors"] = new JsonArray(), ["methods"] = new JsonArray(localDeclaration),
+            }, new JsonObject {
+                ["name"] = nameof(PerCallProbeOwner), ["kind"] = "class", ["vis"] = "public",
+                ["base"] = Fqn("System.Object"), ["fields"] = new JsonArray(), ["interfaces"] = new JsonArray(),
+                ["ctors"] = new JsonArray(new JsonObject {
+                    ["vis"] = "public", ["params"] = new JsonArray(), ["body"] = new JsonArray(),
+                    ["baseCtorRef"] = known["Object.ctor"]!.DeepClone(),
+                }),
+                ["methods"] = new JsonArray(localRead),
+            }),
+            ["methods"] = new JsonArray(Method("SelectedGeneric", generic), Method("SelectedString", text), Method("SelectedLocal", local), delegateFactory),
+            ["wellKnownRefs"] = known,
+        };
+
+        var (pass, diagnostic) = Emit("Bound", root);
+        if (pass != 0) throw new Exception($"Explicitly selected methods were not linked: {diagnostic}");
+        File.Copy(assembly.Location, Path.Combine(output, "Bound", Path.GetFileName(assembly.Location)), overwrite: true);
+        var linked = Assembly.LoadFile(Path.GetFullPath(Path.Combine(output, "Bound", "Bound.dll"))).GetType("PerCallLink")!;
+        if (!Equals(linked.GetMethod("SelectedGeneric")!.Invoke(null, null), 11)
+            || !Equals(linked.GetMethod("SelectedString")!.Invoke(null, null), 22)
+            || !Equals(linked.GetMethod("SelectedLocal")!.Invoke(null, null), 33)
+            || ((Func<int>)linked.GetMethod("BindLocal")!.Invoke(null, null)!)() != 34)
+            throw new Exception("The external overloads and local namesakes did not keep their selected definitions");
+
+        bound["calleeOwner"]!["assembly"] = assembly.GetName().Name;
+        RequireRejection("ConflictingDelegate", "BindLocal", "mismatches required calleeOwner");
+        bound["calleeOwner"] = instanceOwner.DeepClone();
+
+        text.Remove("memberRef");
+        text["owner"] = owner.DeepClone();
+        text["owner"]!["assembly"] = assembly.GetName().Name;
+        text["sig"] = new JsonArray(stringType.DeepClone());
+        RequireRejection("Unbound", "SelectedString", "requires its own resolved memberRef");
+        Console.WriteLine("PASS  explicit per-call link authority for closed generic overloads");
+
+        void RequireRejection(string name, string site, string reason)
+        {
+            var (reject, error) = Emit(name, root);
+            if (reject == 0 || !error.Contains("PerCallLink." + site, StringComparison.Ordinal)
+                || !error.Contains(reason, StringComparison.Ordinal))
+                throw new Exception($"{name}: the emitter did not reject the inconsistent operand: {error}");
+        }
+
+        (int Status, string Diagnostic) Emit(string name, JsonObject document)
+        {
+            Directory.CreateDirectory(output);
+            var cirPath = Path.Combine(output, name + ".cir.json");
+            File.WriteAllText(cirPath, document.ToJsonString());
+            var process = new ProcessStartInfo("dotnet") { RedirectStandardError = true, UseShellExecute = false };
+            foreach (var arg in new[] { emitter, Path.Combine(output, name), name,
+                         "--compile-refs", $"{frameworkReferences};{assembly.Location}", cirPath })
+                process.ArgumentList.Add(arg);
+            using var child = Process.Start(process)!;
+            var log = child.StandardError.ReadToEnd();
+            child.WaitForExit();
+            return (child.ExitCode, log);
+        }
+    }
+
+    static JsonObject Fqn(string name) => new() { ["t"] = "fqn", ["name"] = name };
+}

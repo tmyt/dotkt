@@ -54,10 +54,7 @@ sealed partial class Emitter
                     var getterReturn = ReturnTypeOf(getter);
                     return RetOr(e.Ret, getterReturn);
                 }
-                var fon = ParseOwnerSlot(e.OwnerType);
-                FieldInfo fb; Type ft;
-                if (PrimaryFromRef(e.MemberRef.OrDefault()) is FieldInfo referencedField) { fb = referencedField; ft = FieldTypeOf(fb); }
-                else fb = ResolveLocalField(fon, fnm, out ft, "field read");
+                var fb = LinkField(e.OwnerType, fnm, e.MemberRef, out var ft, "field read");
                 // ECMA-335 ldfld consumes a managed pointer for a value-type receiver.  Property access already takes
                 // this path through EmitAddr above; a genuine public CLR field must do the same.  The field token is the
                 // physical source of truth here (including a referenced constructed generic owner), so this is direct
@@ -81,14 +78,7 @@ sealed partial class Emitter
                     EmitClrDispatch(setter, RequireDispatch(e.Dispatch, stype, "setFieldExpr"), stype);
                     return Bcl("System.Void");
                 }
-                var son = ParseOwnerSlot(e.OwnerType);
-                FieldInfo sfefld; Type sfet;
-                if (PrimaryFromRef(e.MemberRef.OrDefault()) is FieldInfo referencedField)
-                {
-                    sfefld = referencedField;
-                    sfet = FieldTypeOf(sfefld);
-                }
-                else sfefld = ResolveLocalField(son, snm, out sfet, "field write");
+                var sfefld = LinkField(e.OwnerType, snm, e.MemberRef, out var sfet, "field write");
                 if (IsValueType(sfefld.DeclaringType)) EmitAddr(e.Recv);
                 else EmitExpr(e.Recv);
                 EmitStoreCoerced(e.Value, sfet);
@@ -104,11 +94,7 @@ sealed partial class Emitter
                     lateinitType = EmitExpr(e.Value.Value);
                 else
                 {
-                    FieldInfo fld;
-                    if (e.FieldRef.IsPresent)
-                        fld = RequiredRef<FieldInfo>(e.FieldRef.Value, "lateinitGet");
-                    else
-                        fld = ResolveLocalField(ParseOwnerSlot(e.OwnerType.Value), e.Name.Value, out _, "lateinit field read");
+                    var fld = LinkField(e.OwnerType.OrDefault(), e.Name.OrDefault(), e.FieldRef, out lateinitType, "lateinit field read");
                     if (e.Static.OrDefault())
                     {
                         MaybeVolatile(fld, e.Volatile.OrDefault());
@@ -120,7 +106,6 @@ sealed partial class Emitter
                         MaybeVolatile(fld, e.Volatile.OrDefault());
                         EmitField(_il, OpCodes.Ldfld, fld);
                     }
-                    lateinitType = FieldTypeOf(fld);
                 }
                 _il.Emit(OpCodes.Dup);
                 var ok = _il.DefineForwardLabel();
@@ -163,10 +148,10 @@ sealed partial class Emitter
                 // member into a runtime name lookup, which is not a call identity at all.
                 if (e.MemberRef.IsPresent)
                 {
-                    m0 = RequiredRef<MethodInfo>(e.MemberRef.Value, "method");
+                    m0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method");
                     rt = m0.ReturnType;
                 }
-                else m0 = ResolveMethod(ParseOwnerSlot(e.OwnerType), e.Method, out rt, cisig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
+                else m0 = LinkLocalMethod(e.OwnerType, e.Method, out rt, cisig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 var m = ApplyTypeArgs(m0, MethodTypeArguments(e.TypeArgs), out var mrt, out var mps);
                 // #108 GUARD (defensive, contract-violation only — never fires on valid CIR). This path pushes the
                 // receiver as a plain value/reference (EmitExpr(recv)) then emits call/callvirt on `m` DIRECTLY. Per
@@ -199,19 +184,17 @@ sealed partial class Emitter
                 // a referenced interface uses its reflected constructed MethodInfo. This does not re-select an
                 // owner or overload; bir2cir has already made both decisions.
                 var ifaceNode = e.Iface;
-                var ifaceSpec = ReadFqn(ifaceNode);
                 var ccSig = CallSignature(e.CalleeParams, e.Sig);
                 var ccArity = MethodTypeArguments(e.TypeArgs).Length;
                 Type declaredReturn;
                 MethodInfo mi0;
-                if (ifaceSpec != null && _types.ContainsKey(ifaceSpec.Name))
-                    mi0 = ResolveMethod(ParseOwnerSlot(ifaceNode), e.Method,
-                        out declaredReturn, ccSig, ccArity, e.CalleeRet.OrDefault());
-                else
+                if (e.MemberRef.IsPresent)
                 {
                     mi0 = RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "an external constrained-call interface slot");
                     declaredReturn = ReturnTypeOf(mi0);
                 }
+                else mi0 = LinkLocalMethod(ifaceNode, e.Method,
+                    out declaredReturn, ccSig, ccArity, e.CalleeRet.OrDefault());
                 // The receiver being a type variable changes the DISPATCH, not the member: a generic member still
                 // needs its `typeArgs` instantiation, exactly as the callInstance arm applies it. Without this a
                 // `fun <R> pick(a: R, b: R): R` called on a `!!T` receiver emitted a callvirt on the generic
@@ -227,7 +210,7 @@ sealed partial class Emitter
                 EmitMethod(_il, OpCodes.Callvirt, mi);
                 // …and the object-erasure conversion is a property of the call, not of how its receiver was addressed.
                 // Any other physical/result-view conversion is already an explicit enclosing CIR node.
-                // ResolveMethod's stack type already includes the constructed owner arguments. The anchored
+                // The local linker's stack type already includes the constructed owner arguments. The anchored
                 // MethodInfo retains the open declaration type for its metadata token; that !N is not a caller slot.
                 return CoerceReturn(e.Ret, mi == mi0 ? declaredReturn : ccRet);
             }
@@ -243,23 +226,10 @@ sealed partial class Emitter
                 // reference is consulted FIRST: running the search anyway would let a missing or ambiguous
                 // candidate set abort before the answer that was already resolved could be read. A member of THIS
                 // compilation carries no reference, and the search below still answers for it.
-                bool exactConstructedOwner = false;
-                var resolved = PrimaryFromRef(e.MemberRef.OrDefault()) as MethodInfo;
-                if (resolved == null)
-                {
-                    // The owner selected in CIR is complete. A bare generic TypeDef here is malformed CIR; ilemit
-                    // must not invent a representative instantiation or reconstruct a retired compiler ABI.
-                    if (e.Owner.HasValue && SlotName(e.Owner.Value) is string ownm)
-                    {
-                        var ow = e.Owner.Value;
-                        exactConstructedOwner = ow is DotKt.Bir.TypeNode.Fqn { Args: not null };
-                        resolved = exactConstructedOwner
-                            ? ResolveMethod(ParseOwnerSlot(ow), name, out _, csig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault())
-                            : FindMethod(ownm, name, csig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
-                    }
-                    else
-                        resolved = FindCalleeOwnedStatic(e.CalleeOwner.OrDefault(), "callStatic", name, csig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
-                }
+                var arity = MethodTypeArguments(e.TypeArgs).Length;
+                var resolved = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
+                    : e.Owner.HasValue ? LinkLocalMethod(e.Owner.Value, name, out _, csig, arity, e.CalleeRet.OrDefault())
+                    : FindCalleeOwnedStatic(e.CalleeOwner.OrDefault(), "callStatic", name, csig, arity, e.CalleeRet.OrDefault());
                 var mb = ApplyTypeArgs(resolved, MethodTypeArguments(e.TypeArgs), out var srt, out var sps);
                 if (e.TypeArgs.IsPresent) EmitArgsTyped(e.Args, sps, mb);
                 else EmitCallArgs(e.Args, mb);
@@ -272,14 +242,7 @@ sealed partial class Emitter
                 // have already moved to their explicit non-generic carrier, and arbitrary CIR must not be reinterpreted.
                 // An external owner names its field (#370); only a field this compilation emits is still found by
                 // name, which is the local axis (#395). The field's own type is what the read is typed by either way.
-                Type ft;
-                FieldInfo f;
-                if (e.FieldRef.IsPresent)
-                {
-                    f = RequiredRef<FieldInfo>(e.FieldRef.Value, "field");
-                    ft = f.FieldType;
-                }
-                else f = ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out ft, "static field read");
+                var f = LinkField(e.OwnerType, e.Name, e.FieldRef, out var ft, "static field read");
                 MaybeVolatile(f, e.Volatile.OrDefault());
                 EmitField(_il, OpCodes.Ldsfld, f);
                 return ft;
@@ -293,15 +256,7 @@ sealed partial class Emitter
             case CirStaticFieldSet e:
             {
                 // Preserve the exact CIR owner, for the same reason as the `staticField` read above.
-                FieldInfo sfsf;
-                Type sfsft;
-                if (e.FieldRef.IsPresent)
-                {
-                    sfsf = RequiredRef<FieldInfo>(e.FieldRef.Value, "staticFieldSet");
-                    sfsft = FieldTypeOf(sfsf);
-                }
-                else
-                    sfsf = ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out sfsft, "static field write");
+                var sfsf = LinkField(e.OwnerType, e.Name, e.FieldRef, out var sfsft, "static field write");
                 EmitStoreCoerced(e.Value, sfsft);
                 MaybeVolatile(sfsf, e.Volatile.OrDefault());
                 EmitField(_il, OpCodes.Stsfld, sfsf);
@@ -693,8 +648,8 @@ sealed partial class Emitter
                 // lifted __lambda/__ctorref/__mref targets carry their synthesizing file class too; no global fallback.
                 var dname = e.Method;
                 var dsig = CallSignature(e.CalleeParams, e.Sig);
-                MethodInfo mb = PrimaryFromRef(e.MemberRef.OrDefault()) as MethodInfo
-                    ?? FindCalleeOwnedStatic(e.CalleeOwner, "newDelegate", dname, dsig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
+                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
+                    : FindCalleeOwnedStatic(e.CalleeOwner, "newDelegate", dname, dsig, MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 // A GENERIC lifted lambda (e.g. the comparator inside a generic `sort<T>`) MUST be instantiated with its
                 // typeArgs before Ldftn -- loading the open generic-method-DEFINITION's ftn throws "the method itself or
                 // the containing type is not fully instantiated" at runtime.
@@ -708,21 +663,15 @@ sealed partial class Emitter
             }
             case CirBoundDelegate e:
             {
-                // `obj::method` -> a delegate bound to the receiver. The carried declaration `sig` selects the exact
-                // overload within ownerType (#203). ldvirtftn needs the object twice (dup); a
-                // final method uses ldftn (the target stays on the stack as the delegate's first ctor arg).
+                // Match the full physical owner, not just the name: a local
+                // namesake cannot stand in for the selected external callee.
                 var ft = MapType(e.FuncType);
                 var boundName = e.Method;
-                var boundOwnerNode = e.OwnerType;
-                var boundOwner = SlotName(boundOwnerNode);
-                if (SlotName(e.CalleeOwner) is not string bcoName || bcoName != boundOwner)
-                    throw new NotSupportedException($"newBoundDelegate target '{boundOwner}.{boundName}' is missing or mismatches required calleeOwner");
-                var mb = PrimaryFromRef(e.MemberRef.OrDefault()) as MethodInfo
-                    ?? (boundOwnerNode is DotKt.Bir.TypeNode.Fqn { Args: not null }
-                        ? ResolveMethod(ParseOwnerSlot(boundOwnerNode), boundName, out _, CallSignature(e.CalleeParams, e.Sig), MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault())
-                        : FindMethod(boundOwner, boundName, CallSignature(e.CalleeParams, e.Sig), MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault()));
-                if (mb == null)
-                    throw new NotSupportedException($"newBoundDelegate target '{boundOwner}.{boundName}' was not found");
+                if (e.CalleeOwner is not TypeNode.Fqn callee || callee != e.OwnerType)
+                    throw new NotSupportedException($"newBoundDelegate target '{SlotName(e.OwnerType)}.{boundName}' is missing or mismatches required calleeOwner");
+                var mb = e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
+                    : LinkLocalMethod(callee, boundName, out _, CallSignature(e.CalleeParams, e.Sig),
+                        MethodTypeArguments(e.TypeArgs).Length, e.CalleeRet.OrDefault());
                 MethodInfo boundTarget = e.TypeArgs.IsPresent
                     && e.TypeArgs.Value.Length > 0 && mb.IsGenericMethodDefinition
                         ? ConstructedMethod(mb, e.TypeArgs.Value.Select(MapType).ToArray())

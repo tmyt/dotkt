@@ -3201,7 +3201,7 @@ internal static class BirGraphDom
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
-            ExternalCompanionOwner = Field<string>(fields, "externalCompanionOwner", value => value!.GetValue<string>()),
+            ExternalCompanionOwner = Field<TypeNode>(fields, "externalCompanionOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionCaptureOwner = Field<string>(fields, "companionCaptureOwner", value => value!.GetValue<string>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             TypeFrame = Field<string>(fields, "typeFrame", value => value!.GetValue<string>()),

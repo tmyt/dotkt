@@ -44,7 +44,8 @@ static partial class CompanionRepresentationLowering
         var semanticHead = node is BirCompanionValue value
             ? value.CompanionType.OrDefault() as TypeNode.Fqn : null;
         node.RewriteTypeFieldsInPlace(type => MapCompanionTypes(type, named =>
-            named.Name == representation.SemanticType ? named with { Name = representation.Carrier } : named));
+            named.Name == representation.SemanticType && named.DeclarationAssembly == representation.Carrier.DeclarationAssembly
+                ? representation.Carrier with { Args = named.Args } : named));
         // companionType's head is the association key. Its arguments, like every capture slot, still normalize.
         if (semanticHead != null && node is BirCompanionValue companion
             && companion.CompanionType.OrDefault() is TypeNode.Fqn rewritten)
@@ -59,7 +60,7 @@ static partial class CompanionRepresentationLowering
             if (node is IBirExecutablePayload) return node;
             if (node is BirStaticFieldGet accessor && accessor.OwnerType.OrDefault() is TypeNode.Fqn accessorOwner
                 && accessor.Name.HasValue
-                && refs.TryCompanionAccessor(accessorOwner.Name, accessor.Name.Value, out var accessorCarrier))
+                && refs.TryCompanionAccessor(accessorOwner, accessor.Name.Value, out var accessorCarrier))
                 return SingletonLoad(accessorCarrier);
 
             var member = CompanionMemberUse(node);
@@ -67,34 +68,34 @@ static partial class CompanionRepresentationLowering
             if (node is BirCallInstance or BirNewBoundDelegate or BirFieldGet or BirSetField
                     or BirFieldSetExpression or BirLateinitGet
                 && member.Owner is TypeNode.Fqn semanticOwner
-                && refs.TryCompanionPhysicalOwner(semanticOwner.Name, out var physicalOwner))
+                && refs.TryCompanionPhysicalOwner(semanticOwner, out var physicalOwner))
             {
-                member.SetOwner(new TypeNode.Fqn(physicalOwner));
+                member.SetOwner(physicalOwner);
                 if (node is BirCallInstance call) call.CompanionCall = true;
                 if (node is BirNewBoundDelegate bound) {
                     bound.CompanionCall = true;
-                    bound.CalleeOwner = new TypeNode.Fqn(physicalOwner);
+                    bound.CalleeOwner = physicalOwner;
                 }
                 member = CompanionMemberUse(node);
             }
             if (member.Receiver is BirCompanionValue direct
                 && ResolveUse(direct, [], refs, bindExternal: true) is { } directRepresentation
                 && member.Owner is TypeNode.Fqn directOwner
-                && SameCompanionMemberOwner(directOwner.Name, directRepresentation))
+                && SameCompanionMemberOwner(directOwner, directRepresentation, refs))
             {
-                member.SetOwner(new TypeNode.Fqn(directRepresentation.Carrier));
+                member.SetOwner(directRepresentation.Carrier);
                 member.SetReceiver(SingletonLoad(directRepresentation.Carrier));
                 if (node is BirNewBoundDelegate bound)
-                    bound.CalleeOwner = new TypeNode.Fqn(directRepresentation.Carrier);
+                    bound.CalleeOwner = directRepresentation.Carrier;
             }
             if (node is BirCompanionValue companion
                 && ResolveUse(companion, [], refs, bindExternal: true) is { } representation)
                 return SingletonLoad(representation.Carrier);
 
             node.RewriteTypeFieldsInPlace(type => MapCompanionTypes(type, named =>
-                refs.TryCompanionMetadataCarrier(named.Name, out var exact)
-                    || refs.TryCompanionPhysicalOwner(named.Name, out exact)
-                    ? named with { Name = exact } : named));
+                refs.TryCompanionMetadataCarrier(named, out var exact)
+                    || refs.TryCompanionPhysicalOwner(named, out exact)
+                    ? exact with { Args = named.Args } : named));
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             return node;
         }

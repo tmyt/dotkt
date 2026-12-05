@@ -294,9 +294,6 @@ sealed partial class Emitter
         catch (NotSupportedException) { return null; }
     }
 
-    // Read an interface/base entry as its structured Fqn.
-    static TypeNode.Fqn ReadFqn(TypeNode type) => type as TypeNode.Fqn;
-
     // An owner slot -> (open name, constructed type).
     (string open, Type constructed) ParseOwnerSlot(TypeNode type) => ParseOwnerT((TypeNode.Fqn)type);
 
@@ -414,50 +411,6 @@ sealed partial class Emitter
         return RetOr(ret, actual);
     }
 
-    // Resolve a method on a (possibly generic) interface. When the instantiation carries a TypeBuilder/generic
-    // param arg (e.g. IComparable<!!0>), its own GetMethod throws on the persisted builder -> use the static helper.
-    MethodInfo InterfaceMethodOn(Type iface, string name, DotKt.Bir.TypeNode[] sig = null, int methodArity = 0)
-    {
-        if (iface.IsGenericType && (IsTbInstantiation(iface) || iface.GetGenericArguments().Any(a => a.IsGenericParameter || a is TypeBuilder)))
-            return AnchorMethod(iface, NamedMethodOn(iface.GetGenericTypeDefinition(), name, sig, methodArity));
-        try { return NamedMethodOn(iface, name, sig, methodArity); }
-        catch (NotSupportedException) when (iface.IsGenericType)
-        {
-            return AnchorMethod(iface, NamedMethodOn(iface.GetGenericTypeDefinition(), name, sig, methodArity));
-        }
-    }
-
-    // The member `name` on `owner`, selected by the descriptor CIR already carries. EXACT and FAIL-CLOSED: the
-    // candidate must agree on generic arity, parameter count and — when the node carries a `sig` — every parameter
-    // type, and anything other than exactly one survivor is refused. `Type.GetMethod(name)` alone is neither: it
-    // throws AmbiguousMatchException as soon as the owner declares an overload, and when it does NOT throw it hands
-    // back a member no one checked against the call, so `describe(int)` silently became `describe(string)`. This
-    // consumes the producer's answer rather than re-resolving one; a node that arrives without a usable descriptor
-    // is a drop upstream, and the message says so instead of guessing an overload.
-    MethodInfo NamedMethodOn(Type owner, string name, DotKt.Bir.TypeNode[] sig, int methodArity)
-    {
-        if (sig == null)
-            throw new InvalidOperationException($"ilemit: interface call {owner}.{name} is missing its resolved `sig` descriptor");
-        // member-lookup-residual: local axis — this resolves a slot on an interface/type being wired into this assembly.
-        var byName = owner.GetMethods().Where(m => m.Name == name).ToList();
-        var candidates = byName
-            .Where(m => (methodArity == 0 ? !m.IsGenericMethodDefinition
-                    : m.IsGenericMethodDefinition && m.GetGenericArguments().Length == methodArity)
-                && m.GetParameters().Length == sig.Length)
-            .ToList();
-        candidates = candidates
-            .Where(m => m.GetParameters().Select((p, i) => Matches(sig[i], p.ParameterType)).All(ok => ok))
-            .ToList();
-        if (candidates.Count == 1) return candidates[0];
-        throw new NotSupportedException(
-            $"cannot select '{owner}.{name}' for the call's descriptor "
-            + $"({(sig == null ? "no signature" : sig.Length + " parameter(s)")}, generic arity {methodArity}): "
-            + $"{candidates.Count} of {byName.Count} same-name member(s) match. "
-            + (byName.Count == 0
-                ? "The owner does not declare it — the CIR names a type that only INHERITS the member."
-                : "The CIR node lost the signature that selects the overload."));
-    }
-
     // Load a managed pointer (&) to an addressable lvalue (for `constrained.` / struct-member calls). Falls back
     // to materializing the value into a temp and taking its address for arbitrary expressions.
     void EmitAddr(ICirExpression expression)
@@ -523,8 +476,7 @@ sealed partial class Emitter
                 // while a value owner is itself another addressable location (`array[i].box.value` recurses through
                 // `ldelema`; `holder.box.value` through the preceding `ldflda`). This is the address twin of the
                 // ordinary field read/write paths, which already make the same owner-type distinction.
-                var field = PrimaryFromRef(e.MemberRef.OrDefault()) as FieldInfo
-                    ?? ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out _, "field address");
+                var field = LinkField(e.OwnerType, e.Name, e.MemberRef, out _, "field address");
                 if (IsValueType(field.DeclaringType)) EmitAddr(e.Recv);
                 else EmitExpr(e.Recv);
                 EmitField(_il, OpCodes.Ldflda, field);
@@ -533,9 +485,7 @@ sealed partial class Emitter
             case CirStaticField e:
                 // An external owner names its field; a field this compilation emits is still found by name, which
                 // is the local axis (#395) rather than a second resolver living on here.
-                EmitField(_il, OpCodes.Ldsflda, e.FieldRef.IsPresent
-                    ? RequiredRef<FieldInfo>(e.FieldRef.Value, "field")
-                    : ResolveLocalField(ParseOwnerSlot(e.OwnerType), e.Name, out _, "static field address"));
+                EmitField(_il, OpCodes.Ldsflda, LinkField(e.OwnerType, e.Name, e.FieldRef, out _, "static field address"));
                 return;
             case CirArrayGet e:
                 EmitExpr(e.Array);

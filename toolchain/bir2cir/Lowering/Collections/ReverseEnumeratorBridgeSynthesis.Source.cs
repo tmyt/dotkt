@@ -10,6 +10,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
         ReferenceMetadataIndex refs,
         Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> publishMethods,
         Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes,
+        Lazy<KotlinIteratorPhysicalProtocol> iteratorProtocol,
         IReadOnlyDictionary<string, SlotReservation> reservations = null)
     {
         var definitions = SupertypeGraph.CollectSource(roots);
@@ -53,7 +54,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 {
                     result = new BirNew {
                         Type = Constructed(AdapterName, element == null ? new TypeNode.Fqn("System.Object") : BirGraphValue.CopyType(element)),
-                        ArgTypes = new[] { KotlinIteratorPhysicalProtocol.Carrier(refs) },
+                        ArgTypes = new[] { BirGraphValue.CopyType(iteratorProtocol.Value.Carrier) },
                         Args = new IBirExpression[] { iteratorCall }, LocalCtorIndex = 0,
                     };
                     adapterHost ??= root;
@@ -77,7 +78,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 publishMethods(root, type, appended);
             }
         if (adapterHost == null) return Array.Empty<BirClassDefinition>();
-        var adapter = AdapterSource(AdapterName, refs);
+        var adapter = AdapterSource(AdapterName, iteratorProtocol.Value);
         adapterHost.Types = adapterHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
         publishTypes(adapterHost, new IBirTypeDeclaration[] { adapter });
         return new[] { adapter };
@@ -85,15 +86,13 @@ static partial class ReverseEnumeratorBridgeSynthesis
 
     // Fresh authored output only: no source declaration is represented by this
     // template. Callers attach the actual returned record before publication.
-    internal static BirClassDefinition AdapterSource(string name, ReferenceMetadataIndex refs)
+    internal static BirClassDefinition AdapterSource(string name, KotlinIteratorPhysicalProtocol protocol)
     {
-        var sourceElement = Tv0;
         var targetElement = Tv0;
-        var wrapped = KotlinIteratorPhysicalProtocol.Carrier(refs);
+        var wrapped = protocol.Carrier;
         TypeNode Self() => Constructed(name, Tv0);
         BirFieldGet Field(string field) => new() { OwnerType = Self(), Recv = E(new BirThis()), Name = field };
-        IBirExpression Wrapped(string member, TypeNode result) => KotlinIteratorPhysicalProtocol.CallSource(
-            refs, Field("_it"), member, sourceElement, result);
+        IBirExpression Wrapped(string member, TypeNode result) => protocol.CallSource(Field("_it"), member, result);
         var boolean = new TypeNode.Fqn("System.Boolean");
         var rawElement = new TypeNode.Fqn("System.Object");
         var moveNext = SourceMethod("MoveNext", "public", boolean, new IBirStatement[] {

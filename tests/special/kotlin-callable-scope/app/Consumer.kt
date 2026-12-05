@@ -1,7 +1,42 @@
 import callableScope.fromA
 import callableScope.fromB
+import callableScope.FieldTwin
+import callableScope.GenericTwin
+import callableScope.StaticNest
+import callableScope.StaticTwin
+import callableScope.representationA
+import callableScope.representationB
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+
+private fun runSuspended(invoke: suspend () -> Int): Int {
+    var completed: Int? = null
+    invoke.startCoroutine(object : Continuation<Int> {
+        override val context = EmptyCoroutineContext
+        override fun resumeWith(result: Result<Int>) { completed = result.getOrThrow() }
+    })
+    return checkNotNull(completed)
+}
 
 fun main() {
     check(fromA { it + 1 } == 23)
     check(fromB { it + 1 } == 45)
+    check(representationA() == 63)
+    check(representationB() == 123)
+    check(GenericTwin.companionValue() == 31)
+    check(StaticTwin.staticValue() == 32)
+    val property = GenericTwin.Companion::companionProperty
+    check(property.get() == 34)
+    val ordinary = GenericTwin.Companion::companionValue
+    check(ordinary() == 31)
+    val selected: suspend (Int) -> Int = GenericTwin.Companion::companionSuspended
+    check(runSuspended { selected(2) } == 33)
+    val static: suspend (Int) -> Int = StaticTwin::staticSuspended
+    check(runSuspended { static(3) } == 35)
+    val projected: FieldTwin<*> = FieldTwin("producer-a")
+    check(projected.value == "producer-a")
+    check(StaticNest.Nested.field == 37)
+    StaticNest.Nested.field = 38
+    check(StaticNest.Nested.field == 38)
 }

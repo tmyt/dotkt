@@ -1047,7 +1047,7 @@
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }, "funcType": { "$ref": "#/$defs/type" },
-        "externalCompanionOwner": { "type": "string" }, "companionCaptureOwner": { "type": "string" }
+        "externalCompanionOwner": { "$ref": "#/$defs/type" }, "companionCaptureOwner": { "type": "string" }
       },
       "required": ["k", "arity", "captures", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false
     },
