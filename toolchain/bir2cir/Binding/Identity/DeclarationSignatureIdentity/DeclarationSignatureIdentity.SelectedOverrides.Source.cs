@@ -39,8 +39,8 @@ static partial class DeclarationSignatureIdentity
             else method.ClrBaseImpls = descriptors;
             var attachedTo = method;
             var targetParameters = descriptor.Params.Value;
-            if (!targetParameters.Select(DeclarationIdentityBinding.PhysicalTypeSignature).SequenceEqual(
-                    method.Params.Value.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter.Type.Value))))
+            if (!targetParameters.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter, refs)).SequenceEqual(
+                    method.Params.Value.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter.Type.Value, refs))))
             {
                 var bridgeName = descriptor.Member.Value + "$signature$" + Convert.ToHexString(SHA256.HashData(
                     Encoding.UTF8.GetBytes(method.DeclarationId.OrDefault() + "|" + slotKey)));

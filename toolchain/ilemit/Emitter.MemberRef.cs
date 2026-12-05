@@ -232,16 +232,16 @@ sealed partial class Emitter
                 $"ilemit: type '{ti.TB}' reaches external interface '{owner}' without interfaceSlotRefs");
         // This is a carrier identity, not a call-binding key: preserve type-variable scope and position so I<!0>
         // cannot accept a set or slot stated for I<!1>. SigCanon deliberately wildcards those for overload binding.
-        var ownerKey = DefinitionSigCanon(ownerSpec);
         var ownerDef = owner.IsGenericType && !owner.IsGenericTypeDefinition
             ? owner.GetGenericTypeDefinition() : owner;
-        var expectedDeclaringKey = DefinitionSigCanon(new TypeNode.Fqn(ownerDef.FullName,
-            ownerSpec.Args == null ? null : ownerSpec.Args.ToArray()));
+        var ownerKey = NominalDefinitionSignature(ownerDef, ownerSpec.Args);
         var assembly = ownerDef.Assembly.GetName().Name;
+        bool SameOwner(TypeNode.Fqn stated, string statedAssembly) =>
+            string.Equals(statedAssembly, assembly, StringComparison.Ordinal)
+            && (stated.Assembly == null || string.Equals(stated.Assembly, statedAssembly, StringComparison.OrdinalIgnoreCase))
+            && DefinitionSigCanon(stated with { Assembly = statedAssembly }) == ownerKey;
         var matches = declaration.InterfaceSlotRefs.Value.Where(set =>
-            set.Owner is TypeNode.Fqn statedOwner
-            && DefinitionSigCanon(statedOwner) == ownerKey
-            && string.Equals(set.Assembly, assembly, StringComparison.Ordinal)).ToArray();
+            set.Owner is TypeNode.Fqn statedOwner && SameOwner(statedOwner, set.Assembly)).ToArray();
         if (matches.Length != 1)
             throw new InvalidOperationException(
                 $"ilemit: type '{ti.TB}' carries {matches.Length} interface-slot set(s) for "
@@ -253,9 +253,8 @@ sealed partial class Emitter
                 throw new InvalidOperationException(
                     $"ilemit: type '{ti.TB}' carries a non-reference slot for '{ownerKey}'");
             if (reference.Kind != MemberRefNode.Kinds.Method
-                || !string.Equals(reference.Assembly, assembly, StringComparison.Ordinal)
                 || reference.DeclaringType is not TypeNode.Fqn statedOwner
-                || DefinitionSigCanon(statedOwner) != expectedDeclaringKey)
+                || !SameOwner(statedOwner, reference.Assembly))
                 throw new InvalidOperationException(
                     $"ilemit: type '{ti.TB}' carries a slot outside constructed interface '{ownerKey}' "
                     + $"in assembly '{assembly}'");

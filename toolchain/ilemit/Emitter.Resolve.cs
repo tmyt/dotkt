@@ -725,21 +725,36 @@ sealed partial class Emitter
     string DefinitionSigCanon(DotKt.Bir.TypeNode t) => t switch
     {
         DotKt.Bir.TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + DefinitionSigCanon(m.M) + ":" + DefinitionSigCanon(m.Of),
-        DotKt.Bir.TypeNode.Fqn f => f.Args == null ? SigFqn(f.Name) : SigFqn(f.Name) + "[" +
-            string.Join(",", f.Args.Select(DefinitionSigCanon)) + "]",
+        DotKt.Bir.TypeNode.Fqn f => NominalDefinitionSignature(
+            SignatureTypeDefinition(f), f.Args),
         DotKt.Bir.TypeNode.Tv tv => "gp:" + tv.Scope + ":" + tv.I,
         DotKt.Bir.TypeNode.Fn fn => (fn.Suspend ? "sfunc:" : "func:") + DefinitionSigCanon(fn.Ret) + ":" +
             string.Join(",", fn.DelegateParams.Select(DefinitionSigCanon)),
         DotKt.Bir.TypeNode.FnPtr pointer => FunctionPointerKey(pointer, DefinitionSigCanon),
         DotKt.Bir.TypeNode.Ptr pointer => "ptr:" + DefinitionSigCanon(pointer.Of),
         DotKt.Bir.TypeNode.Nullable n => IsSignatureValueType(n.Of)
-            ? "nullable[" + DefinitionSigCanon(n.Of) + "]"
+            ? NominalDefinitionSignature(Bcl("System.Nullable`1"), [n.Of])
             : DefinitionSigCanon(n.Of),
         DotKt.Bir.TypeNode.Oblivious o => DefinitionSigCanon(o.Of),
         DotKt.Bir.TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + DefinitionSigCanon(a.Elem),
         DotKt.Bir.TypeNode.ByRef b => "byref:" + DefinitionSigCanon(b.Of),
         _ => "object",
     };
+
+    // Resolve only the nominal leaves, by the same TypeDef mapping used to
+    // emit the signature. Open variables belong to the encoded frame, not a
+    // Reflection.Emit builder; no overload lookup is performed here.
+    Type SignatureTypeDefinition(DotKt.Bir.TypeNode.Fqn type) =>
+        type.Assembly != null || type.Args == null ? MapType(type with { Args = null })
+            : GenericDefinition(type.Name, type.Args.Length);
+
+    string NominalDefinitionSignature(Type definition, DotKt.Bir.TypeNode[] arguments)
+    {
+        static string Part(string value) => $"{value.Length}:{value}";
+        var identity = "def:" + Part(definition.Assembly.FullName) + Part(definition.FullName);
+        return arguments is { Length: > 0 }
+            ? identity + "[" + string.Join(",", arguments.Select(DefinitionSigCanon)) + "]" : identity;
+    }
 
     static string FunctionPointerKey(DotKt.Bir.TypeNode.FnPtr signature, Func<DotKt.Bir.TypeNode, string> encode) =>
         "fnPtr:" + signature.CallingConvention + ":" + signature.GenericArity + ":" + signature.RequiredParams
@@ -748,8 +763,8 @@ sealed partial class Emitter
     // Signature indexing precedes creation of the MethodDef's generic-parameter builders. A constructed
     // type's value/reference classification belongs to its TypeDef, independent of its arguments. Resolve
     // that definition without trying to instantiate method variables in a frame that does not exist yet.
-    bool IsSignatureValueType(DotKt.Bir.TypeNode type) => type is DotKt.Bir.TypeNode.Fqn { Args: not null } f
-        ? IsValueType(GenericDefinition(f.Name, f.Args.Length))
+    bool IsSignatureValueType(DotKt.Bir.TypeNode type) => type is DotKt.Bir.TypeNode.Fqn f
+        ? IsValueType(SignatureTypeDefinition(f))
         : IsValueType(MapType(type));
 
     static string SigFqn(string name) => name switch
