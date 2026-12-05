@@ -123,7 +123,11 @@ static partial class AliasHelperHoist
             new GenericRepresentationPolicy(new Dictionary<string, string> { [ownerName] = "System.Object" }));
         if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not { Assembly: assemblyName, Name: "SelectedRead" })
             throw new InvalidOperationException("Ordinary alias helper did not retain the selected MethodDef rather than its same-shape namesake");
-        var call = MemberCallSubstitution.RenderRule3HelperCall(plan, [new BirLocal { Name = "receiver" }]);
+        var call = MemberCallSubstitution.RenderRule3HelperCall(plan, [new BirLocal { Name = "receiver" }], refs);
+        if (call.DeclarationId.HasValue || !call.DotktDeclarationIdentityBound.OrDefault()
+            || call.Method.OrDefault() != "SelectedRead"
+            || call.Owner.OrDefault() is not TypeNode.Fqn { Assembly: assemblyName })
+            throw new InvalidOperationException("External alias helper was left as an unbound frontend declaration");
         ClrMemberResolution.ResolveReferencedStaticCalls(call, refs, null, null, null, _ => null, _ => { });
         if (call.MemberRef.OrDefault()?.Name.OrDefault() != "SelectedRead")
             throw new InvalidOperationException($"Referenced-call binding replaced the selected alias helper with '{call.MemberRef.OrDefault()?.Name.OrDefault()}'");
