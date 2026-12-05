@@ -56,7 +56,10 @@ static partial class InheritedMemberOwnerBinding
             .Where(candidate => SameOwnerDeclaration(candidate.Type, selectedOwner, types, refs))
             .Select(candidate => selectedOwner.DeclarationAssembly != null
                 ? selectedOwner with { Args = candidate.Type.Args, Classifier = selectedOwner.Classifier ?? candidate.Type.Classifier }
-                : candidate.Type with { Name = selectedOwner.Name, Classifier = selectedOwner.Classifier ?? candidate.Type.Classifier })
+                : candidate.Type with {
+                    Name = candidate.Type.DeclarationAssembly == null ? selectedOwner.Name : candidate.Type.Name,
+                    Classifier = selectedOwner.Classifier ?? candidate.Type.Classifier,
+                })
             .GroupBy(SupertypeGraph.TypeKey, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToList();
@@ -67,13 +70,15 @@ static partial class InheritedMemberOwnerBinding
         var candidateLocal = candidate.DeclarationAssembly == null && types.ContainsKey(candidate.Name);
         var selectedLocal = selected.DeclarationAssembly == null && types.ContainsKey(selected.Name);
         if (candidateLocal || selectedLocal) return candidateLocal && selectedLocal && candidate.Name == selected.Name;
-        if (candidate.DeclarationAssembly is { } from && selected.DeclarationAssembly is { } to)
+        if (candidate.DeclarationAssembly != null || selected.DeclarationAssembly != null)
         {
-            if (candidate.Name == selected.Name && string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return true;
-            // The scoped lookup can also prove that a different spelling or a
-            // forwarder denotes the very same TypeDef. It never scans namesakes.
-            return refs.ResolveRefTypeIn(candidate.Name, from) is { } definition
-                && refs.ResolveRefTypeIn(selected.Name, to) == definition;
+            if (candidate.Name == selected.Name && string.Equals(candidate.DeclarationAssembly,
+                    selected.DeclarationAssembly, StringComparison.OrdinalIgnoreCase)) return true;
+            // Resolve each side independently: a reference that is ambiguous without a scope cannot borrow
+            // one from a namesake. A forwarder is still equal when it reaches the same TypeDef.
+            Type Definition(TypeNode.Fqn owner) => owner.DeclarationAssembly is { } scope
+                ? refs.ResolveRefTypeIn(owner.Name, scope) : refs.CallerDefinition(owner);
+            return Definition(candidate) is { } definition && Definition(selected) == definition;
         }
         return candidate.Name == selected.Name
             || refs.TryExactPhysicalTypeName(candidate.Name, candidate.Args?.Length ?? 0, out var physicalOwner)

@@ -76,6 +76,7 @@ static partial class InheritedMemberOwnerBinding
     static void ScopedInheritedOwnerSelfTest()
     {
         const string name = "Scoped.Contract`1";
+        const string baseName = "Scoped.Base";
         const string left = "InheritedOwnerLeft", right = "InheritedOwnerRight";
         var directory = Directory.CreateTempSubdirectory("dotkt-inherited-owner-");
         try
@@ -100,14 +101,35 @@ static partial class InheritedMemberOwnerBinding
                     || applied.Elem != argument)
                     throw new InvalidOperationException("Inherited owner projection lost the selected TypeDef or the rank of its array argument");
             }
+            var baseType = new TypeNode.Fqn(baseName) { Assembly = right };
+            var derived = new TypeNode.Fqn("Scoped.Derived");
+            var call = new BirCallInstance { OwnerType = derived, Method = "Read", Recv = new BirLocal { Name = "value", Sty = derived },
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("System.Int32") };
+            var direct = call with { OwnerType = baseType };
+            var root = new BirFileDeclaration { FileClass = "Scoped.Probe", Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Name = derived.Name, Kind = "class", Base = baseType, Methods = Array.Empty<BirFunctionDeclaration>() },
+            }, Methods = new[] { new BirFunctionDeclaration { Name = "test", Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = direct },
+            } } } };
+            ApplyAll([root], refs);
+            if (call.OwnerType.Value != baseType || !direct.Virtual.OrDefault())
+                throw new InvalidOperationException($"Scoped inheritance lost the selected declaration through name-only checks: owner={call.OwnerType.Value}, virtual={direct.Virtual.OrDefault()}");
 
             string Emit(string scope)
             {
                 var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
-                var definition = assembly.DefineDynamicModule(scope).DefineType(name,
+                var module = assembly.DefineDynamicModule(scope);
+                var definition = module.DefineType(name,
                     TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
                 definition.DefineGenericParameters("T");
                 definition.CreateType();
+                var parent = module.DefineType(baseName, TypeAttributes.Public);
+                var method = parent.DefineMethod("Read", MethodAttributes.Public | (scope == right ? MethodAttributes.Virtual : 0),
+                    typeof(int), Type.EmptyTypes);
+                var body = method.GetILGenerator();
+                body.Emit(OpCodes.Ldc_I4_0);
+                body.Emit(OpCodes.Ret);
+                parent.CreateType();
                 var path = Path.Combine(directory.FullName, scope + ".dll");
                 assembly.Save(path);
                 return path;

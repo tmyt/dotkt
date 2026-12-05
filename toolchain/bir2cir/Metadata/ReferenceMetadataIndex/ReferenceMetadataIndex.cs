@@ -5332,10 +5332,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Exact referenced declaration lookup for inherited-member owner binding.  The signature is
     // structural (including type-vs-method Tv scope/index), not a name/arity guess, so overloads
     // remain distinct.  Multiple identical candidates are treated as ambiguous and refused.
-    public bool DeclaresExactInstanceMember(string ownerToken, string memberName, int methodArity,
+    public bool DeclaresExactInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
         IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, bool sourceNames = false)
     {
-        if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
+        if (ownerToken == null || memberName == null || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
             || !TryMembersByBirOwner(ownerToken, out var list)) return false;
         // Protocol recognition precedes physical declaration binding; an accessor is not a source method slot.
         var candidates = list.Where(m => !m.IsStatic && (!sourceNames || m.AccessorKind == null)
@@ -5353,11 +5353,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Property twin of DeclaresExactInstanceMember. Source property identity and accessor role select the
     // declaration; the CLR accessor spelling is a later bir2cir output and never participates in lookup.
-    public bool DeclaresExactInstancePropertyAccessor(string ownerToken, string propertyName, string accessorKind,
+    public bool DeclaresExactInstancePropertyAccessor(TypeNode.Fqn ownerToken, string propertyName, string accessorKind,
         int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments)
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || IsAliasedOwner(ownerToken)
+            || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
             || !TryMembersByBirOwner(ownerToken, out var list)) return false;
         return list.Count(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity
@@ -5368,10 +5368,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Whether the exact referenced declaration is virtual. When BIR omitted a declaration signature (common for
     // nullary property accessors), accept only a unique name/method-arity/parameter-count match. This is a CLR
     // dispatch fact consumed by bir2cir; ilemit must not rediscover it from reflection while emitting.
-    public bool DeclaresVirtualInstanceMember(string ownerToken, string memberName, int methodArity,
+    public bool DeclaresVirtualInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
         IReadOnlyList<TypeNode> signature, int paramCount)
     {
-        if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
+        if (ownerToken == null || memberName == null || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
             || !TryMembersByBirOwner(ownerToken, out var list)) return false;
         var candidates = list.Where(m => !m.IsStatic && m.Name == memberName
             && m.MethodArity == methodArity && m.ParamCount == paramCount);
@@ -5384,11 +5384,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Property twin of DeclaresVirtualInstanceMember. With no call signature, require the complete
     // property/role/generic-arity/parameter-count shape to identify one declaration on this exact owner.
-    public bool DeclaresVirtualInstancePropertyAccessor(string ownerToken, string propertyName, string accessorKind,
+    public bool DeclaresVirtualInstancePropertyAccessor(TypeNode.Fqn ownerToken, string propertyName, string accessorKind,
         int methodArity, IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments)
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || IsAliasedOwner(ownerToken)
+            || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
             || !TryMembersByBirOwner(ownerToken, out var list)) return false;
         var candidates = list.Where(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity && m.ParamCount == paramCount);

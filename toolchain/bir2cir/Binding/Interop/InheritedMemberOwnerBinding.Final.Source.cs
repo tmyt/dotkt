@@ -158,9 +158,9 @@ static partial class InheritedMemberOwnerBinding
         if (!call.Super && call.ParameterCount >= 0
             && (DeclaresPhysicalVirtual(LocalType(owner), call, sig)
                 || LocalType(owner) == null && (call.PropertyAccessor != null
-                    ? refs.DeclaresVirtualInstancePropertyAccessor(owner.Name, call.PropertyName, call.PropertyAccessor,
+                    ? refs.DeclaresVirtualInstancePropertyAccessor(owner, call.PropertyName, call.PropertyAccessor,
                         call.Arity, sig, call.ParameterCount, owner.Args ?? Array.Empty<TypeNode>())
-                    : refs.DeclaresVirtualInstanceMember(owner.Name, method, call.Arity, sig, call.ParameterCount))))
+                    : refs.DeclaresVirtualInstanceMember(owner, method, call.Arity, sig, call.ParameterCount))))
             call.SetVirtual(true);
         if (sig == null) return;
         if (PhysicalDeclarationSignature(LocalType(owner), call, sig, owner.Args) is { } own)
@@ -213,9 +213,9 @@ static partial class InheritedMemberOwnerBinding
         if (IsInterface(nearest[0], types, refs)) call.SetVirtual(true);
 
         bool ReferencedExact(TypeNode.Fqn target) => call.PropertyAccessor != null
-            ? refs.DeclaresExactInstancePropertyAccessor(target.Name, call.PropertyName, call.PropertyAccessor,
+            ? refs.DeclaresExactInstancePropertyAccessor(target, call.PropertyName, call.PropertyAccessor,
                 call.Arity, sig, target.Args ?? Array.Empty<TypeNode>())
-            : refs.DeclaresExactInstanceMember(target.Name, method, call.Arity, sig, target.Args ?? Array.Empty<TypeNode>());
+            : refs.DeclaresExactInstanceMember(target, method, call.Arity, sig, target.Args ?? Array.Empty<TypeNode>());
     }
 
     static bool PhysicalMethodIdentity(BirFunctionDeclaration method, PhysicalUse call) => call.PropertyAccessor != null
