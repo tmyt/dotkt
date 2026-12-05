@@ -23,7 +23,7 @@ static partial class ClrMemberResolution
         MemberRefNode Reference, string Dispatch, TypeNode DeclaredReturn, TypeNode WrittenSlot);
 
     static TypeNode NativeDeclaredReturn(ReferenceMetadataIndex bindingReferences, Type type) => type == null || type == typeof(void)
-        ? new TypeNode.Fqn("void") : ClrDeclarationMatching.MemberSigOf(bindingReferences, type);
+        ? new TypeNode.Fqn("void") : ClrDeclarationMatching.MemberSigOf(bindingReferences, type, scoped: true);
 
     static NativeStorageSelection SelectNativePropertyStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name,
         bool write, bool isStatic, bool superCall)

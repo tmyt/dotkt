@@ -124,7 +124,7 @@ static partial class ClrMemberResolution
         TypeNode[] selectionOwnerArgs = null, TypeNode wantedReturn = null)
         => TryResolveAliasedInterfaceSlotByShape(bindingLocalTypes, refs, physicalOwner, member, methodArity, wantedParams,
             wantedTypeParams == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                wantedTypeParams, wantedOwnerArgs ?? Array.Empty<TypeNode>()),
+                wantedTypeParams, wantedOwnerArgs ?? Array.Empty<TypeNode>(), refs.WitnessConstraintKey),
             out declarationOwner, out declarationMember, out declarationParams, out declarationReturn,
             selectionOwnerArgs, wantedReturn);
 
@@ -187,7 +187,7 @@ static partial class ClrMemberResolution
             {
                 var declaredTypeParams = method.GetGenericArguments()
                     .Select(gp => ReferenceMetadataReader.GenericParamDeclaration(gp, native: !refs.HasDotKtOwner(physicalOwner.Name))).ToArray();
-                if (KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declaredTypeParams, selectionArgs)
+                if (KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declaredTypeParams, selectionArgs, refs.WitnessConstraintKey)
                     != wantedShape)
                     continue;
             }
@@ -343,9 +343,10 @@ static partial class ClrMemberResolution
     {
         // A constructed TypeNode already carries arity in Args. Reflection preserves the metadata backtick suffix;
         // CIR-authored descriptors use the semantic bare owner. They are one CLI TypeSpec, not two identities.
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(
-            ReferenceMetadataIndex.BareOwnerFqn(f.Name),
-            args.Select(CanonicalInterfaceSlotTypeCore).ToArray()),
+        TypeNode.Fqn { Args: { } args } f => f with {
+            Name = f.Assembly == null ? ReferenceMetadataIndex.BareOwnerFqn(f.Name) : f.Name,
+            Args = args.Select(CanonicalInterfaceSlotTypeCore).ToArray(),
+        },
         TypeNode.Array array => new TypeNode.Array(
             CanonicalInterfaceSlotTypeCore(array.Elem), array.Rank, array.SzArray),
         // A lowered nullable value slot and metadata's Nullable`1<V> denote the same CLI TypeSpec.

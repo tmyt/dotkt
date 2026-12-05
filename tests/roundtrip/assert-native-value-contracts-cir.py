@@ -26,7 +26,7 @@ getter = next(item for item in carrier["methods"]
               if {"name": "value", "kind": "get", "association": cell + ":field:value"}
               == accessors[id(item)])
 replace = next(item for item in native["methods"] if item["name"] == "replaceExportedField")
-assert replace["params"][0]["type"] == {"t": "fqn", "name": carrier["name"]}
+assert replace["params"][0]["type"] == {"t": "fqn", "name": carrier["name"], "assembly": "RoundtripProducer"}
 call, = (item for item in nodes(replace["body"])
          if item.get("k") == "clrGenericStatic"
          and item["memberRef"]["declaringType"]["name"] == "GenericValueInterop.GenericFrameApi"
@@ -50,8 +50,10 @@ addresses = [field_location(arg) for arg in addresses]
 assert addresses[0] == addresses[1], "both refs must address the same original field, not distinct spills"
 address = addresses[0]
 assert address["k"] == "field" and address["name"] == field["name"]
-assert address["ownerType"] == address["memberRef"]["declaringType"] == {
+assert address["memberRef"]["declaringType"] == {
     "t": "fqn", "name": cell + "`2", "args": [tv, {"t": "tv", "scope": "method", "i": 1}]}
+assert address["memberRef"]["assembly"] == "RoundtripProducer"
+assert address["ownerType"] == {**address["memberRef"]["declaringType"], "assembly": "RoundtripProducer"}
 assert address["memberRef"]["kind"] == "field" and address["memberRef"]["returnType"] == field["type"]
 assert address["ret"] == tv
 assert address["recv"] == {"k": "cast", "type": address["ownerType"], "e": {"k": "local", "name": "cell"}}
@@ -63,12 +65,12 @@ assert any(item.get("k") == "callInstance" and item.get("method") == getter["nam
 bounded = next(item for item in native["types"] if item["name"].endswith(".StoredNativeBoundedValueEcho"))
 entry = next(item for item in bounded["methods"] if item["name"] == "Echo")
 exact = {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter`1",
-         "args": [{"t": "fqn", "name": "System.Int32"}]}
+         "args": [{"t": "fqn", "name": "System.Int32"}], "assembly": "RoundtripProducer"}
 assert entry["typeParams"][0]["constraints"] == [exact]
 helpers = [item for item in bounded["methods"] if item["vis"] == "private"]
 assert len(helpers) == 1 and len(helpers[0]["typeParams"]) == 2
 assert helpers[0]["typeParams"][0]["constraints"] == [
-    {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter$star"}]
+    {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter$star", "assembly": "RoundtripProducer"}]
 assert "constraints" not in helpers[0]["typeParams"][1]
 
 for suffix in (".GenericStoredNativeBoundedValueEcho", ".GenericStoredNativeBoundedValueEcho$star"):
@@ -79,11 +81,11 @@ for suffix in (".GenericStoredNativeBoundedValueEcho", ".GenericStoredNativeBoun
     assert len(bodies) == (1 if suffix.endswith("$star") else 2)
     for body in bodies:
         assert body["typeParams"][0]["constraints"] == [
-            {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter$star"}]
+            {"t": "fqn", "name": "roundtrip.constructorcarrier.BoundCounter$star", "assembly": "RoundtripProducer"}]
         assert "constraints" not in body["typeParams"][1]
 
 proof = {"t": "fqn", "name": "roundtrip.dependentnative.ForeignBoundBase`1",
-         "args": [{"t": "fqn", "name": "System.String"}]}
+         "args": [{"t": "fqn", "name": "System.String"}], "assembly": "RoundtripProducer"}
 bridge_owner = next(item for item in native["types"] if item["name"].endswith(".GenericNativeProofBridge"))
 bridge_carrier = next(item for item in native["types"] if item["name"] == bridge_owner["name"] + "$star")
 members = member_payloads(bridge_carrier)
@@ -97,16 +99,16 @@ for declaration in (slot, forwarder, *forwarder["clrInterfaceImpls"]):
     assert proof in declaration["typeParams"][0]["constraints"]
 
 bound_name = "roundtrip.dependentnative.ForeignBoundBase"
-source_bound = {"t": "fqn", "name": bound_name + "$star"}
+source_bound = {"t": "fqn", "name": bound_name + "$star", "assembly": "RoundtripProducer"}
 for name in ("KotlinBoundOwner", "KotlinMethodBoundOwner"):
     owner = next(item for item in dependent["types"] if item["name"] == name)
     constraints = owner["typeParams"][1]["constraints"]
     assert source_bound in constraints
-    assert {"t": "fqn", "name": bound_name + "`1", "args": [
+    assert {"t": "fqn", "name": bound_name + "`1", "assembly": "RoundtripProducer", "args": [
         {"t": "tv", "scope": "type", "i": 0}]} in constraints
     assert len(constraints) == len({json.dumps(row, sort_keys=True) for row in constraints})
 method = next(item for item in dependent["methods"] if item["name"] == "callForeignKotlinBound")
-assert {"t": "fqn", "name": bound_name + "`1", "args": [
+assert {"t": "fqn", "name": bound_name + "`1", "assembly": "RoundtripProducer", "args": [
     {"t": "tv", "scope": "method", "i": 0}]} in method["typeParams"][1]["constraints"]
 pure = next(item for item in dependent["methods"] if item["name"] == "sourceBoundOnly")
 assert pure["typeParams"][1]["constraints"] == [source_bound]

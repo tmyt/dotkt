@@ -94,14 +94,14 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Fqn writableSemantic, TypeNode.Fqn writablePhysical, SourceRewriteState state)
     {
         if (node is BirNewArray array && array.Elems.HasValue && state.TryArrayOwner(array, out var arrayOwner)
-            && state.Projection.TryExistentialCarrier(arrayOwner.Name, out var carrier))
-        { array.Elem = new TypeNode.Fqn(carrier); state.ArrayProjection(array, arrayOwner); }
+            && state.Projection.TryExistentialCarrier(arrayOwner, out var carrier))
+        { array.Elem = carrier; state.ArrayProjection(array, arrayOwner); }
         if (node is BirSpreadConcat spread && state.TrySpreadOwner(spread, out var spreadOwner)
-            && state.Projection.TryExistentialCarrier(spreadOwner.Name, out var spreadCarrier))
-            RewriteSourceSpread(spread, spreadOwner, new TypeNode.Fqn(spreadCarrier), state);
+            && state.Projection.TryExistentialCarrier(spreadOwner, out var spreadCarrier))
+            RewriteSourceSpread(spread, spreadOwner, spreadCarrier, state);
         if (node is BirNewArrayInit initializer && state.TryInitializerOwner(initializer, out var initializerOwner)
-            && state.Projection.TryExistentialCarrier(initializerOwner.Name, out var initializerCarrier))
-            RewriteSourceInitializer(initializer, initializerOwner, new TypeNode.Fqn(initializerCarrier), state);
+            && state.Projection.TryExistentialCarrier(initializerOwner, out var initializerCarrier))
+            RewriteSourceInitializer(initializer, initializerOwner, initializerCarrier, state);
         if (!writable) return;
         if (node is BirNewArrayInit writableInitializer) RewriteSourceInitializer(writableInitializer, writableSemantic, writablePhysical, state);
         else if (node is BirSpreadConcat writableSpread) RewriteSourceSpread(writableSpread, writableSemantic, writablePhysical, state);

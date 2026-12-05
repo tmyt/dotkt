@@ -79,13 +79,16 @@ static partial class ClrMemberResolution
             return pointee != null && OverrideParamMatch(bindingReferences, pointer.Of, pointee);
         }
         if (p.IsArray) return a is TypeNode.Array ar && OverrideParamMatch(bindingReferences, ar.Elem, p.GetElementType());
-        if (p.IsGenericType && ClrDeclarationMatching.SafeDef(p) == ClrDeclarationMatching.NullableDef(bindingReferences))
-            return a is TypeNode.Nullable nv && OverrideParamMatch(bindingReferences, nv.Of, p.GetGenericArguments()[0]);
+        // Nullable is also carried as a scoped TypeDef application in an exact
+        // member descriptor. Let that form use the nominal comparison below.
+        if (p.IsGenericType && ClrDeclarationMatching.SafeDef(p) == ClrDeclarationMatching.NullableDef(bindingReferences)
+            && a is TypeNode.Nullable nv)
+            return OverrideParamMatch(bindingReferences, nv.Of, p.GetGenericArguments()[0]);
         if (a is TypeNode.Nullable nn) return OverrideParamMatch(bindingReferences, nn.Of, p);   // reference-nullable arg = same .NET type
         if (p.IsGenericType)   // constructed generic reference/value type -> recurse args structurally
         {
             if (a is not TypeNode.Fqn f || f.Args == null) return false;
-            var adef = ClrDeclarationMatching.RefDef(bindingReferences, f.Name, f.Args.Length);
+            var adef = ClrDeclarationMatching.RefDef(bindingReferences, f);
             if (adef == null || ClrDeclarationMatching.SafeDef(adef) != ClrDeclarationMatching.SafeDef(p)) return false;
             var pa = p.GetGenericArguments();
             if (pa.Length != f.Args.Length) return false;

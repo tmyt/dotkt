@@ -59,7 +59,7 @@ sealed class TypedPhysicalDelegateAdapter
     internal BirNewClosure WithNativeResult(BirFileDeclaration document, TypeNode.Fn natural, IBirExpression raw)
     {
         var slot = BirTypeLowering.DelegateFqnOf(natural);
-        var plan = ClrMemberResolution.BoxedDelegateAdapterPlan(natural, natural) with { PublishReturn = true };
+        var plan = ClrMemberResolution.BoxedDelegateAdapterPlan(natural, natural, references) with { PublishReturn = true };
         return new BirNewClosure { ClosureType = new TypeNode.Fqn(AdapterClass(document, plan)), Method = "invoke",
             Captures = new[] { raw }, FuncType = natural, TypeArgs = plan.Arguments,
             DelegateCtorRef = BirMemberReference.FromPhysical(ClrMemberResolution.DelegateConstructorReference(localTypes, references, slot)) };

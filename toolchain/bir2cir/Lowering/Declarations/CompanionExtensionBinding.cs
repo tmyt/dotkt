@@ -21,7 +21,7 @@ static partial class CompanionExtensionBinding
     {
         TypeNode.Tv tv when tv.Scope == "type" => new TypeNode.Tv("method", tv.I),
         TypeNode.Tv tv when tv.Scope == "method" => new TypeNode.Tv("method", tv.I + methodShift),
-        TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args?.Select(arg => RemapWrapperType(arg, methodShift)).ToArray()),
+        TypeNode.Fqn f => f with { Args = f.Args?.Select(arg => RemapWrapperType(arg, methodShift)).ToArray() },
         TypeNode.Nullable nullable => new TypeNode.Nullable(RemapWrapperType(nullable.Of, methodShift)),
         TypeNode.Oblivious oblivious => new TypeNode.Oblivious(RemapWrapperType(oblivious.Of, methodShift)),
         TypeNode.Array array => new TypeNode.Array(RemapWrapperType(array.Elem, methodShift)),

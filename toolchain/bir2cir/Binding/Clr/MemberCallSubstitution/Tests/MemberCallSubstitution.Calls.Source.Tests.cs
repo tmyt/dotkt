@@ -228,7 +228,9 @@ sealed partial class ReferenceMetadataIndex
                 ParamTypeNodes: ClrMemberReferences.RefParamsOf(index, null, declaration),
                 ReturnTypeNode: ClrMemberReferences.RefReturnOf(index, null, declaration), IsPublic: true,
                 DeclarationSemanticParams: parameters,
-                DeclarationPhysicalOwner: authored.FullName, MetadataToken: declaration.MetadataToken);
+                DeclarationPhysicalOwner: authored.FullName, MetadataToken: declaration.MetadataToken) {
+                DeclaringReference = DeclaringReference.Of(authored),
+            };
         }
         index._companionPhysicalOwnerBySemanticType["Probe.Companion"] = "Probe.Carrier";
         index._semanticOwnerByCompanionCarrier["Probe.Carrier"] = "Probe.Math";

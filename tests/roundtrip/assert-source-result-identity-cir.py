@@ -78,12 +78,14 @@ for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),
                            for call in nodes(item.get("recv")))]
         assert getter["ret"].get("name") in ("object", "System.Object"), getter
         assert not any(item.get("e") is getter and item["type"].get("t") == "tv" for item in casts)
-        assert getter["ownerType"] == {"t": "fqn", "name": cell["name"]}
+        cell_type = {"t": "fqn", "name": cell["name"]}
+        assert getter["ownerType"] == (cell_type if root is producer else {**cell_type, "assembly": "RoundtripProducer"})
         assert getter["method"] == cell_getter["name"]
         assert cell_getter["ret"].get("name") in ("object", "System.Object")
         assert getter["sig"] == [param["type"] for param in cell_getter["params"]] == []
         if root is consumer:
-            assert getter["memberRef"]["declaringType"] == getter["ownerType"]
+            assert getter["memberRef"]["declaringType"] == cell_type
+            assert getter["memberRef"]["assembly"] == "RoundtripProducer"
             assert getter["memberRef"]["parameterTypes"] == getter["sig"]
     child_name = "roundtrip.innerresults.GenericResult.Child" if root is producer \
         else "roundtrip.innerresults.GenericResult`5+Child`3"
@@ -92,7 +94,9 @@ for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),
     assert construction["type"]["args"] == [tv(index) for index in (0, 1, 2, 3, 7, 4, 5, 6)]
     assert [argument["type"] for argument in construction["args"][-2:]] == [tv(4), tv(5)]
     if root is consumer:
-        assert construction["memberRef"]["declaringType"] == construction["type"]
+        reference = construction["memberRef"]
+        assert reference["assembly"] == "RoundtripProducer"
+        assert {**reference["declaringType"], "assembly": reference["assembly"]} == construction["type"]
 
 readonly = "roundtriptests.iterableidentity.ImportedIterableChild"
 child = next(item for item in iterable["types"] if item["name"] == readonly)
@@ -102,7 +106,7 @@ readonly_base = next(item for item in iterable_producer["types"]
                      if item["name"] == "roundtrip.iterableidentity.ReadOnlyIterable")
 arity = len(readonly_base["typeParams"])
 assert child["base"] == {"t": "fqn", "name": f"{readonly_base['name']}`{arity}",
-                         "args": [tv(i) for i in range(arity)]}
+                         "args": [tv(i) for i in range(arity)], "assembly": "RoundtripProducer"}
 assert any(edge["name"] == "roundtrip.iterableidentity.ReadOnlyIterable$star" for edge in view["interfaces"])
 assert not any(edge["name"] == "DotKt.Runtime.CompilerServices.KotlinMutableIterableClassifier"
                for declaration in (child, view) for edge in declaration.get("interfaces", []))
@@ -126,5 +130,7 @@ assert not any(item.get("k") == "callStatic" and item.get("method") == inline["n
 spliced, = [item for item in nodes(iterable) if item.get("k") == "new"
             and item.get("type", {}).get("name") == selected_new["type"]["name"]]
 assert spliced["type"]["args"] == [{"t": "fqn", "name": "System.String"}] * len(declaration["typeParams"])
-assert spliced["memberRef"]["kind"] == "ctor" and spliced["memberRef"]["declaringType"] == spliced["type"]
+constructor = spliced["memberRef"]
+assert constructor["kind"] == "ctor" and constructor["assembly"] == "RoundtripProducer"
+assert constructor["declaringType"] == spliced["type"]
 print("opaque direct/chained results retain exact constructor frames; imported/inline classifiers stay readonly")

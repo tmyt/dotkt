@@ -72,8 +72,9 @@ static partial class KotlinOverrideSlotBridge
             };
             return Core(exact) is TypeNode.Fqn { Args.Length: > 0 } construction
                 && Core(view) is TypeNode.Fqn carrier
-                && (carriers?.TryGetValue(construction.Name, out var local) == true && local == carrier.Name
-                    || References.TryExistentialPhysicalOwner(construction.Name, out var referenced) && referenced == carrier.Name)
+                && (construction.DeclarationAssembly == null && carrier.DeclarationAssembly == null
+                    && carriers?.TryGetValue(construction.Name, out var local) == true && local == carrier.Name
+                    || References.IsReferenceExistentialCarrierOf(construction, carrier))
                 ? construction : null;
         }
         internal bool CarrierSeam(TypeNode left, TypeNode right) =>
@@ -193,7 +194,8 @@ static partial class KotlinOverrideSlotBridge
         }
         SelectSlots(owner, defs, context.Views, candidates, ownArguments, isValue, refs,
             Phase.PhysicalBridges, context.ReferenceBuild, context.LocalNames, mapping, context.Representations,
-            context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection);
+            context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection,
+            physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner);
 
         void Fill(SelectedSlot slot)
         {
@@ -225,6 +227,9 @@ static partial class KotlinOverrideSlotBridge
                 inheritedDefault = false;
             if (slot.IsInterface && definition.Kind == "class" && !reimplements && !inheritedDefault) return;
             var typeParameters = SubstituteParameters(slot.TypeParameters, slot.SemanticSpec.Args ?? []);
+            var nativeMethodFrame = slot.NativeInterfaceMethod != null
+                && slot.SelectedReferenceOverride?.Row?.NativeMethodKey.HasValue == true
+                && typeParameters is { Length: > 0 } ? typeParameters : null;
             var nativeMetadata = slot.IsInterface && slot.Referenced
                 && IsNativeSlotOwner(slot.SemanticSpec.Name, defs, refs.HasDotKtOwner) ? context.MetadataProjection : null;
             var fit = AssessFit(implementation, ownArguments, slot.Parameters, slot.Return, slot.UnitValueReturn,
@@ -332,6 +337,8 @@ static partial class KotlinOverrideSlotBridge
                 + "{" + implementation.Name + "<" + MethodTypeParameterShapeKey(implementation.TypeParameters,ownArguments)
                 + ">(" + string.Join(",",implementation.Parameters.Select(parameter => parameter.Type is {} type ? SupertypeGraph.TypeKey(type) : "?")) + ")}";
             if (selectedBody != null) key += "[body-owner:" + SupertypeGraph.TypeKey(selectedBody.Owner) + "]";
+            if (nativeMethodFrame != null) key += "[native-frame:"
+                + MethodTypeParameterShapeKey(nativeMethodFrame, [], refs.WitnessConstraintKey) + "]";
             // CoreCLR does not permit one private-final interface body to implement both declarations
             // in an inherited interface chain. Classes may share a body across independent slots.
             if (definition.Kind == "interface") key += "[slot:" + SupertypeGraph.TypeKey(slot.DescriptorSpec) + "::" + slot.DescriptorMember + "]";
@@ -344,6 +351,11 @@ static partial class KotlinOverrideSlotBridge
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration))
                     : BuildBridgeSource(declaration,selectedBody,slot.Parameters,slot.Return,name,isValue,refs,
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration));
+                // The MethodImpl body implements the selected CLR slot, not
+                // the source snapshot of the method it forwards to. In
+                // particular, that snapshot precedes ref-like admission.
+                if (nativeMethodFrame != null)
+                    bridge.TypeParams = nativeMethodFrame.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
                 if (slot.Signature != null)
                     for (var i=0;i<slot.Signature.Length;i++)
                         if (slot.Signature[i] is TypeNode.Mod { Req:false } signature)
@@ -398,7 +410,7 @@ static partial class KotlinOverrideSlotBridge
                 // even when its type arguments and return now use different witnesses.
                 bool selectedAccessor = slot.PropertyAccessor != null && slot.NativeBaseMethod is {} accessor
                     && SupertypeGraph.Reachable(new Def { Base=pendingOwner },defs,refs).Any(edge => !edge.isInterface
-                        && refs.ResolveNetType(edge.spec.Name,edge.spec.Args?.Length ?? 0) == accessor.DeclaringType);
+                        && refs.ResolveNetType(edge.spec) == accessor.DeclaringType);
                 bool PendingOwner(TypeNode pending) => slot.SemanticReturn == null
                     ? ReferenceMetadataIndex.SourceDeclarationDescribesCall(pending,slot.DescriptorSpec)
                     : pending is TypeNode.Fqn pendingSpec && SupertypeGraph.Reachable(new Def { Base=pendingSpec },defs,refs)

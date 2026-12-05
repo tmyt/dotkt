@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <PublicCopyLocal Condition="'$(PublicCopyLocal)' == ''">true</PublicCopyLocal>
+    <ShadowCopyLocal Condition="'$(ShadowCopyLocal)' == ''">true</ShadowCopyLocal>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="ScopePublic" HintPath="$(ScopeFixture)/public/ScopePublic.dll" Private="$(PublicCopyLocal)" />
+    <Reference Include="ScopeShadow" HintPath="$(ScopeFixture)/shadow/ScopeShadow.dll" Private="$(ShadowCopyLocal)" />
+    <Reference Include="ScopeLibrary" HintPath="$(ScopeFixture)/library/ScopeLibrary.dll" />
+  </ItemGroup>
+  <Import Project="../../../../eng/KotlinClr.targets" />
+</Project>

@@ -59,7 +59,7 @@ static partial class ClrMemberResolution
         IReadOnlySet<string> bindingLocalTypes, TypeNode.Fqn owner, string name, int arity, bool instance, IReadOnlyList<TypeNode> parameters,
         ReferenceMetadataIndex refs, TypeNode[] parameterOwnerArguments = null, string nativeMethodKey = null)
         => SelectedGenericProofDeclaration(bindingLocalTypes, owner, name, arity, instance, parameters, refs, parameterOwnerArguments, nativeMethodKey)
-            .GetGenericArguments().Select(ReferenceMetadataReader.GenericParamSourceDeclaration).ToArray();
+            .GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray();
 
     internal static BirTypeParameter[] SelectedMethodTypeParametersInPhysicalFrame(IReadOnlySet<string> bindingLocalTypes, BirGenericStatic call, ReferenceMetadataIndex refs)
         => SelectedMethodTypeParametersInPhysicalFrame(bindingLocalTypes, call.Type.OrDefault(), call.Method.OrDefault(),

@@ -248,7 +248,7 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 	// A projected .NET type ("clr:System.Text.StringBuilder"); a constructed generic .NET type
 	// (`Collection<Int>`) carries its concrete args as `clrg:<openName>[int]`.
 	val clrTypeParams = klass?.typeParameters
-	klass?.let { clrName(it) }?.let { netName ->
+	klass?.let(::importedTypeHead)?.let { head ->
 		// A projected .NET / stdlib type identity: emit its Kotlin FQN (`netName`) as an `fqn`. bir2cir/ilemit
 		// resolve whether it is a referenced .NET type / generic (the old `clr:`/`clrg:` decision). A nested
 		// nullable type-parameter arg keeps its `nullable(tv)` marker (bir2cir erases it).
@@ -257,13 +257,12 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 			if (simple.hasRawType()) TypeNode.Star
 			else birTypeProjection(arg)
 		}
-		val classifier = klass?.let { sourceClassifier(it, netName, imported = true) }
 		return when {
-			!args.isNullOrEmpty() -> TypeNode.Fqn(netName, args, classifier)
+			!args.isNullOrEmpty() -> head.copy(args = args)
 			// A generic external classifier referenced raw still needs its semantic arity. This is Kotlin's
 			// existential `G<*>`, not a reified `G<Any>`; bir2cir chooses the CLR representation.
-			!clrTypeParams.isNullOrEmpty() -> TypeNode.Fqn(netName, clrTypeParams.map { TypeNode.Star }, classifier)
-			else -> TypeNode.Fqn(netName, classifier = classifier)
+			!clrTypeParams.isNullOrEmpty() -> head.copy(args = clrTypeParams.map { TypeNode.Star })
+			else -> head
 		}
 	}
 	// Enums -> the real .NET enum type reference (package-qualified, like other user types).
@@ -580,6 +579,11 @@ internal fun BirEmitter.nativeDeclarationKey(declaration: org.jetbrains.kotlin.i
 }
 
 internal fun BirEmitter.nativeConstructorKey(ctor: IrFunction) = nativeDeclarationKey(ctor, "constructorKey")
+
+internal fun BirEmitter.importedTypeHead(klass: IrClass): TypeNode.Fqn? =
+	clrName(klass)?.let { TypeNode.Fqn(it, classifier = sourceClassifier(klass, it, imported = true),
+		assembly = nativeDeclarationKey(klass, "declaringAssembly"),
+		kotlinAssembly = nativeDeclarationKey(klass, "kotlinAssembly")) }
 
 /** Exact projected declaration facts. No CLR lookup or frame substitution belongs in kotc. */
 internal fun BirEmitter.clrExternalMember(

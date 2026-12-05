@@ -66,7 +66,7 @@ static partial class CapturedGenericInvocation
             // neither an out bound nor an in bound is the CLR construction.
             bool NeedsCapture(TypeNode type) => type is TypeNode.Star or TypeNode.Projection ||
                 CaptureOwner(type) is { Args.Length: > 0 } component && refs != null &&
-                !refs.HasDotKtOwner(component.Name) && refs.ResolveNetType(component.Name, component.Args.Length) is { } native &&
+                !refs.HasDotKtOwner(component.Name) && refs.ResolveNetType(component) is { } native &&
                 !native.IsValueType && FBoundStarProjectionErasure.ContainsExistentialProjection(component);
             // An NRT-oblivious T! still denotes the same CLR generic slot as T.
             // Do not look through nullable or constructed types: their storage need not be T.

@@ -59,7 +59,7 @@ static partial class StarProjectionBoundLowering
                         var closedBound = CloseEarlierOwnerTypeVars(bound, newArgs, i);
                         if (!ContainsTypeVar(closedBound)) newArgs[i] = closedBound;
                     }
-                return new TypeNode.Fqn(f.Name, newArgs);
+                return f with { Args = newArgs };
             }
             case TypeNode.Nullable n: return new TypeNode.Nullable(Subst(n.Of, localBounds, refs));
             case TypeNode.Oblivious o: return new TypeNode.Oblivious(Subst(o.Of, localBounds, refs));

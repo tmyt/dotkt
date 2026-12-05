@@ -14,7 +14,7 @@ static partial class FBoundStarProjectionErasure
     {
         readonly Func<string, ProjectionDeclaration> declaration;
         readonly CurrentPhysicalTypeView currentPhysical;
-        readonly Dictionary<(string Owner, bool NativeNames), BirTypeParameter[]> referencedWitnessParameters = new();
+        readonly Dictionary<(string Owner, string Assembly, bool NativeNames), BirTypeParameter[]> referencedWitnessParameters = new();
         readonly Dictionary<string, BirTypeParameter[]> referencedMethodWitnessParameters = new(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SupertypeGraph.Def> synthesizedHierarchy;
         internal CurrentDeclarationPreparation Preparation { get; }
@@ -109,6 +109,10 @@ static partial class FBoundStarProjectionErasure
         internal NullableRepresentationFrame ClassApplicationLayout(string name) =>
             SelectLocalPhysicalClass(name) is { } local ? ClassLayout(local)
                 : References.NullableTypeFrames.GetValueOrDefault(name);
+
+        internal NullableRepresentationFrame ClassApplicationLayout(TypeNode.Fqn owner) =>
+            owner.KotlinAssembly != null ? References.SelectedKotlinOwnerFrame(owner)
+                : owner.Assembly == null ? ClassApplicationLayout(owner.Name) : null;
 
         internal TypeNode MaterialNativeMethodArgument(TypeNode type) => PreservesNestedNativeWitnessHead(type, this)
             ? Rewrite(type, preserveConstructedHead: true) : type;
@@ -230,12 +234,13 @@ static partial class FBoundStarProjectionErasure
 
         internal PhysicalWitnessApplication SelectPhysicalClassApplication(TypeNode.Fqn application, bool nativeNames = false)
         {
-            if (SelectLocalPhysicalClass(application.Name) is { } local)
+            if (application.DeclarationAssembly == null && SelectLocalPhysicalClass(application.Name) is { } local)
                 return new(WitnessBinder.Owner, application, null, null,
                     ClassLayout(local), TypeParameterFrame.Declarations(local).ToArray(), application.Args ?? []);
             return new(WitnessBinder.Owner, application, null, null,
-                References.NullableTypeFrames.GetValueOrDefault(application.Name),
-                ReferencedConstraintParameters(application.Name, nativeNames), application.Args ?? []);
+                application.KotlinAssembly != null ? References.SelectedKotlinOwnerFrame(application)
+                    : application.Assembly == null ? References.NullableTypeFrames.GetValueOrDefault(application.Name) : null,
+                ReferencedConstraintParameters(application, nativeNames), application.Args ?? []);
         }
 
         internal PhysicalWitnessApplication SelectPhysicalMethodApplication(BirFunctionDeclaration local, string identity,
@@ -256,13 +261,14 @@ static partial class FBoundStarProjectionErasure
         {
             if (Preparation.Bindings.SourceDefinitions.TryGetValue(owner, out var local))
                 return TypeParameterFrame.Declarations((IBirTypeDeclaration)local.Source).ToArray();
-            return ReferencedConstraintParameters(owner, nativeNames);
+            return ReferencedConstraintParameters(new TypeNode.Fqn(owner), nativeNames);
         }
 
-        BirTypeParameter[] ReferencedConstraintParameters(string owner, bool nativeNames = false)
+        BirTypeParameter[] ReferencedConstraintParameters(TypeNode.Fqn owner, bool nativeNames = false)
         {
-            if (!referencedWitnessParameters.TryGetValue((owner, nativeNames), out var parameters))
-                referencedWitnessParameters[(owner, nativeNames)] = parameters = References.PhysicalOwnerTypeParametersInPhysicalFrame(owner, nativeNames);
+            var key = (owner.Name, owner.DeclarationAssembly, nativeNames);
+            if (!referencedWitnessParameters.TryGetValue(key, out var parameters))
+                referencedWitnessParameters[key] = parameters = References.SelectedOwnerTypeParametersInPhysicalFrame(owner, nativeNames);
             return parameters;
         }
 
@@ -318,7 +324,7 @@ static partial class FBoundStarProjectionErasure
                     {
                         // A selected CLR constructor needs its declaring TypeDef's physical
                         // primary rows, independently of which overload is invoked.
-                        calls.Add((use, null, JointPrimaryConstraints(ReferencedConstraintParameters(use.Application.Name, nativeNames: true),
+                        calls.Add((use, null, JointPrimaryConstraints(ReferencedConstraintParameters(use.Application, nativeNames: true),
                             use.Application.Name).ToArray()));
                         continue;
                     }
@@ -552,7 +558,7 @@ static partial class FBoundStarProjectionErasure
             // value slots; replacing a usable witness can erase a use-site bound.
             var native = NativeSupertypeConstraints(owner.Name, proposed.Length);
             if (!Enumerable.Range(0, proposed.Length).Any(i => proposed[i] != owner.Args[i]
-                && (NativeProofs.ExactTypeArgument(owner.Name, i) || native.Native.Contains(i)
+                && (NativeProofs.ExactTypeArgument(owner, i) || native.Native.Contains(i)
                     || native.Fixed.Any(row => row.Index == i)))) return null;
             // Proof and newobj must name the same arguments, including the slot
             // assigned to a sibling bound. An operand's runtime class is not
@@ -707,14 +713,15 @@ static partial class FBoundStarProjectionErasure
         internal bool RequiresKotlinValueCarrier(TypeNode.Fqn application)
         {
             if (application.Args is not { Length: > 0 } || Values?.IsBindingAlias(application.Name) == true) return false;
-            if (LocalDeclaration(application.Name) is { } local)
+            if (application.DeclarationAssembly == null && LocalDeclaration(application.Name) is { } local)
                 return local.Kind is "class" or "interface" && local.SourceGeneric && Values.OwnsValueSlots(application.Name)
                     && (!local.NamedLocal || TryExistentialCarrier(application.Name, out _));
             if (IsCapturedInner(application)) return true;
             if (!References.HasDotKtOwner(application.Name) || !Values.OwnsValueSlots(application.Name)) return false;
             var physicalOwner = References.TryExactPhysicalTypeName(application.Name, application.Args.Length, out var exact)
                 && exact != null ? exact : application.Name;
-            var reflected = References.ResolveRefType(physicalOwner,
+            var reflected = application.KotlinAssembly != null ? References.ResolveSelectedType(application)
+                : References.ResolveRefType(physicalOwner,
                 physicalOwner.Contains('`') || physicalOwner.Contains('+') ? 0 : application.Args.Length);
             return reflected != null && !reflected.IsValueType && !typeof(MulticastDelegate).IsAssignableFrom(reflected);
         }
@@ -724,6 +731,14 @@ static partial class FBoundStarProjectionErasure
             if (Owners.TryGetValue(name, out var local)) { physicalOwner = local.ErasedName; return local.Needed; }
             if (LocalDeclaration(name) != null) { physicalOwner = null; return false; }
             return References.TryExistentialPhysicalOwner(name, out physicalOwner);
+        }
+
+        internal bool TryExistentialCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
+        {
+            if (owner.KotlinAssembly != null) return References.TrySelectedExistentialCarrier(owner, out carrier);
+            carrier = owner.Assembly == null && TryExistentialCarrier(owner.Name, out var physicalOwner)
+                ? new TypeNode.Fqn(physicalOwner) : null;
+            return carrier != null;
         }
     }
 
@@ -749,7 +764,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Fqn { Args: { Length: > 0 } } named
             when (!context.Owners.TryGetValue(named.Name, out var local) || local.Kind is "class" or "interface")
                 && !context.References.IsValueType(named)
-                && context.TryExistentialCarrier(named.Name, out var carrier) => new TypeNode.Fqn(carrier),
+                && context.TryExistentialCarrier(named, out var carrier) => carrier,
         _ => type,
     };
 
@@ -760,8 +775,8 @@ static partial class FBoundStarProjectionErasure
         physicalElement = null;
         if (semanticElement?.Args is not { Length: > 0 }
             || !(context.RequiresKotlinValueCarrier(semanticElement) || context.ProjectionCanChangeConstruction(semanticElement))
-            || !context.TryExistentialCarrier(semanticElement.Name, out var carrier)) return false;
-        physicalElement = new TypeNode.Fqn(carrier);
+            || !context.TryExistentialCarrier(semanticElement, out var carrier)) return false;
+        physicalElement = carrier;
         return true;
     }
 }

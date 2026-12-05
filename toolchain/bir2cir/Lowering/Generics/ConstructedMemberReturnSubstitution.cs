@@ -75,7 +75,7 @@ static partial class ConstructedMemberReturnSubstitution
     static TypeNode Subst(TypeNode type, TypeNode[] args) => type switch
     {
         TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn { Args: { } nested } f => new TypeNode.Fqn(f.Name, nested.Select(t => Subst(t, args)).ToArray()),
+        TypeNode.Fqn { Args: { } nested } f => f with { Args = nested.Select(t => Subst(t, args)).ToArray() },
         TypeNode.Nullable n => new TypeNode.Nullable(Subst(n.Of, args)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(Subst(o.Of, args)),
         TypeNode.Array a => new TypeNode.Array(Subst(a.Elem, args)),

@@ -52,8 +52,12 @@ calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
 assert len(calls) == 1
 call = calls[0]
 assert call["memberRef"]["declaringType"] == call["ownerType"]
+assert call["memberRef"]["assembly"] == "RoundtripProducer"
 assert call["memberRef"]["genericArity"] == len(call["typeArgs"]) == 2
-assert call["memberRef"]["parameterTypes"] == call["calleeParams"]
+context, element, value = call["calleeParams"]
+assert call["memberRef"]["parameterTypes"] == [
+    {**context, "assembly": "DotKt.Stdlib"}, {**element, "assembly": "DotKt.Stdlib"}, value,
+]
 def physical_type(value):
     if isinstance(value, dict):
         return {key: ("object" if key == "name" and child == "System.Object" else physical_type(child))
@@ -67,8 +71,9 @@ selected_descriptor = {key: call.get(key) for key in
                        ("ownerType", "memberRef", "sig", "calleeParams", "typeArgs", "ret", "dynRet", "sty")}
 assert not any(node.get("t") == "tv" and node.get("scope") == "type" for node in nodes(selected_descriptor))
 construction = operand(consumer, call, call["recv"])
-assert construction["k"] == "new" and construction["type"] == {
+assert construction["k"] == "new" and construction["memberRef"]["declaringType"] == {
     "t": "fqn", "name": owner + "`2", "args": [{"t": "fqn", "name": "System.Int32"}] * 2}
-assert construction["memberRef"]["declaringType"] == construction["type"]
+assert construction["type"] == {**construction["memberRef"]["declaringType"], "assembly": "RoundtripProducer"}
+assert construction["memberRef"]["assembly"] == "RoundtripProducer"
 assert construction["memberRef"]["parameterTypes"] == [{"t": "tv", "scope": "type", "i": 1}]
 print("same-named generic carrier calls retain exact source association and independent method frames")

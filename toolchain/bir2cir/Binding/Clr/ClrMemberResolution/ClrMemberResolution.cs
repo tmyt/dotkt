@@ -40,6 +40,7 @@ static partial class ClrMemberResolution
     internal static Type ResolveOwnerType(TypeNode.Fqn ownerFqn, ReferenceMetadataIndex refs)
     {
         if (refs == null) return null;
+        if (ownerFqn.DeclarationAssembly != null) return refs.ResolveSelectedType(ownerFqn);
         // A generated nested companion's CIR token deliberately omits CLR generic-arity punctuation, including the
         // outer owner's backtick. Its validated companion association is the authority for the exact reflected
         // TypeDef spelling; use that association before the ordinary flat-name arity probe.

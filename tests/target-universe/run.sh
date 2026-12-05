@@ -132,3 +132,4 @@ dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEW
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
+bash "$ROOT/tests/special/selected-clr-scope/run.sh"

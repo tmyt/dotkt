@@ -1143,7 +1143,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					(recvExpr.type.classifierOrNull?.owner as? IrTypeParameter)?.superTypes)
 					?.firstOrNull { it.classifierOrNull?.owner == ownerClass }
 					?.let { birType(it) }
-					?: clrName(ownerClass)?.let { TypeNode.Fqn(it) }
+					?: importedTypeHead(ownerClass)
 					?: ownerSpec(ownerClass, recvExpr.type)
 			}
 		}
@@ -1272,7 +1272,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val args = accessorArgs.map { expr(it) }
 			val propKind = if (isSetter) "set" else "get"
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset,
-				staticProperty.name.asString(), propKind)?.let(::birType) ?: TypeNode.Fqn(typeName(staticOwner))
+				staticProperty.name.asString(), propKind)?.let(::birType)
+				?: importedTypeHead(staticOwner) ?: TypeNode.Fqn(typeName(staticOwner))
 			if (!isSetter && isClrEventProperty(staticProperty))
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
 					memberVisibility = eventVisibilityFact(staticProperty))
@@ -1546,14 +1547,14 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// override to the real .NET declaring type. A `kotlin.*` stdlib owner resolves to null here and FALLS THROUGH to
 	// the plain Kotlin member-call path below (bir2cir substitutes it from the ref.dll).
 	val selectedDeclaration = kotc.frontend.SelectedCallDeclarations.forCall(call, sourcePathOf(call))
-	val clrTypeName = (selectedDeclaration?.parent as? IrClass)?.let { clrName(it) }
-		?: declaringClass?.let { clrName(it) }
-		?: (callee.takeIf { it.isFakeOverride }?.resolveFakeOverride()?.parent as? IrClass)?.let { clrName(it) }
+	val clrHead = (selectedDeclaration?.parent as? IrClass)?.let(::importedTypeHead)
+		?: declaringClass?.let(::importedTypeHead)
+		?: (callee.takeIf { it.isFakeOverride }?.resolveFakeOverride()?.parent as? IrClass)?.let(::importedTypeHead)
 		// A restored external Kotlin companion may carry a CLR owner annotation; keep that exact owner identity.
-		?: declaringClass?.takeIf { it.isCompanion }?.let { it.parent as? IrClass }?.let { clrName(it) }
+		?: declaringClass?.takeIf { it.isCompanion }?.let { it.parent as? IrClass }?.let(::importedTypeHead)
 	val selectedStaticOwner = if (dispatchReceiver(call) == null)
 		kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset, name, "call") else null
-	val clrType = clrTypeName?.let { selectedStaticOwner?.let(::birType) ?: TypeNode.Fqn(it) }
+	val clrType = clrHead?.let { selectedStaticOwner?.let(::birType) ?: it }
 	if (clrType != null) {
 		// A fake override's parameter types are substituted into its inheriting class.
 		// The selected declaration's owner and descriptor must use the same frame.

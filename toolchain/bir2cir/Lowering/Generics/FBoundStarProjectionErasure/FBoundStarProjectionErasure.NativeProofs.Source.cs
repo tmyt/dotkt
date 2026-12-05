@@ -101,7 +101,7 @@ static partial class FBoundStarProjectionErasure
                 };
                 if (construction?.Args is { } constructorArguments)
                 {
-                    Require(TypeRows(construction.Name), constructorArguments, "type", null);
+                    Require(TypeRows(construction), constructorArguments, "type", null);
                     if (captureEdges && constructorArguments.Any(a => a is TypeNode.Tv { Scope: "type" }))
                     {
                         var id = (node as BirNew)?.ConstructorDeclarationId.OrDefault();

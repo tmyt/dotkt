@@ -119,7 +119,9 @@ static partial class ClrMemberResolution
             Require(argument.DeclarationId.Value == "local-method" && ReferenceEquals(registration.Args.Value[0], argument),
                 "local delegate identity or argument ownership changed");
             Require(registration.MemberRef.HasValue && argument.DotktDelegateSlot.HasValue
-                && argument.DotktDelegateSlot.Value == new TypeNode.Fqn("System.Action"),
+                && argument.DotktDelegateSlot.Value == new TypeNode.Fqn("System.Action") {
+                    Assembly = typeof(Action).Assembly.GetName().Name,
+                },
                 "selected delegate slot changed: " + argument.DotktDelegateSlot.OrDefault());
             Require(!stale.DeclarationId.IsPresent && !stale.MemberRef.IsPresent
                 && selectedLocal.DeclarationId.Value == "local-method" && !selectedLocal.MemberRef.IsPresent
@@ -147,7 +149,11 @@ static partial class ClrMemberResolution
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
             var ordinaryProperty = Property(false);
             var superProperty = Property(true);
-            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty);
+            var selectedProperty = Property(false);
+            selectedProperty.DeclarationId = selectedPropertyId;
+            selectedProperty.PropertyName = "element";
+            selectedProperty.PropertyAccessor = "get";
+            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, selectedProperty);
             DeclarationIdentityBinding.BindReferenced(selectedRoot, refs, ids, preserveForScalarResolution: true);
             Require(selectedConstrained.Method.Value == "get_Item" && !selectedConstrained.Prop.IsPresent
                 && !selectedConstrained.PropertyName.IsPresent && !selectedConstrained.PropertyAccessor.IsPresent
@@ -170,12 +176,14 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(inheritedSelection.Recv.Value, selectedReceiver)
                 && ReferenceEquals(inheritedSelection.Args.Value[0], selectedIndex),
                 "selected interface MethodDef was not projected through the constructed implementing receiver");
-            foreach (var property in new[] { ordinaryProperty, superProperty })
+            foreach (var property in new[] { ordinaryProperty, superProperty, selectedProperty })
                 Require(property.MemberRef.Value.Name.Value == "get_Item" && property.Method.Value == "get_Item"
                     && property.PropertyName.Value == "element" && property.PropertyAccessor.Value == "get"
                     && !property.Prop.IsPresent && property.Virtual.Value == !property.Super.Value
                     && property.MemberRef.Value.DeclaringType.Value == interfaceType,
                     "source property association changed its selected physical accessor or super dispatch");
+            Require(selectedProperty.DotktDeclarationIdentityBound.OrDefault(),
+                "a source property association replaced an already selected accessor identity");
             ResolveReferencedStaticCalls(File(sibling), refs, locals, canonical, ids, signatures.Read, signatures.ReleaseMarkers, "Sibling.kt");
             Require(!sibling.DotktKotlinSigId.IsPresent && signatures.Read(sibling) == null,
                 "a sibling file lost its own snapshot lifetime");

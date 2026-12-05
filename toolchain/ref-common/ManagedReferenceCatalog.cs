@@ -262,6 +262,8 @@ sealed class ManagedReferenceCatalog
             ? RuntimeStdlibName
             : definingSimpleName;
 
+    internal static string StdlibAssemblyName(bool metadataBuild) => metadataBuild ? RefStdlibName : RuntimeStdlibName;
+
     // Given several physical files that all share ONE full identity (the lib + runtimes/<rid>/lib builds of a
     // RID-impl package), pick the one the TARGET runtime would actually load (#51).  Priority = the TARGET RID's
     // ordered fallback chain (the portable RID graph's transitive #import closure, most specific first), then the

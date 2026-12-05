@@ -153,7 +153,7 @@ internal fun BirEmitter.emitExpressionQuote(call: IrCall): BirExpression = try {
                 val name = property?.name?.asString() ?: selected.name.asString()
                 val declaring = if (recv != null) selectedMemberOwner(owner, recv.type)
                     else ClrStaticOwners.at(path, node.endOffset, name, if (property == null) "call" else "get")
-                        ?.let(::birType) ?: kotc.bir.TypeNode.Fqn(clrName(owner)!!)
+                        ?.let(::birType) ?: importedTypeHead(owner)!!
                 val methodTypes = typeArguments(node).orEmpty()
                 if (methodTypes.size != selected.typeParameters.size)
                     fail(node, "expr requires all CLR method type arguments")

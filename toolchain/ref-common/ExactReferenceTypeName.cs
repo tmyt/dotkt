@@ -6,6 +6,13 @@ namespace DotKt.Toolchain;
 
 internal static class ExactReferenceTypeName
 {
+    // An ECMA primitive signature token is not a nominal TypeRef by name.
+    internal static bool IsPrimitiveName(string name) => name is
+        "System.Void" or "System.Boolean" or "System.Char" or "System.SByte" or "System.Byte" or
+        "System.Int16" or "System.UInt16" or "System.Int32" or "System.UInt32" or "System.Int64" or "System.UInt64" or
+        "System.Single" or "System.Double" or "System.String" or "System.Object" or "System.IntPtr" or
+        "System.UIntPtr" or "System.TypedReference";
+
     internal static Type? Find(Assembly assembly, string name)
     {
         if (name.Length == 0 || (!char.IsWhiteSpace(name[0]) && !char.IsWhiteSpace(name[^1]))

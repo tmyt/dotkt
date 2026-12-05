@@ -68,6 +68,7 @@ object Value(object node, string field)
 using var file = File.OpenRead(args[0]);
 using var pe = new PEReader(file);
 var metadata = pe.GetMetadataReader();
+var definingAssembly = metadata.GetString(metadata.GetAssemblyDefinition().Name);
 var expected = new Dictionary<string, TypeNode> {
     ["IPointers"] = new TypeNode.Array(new TypeNode.FnPtr(0, 0, 1, new TypeNode.Fqn("System.Void"), [new TypeNode.Fqn("System.Int32")])),
     ["IUnmanagedPointers"] = new TypeNode.Array(new TypeNode.FnPtr(1, 0, 1, new TypeNode.Fqn("System.Void"), [new TypeNode.Fqn("System.Int32")])),
@@ -115,8 +116,10 @@ foreach (var (name, argument) in expected)
         var set = ((Array)Value(type, "InterfaceSlotRefs")).Cast<object>().Single();
         var slot = ((Array)Value(set, "Slots")).Cast<object>().Single();
         var openParameters = member == "Ping" ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Tv("type", 0) };
-        if ((TypeNode)Value(descriptor, "Owner") != declaration || !((TypeNode[])Value(descriptor, "Params")).SequenceEqual(parameters)
+        var linkedDeclaration = declaration with { Assembly = definingAssembly };
+        if ((TypeNode)Value(descriptor, "Owner") != linkedDeclaration || !((TypeNode[])Value(descriptor, "Params")).SequenceEqual(parameters)
             || (TypeNode)Value(slot, "DeclaringType") != declaration || (string)Value(slot, "Name") != member
+            || (string)Value(slot, "Assembly") != definingAssembly
             || !((TypeNode[])Value(slot, "ParameterTypes")).SequenceEqual(openParameters))
             throw new Exception($"Final native MethodImpl changed its selected owner or open signature: {name}.{member}");
     }

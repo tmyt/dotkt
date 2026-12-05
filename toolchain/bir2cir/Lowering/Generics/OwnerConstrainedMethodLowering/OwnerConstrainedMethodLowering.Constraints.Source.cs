@@ -48,7 +48,14 @@ static partial class OwnerConstrainedMethodLowering
             }
             foreach (var proof in nativeProofs(index))
                 if (!retained.Any(row => row.Equals(proof))) retained.Add(proof);
-            result[index] = new(retained.Distinct().Select(BirGraphValue.CopyType).ToArray(),
+            // Independent routes can contribute the same physical bound.
+            // Compare the resolved TypeDef, retaining its selected scope when present.
+            var physical = references == null ? retained.Distinct()
+                : retained.GroupBy(bound => ClrMemberResolution.SelectedPhysicalSlotKey(
+                        references.PhysicalConstraintType(bound), references))
+                    .Select(group => group.FirstOrDefault(bound => bound is TypeNode.Fqn { DeclarationAssembly: not null })
+                        ?? group.First());
+            result[index] = new(physical.Select(BirGraphValue.CopyType).ToArray(),
                 removed.Distinct().Select(BirGraphValue.CopyType).ToArray());
         }
         return result;

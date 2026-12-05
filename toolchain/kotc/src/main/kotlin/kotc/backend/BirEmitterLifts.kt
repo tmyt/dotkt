@@ -697,7 +697,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 				?: error("validated static function reference lost its type arguments in its lifted method frame")
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
-			val ownerType = selectedOwner?.let(::birType) ?: TypeNode.Fqn(clrOwner)
+			val ownerType = selectedOwner?.let(::birType)
+				?: importedTypeHead(ownerClass) ?: TypeNode.Fqn(clrOwner)
 			val callE = BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
 				nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,

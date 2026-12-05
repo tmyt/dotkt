@@ -57,10 +57,12 @@ for call in calls:
 derived = next(item for item in consumer["types"] if item["name"] == "roundtriptests.operatorresults.ReturningList")
 arity = len(physical["typeParams"])
 assert derived["base"] == {"t": "fqn", "name": f"{owner}`{arity}",
-                           "args": [{"t": "tv", "scope": "type", "i": i} for i in range(arity)]}
+                           "args": [{"t": "tv", "scope": "type", "i": i} for i in range(arity)],
+                           "assembly": "RoundtripProducer"}
 super_calls = [node for node in nodes(derived["methods"])
                if node.get("k") == "callInstance" and node.get("method") == "set_Item"
-               and node.get("ownerType") == derived["base"]]
+               and (target := node.get("memberRef")) is not None
+               and {**target["declaringType"], "assembly": target["assembly"]} == derived["base"]]
 assert len(super_calls) == 1
 assert super_calls[0].get("virtual") is False
 print("selected imported operators use their exact associated carrier slots; lexical super frames remain exact")

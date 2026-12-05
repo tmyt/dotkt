@@ -30,9 +30,7 @@ static partial class ClrMemberResolution
 
             // ResolveNetType intentionally excludes DotKt-authored dependencies and local types. Their Kotlin override
             // edges must already be present in BIR; this fallback is only for CLR classes loaded from reference KLIBs.
-            var baseType = refs.ResolveNetType(
-                ReferenceMetadataIndex.ReflectedOwnerFqn(baseNode.Name),
-                baseNode.Args?.Length ?? 0);
+            var baseType = refs.ResolveNetType(baseNode);
             if (baseType == null || !baseType.IsClass) continue;
 
             foreach (var method in type.Methods.Value)

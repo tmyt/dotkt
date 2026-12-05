@@ -16,6 +16,7 @@ static partial class ExactExternalDeclarationIdentity
         TypeNode ExactSource(TypeNode current)
         {
             if (current is not TypeNode.Fqn type) return current;
+            if (type.Assembly != null) return type;
             var exact = refs.ExactReflectedOwner(type.Name, type.Args?.Length ?? 0);
             return exact == type.Name ? current : new TypeNode.Fqn(exact,
                 type.Args?.Select(BirGraphValue.CopyType).ToArray());

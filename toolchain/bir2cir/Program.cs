@@ -1409,15 +1409,14 @@ sealed class Pipeline
         var physicalExistentialOwners = localExistentialOwners.Values.ToHashSet(StringComparer.Ordinal);
         TypedPhysicalValueCoercion.ApplyAll(emittedLocalTypes, delegateDeclarations, localExistentialOwners, physicalDocuments,
             () => ClrMemberResolution.UnitSingletonRead(emittedLocalTypes, refs, _options.RefBuild), isValueFqn, referenceBuild: _options.RefBuild,
-            isReferenceOwner: owner => refs.ResolveNetType(owner.Name, owner.Args?.Length ?? 0)
+            isReferenceOwner: owner => refs.ResolveNetType(owner)
                 is { IsClass: true, IsValueType: false } native
                 && native.FullName is not ("System.Object" or "System.ValueType" or "System.Enum"),
-            isExistentialOwner: owner => physicalExistentialOwners.Contains(owner.Name)
-                || refs.IsExistentialPhysicalOwner(owner.Name),
-            isNativeReference: owner => refs.ResolveNetType(owner.Name, owner.Args?.Length ?? 0)
+            isExistentialOwner: owner => owner.DeclarationAssembly == null && physicalExistentialOwners.Contains(owner.Name)
+                || refs.IsExistentialPhysicalOwner(owner),
+            isNativeReference: owner => refs.ResolveNetType(owner)
                 is { IsValueType: false },
-            referencedCarrier: (target, source) => refs.TryExistentialPhysicalOwner(target.Name, out var carrier)
-                && carrier == source.Name, references: refs);
+            referencedCarrier: refs.IsReferenceExistentialCarrierOf, references: refs);
         foreach (var root in physicalDocuments)
         {
             if (_options.StdlibMode != BuildStdlibMode.App) BottomCollectionNativeViews.BindOwnedCalls(root);

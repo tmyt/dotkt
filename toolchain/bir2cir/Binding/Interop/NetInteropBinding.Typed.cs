@@ -38,7 +38,7 @@ static partial class NetInteropBinding
             if (!ReferenceEquals(result, node) && result is BirExpressionStatement { Expr.HasValue: true } statement && statement.Expr.Value is BirPropertySet setter)
                 setter.SourceClrBoundary = true;
             if (node is BirFunctionDeclaration method && method.Overrides.OrEmpty().Any(o =>
-                o.Owner.OrDefault() is TypeNode.Fqn owner && references.ResolveForeignProjectionType(owner.Name, owner.Args) != null))
+                o.Owner.OrDefault() is TypeNode.Fqn owner && references.ResolveForeignProjectionType(owner) != null))
                 method.SourceClrBoundary = true;
             // Classification is consumed even when a genuine Kotlin carrier
             // keeps its ordinary shape. No payload is entered to clear it.
@@ -62,7 +62,7 @@ static partial class NetInteropBinding
     {
         internal BirGraphNode Node;
         internal OptionalField<TypeNode> Owner, Ret, Sty;
-        internal OptionalField<string> Method, Property, NativeMethodKey;
+        internal OptionalField<string> Method, Property, NativeMethodKey, DeclarationId;
         internal string Visibility;
         internal bool Static, Companion;
         internal OptionalField<TypeNode[]> Signature, Shapes, ArgumentTypes, TypeArguments;
@@ -76,6 +76,7 @@ static partial class NetInteropBinding
         internal SourceCall(BirCallStatic call)
         {
             NativeMethodKey = call.NativeMethodKey;
+            DeclarationId = call.DeclarationId;
             Node = call; Static = true; Owner = call.OwnerType; Ret = call.Ret; Sty = call.Sty;
             Method = call.Method; Property = call.Prop; Visibility = call.MemberVisibility.OrDefault(); Companion = call.CompanionCall.OrDefault();
             Signature = call.Sig; Shapes = call.ShapeTypes; ArgumentTypes = call.ArgTypes; TypeArguments = call.TypeArgs;
@@ -85,6 +86,7 @@ static partial class NetInteropBinding
         internal SourceCall(BirCallInstance call)
         {
             NativeMethodKey = call.NativeMethodKey;
+            DeclarationId = call.DeclarationId;
             Node = call; Owner = call.OwnerType; Ret = call.Ret; Sty = call.Sty;
             Method = call.Method; Property = call.Prop; Visibility = call.MemberVisibility.OrDefault(); Companion = call.CompanionCall.OrDefault();
             Signature = call.Sig; Shapes = call.ShapeTypes; ArgumentTypes = call.ArgTypes; TypeArguments = call.TypeArgs;
@@ -134,7 +136,7 @@ static partial class NetInteropBinding
         var signatures = SelectSignatures(call.ArgumentTypes.OrDefault(), call.Shapes.OrDefault(), call.Signature.OrDefault());
         var plan = SelectCall(refs, call.Owner.OrDefault(), call.Method.OrDefault(), call.Static, call.Companion,
             call.Property.OrDefault(), call.Visibility, args.Length, call.TypeArguments.OrEmpty().Length > 0,
-            signatures.Declaration, signatures.Declared);
+            signatures.Declaration, signatures.Declared, call.DeclarationId.OrDefault());
         if (plan == null) return call.Node;
         if (plan.EnumApi is { } enumApi)
             return ClrMemberResolution.ExactStaticCall(null, refs, enumApi, UnwrapFqn(plan.Owner), args);

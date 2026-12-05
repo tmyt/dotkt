@@ -509,7 +509,7 @@ static partial class ForeignNullableGenericCrossing
                 : new TypeNode.Fn(false, AsDocumentNullable(fa[^1]),
                     fa.Take(fa.Length - 1).Select(AsDocumentNullable).ToArray()),
         TypeNode.Fqn { Args: not null } f =>
-            new TypeNode.Fqn(f.Name, f.Args.Select(AsDocumentNullable).ToArray()),
+            f with { Args = f.Args.Select(AsDocumentNullable).ToArray() },
         TypeNode.Array arr => arr.SzArray
             ? new TypeNode.Array(AsDocumentNullable(arr.Elem))
             : TypeNode.Array.General(AsDocumentNullable(arr.Elem), arr.Rank),

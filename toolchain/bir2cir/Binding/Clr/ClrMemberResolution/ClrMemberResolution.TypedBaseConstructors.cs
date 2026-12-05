@@ -13,7 +13,8 @@ static partial class ClrMemberResolution
     {
         foreach (var type in root.Types.OrEmpty())
         {
-            if (type.Base.OrDefault() is not TypeNode.Fqn baseFqn || localTypes.Contains(baseFqn.Name)) continue;
+            if (type.Base.OrDefault() is not TypeNode.Fqn baseFqn
+                || baseFqn.DeclarationAssembly == null && localTypes.Contains(baseFqn.Name)) continue;
             var open = ResolveOwnerType(baseFqn, refs);
             if (open == null) continue;
             foreach (var ctor in type.Ctors.OrEmpty())

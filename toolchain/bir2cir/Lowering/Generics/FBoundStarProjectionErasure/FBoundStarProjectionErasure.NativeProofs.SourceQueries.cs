@@ -29,6 +29,6 @@ static partial class FBoundStarProjectionErasure
 
         bool IsRequiredPhysicalConstraint(IReadOnlyDictionary<int, List<TypeNode>> required, int index, TypeNode bound) =>
             required.TryGetValue(index, out var proofs) && proofs.Any(proof =>
-                references.PhysicalConstraintType(proof) == references.PhysicalConstraintType(bound));
+                references.WitnessConstraintKey(proof) == references.WitnessConstraintKey(bound));
     }
 }

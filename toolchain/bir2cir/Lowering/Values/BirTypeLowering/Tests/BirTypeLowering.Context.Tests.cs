@@ -59,6 +59,15 @@ static partial class BirTypeLowering
         Require(LowerPhysicalType(list, aliases, Value, names, false, locals, nullableFrames: frames) == actualList
             && LowerPhysicalType(list, shadowAliases, Value, names, false, locals, nullableFrames: frames) == shadowList,
             "existing explicit wrapper diverged from the owning entry");
+        var selected = Named("External.Inner") with { KotlinAssembly = "Library" };
+        var selectedAlias = list with { KotlinAssembly = "Library" };
+        Require(LowerSlot(selected, actual, PhysicalSlotRole.Value)
+                is TypeNode.Fqn { Name: "External.Inner", Assembly: "Library", KotlinAssembly: null }
+            && LowerSlot(selected, reference, PhysicalSlotRole.Value)
+                is TypeNode.Fqn { Name: "External.Inner", Assembly: "Library", KotlinAssembly: null }
+            && LowerSlot(selectedAlias, actual, PhysicalSlotRole.Value) == actualList
+            && selected != selected with { KotlinAssembly = "AnotherLibrary" },
+            "an imported declaration was renamed by an unscoped map, or its origin escaped into a substituted alias");
         Require(LowerSlot(new TypeNode.Nullable(integer), actual, PhysicalSlotRole.Value) == new TypeNode.Nullable(Named("System.Int32"))
             && LowerSlot(new TypeNode.Nullable(text), actual, PhysicalSlotRole.Value) == text
             && LowerSlot(new TypeNode.Nullable(integer), empty, PhysicalSlotRole.Value) == integer,

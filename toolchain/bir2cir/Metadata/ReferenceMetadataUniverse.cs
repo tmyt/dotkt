@@ -11,6 +11,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
 {
     readonly ManagedReferenceCatalog catalog;
     readonly Dictionary<(string Name, int Arity), Type> types = new();
+    readonly Dictionary<(string Name, string Assembly), Type> scopedTypes = new();
     readonly Dictionary<Module, (PEReader Image, MetadataReader Reader)> metadataImages = new();
     MetadataLoadContext referencesContext;
     IReadOnlyList<Assembly> references = Array.Empty<Assembly>();
@@ -48,6 +49,8 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         RequireActive();
         var key = (name, arity);
         if (types.TryGetValue(key, out var cached)) return cached;
+        if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(name))
+            return types[key] = CoreType(name);
         EnsureReferences();
         Type found = null;
         foreach (var candidate in TypeCandidates(name, arity))
@@ -92,7 +95,9 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         EnsureReferences();
         // The catalog owns explicit compile-set aliases as well as the selected
         // assembly. Loading that entry also retains normal CLR type forwarding.
-        return referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
+        var key = (name, assemblySimpleName);
+        if (scopedTypes.TryGetValue(key, out var cached)) return cached;
+        return scopedTypes[key] = referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
             ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
 
@@ -199,7 +204,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         disposed = true;
         foreach (var cached in metadataImages.Values) cached.Image.Dispose();
         metadataImages.Clear();
-        types.Clear(); references = Array.Empty<Assembly>(); physicalStdlib = null;
+        types.Clear(); scopedTypes.Clear(); references = Array.Empty<Assembly>(); physicalStdlib = null;
         Release(physicalContext); physicalContext = null;
         Release(referencesContext); referencesContext = null;
     }

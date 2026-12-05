@@ -231,7 +231,7 @@ STR_OK = {
     "attrAssembly",                             # exact external custom-attribute declaration assembly identity;
                                                 # disambiguates private same-FQN compiler-synthesized lookalikes. This
                                                 # names a metadata scope, not a document value-type slot.
-    "assembly", "callingConvention",            # #370 memberRef: the PHYSICAL defining-assembly simple name the
+    "assembly", "kotlinAssembly", "callingConvention",  # #370 memberRef: the PHYSICAL defining-assembly simple name the
                                                 # emitted reference must be scoped to, and the HASTHIS bit. A metadata
                                                 # scope and an enum — validated structurally in member_ref.
     "module", "entryPoint", "charSet",          # CIR pinvoke: native module/symbol names and normalized charset
@@ -541,8 +541,14 @@ class V:
         for r in req:
             if r not in o:
                 self.err(f, path, f"type {t!r} missing required field {r!r}")
-        if t == "fqn" and "assembly" in o and f.endswith(".bir.json"):
-            self.err(f, path, "fqn.assembly is a CIR-only resolution scope and must not appear in kotc BIR")
+        if t == "fqn" and "assembly" in o and (not isinstance(o["assembly"], str) or not o["assembly"]):
+            self.err(f, path, "fqn.assembly must be a non-empty reference scope")
+        if "kotlinAssembly" in o:
+            if (t != "fqn" or not isinstance(o["kotlinAssembly"], str)
+                    or not o["kotlinAssembly"].strip() or "assembly" in o):
+                self.err(f, path, "fqn.kotlinAssembly must be a non-empty Kotlin declaration scope, without assembly")
+            if f.endswith(".cir.json") or in_member_ref(path):
+                self.err(f, path, "Kotlin declaration scope must be resolved before physical linking")
         if "classifier" in o:
             classifier = o["classifier"]
             if (t != "fqn" or not isinstance(classifier, dict)
@@ -1420,10 +1426,6 @@ class V:
                     if not f.endswith(".bir.json") or o.get("k") not in ("callInstance", "callStatic"):
                         self.err(f, p, "externalMember belongs to a BIR member call and must be consumed before CIR")
                     self.external_member_binding(f, p, val)
-                    continue
-                if key == "declaringAssembly":
-                    if not f.endswith(".bir.json") or o.get("k") != "classRef" or not isinstance(val, str) or not val:
-                        self.err(f, p, "declaringAssembly must be a non-empty scope on a BIR class literal")
                     continue
                 if key == "defaultBir":
                     if (not f.endswith(".bir.json") or not isinstance(val, dict)

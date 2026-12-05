@@ -46,7 +46,7 @@ assert len(bridges) == 1
 assert not any(record.get("origin", {}).get("sourceDeclaration") == overload["declarationId"]
                for record in members.values())
 carrier = {"t": "fqn", "name": owner + "$star"}
-native = {"t": "fqn", "name": "System.IComparable`1", "args": [carrier]}
+native = {"t": "fqn", "name": "System.IComparable`1", "args": [carrier], "assembly": "System.Runtime"}
 obligations = [slot for slot in bridges[0]["clrInterfaceImpls"] if slot.get("owner") == native]
 assert len(obligations) == 1
 implementation = next(item for item in consumer["types"] if item["name"] == "ImportedGenericDefaultCollision")

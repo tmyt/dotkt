@@ -45,7 +45,9 @@ for block in blocks:
     assert result in ({"t": "fqn", "name": "void"}, {"t": "fqn", "name": "System.Void"}), call
     field = block["result"]["fieldRef"]
     assert field["kind"] == "field" and field["name"] == "INSTANCE", field
-    assert field["declaringType"] == field["returnType"] == {"t": "fqn", "name": "kotlin.Unit"}, field
+    assert field["assembly"] == "DotKt.Stdlib", field
+    assert field["declaringType"] == {"t": "fqn", "name": "kotlin.Unit"}, field
+    assert field["returnType"] == {**field["declaringType"], "assembly": "DotKt.Stdlib"}, field
 
 if lane == "basic":
     returned = executable(methods["unitReturnedValue"]["body"])[0]["value"]
