@@ -93,6 +93,9 @@ static partial class InheritedMemberOwnerBinding
             var selected = new TypeNode.Fqn(name, [array]) { Assembly = right };
             var other = new TypeNode.Fqn(name, [array]) { Assembly = left };
             var receiver = new TypeNode.Fqn("Scoped.Consumer", [argument]);
+            var inherited = new TypeNode.Fqn(typeof(IEnumerable<>).FullName) {
+                Assembly = typeof(IEnumerable<>).Assembly.GetName().Name,
+            };
             var shapes = new Dictionary<string, TypeShape>(StringComparer.Ordinal) {
                 [receiver.Name] = new() { Name = receiver.Name, TypeParamCount = 1, Interfaces = [other, selected] },
             };
@@ -105,6 +108,17 @@ static partial class InheritedMemberOwnerBinding
                     || projected.Args?.Single() is not TypeNode.Array { Rank: 2, SzArray: false } applied
                     || applied.Elem != argument)
                     throw new InvalidOperationException("Inherited owner projection lost the selected TypeDef or the rank of its array argument");
+                // Walk real PE hierarchy rows too: the same intermediate name
+                // closes the common inherited TypeDef over a different shape.
+                foreach (var (scope, expected) in new (string, TypeNode)[] {
+                    (left, new TypeNode.Array(argument, Rank: 2, SzArray: false)), (right, argument),
+                })
+                {
+                    var intermediate = new TypeNode.Fqn(name, [argument]) { Assembly = scope };
+                    var parent = ProjectUseOwner(inherited, intermediate, false, false, null, shapes, refs, sourceFrames);
+                    if (parent?.Args?.Single() != expected || refs.CallerDefinition(parent) != refs.CallerDefinition(inherited))
+                        throw new InvalidOperationException($"Inherited owner projection borrowed a TypeSpec from a namesake instead of {scope}");
+                }
             }
             var baseType = new TypeNode.Fqn(baseName) { Assembly = right };
             var derived = new TypeNode.Fqn("Scoped.Derived");
@@ -160,6 +174,8 @@ static partial class InheritedMemberOwnerBinding
                     TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
                 var contractArgument = definition.DefineGenericParameters("T")[0];
                 contractArgument.SetGenericParameterAttributes(GenericParameterAttributes.Covariant);
+                definition.AddInterfaceImplementation(typeof(IEnumerable<>).MakeGenericType(
+                    scope == left ? contractArgument.MakeArrayType(2) : contractArgument));
                 definition.DefineMethod("Get", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract,
                     contractArgument, Type.EmptyTypes);
                 definition.CreateType();
