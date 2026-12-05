@@ -7,7 +7,7 @@ static partial class CapturedGenericInvocation
     internal static void SelfTestPhysicalInvocation()
     {
         SourceParameterWitnessSelfTest();
-        var references = ReferenceMetadataIndex.SourceCaptureTestIndex();
+        using var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         var variable = new TypeNode.Tv("method", 0);
         var parameter = new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { variable },
             ErasedInnerConstraints = new TypeNode[] { variable }, Variance = "out" };
@@ -86,7 +86,13 @@ static partial class CapturedGenericInvocation
             && replacement.Method.Value == runtime.Name.Value && replacement.Args.Value.Length == RuntimeSignature.Length
             && !helper.RoundtripTypeHeaderPending.HasValue && !helper.Methods.Value[0].RoundtripMetadataPending.HasValue,
             "typed invocation must continue live owners, preserve module order and append fresh unmarked helpers");
-        var coordinates = (BirNewArray)replacement.Args.Value[6];
+        RuntimeMethodDefinitions.BindLocalSlots(physical);
+        var secondHelper = physical[1].Types.Value.Single();
+        Require(replacement.Args.Value[0] is BirMethodDefinition definition && !definition.MemberRef.IsPresent
+            && definition.LocalMethodDefinitionSlot.Value == helper.Methods.Value[0].LocalMethodDefinitionSlot.Value
+            && secondHelper.Methods.Value[0].LocalMethodDefinitionSlot.Value != definition.LocalMethodDefinitionSlot.Value,
+            "captured helper operands must link to their exact declarations, not an identically named Invoke sibling");
+        var coordinates = (BirNewArray)replacement.Args.Value[3];
         Require(coordinates.Elems.Value.Select(e => ((BirLiteral.IntegerLiteral)((BirConstant)e).Value.Value).Value)
                 .SequenceEqual(new long[] { 0, 0, 0, -1, (long)WitnessSource.Nominal }),
             "source capture witnesses must survive the metadata frontier");

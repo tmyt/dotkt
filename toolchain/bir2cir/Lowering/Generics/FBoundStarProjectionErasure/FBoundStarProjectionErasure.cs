@@ -429,7 +429,8 @@ static partial class FBoundStarProjectionErasure
 
     static bool ContainsManagedReference(TypeNode type) => type switch
     {
-        TypeNode.ByRef or TypeNode.Ptr => true,
+        TypeNode.ByRef or TypeNode.Ptr or TypeNode.FnPtr => true,
+        TypeNode.Fqn { Name: BirTypeLowering.PointerIntrinsicFqn or FunctionPointerVocabulary.Pointer } => true,
         TypeNode.Mod modifier => ContainsManagedReference(modifier.M)
             || ContainsManagedReference(modifier.Of),
         TypeNode.Projection projection => ContainsManagedReference(projection.Of),
@@ -463,54 +464,6 @@ static partial class FBoundStarProjectionErasure
             ? BirTypeLowering.DelegateFqnOf(function)
                 ?? throw new InvalidOperationException("projected constructor fallback has no CLR delegate family")
             : physical;
-    }
-
-    static string ProjectedConstructorTypeKey(TypeNode type, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localNames)
-    {
-        while (type is TypeNode.Projection projection) type = projection.Of;
-        var physical = BirTypeLowering.LowerPhysicalType(type, refs.Aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, typeArg: false, localTypeNames: localNames, nullableFrames: refs.NullableTypeFrames);
-        if (physical is TypeNode.Fn function)
-            physical = BirTypeLowering.DelegateFqnOf(function)
-                ?? throw new InvalidOperationException("projected constructor parameter has no CLR delegate family");
-        return physical switch
-        {
-            TypeNode.Tv variable => (variable.Scope == "method" ? "m" : "t") + variable.I,
-            TypeNode.ByRef byRef => "r[" + ProjectedConstructorTypeKey(byRef.Of, refs, localNames) + "]",
-            TypeNode.Array array => "a" + (array.SzArray ? "s" : "m") + array.Rank + "["
-                + ProjectedConstructorTypeKey(array.Elem, refs, localNames) + "]",
-            TypeNode.Fqn { Args: { } arguments } fqn => "g{" + NormalizeProjectedConstructorTypeName(fqn.Name)
-                + "}<" + string.Join(",", arguments.Select(argument =>
-                    ProjectedConstructorTypeKey(argument, refs, localNames))) + ">",
-            TypeNode.Fqn fqn => "n{" + NormalizeProjectedConstructorTypeName(fqn.Name) + "}",
-            // LowerPhysicalType retains nullable VALUE types as the semantic nullable shell. Reflection observes the
-            // corresponding System.Nullable<T> generic construction, so the structural descriptor must spell that
-            // physical shell rather than collide with the non-nullable T overload.
-            TypeNode.Nullable nullable => "g{System.Nullable}<"
-                + ProjectedConstructorTypeKey(nullable.Of, refs, localNames) + ">",
-            TypeNode.Oblivious oblivious => ProjectedConstructorTypeKey(oblivious.Of, refs, localNames),
-            TypeNode.Mod modifier => ProjectedConstructorTypeKey(modifier.Of, refs, localNames),
-            _ => throw new NotSupportedException(
-                $"bir2cir: projected constructor parameter type `{SupertypeGraph.TypeKey(physical)}` "
-                + "has no runtime structural key"),
-        };
-    }
-
-    static string NormalizeProjectedConstructorTypeName(string name)
-    {
-        var result = new StringBuilder(name.Length);
-        for (var index = 0; index < name.Length; index++)
-        {
-            var current = name[index];
-            if (current == '`')
-            {
-                while (index + 1 < name.Length && char.IsDigit(name[index + 1])) index++;
-                continue;
-            }
-            result.Append(current == '+' ? '.' : current);
-        }
-        return result.ToString();
     }
 
     static TypeNode ReplaceEquivalentType(TypeNode type, TypeNode expected, TypeNode replacement)

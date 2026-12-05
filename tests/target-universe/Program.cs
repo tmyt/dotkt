@@ -11,6 +11,12 @@ if (args is ["--merge", var emitterPath])
     ResolverProbe.CheckMerge(emitterPath);
     return 0;
 }
+if (args is ["--runtime-method-definitions", var definitionOutput, var definitionEmitter, var definitionFramework,
+    var definitionStdlib, var definitionTemplate])
+{
+    RuntimeMethodDefinitionProbe.Run(definitionOutput, definitionEmitter, definitionFramework, definitionStdlib, definitionTemplate);
+    return 0;
+}
 if (args is ["--identities", var referenceList])
 {
     ResolverProbe.CheckIdentities(File.ReadAllLines(referenceList));

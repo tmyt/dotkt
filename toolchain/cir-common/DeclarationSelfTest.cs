@@ -44,6 +44,7 @@ public static class DeclarationSelfTest
             SetLastError = true, PreserveSig = false, BestFitMapping = false, ThrowOnUnmappableChar = true,
             PseudoFields = ["EntryPoint"], AttributeCtorRef = constructor };
         var method = new CirMethod { Name = "M", Static = false, Override = true, Virtual = true,
+            LocalMethodDefinitionSlot = 0,
             Abstract = false, Vis = "protected", Params = [parameter], Ret = integer,
             Body = new ICirStatement[] { new CirReturn { Value = new CirLocal { Name = "value" } } },
             TypeParams = new[] { generic }, Attrs = attributes, EntryPoint = true, EntryPointAttrs = attributes, RetAttrs = attributes, Mods = modifiers,

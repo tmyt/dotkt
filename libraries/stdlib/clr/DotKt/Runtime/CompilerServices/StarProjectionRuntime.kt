@@ -58,15 +58,9 @@ internal interface StarProjectionMethod : StarProjectionMember {
 
 @kotlin.clr.ClrTypeAlias("System.Reflection.ConstructorInfo")
 @PublishedApi
-internal interface StarProjectionConstructor {
+internal interface StarProjectionConstructor : StarProjectionMember {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "DeclaringType")
     val declaringType: StarProjectionType?
-
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "MetadataToken")
-    val metadataToken: Int
-
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Module")
-    val module: StarProjectionModule
 
     @kotlin.clr.ClrIntrinsic("GetParameters")
     fun getParameters(): Array<StarProjectionParameter>
@@ -79,7 +73,6 @@ internal interface StarProjectionConstructor {
 @kotlin.clr.ClrEnum
 internal enum class StarProjectionBindingFlags(value: Int) {
     INSTANCE_PUBLIC_NON_PUBLIC(52),
-    DECLARED_INSTANCE_STATIC_PUBLIC_NON_PUBLIC(62),
 }
 
 @kotlin.clr.ClrTypeAlias("System.Reflection.ParameterInfo")
@@ -487,16 +480,11 @@ internal fun starProjectionInvoke(
 // slots retain the compiler-authored arguments. The selected declaration never depends on argument values.
 @PublishedApi
 internal fun starProjectionInvokeStaticHelper(
-    declaringType: StarProjectionType,
-    metadataToken: Int,
-    memberName: String,
-    parameterTypeKeys: Array<String>,
+    method: StarProjectionMethod,
     authoredTypeArguments: Array<StarProjectionType>,
     receiverIndex: Int,
     arguments: Array<Any?>,
 ): Any? {
-    val method = starProjectionOpenMethod(declaringType, memberName,
-        authoredTypeArguments.size, parameterTypeKeys)
     val parameters = method.getParameters()
     if (!method.isStatic || parameters.size != arguments.size)
         throw IllegalStateException("Projected helper declaration does not match its call")
@@ -517,28 +505,24 @@ internal fun starProjectionInvokeStaticHelper(
 
 @PublishedApi
 internal fun starProjectionInvokeStaticHelperUnit(
-    declaringType: StarProjectionType,
-    metadataToken: Int,
-    memberName: String,
-    parameterTypeKeys: Array<String>,
+    method: StarProjectionMethod,
     authoredTypeArguments: Array<StarProjectionType>,
     receiverIndex: Int,
     arguments: Array<Any?>,
 ) {
-    starProjectionInvokeStaticHelper(declaringType, metadataToken, memberName, parameterTypeKeys,
-        authoredTypeArguments, receiverIndex, arguments)
+    starProjectionInvokeStaticHelper(method, authoredTypeArguments, receiverIndex, arguments)
 }
 
 // Only the listed method slots lost their joint CLR proof in projected storage.
-// Resolve the declaration before looking at any value; operands supply type
-// arguments, never a different overload. The caller evaluates each operand once.
+// Operands supply type arguments for the compiler-selected definition, never a
+// different overload. The caller evaluates each operand once.
 @PublishedApi
 internal fun starProjectionInvokeIntersection(
-    receiver: Any?, declaringType: StarProjectionType, metadataToken: Int, memberName: String,
-    parameterTypeKeys: Array<String>, authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
+    receiver: Any?, declaringType: StarProjectionType, definition: StarProjectionMethod,
+    authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
     arguments: Array<Any?>, captureOwners: Array<StarProjectionType>?, capturePlan: IntArray?,
 ): Any? {
-    val target = starProjectionCloseIntersection(declaringType, metadataToken, memberName, parameterTypeKeys,
+    val target = starProjectionCloseIntersection(declaringType, definition,
         authored, slots, facets, arguments, null, captureOwners, capturePlan)
     // MethodInfo.Invoke would silently substitute default(T) for a null value-type argument.
     if (null in arguments) {
@@ -554,29 +538,13 @@ internal fun starProjectionInvokeIntersection(
 }
 
 private fun starProjectionCloseIntersection(
-    declaringType: StarProjectionType, metadataToken: Int, memberName: String,
-    parameterTypeKeys: Array<String>, authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
+    declaringType: StarProjectionType, definition: StarProjectionMethod,
+    authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
     arguments: Array<Any?>, physicalSlots: Array<StarProjectionType?>?,
     captureOwners: Array<StarProjectionType>?, capturePlan: IntArray?,
 ): StarProjectionMethod {
-    val open = if (declaringType.isGenericType) declaringType.getGenericTypeDefinition() else declaringType
-    // A local lexical super forwarder has a compiler-allocated unique name,
-    // but no metadata token at the point the call is lowered.
-    val flags = StarProjectionBindingFlags.DECLARED_INSTANCE_STATIC_PUBLIC_NON_PUBLIC
-    val definition = if (metadataToken == 0) open.getMethods(flags).single {
-        it.name == memberName && it.getGenericArguments().size == authored.size
-    } else starProjectionOpenMethod(open, memberName, authored.size, parameterTypeKeys, true)
-    var selected = definition
-    if (open != declaringType) {
-        var closed: StarProjectionMethod? = null
-        for (candidate in declaringType.getMethods(flags)) {
-            if (candidate.module == definition.module && candidate.metadataToken == definition.metadataToken) {
-                closed = candidate
-                break
-            }
-        }
-        selected = closed ?: throw IllegalStateException("Missing closed projected method")
-    }
+    val selected = if (declaringType == definition.declaringType) definition
+        else declaringType.closeMember(definition) as StarProjectionMethod
     // Captures are exact: an invariant IKey<string> fixes its method slot to
     // string. Only slots still missing an intersection proof can be widened.
     val captured = starProjectionCollectCaptures(authored.size, arguments, captureOwners, capturePlan)
@@ -664,8 +632,8 @@ private fun starProjectionUsesMethodSlot(type: StarProjectionType, slots: IntArr
 // and byref-like operands never enter a reflection argument array.
 @PublishedApi
 internal fun starProjectionIntersectionAdapter(
-    adapter: StarProjectionType, declaringType: StarProjectionType, metadataToken: Int, memberName: String,
-    parameterTypeKeys: Array<String>, authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
+    adapter: StarProjectionType, declaringType: StarProjectionType, definition: StarProjectionMethod?,
+    authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
     arguments: Array<Any?>, physicalSlots: Array<StarProjectionType?>,
     captureOwners: Array<StarProjectionType>?, capturePlan: IntArray?, scalarNulls: IntArray?,
 ): Any? {
@@ -675,7 +643,7 @@ internal fun starProjectionIntersectionAdapter(
         val captured = starProjectionCollectCaptures(authored.size, arguments, captureOwners, capturePlan)
         if (captured == null) authored else Array<StarProjectionType>(authored.size) { captured[it] ?: authored[it] }
     } else {
-        val selected = starProjectionCloseIntersection(declaringType, metadataToken, memberName, parameterTypeKeys,
+        val selected = starProjectionCloseIntersection(declaringType, definition!!,
             authored, slots, facets, arguments, physicalSlots, captureOwners, capturePlan)
         if (scalarNulls != null) {
             val parameters = selected.getParameters()
@@ -700,11 +668,11 @@ private fun requireClosedNullParameter(type: StarProjectionType) {
 
 @PublishedApi
 internal fun starProjectionInvokeIntersectionUnit(
-    receiver: Any?, declaringType: StarProjectionType, metadataToken: Int, memberName: String,
-    parameterTypeKeys: Array<String>, authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
+    receiver: Any?, declaringType: StarProjectionType, definition: StarProjectionMethod,
+    authored: Array<StarProjectionType>, slots: IntArray, facets: Array<StarProjectionType>,
     arguments: Array<Any?>, captureOwners: Array<StarProjectionType>?, capturePlan: IntArray?,
 ) {
-    starProjectionInvokeIntersection(receiver, declaringType, metadataToken, memberName, parameterTypeKeys, authored, slots, facets,
+    starProjectionInvokeIntersection(receiver, declaringType, definition, authored, slots, facets,
         arguments, captureOwners, capturePlan)
 }
 
@@ -746,17 +714,12 @@ private fun starProjectionCollectCaptures(arity: Int, arguments: Array<Any?>,
 // compiler-authored type arguments, even if variance permits a witness to expose a different physical view.
 @PublishedApi
 internal fun starProjectionInvokeCapturedHelper(
-    declaringType: StarProjectionType,
-    metadataToken: Int,
-    memberName: String,
-    parameterTypeKeys: Array<String>,
+    method: StarProjectionMethod,
     authoredTypeArguments: Array<StarProjectionType>,
     capturedOwners: Array<StarProjectionType>?,
     capturePlan: IntArray?,
     arguments: Array<Any?>,
 ): Any? {
-    val method = starProjectionOpenMethod(declaringType, memberName,
-        authoredTypeArguments.size, parameterTypeKeys)
     val parameters = method.getParameters()
     if (!method.isStatic || parameters.size != arguments.size)
         throw IllegalStateException("Projected helper declaration does not match its call")
@@ -774,17 +737,13 @@ internal fun starProjectionInvokeCapturedHelper(
 
 @PublishedApi
 internal fun starProjectionInvokeCapturedHelperUnit(
-    declaringType: StarProjectionType,
-    metadataToken: Int,
-    memberName: String,
-    parameterTypeKeys: Array<String>,
+    method: StarProjectionMethod,
     authoredTypeArguments: Array<StarProjectionType>,
     capturedOwners: Array<StarProjectionType>?,
     capturePlan: IntArray?,
     arguments: Array<Any?>,
 ) {
-    starProjectionInvokeCapturedHelper(declaringType, metadataToken, memberName, parameterTypeKeys,
-        authoredTypeArguments, capturedOwners, capturePlan, arguments)
+    starProjectionInvokeCapturedHelper(method, authoredTypeArguments, capturedOwners, capturePlan, arguments)
 }
 
 // A boxed generic value receiver must be written back even when its method throws. Keep the invoke result separate
@@ -844,17 +803,15 @@ internal fun starProjectionInvokeDelegate(receiver: Any?, arguments: Array<Any?>
 }
 
 // CLR has no syntax for constructing G<Capture> when the capture arrives through a Kotlin G<*> value. The compiler
-// supplies the exact open constructor descriptor and fallback bounds; this helper recovers only the hidden closed
-// owner arguments from the runtime generic witnesses carried by the constructor arguments, closes that exact owner,
-// and invokes the already-selected constructor. It never selects an overload from argument values.
+// supplies the open constructor. Runtime operands infer its owner arguments, never the overload.
 @PublishedApi
 internal fun starProjectionConstruct(
-    openGenericType: StarProjectionType,
-    parameterTypeKeys: Array<String>,
+    openConstructor: StarProjectionConstructor,
     fallbackTypeArguments: Array<StarProjectionType>,
     arguments: Array<Any?>,
 ): Any? {
-    val openConstructor = starProjectionOpenConstructor(openGenericType, parameterTypeKeys)
+    val openGenericType = openConstructor.declaringType
+        ?: throw IllegalStateException("Projected constructor lacks a declaring type")
     val parameters = openConstructor.getParameters()
     if (parameters.size != arguments.size)
         throw IllegalStateException("Projected constructor argument count changed")
@@ -874,49 +831,12 @@ internal fun starProjectionConstruct(
         inferred[slot] ?: fallbackTypeArguments[slot]
     }
     val closedOwner = openGenericType.makeGenericType(closedArguments)
-    var closedConstructor: StarProjectionConstructor? = null
-    for (candidate in closedOwner.getConstructors(StarProjectionBindingFlags.INSTANCE_PUBLIC_NON_PUBLIC)) {
-        if (candidate.metadataToken == openConstructor.metadataToken
-            && candidate.module == openConstructor.module) {
-            if (closedConstructor != null)
-                throw IllegalStateException("Ambiguous closed projected constructor")
-            closedConstructor = candidate
-        }
-    }
-    val target = closedConstructor ?: throw IllegalStateException("Missing closed projected constructor")
+    val target = closedOwner.closeMember(openConstructor) as StarProjectionConstructor
     try {
         return target.invoke(arguments)
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
-}
-
-private fun starProjectionOpenConstructor(
-    openGenericType: StarProjectionType,
-    parameterTypeKeys: Array<String>,
-): StarProjectionConstructor {
-    var match: StarProjectionConstructor? = null
-    for (candidate in openGenericType.getConstructors(StarProjectionBindingFlags.INSTANCE_PUBLIC_NON_PUBLIC)) {
-        if (!starProjectionDeclaresOn(candidate.declaringType, openGenericType)) continue
-        val parameters = candidate.getParameters()
-        if (parameters.size != parameterTypeKeys.size) continue
-        var matches = true
-        var index = 0
-        while (index < parameters.size) {
-            if (starProjectionProjectedConstructorTypeKey(parameters[index].parameterType)
-                != parameterTypeKeys[index]) {
-                matches = false
-                break
-            }
-            index++
-        }
-        if (!matches) continue
-        if (match != null) throw IllegalStateException(
-            "Ambiguous projected constructor " + openGenericType.fullName
-        )
-        match = candidate
-    }
-    return match ?: throw IllegalStateException("Missing projected constructor " + openGenericType.fullName)
 }
 
 private fun starProjectionBindConstructionSlots(
@@ -959,45 +879,6 @@ private fun starProjectionBindConstructionSlots(
     }
 }
 
-private fun starProjectionProjectedConstructorTypeKey(type: StarProjectionType): String {
-    if (type.isGenericParameter)
-        return (if (type.declaringMethod == null) "t" else "m") + type.genericParameterPosition
-    if (type.isByRef) return "r[" + starProjectionProjectedConstructorTypeKey(type.getElementType()!!) + "]"
-    if (type.isArray)
-        return "a" + (if (type.isSzArray) "s" else "m") + type.getArrayRank() + "[" +
-            starProjectionProjectedConstructorTypeKey(type.getElementType()!!) + "]"
-    if (type.isGenericType) {
-        val definition = if (type.isGenericTypeDefinition) type else type.getGenericTypeDefinition()
-        var result = "g{" + starProjectionNormalizedTypeName(definition.fullName) + "}<"
-        val arguments = type.getGenericArguments()
-        var index = 0
-        while (index < arguments.size) {
-            if (index != 0) result += ","
-            result += starProjectionProjectedConstructorTypeKey(arguments[index])
-            index++
-        }
-        return result + ">"
-    }
-    return "n{" + starProjectionNormalizedTypeName(type.fullName) + "}"
-}
-
-private fun starProjectionNormalizedTypeName(name: String?): String {
-    if (name == null) return ""
-    var result = ""
-    var index = 0
-    while (index < name.length) {
-        val c = name[index]
-        if (c == '`') {
-            index++
-            while (index < name.length && name[index] >= '0' && name[index] <= '9') index++
-        } else {
-            result += if (c == '+') '.' else c
-            index++
-        }
-    }
-    return result
-}
-
 @PublishedApi
 internal fun starProjectionGetField(
     receiver: Any,
@@ -1037,43 +918,6 @@ internal fun starProjectionSetField(
     throw IllegalStateException("Missing star-projection field " + openGenericType.fullName + " token " + metadataToken)
 }
 
-private fun starProjectionOpenMethod(
-    openGenericType: StarProjectionType,
-    memberName: String,
-    methodArity: Int,
-    parameterTypeKeys: Array<String>,
-    includeNonPublic: Boolean = false,
-): StarProjectionMethod {
-    var structuralMatch: StarProjectionMethod? = null
-    val methods = if (includeNonPublic) openGenericType.getMethods(StarProjectionBindingFlags.DECLARED_INSTANCE_STATIC_PUBLIC_NON_PUBLIC)
-        else openGenericType.getMethods()
-    for (candidate in methods) {
-        if (!starProjectionDeclaresOn(candidate.declaringType, openGenericType)
-            || candidate.name != memberName
-            || candidate.getGenericArguments().size != methodArity) continue
-        val parameters = candidate.getParameters()
-        if (parameters.size != parameterTypeKeys.size) continue
-        var matches = true
-        var index = 0
-        while (index < parameters.size) {
-            if (starProjectionTypeKey(parameters[index].parameterType) != parameterTypeKeys[index]) {
-                matches = false
-                break
-            }
-            index++
-        }
-        if (!matches) continue
-        if (structuralMatch != null) throw IllegalStateException(
-            "Ambiguous star-projection member " + openGenericType.fullName + "." + memberName
-        )
-        structuralMatch = candidate
-    }
-    return structuralMatch ?: throw IllegalStateException(
-        "Missing star-projection method " + openGenericType.fullName + "." + memberName +
-            " with arity " + methodArity + " and parameter types " + parameterTypeKeys.joinToString(", ")
-    )
-}
-
 private fun starProjectionOpenField(
     openGenericType: StarProjectionType,
     metadataToken: Int,
@@ -1099,28 +943,6 @@ private fun starProjectionDeclaresOn(
     openGenericType: StarProjectionType,
 ): Boolean = declaringType != null && (declaringType == openGenericType
     || declaringType.isGenericType && declaringType.getGenericTypeDefinition() == openGenericType)
-
-private fun starProjectionTypeKey(type: StarProjectionType): String {
-    if (type.isGenericParameter)
-        return (if (type.declaringMethod == null) "t" else "m") + type.genericParameterPosition
-    if (type.isByRef) return "r[" + starProjectionTypeKey(type.getElementType()!!) + "]"
-    if (type.isArray)
-        return "a" + (if (type.isSzArray) "s" else "m") + type.getArrayRank() + "[" +
-            starProjectionTypeKey(type.getElementType()!!) + "]"
-    if (type.isGenericType) {
-        val definition = if (type.isGenericTypeDefinition) type else type.getGenericTypeDefinition()
-        var result = "g{" + definition.fullName + "}<"
-        val arguments = type.getGenericArguments()
-        var index = 0
-        while (index < arguments.size) {
-            if (index != 0) result += ","
-            result += starProjectionTypeKey(arguments[index])
-            index++
-        }
-        return result + ">"
-    }
-    return "n{" + type.fullName + "}"
-}
 
 private fun starProjectionClosedView(
     runtimeType: StarProjectionType,

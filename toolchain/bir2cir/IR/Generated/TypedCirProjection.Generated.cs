@@ -104,6 +104,7 @@ sealed partial class TypedCirProjection
         BirStackGet node => ProjectCirStackGet(node),
         BirStackSet node => ProjectCirStackSet(node),
         BirUnsupportedExpression node => ProjectCirUnsupportedExpression(node),
+        BirConstructorDefinition node => ProjectCirConstructorDefinition(node),
         _ => throw new InvalidOperationException("Unconsumed executable lowering node"),
     };
 
@@ -382,6 +383,7 @@ sealed partial class TypedCirProjection
             RetCtxFnType = ProjectOptional(value.RetCtxFnType, item => item, allowNull: false),
             EntryPoint = ProjectOptional(value.EntryPoint, item => item, allowNull: false),
             EntryPointAttrs = ProjectOptional(value.EntryPointAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
         };
     }
 
@@ -1023,8 +1025,9 @@ sealed partial class TypedCirProjection
     {
         return new CirMethodDefinition
         {
-            MemberRef = Require(value.MemberRef),
+            MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
             FromHandleRef = Require(value.FromHandleRef),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
         };
     }
 
@@ -1801,6 +1804,19 @@ sealed partial class TypedCirProjection
             F = Require(value.F),
             L = ProjectOptional(value.L, item => item, allowNull: false),
             C = ProjectOptional(value.C, item => item, allowNull: false),
+        };
+    }
+
+    internal CirConstructorDefinition ProjectCirConstructorDefinition(BirConstructorDefinition value)
+    {
+        if (value.ConstructorDeclarationId.IsPresent)
+            throw new InvalidOperationException("Unconsumed lowering fact on BirConstructorDefinition");
+        return new CirConstructorDefinition
+        {
+            Owner = ProjectOptional(value.Owner, item => item, allowNull: false),
+            LocalCtorIndex = ProjectOptional(value.LocalCtorIndex, item => item, allowNull: false),
+            MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
+            FromHandleRef = Require(value.FromHandleRef),
         };
     }
 

@@ -923,8 +923,15 @@ member would be two members to it. The rules, all validator-enforced:
   frame before writing CIR. The emitter consumes those physical facts directly.
 
 Same-emission-unit members are NOT memberRefs: they have no assembly identity yet (their MethodDefs are being
-built by this compilation) and stay on the internal linkage (`localCtorIndex`, the emitted type's own signature
-table). The presence of a `memberRef` is therefore itself the external-vs-emitted discriminator.
+built by this compilation) and stay on the internal linkage (`localCtorIndex`, `localMethodDefinitionSlot`, or
+the emitted type's own signature table). The presence of a `memberRef` is therefore itself the external-vs-emitted
+discriminator.
+
+A `methodDefinition` operand reads the open MethodDef selected by bir2cir as a MethodInfo. Its external
+`memberRef` carries the declaring type's own identity vector; for an emitted declaration, the operand and
+method share a module-local `localMethodDefinitionSlot`. That slot is independent of CIR file merge order and
+metadata row numbers. ilemit emits the handle and the stated conversion. Runtime type arguments may close the
+selected definition but do not participate in declaration selection.
 An external `clrGenericInstance` additionally carries `receiverMode:"address"|"value"` and
 `dispatch:"call"|"callvirt"|"constrained"`, selected by bir2cir from that exact declaration and receiver type.
 ilemit consumes these physical edges without deciding value-type address-taking or virtual/base dispatch.

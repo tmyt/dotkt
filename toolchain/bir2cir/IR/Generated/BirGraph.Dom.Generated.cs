@@ -1987,6 +1987,7 @@ internal static class BirGraphDom
                 case "_syntheticTypeArgs": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
+                case "localMethodDefinitionSlot": break;
                 case "existentialSourceMember": break;
                 case "unsafeTargetDeclarationId": break;
                 case "unsafeSignatureTargetDeclarationId": break;
@@ -2090,6 +2091,7 @@ internal static class BirGraphDom
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             ExistentialSourceMember = Field<string>(fields, "existentialSourceMember", value => value!.GetValue<string>()),
             UnsafeTargetDeclarationId = Field<string>(fields, "unsafeTargetDeclarationId", value => value!.GetValue<string>()),
             UnsafeSignatureTargetDeclarationId = Field<string>(fields, "unsafeSignatureTargetDeclarationId", value => value!.GetValue<string>()),
@@ -4820,12 +4822,14 @@ internal static class BirGraphDom
                 case "k": if (field.Value?.GetValue<string>() != "methodDefinition") throw new FormatException(); break;
                 case "memberRef": break;
                 case "fromHandleRef": break;
+                case "localMethodDefinitionSlot": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirMethodDefinition at {source.GetPath()}");
             }
         return new BirMethodDefinition
         {
             MemberRef = Field<MemberRefNode>(fields, "memberRef", value => PhysicalMemberReferenceCodec.Read(value!)),
             FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
         };
     }
 
@@ -5713,6 +5717,30 @@ internal static class BirGraphDom
         };
     }
 
+    internal static BirConstructorDefinition ReadBirConstructorDefinition(JsonNode source)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "k": if (field.Value?.GetValue<string>() != "constructorDefinition") throw new FormatException(); break;
+                case "owner": break;
+                case "localCtorIndex": break;
+                case "memberRef": break;
+                case "fromHandleRef": break;
+                case "constructorDeclarationId": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirConstructorDefinition at {source.GetPath()}");
+            }
+        return new BirConstructorDefinition
+        {
+            Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
+            LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
+            MemberRef = Field<MemberRefNode>(fields, "memberRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            ConstructorDeclarationId = Field<string>(fields, "constructorDeclarationId", value => value!.GetValue<string>()),
+        };
+    }
+
     internal static BirPInvoke ReadBirPInvoke(JsonNode source)
     {
         var fields = source.AsObject();
@@ -6018,6 +6046,7 @@ internal static class BirGraphDom
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(source),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(source),
         "repeatInline" => ReadBirRepeat(source),
+        "constructorDefinition" => ReadBirConstructorDefinition(source),
         _ => throw new FormatException(),
     };
 

@@ -29,6 +29,10 @@ class StaticTwin<T> {
 
 fun representationA(): Int = GenericTwin.companionValue() + StaticTwin.staticValue()
 
+class CompanionTwin { companion object }
+fun producerCompanion(): Any = CompanionTwin.Companion
+fun isProducerCompanion(candidate: Any): Boolean = candidate === CompanionTwin.Companion
+
 class FieldTwin<T>(@ClrField val value: T)
 
 class StaticNest {

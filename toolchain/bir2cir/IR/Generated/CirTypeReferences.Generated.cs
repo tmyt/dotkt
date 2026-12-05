@@ -409,6 +409,9 @@ sealed partial class CirTypeReferences
             case CirFieldInfo node:
                 Visit_cirFieldInfo(node);
                 break;
+            case CirConstructorDefinition node:
+                Visit_cirConstructorDefinition(node);
+                break;
             case CirGetType node:
                 Visit_cirGetTypeNode(node);
                 break;
@@ -826,7 +829,8 @@ sealed partial class CirTypeReferences
 
     void Visit_cirMethodDefinitionNode(CirMethodDefinition value)
     {
-        Visit_memberRef(value.MemberRef);
+        if (value.MemberRef.HasValue)
+            Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
     }
 
@@ -843,6 +847,15 @@ sealed partial class CirTypeReferences
         if (value.Owner.HasValue)
             VisitType(value.Owner.Value);
         VisitType(value.FieldType);
+        if (value.MemberRef.HasValue)
+            Visit_memberRef(value.MemberRef.Value);
+        Visit_memberRef(value.FromHandleRef);
+    }
+
+    void Visit_cirConstructorDefinition(CirConstructorDefinition value)
+    {
+        if (value.Owner.HasValue)
+            VisitType(value.Owner.Value);
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
