@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Reflection;
+using System.Reflection.Emit;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -66,6 +69,50 @@ static partial class InheritedMemberOwnerBinding
             || ProjectUseOwner(new TypeNode.Fqn("probe.Contract"), new TypeNode.Fqn("probe.Inner", new TypeNode[] { text, variable }),
                 false, false, null, shape, references, true) != new TypeNode.Fqn("probe.Contract", new TypeNode[] { text }))
             throw new InvalidOperationException("Source owner projection guessed an ambiguous owner or permuted own-first source arguments");
+        ScopedInheritedOwnerSelfTest();
         Console.WriteLine("[source owner projection] self-test OK (flat module, unique hierarchy, own-first frames, exact slots, no late binding)");
+    }
+
+    static void ScopedInheritedOwnerSelfTest()
+    {
+        const string name = "Scoped.Contract`1";
+        const string left = "InheritedOwnerLeft", right = "InheritedOwnerRight";
+        var directory = Directory.CreateTempSubdirectory("dotkt-inherited-owner-");
+        try
+        {
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, Emit(left), Emit(right)]);
+            var tv = new TypeNode.Tv("type", 0);
+            var argument = new TypeNode.Fqn("System.String");
+            var array = new TypeNode.Array(tv, Rank: 2, SzArray: false);
+            var selected = new TypeNode.Fqn(name, [array]) { Assembly = right };
+            var other = new TypeNode.Fqn(name, [array]) { Assembly = left };
+            var receiver = new TypeNode.Fqn("Scoped.Consumer", [argument]);
+            var shapes = new Dictionary<string, TypeShape>(StringComparer.Ordinal) {
+                [receiver.Name] = new() { Name = receiver.Name, TypeParamCount = 1, Interfaces = [other, selected] },
+            };
+            foreach (var sourceFrames in new[] { true, false })
+            {
+                if (ProjectUseOwner(new TypeNode.Fqn(name), receiver, false, false, null, shapes, refs, sourceFrames) != null)
+                    throw new InvalidOperationException("Inherited owner projection merged two distinct scoped TypeDefs");
+                var projected = ProjectUseOwner(selected, receiver, false, false, null, shapes, refs, sourceFrames);
+                if (projected?.Assembly != right
+                    || projected.Args?.Single() is not TypeNode.Array { Rank: 2, SzArray: false } applied
+                    || applied.Elem != argument)
+                    throw new InvalidOperationException("Inherited owner projection lost the selected TypeDef or the rank of its array argument");
+            }
+
+            string Emit(string scope)
+            {
+                var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+                var definition = assembly.DefineDynamicModule(scope).DefineType(name,
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                definition.DefineGenericParameters("T");
+                definition.CreateType();
+                var path = Path.Combine(directory.FullName, scope + ".dll");
+                assembly.Save(path);
+                return path;
+            }
+        }
+        finally { directory.Delete(recursive: true); }
     }
 }

@@ -44,22 +44,41 @@ static partial class InheritedMemberOwnerBinding
         TypeNode.Fqn enclosing, IReadOnlyDictionary<string, T> types, ReferenceMetadataIndex refs, bool sourceFrames) where T : TypeShape
     {
         var start = receiver ?? (bareThis || super ? enclosing : null);
-        if (start == null || start.Name == owner.Name && !(owner.Args == null && start.Args != null)) return null;
-        var candidates = ConstructedOwners(start, owner.Name, types, refs, sourceFrames);
+        if (start == null || SameOwnerDeclaration(start, owner, types, refs)
+            && !(owner.Args == null && start.Args != null)) return null;
+        var candidates = ConstructedOwners(start, owner, types, refs, sourceFrames);
         return candidates.Count == 1 ? candidates[0] : null;
     }
 
-    static List<TypeNode.Fqn> ConstructedOwners<T>(TypeNode.Fqn start, string selectedOwner,
+    static List<TypeNode.Fqn> ConstructedOwners<T>(TypeNode.Fqn start, TypeNode.Fqn selectedOwner,
         IReadOnlyDictionary<string, T> types, ReferenceMetadataIndex refs, bool sourceFrames = false) where T : TypeShape =>
         ReachableTypes(start, types, refs, sourceFrames)
-            .Where(candidate => candidate.Type.Name == selectedOwner
-                || !types.ContainsKey(candidate.Type.Name) && !types.ContainsKey(selectedOwner)
-                    && refs.TryExactPhysicalTypeName(candidate.Type.Name, candidate.Type.Args?.Length ?? 0,
-                        out var physicalOwner) && physicalOwner == selectedOwner)
-            .Select(candidate => new TypeNode.Fqn(selectedOwner, candidate.Type.Args))
+            .Where(candidate => SameOwnerDeclaration(candidate.Type, selectedOwner, types, refs))
+            .Select(candidate => selectedOwner.DeclarationAssembly != null
+                ? selectedOwner with { Args = candidate.Type.Args, Classifier = selectedOwner.Classifier ?? candidate.Type.Classifier }
+                : candidate.Type with { Name = selectedOwner.Name, Classifier = selectedOwner.Classifier ?? candidate.Type.Classifier })
             .GroupBy(SupertypeGraph.TypeKey, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToList();
+
+    static bool SameOwnerDeclaration<T>(TypeNode.Fqn candidate, TypeNode.Fqn selected,
+        IReadOnlyDictionary<string, T> types, ReferenceMetadataIndex refs) where T : TypeShape
+    {
+        var candidateLocal = candidate.DeclarationAssembly == null && types.ContainsKey(candidate.Name);
+        var selectedLocal = selected.DeclarationAssembly == null && types.ContainsKey(selected.Name);
+        if (candidateLocal || selectedLocal) return candidateLocal && selectedLocal && candidate.Name == selected.Name;
+        if (candidate.DeclarationAssembly is { } from && selected.DeclarationAssembly is { } to)
+        {
+            if (candidate.Name == selected.Name && string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return true;
+            // The scoped lookup can also prove that a different spelling or a
+            // forwarder denotes the very same TypeDef. It never scans namesakes.
+            return refs.ResolveRefTypeIn(candidate.Name, from) is { } definition
+                && refs.ResolveRefTypeIn(selected.Name, to) == definition;
+        }
+        return candidate.Name == selected.Name
+            || refs.TryExactPhysicalTypeName(candidate.Name, candidate.Args?.Length ?? 0, out var physicalOwner)
+                && physicalOwner == selected.Name;
+    }
 
     static IEnumerable<Reachable> ReachableTypes<T>(TypeNode.Fqn start, IReadOnlyDictionary<string, T> types,
         ReferenceMetadataIndex refs, bool sourceFrames = false) where T : TypeShape
@@ -75,7 +94,7 @@ static partial class InheritedMemberOwnerBinding
             TypeNode.Fqn baseType;
             TypeNode.Fqn[] interfaces;
             int typeParamCount;
-            if (types.TryGetValue(current.Type.Name, out var def))
+            if (current.Type.DeclarationAssembly == null && types.TryGetValue(current.Type.Name, out var def))
             {
                 typeParamCount = def.TypeParamCount;
                 baseType = def.Base;
@@ -107,7 +126,7 @@ static partial class InheritedMemberOwnerBinding
             yield return current;
             TypeNode.Fqn baseType;
             int typeParamCount;
-            if (types.TryGetValue(current.Name, out var def))
+            if (current.DeclarationAssembly == null && types.TryGetValue(current.Name, out var def))
             {
                 typeParamCount = def.TypeParamCount;
                 baseType = def.Base;
@@ -123,7 +142,7 @@ static partial class InheritedMemberOwnerBinding
 
     static bool IsInterface<T>(TypeNode.Fqn owner, IReadOnlyDictionary<string, T> types, ReferenceMetadataIndex refs) where T : TypeShape
     {
-        if (types.GetValueOrDefault(owner.Name)?.Kind == "interface") return true;
+        if (owner.DeclarationAssembly == null && types.GetValueOrDefault(owner.Name)?.Kind == "interface") return true;
         return refs.TryReferenceTypeShape(owner, out _, out var kind, out _, out _) && kind == "interface";
     }
 
@@ -171,7 +190,7 @@ static partial class InheritedMemberOwnerBinding
             var inner => new TypeNode.Nullable(inner),
         },
         TypeNode.Oblivious o => new TypeNode.Oblivious(SubstOwnerTvs(o.Of, args)),
-        TypeNode.Array a => new TypeNode.Array(SubstOwnerTvs(a.Elem, args)),
+        TypeNode.Array a => a with { Elem = SubstOwnerTvs(a.Elem, args) },
         TypeNode.ByRef b => new TypeNode.ByRef(SubstOwnerTvs(b.Of, args)),
         TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, SubstOwnerTvs(fn.Ret, args),
             fn.Params.Select(p => SubstOwnerTvs(p, args)).ToArray(),

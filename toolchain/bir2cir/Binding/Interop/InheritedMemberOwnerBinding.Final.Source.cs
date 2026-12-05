@@ -125,6 +125,8 @@ static partial class InheritedMemberOwnerBinding
     static void BindPhysical(PhysicalUse call, Dictionary<string, PhysicalTypeDef> types,
         IReadOnlyDictionary<string, PhysicalDeclaration> declarations, ReferenceMetadataIndex refs, TypeNode.Fqn enclosing)
     {
+        PhysicalTypeDef LocalType(TypeNode.Fqn type) =>
+            type.DeclarationAssembly == null ? types.GetValueOrDefault(type.Name) : null;
         if (call.Resolved || call.Owner is not { } owner) return;
         if (ProjectUseOwner(owner, PhysicalReceiverStamp(call.Receiver), call.Receiver is BirThis, call.Super,
                 enclosing, types, refs, sourceFrames: false) is { } projected)
@@ -132,13 +134,13 @@ static partial class InheritedMemberOwnerBinding
         // CLR-shaped nodes already have a member kind. Only their construction
         // belongs here; the later exact CLR resolver still selects descriptors.
         if (call.SetSignature == null || call.Method is not string method) return;
-        if (!types.ContainsKey(owner.Name) && !refs.TryReferenceTypeShape(owner, out _, out _, out _, out _)) return;
+        if (LocalType(owner) == null && !refs.TryReferenceTypeShape(owner, out _, out _, out _, out _)) return;
         var sig = call.Signature;
         if (call.DeclarationId is string id)
         {
             var local = declarations.TryGetValue(id, out var selected);
-            var selectedOwner = local ? selected.Owner : null;
-            if (local || refs.TryDeclarationIdentity(id, out _, out selectedOwner, out _, out _))
+            var selectedOwner = local ? new TypeNode.Fqn(selected.Owner) : refs.SelectedReferenceMemberOwner(id);
+            if (selectedOwner != null)
             {
                 var owners = ConstructedOwners(owner, selectedOwner, types, refs);
                 if (owners.Count == 1)
@@ -154,14 +156,14 @@ static partial class InheritedMemberOwnerBinding
             }
         }
         if (!call.Super && call.ParameterCount >= 0
-            && (DeclaresPhysicalVirtual(types.GetValueOrDefault(owner.Name), call, sig)
-                || !types.ContainsKey(owner.Name) && (call.PropertyAccessor != null
+            && (DeclaresPhysicalVirtual(LocalType(owner), call, sig)
+                || LocalType(owner) == null && (call.PropertyAccessor != null
                     ? refs.DeclaresVirtualInstancePropertyAccessor(owner.Name, call.PropertyName, call.PropertyAccessor,
                         call.Arity, sig, call.ParameterCount, owner.Args ?? Array.Empty<TypeNode>())
                     : refs.DeclaresVirtualInstanceMember(owner.Name, method, call.Arity, sig, call.ParameterCount))))
             call.SetVirtual(true);
         if (sig == null) return;
-        if (PhysicalDeclarationSignature(types.GetValueOrDefault(owner.Name), call, sig, owner.Args) is { } own)
+        if (PhysicalDeclarationSignature(LocalType(owner), call, sig, owner.Args) is { } own)
         { call.SetSignature(own); return; }
         // Class-super is a nonvirtual implementation lookup along classes ONLY.
         // Interface obligations must not intercept it; interface-super is exact.
@@ -170,33 +172,35 @@ static partial class InheritedMemberOwnerBinding
             call.SetVirtual(false);
             foreach (var baseOwner in BaseClassChain(owner, types, refs))
             {
-                var local = PhysicalDeclarationSignature(types.GetValueOrDefault(baseOwner.Name), call, sig, baseOwner.Args);
-                if (local == null && (types.ContainsKey(baseOwner.Name) || !ReferencedExact(baseOwner))) continue;
+                var definition = LocalType(baseOwner);
+                var local = PhysicalDeclarationSignature(definition, call, sig, baseOwner.Args);
+                if (local == null && (definition != null || !ReferencedExact(baseOwner))) continue;
                 call.SetOwner(baseOwner); if (local != null) call.SetSignature(local); return;
             }
             return;
         }
         if (call.Super) return;
-        if (call.Bound && ExactPhysicalDefault(types.GetValueOrDefault(owner.Name), call, sig, owner.Args)?.Implementation.OrDefault()
+        if (call.Bound && ExactPhysicalDefault(LocalType(owner), call, sig, owner.Args)?.Implementation.OrDefault()
                 is { } implementation && implementation.Owner.OrDefault() is TypeNode.Fqn implementationOwner
             && implementation.Member.OrDefault() is string implementationMember)
         {
-            var owners = ConstructedOwners(owner, implementationOwner.Name, types, refs);
+            var owners = ConstructedOwners(owner, implementationOwner, types, refs);
             if (owners.Count != 1) return;
             call.SetOwner(owners[0]); call.SetMethod(implementationMember); call.SetVirtual(true); return;
         }
         // A local runtime declaration set is authoritative over its reference
         // twin's fake/abstract rows. Own concrete AND abstract slots stop lookup.
-        if (!types.ContainsKey(owner.Name) && ReferencedExact(owner)) return;
+        if (LocalType(owner) == null && ReferencedExact(owner)) return;
         var overrideOwners = call.Overrides.Where(ov =>
             (call.PropertyAccessor == null ? ov.Kind.OrDefault() is null or "method"
                 : ov.Kind.OrDefault() == (call.PropertyAccessor == "get" ? "getter" : "setter"))
             && ov.Member.OrDefault() == (call.PropertyName ?? method))
-            .Select(ov => (ov.Owner.OrDefault() as TypeNode.Fqn)?.Name).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
+            .Select(ov => ov.Owner.OrDefault()).OfType<TypeNode.Fqn>().ToArray();
         var matches = ReachableTypes(owner, types, refs).Where(row => !row.Type.Equals(owner))
-            .Where(row => overrideOwners.Count == 0 || overrideOwners.Contains(row.Type.Name))
-            .Where(row => PhysicalDeclarationSignature(types.GetValueOrDefault(row.Type.Name), call, sig, row.Type.Args) != null
-                || !types.ContainsKey(row.Type.Name) && ReferencedExact(row.Type)).ToArray();
+            .Where(row => overrideOwners.Length == 0
+                || overrideOwners.Any(selected => SameOwnerDeclaration(row.Type, selected, types, refs)))
+            .Where(row => PhysicalDeclarationSignature(LocalType(row.Type), call, sig, row.Type.Args) != null
+                || LocalType(row.Type) == null && ReferencedExact(row.Type)).ToArray();
         if (matches.Length == 0) return;
         // Override facts are a closure: only collisions at the nearest depth
         // are ambiguous, not the same declaration reached through ancestors.
@@ -204,7 +208,7 @@ static partial class InheritedMemberOwnerBinding
         var nearest = matches.Where(row => row.Depth == depth).Select(row => row.Type).Distinct().ToArray();
         if (nearest.Length != 1) return;
         call.SetOwner(nearest[0]);
-        if (PhysicalDeclarationSignature(types.GetValueOrDefault(nearest[0].Name), call, sig, nearest[0].Args) is { } signature)
+        if (PhysicalDeclarationSignature(LocalType(nearest[0]), call, sig, nearest[0].Args) is { } signature)
             call.SetSignature(signature);
         if (IsInterface(nearest[0], types, refs)) call.SetVirtual(true);
 
