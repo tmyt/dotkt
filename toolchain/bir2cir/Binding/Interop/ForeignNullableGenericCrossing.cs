@@ -172,7 +172,7 @@ static partial class ForeignNullableGenericCrossing
         catch (NotSupportedException) { return cache[open] = []; }
         foreach (var m in members)
         {
-            if (!m.IsVirtual) continue;
+            if (!m.IsVirtual || refs.IsReabstractingNativeInterfaceBody(m)) continue;
             try
             {
                 result.Add(new Slot
@@ -227,11 +227,15 @@ static partial class ForeignNullableGenericCrossing
         {
             if (method.Static.OrDefault() || method.Abstract.OrDefault()
                 || method.Body.OrDefault() is not { Length: > 0 }) continue;
+            if (method.ClrInterfaceImpls.OrEmpty().Any(impl => impl.SelectedInterfaceDeclaration is { } target
+                && target.Method.Module == selected.Method.Module && target.Method.MetadataToken == selected.Method.MetadataToken
+                && MatchingOwner(target.Owner, selected, refs))) return true;
             var exact = method.ClrInterfaceImpls.OrEmpty().Concat(method.ClrBaseImpls.OrEmpty())
                 .Select(impl => impl.MemberRef.OrDefault()).Prepend(method.ClrOverrideRef.OrDefault());
             if (exact.Any(reference => reference != null && ExplicitlyOverrides(reference, selected, refs))) return true;
             if (method.SelectedNativeOverrides is { } overrides && overrides.Any(edge =>
-                MatchingOwner(edge.Owner, selected, refs) && refs.MatchesNativeMethod(selected.Method, edge.Key))) return true;
+                edge.Member == selected.Method.Name && MatchingOwner(edge.Owner, selected, refs)
+                && refs.MatchesNativeMethod(selected.Method, edge.Key))) return true;
         }
         return false;
     }

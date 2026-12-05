@@ -132,6 +132,23 @@ static partial class ForeignNullableGenericCrossing
             var newSlot = Class("NewSlot", abstractBase, true, type =>
                 Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true));
             var reabstracted = Class("Reabstracted", filled, true, type => Define(type, "Read", virtualSlot, crossing, false));
+            var privateSlot = Class("PrivateSlot", abstractBase, true, type => Define(type, "Read",
+                MethodAttributes.Private | MethodAttributes.Virtual | MethodAttributes.NewSlot, crossing, true));
+            var reusePrivate = Class("ReusePrivate", privateSlot, true, type => Define(type, "Read", virtualSlot, crossing, true));
+            var reusedAbstract = Class("ReusedAbstract", abstractBase, true, type => Define(type, "Read", virtualSlot, crossing, false));
+            var renamedBody = Class("RenamedBody", reusedAbstract, false, type => type.DefineMethodOverride(
+                Define(type, "Provide", virtualSlot | MethodAttributes.NewSlot, crossing, true), abstractBase.GetMethod("Read")));
+            var missingInterfaceBody = Class("MissingInterfaceBody", typeof(object), true, type => type.AddInterfaceImplementation(narrow));
+            var fillsInheritedInterface = Class("FillsInheritedInterface", missingInterfaceBody, false, type =>
+                Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true));
+            var abstractInterface = module.DefineType("IReabstracting", face);
+            abstractInterface.AddInterfaceImplementation(narrow);
+            abstractInterface.DefineMethodOverride(Define(abstractInterface, "HiddenRead", MethodAttributes.Private |
+                MethodAttributes.Virtual | MethodAttributes.NewSlot | MethodAttributes.Final, crossing, false), narrow.GetMethod("Read"));
+            var fillsReabstractedInterface = Class("FillsReabstractedInterface", typeof(object), false, type => {
+                type.AddInterfaceImplementation(abstractInterface.CreateType());
+                Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true);
+            });
             var path = Path.Combine(directory.FullName, scope + ".dll");
             assembly.Save(path);
             using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
@@ -155,11 +172,15 @@ static partial class ForeignNullableGenericCrossing
             Reject(narrow.FullName, null, narrow, wide);
             Reject(sameShape.FullName, provided, sameShape);
             Reject(abstractBase.FullName, newSlot);
+            Reject(abstractBase.FullName, reusePrivate);
             Reject(reabstracted.FullName, reabstracted);
             Check("Explicit", provided, []);
             Check("Implicit", implicitProvided, []);
             Check("Concrete", filled, []);
             Check("Default", null, [inheritedDefault]);
+            Check("SharedClassSlot", renamedBody, []);
+            Check("FillsInherited", fillsInheritedInterface, []);
+            Check("ReabstractedInterface", fillsReabstractedInterface, []);
 
             BirFunctionDeclaration Body(string name, Type target)
             {

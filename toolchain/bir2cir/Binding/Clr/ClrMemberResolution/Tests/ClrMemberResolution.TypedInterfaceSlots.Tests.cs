@@ -71,6 +71,9 @@ static partial class ClrMemberResolution
             || slot.Name.Value != "GetEnumerator" || !slot.ParameterTypes.HasValue || slot.ParameterTypes.Value.Length != 0
             || slot.DeclaringType.Value is not TypeNode.Fqn { Args.Length: 1 } declaration
             || declaration.Args[0] != text || string.IsNullOrEmpty(set.Assembly.Value)
+            || external.SelectedInterfaceDeclaration is not { Method.Name: "GetEnumerator" } selected
+            || selected.Owner != set.Owner.Value
+            || selected.Method.DeclaringType != native.ResolveSelectedType(selected.Owner)
             || external.Ret.Value is not TypeNode.Fqn { Args.Length: 1 } result || result.Args[0] != text)
             throw new InvalidOperationException("Typed external interface slots lost exact selected references or constructed declaring frames");
         Console.WriteLine("[typed interface slots] self-test OK (cross-file local frames, physical accessors, exclusions, external metadata, deduplication)");

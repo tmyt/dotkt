@@ -185,6 +185,9 @@ static partial class ClrMemberResolution
                 descriptor.Params = selected.Reference.ParameterTypes.Select(Close).ToArray();
                 descriptor.Ret = Close(selected.Reference.ReturnType);
                 descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
+                // Keep the selected declaration on its implementing descriptor for
+                // bir2cir validation. The emitted owner table deduplicates declarations across bodies.
+                descriptor.SelectedInterfaceDeclaration = (selected.Method, declaringOwner);
                 owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
                 if (slotSet.Slots.Add((selected.Method.Module, selected.Method.MetadataToken)))
                 {
