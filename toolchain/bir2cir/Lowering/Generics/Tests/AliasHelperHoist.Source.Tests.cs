@@ -27,7 +27,7 @@ static partial class AliasHelperHoist
         var ownerVariable = new TypeNode.Tv("type", 0);
         var methodVariable = new TypeNode.Tv("method", 0);
         var callback = new TypeNode.Fn(false, methodVariable, new TypeNode[] { new TypeNode.Tv("type", 1) });
-        var construction = new BirNew { Type = new TypeNode.Fqn("Target", new TypeNode[] { ownerVariable }),
+        var construction = new BirNew { Type = new TypeNode.Fqn("Target", [ownerVariable]) { KotlinAssembly = "KotlinProducer" },
             ArgTypes = new TypeNode[] { ownerVariable }, MemberSignature = new TypeNode[] { ownerVariable },
             Args = new IBirExpression[] { new BirThis() } };
         var suspend = new BirNewSuspendLambda { Arity = 0, CapValues = new IBirExpression[] { new BirThis() },
@@ -48,7 +48,8 @@ static partial class AliasHelperHoist
             "function signature frame was not moved");
         var hoistedNew = (BirNew)((BirExpressionStatement)helper.Body.Value[0]).Expr.Value;
         var hoistedSuspend = (BirNewSuspendLambda)((BirExpressionStatement)helper.Body.Value[1]).Expr.Value;
-        Require(hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
+        Require(hoistedNew.Type.Value is TypeNode.Fqn { KotlinAssembly: "KotlinProducer", Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
+            && hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
             && hoistedNew.MemberSignature.Value[0] == ownerVariable
             && hoistedNew.Args.Value[0] is BirLocal { Name.Value: "__self" }
             && hoistedSuspend.CapValues.Value[0] is BirLocal { Name.Value: "__self" }
@@ -56,9 +57,11 @@ static partial class AliasHelperHoist
             && construction.Args.Value[0] is BirThis && source.Ret.Value == new TypeNode.Tv("type", 1),
             "source identity, foreign descriptor or suspend receiver boundary changed");
 
+        var nativeArray = new TypeNode.Array(new TypeNode.Fqn("Target", [ownerVariable]) { Assembly = "NativeProducer" },
+            Rank: 2, SzArray: false);
         var target = new BirFunctionDeclaration { Name = "lifted", SemanticOwner = "kotlin.Array", Static = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "R" } },
-            Params = new[] { new BirParameter { Name = "value", Type = ownerVariable } }, Ret = methodVariable,
+            Params = new[] { new BirParameter { Name = "value", Type = nativeArray } }, Ret = methodVariable,
             Body = Array.Empty<IBirStatement>() };
         var edge = new BirNewDelegate { Method = "lifted", CalleeOwner = new TypeNode.Fqn("kotlin.Array"),
             TypeArgs = new TypeNode[] { methodVariable, ownerVariable } };
@@ -70,7 +73,8 @@ static partial class AliasHelperHoist
         Apply(rehomeRoot, ReferenceMetadataIndex.Build(Array.Empty<string>()), policy, transitions, _ => { });
         Require(ReferenceEquals(rehomeRoot.Types.Value[0], plain) && ReferenceEquals(plain.Methods.Value[0], source)
             && ReferenceEquals(rehomeRoot.Methods.Value[0], target) && target.SemanticOwner.Value == "Facade"
-            && target.Params.Value[0].Type.Value == new TypeNode.Tv("method", 1)
+            && target.Params.Value[0].Type.Value is TypeNode.Array { Rank: 2, SzArray: false,
+                Elem: TypeNode.Fqn { Assembly: "NativeProducer", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } }
             && target.Ret.Value == methodVariable && edge.CalleeOwner.Value == new TypeNode.Fqn("Facade"),
             "kept records or authored generated-helper frame association changed");
         transitions.ValidateSourceContinuations(new[] { rehomeRoot });

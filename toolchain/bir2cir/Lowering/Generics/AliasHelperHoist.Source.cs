@@ -104,9 +104,9 @@ static partial class AliasHelperHoist
         TypeNode receiver)
     {
         var ownerArity = ownerParameters?.Length ?? 0;
-        TypeNode Rebind(TypeNode type) => RewriteType(type, variable => variable.Scope switch {
+        TypeNode Rebind(TypeNode type) => TypedExecutableFrames.RewriteType(type, variable => variable.Scope switch {
             "type" => new TypeNode.Tv("method", variable.I),
-            "method" => new TypeNode.Tv("method", ownerArity + variable.I), _ => variable,
+            "method" => new TypeNode.Tv("method", ownerArity + variable.I), _ => null,
         });
         var method = (BirFunctionDeclaration)source.DeepClone();
         RewriteLexicalTypes(method, Rebind);
