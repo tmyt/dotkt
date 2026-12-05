@@ -543,6 +543,8 @@ class V:
                 self.err(f, path, f"type {t!r} missing required field {r!r}")
         if t == "fqn" and "assembly" in o and (not isinstance(o["assembly"], str) or not o["assembly"]):
             self.err(f, path, "fqn.assembly must be a non-empty reference scope")
+        if "producerRelative" in o:
+            self.err(f, path, "producer-relative scopes are allowed only inside opaque executable carriers")
         # These trees are retained Kotlin metadata, not CLR linking slots.
         source_suspend_type = bool({"suspendFnType", "retSuspendFnType"}.intersection(path.split("/")))
         if "kotlinAssembly" in o:

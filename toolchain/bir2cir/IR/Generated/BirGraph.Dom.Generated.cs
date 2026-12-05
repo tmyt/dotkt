@@ -1723,6 +1723,8 @@ internal static class BirGraphDom
                 case "static": break;
                 case "typeParams": break;
                 case "params": break;
+                case "parameterStorage": break;
+                case "dispatchType": break;
                 case "ret": break;
                 case "body": break;
                 case "lifted": break;
@@ -1740,6 +1742,8 @@ internal static class BirGraphDom
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
+            ParameterStorage = Field<TypeNode[]>(fields, "parameterStorage", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            DispatchType = Field<TypeNode>(fields, "dispatchType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             Lifted = Field<BirFunctionDeclaration[]>(fields, "lifted", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
