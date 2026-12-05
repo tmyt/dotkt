@@ -11191,6 +11191,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     public OptionalField<bool> Static { get; set; }
     public OptionalField<BirTypeParameter[]> TypeParams { get; set; }
     public OptionalField<BirParameter[]> Params { get; set; }
+    public OptionalField<TypeNode[]> ParameterStorage { get; set; }
+    public OptionalField<TypeNode> DispatchType { get; set; }
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<IBirStatement[]> Body { get; set; }
     public OptionalField<BirFunctionDeclaration[]> Lifted { get; set; }
@@ -11200,11 +11202,15 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     public override OptionalField<TypeNode> SuspendFunctionReturnFact { get => RetSuspendFnTypePre; set => RetSuspendFnTypePre = value; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
+        if (ParameterStorage.HasValue) { foreach (var item0 in ParameterStorage.Value) { visit("parameterStorage", (TypeNode)item0); } }
+        if (DispatchType.HasValue) { visit("dispatchType", (TypeNode)DispatchType.Value); }
         if (Ret.HasValue) { visit("ret", (TypeNode)Ret.Value); }
     }
     public override void RewriteOwnTypeFieldsInPlace(
         Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
     {
+        if (ParameterStorage.HasValue) ParameterStorage = OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => rewrite("parameterStorage", BirGenericFrameRole.Lexical, item0)).ToArray());
+        if (DispatchType.HasValue) DispatchType = OptionalField<TypeNode>.Of(rewrite("dispatchType", BirGenericFrameRole.Lexical, DispatchType.Value));
         if (Ret.HasValue) Ret = OptionalField<TypeNode>.Of(rewrite("ret", BirGenericFrameRole.Lexical, Ret.Value));
     }
     public override void RewriteOwnFieldsInPlace(
@@ -11213,6 +11219,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         if (TypeParams.HasValue) { for (var index0 = 0; index0 < TypeParams.Value.Length; index0++) { var at0 = index0; var child0 = TypeParams.Value[at0]; visit("typeParams", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)TypeParams.Value[at0]!, replacement => TypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (Params.HasValue) { for (var index0 = 0; index0 < Params.Value.Length; index0++) { var at0 = index0; var child0 = Params.Value[at0]; visit("params", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Params.Value[at0]!, replacement => Params.Value[at0] = (BirParameter)replacement)); } }
+        if (ParameterStorage.HasValue) ParameterStorage = OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => rewrite("parameterStorage", BirGenericFrameRole.Lexical, item0)).ToArray());
+        if (DispatchType.HasValue) DispatchType = OptionalField<TypeNode>.Of(rewrite("dispatchType", BirGenericFrameRole.Lexical, DispatchType.Value));
         if (Ret.HasValue) Ret = OptionalField<TypeNode>.Of(rewrite("ret", BirGenericFrameRole.Lexical, Ret.Value));
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; visit("body", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
         if (Lifted.HasValue) { for (var index0 = 0; index0 < Lifted.Value.Length; index0++) { var at0 = index0; var child0 = Lifted.Value[at0]; visit("lifted", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Lifted.Value[at0]!, replacement => Lifted.Value[at0] = (BirFunctionDeclaration)replacement)); } }
@@ -11224,6 +11232,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         if (TypeParams.HasValue) { for (var index0 = 0; index0 < TypeParams.Value.Length; index0++) { var at0 = index0; var child0 = TypeParams.Value[at0]; child("typeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)TypeParams.Value[at0]!, replacement => TypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (Params.HasValue) { for (var index0 = 0; index0 < Params.Value.Length; index0++) { var at0 = index0; var child0 = Params.Value[at0]; child("params", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Params.Value[at0]!, replacement => Params.Value[at0] = (BirParameter)replacement)); } }
+        if (ParameterStorage.HasValue) ParameterStorage = OptionalField<TypeNode[]>.Of(vector("parameterStorage", BirPhysicalTypeRole.Structural, ParameterStorage.Value));
+        if (DispatchType.HasValue) DispatchType = OptionalField<TypeNode>.Of(type("dispatchType", BirPhysicalTypeRole.Structural, DispatchType.Value));
         if (Ret.HasValue) Ret = OptionalField<TypeNode>.Of(type("ret", BirPhysicalTypeRole.Return, Ret.Value));
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; child("body", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
         if (Lifted.HasValue) { for (var index0 = 0; index0 < Lifted.Value.Length; index0++) { var at0 = index0; var child0 = Lifted.Value[at0]; child("lifted", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Lifted.Value[at0]!, replacement => Lifted.Value[at0] = (BirFunctionDeclaration)replacement)); } }
@@ -11238,11 +11248,15 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         if (Owner.HasValue) { visit((string)Owner.Value); }
         if (FileClass.HasValue) { visit((string)FileClass.Value); }
         if (Recv.HasValue) { visit((string)Recv.Value); }
+        if (ParameterStorage.HasValue) { foreach (var item0 in ParameterStorage.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
+        if (DispatchType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)DispatchType.Value, visit); }
         if (Ret.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Ret.Value, visit); }
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
+        if (ParameterStorage.HasValue) { foreach (var item0 in ParameterStorage.Value) { BirGraphNameFields.VisitType((TypeNode)item0, visit); } }
+        if (DispatchType.HasValue) { BirGraphNameFields.VisitType((TypeNode)DispatchType.Value, visit); }
         if (Ret.HasValue) { BirGraphNameFields.VisitType((TypeNode)Ret.Value, visit); }
     }
     public override void VisitChildren(Action<BirGraphValue> visit)
@@ -11291,6 +11305,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         TypeParams = TypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(TypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone()).ToArray()) : TypeParams,
         Params = Params.HasValue ? OptionalField<BirParameter[]>.Of(Params.Value.Select(item0 => (BirParameter)((BirGraphValue)item0).DeepClone()).ToArray()) : Params,
+        ParameterStorage = ParameterStorage.HasValue ? OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => CopyType(item0)).ToArray()) : ParameterStorage,
+        DispatchType = DispatchType.HasValue ? OptionalField<TypeNode>.Of(CopyType(DispatchType.Value)) : DispatchType,
         Ret = Ret.HasValue ? OptionalField<TypeNode>.Of(CopyType(Ret.Value)) : Ret,
         Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)((BirGraphValue)item0).DeepClone()).ToArray()) : Body,
         Lifted = Lifted.HasValue ? OptionalField<BirFunctionDeclaration[]>.Of(Lifted.Value.Select(item0 => (BirFunctionDeclaration)((BirGraphValue)item0).DeepClone()).ToArray()) : Lifted,
@@ -11302,6 +11318,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         {
             TypeParams = TypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(TypeParams.Value.Select(item0 => (BirTypeParameter)((BirGraphValue)item0).DeepClone(born)).ToArray()) : TypeParams,
             Params = Params.HasValue ? OptionalField<BirParameter[]>.Of(Params.Value.Select(item0 => (BirParameter)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Params,
+            ParameterStorage = ParameterStorage.HasValue ? OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => CopyType(item0)).ToArray()) : ParameterStorage,
+            DispatchType = DispatchType.HasValue ? OptionalField<TypeNode>.Of(CopyType(DispatchType.Value)) : DispatchType,
             Ret = Ret.HasValue ? OptionalField<TypeNode>.Of(CopyType(Ret.Value)) : Ret,
             Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Body,
             Lifted = Lifted.HasValue ? OptionalField<BirFunctionDeclaration[]>.Of(Lifted.Value.Select(item0 => (BirFunctionDeclaration)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Lifted,
@@ -11312,6 +11330,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     }
     public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
     {
+        ParameterStorage = ParameterStorage.HasValue ? OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => rewrite(item0)).ToArray()) : ParameterStorage,
+        DispatchType = DispatchType.HasValue ? OptionalField<TypeNode>.Of(rewrite(DispatchType.Value)) : DispatchType,
         Ret = Ret.HasValue ? OptionalField<TypeNode>.Of(rewrite(Ret.Value)) : Ret,
     };
     public override BirGraphValue RewriteGenericFrame(
@@ -11320,6 +11340,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         TypeParams = TypeParams.HasValue ? OptionalField<BirTypeParameter[]>.Of(TypeParams.Value.Select(item0 => (BirTypeParameter)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : TypeParams,
         Params = Params.HasValue ? OptionalField<BirParameter[]>.Of(Params.Value.Select(item0 => (BirParameter)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Params,
+        ParameterStorage = ParameterStorage.HasValue ? OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()) : ParameterStorage,
+        DispatchType = DispatchType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, DispatchType.Value)) : DispatchType,
         Ret = Ret.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Ret.Value)) : Ret,
         Body = Body.HasValue ? OptionalField<IBirStatement[]>.Of(Body.Value.Select(item0 => (IBirStatement)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Body,
         Lifted = Lifted.HasValue ? OptionalField<BirFunctionDeclaration[]>.Of(Lifted.Value.Select(item0 => (BirFunctionDeclaration)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Lifted,
@@ -11327,6 +11349,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     };
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
     {
+        if (ParameterStorage.HasValue) ParameterStorage = OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => rewrite(item0)).ToArray());
+        if (DispatchType.HasValue) DispatchType = OptionalField<TypeNode>.Of(rewrite(DispatchType.Value));
         if (Ret.HasValue) Ret = OptionalField<TypeNode>.Of(rewrite(Ret.Value));
     }
     public override void VisitGenericFrame(
@@ -11335,6 +11359,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Params.HasValue) { foreach (var item0 in Params.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (ParameterStorage.HasValue) { foreach (var item0 in ParameterStorage.Value) { type(BirGenericFrameRole.Lexical, (TypeNode)item0); } }
+        if (DispatchType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)DispatchType.Value); }
         if (Ret.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)Ret.Value); }
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Lifted.HasValue) { foreach (var item0 in Lifted.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
@@ -11346,6 +11372,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Params.HasValue) { foreach (var item0 in Params.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (ParameterStorage.HasValue) { ParameterStorage = OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => type(BirGenericFrameRole.Lexical, item0)).ToArray()); }
+        if (DispatchType.HasValue) { DispatchType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, DispatchType.Value)); }
         if (Ret.HasValue) { Ret = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, Ret.Value)); }
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
         if (Lifted.HasValue) { foreach (var item0 in Lifted.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
@@ -11357,6 +11385,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (Params.HasValue) { foreach (var item0 in Params.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
+        if (ParameterStorage.HasValue) { ParameterStorage = OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, item0)).ToArray()); }
+        if (DispatchType.HasValue) { DispatchType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, DispatchType.Value)); }
         if (Ret.HasValue) { Ret = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Return, Ret.Value)); }
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
         if (Lifted.HasValue) { foreach (var item0 in Lifted.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
@@ -11367,6 +11397,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     {
         if (TypeParams.HasValue) { foreach (var item0 in TypeParams.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (Params.HasValue) { foreach (var item0 in Params.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
+        if (ParameterStorage.HasValue) { ParameterStorage = OptionalField<TypeNode[]>.Of(ParameterStorage.Value.Select(item0 => type(BirOwnershipRole.Lexical, item0)).ToArray()); }
+        if (DispatchType.HasValue) { DispatchType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, DispatchType.Value)); }
         if (Ret.HasValue) { Ret = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, Ret.Value)); }
         if (Body.HasValue) { foreach (var item0 in Body.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
         if (Lifted.HasValue) { foreach (var item0 in Lifted.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
@@ -11382,6 +11414,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
             && EqualField(Static, value.Static, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(TypeParams, value.TypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Params, value.Params, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(ParameterStorage, value.ParameterStorage, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(DispatchType, value.DispatchType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Body, value.Body, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Lifted, value.Lifted, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -11398,6 +11432,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         WriteOptional(writer, "static", Static, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "typeParams", TypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "params", Params, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
+        WriteOptional(writer, "parameterStorage", ParameterStorage, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "dispatchType", DispatchType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "body", Body, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "lifted", Lifted, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -11416,6 +11452,8 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         if (Static.IsPresent) result["static"] = Static.IsNull ? null : JsonValue.Create(Static.Value);
         if (TypeParams.IsPresent) result["typeParams"] = TypeParams.IsNull ? null : new JsonArray(TypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Params.IsPresent) result["params"] = Params.IsNull ? null : new JsonArray(Params.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
+        if (ParameterStorage.IsPresent) result["parameterStorage"] = ParameterStorage.IsNull ? null : new JsonArray(ParameterStorage.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (DispatchType.IsPresent) result["dispatchType"] = DispatchType.IsNull ? null : TypeNode.Write(DispatchType.Value);
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (Body.IsPresent) result["body"] = Body.IsNull ? null : new JsonArray(Body.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Lifted.IsPresent) result["lifted"] = Lifted.IsNull ? null : new JsonArray(Lifted.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());

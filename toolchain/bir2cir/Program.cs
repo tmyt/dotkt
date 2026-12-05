@@ -958,7 +958,7 @@ sealed class Pipeline
             .Where(name => !string.IsNullOrEmpty(name) && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
                 && refs.PhysicalTypeNamed(name) != null) : Enumerable.Empty<string>())
             .ToHashSet(StringComparer.Ordinal);
-        OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes);
+        OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes, sourceIndex.CollisionAliases);
         // Intrinsic reconstruction may have pruned a refused class completely.
         // Consume its existing synthesis verdict, never classify its fields again.
         ClosureSynthesis.AssertSurvivingCapturesLegal(captured);

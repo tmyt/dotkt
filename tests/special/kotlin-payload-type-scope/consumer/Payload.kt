@@ -11,8 +11,13 @@ fun main() {
     val nestedLocal = nestedDefaultMatches(Outer.Nested(local))
     val inlineOwn = inlineMatches(producerPayload()) { it }
     val inlineLocal = inlineMatches(local) { it }
-    check(defaultOwn && !defaultLocal && nestedOwn && !nestedLocal && inlineOwn && !inlineLocal) {
+    val inlineDefaultOwn = inlineDefaultMatches(producerPayload()) { it }
+    val inlineDefaultLocal = inlineDefaultMatches(local) { it }
+    val inlineTyped = inlineTypedDefault { inlineMatches(it) { matches -> matches } }
+    check(defaultOwn && !defaultLocal && nestedOwn && !nestedLocal && inlineOwn && !inlineLocal &&
+        inlineDefaultOwn && !inlineDefaultLocal && inlineTyped) {
         "Frozen type operands selected wrong declarations: default=($defaultOwn, $defaultLocal), " +
-            "nested=($nestedOwn, $nestedLocal), inline=($inlineOwn, $inlineLocal)"
+            "nested=($nestedOwn, $nestedLocal), inline=($inlineOwn, $inlineLocal), " +
+            "inlineDefault=($inlineDefaultOwn, $inlineDefaultLocal), inlineTyped=$inlineTyped"
     }
 }

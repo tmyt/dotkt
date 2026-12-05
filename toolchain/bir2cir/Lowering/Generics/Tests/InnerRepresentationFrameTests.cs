@@ -221,8 +221,8 @@ static class InnerRepresentationFrameTests
             throw new InvalidOperationException("Source carriers unnecessarily changed a top-level classifier");
         var inline = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, carrierMethod.InlineBir.Value);
         var suspendPayload = (TypeNode.Fn)carrierMethod.SuspendResult.Value;
-        var scopedNested = expected with { KotlinAssembly = OpaqueCarrierTypeBinding.ProducerRelativeScope };
-        var scopedOuter = outer with { Name = "Sample.Outer`1", KotlinAssembly = OpaqueCarrierTypeBinding.ProducerRelativeScope };
+        var scopedNested = expected with { ProducerRelative = true };
+        var scopedOuter = outer with { Name = "Sample.Outer`1", ProducerRelative = true };
         if (((BirVariable)inline.Body.Value[0]).Type.Value != scopedNested || ((BirVariable)inline.Body.Value[1]).Type.Value != scopedOuter
             || suspendPayload.Ret != expected || suspendPayload.Params[0] != expected || suspendPayload.Params[1] != outer
             || !suspendPayload.Suspend)

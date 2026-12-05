@@ -42,7 +42,8 @@ static partial class OpaqueCarrierTypeBinding
     }
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        SourceDeclarationSignatures semanticSignatures = null, IReadOnlySet<string> externalCanonicalTypes = null)
+        SourceDeclarationSignatures semanticSignatures = null, IReadOnlySet<string> externalCanonicalTypes = null,
+        IReadOnlyDictionary<string, string> sourceAliases = null)
     {
         var facades = roots.Where(root => root.FileClass.HasValue).Select(root => root.FileClass.Value)
             .ToHashSet(StringComparer.Ordinal);
@@ -50,10 +51,13 @@ static partial class OpaqueCarrierTypeBinding
             .Where(type => type.Name.HasValue)
             .Select(type => new PhysicalDeclaration(type.Name.Value, type.NestedIn.OrDefault(), type.TypeParams.OrEmpty().Length)).ToArray();
         var placement = PlanPhysicalNames(declarations, facades);
-        var physical = declarations.Where(declaration => declaration.NestedIn != null).Select(declaration => declaration.Name)
-            .Distinct(StringComparer.Ordinal).ToDictionary(name => name, name => placement[name], StringComparer.Ordinal);
+        var nested = declarations.Where(declaration => declaration.NestedIn != null).Select(declaration => declaration.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var physical = placement.Where(pair => nested.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         // An alias or a compiler template redirected to a canonical runtime TypeDef is not owned by this producer.
         var payloadTypes = placement.Where(pair => !refs.TryResolveClrOwner(pair.Key, out _, out _)
+                && sourceAliases?.ContainsKey(pair.Key) != true
                 && externalCanonicalTypes?.Contains(pair.Key) != true)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         TypeNode Source(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
