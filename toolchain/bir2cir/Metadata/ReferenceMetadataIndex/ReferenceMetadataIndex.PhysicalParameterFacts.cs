@@ -20,6 +20,9 @@ sealed partial class ReferenceMetadataIndex
     }
     internal TypeNode WitnessConstraintKey(TypeNode type) =>
         ClrMemberResolution.MethodImplComparisonType(PhysicalConstraintType(type), this);
+    internal BirTypeParameter SelectedNativeTypeParameter(System.Type parameter) =>
+        GenericParamDeclaration(parameter, native: true,
+            projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true));
     internal ProjectedConstructorPlan ConstructorPlan(string id, bool nativeNames)
     {
         if (constructorPlans.TryGetValue((id, nativeNames), out var plan)) return plan;
@@ -38,7 +41,7 @@ sealed partial class ReferenceMetadataIndex
 
     internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner, bool nativeNames = false)
         => owner.DeclarationAssembly == null ? PhysicalOwnerTypeParametersInPhysicalFrame(owner.Name, nativeNames)
-            : ResolveSelectedType(owner).GetGenericArguments()
+            : PhysicalProofOwner(ResolveSelectedType(owner))?.GetGenericArguments()
                 .Select(p => GenericParamDeclaration(p, nativeNames)).ToArray();
 
     // The identity selects an exact reference MethodDef token, then the existing

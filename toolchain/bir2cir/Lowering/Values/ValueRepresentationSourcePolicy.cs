@@ -64,7 +64,7 @@ sealed class ValueRepresentationSourcePolicy
     internal TypeNode AliasFace(TypeNode type) => type switch {
         TypeNode.Fqn f when Bindings.ContainsKey(f.Name) =>
             BirTypeLowering.PhysicalHead(f.Name, Aliases[f.Name], f.Args?.Select(AliasFace).ToArray()),
-        TypeNode.Fqn f => new TypeNode.Fqn(f.Name, f.Args?.Select(AliasFace).ToArray()),
+        TypeNode.Fqn f => f with { Args = f.Args?.Select(AliasFace).ToArray() },
         TypeNode.Array a => new TypeNode.Array(AliasFace(a.Elem), a.Rank, a.SzArray),
         TypeNode.Nullable n => new TypeNode.Nullable(AliasFace(n.Of)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(AliasFace(o.Of)),
@@ -130,6 +130,9 @@ sealed class ValueRepresentationSourcePolicy
         };
         var before = root.ToDom();
         var policy = new ValueRepresentationSourcePolicy(new[] { root }, null, false);
+        var exact = new TypeNode.Fqn("Imported.Generic", [sibling with { Assembly = "SiblingLibrary" }]) { KotlinAssembly = "Library" };
+        if (policy.AliasFace(exact) != exact)
+            throw new InvalidOperationException("A type without a value-binding change lost its selected declaration");
         var array = new TypeNode.Array(union);
         var wrapped = new TypeNode.Nullable(new TypeNode.Oblivious(new TypeNode.Projection("out", array)));
         if (!policy.HasClassifier(union) || !policy.HasClassifier(wrapped)

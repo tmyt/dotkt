@@ -142,8 +142,8 @@ static partial class ClrMemberResolution
                     var shape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(descriptor.TypeParams.Value,
                         Array.Empty<TypeNode>(), refs.WitnessConstraintKey);
                     candidates = candidates.Where(candidate => {
-                        var declared = candidate.Method.GetGenericArguments()
-                            .Select(gp => ReferenceMetadataReader.GenericParamDeclaration(gp, native: !refs.HasDotKtOwner(iface.Name))).ToArray();
+                        var declared = candidate.Method.GetGenericArguments().Select(gp => refs.HasDotKtOwner(iface.Name)
+                            ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp) : refs.SelectedNativeTypeParameter(gp)).ToArray();
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
                             refs.WitnessConstraintKey) == shape;
                     }).ToList();

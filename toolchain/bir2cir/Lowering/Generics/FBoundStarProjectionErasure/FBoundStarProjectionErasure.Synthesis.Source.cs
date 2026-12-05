@@ -172,9 +172,8 @@ static partial class FBoundStarProjectionErasure
         if (type is not TypeNode.Fqn named) return;
         TypeNode.Fqn inherited;
         if (concrete && !ContainsStarOrTypeVariable(named)) inherited = named;
-        else if (context.Owners.TryGetValue(named.Name, out var ancestor)) inherited = new(ancestor.ErasedName);
-        else if (context.References.TryExistentialPhysicalOwner(named.Name, out var physical)) inherited = new(physical);
-        else return;
+        else if (!context.Projection.TryExistentialCarrier(named, out inherited)
+            && !(named.Assembly != null && context.References.TryReferenceExistentialCarrier(named, out inherited))) return;
         if (!target.Contains(inherited)) target.Add(BirGraphValue.CopyType(inherited));
     }
 

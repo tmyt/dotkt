@@ -3,6 +3,11 @@ namespace ScopeCase;
 public interface IValue { int Read(); }
 public class Slot<T> { }
 public class Node : Slot<string> { }
+public abstract class NodeSource { public abstract Node Current { get; } }
+public interface IBound { }
+public interface IConstrained { string Read<T>() where T : IBound; }
+public sealed class BoundValue : IBound { }
+public delegate Node Transform(Node value);
 public delegate int Callback(int value);
 public enum Mode { Default = 42 }
 
@@ -11,6 +16,13 @@ public static class Factory
     public static int Field = 42;
     public static Node Make() => new();
     public static int Invoke(Callback callback) => callback(41);
+    public static bool Verify(NodeSource source, Transform transform, IConstrained constrained)
+    {
+        var node = source.Current;
+        if (node is null || !ReferenceEquals(node, transform(node))) return false;
+        try { _ = constrained.Read<BoundValue>(); return false; }
+        catch (System.InvalidOperationException error) { return error.Message == "selected override"; }
+    }
     public static int ReadMode(Mode mode = Mode.Default) => (int)mode;
     public static bool IsNodeType(object type) => ReferenceEquals(typeof(Node), type);
     public static bool IsNodeAttribute(object declaring, string method) =>

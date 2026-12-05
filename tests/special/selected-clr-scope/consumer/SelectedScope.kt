@@ -3,8 +3,12 @@ package scope.consumer
 import ScopeCase.Factory
 import ScopeCase.Authored
 import ScopeCase.IValue
+import ScopeCase.IBound
+import ScopeCase.IConstrained
 import ScopeCase.Node
+import ScopeCase.NodeSource
 import ScopeCase.Slot
+import ScopeCase.Transform
 import ScopeCase.increment
 import ScopeCase.authored
 import ScopeCase.readDefault
@@ -16,6 +20,16 @@ class Inherited : Node(), IValue {
 }
 
 class GenericInherited : Slot<String>()
+
+class Source : NodeSource() {
+    override val Current: Node get() = Node()
+}
+
+class Constrained : IConstrained {
+    override fun <T : IBound> Read(): Nothing = error("selected override")
+}
+
+fun wrapFunction(f: (Node) -> Node): Transform = Transform(f)
 
 class AuthoredInherited : Authored<String>("override") {
     override fun read(): String = "derived"
@@ -40,6 +54,7 @@ fun main() {
     val construct = Factory::Make
     check(nodeTypeTest(construct()) && nodeTypeTest(Node()))
     check(Factory.Invoke { it + 1 } == 42)
+    check(Factory.Verify(Source(), wrapFunction { it }, Constrained()))
     check(Factory.ReadMode() == 42)
     check(Factory.Field == 42)
     Factory.Field = 7

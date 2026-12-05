@@ -21,6 +21,7 @@ with open(sys.argv[2], encoding="utf-8") as stream:
     root = json.load(stream)
 decoded_types = type_payloads(producer["types"], sys.argv[3])
 storage = {"t": "fqn", "name": "System.Array"}
+referenced_storage = {**storage, "assembly": "System.Runtime"}
 base_name = "roundtrip.protectedgenericowner.ReferencedProtectedGenericOwnerBase`2"
 calls = [node for node in objects(root) if node.get("k") == "callInstance"
          and node.get("ownerType", {}).get("name") == base_name]
@@ -28,11 +29,11 @@ assert Counter(call["method"] for call in calls) == Counter({"snapshot": 2, "ope
 assert Counter(tuple(arg["name"] for arg in call["ownerType"]["args"]) for call in calls) == Counter({
     ("System.String", "System.String"): 2, ("System.Int32", "object"): 1})
 for call in calls:
-    assert call["sig"] == [storage] and call["ret"] == storage and len(call["args"]) == 1
+    assert call["sig"] == [referenced_storage] and call["ret"] == storage and len(call["args"]) == 1
     assert call["virtual"] == (call["method"] == "openSnapshot")
     assert call["memberRef"] == {"kind": "method", "assembly": "RoundtripProducer",
         "declaringType": call["ownerType"], "name": call["method"], "genericArity": 0,
-        "returnType": storage, "callingConvention": "instance", "parameterTypes": [storage]}
+        "returnType": referenced_storage, "callingConvention": "instance", "parameterTypes": [referenced_storage]}
     concrete = {"t": "array", "elem": call["ownerType"]["args"][1]}
     assert any(node.get("k") == "cast" and node.get("type") == concrete and result_value(node["e"]) is call
                for node in objects(root))
@@ -65,7 +66,7 @@ selected, = [node for node in objects(root) if node.get("k") == "callInstance"
 assert selected["sig"] == [storage] and selected["ret"] == slot["ret"]
 assert selected["memberRef"]["assembly"] == "RoundtripProducer"
 assert selected["memberRef"]["declaringType"] == {"t": "fqn", "name": carrier["name"]}
-assert selected["memberRef"]["parameterTypes"] == [storage]
+assert selected["memberRef"]["parameterTypes"] == [referenced_storage]
 assert selected["memberRef"]["returnType"] == slot["ret"]
 assert any(node.get("k") == "cast" and node.get("type") == {"t": "array", "elem": {"t": "fqn", "name": "System.String"}}
            and result_value(node["e"]) is selected for node in objects(root))

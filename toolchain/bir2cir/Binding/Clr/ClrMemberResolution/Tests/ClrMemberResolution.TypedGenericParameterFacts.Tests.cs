@@ -65,9 +65,12 @@ static partial class ClrMemberResolution
             var searchSignature = search.GetParameters().Select(parameter => ClrDeclarationMatching.RefTypeOf(refs, null, parameter.ParameterType)).ToArray();
             var searchFacts = SelectedMethodTypeParametersInPhysicalFrame(null, new TypeNode.Fqn("System.MemoryExtensions"),
                 search.Name, 2, false, searchSignature, refs);
+            var comparableDefinition = typeof(IComparable<>);
             Require(searchFacts.Length == 2 && searchFacts[1].Constraints.Value.Any(type => type is TypeNode.Fqn {
-                    Name: "System.IComparable", Args: [TypeNode.Tv { Scope: "method", I: 0 }],
-                }), "selected native constraints lost their recursive method declaration frame");
+                    Args: [TypeNode.Tv { Scope: "method", I: 0 }],
+                } bound && bound.Name == comparableDefinition.FullName
+                    && bound.Assembly == refs.LinkAssemblyName(comparableDefinition.Assembly.GetName().Name)),
+                "selected native constraints lost their exact TypeDef or recursive method declaration frame");
             for (var index = 0; index < searchFacts.Length; index++)
                 Require(searchFacts[index].SpecialConstraints.OrEmpty().Contains("allowsRefStruct")
                     == ((search.GetGenericArguments()[index].GenericParameterAttributes & GenericParameterAttributes.AllowByRefLike) != 0),

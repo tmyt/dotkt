@@ -2517,12 +2517,13 @@ static class ReferenceMetadataReader
         return native || node == null ? node : NormalizeNestedNames(node);
     }
 
-    internal static BirTypeParameter GenericParamDeclaration(Type gp, bool native)
+    internal static BirTypeParameter GenericParamDeclaration(Type gp, bool native, Func<Type, TypeNode> projectConstraint = null)
     {
         var declaration = new BirTypeParameter { Name = gp.Name };
         var constraints = new List<TypeNode>();
         foreach (var constraint in gp.GetGenericParameterConstraints())
-            if (GenericConstraintType(constraint, native) is { } node) constraints.Add(node);
+            if ((projectConstraint == null ? GenericConstraintType(constraint, native) : projectConstraint(constraint)) is { } node)
+                constraints.Add(node);
         if (constraints.Count != 0) declaration.Constraints = constraints.ToArray();
 
         var special = new List<string>();

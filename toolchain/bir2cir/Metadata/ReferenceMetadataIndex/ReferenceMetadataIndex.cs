@@ -4565,17 +4565,33 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
-        TypeNode[] parameters)
+        TypeNode[] parameters) => SelectNativePropertyOverride(open, owner, member, role, parameters, out _);
+
+    internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
+        TypeNode[] parameters, out PropertyInfo property)
     {
+        property = null;
         // The value passed to a setter does not select a different property.
         // Select the readable Kotlin property's getter by its index parameters,
         // then take the requested MethodSemantics association of that very row.
         var indexes = role == "set" ? parameters[..^1] : parameters;
-        if (!TrySelectedOverrideDeclarationByShape(owner.Name, member, "get", 0, indexes, owner.Args ?? [],
-            KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(null, owner.Args ?? []), false, out var selected,
-            false, null)) return null;
+        int token;
+        if (owner.Assembly != null)
+        {
+            if (!TryMembersByBirOwner(owner, out var members)) return null;
+            var matches = MatchingPropertyAccessors(members, member, "get", indexes.Length, 0, indexes, owner.Args ?? []);
+            if (matches.Count != 1) return null;
+            token = matches[0].MetadataToken;
+        }
+        else
+        {
+            if (!TrySelectedOverrideDeclarationByShape(owner.Name, member, "get", 0, indexes, owner.Args ?? [],
+                KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(null, owner.Args ?? []), false, out var selected,
+                false, null)) return null;
+            token = selected.MetadataToken;
+        }
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        var property = open.GetProperties(flags).SingleOrDefault(p => p.GetGetMethod(true)?.MetadataToken == selected.MetadataToken);
+        property = open.GetProperties(flags).SingleOrDefault(p => p.GetGetMethod(true)?.MetadataToken == token);
         var method = role == "set" ? property?.GetSetMethod(true) : property?.GetGetMethod(true);
         return method is { IsVirtual: true, IsFinal: false } && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly)
             ? method : null;

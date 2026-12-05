@@ -3,6 +3,8 @@ namespace ScopeCase;
 internal interface IValue { int Read(); }
 internal class Slot<T> { }
 internal class Node : Slot<string> { }
+internal abstract class NodeSource { public abstract Node Current { get; } }
+internal interface IBound { }
 internal delegate int Callback(int value);
 internal enum Mode { Default = -1 }
 // Match both the ordinary and nullable-representation slots of Authored's emitted TypeDef.

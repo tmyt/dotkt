@@ -33,14 +33,19 @@ if lane == "basic":
         "InheritedCarrierIndirect$star": [base, named],
     }
 elif lane == "consumer":
-    named = fqn("inheritedcarrier.NameContract`1", "System.String")
-    base = fqn("inheritedcarrier.GenericBase$star")
+    def imported(name, *args):
+        return {**fqn(name, *args), "assembly": "RoundtripProducer"}
+
+    named = imported("inheritedcarrier.NameContract`1", "System.String")
+    base = imported("inheritedcarrier.GenericBase$star")
+    unit = imported("inheritedcarrier.UnitContract`1", "kotlin.Unit")
+    unit["args"][0]["assembly"] = "DotKt.Stdlib"
     required = {
-        "ReferencedCarrierTask$star": [fqn("inheritedcarrier.RunnableContract"), named],
+        "ReferencedCarrierTask$star": [imported("inheritedcarrier.RunnableContract"), named],
         "ReferencedCarrierRedeclared$star": [named],
         "ReferencedCarrierDirect$star": [base, named],
         "ReferencedCarrierIndirect$star": [base, named],
-        "ReferencedCarrierUnit$star": [fqn("inheritedcarrier.UnitContract`1", "kotlin.Unit")],
+        "ReferencedCarrierUnit$star": [unit],
     }
 elif lane == "interop":
     required = {"ClrInheritedCarrierTask$star": [
@@ -58,6 +63,9 @@ for name, contracts in required.items():
     assert len(keys) == len(set(keys)), (name, "duplicate InterfaceImpl", interfaces)
     for contract in contracts:
         assert interfaces.count(contract) == 1, (name, contract, interfaces)
+        if "assembly" in contract:
+            unscoped = {key: value for key, value in contract.items() if key != "assembly"}
+            assert unscoped not in interfaces, (name, "duplicate unscoped InterfaceImpl", interfaces)
     assert not any(node.get("t") in ("tv", "star") or node.get("name") in ("void", "System.Void")
                    for node in nodes(interfaces)), (name, interfaces)
 print(f"{lane}: inherited carrier contracts are exact and unique")

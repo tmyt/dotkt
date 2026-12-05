@@ -119,10 +119,11 @@ static partial class ClrMemberResolution
         var invoke = owner.GetMethod("Invoke");
         if (invoke == null) return null;
         var args = named.Args ?? Array.Empty<TypeNode>();
-        var ret = invoke.ReturnType.FullName == "System.Void"
-            ? new TypeNode.Fqn("void") : SubstOwnerParams(bindingReferences, invoke.ReturnType, args);
+        var signature = bindingReferences.LinkMethodSignature(invoke, required: true);
+        TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, args, []);
+        var ret = Close(signature.Return);
         return new TypeNode.Fn(false, ret,
-            invoke.GetParameters().Select(p => SubstOwnerParams(bindingReferences, p.ParameterType, args)).ToArray(), null, family);
+            signature.Parameters.Select(Close).ToArray(), null, family);
     }
 
     static TypeNode DelegateSlotCore(TypeNode type) => type switch {
@@ -240,7 +241,8 @@ static partial class ClrMemberResolution
         if (invoke.Count != 1)
             throw new InvalidOperationException(
                 $"bir2cir: the delegate '{slot.Name}' has {invoke.Count} Invoke declarations, not one");
-        return SubstOwnerParams(bindingReferences, invoke[0].ReturnType, slot.Args ?? Array.Empty<TypeNode>());
+        return CloseDelegateArgumentSlot(bindingReferences.LinkMethodSignature(invoke[0], required: true).Return,
+            slot.Args ?? [], []);
     }
 
     const string UnitFqn = "kotlin.Unit";

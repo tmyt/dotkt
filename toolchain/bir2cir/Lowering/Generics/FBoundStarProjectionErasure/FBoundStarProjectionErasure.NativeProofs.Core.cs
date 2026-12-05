@@ -53,8 +53,13 @@ static partial class FBoundStarProjectionErasure
         Type ProofType(TypeNode.Fqn bound) => references.ResolveForeignProjectionType(bound)
             ?? references.ResolveRefType(bound);
 
-        TypeNode.Fqn NativeIdentity(TypeNode.Fqn bound) => new(ProofType(bound).FullName,
-            bound.Args?.Select(BirGraphValue.CopyType).ToArray());
+        TypeNode.Fqn NativeIdentity(TypeNode.Fqn bound)
+        {
+            var definition = ProofType(bound);
+            return new TypeNode.Fqn(definition.FullName, bound.Args?.Select(BirGraphValue.CopyType).ToArray()) {
+                Assembly = references.IsCoreSignaturePrimitive(definition) ? null : references.LinkAssemblyName(definition.Assembly.GetName().Name),
+            };
+        }
 
         IEnumerable<TypeNode.Fqn> NativeAncestors(TypeNode.Fqn bound)
         {
@@ -88,7 +93,8 @@ static partial class FBoundStarProjectionErasure
                 is not (NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable)) return false;
             if (!rows.TryGetValue(declaration, out var slots)) rows[declaration] = slots = new();
             if (!slots.TryGetValue(index, out var constraints)) slots[index] = constraints = new();
-            if (constraints.Contains(bound)) return false;
+            var identity = references.WitnessConstraintKey(bound);
+            if (constraints.Any(previous => references.WitnessConstraintKey(previous) == identity)) return false;
             constraints.Add(BirGraphValue.CopyType(bound));
             return true;
         }
@@ -139,7 +145,7 @@ static partial class FBoundStarProjectionErasure
                     || OwnerConstrainedMethodLowering.HasConstructedDependency(bound,
                         typeDeclaration ? "type" : "method", index, frame, references) && (ownsClassifier || !typeDeclaration)) continue;
                 var alias = references.ResolveForeignProjectionType(bound);
-                var existing = alias == null ? bound : new TypeNode.Fqn(alias.FullName, alias.IsGenericTypeDefinition ? bound.Args : null);
+                var existing = alias == null ? bound : NativeIdentity(bound) with { Args = alias.IsGenericTypeDefinition ? bound.Args : null };
                 if (SupertypeGraph.Reaches(existing, target, sourceSupertypes, references)) return true;
             }
             return false;
