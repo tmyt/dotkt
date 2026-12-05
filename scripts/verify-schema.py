@@ -543,11 +543,13 @@ class V:
                 self.err(f, path, f"type {t!r} missing required field {r!r}")
         if t == "fqn" and "assembly" in o and (not isinstance(o["assembly"], str) or not o["assembly"]):
             self.err(f, path, "fqn.assembly must be a non-empty reference scope")
+        # These trees are retained Kotlin metadata, not CLR linking slots.
+        source_suspend_type = bool({"suspendFnType", "retSuspendFnType"}.intersection(path.split("/")))
         if "kotlinAssembly" in o:
             if (t != "fqn" or not isinstance(o["kotlinAssembly"], str)
                     or not o["kotlinAssembly"].strip() or "assembly" in o):
                 self.err(f, path, "fqn.kotlinAssembly must be a non-empty Kotlin declaration scope, without assembly")
-            if f.endswith(".cir.json") or in_member_ref(path):
+            if (f.endswith(".cir.json") and not source_suspend_type) or in_member_ref(path):
                 self.err(f, path, "Kotlin declaration scope must be resolved before physical linking")
         if "classifier" in o:
             classifier = o["classifier"]
@@ -584,7 +586,7 @@ class V:
                 self.err(f, path, "fn.clr is CIR-only and must not appear in kotc BIR")
             # suspendFnType is pre-erasure Kotlin metadata carried for [KotlinSuspendFunctionType];
             # it is not a CLR value/delegate slot and intentionally keeps the pure Kotlin fn shape.
-            if f.endswith(".cir.json") and clr is None and "SuspendFnType" not in path and "suspendFnType" not in path:
+            if f.endswith(".cir.json") and clr is None and not source_suspend_type:
                 self.err(f, path, "ilemit-facing CIR fn is missing required fn.clr delegate family")
         if t == "array" and "rank" in o:
             # A stated rank names the GENERAL array; the vector omits it. Rank 1 is meaningful here — it is

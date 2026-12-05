@@ -1006,6 +1006,8 @@ In BIR, a selected native declaration carries its reference scope in
 path is a separate fact: it does not identify which library supplied the
 declaration. The Kotlin origin must survive substitution and inheritance
 projection but does not select an ABI or appear in a physical CIR slot.
+Retained `suspendFnType` and `retSuspendFnType` describe Kotlin source
+signatures for re-import, not CLR linking operands, and keep that origin.
 bir2cir selects the physical representation and declaring owner, then
 writes its link scope to `fqn.assembly`. Selecting a distinct alias or
 carrier uses that declaration's scope, not the originating classifier's by
