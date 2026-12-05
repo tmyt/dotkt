@@ -136,6 +136,13 @@ static partial class SuspendColdLowering
             if (node == null || node is IBirExecutablePayload) return;
             TypeNode Rebind(TypeNode type) => TypedExecutableFrames.RewriteType(type,
                 variable => variable.Scope == "method" ? new TypeNode.Tv("type", ownerArity + variable.I) : null);
+            if (node is BirMemberReference reference)
+            {
+                // The declaring application belongs to the caller. The open
+                // parameter and return signatures belong to the linked member.
+                if (reference.DeclaringType.HasValue) reference.DeclaringType = Rebind(reference.DeclaringType.Value);
+                return;
+            }
             if (node is BirNewSuspendLambda { _suspendDeclarationTypeArgs.HasValue: true } lambda)
             {
                 if (lambda.TypeArgs.HasValue) lambda.TypeArgs = lambda.TypeArgs.Value.Select(Rebind).ToArray();
