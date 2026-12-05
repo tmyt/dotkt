@@ -1,5 +1,7 @@
 package callableScope
 
+// Use a distinct file facade while keeping the same Kotlin declaration names.
+
 internal class Twin {
     fun value(): Int = 22
 }
