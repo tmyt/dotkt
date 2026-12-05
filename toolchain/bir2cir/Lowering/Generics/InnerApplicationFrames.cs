@@ -117,6 +117,11 @@ sealed class InnerApplicationFrames
         var selected = selectedOwner == null ? declarations.AsEnumerable()
             : new[] { new KeyValuePair<string, NullableRepresentationFrame>(selectedOwner, declarations[selectedOwner]) };
         return selected.ToDictionary(pair => pair.Key, pair => {
+            // An unambiguous imported inner frame still has its own producer. Its outer need not be
+            // unambiguous in the aggregate view; project through the catalog that declared the inner.
+            if (selectedReference == null && !_locals.ContainsKey(pair.Key)
+                && _references?.UnscopedInnerFrameCatalog(pair.Key, pair.Value) is { } catalog)
+                return Project(catalog.NullableFrames, retainPhysicalOrder, pair.Key, catalog)[pair.Key];
             var order = Order(pair.Key, pair.Value);
             return pair.Value.ForApplication(order.Sources, retainPhysicalOrder
                 ? Enumerable.Range(0, pair.Value.PhysicalArity).ToArray() : order.Physical);

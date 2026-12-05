@@ -38,7 +38,19 @@ class StaticNest {
 }
 
 class FrameTwin<T : Any>(val value: T?) {
+    inner class Unused
+
     fun setFirst(items: Array<T>, next: T) {
         items[0] = next
+    }
+}
+
+class PlainFrame<T> {
+    inline fun run(block: () -> Int): Int = block()
+}
+
+class NestedFrameTwin<T : Any>(val outer: T) {
+    inner class Child<U>(val inner: U) {
+        fun read(): Pair<T, U> = outer to inner
     }
 }

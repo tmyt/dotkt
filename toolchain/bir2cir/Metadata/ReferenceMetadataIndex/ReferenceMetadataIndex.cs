@@ -998,7 +998,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 _ownerTypeParamDeclarations[kv.Key] = kv.Value == null ? null
                     : Array.AsReadOnly(CloneReferencedTypeParameters(kv.Value));
             foreach (var kv in asm.DotKt.NullableFrames)
-                AddUnscopedFrame(_ownerNullableFrames, ambiguousFrames, kv);
+            {
+                if (!AddUnscopedFrame(_ownerNullableFrames, ambiguousFrames, kv))
+                    _unscopedInnerFrameCatalogs.Remove(kv.Key);
+                else if (asm.DotKt.InnerSemanticOwner.ContainsKey(StripGenericArity(DottedFqn(kv.Key))))
+                    _unscopedInnerFrameCatalogs.Add(kv.Key, asm.DotKt);
+            }
             foreach (var owner in asm.DotKt.PublicParameterlessConstructibleOwners)
                 _publicParameterlessConstructibleOwners.Add(owner);
             foreach (var owner in asm.DotKt.PublicParameterlessConstructiblePhysicalOwners)

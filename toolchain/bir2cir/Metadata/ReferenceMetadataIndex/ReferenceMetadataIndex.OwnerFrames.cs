@@ -6,13 +6,21 @@ sealed partial class ReferenceMetadataIndex
 {
     // Retain the producer's catalog. The unscoped maps supply only names
     // with a unique owner; their entries cannot satisfy a selected scope.
-    static void AddUnscopedFrame(Dictionary<string, NullableRepresentationFrame> unscoped,
+    static bool AddUnscopedFrame(Dictionary<string, NullableRepresentationFrame> unscoped,
         HashSet<string> ambiguous, KeyValuePair<string, NullableRepresentationFrame> entry)
     {
-        if (ambiguous.Contains(entry.Key) || unscoped.TryAdd(entry.Key, entry.Value)) return;
+        if (ambiguous.Contains(entry.Key)) return false;
+        if (unscoped.TryAdd(entry.Key, entry.Value)) return true;
         unscoped.Remove(entry.Key);
         ambiguous.Add(entry.Key);
+        return false;
     }
+
+    readonly Dictionary<string, ReferenceDotKtMetadata> _unscopedInnerFrameCatalogs = new(StringComparer.Ordinal);
+
+    internal ReferenceDotKtMetadata UnscopedInnerFrameCatalog(string name, NullableRepresentationFrame frame) =>
+        _unscopedInnerFrameCatalogs.TryGetValue(name, out var catalog)
+            && ReferenceEquals(frame, catalog.NullableFrames.GetValueOrDefault(name)) ? catalog : null;
 
     ReferenceDotKtMetadata ScopedOwnerMetadata(string assembly)
     {
@@ -46,6 +54,37 @@ sealed partial class ReferenceMetadataIndex
         if (!metadata.InnerSemanticOwner.ContainsKey(key)) return frame;
         return new InnerApplicationFrames(Array.Empty<BirFileDeclaration>(), this)
             .Project(declarations, retainPhysicalOrder, owner.Name, metadata)[owner.Name];
+    }
+
+    internal NullableRepresentationFrame SelectedOrdinaryOwnerFrame(TypeNode.Fqn owner) =>
+        owner.KotlinAssembly is { } scope && ScopedOwnerMetadata(scope) is { } metadata
+            && metadata.PhysicalTypeShapes.TryGetValue(owner.Name, out var shape)
+            ? new NullableRepresentationFrame(shape.TypeParamCount, Array.Empty<int>()) : null;
+
+    internal TypeNode[] SelectedNullableGenericConstructorSlots(TypeNode.Fqn owner, string identity)
+    {
+        var selected = SelectedReferenceConstructor(owner, identity);
+        var physical = LinkMethodSignature(selected, required: true).Parameters;
+        if (OwnerRepresentationFrame(owner) != null) return physical.Select(Canonical).ToArray();
+        return selected.GetParameters().Select((parameter, index) =>
+            DeclaredSlot(ReferenceMetadataReader.SlotFacts(parameter)?.Erased, physical[index]).Node).ToArray();
+    }
+
+    internal bool TryInnerCapturedOwner(TypeNode.Fqn owner, out int count, out TypeNode.Fqn enclosing)
+    {
+        count = 0;
+        enclosing = null;
+        if (owner.Assembly != null) return false; // an exact CLR TypeSpec is already in declaration order
+        var name = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(owner.Name));
+        var scope = owner.KotlinAssembly;
+        var catalog = scope == null ? null : ScopedOwnerMetadata(scope);
+        var counts = scope == null ? _innerCapturedCount : catalog?.InnerCapturedCount;
+        var parents = scope == null ? _innerSemanticOwner : catalog?.InnerSemanticOwner;
+        if (counts?.TryGetValue(name, out count) != true) return false;
+        if (parents?.TryGetValue(name, out var parent) != true)
+            throw new InvalidOperationException($"Referenced Kotlin inner type '{owner.Name}' has no semantic owner fact");
+        enclosing = new TypeNode.Fqn(parent) { KotlinAssembly = scope };
+        return true;
     }
 
     NullableRepresentationFrame SourceHierarchyFrame(TypeNode.Fqn owner) =>

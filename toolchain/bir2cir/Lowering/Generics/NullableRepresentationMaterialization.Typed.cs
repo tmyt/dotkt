@@ -90,7 +90,8 @@ static partial class NullableRepresentationMaterialization
             if (!declarations.ContainsKey(id) && references.TryDeclarationIdentity(id, out _, out var owner, out _, out _))
             {
                 var selectedOwner = references.SelectedReferenceMemberOwner(id) ?? new TypeNode.Fqn(owner);
-                declarations[id] = SelectedMapping(selectedOwner, Lookup(selectedOwner) ?? empty, frame);
+                var ownerFrame = Lookup(selectedOwner) ?? references.SelectedOrdinaryOwnerFrame(selectedOwner) ?? empty;
+                declarations[id] = SelectedMapping(selectedOwner, ownerFrame, frame);
             }
         var constructors = new Dictionary<BirGraphValue, NullableRepresentationTypes>(ReferenceEqualityComparer.Instance);
         foreach (var owner in demands)
@@ -116,7 +117,8 @@ static partial class NullableRepresentationMaterialization
                 && references.TryDeclarationIdentity(referencedId, out _, out var referencedOwner, out _, out _))
             {
                 var target = references.SelectedReferenceMemberOwner(referencedId) ?? new TypeNode.Fqn(referencedOwner);
-                return SelectedMapping(target, Lookup(target), references.NullableMethodFrame(referencedId));
+                var targetFrame = Lookup(target) ?? references.SelectedOrdinaryOwnerFrame(target);
+                return SelectedMapping(target, targetFrame, references.NullableMethodFrame(referencedId));
             }
             if (use is BirNew && ownerType is TypeNode.Fqn constructed && references != null
                 && references.OwnerRepresentationFrame(constructed, constructor: true) is { } constructionFrame)

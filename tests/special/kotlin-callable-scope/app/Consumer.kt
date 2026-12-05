@@ -5,6 +5,8 @@ import callableScope.GenericTwin
 import callableScope.StaticNest
 import callableScope.StaticTwin
 import callableScope.FrameTwin
+import callableScope.NestedFrameTwin
+import callableScope.PlainFrame
 import callableScope.representationA
 import callableScope.representationB
 import callableScope.storageFrameValue
@@ -45,4 +47,7 @@ fun main() {
     val values = arrayOf(0)
     frame.setFirst(values, 42)
     check(frame.value == 41 && values[0] == 42 && storageFrameValue() == 43)
+    check(PlainFrame<String>().run { 44 } == 44)
+    val nested: NestedFrameTwin<String>.Child<Int> = NestedFrameTwin("producer-a").Child(45)
+    check(nested.read() == ("producer-a" to 45))
 }

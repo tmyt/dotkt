@@ -36,3 +36,11 @@ internal class FieldTwin<T>(@ClrField val value: T)
 internal class FrameTwin<T : Any>(val value: T)
 
 fun storageFrameValue(): Int = FrameTwin(43).value
+
+internal class NestedFrameTwin<T : Any>(val outer: T) {
+    inner class Child<U>(val inner: U)
+
+    fun setFirst(items: Array<T>, next: T) {
+        items[0] = next
+    }
+}
