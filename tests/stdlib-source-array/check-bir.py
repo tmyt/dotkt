@@ -20,6 +20,7 @@ def fqn(name):
 root = Path(sys.argv[1])
 probe = json.loads((root / "SourceArrayProbe.bir.json").read_text())
 methods = {method["name"]: method for method in probe["methods"] if method["name"] != "chooseArray"}
+native_array = {**fqn("System.Array"), "assembly": "System.Runtime"}
 families = ["Byte", "Short", "Int", "Long", "Float", "Double", "Char", "Boolean",
             "UByte", "UShort", "UInt", "ULong", "Generic"]
 for family in families:
@@ -28,21 +29,21 @@ for family in families:
              and node.get("method") == "consumeNativeArray"]
     assert len(calls) == 1, family
     call = calls[0]
-    assert call["memberSignature"] == [fqn("System.Array")], family
-    assert call["memberReturnType"] == method["ret"] == fqn("System.Array"), family
+    assert call["memberSignature"] == [native_array], family
+    assert call["memberReturnType"] == method["ret"] == native_array, family
     assert call["args"][0]["k"] == "local", f"unexpected argument conversion: {family}"
 
-for name, expected in [("sourceArrayOverload", "System.Array"), ("sourceObjectOverload", "kotlin.Any")]:
+for name, expected in [("sourceArrayOverload", native_array), ("sourceObjectOverload", fqn("kotlin.Any"))]:
     calls = [node for node in nodes(methods[name]["body"]) if node.get("method") == "chooseArray"]
-    assert len(calls) == 1 and calls[0]["memberSignature"] == [fqn(expected)], name
+    assert len(calls) == 1 and calls[0]["memberSignature"] == [expected], name
 
 native = [node for node in nodes(methods["sourceArrayNativeLength"]["body"])
           if node.get("k") == "callInstance" and node.get("method") == "Length"]
-assert len(native) == 1 and native[0]["ownerType"] == fqn("System.Array"), native
-assert native[0]["recv"]["type"] == fqn("System.Array"), native
+assert len(native) == 1 and native[0]["ownerType"] == native_array, native
+assert native[0]["recv"]["type"] == native_array, native
 bound = [node for node in nodes(methods["sourceArrayBound"]["body"]) if node.get("method") == "boundedArray"]
 assert len(bound) == 1 and bound[0]["typeArgs"] == [fqn("kotlin.CharArray")], bound
-assert bound[0]["memberMethodTypeParams"][0]["constraints"] == [fqn("System.Array")], bound
+assert bound[0]["memberMethodTypeParams"][0]["constraints"] == [native_array], bound
 
 expected = {"kotlin.Array"} | {"kotlin." + family + "Array" for family in families if family != "Generic"}
 found = set()

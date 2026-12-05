@@ -9,7 +9,7 @@
 # erasure as `Pair<object, String>`, while the call site (which kotc emitted with `A` already substituted) says the
 # result is `Int?`. Pair's declaration-site variance now projects the receiver to its existential interface;
 # the referenced physical getter returns object, and the use-site nullable result still needs explicit projection.
-+"ownerType":{"t":"fqn","name":"kotlin.Pair$star"}
++"ownerType":{"t":"fqn","name":"kotlin.Pair$star","assembly":"DotKt.Stdlib"}
 ?any(.[] | .. | objects; ir_matches({"method":"get_first","sig":[],"ret":{"t":"fqn","name":"System.Object"}}))
 # The value still reaches its declared `Int?` slot, and it reaches it through an explicit narrowing — ilemit's
 # `unbox.any` — rather than as a silently mistyped stack slot.
