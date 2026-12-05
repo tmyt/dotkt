@@ -44,8 +44,8 @@ static partial class ClrMemberResolution
         // A generated nested companion's CIR token deliberately omits CLR generic-arity punctuation, including the
         // outer owner's backtick. Its validated companion association is the authority for the exact reflected
         // TypeDef spelling; use that association before the ordinary flat-name arity probe.
-        if (refs.TryCompanionMetadataCarrier(ownerFqn.Name, out _))
-            return refs.ResolveCompanionMetadataCarrier(ownerFqn.Name, ownerFqn.Args?.Length ?? 0);
+        if (refs.TryCompanionMetadataCarrier(ownerFqn, out var carrier))
+            return refs.ResolveSelectedType(carrier);
         // A NESTED-generic reflection name already carries backtick arity + `+` separators (`Outer`1+Nested`, the
         // ConfigureAwait awaiter) — resolve it VERBATIM; BareOwnerFqn/StripGenericArity would truncate at the first
         // backtick and lose the nested type. (Its `args` instantiate the OUTER; a member whose sig has no outer type-var

@@ -74,7 +74,109 @@ sealed partial class ReferenceMetadataIndex
         AssemblyAndFacadeMarkerIdentity(semantic);
         MemberMetadataReadback();
         TypeMetadataReadback();
+        ScopedCarrierRelations();
+        ScopedSelectedMethodSignature();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
+    }
+
+    static void ScopedCarrierRelations()
+    {
+        using var index = Build([typeof(object).Assembly.Location]);
+        const string semantic = "CarrierProbe.Widget.<companion:Companion>";
+        index._companionPhysicalOwnerBySemanticType.Add("First", semantic, "CarrierProbe.Widget+$Companion");
+        index._companionPhysicalOwnerBySemanticType.Add("Second", semantic, "Different.Widget$Companion");
+        var source = new TypeNode.Fqn(semantic);
+        if (index.TryCompanionPhysicalOwner(source, out _)
+            || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "First" }, out var first)
+            || !index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "Second" }, out var second)
+            || first != new TypeNode.Fqn("CarrierProbe.Widget+$Companion") { KotlinAssembly = "First" }
+            || second != new TypeNode.Fqn("Different.Widget$Companion") { KotlinAssembly = "Second" }
+            || index.TryCompanionPhysicalOwner(source with { KotlinAssembly = "Unrelated" }, out _))
+            throw new InvalidOperationException("A companion relation escaped its declaring assembly");
+
+        const string unique = "CarrierProbe.Unique";
+        const string uniqueSemantic = unique + ".<companion:Named>";
+        const string physical = unique + "+$Named";
+        const string staticCarrier = unique + "$dotkt_statics";
+        var selected = new TypeNode.Fqn(physical) { KotlinAssembly = "First" };
+        index._companionPhysicalOwnerBySemanticType.Add("First", uniqueSemantic, physical);
+        index._companionSemanticTypeByPhysicalOwner.Add("First", unique + ".$Named", uniqueSemantic);
+        index._companionSourceNameByPhysicalOwner.Add("First", unique, "Named");
+        index._companionCarrierByPhysicalOwner.Add("First", unique, physical);
+        index._genericStaticCarrierBySemanticOwner.Add("First", unique, staticCarrier);
+        if (!index.TryCompanionPhysicalOwner(new TypeNode.Fqn(uniqueSemantic), out var direct) || direct != selected
+            || !index.TryCompanionMetadataCarrier(new TypeNode.Fqn(physical), out var projected) || projected != selected
+            || !index.TryCompanionAccessor(new TypeNode.Fqn(unique), "Named", out var accessor) || accessor != selected
+            || !index.TryGenericStaticCarrier(new TypeNode.Fqn(unique), out var statics)
+            || statics != new TypeNode.Fqn(staticCarrier) { KotlinAssembly = "First" })
+            throw new InvalidOperationException("A representation lookup discarded the selected metadata producer");
+
+        index.SetLocalEmittedTypes(new HashSet<string> { unique });
+        if (index.TryCompanionAccessor(new TypeNode.Fqn(unique), "Named", out _)
+            || !index.TryCompanionAccessor(new TypeNode.Fqn(unique) { KotlinAssembly = "First" }, "Named", out var imported)
+            || imported != selected)
+            throw new InvalidOperationException("A local namesake changed the origin of a companion accessor");
+
+        // The emitted name can be identical in two DLLs. The association must
+        // still identify the MethodDef signature's own companion, also in a nested slot.
+        index._companionPhysicalOwnerBySemanticType.Add("Second", uniqueSemantic, physical);
+        index._companionSemanticTypeByPhysicalOwner.Add("Second", unique + ".$Named", uniqueSemantic);
+        var firstSource = new TypeNode.Fqn(uniqueSemantic) { KotlinAssembly = "First" };
+        var secondSource = firstSource with { KotlinAssembly = "Second" };
+        var firstPhysical = new TypeNode.Fqn(physical) { Assembly = "First" };
+        var secondPhysical = firstPhysical with { Assembly = "Second" };
+        static TypeNode Nested(TypeNode inner) => new TypeNode.Array(inner);
+        if (!index.SemanticDeclarationDescribesCall(firstSource, firstPhysical)
+            || !index.SemanticDeclarationDescribesCall(Nested(firstSource), Nested(firstPhysical))
+            || index.SemanticDeclarationDescribesCall(firstSource, secondSource)
+            || index.SemanticDeclarationDescribesCall(Nested(firstPhysical), Nested(secondPhysical))
+            || index.SemanticDeclarationDescribesCall(firstSource, secondPhysical))
+            throw new InvalidOperationException("Signature validation confused same-named companion declarations from different DLLs");
+    }
+
+    static void ScopedSelectedMethodSignature()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-selected-signature-");
+        string Emit(string name, bool addMethods)
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+            var module = assembly.DefineDynamicModule(name);
+            var argument = module.DefineType("CarrierSignature.Argument", TypeAttributes.Public).CreateType();
+            if (addMethods)
+            {
+                var owner = module.DefineType("CarrierSignature.Owner", TypeAttributes.Public);
+                foreach (var parameter in new[] { argument.MakeArrayType(), typeof(string) })
+                    owner.DefineMethod("Select", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [parameter])
+                        .GetILGenerator().Emit(OpCodes.Ret);
+                owner.CreateType();
+            }
+            var path = Path.Combine(directory.FullName, name + ".dll");
+            assembly.Save(path);
+            return path;
+        }
+        try
+        {
+            const string first = "CarrierSignatureFirst", second = "CarrierSignatureSecond";
+            using var index = Build([typeof(object).Assembly.Location, Emit(first, true), Emit(second, false)]);
+            var owner = index.ResolveRefTypeIn("CarrierSignature.Owner", first);
+            var selected = owner.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Single(method => method.GetParameters()[0].ParameterType.IsArray);
+            TypeNode Parameter(string scope) => new TypeNode.Array(new TypeNode.Fqn("CarrierSignature.Argument") { Assembly = scope });
+            const string id = "selected-signature";
+            var binding = new MemberBinding(owner.FullName, selected.Name, 1, null, false, true,
+                MetadataToken: selected.MetadataToken, DeclarationId: id, DeclarationSourceName: selected.Name,
+                DeclarationSemanticParams: [Parameter(first)]) {
+                DeclaringReference = new(first, owner.FullName, owner.Module.ModuleVersionId),
+            };
+            index._declarationById.Add(id, binding);
+            index._declarationFamilyCounts.Add(DeclarationFamilyOf(binding), 2);
+
+            bool Accepts(string scope) => index.TryDeclarationIdentityMethod(null, id, 0, true,
+                [Parameter(scope)], owner, null, out _, out _, out _, out _);
+            if (!Accepts(first) || Accepts(second))
+                throw new InvalidOperationException("Selected MethodDef validation lost the array element's declaring assembly");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,

@@ -445,9 +445,10 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	is IrGetObjectValue -> if (node.symbol.owner.isCompanion) {
 		val companion = node.symbol.owner
 		val owner = companion.parent as IrClass
-		kotc.bir.BirCompanionValue(TypeNode.Fqn(typeName(owner)), TypeNode.Fqn(typeName(companion)), companion.name.asString())
+		companionValueType(owner, companion)
 	} else
-		kotc.bir.BirStaticFieldGet(ownerType = TypeNode.Fqn(clrExternalOwner(node.symbol.owner) ?: typeName(node.symbol.owner)), name = "INSTANCE")
+		kotc.bir.BirStaticFieldGet(ownerType = importedTypeHead(node.symbol.owner)
+			?: TypeNode.Fqn(typeName(node.symbol.owner)), name = "INSTANCE")
 	is IrBlock -> blockExpr(node)
 	is IrComposite -> containerValue(node)
 	is IrGetField -> {

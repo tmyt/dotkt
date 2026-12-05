@@ -7677,7 +7677,7 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode[]> field6 = default;
         OptionalField<IBirStatement[]> field7 = default;
         OptionalField<TypeNode> field8 = default;
-        OptionalField<string> field9 = default;
+        OptionalField<TypeNode> field9 = default;
         OptionalField<string> field10 = default;
         OptionalField<string> field11 = default;
         OptionalField<string> field12 = default;
@@ -7729,7 +7729,7 @@ internal static partial class BirGraphJson
                     break;
                 case "externalCompanionOwner":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
                 case "companionCaptureOwner":
                     Seen(ref seen, 1UL << 10);

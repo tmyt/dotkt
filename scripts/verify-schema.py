@@ -278,9 +278,7 @@ STR_OK = {
                                                  # payload for [KotlinInline]/[KotlinSuspendFunctionType] and the nested
                                                  # NullableAttribute(byte[]) form; ilemit's ConstArgValue decodes it to a
                                                  # real byte[] fixed argument. An opaque payload, NOT a type slot.
-    "companionCaptureOwner", "externalCompanionOwner", # #275: temporary semantic companion association keys for
-                                                # lifted/suspend callable-reference captures. Declaration/carrier
-                                                # identities, not value-type slots; consumed before CIR.
+    "companionCaptureOwner", # Temporary local association key, not a type slot; consumed before CIR.
     # OWNER-FQN owner slots (§2.2.1 — a type IDENTITY used as a resolution key) are ALL structured `{t:fqn}` nodes now
     # (#48 fully realized): `owner` (callStatic AND callInline.owner/callee), `ownerType`
     # (callInstance/field/setField/staticField, incl. the top-level-file-class + interop-extension owners kotc formerly

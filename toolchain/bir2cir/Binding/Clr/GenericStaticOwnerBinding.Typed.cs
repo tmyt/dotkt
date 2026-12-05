@@ -124,10 +124,10 @@ static partial class GenericStaticOwnerBinding
         {
             switch (node) {
                 case BirEventGet value when value.Static.OrDefault():
-                    if (SelectCarrier(value.Type.OrDefault(), value.Tag, local, genericOwners, refs) is string owner) value.Type = new TypeNode.Fqn(owner);
+                    if (SelectCarrier(value.Type.OrDefault(), value.Tag, local, genericOwners, refs) is { } owner) value.Type = owner;
                     break;
                 case BirEventRaise value when value.Static.OrDefault():
-                    if (SelectCarrier(value.Type.OrDefault(), value.Tag, local, genericOwners, refs) is string raiser) value.Type = new TypeNode.Fqn(raiser);
+                    if (SelectCarrier(value.Type.OrDefault(), value.Tag, local, genericOwners, refs) is { } raiser) value.Type = raiser;
                     break;
             }
             node.VisitChildren(Walk);

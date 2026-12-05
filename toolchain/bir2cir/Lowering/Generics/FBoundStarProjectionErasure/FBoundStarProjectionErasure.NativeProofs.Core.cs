@@ -139,8 +139,8 @@ static partial class FBoundStarProjectionErasure
             var frame = Frame(declaration);
             foreach (var bound in parameters[index].OfType<TypeNode.Fqn>())
             {
-                var ownsClassifier = definitions.TryGetValue(bound.Name, out var local) && SourceGeneric(local)
-                    || references.TryExistentialPhysicalOwner(bound.Name, out _);
+                var ownsClassifier = bound.DeclarationAssembly == null && definitions.TryGetValue(bound.Name, out var local) && SourceGeneric(local)
+                    || references.TryReferenceExistentialCarrier(bound, out _);
                 if (ContainsUseSiteProjection(bound) || !typeDeclaration && ContainsOwnerTv(bound)
                     || OwnerConstrainedMethodLowering.HasConstructedDependency(bound,
                         typeDeclaration ? "type" : "method", index, frame, references) && (ownsClassifier || !typeDeclaration)) continue;

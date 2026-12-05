@@ -71,7 +71,7 @@ static partial class ClrMemberResolution
         // from its full descriptor. It cannot replace a frontend-selected slot.
         var plan = new ReferencedCallPlan(ClearIdentity: property, PropertySelected: property,
             PropertyName: propertyName, PropertyKind: propertyKind, PhysicalName: name, SetVirtual: setVirtual);
-        if (!refs.TryResolveStaticMemberSignature(owner.Name, name, call.MethodArity, isStatic, signature,
+        if (!refs.TryResolveStaticMemberSignature(owner, name, call.MethodArity, isStatic, signature,
             owner.Args ?? Array.Empty<TypeNode>(), out var physicalSignature, out var declaration, out var declaringOwner))
             return plan;
         return plan with { Signature = physicalSignature,

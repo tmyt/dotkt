@@ -13,26 +13,24 @@ static partial class GenericStaticOwnerBinding
     const string CarrierInitMarker = "dotkt$initialized";
     const string OwnerInitTrigger = "dotkt$staticInit";
 
-    static string SelectCarrier(TypeNode type, string kind, IReadOnlyDictionary<string, string> local,
+    static TypeNode.Fqn SelectCarrier(TypeNode type, string kind, IReadOnlyDictionary<string, string> local,
         IReadOnlySet<string> localGenericOwners, ReferenceMetadataIndex refs)
     {
         // A constructed owner already states an exact CLR frame; only the
         // receiverless Kotlin static surface selects a non-generic carrier.
         if (type is not TypeNode.Fqn owner || owner.Args is { Length: > 0 }) return null;
+        if (owner.DeclarationAssembly != null)
+            return refs.TryGenericStaticCarrier(owner, out var selected) ? selected : null;
         var bare = owner.Name;
-        if (!local.TryGetValue(bare, out var carrier) && !refs.TryGenericStaticCarrier(bare, out carrier))
-        {
-            if (!local.Values.Contains(bare, StringComparer.Ordinal) && !refs.IsGenericStaticCarrier(bare))
-            {
-                // Native event owners are closed later by NetInteropBinding.
-                if (kind is "clrEventGet" or "clrEventRaise" && !localGenericOwners.Contains(bare) && !refs.HasDotKtOwner(bare)) return null;
-                if (owner.Args == null && (localGenericOwners.Contains(bare) || refs.OwnerArity(bare) > 0))
-                    throw new InvalidOperationException($"static access to generic owner '{bare}' has no constructed type or explicit non-generic carrier");
-                return null;
-            }
-            carrier = bare;
-        }
-        return carrier;
+        if (local.TryGetValue(bare, out var carrier)) return new TypeNode.Fqn(carrier);
+        if (local.Values.Contains(bare, StringComparer.Ordinal)) return owner;
+        if (!localGenericOwners.Contains(bare) && (refs.TryGenericStaticCarrier(owner, out var referenced)
+            || refs.TryDeclaredGenericStaticCarrier(owner, out referenced))) return referenced;
+        // Native event owners are closed later by NetInteropBinding.
+        if (kind is "clrEventGet" or "clrEventRaise" && !localGenericOwners.Contains(bare) && !refs.HasDotKtOwner(bare)) return null;
+        if (owner.Args == null && (localGenericOwners.Contains(bare) || refs.OwnerArity(bare) > 0))
+            throw new InvalidOperationException($"static access to generic owner '{bare}' has no constructed type or explicit non-generic carrier");
+        return null;
     }
 
 }

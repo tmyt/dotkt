@@ -160,19 +160,20 @@ static class CompanionRepresentationLoweringTests
                 new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = bound },
                 new BirExpressionStatement { Expr = direct }, new BirExpressionStatement { Expr = suspend } } } } };
         CompanionRepresentationLowering.BindUses(root, local, refs, bindExternal: true);
+        var selectedCarrier = new TypeNode.Fqn(physical) { KotlinAssembly = "companion" };
         bool Singleton(IBirExpression expression) => expression is BirStaticFieldGet load
-            && load.OwnerType.OrDefault() == new TypeNode.Fqn(physical) && load.Sty.OrDefault() == new TypeNode.Fqn(physical)
+            && load.OwnerType.OrDefault() == selectedCarrier && load.Sty.OrDefault() == selectedCarrier
             && load.Name.OrDefault() == "$INSTANCE";
-        if (!Singleton(accessor.Expr.Value) || call.OwnerType.Value != new TypeNode.Fqn(physical)
+        if (!Singleton(accessor.Expr.Value) || call.OwnerType.Value != selectedCarrier
             || !call.CompanionCall.Value || call.DeclarationId.Value != "ref-selected"
             || call.Recv.Value is not BirLocal { Name.Value: "sharedReceiver" }
-            || bound.OwnerType.Value != new TypeNode.Fqn(physical) || bound.CalleeOwner.Value != new TypeNode.Fqn(physical)
-            || !bound.CompanionCall.Value || !Singleton(direct.Recv.Value) || direct.OwnerType.Value != new TypeNode.Fqn(physical)
-            || !Singleton(forwarder.Recv.Value) || forwarder.OwnerType.Value != new TypeNode.Fqn(physical)
-            || suspend.CompanionCaptureOwner.IsPresent || descriptor.Type.Value != new TypeNode.Fqn(physical)
-            || captured.Sty.Value != new TypeNode.Fqn(physical) || !Singleton(suspend.CapValues.Value[1]!)
+            || bound.OwnerType.Value != selectedCarrier || bound.CalleeOwner.Value != selectedCarrier
+            || !bound.CompanionCall.Value || !Singleton(direct.Recv.Value) || direct.OwnerType.Value != selectedCarrier
+            || !Singleton(forwarder.Recv.Value) || forwarder.OwnerType.Value != selectedCarrier
+            || suspend.CompanionCaptureOwner.IsPresent || descriptor.Type.Value != selectedCarrier
+            || captured.Sty.Value != selectedCarrier || !Singleton(suspend.CapValues.Value[1]!)
             || suspend.CapValues.Value[2] != null || !nullField.Type.IsNull || absentField.Type.IsPresent
-            || field.Type.Value is not TypeNode.Nullable { Of: TypeNode.Fqn { Name: physical, Args.Length: 1 } rewritten }
+            || field.Type.Value is not TypeNode.Nullable { Of: TypeNode.Fqn { Name: physical, KotlinAssembly: "companion", Args.Length: 1 } rewritten }
             || rewritten.Args[0] != new TypeNode.Fqn("Ref.Argument"))
             throw new InvalidOperationException("Typed external companion binding lost exact reference associations or capture/value facts");
         var stable = root.DeepClone();

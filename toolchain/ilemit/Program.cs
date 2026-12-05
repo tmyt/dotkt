@@ -294,8 +294,4 @@ sealed partial class Emitter
     // still reports `!!0` (and throws pre-bake) — needed so value args to `object`/concrete params get boxed.
     readonly bool _stdlibAssembly;
 
-    // Whether the current FindReflectedMethodBySig owner is a CONSTRUCTED generic type — set per-lookup, read by the
-    // `gp:` structural case (a `gp:T` token matches a concrete arg when the owner instantiation already bound it).
-    bool _sigConstructedOwner;
-
 }

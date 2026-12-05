@@ -46,10 +46,10 @@ static partial class ConstrainedTypeParameterReceiverBinding
         ValueTypeOracle isValue, ReferenceMetadataIndex refs, IReadOnlyDictionary<string, string> localExistentialOwners)
     {
         TypeNode.Fqn Allocated(TypeNode.Fqn selected) =>
-            localExistentialOwners != null && localExistentialOwners.TryGetValue(selected.Name, out var carrier)
+            selected.DeclarationAssembly == null && localExistentialOwners != null && localExistentialOwners.TryGetValue(selected.Name, out var carrier)
                 ? new TypeNode.Fqn(carrier)
-                : refs?.TryExistentialPhysicalOwner(selected.Name, out var referenced) == true
-                    ? new TypeNode.Fqn(referenced) : null;
+                : refs?.TryReferenceExistentialCarrier(selected, out var referenced) == true
+                    ? referenced : null;
         bool AllocatedConstraint(TypeNode.Tv variable, TypeNode.Fqn selected) =>
             Allocated(selected) is { } physical && ConstraintAt(variable, physical.Name, owner, method, out _) != null;
         var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
