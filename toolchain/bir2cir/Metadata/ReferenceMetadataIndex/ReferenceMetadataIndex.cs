@@ -1,6 +1,5 @@
 using static ReferenceMetadataReader;
 using System.Reflection;
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Collections.Immutable;
 using DotKt.Bir;
@@ -4028,8 +4027,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Resolve the declaration signature of an already-attributed referenced static call while its frontend Kotlin
     // descriptor is still available. That descriptor can differ from the metadata declaration at an intentional
     // erasure seam (`generateSequence(seed: T?, next: (T)->T?)` reflects as `T, Func<T,object>`). Method generic arity
-    // + parameter count normally identify one overload; when several remain, accept an exact/ABI-equivalent semantic
-    // shape only. Identical duplicate declarations collapse to one structural shape. No first-pick is performed.
+    // + parameter count restrict the search. The descriptor must match in the declaration frame or the constructed
+    // owner frame, and repeated views of one MethodDef do not create additional candidates.
     public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
         IReadOnlyList<TypeNode> callSignature, out TypeNode[] declarationSignature) =>
         TryResolveStaticMemberSignature(ownerFqn, name, methodArity, isStatic, callSignature, null,
@@ -4089,28 +4088,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Instance as well as static: a call on a referenced Kotlin owner — every method on an `object`, reached
         // through its INSTANCE — is as external as a static one, and the receiver rides the node's `recv` rather
         // than the signature, so the two searches differ only in which members they look at.
-        var candidates = owner.GetMethods(BindingFlags.Public | BindingFlags.NonPublic
-                | BindingFlags.Static | BindingFlags.Instance)
+        List<(MethodInfo method, TypeNode[] ps)> Candidates(IEnumerable<MethodInfo> methods) => methods
             .Where(m => m.IsStatic == isStatic && m.Name == name && m.GetGenericArguments().Length == methodArity
                 && m.GetParameters().Length == callSignature.Count
                 && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly))
-            .Select(m => (method: m, ps: m.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray()))
+            .Select(m => (method: m, ps: m.GetParameters().Select(p => SelectedDeclarationTypeNode(p.ParameterType, this)).ToArray()))
             .Where(c => c.ps.All(p => p != null))
             .ToList();
+        const BindingFlags memberFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        var candidates = Candidates(owner.GetMethods(memberFlags));
         // A member the owner reaches through an interface it implements is declared on that interface, not on the
         // owner — ArrayDeque<T> states addLast itself but Add, Insert, RemoveAt and set_Item come from IList<T>.
         // The reference is to the declaring type either way, so when the owner answers for nothing, ask the
         // interfaces it implements. Only when the owner itself has no candidate, so an owner-declared member is
         // never displaced by an interface one.
         if (candidates.Count == 0)
-            candidates = owner.GetInterfaces()
-                .SelectMany(i => i.GetMethods(BindingFlags.Public | BindingFlags.Instance))
-                .Where(m => m.IsStatic == isStatic && m.Name == name && m.GetGenericArguments().Length == methodArity
-                    && m.GetParameters().Length == callSignature.Count
-                    && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly))
-                .Select(m => (method: m, ps: m.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray()))
-                .Where(c => c.ps.All(p => p != null))
-                .ToList();
+            candidates = Candidates(owner.GetInterfaces().SelectMany(i => i.GetMethods(BindingFlags.Public | BindingFlags.Instance)));
         // The call may already have been renamed to its PHYSICAL spelling while the reference surface still
         // describes the Kotlin one — ArrayDeque implements MutableList<T> there and has no Add at all, though the
         // assembly that ships it does. When the reference surface knows the owner but not the member, ask the
@@ -4119,14 +4112,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && shipped != owner)
         {
             owner = shipped;
-            candidates = shipped.GetMethods(BindingFlags.Public | BindingFlags.NonPublic
-                    | BindingFlags.Static | BindingFlags.Instance)
-                .Where(m => m.IsStatic == isStatic && m.Name == name && m.GetGenericArguments().Length == methodArity
-                    && m.GetParameters().Length == callSignature.Count
-                    && (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly))
-                .Select(m => (method: m, ps: m.GetParameters().Select(p => DeclarationTypeNode(p.ParameterType)).ToArray()))
-                .Where(c => c.ps.All(p => p != null))
-                .ToList();
+            candidates = Candidates(shipped.GetMethods(memberFlags));
         }
         if (candidates.Count == 0)
             return false;
@@ -4150,102 +4136,58 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return true;
         }
 
-        TypeNode[] ConstructedParameters((MethodInfo method, TypeNode[] ps) candidate) =>
+        TypeNode[] ConstructedParameters(TypeNode[] parameters) =>
             ownerTypeArguments == null
-                ? candidate.ps
-                : candidate.ps.Select(type => SupertypeGraph.SubstOwnerTvs(type, ownerTypeArguments)).ToArray();
+                ? parameters
+                : parameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, ownerTypeArguments)).ToArray();
         // Depending on which frontend/reference path produced the call, its vector can remain in the declaration
         // frame (`type#0`) or already be closed by the constructed owner (`String`). Both exactly describe the same
         // MethodDef. Preserve declaration-frame lookup when it already selects a candidate; only close the owner
         // frame when that lookup answers for nothing. Combining both result sets can make different overloads look
         // equally applicable even though the incoming vector unambiguously uses the declaration frame.
-        var exact = candidates.Where(c => c.ps.SequenceEqual(callSignature)).ToList();
-        if (exact.Count == 0)
-            exact = candidates.Where(c => ConstructedParameters(c).SequenceEqual(callSignature)).ToList();
-        var compatible = exact;
-        if (compatible.Count == 0)
-            compatible = candidates.Where(c => c.ps
-                .Select((p, i) => DeclarationDescribesCall(p, callSignature[i])).All(x => x)).ToList();
-        if (compatible.Count == 0)
-            compatible = candidates.Where(c => ConstructedParameters(c)
-                .Select((p, i) => DeclarationDescribesCall(p, callSignature[i])).All(x => x)).ToList();
-        var source = compatible.Count > 0 ? compatible : candidates;
+        bool DescribesCall(TypeNode[] parameters) => parameters.Select((parameter, i) =>
+            DeclarationDescribesCallCore(parameter, callSignature[i], true, CompatibleDeclarationScopes)).All(match => match);
+        // A generated edge can already state a physical signature, including modifiers that the
+        // reflection value types do not express. Compare the actual metadata slot before its Kotlin view.
+        var keys = callSignature.Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this)).ToArray();
+        bool HasPhysicalSignature(TypeNode[] parameters) => parameters != null && parameters
+            .Select(parameter => ClrMemberResolution.SelectedPhysicalSlotKey(parameter, this)).SequenceEqual(keys);
+        TypeNode[] MetadataParameters(MethodInfo method)
+        {
+            var parameters = LinkMethodSignature(method, required: true).Parameters;
+            if (method.DeclaringType is not { IsConstructedGenericType: true } declaredOn) return parameters;
+            var arguments = declaredOn.GetGenericArguments().Select(argument => SelectedDeclarationTypeNode(argument, this)).ToArray();
+            return parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, arguments)).ToArray();
+        }
+        var physical = candidates.Select(candidate => (Candidate: candidate, Parameters: MetadataParameters(candidate.method))).ToArray();
+        var source = physical.Where(c => HasPhysicalSignature(c.Parameters)).Select(c => c.Candidate).ToList();
+        if (source.Count == 0)
+            source = candidates.Where(c => c.ps.SequenceEqual(callSignature)).ToList();
+        if (source.Count == 0 && ownerTypeArguments != null)
+            source = physical.Where(c => c.Parameters != null && HasPhysicalSignature(ConstructedParameters(c.Parameters)))
+                .Select(c => c.Candidate).ToList();
+        if (source.Count == 0)
+            source = candidates.Where(c => ConstructedParameters(c.ps).SequenceEqual(callSignature)).ToList();
+        if (source.Count == 0)
+            source = candidates.Where(c => DescribesCall(c.ps)).ToList();
+        if (source.Count == 0)
+            source = candidates.Where(c => DescribesCall(ConstructedParameters(c.ps))).ToList();
         // Type.GetMethods includes inherited declarations.  When this exact owner declares a matching member, normal
         // CLR member lookup selects that declaration (including a `new` forwarding slot) rather than treating the
         // hidden base member as a second overload.  Keep inherited candidates only when the stated owner has no
         // matching declaration of its own.  This choice is based on metadata ownership, not source names or order.
         var declaredHere = source.Where(c => c.method.DeclaringType == owner).ToList();
         if (declaredHere.Count > 0) source = declaredHere;
-        // Declarations that are the SAME MEMBER collapse to one — the duplicate expect/actual rows a merged
-        // stdlib produces. Sameness is judged on the physical metadata identity, not on the rendered parameter
-        // vector: that vector strips generic arity, flattens `+` nesting, drops array rank and knows nothing of
-        // custom modifiers, so grouping by it would merge declarations that ARE different members and then
-        // hand one of them over as an exact identity. Two distinct members still refuse, which is the point.
-        var shapes = source
-            .GroupBy(c => c.method.DeclaringType?.FullName + "|" + MetadataSignatureKey(c.method), StringComparer.Ordinal)
-            .Select(g => g.First())
-            .ToList();
-        if (shapes.Count != 1)
+        // Reflection can expose the same MethodDef more than once. Its constructed declaring Type matters too:
+        // IFoo<A>.Read and IFoo<B>.Read are different slots even when the two closed signatures look alike.
+        var matches = source.DistinctBy(c => (c.method.Module, c.method.MetadataToken, c.method.DeclaringType))
+            .Take(2).ToArray();
+        if (matches.Length != 1)
             return false;
-        declarationSignature = shapes[0].ps;
-        declaration = shapes[0].method;
+        declarationSignature = matches[0].ps;
+        declaration = matches[0].method;
         declaringOwner = owner;
         return true;
-    }
-
-    // A member's physical signature as metadata states it: the parameter and return types by their own names,
-    // with by-ref, pointer, array rank and custom modifiers intact. Used to decide whether two declarations are
-    // one member; the document's rendered vector cannot answer that because it is lossy in exactly those places.
-    static string MetadataSignatureKey(MethodInfo method)
-    {
-        var sb = new StringBuilder();
-        // The calling convention is part of the signature: a vararg member is not the fixed-arity one beside it.
-        sb.Append(method.Name).Append('`').Append(method.GetGenericArguments().Length)
-          .Append('[').Append(method.CallingConvention).Append("](");
-        foreach (var p in method.GetParameters())
-        {
-            AppendMetadataSlot(sb, p.ParameterType, p.GetRequiredCustomModifiers(), p.GetOptionalCustomModifiers());
-            sb.Append(',');
-        }
-        sb.Append("):");
-        // The RETURN carries modifiers too — `ref readonly` is modreq(InAttribute) there and nowhere else — so
-        // omitting them merges a member with the one it differs from only in that.
-        var ret = method.ReturnParameter;
-        AppendMetadataSlot(sb, method.ReturnType,
-            ret?.GetRequiredCustomModifiers() ?? Type.EmptyTypes,
-            ret?.GetOptionalCustomModifiers() ?? Type.EmptyTypes);
-        return sb.ToString();
-    }
-
-    static void AppendMetadataSlot(StringBuilder sb, Type t, Type[] required, Type[] optional)
-    {
-        AppendMetadataType(sb, t);
-        foreach (var m in required) sb.Append(" modreq(").Append(m.FullName).Append(')');
-        foreach (var m in optional) sb.Append(" modopt(").Append(m.FullName).Append(')');
-    }
-
-    static void AppendMetadataType(StringBuilder sb, Type t)
-    {
-        if (t == null) { sb.Append("<null>"); return; }
-        if (t.IsByRef) { AppendMetadataType(sb, t.GetElementType()); sb.Append('&'); return; }
-        if (t.IsPointer) { AppendMetadataType(sb, t.GetElementType()); sb.Append('*'); return; }
-        if (t.IsArray)
-        {
-            AppendMetadataType(sb, t.GetElementType());
-            int rank; try { rank = t.GetArrayRank(); } catch { rank = 1; }
-            bool sz; try { sz = t.IsSZArray; } catch { sz = rank == 1; }
-            // `T[]` and `T[*]` are different types at the same rank, so the key has to say which.
-            sb.Append(sz ? "[]" : "[*" + rank + "]");
-            return;
-        }
-        if (t.IsGenericParameter) { sb.Append(t.DeclaringMethod != null ? "!!" : "!").Append(t.GenericParameterPosition); return; }
-        sb.Append(t.FullName ?? t.Name);
-        if (t.IsGenericType && !t.IsGenericTypeDefinition)
-        {
-            sb.Append('<');
-            foreach (var a in t.GetGenericArguments()) { AppendMetadataType(sb, a); sb.Append(','); }
-            sb.Append('>');
-        }
     }
 
     // BIR's resolved Kotlin descriptor can retain semantic nullability that the metadata-only ref declaration has
@@ -5774,6 +5716,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static void SelfTest()
     {
         CarrierScanSelfTest();
+        ScopedGeneratedMethodLookupSelfTest();
         SelectedSourceConstraintShapeSelfTest();
         NativePropertyAssociationSelfTest();
         SelectedReflectedDeclaringOwnerSelfTest();
