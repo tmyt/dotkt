@@ -1807,6 +1807,8 @@ sealed partial class TypedCirProjection
 
     internal CirConstructorDefinition ProjectCirConstructorDefinition(BirConstructorDefinition value)
     {
+        if (value.ConstructorDeclarationId.IsPresent)
+            throw new InvalidOperationException("Unconsumed lowering fact on BirConstructorDefinition");
         return new CirConstructorDefinition
         {
             Owner = ProjectOptional(value.Owner, item => item, allowNull: false),

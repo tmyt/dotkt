@@ -188,10 +188,14 @@ static partial class FBoundStarProjectionErasure
         if (signature.Any(type => type == null) || !ConstructionHasHiddenWitnessSource(owner, state, signature)) return node;
         var result = state.Projection.Rewrite(owner);
         if (result is TypeNode.Fqn projected && projected.Name == owner.Name) return node;
-        if (signature.Any(ContainsManagedReference)) throw new NotSupportedException(
+        NotSupportedException UnsupportedArgument() => new(
             $"bir2cir: projected constructor `{owner.Name}` has a ref/out or pointer parameter; "
-            + "the object[] reflection ABI cannot preserve managed-reference aliasing");
+            + "the object[] reflection ABI cannot carry it");
+        if (signature.Any(ContainsManagedReference)) throw UnsupportedArgument();
         var locals = state.Demand.Preparation.Bindings.SourceDefinitions.Keys.ToHashSet(StringComparer.Ordinal);
+        var definition = ProjectedConstructorDefinition(construction, owner, state, locals);
+        if (definition.MemberRef.OrDefault()?.ParameterTypes.Any(ContainsManagedReference) == true)
+            throw UnsupportedArgument();
         var systemType = new TypeNode.Fqn("System.Type");
         var constructorType = new TypeNode.Fqn("System.Reflection.ConstructorInfo");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
@@ -200,7 +204,7 @@ static partial class FBoundStarProjectionErasure
             Sig = new TypeNode[] { constructorType, new TypeNode.Array(systemType), new TypeNode.Array(any) },
             Ret = any,
             Args = new IBirExpression[] {
-                ProjectedConstructorDefinition(construction, owner, state, locals),
+                definition,
                 new BirNewArray { Elem = systemType, Elems = owner.Args.Select((argument, index) => (IBirExpression)new BirClassReference {
                     Type = ProjectedConstructionFallback(SharedProjectedClassWitness(owner, index, state)
                         ?? argument, state.References, locals),

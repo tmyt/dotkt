@@ -429,7 +429,8 @@ static partial class FBoundStarProjectionErasure
 
     static bool ContainsManagedReference(TypeNode type) => type switch
     {
-        TypeNode.ByRef or TypeNode.Ptr => true,
+        TypeNode.ByRef or TypeNode.Ptr or TypeNode.FnPtr => true,
+        TypeNode.Fqn { Name: BirTypeLowering.PointerIntrinsicFqn or FunctionPointerVocabulary.Pointer } => true,
         TypeNode.Mod modifier => ContainsManagedReference(modifier.M)
             || ContainsManagedReference(modifier.Of),
         TypeNode.Projection projection => ContainsManagedReference(projection.Of),

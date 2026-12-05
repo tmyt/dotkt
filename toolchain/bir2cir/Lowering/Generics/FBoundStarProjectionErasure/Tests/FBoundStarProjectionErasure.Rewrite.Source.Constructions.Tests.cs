@@ -130,6 +130,18 @@ static partial class FBoundStarProjectionErasure
             var nestedBinding = context.Bindings.GetCapturedSource(nested);
             foreach (var owner in context.Owners.Values.Where(owner => owner.Needed)) SynthesizeSource(owner, context);
             var state = new SourceRewriteState(context, (_, _) => null);
+            foreach (var unsupported in new TypeNode[] {
+                new TypeNode.ByRef(text), new TypeNode.Ptr(text), new TypeNode.FnPtr(0, 0, 0, unit, []),
+                new TypeNode.Fqn(BirTypeLowering.PointerIntrinsicFqn, [text]),
+                new TypeNode.Fqn(FunctionPointerVocabulary.Pointer),
+            })
+            {
+                var refused = false;
+                try { _ = LowerProjectedConstructionSource(construction with { MemberSignature = new[] { unsupported } }, state); }
+                catch (NotSupportedException error) when (error.Message.Contains("object[] reflection ABI", StringComparison.Ordinal))
+                { refused = true; }
+                Require(refused, "projected constructor reflection accepted an unboxable argument");
+            }
             var replacement = LowerProjectedConstructionSource(construction, state);
             ((BirExpressionStatement)caller.Body.Value[0]).Expr = OptionalField<IBirExpression>.Of((IBirExpression)replacement);
             var invocation = replacement is BirCast cast ? (BirCallStatic)cast.E.Value : (BirCallStatic)replacement;
@@ -142,6 +154,12 @@ static partial class FBoundStarProjectionErasure
                 && ForeignStarProjectionBinding.UsedRuntimeFallback,
                 "projected construction lost selected declaration, fallback types or actual runtime operands");
             var token = (BirConstructorDefinition)invocation.Args.Value[0];
+            var prematureProjection = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(refBuild: true));
+            var refusedUnbound = false;
+            try { _ = prematureProjection.ProjectCirConstructorDefinition(token); }
+            catch (InvalidOperationException error) when (error.Message.Contains("Unconsumed lowering fact", StringComparison.Ordinal))
+            { refusedUnbound = true; }
+            Require(refusedUnbound, "CIR projection discarded an unresolved constructor declaration identity");
             ClrMemberResolution.ResolveLocalConstructors(new HashSet<string> { holder.Name.Value }, references, new[] { root });
             Require(!token.ConstructorDeclarationId.IsPresent && token.LocalCtorIndex.Value == 1,
                 "projected construction did not bind to the selected local constructor ordinal");
