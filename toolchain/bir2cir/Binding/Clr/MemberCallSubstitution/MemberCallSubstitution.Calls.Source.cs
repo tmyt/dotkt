@@ -510,8 +510,13 @@ static partial class MemberCallSubstitution
         var plan = PlanRule3Helper(refs, owner, member, node.DeclarationId.OrDefault(), instance, node.Receiver.HasValue,
             arguments.Length, node.Sig.OrDefault(), node.TypeArgs.OrDefault(), knownReturn, projectedReturn,
             _localDeclarationIds, _representations);
-        return new BirCallStatic {
-            Owner = CopyCallType(plan.Owner), Method = plan.Method, Args = operands.ToArray(),
+        return RenderRule3HelperCall(plan, operands.ToArray(), refs);
+    }
+
+    internal static BirCallStatic RenderRule3HelperCall(Rule3HelperPlan plan, IBirExpression[] operands, ReferenceMetadataIndex refs)
+    {
+        var call = new BirCallStatic {
+            Owner = CopyCallType(plan.Owner), Method = plan.Method, Args = operands,
             MemberRef = plan.MemberRef == null ? default : OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(plan.MemberRef)),
             DeclarationId = plan.DeclarationId == null ? default : OptionalField<string>.Of(plan.DeclarationId),
             TypeArgs = plan.TypeArgs == null ? default : OptionalField<TypeNode[]>.Of(plan.TypeArgs.Select(CopyCallType).ToArray()),
@@ -521,6 +526,17 @@ static partial class MemberCallSubstitution
             Ret = plan.Return == null ? default : OptionalField<TypeNode>.Of(CopyCallType(plan.Return)),
             ProjectedHelperReceiver = plan.ProjectedHelperReceiver is int index ? OptionalField<int>.Of(index) : default,
         };
+        if (plan.PhysicalHelper is { } helper)
+        {
+            // Match the final reference writer's handoff, but consume the MethodDef we already selected.
+            ClrMemberResolution.MarkFunctionParameters(call, plan.Signature);
+            // Source argument adaptation still needs the selected Kotlin slots
+            // (including nullability). MemberRef already owns the CLR signature.
+            call._resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(helper, call.TypeArgs.OrEmpty().Length);
+            ClrMemberResolution.StampNativeDelegateArgumentTargets(null, refs, operands, call.TypeArgs.OrEmpty(), helper, []);
+            call.DotktDeclarationIdentityBound = true;
+        }
+        return call;
     }
 
     static BirGraphValue ClrPropNode(SourceCall node, TypeNode owner, string property, int access, string member,
