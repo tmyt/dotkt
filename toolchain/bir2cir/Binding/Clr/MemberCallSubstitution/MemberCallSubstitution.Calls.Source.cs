@@ -530,7 +530,8 @@ static partial class MemberCallSubstitution
         {
             // Match the final reference writer's handoff, but consume the MethodDef we already selected.
             ClrMemberResolution.MarkFunctionParameters(call, plan.Signature);
-            call.Sig = plan.MemberRef.ParameterTypes.Select(CopyCallType).ToArray();
+            // Source argument adaptation still needs the selected Kotlin slots
+            // (including nullability). MemberRef already owns the CLR signature.
             call._resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(helper, call.TypeArgs.OrEmpty().Length);
             ClrMemberResolution.StampNativeDelegateArgumentTargets(null, refs, operands, call.TypeArgs.OrEmpty(), helper, []);
             call.DotktDeclarationIdentityBound = true;
