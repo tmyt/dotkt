@@ -22,6 +22,11 @@ if (args is ["--identities", var referenceList])
     ResolverProbe.CheckIdentities(File.ReadAllLines(referenceList));
     return 0;
 }
+if (args is ["--field-links", var emitterPathForFields, var fieldFramework, var fieldTemplate, var fieldOutput])
+{
+    FieldLinkProbe.Run(emitterPathForFields, fieldFramework, fieldTemplate, fieldOutput);
+    return 0;
+}
 if (args is ["--per-call-link", var emitter, var frameworkReferences, var cirTemplate, var output])
 {
     PerCallLinkProbe.Run(emitter, frameworkReferences, cirTemplate, output);

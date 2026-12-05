@@ -114,7 +114,7 @@ done
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release -- \
     "$raw" "$ILEMIT_DLL"
 
-# Verify that method links and runtime MethodDef operands keep their exact selections.
+# Verify exact method and field links, including runtime MethodDef operands.
 cir_sources=("$OUT"/obj/Release/net10.0/cir/*.cir.json)
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release --no-build -- \
     --runtime-method-definitions "$OUT/method-definitions" "$ILEMIT_DLL" "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "${cir_sources[0]}"
@@ -122,6 +122,9 @@ bash "$ROOT/tests/run-ilverify.sh" "$OUT/method-definitions/SelectedDefinitions.
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release --no-build -- \
     --per-call-link "$ILEMIT_DLL" "$FRAMEWORK_COMPILE_REFS" "${cir_sources[0]}" "$OUT/per-call-link"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/per-call-link/Bound/Bound.dll"
+dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release --no-build -- \
+    --field-links "$ILEMIT_DLL" "$FRAMEWORK_COMPILE_REFS" "${cir_sources[0]}" "$OUT/field-links"
+bash "$ROOT/tests/run-ilverify.sh" "$OUT/field-links/FieldLinks/FieldLinks.dll"
 
 # Preserve all physical generic-constraint rows, independently of Kotlin lowering choices.
 constraint_project="$ROOT/tests/constraint-emission/ConstraintProbe.csproj"
