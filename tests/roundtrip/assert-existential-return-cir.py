@@ -57,6 +57,7 @@ for owner, argument in (("starprojection.ReferencedUseSiteBoundHolder`2", "starp
         reference = construction["memberRef"]
         assert reference["assembly"] == "RoundtripProducer"
         expected["args"][0]["assembly"] = "RoundtripProducer"
+        expected["args"][1] = imported_type(carrier)
         assert construction["type"] == {**expected, "assembly": "RoundtripProducer"}
         assert reference["declaringType"] == expected
         assert construction["memberRef"]["parameterTypes"] == [{"t": "tv", "scope": "type", "i": 1}]
