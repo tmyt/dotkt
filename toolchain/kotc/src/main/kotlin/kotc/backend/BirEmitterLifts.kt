@@ -1067,6 +1067,7 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 	val physicalParamTypes = listOfNotNull(fnType.recv) + fnType.params
 	val paramNames = physicalParamTypes.indices.map { "__p$it" }
 	val parameters = physicalParamTypes.mapIndexed { i, t -> BirLambdaParameter(paramNames[i], t) }
+	val externalCompanionOwner = companionClass?.takeIf { clrExternalOwner(it) != null }?.let { importedTypeHead(it) }
 	fun localArg(name: String) = BirLocal(name)
 	// Build (captures, capValues, bodyCall) by reference kind. The inner call MIRRORS the direct-call shape for this
 	// callee so bir2cir attributes it identically; `suspendCall:true` is the fact SuspendColdLowering's FunGen segments on.
@@ -1124,10 +1125,9 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 			captures = listOf(BirCaptureDescriptor("__recv", birType(boundRecv.type)))
 			capValues = listOf(expr(boundRecv))
 			val semanticOwner = companionClass ?: ownerClass
-			val externalCompanionOwner = companionClass?.let { clrExternalOwner(it) }
 			val receiverType = birType(boundRecv.type)
 			val trustedStarOwner = receiverType.containsStarProjection() && declarationIdentity != null
-			val owner = externalCompanionOwner?.let { TypeNode.Fqn(it) }
+			val owner = externalCompanionOwner
 				?: semanticCompanionType ?: if (trustedStarOwner) receiverType else ownerSpec(semanticOwner, boundRecv.type)
 			bodyCall = BirCallInstance(ownerType = owner, virtual = virtual, recv = localArg("__recv"), method = member,
 				sig = overloadSignature(fn), typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, args = args, anySlot = anySlot,
@@ -1180,9 +1180,8 @@ internal fun BirEmitter.suspendFunctionRef(node: IrFunctionReference, fn: IrSimp
 		))
 	val typeParameters = typeParameterDeclarations(freeTps)
 	val typeArgs = liftedTypeArguments(freeTps)
-	val externalCompanionOwner = companionClass?.let { clrExternalOwner(it) }
 	val localCompanionCaptureOwner = semanticCompanionType?.name
-		?: companionClass?.takeIf { clrExternalOwner(it) == null }?.let { typeName(it) }
+		?: companionClass?.takeIf { externalCompanionOwner == null }?.let { typeName(it) }
 	return BirNewSuspendLambda(physicalParamTypes.size, captures, parameters, ret, typeParameters, listOf(body), fnType,
 		capValues = capValues, typeArgs = typeArgs, externalCompanionOwner = externalCompanionOwner, companionCaptureOwner = localCompanionCaptureOwner)
 }

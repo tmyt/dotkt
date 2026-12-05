@@ -1877,8 +1877,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // declaration while the outer member is being bound.
         if (declaration is TypeNode.Fqn declarationApplication
             && call is TypeNode.Fqn { Args: null } physicalCarrier
-            && TryExistentialPhysicalOwner(declarationApplication.Name, out var declaredCarrier)
-            && string.Equals(declaredCarrier, physicalCarrier.Name, StringComparison.Ordinal)) return true;
+            && IsReferenceExistentialCarrierOf(declarationApplication, physicalCarrier)) return true;
         // An exact structural slot identity remains exact even when its owner argument is hidden by a projection.
         if (declaration.Equals(call)) return true;
         // kotc keeps an already-selected CLR overload's owner slot in `sig` (`Duo<*, String>.Pick(B)` carries
@@ -2883,29 +2882,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool IsFileClassOwner(string ownerFqn) =>
         ownerFqn != null && _fileClassOwners.Contains(StripGenericArity(DottedFqn(ownerFqn)));
 
-    public bool TryCompanionIsStatic(string physicalOwner, out bool isStatic) =>
-        _companionStaticByPhysicalOwner.TryGetValue(
-            StripGenericArity(DottedFqn(physicalOwner)), out isStatic);
-
     // A late compiler synthesis can name a Kotlin companion member by its SEMANTIC owner after NetInteropBinding has
     // already run (SuspendColdLowering's Result factories are the current producer). Recover the exact singleton
     // carrier only from the validated trusted association; no suffix/name reconstruction is permitted.
     public bool TrySingletonCompanionCarrier(string semanticOwner, out string carrier) =>
         _singletonCompanionCarrierBySemanticOwner.TryGetValue(StripGenericArity(semanticOwner), out carrier);
-
-    public bool TryCompanionCarrierByPhysicalOwner(string physicalOwner, out string carrier) =>
-        _companionCarrierByPhysicalOwner.TryGetValue(
-            StripGenericArity(DottedFqn(physicalOwner)), out carrier);
-
-    public bool TryCompanionAccessor(string physicalOwner, string memberName, out string carrier)
-    {
-        carrier = null;
-        var key = StripGenericArity(DottedFqn(physicalOwner));
-        return memberName != null &&
-            _companionSourceNameByPhysicalOwner.TryGetValue(key, out var sourceName) &&
-            memberName == sourceName &&
-            _companionCarrierByPhysicalOwner.TryGetValue(key, out carrier);
-    }
 
     public bool TryCompanionExtensionMember(
         string owner, string receiverJson, string kind, string sourceName, out string physicalName)
@@ -2916,27 +2897,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return true;
         physicalName = null;
         return false;
-    }
-
-    public bool TryCompanionPhysicalOwner(string semanticType, out string physicalOwner) =>
-        _companionPhysicalOwnerBySemanticType.TryGetValue(
-            StripGenericArity(DottedFqn(semanticType)), out physicalOwner);
-
-    public bool TryCompanionSemanticType(string physicalOwner, out string semanticType) =>
-        _companionSemanticTypeByPhysicalOwner.TryGetValue(
-            StripGenericArity(DottedFqn(physicalOwner)), out semanticType);
-
-    public bool TryCompanionSemanticOwner(string physicalCarrier, out string semanticOwner) =>
-        _semanticOwnerByCompanionCarrier.TryGetValue(
-            StripGenericArity(DottedFqn(physicalCarrier)), out semanticOwner);
-
-    // Recover the exact reflected carrier token from an already-physical dotted CIR/KLIB token. Both directions are
-    // explicit trusted metadata associations; no `$` suffix or nested-boundary inference participates.
-    public bool TryCompanionMetadataCarrier(string physicalType, out string metadataCarrier)
-    {
-        metadataCarrier = null;
-        return TryCompanionSemanticType(physicalType, out var semanticType) &&
-            _companionPhysicalOwnerBySemanticType.TryGetValue(semanticType, out metadataCarrier);
     }
 
     // The frontend deliberately preserves the Kotlin surface of a CLR static class as an `object`: an event read on
@@ -4165,9 +4125,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         DeclarationDescribesCallCore(declaration, candidate, false)
         || DeclarationDescribesCallCore(candidate, declaration, false);
 
-    static bool DeclarationDescribesCallCore(TypeNode declaration, TypeNode call, bool allowVariableErasure)
+    static bool DeclarationDescribesCallCore(TypeNode declaration, TypeNode call, bool allowVariableErasure,
+        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null)
     {
-        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure);
+        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure, compatibleScopes);
         if (declaration == call) return true;
         // A star projection states no bound, so it describes whatever the declaration says — the erasure the
         // reference twin shows as `object` is one such answer, not a different type. Without this a
@@ -4217,7 +4178,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return true;
         if (declaration is TypeNode.Fqn dfqn && call is TypeNode.Fqn cfqn)
         {
-            if (ParamKey(dfqn) != ParamKey(cfqn)) return false;
+            if (ParamKey(dfqn) != ParamKey(cfqn) || compatibleScopes?.Invoke(dfqn, cfqn) == false) return false;
             if (dfqn.Args == null || cfqn.Args == null) return dfqn.Args == null && cfqn.Args == null;
             return dfqn.Args.Length == cfqn.Args.Length
                 && dfqn.Args.Select((p, i) => Describes(p, cfqn.Args[i])).All(x => x);
@@ -4261,7 +4222,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Either side may already have crossed a representation pass (for example kotlin.CharSequence versus its
         // dotkt$CharSequence CLR view). Identity has already selected the MethodDef, so this is an ABI-equivalence
         // validation rather than candidate matching; accept the established equivalence in either direction.
-        if (DeclarationDescribesCall(declaration, call) || DeclarationDescribesCall(call, declaration)) return true;
+        if (DeclarationDescribesCallCore(declaration, call, true, CompatibleDeclarationScopes)
+            || DeclarationDescribesCallCore(call, declaration, true, CompatibleDeclarationScopes)) return true;
         if (declaration is TypeNode.Projection declarationProjection)
             return SemanticDeclarationDescribesCall(
                 declarationProjection.Of,
@@ -4270,22 +4232,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return SemanticDeclarationDescribesCall(declaration, callProjectionOnly.Of);
         if (declaration is TypeNode.Fqn df && call is TypeNode.Fqn cf)
         {
+            if (!CompatibleDeclarationScopes(df, cf)) return false;
             // Companion declarations and materialized values can use different spellings of the same carrier.
             // Validate that identity through trusted metadata, never by reconstructing a nested type name.
             if (df.Args == null && cf.Args == null
-                && !IsLocalEmittedType(df.Name) && !IsLocalEmittedType(cf.Name)
-                && (TryCompanionPhysicalOwner(df.Name, out var declarationCompanion)
-                    || TryCompanionMetadataCarrier(df.Name, out declarationCompanion))
-                && (TryCompanionPhysicalOwner(cf.Name, out var callCompanion)
-                    || TryCompanionMetadataCarrier(cf.Name, out callCompanion)))
+                && (df.DeclarationAssembly != null || !IsLocalEmittedType(df.Name))
+                && (cf.DeclarationAssembly != null || !IsLocalEmittedType(cf.Name))
+                && (TryCompanionPhysicalOwner(df, out var declarationCompanion)
+                    || TryCompanionMetadataCarrier(df, out declarationCompanion))
+                && (TryCompanionPhysicalOwner(cf, out var callCompanion)
+                    || TryCompanionMetadataCarrier(cf, out callCompanion)))
                 return declarationCompanion == callCompanion;
             // A preserved source descriptor can meet an already-projected value slot. The
             // producer's explicit existential-owner metadata establishes this equivalence;
             // neither a carrier name convention nor an erased object slot does so.
-            if (cf.Args == null && TryExistentialPhysicalOwner(df.Name, out var declarationCarrier)
-                && declarationCarrier == cf.Name
-                || df.Args == null && TryExistentialPhysicalOwner(cf.Name, out var callCarrier)
-                && callCarrier == df.Name) return true;
+            if (cf.Args == null && IsReferenceExistentialCarrierOf(df, cf)
+                || df.Args == null && IsReferenceExistentialCarrierOf(cf, df)) return true;
             // Either signature can already carry the producer-bound metadata identity. Compare both through
             // the recorded correspondence; physical declaration versus semantic use is equally legitimate.
             var sameOwner = RecordedPhysicalTypeName(df.Name) == RecordedPhysicalTypeName(cf.Name);

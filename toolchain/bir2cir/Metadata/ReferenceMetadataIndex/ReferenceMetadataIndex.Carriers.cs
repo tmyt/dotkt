@@ -15,6 +15,18 @@ sealed partial class ReferenceMetadataIndex
             ? reference.Identity.Name : scope;
     }
 
+    bool CompatibleDeclarationScopes(TypeNode.Fqn left, TypeNode.Fqn right)
+    {
+        var leftScope = CarrierFactScope(left);
+        var rightScope = CarrierFactScope(right);
+        // A spelling/shape comparison cannot join independently declared
+        // types. CLR forwarding can only join them through the same TypeDef.
+        return leftScope == null || rightScope == null
+            || string.Equals(leftScope, rightScope, System.StringComparison.OrdinalIgnoreCase)
+            || (ResolveRefTypeIn(left.Name, leftScope) is { } definition
+                && definition == ResolveRefTypeIn(right.Name, rightScope));
+    }
+
     bool TryCarrier(ScopedOwnerFacts<string> index, TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
         carrier = null;
@@ -38,6 +50,9 @@ sealed partial class ReferenceMetadataIndex
 
     internal bool TryCompanionPhysicalOwner(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
         TryCarrier(_companionPhysicalOwnerBySemanticType, owner, out carrier);
+
+    internal bool TryCompanionSemanticType(TypeNode.Fqn physical, out TypeNode.Fqn owner) =>
+        TryCarrier(_companionSemanticTypeByPhysicalOwner, physical, out owner);
 
     internal bool TryCompanionCarrierByPhysicalOwner(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
         TryCarrier(_companionCarrierByPhysicalOwner, owner, out carrier);
@@ -65,11 +80,6 @@ sealed partial class ReferenceMetadataIndex
     internal bool TryCompanionMetadataCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
         carrier = null;
-        if (!_companionSemanticTypeByPhysicalOwner.TryGetValue(
-                CarrierKey(owner.Name), CarrierFactScope(owner), out var scope, out var semantic)
-            || !_companionPhysicalOwnerBySemanticType.TryGetValue(semantic, scope, out var producer, out var name))
-            return false;
-        carrier = CarrierAt(producer, name);
-        return true;
+        return TryCompanionSemanticType(owner, out var semantic) && TryCompanionPhysicalOwner(semantic, out carrier);
     }
 }

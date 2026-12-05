@@ -51,13 +51,11 @@ static partial class CompanionRepresentationLowering
         var association = local.SingleOrDefault(a => a.SemanticName == marker);
         if (association != null) return new(association.SemanticName, new TypeNode.Fqn(association.PhysicalName));
         if (!bindExternal) return null;
-        var semantic = marker;
-        var physical = marker;
-        if (refs.TryCompanionPhysicalOwner(marker, out var selected)) physical = selected;
-        else if (!refs.TryCompanionSemanticType(marker, out semantic)) return null;
-        return refs.TryCompanionMetadataCarrier(physical, out var carrier)
-                || refs.TryCompanionCarrierByPhysicalOwner(physical, out carrier)
-            ? new(semantic, new TypeNode.Fqn(carrier)) : null;
+        var named = new TypeNode.Fqn(marker);
+        if (refs.TryCompanionPhysicalOwner(named, out var selected)) return new(marker, selected);
+        return refs.TryCompanionSemanticType(named, out var semantic)
+            && refs.TryCompanionPhysicalOwner(semantic, out var carrier)
+            ? new(semantic.Name, carrier) : null;
     }
 
     static bool SameCompanionMemberOwner(TypeNode.Fqn owner, UseRepresentation representation, ReferenceMetadataIndex refs) =>

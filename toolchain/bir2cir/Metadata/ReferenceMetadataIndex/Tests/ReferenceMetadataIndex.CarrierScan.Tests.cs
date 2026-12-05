@@ -109,6 +109,22 @@ sealed partial class ReferenceMetadataIndex
             || !index.TryGenericStaticCarrier(new TypeNode.Fqn(unique), out var statics)
             || statics != new TypeNode.Fqn(staticCarrier) { KotlinAssembly = "First" })
             throw new InvalidOperationException("A representation lookup discarded the selected metadata producer");
+
+        // The emitted name can be identical in two DLLs. The association must
+        // still identify the MethodDef signature's own companion, also in a nested slot.
+        index._companionPhysicalOwnerBySemanticType.Add("Second", uniqueSemantic, physical);
+        index._companionSemanticTypeByPhysicalOwner.Add("Second", unique + ".$Named", uniqueSemantic);
+        var firstSource = new TypeNode.Fqn(uniqueSemantic) { KotlinAssembly = "First" };
+        var secondSource = firstSource with { KotlinAssembly = "Second" };
+        var firstPhysical = new TypeNode.Fqn(physical) { Assembly = "First" };
+        var secondPhysical = firstPhysical with { Assembly = "Second" };
+        static TypeNode Nested(TypeNode inner) => new TypeNode.Array(inner);
+        if (!index.SemanticDeclarationDescribesCall(firstSource, firstPhysical)
+            || !index.SemanticDeclarationDescribesCall(Nested(firstSource), Nested(firstPhysical))
+            || index.SemanticDeclarationDescribesCall(firstSource, secondSource)
+            || index.SemanticDeclarationDescribesCall(Nested(firstPhysical), Nested(secondPhysical))
+            || index.SemanticDeclarationDescribesCall(firstSource, secondPhysical))
+            throw new InvalidOperationException("Signature validation confused same-named companion declarations from different DLLs");
     }
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,

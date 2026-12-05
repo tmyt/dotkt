@@ -135,9 +135,9 @@ static partial class NetInteropBinding
         return isStatic;
     }
 
-    static void ValidateSuspendCompanion(ReferenceMetadataIndex refs, string owner)
+    static void ValidateSuspendCompanion(ReferenceMetadataIndex refs, TypeNode owner)
     {
-        if (!refs.TryCompanionIsStatic(owner, out var isStatic) || isStatic)
+        if (owner is not TypeNode.Fqn named || !refs.TryCompanionIsStatic(named, out var isStatic) || isStatic)
             throw new InvalidOperationException($"external companion callable reference owner '{owner}' has no trusted instance carrier");
     }
 
