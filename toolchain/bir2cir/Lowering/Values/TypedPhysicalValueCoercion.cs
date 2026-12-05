@@ -207,6 +207,7 @@ static partial class TypedPhysicalValueCoercion
                 return NarrowsReference(fromArray.Elem, toArray.Elem);
             if (source == target || source is not TypeNode.Fqn from || target is not TypeNode.Fqn to
                 || !IsReferenceSlot(from, IsValue) || !IsReferenceSlot(to, IsValue)) return false;
+            if (IsExistentialOwner(from) && CarrierTarget(to, from)) return true;
             if (!referenceNarrowing.TryGetValue((source, target), out var result))
                 referenceNarrowing[(source, target)] = result = SupertypeGraph.Reaches(to, from, types, References);
             return result;
@@ -379,7 +380,7 @@ static partial class TypedPhysicalValueCoercion
         {
             var operand = Graph(value);
             var physical = PhysicalResult(operand, scope, index) ?? ExprType(operand, scope, index);
-            if (!nativeExport && physical is TypeNode.Fqn exact && ClrMemberResolution.SameInterfaceSlotType(exact, slot)) return value;
+            if (!nativeExport && physical is TypeNode.Fqn exact && ClrMemberResolution.SameDelegate(exact, slot, index.References)) return value;
             if (index.DelegateAdapters?.ImportNestedFunction(index.Document, value, SelectedFunctionResult(operand), physical, slot) is {} imported)
                 return imported;
             var source = physical is TypeNode.Fqn && ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } native
@@ -423,7 +424,7 @@ static partial class TypedPhysicalValueCoercion
         if (values == null || targets == null || values.Length != targets.Length) return;
         nativeExport |= nativeCall != null && (nativeCall.SourceClrBoundary || IsForeignMember(Member(nativeCall), index));
         for (var i = 0; i < values.Length; i++) values[i] = CoerceExpression(values[i], targets[i], scope, index,
-            nativeCall?.NativeFunctionParameters?[i] is {} function
+            nativeCall?.SelectedFunctionParameters?[i] is {} function
                 ? Close(function, OwnerArgs(Member(nativeCall)), MethodArgs(nativeCall))
                 : selected?.Length == values.Length ? selected[i] : null,
             nativeExport);
@@ -521,7 +522,7 @@ static partial class TypedPhysicalValueCoercion
             && value is IBirExpression operand && SelectedFunctionResult(value) is { } selected
             && selected.DelegateParams.Length == destination.DelegateParams.Length
             && BirTypeLowering.DelegateFqnOf(destination) is { } delegateSlot
-            && !ClrMemberResolution.SameInterfaceSlotType(physical, delegateSlot)
+            && !ClrMemberResolution.SameDelegate(physical, delegateSlot, index.References)
             && ClrMemberResolution.PhysicalFunctionShape(index.References, physical) is { } native)
             return Graph(index.DelegateAdapters.AdaptFunctionView(index.Document, operand, selected, delegateSlot, native, nativeSource: true));
         if (to is TypeNode.Tv slot && from != to && (from is TypeNode.Tv or TypeNode.Fn { Suspend: false }
@@ -1580,7 +1581,7 @@ static partial class TypedPhysicalValueCoercion
             // until its consuming slot chooses the conversion.
             var slot = FunctionSlot(physical, DeclaredResult(node), index);
             if (Underlying(slot) is TypeNode.Fn { Clr: not null } fn && Underlying(physical) is TypeNode.Fqn named
-                && !ClrMemberResolution.SameInterfaceSlotType(named, BirTypeLowering.DelegateFqnOf(fn))) slot = physical;
+                && !ClrMemberResolution.SameDelegate(named, BirTypeLowering.DelegateFqnOf(fn), index.References)) slot = physical;
             return SignatureValueTypes.Of(slot);
         }
         var inferred = BirNodeType.Of(node as BirGraphNode, child => ExprType(child, scope, index),

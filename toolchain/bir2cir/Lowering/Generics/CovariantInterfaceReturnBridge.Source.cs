@@ -161,8 +161,13 @@ static partial class CovariantInterfaceReturnBridge
             var suspend = SourceSuspend(implementation);
             foreach (var edge in implementation.Overrides.Value)
             {
-                if (edge.Owner.OrDefault() is not TypeNode.Fqn semanticOwner || definitions.ContainsKey(semanticOwner.Name)
+                if (edge.Owner.OrDefault() is not TypeNode.Fqn semanticOwner
+                    || semanticOwner.DeclarationAssembly == null && definitions.ContainsKey(semanticOwner.Name)
                     || !edge.Member.HasValue) continue;
+                // A native override edge already selects a MethodDef. The final slot pass
+                // closes that declaration in the reached CLR frame. Looking it up by Kotlin
+                // shape here can reserve a bridge whose result is then projected as a value.
+                if (semanticOwner.Assembly != null && edge.NativeMethodKey.HasValue) continue;
                 // Native metadata MethodImpls have no forwarding body; the final slot pass binds
                 // them in the emitted owner's frame, including a covariant return.
                 if (metadataBuild && !refs.HasDotKtOwner(semanticOwner.Name)) continue;
@@ -182,6 +187,10 @@ static partial class CovariantInterfaceReturnBridge
                         parameters, ownerArguments, KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                             implementation.TypeParams.OrDefault(), ownArguments, refs.PhysicalConstraintType),
                         suspend, out var declaration, semanticConstraints: false, selectedDeclarationId: null)) continue;
+                // A projected Kotlin interface can expose a nonvirtual
+                // facade over its actual virtual entry. A MethodImpl cannot
+                // target that facade; the projected callable owns the slot.
+                if (!declaration.IsVirtual) continue;
                 var declarationParameters = declaration.TypeParams;
                 var slotParameters = declaration.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, physicalArguments)).ToArray();
                 var declaredReturn = declaration.PhysicalReturn;

@@ -19525,7 +19525,7 @@ internal sealed record BirNewClosure : BirGraphNode, IBirExpression, IBirAttribu
         if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(type("funcType", BirPhysicalTypeRole.Delegate, FuncType.Value));
         if (TypeArgs.HasValue) TypeArgs = OptionalField<TypeNode[]>.Of(vector("typeArgs", BirPhysicalTypeRole.GenericArgument, TypeArgs.Value));
         if (SynthClass.HasValue) { child("synthClass", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)SynthClass.Value!, replacement => SynthClass = OptionalField<BirClosureDefinition>.Of((BirClosureDefinition)replacement))); }
-        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Structural, DotktDelegateSlot.Value));
+        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Delegate, DotktDelegateSlot.Value));
         if (DelegateCtorRef.HasValue) { child("delegateCtorRef", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)DelegateCtorRef.Value!, replacement => DelegateCtorRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
         if (CalleeParams.HasValue) CalleeParams = OptionalField<TypeNode[]>.Of(vector("calleeParams", BirPhysicalTypeRole.Value, CalleeParams.Value));
     }
@@ -19803,7 +19803,7 @@ internal sealed record BirNewDelegate : BirGraphNode, IBirExpression, IBirAttrib
         if (TypeArgs.HasValue) TypeArgs = OptionalField<TypeNode[]>.Of(vector("typeArgs", BirPhysicalTypeRole.GenericArgument, TypeArgs.Value));
         if (CalleeOwner.HasValue) CalleeOwner = OptionalField<TypeNode>.Of(type("calleeOwner", BirPhysicalTypeRole.Value, CalleeOwner.Value));
         if (ProjectedMethodWitnesses.HasValue) { for (var index0 = 0; index0 < ProjectedMethodWitnesses.Value.Length; index0++) { var at0 = index0; var child0 = ProjectedMethodWitnesses.Value[at0]; child("projectedMethodWitnesses", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)ProjectedMethodWitnesses.Value[at0]!, replacement => ProjectedMethodWitnesses.Value[at0] = (BirMethodWitness)replacement)); } }
-        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Structural, DotktDelegateSlot.Value));
+        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Delegate, DotktDelegateSlot.Value));
         if (_resolvedMethodTypeParams.HasValue) { for (var index0 = 0; index0 < _resolvedMethodTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = _resolvedMethodTypeParams.Value[at0]; child("_resolvedMethodTypeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)_resolvedMethodTypeParams.Value[at0]!, replacement => _resolvedMethodTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (DelegateCtorRef.HasValue) { child("delegateCtorRef", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)DelegateCtorRef.Value!, replacement => DelegateCtorRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
         if (MemberRef.HasValue) { child("memberRef", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)MemberRef.Value!, replacement => MemberRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
@@ -22769,7 +22769,7 @@ internal sealed record BirNewBoundDelegate : BirGraphNode, IBirExpression, IBirA
         if (MemberSignature.HasValue) MemberSignature = OptionalField<TypeNode[]>.Of(vector("memberSignature", BirPhysicalTypeRole.Value, MemberSignature.Value));
         if (MemberReturnType.HasValue) MemberReturnType = OptionalField<TypeNode>.Of(type("memberReturnType", BirPhysicalTypeRole.Structural, MemberReturnType.Value));
         if (ProjectedMethodWitnesses.HasValue) { for (var index0 = 0; index0 < ProjectedMethodWitnesses.Value.Length; index0++) { var at0 = index0; var child0 = ProjectedMethodWitnesses.Value[at0]; child("projectedMethodWitnesses", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)ProjectedMethodWitnesses.Value[at0]!, replacement => ProjectedMethodWitnesses.Value[at0] = (BirMethodWitness)replacement)); } }
-        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Structural, DotktDelegateSlot.Value));
+        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Delegate, DotktDelegateSlot.Value));
         if (_resolvedMethodTypeParams.HasValue) { for (var index0 = 0; index0 < _resolvedMethodTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = _resolvedMethodTypeParams.Value[at0]; child("_resolvedMethodTypeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)_resolvedMethodTypeParams.Value[at0]!, replacement => _resolvedMethodTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (DelegateCtorRef.HasValue) { child("delegateCtorRef", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)DelegateCtorRef.Value!, replacement => DelegateCtorRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
         if (MemberRef.HasValue) { child("memberRef", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)MemberRef.Value!, replacement => MemberRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
@@ -36846,7 +36846,7 @@ internal sealed record BirBoundClrDelegate : BirGraphNode, IBirExpression, IBirA
         if (Sig.HasValue) Sig = OptionalField<TypeNode[]>.Of(vector("sig", BirPhysicalTypeRole.Value, Sig.Value));
         if (CalleeParams.HasValue) CalleeParams = OptionalField<TypeNode[]>.Of(vector("calleeParams", BirPhysicalTypeRole.Value, CalleeParams.Value));
         if (_resolvedMethodTypeParams.HasValue) { for (var index0 = 0; index0 < _resolvedMethodTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = _resolvedMethodTypeParams.Value[at0]; child("_resolvedMethodTypeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)_resolvedMethodTypeParams.Value[at0]!, replacement => _resolvedMethodTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
-        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Structural, DotktDelegateSlot.Value));
+        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Delegate, DotktDelegateSlot.Value));
         if (ResolvedMemberParams.HasValue) ResolvedMemberParams = OptionalField<TypeNode[]>.Of(vector("resolvedMemberParams", BirPhysicalTypeRole.Value, ResolvedMemberParams.Value));
         if (ResolvedMemberReturn.HasValue) ResolvedMemberReturn = OptionalField<TypeNode>.Of(type("resolvedMemberReturn", BirPhysicalTypeRole.Structural, ResolvedMemberReturn.Value));
     }
@@ -37226,7 +37226,7 @@ internal sealed record BirClrStaticDelegate : BirGraphNode, IBirExpression, IBir
         if (CalleeParams.HasValue) CalleeParams = OptionalField<TypeNode[]>.Of(vector("calleeParams", BirPhysicalTypeRole.Value, CalleeParams.Value));
         if (ArgTypes.HasValue) ArgTypes = OptionalField<TypeNode[]>.Of(vector("argTypes", BirPhysicalTypeRole.Value, ArgTypes.Value));
         if (_resolvedMethodTypeParams.HasValue) { for (var index0 = 0; index0 < _resolvedMethodTypeParams.Value.Length; index0++) { var at0 = index0; var child0 = _resolvedMethodTypeParams.Value[at0]; child("_resolvedMethodTypeParams", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)_resolvedMethodTypeParams.Value[at0]!, replacement => _resolvedMethodTypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
-        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Structural, DotktDelegateSlot.Value));
+        if (DotktDelegateSlot.HasValue) DotktDelegateSlot = OptionalField<TypeNode>.Of(type("dotktDelegateSlot", BirPhysicalTypeRole.Delegate, DotktDelegateSlot.Value));
         if (ResolvedMemberParams.HasValue) ResolvedMemberParams = OptionalField<TypeNode[]>.Of(vector("resolvedMemberParams", BirPhysicalTypeRole.Value, ResolvedMemberParams.Value));
         if (ResolvedMemberReturn.HasValue) ResolvedMemberReturn = OptionalField<TypeNode>.Of(type("resolvedMemberReturn", BirPhysicalTypeRole.Structural, ResolvedMemberReturn.Value));
     }

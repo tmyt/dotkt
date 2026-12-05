@@ -113,7 +113,10 @@ static partial class ClrMemberResolution
         switch (node)
         {
             case BirCallStatic call:
-                if (call.NativeMethodKey.HasValue) { MarkFunctionParameters(call, call.Sig.OrDefault()); call.NativeMethodKey = default; }
+                // Linkage takes the MethodDef's physical signature; value
+                // conversion still owns the selected Kotlin callable shape.
+                MarkFunctionParameters(call, call.Sig.OrDefault());
+                call.NativeMethodKey = default;
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 call.Ret = RetainCarrierResultScope(call.Ret);
@@ -121,7 +124,8 @@ static partial class ClrMemberResolution
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirCallInstance call:
-                if (call.NativeMethodKey.HasValue) { MarkFunctionParameters(call, call.Sig.OrDefault()); call.NativeMethodKey = default; }
+                MarkFunctionParameters(call, call.Sig.OrDefault());
+                call.NativeMethodKey = default;
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 call.Ret = RetainCarrierResultScope(call.Ret);
@@ -129,6 +133,7 @@ static partial class ClrMemberResolution
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirConstrainedCall call:
+                MarkFunctionParameters(call, call.Sig.OrDefault());
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;

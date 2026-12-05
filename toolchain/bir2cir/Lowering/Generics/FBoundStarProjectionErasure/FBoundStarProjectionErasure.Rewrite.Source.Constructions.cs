@@ -219,8 +219,7 @@ static partial class FBoundStarProjectionErasure
 
     static bool ConstructionHasHiddenWitnessSource(TypeNode.Fqn owner, SourceRewriteState state, TypeNode[] signature = null)
     {
-        var frame = state.Owners.TryGetValue(owner.Name, out var definition) ? state.Projection.OwnerFrame(definition)
-            : state.References.NullableTypeFrames.GetValueOrDefault(owner.Name);
+        var frame = state.Projection.ClassApplicationLayout(owner);
         return owner.Args.Where((argument, index) => (frame == null || frame.PhysicalSlot(index).Representation
                 is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable)
             && ContainsExistentialProjection(argument)
@@ -228,8 +227,8 @@ static partial class FBoundStarProjectionErasure
                 || signature?.Any(parameter => NeedsOperandWitness(parameter, index)) == true)
             && (state.Demand.NativeProofs.ExactTypeArgument(owner, index)
                 || StripSourceNullability(argument) is not TypeNode.Fqn nominal
-                || !state.Projection.TryExistentialCarrier(nominal.Name, out var carrier)
-                || StripSourceNullability(state.Projection.Rewrite(argument)) != new TypeNode.Fqn(carrier))).Any();
+                || !state.Projection.TryExistentialCarrier(nominal, out var carrier)
+                || StripSourceNullability(state.Projection.Rewrite(argument)) != carrier)).Any();
     }
 
     static bool NeedsOperandWitness(TypeNode parameter, int index)
@@ -242,6 +241,6 @@ static partial class FBoundStarProjectionErasure
 
     static TypeNode.Fqn SharedProjectedClassWitness(TypeNode.Fqn owner, int index, SourceRewriteState state)
         => StripSourceNullability(owner.Args[index]) is TypeNode.Fqn constructed && ContainsExistentialProjection(constructed)
-            && state.Projection.TryExistentialCarrier(constructed.Name, out _)
+            && state.Projection.TryExistentialCarrier(constructed, out _)
                 ? state.Projection.ClassStorageWitness(state.Projection.SelectPhysicalClassApplication(owner).Slot(index), null, false)?.Class : null;
 }

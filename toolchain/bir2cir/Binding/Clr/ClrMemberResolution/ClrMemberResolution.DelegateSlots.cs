@@ -209,7 +209,7 @@ static partial class ClrMemberResolution
     // `Func`/`Action` parameter a Kotlin lambda fills, which would send the whole population down the retarget arm
     // and put a second spelling of the same type into CIR. Compare on a key that erases the vocabulary difference
     // and nothing else, so only a REAL difference of delegate identity is acted on.
-    static bool SameDelegate(TypeNode natural, TypeNode slot, ReferenceMetadataIndex refs = null) =>
+    internal static bool SameDelegate(TypeNode natural, TypeNode slot, ReferenceMetadataIndex refs = null) =>
         PhysicalSlotIdentityKey(natural, refs, eraseOblivious: true) == PhysicalSlotIdentityKey(slot, refs, eraseOblivious: true);
 
     // Drop every `\u0060N` arity group, keeping the rest of the name — including `+` nesting, which truncating at the

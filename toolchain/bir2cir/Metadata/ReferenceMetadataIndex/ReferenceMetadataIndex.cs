@@ -70,6 +70,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly Dictionary<string, string> _existentialPhysicalBySemanticOwner = new(StringComparer.Ordinal);
     readonly Dictionary<(string Assembly, string Owner), string> _scopedExistentialCarriers = new();
     readonly Dictionary<(string Assembly, string Carrier), string> _scopedExistentialDeclarations = new();
+    readonly Dictionary<(string Assembly, string Carrier), string> _scopedExistentialSemanticOwners = new();
     readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, string Invoke)>> _managedReferenceContracts = new(StringComparer.Ordinal);
     readonly HashSet<string> _existentialPhysicalOwners = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> _existentialSemanticByPhysicalOwner = new(StringComparer.Ordinal);
@@ -921,6 +922,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             {
                 var semantic = StripGenericArity(DottedFqn(kv.Key));
                 var physical = StripGenericArity(DottedFqn(kv.Value));
+                _scopedExistentialSemanticOwners.Add((asm.Name, kv.Value), semantic);
                 if (!_existentialPhysicalBySemanticOwner.TryAdd(semantic, physical)
                     || _existentialPhysicalBySemanticOwner[semantic] != physical)
                     throw new InvalidOperationException($"conflicting Kotlin existential ABI for '{semantic}'");
@@ -2474,8 +2476,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner.KotlinAssembly is not { } scope) return false;
         if (!_scopedExistentialCarriers.TryGetValue((scope, owner.Name), out var name))
             return false;
-        carrier = new TypeNode.Fqn(name) { KotlinAssembly = scope };
+        // The association names a generated CLR TypeDef, not another Kotlin
+        // classifier. Some consumers insert it after ordinary type lowering.
+        carrier = new TypeNode.Fqn(name) { Assembly = LinkAssemblyName(scope) };
         return true;
+    }
+
+    internal string SelectedExistentialSemanticOwner(TypeNode.Fqn carrier)
+    {
+        var definition = ResolveSelectedType(carrier);
+        return _scopedExistentialSemanticOwners[(definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition))];
+    }
+
+    bool TryExistentialSemanticOwner(TypeNode.Fqn carrier, out string semantic)
+    {
+        if (carrier.DeclarationAssembly == null) return TryExistentialSemanticOwner(carrier.Name, out semantic);
+        var definition = ResolveSelectedType(carrier);
+        return _scopedExistentialSemanticOwners.TryGetValue(
+            (definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition)), out semantic);
     }
 
     internal bool TryReferenceExistentialCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
@@ -2488,7 +2506,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             scope = selected.Assembly.GetName().Name;
             if (!_scopedExistentialCarriers.TryGetValue((scope, ExactPhysicalMetadataName(selected)), out var physical))
                 return false;
-            carrier = new TypeNode.Fqn(physical) { Assembly = scope };
+            carrier = new TypeNode.Fqn(physical) { Assembly = LinkAssemblyName(scope) };
             return true;
         }
         carrier = TryExistentialPhysicalOwner(owner.Name, out var name)
@@ -3115,7 +3133,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Reflection's GetInterfaces already includes all transitive interfaces.
         foreach (var application in interfaces.Prepend(receiver))
         {
-            if (!TryExistentialSemanticOwner(application.Name, out var semantic)) continue;
+            if (!TryExistentialSemanticOwner(application, out var semantic)) continue;
             var physicalId = FBoundStarProjectionErasure.ExistentialSlotIdentity(id, semantic);
             if (_declarationById.TryGetValue(physicalId, out var member) && member.IsPublic && !member.IsStatic
                 && member.MethodArity == arity && member.ParamCount == parameterCount && member.ParamTypeNodes != null
@@ -3781,6 +3799,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (selected == null) return false; // An inherited interface completion is not a MethodDef on the class.
         var match = list.Single(m => m.MetadataToken == selected.MetadataToken);
         declaration = DescribeSelectedMethod(match, owner.Name);
+        return true;
+    }
+
+    internal bool TrySelectedInheritedKotlinDeclaration(TypeNode.Fqn owner, string identity,
+        out ReferencedMethodDeclaration declaration)
+    {
+        declaration = null;
+        if (!_declarationById.TryGetValue(identity, out var selected) || selected.IsStatic
+            || selected.ParamTypeNodes == null || selected.ReturnTypeNode == null
+            || ResolveDeclarationOwner(selected) is not { } declaring || CallerDefinition(owner) != declaring)
+            return false;
+        // The recorded implementation is the authority for its constraints
+        // and CLR frame. The reached edge supplies only its construction.
+        declaration = DescribeSelectedMethod(selected, owner.Name);
         return true;
     }
 
@@ -5480,10 +5512,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     static TypeNode.Fqn BindingOwner(MemberBinding member) => member.DeclaringReference is { } declaration
         ? new TypeNode.Fqn(declaration.MetadataName) { KotlinAssembly = declaration.AssemblyName } : null;
 
-    static bool MemberIsOn(MemberBinding member, TypeNode.Fqn owner) => owner.DeclarationAssembly == null
+    // Compare definitions in the compile universe. A link scope can name
+    // the stdlib runtime twin or a forwarder without changing the TypeDef.
+    bool MemberIsOn(MemberBinding member, TypeNode.Fqn owner) => owner.DeclarationAssembly == null
         ? BareOwnerFqn(member.DeclarationPhysicalOwner ?? member.Owner) == BareOwnerFqn(owner.Name)
-        : member.DeclaringReference is { } declaration && owner.Name == declaration.MetadataName
-            && string.Equals(owner.DeclarationAssembly, declaration.AssemblyName, StringComparison.OrdinalIgnoreCase);
+        : member.DeclaringReference != null && ResolveDeclarationOwner(member) == ResolveSelectedType(owner);
 
     bool TryMembersByBirOwner(TypeNode.Fqn owner, out List<MemberBinding> members)
     {

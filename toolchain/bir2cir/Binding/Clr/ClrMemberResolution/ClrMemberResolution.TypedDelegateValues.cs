@@ -25,7 +25,7 @@ static partial class ClrMemberResolution
         var view = knownView ?? FunctionValueRepresentation.OrdinaryView(selected, references.IsByRefLikeFqn);
         natural = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(view, DelegatePhysicalContext(localTypes, references), false);
         compatible = slot;
-        var same = SameInterfaceSlotType(BirTypeLowering.DelegateFqnOf(natural), slot);
+        var same = SameDelegate(BirTypeLowering.DelegateFqnOf(natural), slot, references);
         if (same && !nativeExport) return null;
         var target = PhysicalFunctionShape(references, slot, includeNominal: true);
         if (same && (target == null || !TypedPhysicalValueCoercion.MayHoldArray(target.Ret, references))) return null;

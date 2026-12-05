@@ -195,7 +195,7 @@ static partial class KotlinOverrideSlotBridge
                 .GroupBy(edge => SupertypeGraph.TypeKey(edge.spec)).Select(group => group.First()))
             {
                 var args = spec.Args ?? [];
-                if (definitions.TryGetValue(spec.Name, out var sourceDefinition))
+                if (spec.DeclarationAssembly == null && definitions.TryGetValue(spec.Name, out var sourceDefinition))
                 {
                     var owner = views.Owner(sourceDefinition);
                     var sources = owner.Methods.Where(source => !source.Static && !source.PhysicalBridge
@@ -238,7 +238,8 @@ static partial class KotlinOverrideSlotBridge
                     if (refs == null) continue;
                     ReferencedMethodDeclaration source;
                     TypeNode logical = null;
-                    var callOwner = new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name, args.Length), spec.Args);
+                    var callOwner = spec.DeclarationAssembly != null
+                        ? spec : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name, args.Length), spec.Args);
                     if (suspendValues && fact.Header.Mods.OrDefault()?.Suspend.OrDefault() == true)
                     {
                         if (!refs.TrySelectedOverrideDeclarationByShape(spec.Name, member, accessor, arity, factParams, args,
@@ -255,7 +256,9 @@ static partial class KotlinOverrideSlotBridge
                         var semanticParameters = SemanticParameters(selectedParameters,
                             (defaults ? fact.ImplementationBounds : fact.Header.MethodTypeParameterBoundsPre.OrDefault())?.Bounds, null);
                         var selectedArity = defaults ? arity : fact.Header.TypeParams.OrEmpty().Length;
-                        var found = accessor != null
+                        var found = !defaults && fact.DeclarationId is { } identity
+                            ? refs.TrySelectedInheritedKotlinDeclaration(spec, identity, out source)
+                            : accessor != null
                             ? refs.TrySelectedSourceOverrideDeclaration(spec.Name, member, selectedArity,
                                 declarationParams, args, semanticParameters, selectedArgs, false, out source, accessor, fact.DeclarationId)
                             : !defaults && fact.NativeMethodKey is string key
