@@ -1005,6 +1005,16 @@ Also NOTE — the bare-FQN + CLR-shorthand string LEAF resolver inside ilemit
 structured `fqn` node's bare `name` (reached via `MapType(fqn.Name)`). It is an internal identity resolver,
 not a serialized type-token reader.
 
+Kotlin callable IDs are minted in the declaring compilation's domain, not
+globally from the package and signature alone. The SDK and command-line
+driver supply the output's identity as the source domain. The stdlib's
+frontend KLIB, reference assembly and runtime assembly share one domain.
+An imported callable retains its producer's ID; default expressions,
+inline payloads and their contained IDs are not rebased to the caller.
+A direct `kotc` invocation that supplies BIR for an independently linkable
+assembly sets the process environment variable `DOTKT_DECLARATION_MODULE`
+to its target name.
+
 ### 2.3 `@ClrProperty(access:Int)` bitmask → structured flags (no encoded int)
 The stdlib `@ClrProperty` accessor binding encodes read/write as an **int bitmask** (`READ=1`/`WRITE=2`,
 `bir2cir Program.cs:580` `out int access`). A "mysterious int" — replace with explicit booleans

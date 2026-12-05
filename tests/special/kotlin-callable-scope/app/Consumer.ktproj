@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="ProducerA" HintPath="$(CallableScopeFixture)/a/ProducerA.dll" />
+    <Reference Include="ProducerB" HintPath="$(CallableScopeFixture)/b/ProducerB.dll" />
+  </ItemGroup>
+  <Import Project="../../../../eng/KotlinClr.targets" />
+</Project>

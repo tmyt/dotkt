@@ -7,10 +7,16 @@ import org.jetbrains.kotlin.cli.pipeline.PipelineArtifact
 import org.jetbrains.kotlin.cli.pipeline.PipelineArtifactWithExitCode
 import org.jetbrains.kotlin.cli.pipeline.PipelinePhase
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.config.CompilerConfigurationKey
 import org.jetbrains.kotlin.config.JVMConfigurationKeys
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import java.io.File
 import java.util.TreeMap
+
+// The build assigns this Kotlin compilation's identity domain, not a type's
+// physical representation. The standalone stdlib builds leave it absent:
+// its frontend KLIB, reference DLL and runtime DLL are one source module.
+internal val declarationModuleKey = CompilerConfigurationKey<String>("DotKt source declaration module")
 
 /** Final artifact of the CLR pipeline. Carries the process exit code. */
 class ClrBackendArtifact(
@@ -50,7 +56,8 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 
 		val messageCollector = configuration?.get(
 			org.jetbrains.kotlin.config.CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY)
-		val bir = BirEmitter(messageCollector, result.irBuiltIns, moduleFragment.files.toSet())
+		val bir = BirEmitter(messageCollector, result.irBuiltIns, moduleFragment.files.toSet(),
+			configuration.get(declarationModuleKey))
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)
 		val sourceDeclarations = pluginSources?.select(result)
 		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one

@@ -127,7 +127,8 @@ private val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
 	.map { "kotlin.clr.signature.$it" } + (1..32).map { "kotlin.clr.signature.Array$it" }
 
 class BirEmitter(internal val messageCollector: MessageCollector? = null, internal val irBuiltIns: IrBuiltIns? = null,
-	private val sourceFragments: Set<IrPackageFragment> = emptySet()) {
+	private val sourceFragments: Set<IrPackageFragment> = emptySet(),
+	private val declarationModule: String? = null) {
 
 	internal var constructedOverrides: kotc.frontend.FirOverrideConstructions? = null
 
@@ -230,8 +231,15 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 				is org.jetbrains.kotlin.ir.declarations.IrPackageFragment -> parent.packageFqName.asString()
 				else -> semanticOwnerName(fn)
 			}
+			// Only local source and the compiler's own stdlib KLIB synthesize source
+			// IDs here. An imported DotKt declaration carries the producer's ID;
+			// neither its caller's module nor its eventual CLR name can replace it.
+			val module = declarationModule?.takeIf { fn.getPackageFragment() in sourceFragments }
 			val declaration = buildString {
-				append("dotkt-declaration-v1|").append(owner).append('|').append(fn.name.asString())
+				append("dotkt-declaration-v1|")
+				if (module == null) append("stdlib|")
+				else append("module:").append(module.length).append(':').append(module).append('|')
+				append(owner).append('|').append(fn.name.asString())
 				// fir2ir removes a companion extension's receiver parameter. Its frontend-captured receiver fact is
 				// therefore part of the declaration identity just as an ordinary extension-receiver parameter is.
 				companionReceiver?.let { append("|companionReceiver:"); it.writeJson(this) }
