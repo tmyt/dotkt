@@ -142,7 +142,7 @@ static partial class ClrMemberResolution
                     $"new {owner.Name}");
             if (node is BirConstructorDefinition { ConstructorDeclarationId.HasValue: true } token)
             {
-                if (token.Owner.OrDefault() is not TypeNode.Fqn { Args: null } tokenOwner
+                if (token.Owner.OrDefault() is not TypeNode.Fqn { Args: null, DeclarationAssembly: null } tokenOwner
                     || !definitions.TryGetValue(tokenOwner.Name, out var definition))
                     throw new InvalidOperationException("bir2cir: projected constructor token lacks a local declaration owner");
                 var matches = definition.Ctors.OrEmpty().Select((ctor, index) => (ctor, index))

@@ -163,7 +163,7 @@ sealed partial class Emitter
                     || parameter.I != index).Any())
                 throw new InvalidOperationException("ilemit: constructorDefinition must use its declaring type's own frame");
         }
-        else if (!e.MemberRef.IsPresent && e.Owner.OrDefault() is TypeNode.Fqn { Args: null, Assembly: null } owner
+        else if (!e.MemberRef.IsPresent && e.Owner.OrDefault() is TypeNode.Fqn { Args: null, DeclarationAssembly: null } owner
             && e.LocalCtorIndex.HasValue && _types.TryGetValue(owner.Name, out var local))
             constructor = LinkLocalCtor(local, e.LocalCtorIndex.Value);
         else
