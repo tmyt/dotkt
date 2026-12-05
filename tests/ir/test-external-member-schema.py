@@ -75,5 +75,8 @@ assert errors({"lookalikesuspendFnType": source_suspend}, "cir"), "only the reta
 assert errors(dict(class_ref, type=dict(source_scoped, assembly="Foreign")))
 for scope in ("", " ", None, 1, owner):
     assert errors(dict(class_ref, type=dict(owner, kotlinAssembly=scope))), scope
+relative = dict(class_ref, type=dict(owner, producerRelative=True))
+assert errors(relative, "bir"), "relative scope must remain inside executable carrier bytes"
+assert errors(relative, "cir"), "physical links must state an absolute owner"
 
 print("external declaration schema: typed member payloads and class literal scopes enforce exact placement and shape")

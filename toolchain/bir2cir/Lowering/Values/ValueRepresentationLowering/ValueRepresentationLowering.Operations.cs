@@ -162,17 +162,9 @@ sealed partial class ValueRepresentationLowering
         var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(owner), source.Name, source.Id,
             true, receiver != null, arguments.Count, source.Parameters, Array.Empty<TypeNode>(), source.Return, source.Return,
             locals.Keys.ToHashSet(StringComparer.Ordinal), representations);
-        return new BirCallStatic { Owner = plan.Owner, Method = plan.Method,
-            MemberRef = plan.MemberRef == null ? default : OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(plan.MemberRef)),
-            DeclarationId = plan.DeclarationId == null ? default : OptionalField<string>.Of(plan.DeclarationId),
-            TypeArgs = plan.TypeArgs == null ? default : OptionalField<TypeNode[]>.Of(plan.TypeArgs),
-            Sig = plan.Signature == null ? default : OptionalField<TypeNode[]>.Of(plan.Signature),
-            CalleeParams = plan.CalleeParams == null ? default : OptionalField<TypeNode[]>.Of(plan.CalleeParams),
-            CalleeRet = plan.CalleeReturn == null ? default : OptionalField<TypeNode>.Of(plan.CalleeReturn),
-            Ret = plan.Return == null ? default : OptionalField<TypeNode>.Of(plan.Return),
-            ProjectedHelperReceiver = plan.ProjectedHelperReceiver is int projected ? OptionalField<int>.Of(projected) : default,
-            Args = (receiver == null ? arguments : new[] { receiver }.Concat(arguments))
-                .Select(argument => preserveOwnership ? argument : CloneValue(argument)).ToArray() };
+        var operands = (receiver == null ? arguments : new[] { receiver }.Concat(arguments))
+            .Select(argument => preserveOwnership ? argument : CloneValue(argument)).ToArray();
+        return MemberCallSubstitution.RenderRule3HelperCall(plan, operands, refs);
     }
 
     BirValueBlock ClassifiedOperation(string kind, TypeNode source, IBirExpression operand,

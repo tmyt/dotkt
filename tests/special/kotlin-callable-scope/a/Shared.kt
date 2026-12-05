@@ -29,10 +29,32 @@ class StaticTwin<T> {
 
 fun representationA(): Int = GenericTwin.companionValue() + StaticTwin.staticValue()
 
+class CompanionTwin { companion object }
+fun producerCompanion(): Any = CompanionTwin.Companion
+fun isProducerCompanion(candidate: Any): Boolean = candidate === CompanionTwin.Companion
+
 class FieldTwin<T>(@ClrField val value: T)
 
 class StaticNest {
     class Nested<T> {
         companion { @ClrField var field: Int = 37 }
+    }
+}
+
+class FrameTwin<T : Any>(val value: T?) {
+    inner class Unused
+
+    fun setFirst(items: Array<T>, next: T) {
+        items[0] = next
+    }
+}
+
+class PlainFrame<T> {
+    inline fun run(block: () -> Int): Int = block()
+}
+
+class NestedFrameTwin<T : Any>(val outer: T) {
+    inner class Child<U>(val inner: U) {
+        fun read(): Pair<T, U> = outer to inner
     }
 }

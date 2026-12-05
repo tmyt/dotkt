@@ -11,10 +11,14 @@ static partial class OpaqueCarrierTypeBinding
             new TypeNode.Tv("method", 1), new TypeNode.Tv("method", 0),
         }) { Classifier = new TypeNode.SourceClassifier("Carrier", new[] { "Outer" }, "Inner") };
         var physical = source with { Name = "Carrier.Outer`1+Inner`2" };
+        var frozen = physical with { ProducerRelative = true };
+        var imported = physical with { KotlinAssembly = "Producer" };
         const string closureName = "Carrier.Outer.Closure";
         const string samName = "Carrier.Outer.Sam";
+        var dispatch = new TypeNode.Fqn("Carrier.Outer`1") { ProducerRelative = true };
         var localNames = new Dictionary<string, string>(StringComparer.Ordinal) {
             [source.Name] = physical.Name,
+            ["Carrier.Outer"] = dispatch.Name,
             [closureName] = "Carrier.Outer`1+Closure",
             [samName] = "Carrier.Outer`1+Sam",
         };
@@ -44,13 +48,16 @@ static partial class OpaqueCarrierTypeBinding
             },
         };
         var inline = new BirInlinePayload {
-            V = 1, Fqn = "Carrier.File.inline", Owner = "Carrier.File", Static = true,
-            FileClass = OptionalField<string>.Null, Recv = "none",
+            V = 1, Fqn = "Carrier.Outer.inline", Owner = "Carrier.Outer", Static = false,
+            FileClass = OptionalField<string>.Null, Recv = "dispatch",
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { source } } },
             Params = new[] { parameter }, Ret = source, RetSuspendFnTypePre = source,
             Body = new IBirStatement[] {
                 new BirVariable { Name = "inner", Type = source },
                 new BirExpressionStatement { Expr = closure }, new BirExpressionStatement { Expr = sam },
+                new BirLocalFunction { Id = "nested", Decl = new BirFunctionDeclaration {
+                    Name = "nested", Params = new[] { parameter }, Body = Array.Empty<IBirStatement>(),
+                } },
             },
             Lifted = Array.Empty<BirFunctionDeclaration>(),
         };
@@ -60,19 +67,24 @@ static partial class OpaqueCarrierTypeBinding
             var occurrence = ExecutableBirCodec.ReadInline(codec, ExecutableBirCodec.EncodeInline(codec, inline));
             var parameters = occurrence.Params.Value;
             var actualParameter = parameters[0];
-            var beforeParameter = actualParameter.DeepClone();
             BindExecutablePayload(occurrence, localNames);
             Require(ReferenceEquals(parameters, occurrence.Params.Value)
                 && ReferenceEquals(actualParameter, occurrence.Params.Value[0])
-                && actualParameter.StructurallyEquals(beforeParameter),
-                "root inline parameter vector or attached source/default facts changed");
+                && TypeNodeDataEquality.Equal(actualParameter.Type.Value, source)
+                && TypeNodeDataEquality.Equal(actualParameter.KotlinType.Value, source)
+                && TypeNodeDataEquality.Equal(occurrence.ParameterStorage.Value[0], frozen)
+                && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.OfParameter(actualParameter)).Type.Value, frozen),
+                "inline binding conflated the overload signature, storage type or omitted argument");
             var actualClosure = (BirNewClosure)((BirExpressionStatement)occurrence.Body.Value[1]).Expr.Value;
             var actualSam = (BirNewSam)((BirExpressionStatement)occurrence.Body.Value[2]).Expr.Value;
-            Require(TypeNodeDataEquality.Equal(occurrence.Ret.Value, physical)
-                && TypeNodeDataEquality.Equal(((BirVariable)occurrence.Body.Value[0]).Type.Value, physical)
-                && TypeNodeDataEquality.Equal(occurrence.TypeParams.Value[0].Constraints.Value[0], physical)
-                && TypeNodeDataEquality.Equal(actualClosure.SynthClass.Value.Fields.Value[0].Type.Value, physical)
-                && TypeNodeDataEquality.Equal(actualSam.SynthClass.Value.Fields.Value[0].Type.Value, physical)
+            var nestedParameter = ((BirLocalFunction)occurrence.Body.Value[3]).Decl.Value.Params.Value[0];
+            Require(TypeNodeDataEquality.Equal(occurrence.Ret.Value, frozen)
+                && TypeNodeDataEquality.Equal(occurrence.DispatchType.Value, dispatch)
+                && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.OfParameter(nestedParameter)).Type.Value, frozen)
+                && TypeNodeDataEquality.Equal(((BirVariable)occurrence.Body.Value[0]).Type.Value, frozen)
+                && TypeNodeDataEquality.Equal(occurrence.TypeParams.Value[0].Constraints.Value[0], frozen)
+                && TypeNodeDataEquality.Equal(actualClosure.SynthClass.Value.Fields.Value[0].Type.Value, frozen)
+                && TypeNodeDataEquality.Equal(actualSam.SynthClass.Value.Fields.Value[0].Type.Value, frozen)
                 && actualClosure.ClosureType.Value is TypeNode.Fqn { Name: closureName }
                 && actualSam.SamType.Value is TypeNode.Fqn { Name: samName }
                 && actualClosure.SynthClass.Value.Name.Value == closureName
@@ -82,6 +94,14 @@ static partial class OpaqueCarrierTypeBinding
                 "typed carrier lost physical nested binding, carried synthetic identity, frozen facts or presence");
             Require(ExecutableBirCodec.ReadInline(codec, ExecutableBirCodec.EncodeInline(codec, occurrence))
                 .StructurallyEquals(occurrence), "bound executable payload did not retain its declared codec content");
+            BindImportedExecutablePayload(occurrence, "Producer");
+            Require(TypeNodeDataEquality.Equal(occurrence.Ret.Value, imported)
+                && TypeNodeDataEquality.Equal(((BirVariable)occurrence.Body.Value[0]).Type.Value, imported)
+                && TypeNodeDataEquality.Equal(occurrence.ParameterStorage.Value[0], imported)
+                && TypeNodeDataEquality.Equal(occurrence.DispatchType.Value, dispatch with { ProducerRelative = null, KotlinAssembly = "Producer" })
+                && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.OfParameter(nestedParameter)).Type.Value, imported)
+                && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.OfParameter(actualParameter)).Type.Value, imported),
+                "inline types did not retain the defining assembly and their open lexical frame");
 
             // Both supported codecs use the actual owning attribute adapter.
             var attribute = DefaultBirCarrier.Create(3, defaultSource);
@@ -97,31 +117,42 @@ static partial class OpaqueCarrierTypeBinding
             Require(ReferenceEquals(arguments, attribute.Args.Value)
                 && ((BirConstant)arguments[0]).Value.Value is BirLiteral.IntegerLiteral { Value: 3 }
                 && ((BirConstant)arguments[1]).Value.Value is BirLiteral.TextLiteral actualCodec && actualCodec.Value == codec
-                && TypeNodeDataEquality.Equal(restoredDefault.Type.Value, physical)
+                && TypeNodeDataEquality.Equal(restoredDefault.Type.Value, frozen)
                 && restoredDefault.Stmts.Value[0] is BirSourcePoint { Span.IsPresent: false }
                 && defaultSource.Stmts.Value[0] is BirSourcePoint { Span.HasValue: true },
                 "default bridge changed its index/codec, source ownership or outgoing source-span rule");
+            BindImportedExecutablePayload(restoredDefault, "Producer");
+            Require(restoredDefault.Result.Value is BirClassReference { Type.Value: var selected }
+                && TypeNodeDataEquality.Equal(selected, imported), "default type operand lost its producer after reading");
         }
         Require(inline.StructurallyEquals(untouched), "a materialized carrier mutated its producer-owned source");
 
         // Exercise the actual outer declaration traversal, not just a typed
         // helper: inline/default bytes and source metadata bind their exact
         // classifier facts while ordinary bodies remain unmodified.
+        var alias = new TypeNode.Fqn("Carrier.Alias", [new TypeNode.Tv("method", 0)]);
+        var outgoingInline = inline with { Body = inline.Body.Value.Append<IBirStatement>(new BirVariable { Name = "alias", Type = alias }).ToArray() };
         var root = new BirFileDeclaration { FileClass = "Carrier.File", Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "Carrier.Outer", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "O" } } },
             new BirClassDefinition { Name = source.Name, Kind = "class", NestedIn = "Carrier.Outer",
                 TypeParams = new[] { new BirTypeParameter { Name = "I" }, new BirTypeParameter { Name = "N" } } },
+            new BirClassDefinition { Name = alias.Name, Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+                Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+                    Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("System.Collections.Generic.List`1") } } } } },
         }, Methods = new[] { new BirFunctionDeclaration { Name = "ordinary", Ret = source,
-            InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, inline), SuspendResult = source,
+            InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, outgoingInline), SuspendResult = source,
             Attrs = new[] { DefaultBirCarrier.Create(0, defaultSource) } } } };
         var outerMethod = root.Methods.Value[0];
         var defaultAttribute = outerMethod.Attrs.Value[0];
-        ApplyAll(new[] { root }, ReferenceMetadataIndex.Build(Array.Empty<string>()));
+        using var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        var local = new SourceModuleIndex([root], refs.Aliases);
+        ApplyAll([root], refs, sourceAliases: local.CollisionAliases);
         var outgoing = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, outerMethod.InlineBir.Value);
-        Require(TypeNodeDataEquality.Equal(outgoing.Ret.Value, physical)
-            && outgoing.Params.Value[0].StructurallyEquals(parameter)
+        Require(TypeNodeDataEquality.Equal(outgoing.Ret.Value, frozen)
+            && TypeNodeDataEquality.Equal(((BirVariable)outgoing.Body.Value[^1]).Type.Value, alias)
+            && TypeNodeDataEquality.Equal(outgoing.Params.Value[0].Type.Value, source)
             && TypeNodeDataEquality.Equal(outerMethod.SuspendResult.Value, physical)
-            && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.Decode(defaultAttribute)).Type.Value, physical)
+            && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.Decode(defaultAttribute)).Type.Value, frozen)
             && TypeNodeDataEquality.Equal(outerMethod.Ret.Value, source),
             "outer carrier owner did not use typed payload binding or touched the live source declaration");
         SelfTestMetadataLeaves();

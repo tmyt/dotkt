@@ -68,9 +68,12 @@ static partial class NullableTvErasureCallRealign
     }
 
     static (TypeNode[] Parameters, bool[] Refusals) SelectConstructorUse(TypeNode.Fqn owner,
-        int argumentCount, DeclIndex index)
+        string declaration, int argumentCount, DeclIndex index)
     {
         if (owner == null) return default;
+        if (owner.DeclarationAssembly != null)
+            return _refs != null && declaration != null
+                ? (_refs.SelectedNullableGenericConstructorSlots(owner, declaration), null) : default;
         if (TryVisibleConstructors(owner.Name, index, out var local))
         {
             // A visible local owner is authoritative even when this arity has

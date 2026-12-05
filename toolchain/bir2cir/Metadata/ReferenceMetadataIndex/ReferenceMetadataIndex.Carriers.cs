@@ -91,6 +91,9 @@ sealed partial class ReferenceMetadataIndex
     internal bool TryCompanionMetadataCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
         carrier = null;
+        // An unqualified local TypeDef is already selected. Only an explicitly
+        // scoped use can select a referenced carrier with the same spelling.
+        if (owner.DeclarationAssembly == null && IsLocalEmittedType(owner.Name)) return false;
         return TryCompanionSemanticType(owner, out var semantic) && TryCompanionPhysicalOwner(semantic, out carrier);
     }
 }

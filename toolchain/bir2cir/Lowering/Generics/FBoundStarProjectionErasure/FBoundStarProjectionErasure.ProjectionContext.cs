@@ -111,7 +111,7 @@ static partial class FBoundStarProjectionErasure
                 : References.NullableTypeFrames.GetValueOrDefault(name);
 
         internal NullableRepresentationFrame ClassApplicationLayout(TypeNode.Fqn owner) =>
-            owner.KotlinAssembly != null ? References.SelectedKotlinOwnerFrame(owner)
+            owner.KotlinAssembly != null ? References.OwnerRepresentationFrame(owner)
                 : owner.Assembly == null ? ClassApplicationLayout(owner.Name) : null;
 
         internal TypeNode MaterialNativeMethodArgument(TypeNode type) => PreservesNestedNativeWitnessHead(type, this)
@@ -238,7 +238,7 @@ static partial class FBoundStarProjectionErasure
                 return new(WitnessBinder.Owner, application, null, null,
                     ClassLayout(local), TypeParameterFrame.Declarations(local).ToArray(), application.Args ?? []);
             return new(WitnessBinder.Owner, application, null, null,
-                application.KotlinAssembly != null ? References.SelectedKotlinOwnerFrame(application)
+                application.KotlinAssembly != null ? References.OwnerRepresentationFrame(application)
                     : application.Assembly == null ? References.NullableTypeFrames.GetValueOrDefault(application.Name) : null,
                 ReferencedConstraintParameters(application, nativeNames), application.Args ?? []);
         }

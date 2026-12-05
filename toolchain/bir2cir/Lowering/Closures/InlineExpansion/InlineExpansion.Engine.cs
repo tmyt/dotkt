@@ -123,6 +123,9 @@ sealed partial class InlineExpansion
         if (payload.V.OrDefault() != 1) Fail("unsupported [KotlinInline] payload version");
         if (!payload.Body.HasValue) Fail("payload has no body");
         var parameters = payload.Params.OrEmpty();
+        var parameterStorage = payload.ParameterStorage.OrDefault();
+        if (parameterStorage != null && parameterStorage.Length != parameters.Length)
+            Fail("executable parameter storage vector does not match the selected signature");
         var typeArguments = call.TypeArgs.OrEmpty();
         if (typeArguments.Length < ga) Fail("fewer typeArgs than generic arity");
         var body = SourceScopeBinding.InlineBody(payload.Body.Value);
@@ -155,8 +158,11 @@ sealed partial class InlineExpansion
         if (typeArguments.Length != 0 || dispatchArguments != null) arrayValues.Prepare(body);
         body = (BirValueBlock)TypedExecutableFrames.Substitute(body, typeArguments, ga, dispatchArguments);
         returnType = SubstituteInlineType(returnType, typeArguments, ga, dispatchArguments);
-        foreach (var parameter in parameters)
-            if (parameter.Type.HasValue) parameter.Type = SubstituteInlineType(parameter.Type.Value, typeArguments, ga, dispatchArguments);
+        for (var index = 0; index < parameters.Length; index++)
+        {
+            var storage = parameterStorage?[index] ?? parameters[index].Type.OrDefault();
+            if (storage != null) parameters[index].Type = SubstituteInlineType(storage, typeArguments, ga, dispatchArguments);
+        }
         PruneConcreteSynthClasses(body);
         body = (BirValueBlock)NormalizeConcretizedCasts(body);
         var prefix = "__inls" + Pass.NextSpliceIdentity() + "$";
@@ -201,9 +207,10 @@ sealed partial class InlineExpansion
         {
             var receiver = receivers?.Dispatch.OrDefault();
             if (receiver == null) Fail("dispatch (member) inline but no recvs.dispatch carried");
-            TypeNode thisType = dispatchArguments == null ? new TypeNode.Fqn(owner)
-                : new TypeNode.Fqn(owner, receivers.DispatchOwnerTypeArgs.OrDefault()
-                    ?? throw new InvalidOperationException("Inline dispatch has no owner application frame"));
+            var declaringType = (payload.DispatchType.OrDefault() as TypeNode.Fqn) ?? new TypeNode.Fqn(owner);
+            TypeNode thisType = dispatchArguments == null ? declaringType
+                : declaringType with { Args = receivers.DispatchOwnerTypeArgs.OrDefault()
+                    ?? throw new InvalidOperationException("Inline dispatch has no owner application frame") };
             var receiverType = BirGraphStaticType.Surface(receiver, EmptyTypes);
             var core = receiverType;
             while (core is TypeNode.Nullable or TypeNode.Oblivious)

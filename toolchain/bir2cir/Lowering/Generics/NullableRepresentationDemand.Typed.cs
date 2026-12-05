@@ -45,7 +45,7 @@ static partial class NullableRepresentationDemand
         IReadOnlyDictionary<string, NullableRepresentationFrame> referencedTypes = null,
         IReadOnlyDictionary<string, NullableRepresentationFrame> referencedMethods = null,
         GenericRepresentationPolicy policy = null, InnerApplicationFrames applicationFrames = null,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null)
     {
         var localBindings = BindLocalFunctions(roots);
         var owners = new List<SourceOwnerDemand>();
@@ -160,11 +160,13 @@ static partial class NullableRepresentationDemand
             var localFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
             foreach (var (use, declaration) in localBindings) localFrames.Add(use, locals[declaration]);
             if (applicationFrames != null) types = applicationFrames.Project(types);
+            NullableRepresentationFrame Frame(TypeNode.Fqn owner) => owner.DeclarationAssembly == null
+                ? types.GetValueOrDefault(owner.Name) : references?.ScopedApplicationFrame(owner);
             var before = Count(owners);
             foreach (var owner in owners)
             {
-                void Type(TypeNode value, Variables target, bool argument = false) { if (value != null) Visit(value, argument, target, types, policy); }
-                void Graph(BirGraphValue value, Variables target) { if (value != null) Scan(value, target, types, methods, localFrames, policy: policy); }
+                void Type(TypeNode value, Variables target, bool argument = false) { if (value != null) Visit(value, argument, target, Frame, policy); }
+                void Graph(BirGraphValue value, Variables target) { if (value != null) Scan(value, target, Frame, methods, localFrames, policy: policy); }
                 Type(owner.View.Base, owner.Signature);
                 foreach (var edge in owner.View.Interfaces) Type(edge, owner.Signature);
                 foreach (var parameter in owner.View.Parameters.OrEmpty()) Graph(parameter, owner.Signature);
@@ -200,7 +202,7 @@ static partial class NullableRepresentationDemand
                     if (method.View.Function is { } factory && factory.Attrs.OrEmpty().Any(attribute =>
                             attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrArrayFactory" })
                         && method.View.Return is TypeNode.Array resultArray)
-                        Visit(resultArray.Elem, true, method.Signature, types, policy, element: true);
+                        Visit(resultArray.Elem, true, method.Signature, Frame, policy, element: true);
                     if (method.View.OwnsValueSlots(policy))
                     {
                         // The selected virtual slot owns its calling convention. A more
@@ -270,7 +272,7 @@ static partial class NullableRepresentationDemand
     static int Count(IEnumerable<SourceOwnerDemand> owners) => owners.Sum(owner => owner.Signature.Count + owner.Body.Count
         + owner.Methods.Sum(method => method.Signature.Count + method.Body.Count));
 
-    static void Scan(BirGraphValue node, Variables result, IReadOnlyDictionary<string, NullableRepresentationFrame> types,
+    static void Scan(BirGraphValue node, Variables result, Func<TypeNode.Fqn, NullableRepresentationFrame> types,
         IReadOnlyDictionary<string, NullableRepresentationFrame> methods, IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> locals,
         GenericRepresentationPolicy policy = null)
     {

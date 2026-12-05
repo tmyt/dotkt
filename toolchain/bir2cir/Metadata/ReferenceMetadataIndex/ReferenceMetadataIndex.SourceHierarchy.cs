@@ -8,7 +8,7 @@ sealed partial class ReferenceMetadataIndex
     // A late semantic-supertype query starts with a materialized physical application. Select its authored
     // ordinary arguments before following source edges; subsequent source applications already have source arity.
     internal TypeNode[] SourceArgumentsOfPhysicalOwner(TypeNode.Fqn owner) =>
-        SourceHierarchyFrame(owner.Name)?.OrdinaryArguments(owner.Args ?? Array.Empty<TypeNode>())
+        SourceHierarchyFrame(owner)?.OrdinaryArguments(owner.Args ?? Array.Empty<TypeNode>())
             ?? owner.Args ?? Array.Empty<TypeNode>();
 
     // Source carriers use declaration-relative TVs; a Kotlin inner application is own-first.
@@ -19,12 +19,12 @@ sealed partial class ReferenceMetadataIndex
     internal TypeNode[] SourceDeclarationArguments(TypeNode ownerNode)
     {
         if (ownerNode is not TypeNode.Fqn { Args: { Length: > 0 } args } owner) return null;
-        var name = SourceHierarchyName(owner.Name);
-        var application = SourceHierarchyFrame(name);
+        var lookup = owner with { Name = SourceHierarchyName(owner) };
+        var application = SourceHierarchyFrame(lookup);
         if (application == null) return args.ToArray();
         if (args.Length != application.SourceArity)
-            throw new InvalidOperationException($"Source carrier owner '{name}' has an inconsistent argument frame");
-        _ownerNullableFrames.TryGetValue(name, out var declaration);
+            throw new InvalidOperationException($"Source carrier owner '{lookup.Name}' has an inconsistent argument frame");
+        var declaration = OwnerRepresentationFrame(lookup);
         return Enumerable.Range(0, application.SourceArity).Select(index => {
             var physical = declaration?.SourcePosition(index) ?? index;
             var source = (TypeNode.Tv)application.SemanticVariable(new TypeNode.Tv("type", physical));
@@ -42,10 +42,10 @@ sealed partial class ReferenceMetadataIndex
         baseType = null;
         interfaces = Array.Empty<TypeNode.Fqn>();
         if (owner == null || IsAliasedOwner(owner.Name)) return false;
-        var lookup = new TypeNode.Fqn(SourceHierarchyName(owner.Name), owner.Args);
+        var lookup = owner with { Name = SourceHierarchyName(owner) };
         if (!TryReferenceTypeShapeValue(lookup, out var physical)) return false;
-        var ownerFrame = SourceHierarchyFrame(lookup.Name);
-        _ownerNullableFrames.TryGetValue(lookup.Name, out var declarationFrame);
+        var ownerFrame = SourceHierarchyFrame(lookup);
+        var declarationFrame = OwnerRepresentationFrame(lookup);
         // Carriers retain declaration-relative source TVs, whereas the caller supplies
         // own-first Kotlin applications. Physical edges additionally need role restoration.
         TypeNode RestoreVariable(TypeNode.Tv variable, bool source) => ownerFrame == null ? variable
@@ -72,9 +72,9 @@ sealed partial class ReferenceMetadataIndex
         TypeNode.Fqn RestoreNamed(TypeNode.Fqn named, bool source)
         {
             var args = named.Args;
-            if (!source && args != null && SourceHierarchyFrame(named.Name) is { } frame)
+            if (!source && args != null && SourceHierarchyFrame(named) is { } frame)
                 args = frame.OrdinaryArguments(args);
-            return new TypeNode.Fqn(SourceHierarchyName(named.Name), args?.Select(arg => Restore(arg, source)).ToArray());
+            return named with { Name = SourceHierarchyName(named), Args = args?.Select(arg => Restore(arg, source)).ToArray() };
         }
         baseType = physical.SourceFacts?.Base is { } sourceBase
             ? Restore(sourceBase, source: true) as TypeNode.Fqn
@@ -97,6 +97,11 @@ sealed partial class ReferenceMetadataIndex
     }
 
     string SourceHierarchyName(string name) => _physicalTypeBySemanticName.GetValueOrDefault(name) ?? name;
+
+    string SourceHierarchyName(TypeNode.Fqn owner) =>
+        owner.KotlinAssembly is { } scope
+            ? ScopedOwnerMetadata(scope)?.PhysicalTypeBySemanticName.GetValueOrDefault(owner.Name) ?? owner.Name
+            : owner.Assembly == null ? SourceHierarchyName(owner.Name) : owner.Name;
 
     NullableRepresentationFrame SourceHierarchyFrame(string name)
     {
