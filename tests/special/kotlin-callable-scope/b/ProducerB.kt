@@ -15,6 +15,7 @@ inline fun fromB(value: Int = initialValue(), transform: (Int) -> Int): Int =
 internal class GenericTwin<T> {
     companion object {
         fun companionValue(): Int = 61
+        val companionProperty: Int get() = 64
         suspend fun companionSuspended(value: Int): Int = 61 + value
     }
 }
@@ -22,6 +23,7 @@ internal class GenericTwin<T> {
 internal class StaticTwin<T> {
     companion {
         fun staticValue(): Int = 62
+        suspend fun staticSuspended(value: Int): Int = 62 + value
     }
 }
 

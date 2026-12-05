@@ -8,6 +8,15 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 
+private fun runSuspended(invoke: suspend () -> Int): Int {
+    var completed: Int? = null
+    invoke.startCoroutine(object : Continuation<Int> {
+        override val context = EmptyCoroutineContext
+        override fun resumeWith(result: Result<Int>) { completed = result.getOrThrow() }
+    })
+    return checkNotNull(completed)
+}
+
 fun main() {
     check(fromA { it + 1 } == 23)
     check(fromB { it + 1 } == 45)
@@ -15,12 +24,12 @@ fun main() {
     check(representationB() == 123)
     check(GenericTwin.companionValue() == 31)
     check(StaticTwin.staticValue() == 32)
+    val property = GenericTwin.Companion::companionProperty
+    check(property.get() == 34)
+    val ordinary = GenericTwin.Companion::companionValue
+    check(ordinary() == 31)
     val selected: suspend (Int) -> Int = GenericTwin.Companion::companionSuspended
-    val invoke: suspend () -> Int = { selected(2) }
-    var completed: Int? = null
-    invoke.startCoroutine(object : Continuation<Int> {
-        override val context = EmptyCoroutineContext
-        override fun resumeWith(result: Result<Int>) { completed = result.getOrThrow() }
-    })
-    check(completed == 33)
+    check(runSuspended { selected(2) } == 33)
+    val static: suspend (Int) -> Int = StaticTwin::staticSuspended
+    check(runSuspended { static(3) } == 35)
 }
