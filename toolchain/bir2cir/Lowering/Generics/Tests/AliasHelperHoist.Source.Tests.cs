@@ -123,6 +123,10 @@ static partial class AliasHelperHoist
             new GenericRepresentationPolicy(new Dictionary<string, string> { [ownerName] = "System.Object" }));
         if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not { Assembly: assemblyName, Name: "SelectedRead" })
             throw new InvalidOperationException("Ordinary alias helper did not retain the selected MethodDef rather than its same-shape namesake");
+        var call = MemberCallSubstitution.RenderRule3HelperCall(plan, [new BirLocal { Name = "receiver" }]);
+        ClrMemberResolution.ResolveReferencedStaticCalls(call, refs, null, null, null, _ => null, _ => { });
+        if (call.MemberRef.OrDefault()?.Name.OrDefault() != "SelectedRead")
+            throw new InvalidOperationException($"Referenced-call binding replaced the selected alias helper with '{call.MemberRef.OrDefault()?.Name.OrDefault()}'");
 
         void Method(TypeBuilder owner, string name, MethodAttributes flags, Type[] parameters, string id)
         {

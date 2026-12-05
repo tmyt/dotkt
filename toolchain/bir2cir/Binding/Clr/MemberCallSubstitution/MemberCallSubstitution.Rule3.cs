@@ -38,7 +38,10 @@ static partial class MemberCallSubstitution
             signature.Add(RemapHoistedTypeVars(parameter, arity));
 
         var local = sourceIdentity != null && selectedLocalIds?.Contains(sourceIdentity) == true;
-        var identity = local ? AliasHelperHoist.DeclarationIdentity(sourceIdentity) : null;
+        // Ordinary calls still pass through final signature/delegate stamping.
+        // Carry the selected helper's ID there rather than selecting it again
+        // by the source member name. Projected calls consume the exact MethodDef below.
+        var identity = sourceIdentity == null ? null : AliasHelperHoist.DeclarationIdentity(sourceIdentity);
         TypeNode[] calleeParameters = null;
         TypeNode calleeReturn = null;
         if (sourceIdentity != null && !local)
