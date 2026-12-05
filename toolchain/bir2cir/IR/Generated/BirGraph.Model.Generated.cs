@@ -12756,6 +12756,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<TypeNode[]> _syntheticTypeArgs { get; set; }
     public OptionalField<int> LexicalOwnerTypeParamCount { get; set; }
     public OptionalField<TypeNode> RetSuspendFnTypePre { get; set; }
+    public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
     public OptionalField<string> ExistentialSourceMember { get; set; }
     public OptionalField<string> UnsafeTargetDeclarationId { get; set; }
     public OptionalField<string> UnsafeSignatureTargetDeclarationId { get; set; }
@@ -13472,6 +13473,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(_syntheticTypeArgs, value._syntheticTypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(LexicalOwnerTypeParamCount, value.LexicalOwnerTypeParamCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(RetSuspendFnTypePre, value.RetSuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(LocalMethodDefinitionSlot, value.LocalMethodDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(ExistentialSourceMember, value.ExistentialSourceMember, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(UnsafeTargetDeclarationId, value.UnsafeTargetDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(UnsafeSignatureTargetDeclarationId, value.UnsafeSignatureTargetDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -13574,6 +13576,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "_syntheticTypeArgs", _syntheticTypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "lexicalOwnerTypeParamCount", LexicalOwnerTypeParamCount, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "retSuspendFnTypePre", RetSuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
+        WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "existentialSourceMember", ExistentialSourceMember, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "unsafeTargetDeclarationId", UnsafeTargetDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "unsafeSignatureTargetDeclarationId", UnsafeSignatureTargetDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
@@ -13678,6 +13681,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (_syntheticTypeArgs.IsPresent) result["_syntheticTypeArgs"] = _syntheticTypeArgs.IsNull ? null : new JsonArray(_syntheticTypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (LexicalOwnerTypeParamCount.IsPresent) result["lexicalOwnerTypeParamCount"] = LexicalOwnerTypeParamCount.IsNull ? null : JsonValue.Create(LexicalOwnerTypeParamCount.Value);
         if (RetSuspendFnTypePre.IsPresent) result["retSuspendFnTypePre"] = RetSuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(RetSuspendFnTypePre.Value));
+        if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);
         if (ExistentialSourceMember.IsPresent) result["existentialSourceMember"] = ExistentialSourceMember.IsNull ? null : JsonValue.Create(ExistentialSourceMember.Value);
         if (UnsafeTargetDeclarationId.IsPresent) result["unsafeTargetDeclarationId"] = UnsafeTargetDeclarationId.IsNull ? null : JsonValue.Create(UnsafeTargetDeclarationId.Value);
         if (UnsafeSignatureTargetDeclarationId.IsPresent) result["unsafeSignatureTargetDeclarationId"] = UnsafeSignatureTargetDeclarationId.IsNull ? null : JsonValue.Create(UnsafeSignatureTargetDeclarationId.Value);
@@ -31461,6 +31465,7 @@ internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirA
     public override string Tag => "methodDefinition";
     public OptionalField<MemberRefNode> MemberRef { get; set; }
     public OptionalField<MemberRefNode> FromHandleRef { get; set; }
+    public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -31543,13 +31548,15 @@ internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirA
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirMethodDefinition value
             && EqualField(MemberRef, value.MemberRef, (left, right) => EqualityComparer<MemberRefNode>.Default.Equals(left, right))
-            && EqualField(FromHandleRef, value.FromHandleRef, (left, right) => EqualityComparer<MemberRefNode>.Default.Equals(left, right));
+            && EqualField(FromHandleRef, value.FromHandleRef, (left, right) => EqualityComparer<MemberRefNode>.Default.Equals(left, right))
+            && EqualField(LocalMethodDefinitionSlot, value.LocalMethodDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         writer.WriteString("k", "methodDefinition");
         WriteOptional(writer, "memberRef", MemberRef, (writer, value) => { PhysicalMemberReferenceCodec.Write(writer, value); });
         WriteOptional(writer, "fromHandleRef", FromHandleRef, (writer, value) => { PhysicalMemberReferenceCodec.Write(writer, value); });
+        WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -31558,6 +31565,7 @@ internal sealed record BirMethodDefinition : BirGraphNode, IBirExpression, IBirA
         result["k"] = "methodDefinition";
         if (MemberRef.IsPresent) result["memberRef"] = MemberRef.IsNull ? null : PhysicalMemberReferenceCodec.ToDom(MemberRef.Value);
         if (FromHandleRef.IsPresent) result["fromHandleRef"] = FromHandleRef.IsNull ? null : PhysicalMemberReferenceCodec.ToDom(FromHandleRef.Value);
+        if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);
         projected?.Invoke(this, result);
         return result;
     }

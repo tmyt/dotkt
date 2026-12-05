@@ -829,7 +829,8 @@ sealed partial class CirTypeReferences
 
     void Visit_cirMethodDefinitionNode(CirMethodDefinition value)
     {
-        Visit_memberRef(value.MemberRef);
+        if (value.MemberRef.HasValue)
+            Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
     }
 

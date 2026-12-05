@@ -163,6 +163,7 @@ sealed partial class ValueRepresentationLowering
             true, receiver != null, arguments.Count, source.Parameters, Array.Empty<TypeNode>(), source.Return, source.Return,
             locals.Keys.ToHashSet(StringComparer.Ordinal), representations);
         return new BirCallStatic { Owner = plan.Owner, Method = plan.Method,
+            MemberRef = plan.MemberRef == null ? default : OptionalField<BirMemberReference>.Of(BirMemberReference.FromPhysical(plan.MemberRef)),
             DeclarationId = plan.DeclarationId == null ? default : OptionalField<string>.Of(plan.DeclarationId),
             TypeArgs = plan.TypeArgs == null ? default : OptionalField<TypeNode[]>.Of(plan.TypeArgs),
             Sig = plan.Signature == null ? default : OptionalField<TypeNode[]>.Of(plan.Signature),

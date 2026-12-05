@@ -1983,6 +1983,7 @@ internal static class BirGraphDom
                 case "_syntheticTypeArgs": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
+                case "localMethodDefinitionSlot": break;
                 case "existentialSourceMember": break;
                 case "unsafeTargetDeclarationId": break;
                 case "unsafeSignatureTargetDeclarationId": break;
@@ -2086,6 +2087,7 @@ internal static class BirGraphDom
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             ExistentialSourceMember = Field<string>(fields, "existentialSourceMember", value => value!.GetValue<string>()),
             UnsafeTargetDeclarationId = Field<string>(fields, "unsafeTargetDeclarationId", value => value!.GetValue<string>()),
             UnsafeSignatureTargetDeclarationId = Field<string>(fields, "unsafeSignatureTargetDeclarationId", value => value!.GetValue<string>()),
@@ -4816,12 +4818,14 @@ internal static class BirGraphDom
                 case "k": if (field.Value?.GetValue<string>() != "methodDefinition") throw new FormatException(); break;
                 case "memberRef": break;
                 case "fromHandleRef": break;
+                case "localMethodDefinitionSlot": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirMethodDefinition at {source.GetPath()}");
             }
         return new BirMethodDefinition
         {
             MemberRef = Field<MemberRefNode>(fields, "memberRef", value => PhysicalMemberReferenceCodec.Read(value!)),
             FromHandleRef = Field<MemberRefNode>(fields, "fromHandleRef", value => PhysicalMemberReferenceCodec.Read(value!)),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
         };
     }
 

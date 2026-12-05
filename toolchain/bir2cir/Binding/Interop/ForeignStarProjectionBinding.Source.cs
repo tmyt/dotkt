@@ -323,7 +323,7 @@ static partial class ForeignStarProjectionBinding
         var selected = (ForeignMethod)member;
         ValidateForeignMethod(owner, input.Name, signature, selected.DeclarationReturn, refs);
         var arguments = input.SetValue == null ? input.Arguments : input.Arguments.Append(input.SetValue).ToArray();
-        var definition = SelectMethodDefinition(selected.Method, refs);
+        var definition = RuntimeMethodDefinitions.SelectExternal(selected.Method, refs);
         IBirExpression Invoke(string method, TypeNode result, IBirExpression runtimeReceiver, IBirExpression runtimeArguments) =>
             SourceCall(method, new TypeNode[] { Any, TypeN, new TypeNode.Array(Type), new TypeNode.Array(AnyN),
                 new TypeNode.Fqn("System.Reflection.MethodInfo") }, result,
@@ -370,21 +370,6 @@ static partial class ForeignStarProjectionBinding
         if (selected.ReturnsVoid) return runtime;
         if (adapt) return SourceDelegateResult(runtime, adapterType, target, synthesized);
         return IsObjectish(projected) ? runtime : SourceCast(projected, runtime);
-    }
-
-    static BirMethodDefinition SelectMethodDefinition(MethodInfo method, ReferenceMetadataIndex refs)
-    {
-        var declaring = method.DeclaringType;
-        var frame = declaring.GetGenericArguments().Select(parameter => (TypeNode)new TypeNode.Tv(
-            "type", parameter.GenericParameterPosition)).ToArray();
-        var selected = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method, declaring, frame,
-            exactSignature: true);
-        // Both the signature and the identity argument vector belong to the
-        // definition. An ordinary call would instead carry a caller instantiation.
-        return new BirMethodDefinition {
-            MemberRef = selected,
-            FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
-        };
     }
 
     static IBirExpression SourceClosedViewHint(IBirExpression receiver, TypeNode.Fqn owner, TypeNode declaringView,
