@@ -26,6 +26,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Keep field references from binding to a same-named local type in place of the selected external owner (#2265).
 - Preserve context function types on `@ClrField` declarations across DLLs (#2214).
 - Preserve whitespace in CLR type names when calling companions across DLLs (#2237).
+- Keep assembly-qualified parameter types and the selected CLR method when lowering generated calls (#2261).
 - Consolidate projected invocation plans and exact inner-constructor links into member metadata without changing CLR calls or Kotlin imports (#2228).
 - Consolidate Kotlin-only property, field, and extension facts into member metadata, preserving native CLR relationships and Kotlin imports (#2226).
 
