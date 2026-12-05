@@ -35,9 +35,9 @@ sealed partial class Emitter
             // AnchorInheritedFieldOnBase — the same re-anchoring the constructed-owner path does below.
             if (fb.DeclaringType is { IsGenericTypeDefinition: true }
                 && local.TB is { } ownerTb
-                && !ReferenceEquals(fb.DeclaringType, ownerTb)
-                && AnchorInheritedFieldOnBase(ownerTb, fb, out var bft) is { } anchoredF)
-            { fieldType = bft; return anchoredF; }
+                && !ReferenceEquals(fb.DeclaringType, ownerTb))
+                return AnchorInheritedFieldOnBase(ownerTb, fb, out fieldType)
+                    ?? throw new InvalidOperationException($"ilemit: {position} has no constructed declaring base for {fb.DeclaringType}.{name}");
             return fb;
         }
         if (ReferenceEquals(fb.DeclaringType, local.TB))
@@ -211,7 +211,7 @@ sealed partial class Emitter
     // A BCL constructed generic (List<T>, HashSet<T>, Dictionary<K,V>) whose type argument is an EMITTED type
     // (a TypeBuilderInstantiation) refuses reflection — `GetConstructor`/`GetMethod` throw "does not support
     // resolving members" (feedback item 12). Re-anchor the OPEN definition's member onto the constructed type via
-    // the static TypeBuilder.GetX helpers, exactly like ResolveField/ResolveMethod do for emitted generics.
+    // the static TypeBuilder.GetX helpers, like the emitted field and method linkers do for local generics.
     static bool IsTbInstantiation(Type t) =>
         t.IsGenericType && !t.IsGenericTypeDefinition &&
         // The type's own open definition is a TypeBuilder (`Iterator<int>` while Iterator is being emitted), OR one of

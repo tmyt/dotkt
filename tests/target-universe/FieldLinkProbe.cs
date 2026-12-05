@@ -43,12 +43,20 @@ static class FieldLinkProbe
         var methods = new JsonArray(Method("FromReference", Ret(Read(Type(owner, scope), selected: true))),
             Method("FromLocal", Ret(Read(Type(owner)))),
             Method("FromOutputScope", Ret(Read(Type(owner, "FieldLinks")))),
-            Method("ThroughReferencedBase", Ret(Read(Type(derived), selected: true))));
+            Method("ThroughReferencedBase", Ret(Read(Type(derived), selected: true))),
+            Method("ThroughEmittedBase", Ret(Read(Type("LocalFieldDerived")))));
+        var genericBase = Declaration("LocalFieldBase", Type("System.Object"), new JsonObject {
+            ["name"] = "Value", ["static"] = true, ["vis"] = "public",
+            ["type"] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 },
+        });
+        genericBase["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
+        var baseApplication = Type("LocalFieldBase`1", "FieldLinks");
+        baseApplication["args"] = new JsonArray(integer.DeepClone());
         var root = new JsonObject {
             ["fileClass"] = "FieldLinks", ["fields"] = new JsonArray(), ["wellKnownRefs"] = wellKnown,
             ["types"] = new JsonArray(Declaration(owner, Type("System.Object"), new JsonObject {
                 ["name"] = "Value", ["static"] = true, ["vis"] = "public", ["type"] = integer.DeepClone(),
-            }), Declaration(derived, Type(owner, scope))),
+            }), Declaration(derived, Type(owner, scope)), genericBase, Declaration("LocalFieldDerived", baseApplication)),
             ["methods"] = methods,
         };
         var (status, log) = Emit("FieldLinks");
@@ -56,7 +64,10 @@ static class FieldLinkProbe
         var directory = Path.Combine(output, "FieldLinks");
         File.Copy(reference.Location, Path.Combine(directory, Path.GetFileName(reference.Location)), overwrite: true);
         var linked = Assembly.LoadFile(Path.GetFullPath(Path.Combine(directory, "FieldLinks.dll"))).GetType("FieldLinks")!;
-        foreach (var (name, value) in new[] { ("FromReference", 44), ("FromLocal", 0), ("FromOutputScope", 0), ("ThroughReferencedBase", 44) })
+        var baseField = linked.Assembly.GetType("LocalFieldBase`1")!.MakeGenericType(typeof(int)).GetField("Value")!;
+        baseField.SetValue(null, 53);
+        foreach (var (name, value) in new[] { ("FromReference", 44), ("FromLocal", 0), ("FromOutputScope", 0),
+                     ("ThroughReferencedBase", 44), ("ThroughEmittedBase", 53) })
             if (!Equals(linked.GetMethod(name)!.Invoke(null, null), value))
                 throw new Exception($"{name} linked to the wrong field");
 
@@ -79,6 +90,7 @@ static class FieldLinkProbe
             methods.Add(method);
             // Keep the successful output-scoped control valid in these separate invocations.
             methods[2]!["body"]![0]!["value"]!["ownerType"]!["assembly"] = site;
+            baseApplication["assembly"] = site;
             var (code, error) = Emit(site);
             methods.RemoveAt(methods.Count - 1);
             if (code == 0 || !error.Contains("FieldLinks." + site, StringComparison.Ordinal)
