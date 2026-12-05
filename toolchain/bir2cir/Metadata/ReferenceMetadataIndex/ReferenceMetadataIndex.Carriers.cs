@@ -1,4 +1,5 @@
 using DotKt.Bir;
+using System.Reflection;
 using static ReferenceMetadataReader;
 
 sealed partial class ReferenceMetadataIndex
@@ -7,10 +8,17 @@ sealed partial class ReferenceMetadataIndex
 
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.
-    static bool TryCarrier(ScopedOwnerFacts<string> index, TypeNode.Fqn owner, out TypeNode.Fqn carrier)
+    string CarrierFactScope(TypeNode.Fqn owner)
+    {
+        var scope = owner.DeclarationAssembly;
+        return scope != null && _compileRefs.TryGet(new AssemblyName { Name = scope }, out var reference)
+            ? reference.Identity.Name : scope;
+    }
+
+    bool TryCarrier(ScopedOwnerFacts<string> index, TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
         carrier = null;
-        if (!index.TryGetValue(CarrierKey(owner.Name), owner.DeclarationAssembly, out _, out var name))
+        if (!index.TryGetValue(CarrierKey(owner.Name), CarrierFactScope(owner), out _, out var name))
             return false;
         carrier = CarrierAt(owner, name);
         return true;
@@ -34,12 +42,12 @@ sealed partial class ReferenceMetadataIndex
 
     internal bool TryCompanionIsStatic(TypeNode.Fqn owner, out bool isStatic) =>
         _companionStaticByPhysicalOwner.TryGetValue(
-            CarrierKey(owner.Name), owner.DeclarationAssembly, out _, out isStatic);
+            CarrierKey(owner.Name), CarrierFactScope(owner), out _, out isStatic);
 
     internal bool TryCompanionAccessor(TypeNode.Fqn owner, string member, out TypeNode.Fqn carrier)
     {
         carrier = null;
-        var scope = owner.DeclarationAssembly;
+        var scope = CarrierFactScope(owner);
         var key = CarrierKey(owner.Name);
         if (!_companionSourceNameByPhysicalOwner.TryGetValue(key, scope, out var scopeOfName, out var sourceName)
             || member != sourceName
@@ -53,7 +61,7 @@ sealed partial class ReferenceMetadataIndex
     {
         carrier = null;
         if (!_companionSemanticTypeByPhysicalOwner.TryGetValue(
-                CarrierKey(owner.Name), owner.DeclarationAssembly, out var scope, out var semantic)
+                CarrierKey(owner.Name), CarrierFactScope(owner), out var scope, out var semantic)
             || !_companionPhysicalOwnerBySemanticType.TryGetValue(semantic, scope, out _, out var name))
             return false;
         carrier = CarrierAt(owner, name);

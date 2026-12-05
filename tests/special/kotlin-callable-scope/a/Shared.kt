@@ -9,3 +9,17 @@ internal fun initialValue(): Int = Twin().value()
 
 inline fun fromA(value: Int = initialValue(), transform: (Int) -> Int): Int =
     transform(value + initialValue())
+
+class GenericTwin<T> {
+    companion object {
+        fun companionValue(): Int = 31
+    }
+}
+
+class StaticTwin<T> {
+    companion {
+        fun staticValue(): Int = 32
+    }
+}
+
+fun representationA(): Int = GenericTwin.companionValue() + StaticTwin.staticValue()
