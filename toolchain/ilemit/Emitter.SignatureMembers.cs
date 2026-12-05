@@ -307,6 +307,7 @@ sealed partial class Emitter
         // token and lets the generator perform its normal forward fixup.
         if (constructor is ConstructorBuilder builder)
         {
+            // member-lookup-residual: host Reflection.Emit token adapter for the already-selected constructor; not a program member lookup.
             var method = builder.GetType().GetField("_methodBuilder", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?.GetValue(builder) as MethodBuilder
                 ?? throw new NotSupportedException("The persisted constructor has no token-emitting MethodBuilder");
