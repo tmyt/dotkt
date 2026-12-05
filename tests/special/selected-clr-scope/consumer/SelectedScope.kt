@@ -41,6 +41,9 @@ fun main() {
     check(nodeTypeTest(construct()) && nodeTypeTest(Node()))
     check(Factory.Invoke { it + 1 } == 42)
     check(Factory.ReadMode() == 42)
+    check(Factory.Field == 42)
+    Factory.Field = 7
+    check(Factory.Field == 7)
     val child: IValue = Inherited()
     check(child.Read() == 42)
     val generic: Slot<String> = GenericInherited()

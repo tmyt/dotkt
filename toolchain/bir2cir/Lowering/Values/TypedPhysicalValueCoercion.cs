@@ -435,7 +435,7 @@ static partial class TypedPhysicalValueCoercion
     }
     static bool NeedsConversion(TypeNode source, TypeNode target, Index index) =>
         PhysicalValueCoercion.NeedsConversion(source, target, index.IsValue,
-            index.IsExistentialOwner, index.IsNativeReference, index.CarrierTarget)
+            index.IsExistentialOwner, index.IsNativeReference, index.CarrierTarget, index.References)
         || index.NarrowsReference(source, target);
 
     // A transfer of control supplies no evaluation-stack value to convert. Source
@@ -775,7 +775,7 @@ static partial class TypedPhysicalValueCoercion
             && targetPointer is TypeNode.FnPtr or TypeNode.Ptr
             && ExprType(pointerValue, scope, index) is { } sourcePointer && sourcePointer is TypeNode.FnPtr or TypeNode.Ptr)
         {
-            ValidateNativePointerConversion(sourcePointer, targetPointer);
+            ValidateNativePointerConversion(sourcePointer, targetPointer, index.References);
             return pointerValue;
         }
         if (node is BirBinaryOperation { Op.Value: "===" } identity) return LowerIdentity(identity, scope, index);
@@ -1355,7 +1355,7 @@ static partial class TypedPhysicalValueCoercion
                 if (FunctionViewOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } tested)
                     value.E = Field(Expression(tested));
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
-                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirSafeValueCast value:
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object); break;
             case BirRuntimeClass value:
@@ -1373,7 +1373,7 @@ static partial class TypedPhysicalValueCoercion
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index, safe: true) is {} collectionSafe)
                     value.E = Field(collectionSafe);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
-                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirConcat value:
                 foreach (var part in value.Parts.OrEmpty()) ValidateNativePointerConversion(ExprType(Graph(part), scope, index), Object); break;
             case BirCast value:
@@ -1388,7 +1388,7 @@ static partial class TypedPhysicalValueCoercion
                 }
                 else if (NativeCollectionView(value.E.OrDefault(), value.Type.OrDefault(), scope, index) is {} collectionView)
                     value.E = Field(collectionView);
-                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault()); break;
+                ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirVariable value: value.Init = C(value.Init, value.Type.OrDefault()); break;
             case BirSetLocal value:
                 if (value.Name.HasValue && scope.Locals.TryGetValue(value.Name.Value, out var type)) value.Value = C(value.Value, type); break;

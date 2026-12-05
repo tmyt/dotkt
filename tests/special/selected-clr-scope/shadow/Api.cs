@@ -13,6 +13,7 @@ internal class Authored<T, TNullable>(T value)
 }
 internal static class Factory
 {
+    public static int Field = -42;
     public static Node Make() => new();
     public static int Invoke(Callback callback) => callback(-42);
     public static int ReadMode(Mode mode = Mode.Default) => (int)mode;

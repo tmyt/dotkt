@@ -1272,7 +1272,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val args = accessorArgs.map { expr(it) }
 			val propKind = if (isSetter) "set" else "get"
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset,
-				staticProperty.name.asString(), propKind)?.let(::birType) ?: TypeNode.Fqn(typeName(staticOwner))
+				staticProperty.name.asString(), propKind)?.let(::birType)
+				?: importedTypeHead(staticOwner) ?: TypeNode.Fqn(typeName(staticOwner))
 			if (!isSetter && isClrEventProperty(staticProperty))
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
 					memberVisibility = eventVisibilityFact(staticProperty))

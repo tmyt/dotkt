@@ -34,6 +34,16 @@ static partial class ClrMemberResolution
             if (!SameDelegate(new TypeNode.Fn(false, new TypeNode.Array(firstValue), [], Clr: "System.Func"),
                     Callback(firstValue), refs))
                 throw new InvalidOperationException("Two spellings of the same bound delegate compared unequal");
+            TypeNode Pointer(TypeNode parameter) => new TypeNode.FnPtr(0, 0, 1, MemberRefNode.Void, [parameter]);
+            var nativeInt = new TypeNode.Fqn("System.IntPtr");
+            PhysicalValueCoercion.ValidateNativePointerConversion(Pointer(nativeInt),
+                Pointer(nativeInt with { Assembly = typeof(object).Assembly.GetName().Name }), refs);
+            try
+            {
+                PhysicalValueCoercion.ValidateNativePointerConversion(Pointer(firstValue), Pointer(secondValue), refs);
+                throw new Exception("Native pointer conversion confused two same-name TypeDefs");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("its exact signature")) { }
             ReferenceMetadataIndex.MetadataInterfaceOwner[] Slots(string name) =>
                 refs.MetadataInterfaceOwners(refs.ResolveRefTypeIn(name, "ScopedJoin"), [])
                     .Where(row => row.Definition.Name == "ISlot`1").ToArray();

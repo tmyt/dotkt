@@ -51,6 +51,12 @@ static partial class BirTypeLowering
         {
             if (type.Args is not [var value]) throw new InvalidDataException("A native signature value requires its type");
             native = LowerType(value, context, force, typeArg);
+            // The source vocabulary deliberately uses Value<Unit> to retain
+            // the real stdlib TypeDef instead of the ordinary return's void.
+            // Unit comes from the compiler's frontend stdlib, not dll2klib's
+            // external-class annotation, so this intrinsic owns its scope.
+            if (native is TypeNode.Fqn { Name: "kotlin.Unit", Args: null, DeclarationAssembly: null } unit)
+                native = unit with { Assembly = DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(context.RefBuild && !force) };
             return true;
         }
         if (FunctionPointerVocabulary.ArrayRanks.TryGetValue(type.Name, out var rank))

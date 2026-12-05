@@ -225,11 +225,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type CallerDefinition(TypeNode.Fqn type)
     {
         if (type.DeclarationAssembly != null) return ResolveSelectedType(type);
-        if (IsLocalEmittedType(type.Name)) return null;
         var canonical = (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(new TypeNode.Fqn(type.Name));
         // These are the existing physical primitive tokens, not guessed source
         // classifier aliases. Arbitrary unresolved qualified names stay opaque.
-        if (canonical.Name != type.Name) return _universe.CoreType(canonical.Name);
+        if (type.Args == null && ExactReferenceTypeName.IsPrimitiveName(canonical.Name))
+            return _universe.CoreType(canonical.Name);
+        if (IsLocalEmittedType(type.Name)) return null;
         var name = TryExactPhysicalTypeName(type.Name, type.Args?.Length ?? 0, out var exact) && exact?.Contains('+') == true
             ? exact : type.Name;
         return _universe.ResolveType(name,

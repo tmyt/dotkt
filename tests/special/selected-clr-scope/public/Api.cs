@@ -8,6 +8,7 @@ public enum Mode { Default = 42 }
 
 public static class Factory
 {
+    public static int Field = 42;
     public static Node Make() => new();
     public static int Invoke(Callback callback) => callback(41);
     public static int ReadMode(Mode mode = Mode.Default) => (int)mode;

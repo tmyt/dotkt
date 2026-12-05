@@ -9,11 +9,11 @@ static partial class PhysicalValueCoercion
 {
     internal static bool NeedsConversion(TypeNode source, TypeNode target, ValueTypeOracle isValue,
         Func<TypeNode.Fqn, bool> isExistentialOwner, Func<TypeNode.Fqn, bool> isNativeReference,
-        Func<TypeNode.Fqn, TypeNode.Fqn, bool> isCarrierTarget)
+        Func<TypeNode.Fqn, TypeNode.Fqn, bool> isCarrierTarget, ReferenceMetadataIndex references = null)
     {
         source = SignatureValueTypes.Of(source);
         target = SignatureValueTypes.Of(target);
-        ValidateNativePointerConversion(source, target);
+        ValidateNativePointerConversion(source, target, references);
         // An erased bound is not assignable to a CLR generic stack slot, even
         // when that slot is constrained to the same bound. Narrow at the actual
         // storage/argument/return edge, not at the source unchecked cast.
@@ -34,13 +34,20 @@ static partial class PhysicalValueCoercion
             && NeedsBox(source, isValue) && IsReferenceSlot(target, isValue);
     }
 
-    internal static void ValidateNativePointerConversion(TypeNode source, TypeNode target)
+    internal static void ValidateNativePointerConversion(TypeNode source, TypeNode target,
+        ReferenceMetadataIndex references = null)
     {
         if (source == null || target == null || IsVoid(target)) return;
         var kind = source is TypeNode.FnPtr || target is TypeNode.FnPtr ? "function-pointer"
             : source is TypeNode.Ptr || target is TypeNode.Ptr ? "data-pointer" : null;
-        if (kind != null && BirTypeLowering.CanonicalPhysicalSlotType(SignatureValueTypes.Of(source)) !=
-            BirTypeLowering.CanonicalPhysicalSlotType(SignatureValueTypes.Of(target)))
+        // ECMA primitive encodings and TypeRefs to the same core TypeDef
+        // describe one physical slot. Compare the concrete definitions in
+        // this compile universe, retaining different assemblies and all
+        // pointer/modifier structure rather than stripping scopes.
+        TypeNode Key(TypeNode type) => references == null
+            ? BirTypeLowering.CanonicalPhysicalSlotType(SignatureValueTypes.Of(type))
+            : ClrMemberResolution.MethodImplComparisonType(SignatureValueTypes.Of(type), references);
+        if (kind != null && source != target && Key(source) != Key(target))
             throw new InvalidOperationException($"bir2cir: a native {kind} value requires its exact signature; boxing and checked casts are not supported"
                 + $" (source={TypeNode.ToJson(source)}, target={TypeNode.ToJson(target)})");
     }
