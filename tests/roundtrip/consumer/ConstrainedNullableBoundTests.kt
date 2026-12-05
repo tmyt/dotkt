@@ -523,6 +523,9 @@ class ConstrainedNullableBoundTests {
         check(chooser.Choose<NativeChoice<*>>(a, b, byref(visits)) === b && visits == 2)
         check(nativeChooser.Choose<NativeChoice<*>>(a, b, byref(visits)) === b && visits == 4)
         check(chooser.baseRef(a, b))
+        check(roundtrip.constrainedbound.exerciseProjectedChoiceOwner<Child<*>>(a, b)) {
+            "projected storage must dispatch super through the MethodDef on its own physical receiver"
+        }
         check(NestedChoice().Caller().base(a, b))
         val other = LastNativeChoice()
         check(chooser.visitOther(other, a) && chooser.Visits == 0 && other.Visits == 1)

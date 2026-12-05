@@ -173,6 +173,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return (binding.Name, signature.Parameters, signature.Return);
     }
 
+    internal MethodInfo SelectedPhysicalAliasHelper(string id, TypeNode.Fqn helper)
+    {
+        var source = SelectedReferenceMethod(id)
+            ?? throw new InvalidOperationException($"Alias helper source '{id}' has no selected reference declaration");
+        var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(source.DeclaringType.Assembly.GetName().Name);
+        var owner = ResolvePhysicalMemberOwner(helper, assembly)
+            ?? throw new InvalidOperationException($"Alias helper '{helper.Name}' is not declared in '{assembly}'");
+        return SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags).Where(method => method.IsStatic),
+            method => KotlinDeclarationIdentityPayload(method)?.Id, AliasHelperHoist.DeclarationIdentity(id));
+    }
+
     static (TypeNode[] Parameters, TypeNode Return) PhysicalDeclarationSignature(MemberBinding binding) =>
         (binding.SignatureParameters, binding.SignatureReturn);
 
@@ -1841,24 +1852,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    // Structural type identity used by reflective bindings with no direct definition operand.
-    internal static string ForeignStarRuntimeTypeKey(Type type)
-    {
-        if (type.IsGenericParameter)
-            return (type.DeclaringMethod == null ? "t" : "m") + type.GenericParameterPosition;
-        if (type.IsByRef) return "r[" + ForeignStarRuntimeTypeKey(type.GetElementType()) + "]";
-        if (type.IsArray)
-            return "a" + (type.IsSZArray ? "s" : "m") + type.GetArrayRank() + "["
-                + ForeignStarRuntimeTypeKey(type.GetElementType()) + "]";
-        if (type.IsGenericType)
-        {
-            var definition = type.IsGenericTypeDefinition ? type : type.GetGenericTypeDefinition();
-            return "g{" + (definition.FullName ?? definition.Name) + "}<"
-                + string.Join(",", type.GetGenericArguments().Select(ForeignStarRuntimeTypeKey)) + ">";
-        }
-        return "n{" + (type.FullName ?? type.Name) + "}";
-    }
-
     // A member declared on open G<T...> necessarily carries owner/method TVs, while the frontend call descriptor is
     // already instantiated at the readable projection (`Pair<*, String>.Second = value` has a String argument).
     // Treat only declaration TVs as wildcards after exact candidates have been preferred; nominal structure remains
@@ -2241,6 +2234,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (string.IsNullOrEmpty(fqn) || string.IsNullOrEmpty(assemblySimpleName)) return null;
         return _universe.ResolveTypeIn(fqn, assemblySimpleName);
+    }
+
+    internal Type ResolvePhysicalMemberOwner(TypeNode.Fqn owner, string assembly)
+    {
+        // MemberRef names the shipped physical definition. The compile
+        // reference catalog aliases the shipped stdlib to its Kotlin-facing twin.
+        if (string.Equals(assembly, ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
+                StringComparison.OrdinalIgnoreCase) && _universe.PhysicalStdlib is { } shipped)
+            return shipped.GetType(owner.Name, throwOnError: false);
+        return ResolveRefTypeIn(owner.Name, assembly);
     }
 
     internal Type ResolveAnnotationTypeToken(TypeNode.Fqn type)
@@ -3951,7 +3954,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     public bool TryResolveStaticMemberSignature(TypeNode.Fqn ownerToken, string name, int methodArity, bool isStatic,
         IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner)
+        out MethodInfo declaration, out Type declaringOwner, bool requireExactDeclaration = false)
     {
         declarationSignature = null;
         declaration = null;
@@ -4032,6 +4035,25 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (candidates.Count == 0)
             return false;
+
+        if (requireExactDeclaration)
+        {
+            // A MethodDef used as a runtime operand cannot be chosen by an
+            // assembly-blind descriptor or by the last remaining arity match.
+            var signature = callSignature.ToList();
+            var matching = candidates.Where(candidate => ClrDeclarationMatching.Match(this,
+                    candidate.method.GetParameters(), signature, ownerTypeArguments, selectedDeclaration: true)
+                    == ClrDeclarationMatching.MatchKind.Exact)
+                .DistinctBy(candidate => (candidate.method.Module, candidate.method.MetadataToken, candidate.method.DeclaringType))
+                .ToArray();
+            var own = matching.Where(candidate => candidate.method.DeclaringType == owner).ToArray();
+            var selected = own.Length > 0 ? own : matching;
+            if (selected.Length != 1) return false;
+            declarationSignature = selected[0].ps;
+            declaration = selected[0].method;
+            declaringOwner = owner;
+            return true;
+        }
 
         TypeNode[] ConstructedParameters((MethodInfo method, TypeNode[] ps) candidate) =>
             ownerTypeArguments == null
