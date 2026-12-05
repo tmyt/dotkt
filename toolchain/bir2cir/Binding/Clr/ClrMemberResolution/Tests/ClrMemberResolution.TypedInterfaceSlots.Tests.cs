@@ -79,6 +79,7 @@ static partial class ClrMemberResolution
     static void TypedInterfaceConstraintProbe<T>() where T : class, IComparable<T>, new() { }
 
     interface IMetadataSlot<T> { void Put(T value); void Ping(); }
+    interface ISameConstructedSlot : IMetadataSlot<MetadataBase> { }
     interface IMetadataPair : IMetadataSlot<int>, IMetadataSlot<string> { }
     interface IHideInt : IMetadataSlot<int> { new void Ping(); }
     interface IShadow : IHideInt, IMetadataSlot<string> { }
@@ -95,6 +96,27 @@ static partial class ClrMemberResolution
         var owner = new TypeNode.Fqn(typeof(IMetadataPair).FullName);
         var text = new TypeNode.Fqn("System.String");
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, typeof(IMetadataPair).Assembly.Location]);
+        foreach (var inheritedFirst in new[] { false, true })
+        {
+            var argument = new TypeNode.Fqn(typeof(MetadataBase).FullName);
+            var directOwner = new TypeNode.Fqn(typeof(IMetadataSlot<>).FullName, [argument]);
+            var inheritedOwner = new TypeNode.Fqn(typeof(ISameConstructedSlot).FullName);
+            var directSlot = new BirMethodImpl { Owner = directOwner, Member = "Ping", Arity = 0,
+                Params = Array.Empty<TypeNode>(), Ret = MemberRefNode.Void };
+            var inheritedSlot = new BirMethodImpl { Owner = inheritedOwner, Member = "Put", Arity = 0,
+                Params = new TypeNode[] { argument }, Ret = MemberRefNode.Void };
+            var implementation = new BirClassDefinition { Name = "Fixture.MixedInterfaceViews", Kind = "class",
+                Methods = new[] { new BirFunctionDeclaration { Name = "body",
+                    ClrInterfaceImpls = inheritedFirst ? new[] { inheritedSlot, directSlot } : new[] { directSlot, inheritedSlot } } } };
+            ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { implementation } }], refs);
+            var set = implementation.InterfaceSlotRefs.Value.Single();
+            var linkedArgument = argument with { Assembly = typeof(MetadataBase).Assembly.GetName().Name };
+            var expected = directOwner with { Args = [linkedArgument] };
+            if (set.Owner.Value != (expected with { Assembly = linkedArgument.Assembly })
+                || set.Slots.Value.Length != 2 || set.Slots.Value.Any(slot => slot.DeclaringType.Value != expected)
+                || directSlot.Owner.Value != set.Owner.Value || inheritedSlot.Owner.Value != set.Owner.Value)
+                throw new InvalidOperationException("Direct and inherited slots did not emit one scoped constructed owner");
+        }
         var raw = new TypeNode.Fqn(typeof(IComparable).FullName);
         var constructed = raw with { Args = [text] };
         if (refs.PhysicalInterfaceSlotOwner(raw) != raw || refs.PhysicalInterfaceSlotOwner(constructed)

@@ -109,30 +109,37 @@ static partial class ClrMemberResolution
         PhysicalSlotIdentityKey(type, ownerIndex, preserveUnresolvedName: true);
 
     static TypeNode PhysicalSlotIdentityKey(TypeNode type, ReferenceMetadataIndex ownerIndex, bool eraseOblivious = false,
-        bool preserveUnresolvedName = false)
+        bool preserveUnresolvedName = false, bool linkScopes = false)
     {
-        TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious, preserveUnresolvedName);
+        TypeNode Compare(TypeNode child) => PhysicalSlotIdentityKey(child, ownerIndex, eraseOblivious, preserveUnresolvedName, linkScopes);
 
         TypeNode.Fqn Nominal(TypeNode.Fqn head)
         {
             var args = head.Args?.Select(Compare).ToArray();
             if (ownerIndex?.CallerDefinition(head) is { } definition)
+            {
+                var scope = definition.Assembly.GetName().Name;
                 return new TypeNode.Fqn(ClrDeclarationMatching.PhysicalTypeName(definition), args) {
-                    Assembly = ownerIndex.IsCoreSignaturePrimitive(definition) ? null : definition.Assembly.GetName().Name,
+                    Assembly = ownerIndex.IsCoreSignaturePrimitive(definition) ? null
+                        : linkScopes ? ownerIndex.LinkAssemblyName(scope) : scope,
                 };
+            }
             if (head.DeclarationAssembly != null || preserveUnresolvedName)
                 return head with { Args = args, Classifier = null };
             return new TypeNode.Fqn(ownerIndex?.HierarchyComparisonName(head.Name, args?.Length ?? 0)
                 ?? ReferenceMetadataIndex.BareOwnerFqn(head.Name).Replace('+', '.'), args);
         }
-        type = BirTypeLowering.CanonicalPhysicalSlotType(type);
+        // Comparison may normalize wrappers such as Nullable<T> and delegate shapes. Emission may only
+        // attach the selected nominal TypeDefs: these arguments have already been physically lowered.
+        if (!linkScopes) type = BirTypeLowering.CanonicalPhysicalSlotType(type);
         return type switch
         {
             TypeNode.Fqn f => Nominal(f),
             TypeNode.Array array => new TypeNode.Array(
                 Compare(array.Elem), array.Rank, array.SzArray),
             // Compare the document's physical nullable wrapper with metadata's constructed Nullable`1<V>.
-            TypeNode.Nullable nullable => Nominal(new TypeNode.Fqn("System.Nullable", [nullable.Of])),
+            TypeNode.Nullable nullable => linkScopes ? new TypeNode.Nullable(Compare(nullable.Of))
+                : Nominal(new TypeNode.Fqn("System.Nullable", [nullable.Of])),
             TypeNode.Oblivious oblivious when eraseOblivious => Compare(oblivious.Of),
             TypeNode.Oblivious oblivious => new TypeNode.Oblivious(Compare(oblivious.Of)),
             TypeNode.ByRef byRef => new TypeNode.ByRef(Compare(byRef.Of)),
@@ -143,7 +150,7 @@ static partial class ClrMemberResolution
                 Ret = Compare(pointer.Ret),
                 Params = pointer.Params.Select(Compare).ToArray(),
             },
-            TypeNode.Fn { Clr: not null } fn => Compare(BirTypeLowering.DelegateFqnOf(fn)),
+            TypeNode.Fn { Clr: not null } fn when !linkScopes => Compare(BirTypeLowering.DelegateFqnOf(fn)),
             TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend,
                 Compare(fn.Ret), fn.Params.Select(Compare).ToArray(),
                 fn.Recv == null ? null : Compare(fn.Recv), fn.Clr,

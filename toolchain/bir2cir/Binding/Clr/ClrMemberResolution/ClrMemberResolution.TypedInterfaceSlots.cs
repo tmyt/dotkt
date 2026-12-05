@@ -163,19 +163,13 @@ static partial class ClrMemberResolution
                 if (selected.Reference.DeclaringType is not TypeNode.Fqn declaringOwner)
                     throw new InvalidOperationException($"bir2cir: interface MethodImpl '{iface.Name}.{member}`{arity}' resolved without a declaring type");
                 descriptor.Member = selected.Reference.Name;
-                descriptor.Params = selected.Parameters.Select(BirGraphValue.CopyType).ToArray();
-                descriptor.Ret = BirGraphValue.CopyType(selected.Return);
                 var assembly = selected.Reference.Assembly;
                 if (string.IsNullOrEmpty(assembly))
                     throw new InvalidOperationException($"bir2cir: external interface '{declaringOwner.Name}' has no assembly identity");
-                // The memberRef stores the head's assembly beside DeclaringType.
-                // The descriptor and InterfaceImpl carry that head as a TypeRef.
-                declaringOwner = declaringOwner with { Assembly = assembly };
-                descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
-                owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
-                // Different paths can carry scoped and unscoped spellings of
-                // the same constructed interface. Assemble one table for the
-                // exact physical TypeSpec, without merging namesake TypeDefs.
+                // Both direct and inherited views of this TypeSpec emit the same linked owner, including the
+                // scopes of its generic arguments. The MemberRef stores only the head's scope separately.
+                declaringOwner = (TypeNode.Fqn)PhysicalSlotIdentityKey(declaringOwner with { Assembly = assembly }, refs,
+                    preserveUnresolvedName: true, linkScopes: true);
                 var setKey = PhysicalSlotIdentityKey(declaringOwner, refs, eraseOblivious: true);
                 if (!slotSets.TryGetValue(setKey, out var slotSet))
                 {
@@ -185,8 +179,18 @@ static partial class ClrMemberResolution
                     }, new());
                     slotSets.Add(setKey, slotSet);
                 }
+                declaringOwner = (TypeNode.Fqn)slotSet.Set.Owner.Value;
+                var slotArgs = declaringOwner.Args ?? Array.Empty<TypeNode>();
+                TypeNode Close(TypeNode slot) => BirGraphValue.CopyType(SupertypeGraph.SubstOwnerTvs(slot, slotArgs));
+                descriptor.Params = selected.Reference.ParameterTypes.Select(Close).ToArray();
+                descriptor.Ret = Close(selected.Reference.ReturnType);
+                descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
+                owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
                 if (slotSet.Slots.Add((selected.Method.Module, selected.Method.MetadataToken)))
-                    slotSet.Set.Slots = slotSet.Set.Slots.Value.Append(BirMemberReference.FromPhysical(selected.Reference)).ToArray();
+                {
+                    var reference = selected.Reference with { DeclaringType = declaringOwner with { Assembly = null } };
+                    slotSet.Set.Slots = slotSet.Set.Slots.Value.Append(BirMemberReference.FromPhysical(reference)).ToArray();
+                }
             }
         }
         // Normalize to exact declarations before deduplication: mixed Kotlin/CLR
