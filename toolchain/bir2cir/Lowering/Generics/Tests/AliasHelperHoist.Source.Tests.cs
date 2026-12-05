@@ -27,7 +27,9 @@ static partial class AliasHelperHoist
         var ownerVariable = new TypeNode.Tv("type", 0);
         var methodVariable = new TypeNode.Tv("method", 0);
         var callback = new TypeNode.Fn(false, methodVariable, new TypeNode[] { new TypeNode.Tv("type", 1) });
-        var construction = new BirNew { Type = new TypeNode.Fqn("Target", [ownerVariable]) { KotlinAssembly = "KotlinProducer" },
+        var construction = new BirNew { Type = new TypeNode.Fqn("probe.Outer.Target", [ownerVariable]) {
+                KotlinAssembly = "KotlinProducer", Classifier = new("probe", ["Outer"], "Target"),
+            },
             ArgTypes = new TypeNode[] { ownerVariable }, MemberSignature = new TypeNode[] { ownerVariable },
             Args = new IBirExpression[] { new BirThis() } };
         var suspend = new BirNewSuspendLambda { Arity = 0, CapValues = new IBirExpression[] { new BirThis() },
@@ -48,7 +50,9 @@ static partial class AliasHelperHoist
             "function signature frame was not moved");
         var hoistedNew = (BirNew)((BirExpressionStatement)helper.Body.Value[0]).Expr.Value;
         var hoistedSuspend = (BirNewSuspendLambda)((BirExpressionStatement)helper.Body.Value[1]).Expr.Value;
-        Require(hoistedNew.Type.Value is TypeNode.Fqn { KotlinAssembly: "KotlinProducer", Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
+        Require(hoistedNew.Type.Value is TypeNode.Fqn { KotlinAssembly: "KotlinProducer",
+                Classifier: { PackageName: "probe", OwnerPath: ["Outer"], Name: "Target" },
+                Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
             && hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
             && hoistedNew.MemberSignature.Value[0] == ownerVariable
             && hoistedNew.Args.Value[0] is BirLocal { Name.Value: "__self" }
@@ -85,11 +89,29 @@ static partial class AliasHelperHoist
         Require(refused, "an unreported replacement was accepted");
         rehomeRoot.Types = retained;
         transitions.Release();
+        Rule3DescriptorFrameSelfTest();
         OrdinaryReferencedHelperSelfTest();
         AliasHandoffSelfTest();
         MaterializedAppendSelfTest();
         OwnedVisibilitySelfTest();
         Console.WriteLine("[alias helper receiver] self-test OK (owning identities, exact disposition, binding roles, permutation, scope transfer)");
+    }
+
+    static void Rule3DescriptorFrameSelfTest()
+    {
+        var typeVariable = new TypeNode.Tv("type", 0);
+        var shape = new TypeNode.Fn(false, new TypeNode.Tv("method", 0),
+            [new TypeNode.Array(new TypeNode.Projection("out", typeVariable), Rank: 2, SzArray: false)], Ctx: [typeVariable]) {
+            Reflective = true,
+        };
+        var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var owner = new TypeNode.Fqn("System.Collections.Generic.List");
+        var plan = MemberCallSubstitution.PlanRule3Helper(refs, owner, "Shape", null,
+            false, false, 1, [shape], [], null, null, null, new GenericRepresentationPolicy(new Dictionary<string, string>()));
+        if (plan.Signature is not [TypeNode.Fn { Reflective: true, Ret: TypeNode.Tv { Scope: "method", I: 1 },
+            Params: [TypeNode.Array { Rank: 2, SzArray: false, Elem: TypeNode.Projection { Of: TypeNode.Tv { Scope: "method", I: 0 } } }],
+            Ctx: [TypeNode.Tv { Scope: "method", I: 0 }] }])
+            throw new InvalidOperationException("Rule-3 call descriptor lost type facts during the class-to-method frame transfer");
     }
 
     static void OrdinaryReferencedHelperSelfTest()

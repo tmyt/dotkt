@@ -17,6 +17,14 @@ static partial class AliasHelperHoist
         TypedExecutableFrames.RewriteType(type, variable => frame.TryGetValue((variable.Scope, variable.I), out var index)
             ? new TypeNode.Tv("method", index) : null);
 
+    // The hoisted declaration and its call descriptor use the same lexical move.
+    internal static TypeNode RebindRule3Type(TypeNode type, int ownerArity) =>
+        TypedExecutableFrames.RewriteType(type, variable => variable.Scope switch {
+            "type" => new TypeNode.Tv("method", variable.I),
+            "method" => new TypeNode.Tv("method", ownerArity + variable.I),
+            _ => null,
+        });
+
     // Source frame roles, not arity or names, identify each ordinary/storage
     // counterpart. The declaration and the Rule-3 call descriptor use one rule.
     internal static TypeNode ReceiverType(string owner, NullableRepresentationFrame frame,
