@@ -18,6 +18,8 @@ static partial class NullableRepresentationMaterialization
         var allowed = new Dictionary<BirTypeParameter, TypeNode[]>(ReferenceEqualityComparer.Instance);
         var methods = new Dictionary<string, BirTypeParameter[]>(StringComparer.Ordinal);
         var types = new Dictionary<string, BirTypeParameter[]>(StringComparer.Ordinal);
+        var referenceTypes = new Dictionary<(string Name, string KotlinAssembly, string ClrAssembly), BirTypeParameter[]>();
+        TypeNode ProofKey(TypeNode proof) => references?.WitnessConstraintKey(proof) ?? proof;
         void Register(BirTypeParameter[] rows, NullableRepresentationFrame frame, string scope)
         {
             foreach (var index in frame.StorageIndices)
@@ -26,7 +28,7 @@ static partial class NullableRepresentationMaterialization
                 if (row.ErasedInnerConstraints.OrEmpty() is not { Length: > 0 } bounds) continue;
                 var proofs = new BirTypeParameter();
                 policy.SetStorageBounds(proofs, bounds);
-                var missing = proofs.Constraints.OrEmpty().Except(row.Constraints.OrEmpty()).ToArray();
+                var missing = proofs.Constraints.OrEmpty().ExceptBy(row.Constraints.OrEmpty().Select(ProofKey), ProofKey).ToArray();
                 if (missing.Length != 0) allowed[row] = missing;
             }
         }
@@ -69,9 +71,13 @@ static partial class NullableRepresentationMaterialization
             void Application(TypeNode type)
             {
                 if (type is not TypeNode.Fqn { Args.Length: > 0 } f || !f.Args.Any(t => t is TypeNode.Tv)) return;
-                if (!types.TryGetValue(f.Name, out var rows))
-                    types[f.Name] = rows = references?.NullableTypeFrames.ContainsKey(f.Name) == true
-                        ? references.SelectedOwnerTypeParametersInPhysicalFrame(f, nativeNames: true) : null;
+                if (f.DeclarationAssembly != null || !types.TryGetValue(f.Name, out var rows))
+                {
+                    var key = (f.Name, f.KotlinAssembly, f.Assembly);
+                    if (!referenceTypes.TryGetValue(key, out rows))
+                        referenceTypes[key] = rows = references?.OwnerRepresentationFrame(f) != null
+                            ? references.SelectedOwnerTypeParametersInPhysicalFrame(f, scopedConstraints: true) : null;
+                }
                 if (rows?.Length != f.Args.Length) return;
                 var args = order.DeclarationArguments(f);
                 Connect(args, rows, args, []);
@@ -87,7 +93,7 @@ static partial class NullableRepresentationMaterialization
                     else if (node.DeclarationIdentityFact.OrDefault() is string id)
                     {
                         if (!methods.TryGetValue(id, out var formals))
-                            methods[id] = formals = references?.PhysicalMethodTypeParametersInPhysicalFrame(id, nativeNames: true);
+                            methods[id] = formals = references?.PhysicalMethodTypeParametersInPhysicalFrame(id, scopedConstraints: true);
                         if (formals?.Length == args.Length)
                             Connect(args, formals, order.DeclarationArguments(SelectedOwner(node) as TypeNode.Fqn) ?? [], args);
                     }
@@ -127,9 +133,11 @@ static partial class NullableRepresentationMaterialization
             foreach (var (actual, ownerArgs, methodArgs) in users[formal])
             {
                 var existing = actual.Constraints.OrEmpty();
-                var required = formal.Constraints.OrEmpty().Select(bound =>
-                    FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(bound, ownerArgs, methodArgs));
-                var add = allowed[actual].Intersect(required).Except(existing).ToArray();
+                var required = formal.Constraints.OrEmpty().Select(bound => ProofKey(
+                    FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(bound, ownerArgs, methodArgs))).ToHashSet();
+                // Compare physical TypeDefs (including scope), but keep the caller's own spelling for emission.
+                var add = allowed[actual].Where(bound => required.Contains(ProofKey(bound)))
+                    .ExceptBy(existing.Select(ProofKey), ProofKey).ToArray();
                 if (add.Length == 0) continue;
                 actual.Constraints = existing.Concat(add).ToArray();
                 if (users.ContainsKey(actual) && queued.Add(actual)) queue.Enqueue(actual);
