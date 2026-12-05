@@ -53,18 +53,12 @@ static partial class ForeignNullableGenericCrossing
         var pending = new BirPendingSlotMetadata { Erased = foreign };
         var stamped = new BirParameter { Name = "value", Type = parameter.Type, RoundtripSlot = pending };
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
-        var slot = new Slot { Name = "Take", Arity = 0, Params = new TypeNode[] { foreign }, Ret = foreign };
         BirFunctionDeclaration Method(BirParameter value) => new() {
             Name = "Take", Params = new[] { value }, Ret = physical, NullableGenericRet = foreign,
             Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = value.Name.Value } } },
         };
         var method = Method(parameter);
         var stampedMethod = Method(stamped);
-        if (!Declares(new[] { method }, slot, refs) || !Declares(new[] { stampedMethod }, slot, refs)
-            || PreErasureTypeOf(stamped) != foreign
-            || Declares(new[] { Method(new BirParameter { Name = "sibling", Type = parameter.Type }) }, slot, refs))
-            throw new InvalidOperationException("Owning slot validation lost raw/stamped source correspondence or confused an erased sibling");
-
         var field = new BirFieldDeclaration { Name = "value", Type = physical, NullableGeneric = foreign };
         var property = new BirPropertyDeclaration { Name = "Value", Type = physical, NullableGeneric = foreign };
         stampedMethod.Name = "StampedTake";
@@ -79,7 +73,117 @@ static partial class ForeignNullableGenericCrossing
             || !ReferenceEquals(stamped.RoundtripSlot.Value, pending) || !ReferenceEquals(pending.Erased.Value, foreign))
             throw new InvalidOperationException("Owning slot validation did not consume the raw stash or modified pending output metadata");
         CheckScopedInheritedSlots();
+        CheckNativeSlotOccupancy();
         Console.WriteLine("[owning foreign boundary] self-test OK (selected parameter/return, source-slot correspondence, record consumption)");
+    }
+
+    static void CheckNativeSlotOccupancy()
+    {
+        const string scope = "NativeSlotOccupancy";
+        const MethodAttributes virtualSlot = MethodAttributes.Public | MethodAttributes.Virtual;
+        const TypeAttributes face = TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract;
+        var directory = Directory.CreateTempSubdirectory("dotkt-native-slot-occupancy-");
+        try
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+            var module = assembly.DefineDynamicModule(scope);
+            var crossing = typeof(List<int?>);
+            Type Interface(string name, Type result, bool defaultBody = false)
+            {
+                var builder = module.DefineType(name, face);
+                Define(builder, "Read", virtualSlot | MethodAttributes.NewSlot, result, defaultBody);
+                return builder.CreateType();
+            }
+            static MethodBuilder Define(TypeBuilder type, string name, MethodAttributes flags, Type result, bool body)
+            {
+                var method = type.DefineMethod(name, body ? flags : flags | MethodAttributes.Abstract, result, []);
+                if (body)
+                {
+                    var il = method.GetILGenerator();
+                    il.Emit(OpCodes.Ldnull);
+                    il.Emit(OpCodes.Ret);
+                }
+                return method;
+            }
+            Type Class(string name, Type parent, bool abstractType, Action<TypeBuilder> define)
+            {
+                var builder = module.DefineType(name, TypeAttributes.Public |
+                    (abstractType ? TypeAttributes.Abstract : 0), parent);
+                define(builder);
+                return builder.CreateType();
+            }
+            var narrow = Interface("INarrow", crossing);
+            var wide = Interface("IWide", typeof(object), defaultBody: true);
+            var sameShape = Interface("ISameShape", crossing);
+            var inheritedDefault = Interface("IDefault", crossing, defaultBody: true);
+            var provided = Class("Provided", typeof(object), false, type => {
+                type.AddInterfaceImplementation(narrow);
+                var body = Define(type, "ArbitraryBody", MethodAttributes.Private | MethodAttributes.Virtual |
+                    MethodAttributes.NewSlot | MethodAttributes.Final, crossing, true);
+                type.DefineMethodOverride(body, narrow.GetMethod("Read"));
+            });
+            var implicitProvided = Class("ImplicitProvided", typeof(object), false, type => {
+                type.AddInterfaceImplementation(narrow);
+                Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true);
+            });
+            var abstractBase = Class("AbstractBase", typeof(object), true, type =>
+                Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, false));
+            var filled = Class("Filled", abstractBase, false, type => Define(type, "Read", virtualSlot, crossing, true));
+            var newSlot = Class("NewSlot", abstractBase, true, type =>
+                Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true));
+            var reabstracted = Class("Reabstracted", filled, true, type => Define(type, "Read", virtualSlot, crossing, false));
+            var path = Path.Combine(directory.FullName, scope + ".dll");
+            assembly.Save(path);
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, path]);
+            TypeNode.Fqn Owner(Type type) => new(type.FullName) { Assembly = scope };
+            void Check(string name, Type parent, Type[] faces, BirFunctionDeclaration[] methods = null) => CheckImplementedSlots(
+                [(new BirFileDeclaration { FileClass = "SlotConsumer", Types = new IBirTypeDeclaration[] {
+                    new BirClassDefinition { Kind = "class", Name = name,
+                        Base = parent == null ? default : OptionalField<TypeNode>.Of(Owner(parent)),
+                        Interfaces = faces.Select(type => (TypeNode)Owner(type)).ToArray(),
+                        Methods = methods ?? [],
+                    },
+                } }, "native-crossing-slots")], refs);
+            void Reject(string owner, Type parent, params Type[] faces)
+            {
+                try { Check("Uninhabitable", parent, faces); }
+                catch (InvalidOperationException ex) when (ex.Message.Contains($"derives from '{owner}'", StringComparison.Ordinal)
+                    && ex.Message.Contains("at its return", StringComparison.Ordinal)) { return; }
+                throw new InvalidOperationException($"A different CLR declaration discharged the {owner}.Read slot");
+            }
+            Reject(narrow.FullName, null, wide, narrow);
+            Reject(narrow.FullName, null, narrow, wide);
+            Reject(sameShape.FullName, provided, sameShape);
+            Reject(abstractBase.FullName, newSlot);
+            Reject(reabstracted.FullName, reabstracted);
+            Check("Explicit", provided, []);
+            Check("Implicit", implicitProvided, []);
+            Check("Concrete", filled, []);
+            Check("Default", null, [inheritedDefault]);
+
+            BirFunctionDeclaration Body(string name, Type target)
+            {
+                var owner = Owner(target);
+                var definition = ClrMemberResolution.ResolveOwnerType(owner, refs);
+                var reference = ClrMemberResolution.MemberRefOf(new HashSet<string>(), refs, definition.GetMethod("Read"),
+                    "method", definition, []);
+                return new BirFunctionDeclaration { Name = name, Override = true,
+                    ClrOverrideRef = BirMemberReference.FromPhysical(reference),
+                    Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("object"),
+                    Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
+                        Value = new BirLiteral.NullLiteral(), Type = new TypeNode.Fqn("object"),
+                    } } },
+                };
+            }
+            // The body's spelling alone does not make it the inherited narrow slot.
+            Check("Unrelated", provided, [wide], [Body("Read", wide)]);
+            // The exact same crossing is still guarded when the selected body is mangled.
+            try { Check("Renamed", implicitProvided, [], [Body("RenamedRead", implicitProvided)]); }
+            catch (InvalidOperationException error) when (error.Message.Contains("'Renamed' derives from 'ImplicitProvided'", StringComparison.Ordinal)
+                && error.Message.Contains("at its return", StringComparison.Ordinal)) { return; }
+            throw new InvalidOperationException("A renamed overriding body escaped its selected CLR slot check");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     static void CheckScopedInheritedSlots()

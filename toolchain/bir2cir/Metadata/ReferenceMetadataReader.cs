@@ -964,9 +964,16 @@ static class ReferenceMetadataReader
         EntityHandle declaration, EntityHandle body)
     {
         internal string Member => member;
+        internal int DeclarationMethodDef => declaration.Kind == HandleKind.MethodDefinition ? MetadataTokens.GetToken(declaration) : 0;
         internal int BodyMethodDef => body.Kind == HandleKind.MethodDefinition ? MetadataTokens.GetToken(body) : 0;
         internal (string Scope, string Name) NominalOwner => NominalMetadataOwner(reader, parent);
         internal TypeNode.Fqn Owner => NativeSignatureReader.Type(reader, parent) as TypeNode.Fqn;
+        internal NativeSignatureReader.ScopedType ScopedOwner(NativeSignatureReader.ScopedType[] arguments,
+            Func<string, string, Type> nominal, Func<string, Type> core) =>
+            NativeSignatureReader.TypeWithIdentity(reader, parent, arguments, nominal, core);
+        internal MethodSignature<NativeSignatureReader.ScopedType> ScopedSignature(
+            Func<string, string, Type> nominal, Func<string, Type> core) =>
+            NativeSignatureReader.DeclarationWithIdentity(reader, declaration, [], nominal, core);
         MethodSignature<TypeNode>? signature;
         internal MethodSignature<TypeNode> Signature => signature ??= NativeSignatureReader.Declaration(reader, declaration);
         internal bool ConcreteDefaultBody => body.Kind == HandleKind.MethodDefinition

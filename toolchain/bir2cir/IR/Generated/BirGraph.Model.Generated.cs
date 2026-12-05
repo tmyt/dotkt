@@ -12705,6 +12705,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     internal (string Implementation, string Slot)? ProjectedTaskView { get; set; }
     internal IReadOnlyList<string>? SelectedGenericOverrides { get; set; }
     internal IReadOnlyList<(string Id, TypeNode.Fqn Owner)>? ConstructedOverrideOwners { get; set; }
+    internal IReadOnlyList<(TypeNode.Fqn Owner, string Key)>? SelectedNativeOverrides { get; set; }
     internal ExistentialCallableRole ExistentialCallable { get; set; }
     internal string? ImplicitExistentialImplementationId { get; set; }
     internal bool HasNativeOverrideSlot { get; set; }

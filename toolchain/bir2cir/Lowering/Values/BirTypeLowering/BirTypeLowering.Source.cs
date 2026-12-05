@@ -40,6 +40,12 @@ static partial class BirTypeLowering
                     .Select(edge => (edge.PhysicalDeclarationId.OrDefault() ?? edge.DeclarationId.Value,
                         (TypeNode.Fqn)ProjectType(edge.Owner.Value, BirPhysicalTypeRole.Owner, here, context)))
                     .Distinct().ToArray();
+            if (node is BirFunctionDeclaration nativeBody && nativeBody.Overrides.HasValue)
+                nativeBody.SelectedNativeOverrides = nativeBody.Overrides.Value
+                    .Where(edge => edge.NativeMethodKey.HasValue && edge.Owner.OrDefault() is TypeNode.Fqn)
+                    .Select(edge => (Owner: ProjectType(edge.Owner.Value, BirPhysicalTypeRole.Owner, here, context) as TypeNode.Fqn,
+                        Key: edge.NativeMethodKey.Value))
+                    .Where(edge => edge.Owner != null).Distinct().ToArray();
             var unitValue = node is BirConstant constant && IsUnitHead(constant.Type.OrDefault())
                 || node is BirTry expression && IsUnitHead(expression.Type.OrDefault());
             node.RewritePhysicalFieldsInPlace(
