@@ -66,16 +66,11 @@ sealed partial class Emitter
         catch { return false; }
     }
 
-    FieldInfo ResolveLocalField((string open, Type constructed) owner, string name, out Type fieldType, string position)
+    FieldInfo LinkField(TypeNode owner, string name, OptionalField<MemberRefNode> reference, out Type fieldType, string position)
     {
-        var field = ResolveField(owner, name, out fieldType);
-        // A missing carrier is legal only on the local axis. ResolveField is retained to bind a FieldBuilder owned by
-        // this compilation; if it found metadata from another module, emitting it would turn this path back into the
-        // name-based external resolver #370 removes. Check the site directly rather than trusting the assembly-wide
-        // provenance set, where another occurrence of the same field could hide this omission.
-        if (!IsLocallyAuthored(field))
-            throw new InvalidOperationException(
-                $"ilemit: {position} reaches external field {Describe(field)} without a resolved member reference");
+        if (!reference.IsPresent) return LinkLocalField(owner, name, out fieldType, position);
+        var field = RequiredRef<FieldInfo>(reference.OrDefault(), position);
+        fieldType = FieldTypeOf(field);
         return field;
     }
 

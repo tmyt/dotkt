@@ -10,6 +10,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
 - Imported CLR annotations accept Kotlin class literals in fixed and named `System.Type` operands, including typed marshalling metadata (#2198).
 - Preserve the selected CLR type when another referenced assembly defines an inaccessible namesake (#2243).
+- Keep field references from binding to a same-named local type in place of the selected external owner (#2265).
 - Preserve context function types on `@ClrField` declarations across DLLs (#2214).
 - Preserve whitespace in CLR type names when calling companions across DLLs (#2237).
 - Consolidate projected invocation plans and exact inner-constructor links into member metadata without changing CLR calls or Kotlin imports (#2228).

@@ -60,17 +60,7 @@ sealed partial class Emitter
                     EmitClrDispatch(setter, RequireDispatch(s.Dispatch, stype, "setField"), stype);
                     break;
                 }
-                // Consume the owner AS RESOLVED: `SlotName` collapses a constructed-generic owner to its open name,
-                // dropping the instantiation bir2cir already fixed, so the write bound the field on the type's own
-                // implied self-instantiation. Writing a `Cell<T>` field from a generic STATIC method then emitted
-                // `Cell<!0>::v` — a TYPE generic parameter, in a method whose frame has only `!!0` — which the JIT
-                // rejects as a bad image. `ParseOwnerSlot` preserves the instantiation, exactly as the field READ and
-                // `Ldflda` paths already do (Emitter.Expressions/Bodies).
-                // The reference first, exactly as the READ path does. A store by name can hit a derived type's
-                // static field where the base instance field was resolved, and write to the wrong one silently.
-                FieldInfo sfld; Type sft;
-                if (PrimaryFromRef(s.MemberRef.OrDefault()) is FieldInfo referencedStore) { sfld = referencedStore; sft = FieldTypeOf(sfld); }
-                else sfld = ResolveLocalField(ParseOwnerSlot(s.OwnerType), fnm, out sft, "field write");
+                var sfld = LinkField(s.OwnerType, fnm, s.MemberRef, out var sft, "field write");
                 if (IsValueType(sfld.DeclaringType)) EmitAddr(s.Recv);
                 else EmitExpr(s.Recv);
                 EmitStoreCoerced(s.Value, sft);
