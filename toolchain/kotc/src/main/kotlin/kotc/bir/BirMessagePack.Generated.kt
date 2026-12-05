@@ -2714,7 +2714,7 @@ internal object BirMessagePack {
         writeType(value.funcType, packer, depth + 1)
         value.externalCompanionOwner?.let { child ->
             packer.packString("externalCompanionOwner")
-            MessagePackText.write(packer, child)
+            writeType(child, packer, depth + 1)
         }
         value.companionCaptureOwner?.let { child ->
             packer.packString("companionCaptureOwner")

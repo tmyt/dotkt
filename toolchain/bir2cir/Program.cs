@@ -1169,14 +1169,16 @@ sealed class Pipeline
                 captured, suspendTransitions.PublishTypes));
         else
         {
+            var iteratorProtocol = KotlinIteratorPhysicalProtocol.Prepare(refs, captured,
+                substituteStdlibBuild ? localExistentialOwners : null);
             foreach (var name in KotlinMapStorageSynthesis.ApplyAll(captured, refs, substituteStdlibBuild,
-                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes))
+                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, iteratorProtocol))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var name in ReadOnlyCollectionStorageSynthesis.ApplyAll(captured, refs,
                          type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var adapter in ReverseEnumeratorBridgeSynthesis.ApplyAll(captured, refs,
-                         suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iterationSlots))
+                         suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iteratorProtocol, iterationSlots))
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
             if (nativeCursorHost != null)
             {

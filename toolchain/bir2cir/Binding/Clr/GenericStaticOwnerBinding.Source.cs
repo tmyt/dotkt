@@ -30,7 +30,7 @@ static partial class GenericStaticOwnerBinding
     static void BindSourceStaticOwner(BirGraphValue node, IReadOnlyDictionary<string, string> local,
         IReadOnlySet<string> genericOwners, ReferenceMetadataIndex refs)
     {
-        string Select(TypeNode type) => SelectCarrier(type, ((BirGraphNode)node).Tag, local, genericOwners, refs);
+        TypeNode.Fqn Select(TypeNode type) => SelectCarrier(type, ((BirGraphNode)node).Tag, local, genericOwners, refs);
         // The actual input vocabulary has one staticFieldSet expression, not
         // the obsolete setStaticField/setStaticFieldExpr spellings.
         switch (node)
@@ -38,48 +38,48 @@ static partial class GenericStaticOwnerBinding
             case BirStaticFieldGet field:
                 if (Select(field.OwnerType.OrDefault()) is { } readOwner)
                 {
-                    field.OwnerType = new TypeNode.Fqn(readOwner);
+                    field.OwnerType = readOwner;
                     if (field.MemberOwnerTypeParams.IsPresent) field.MemberOwnerTypeParams = Array.Empty<BirTypeParameter>();
                 }
                 break;
             case BirStaticFieldSet field:
                 if (Select(field.OwnerType.OrDefault()) is { } writeOwner)
                 {
-                    field.OwnerType = new TypeNode.Fqn(writeOwner);
+                    field.OwnerType = writeOwner;
                     if (field.MemberOwnerTypeParams.IsPresent) field.MemberOwnerTypeParams = Array.Empty<BirTypeParameter>();
                 }
                 break;
             case BirLateinitGet field when field.Static.OrDefault():
                 if (Select(field.OwnerType.OrDefault()) is { } lateOwner)
                 {
-                    field.OwnerType = new TypeNode.Fqn(lateOwner);
+                    field.OwnerType = lateOwner;
                     if (field.MemberOwnerTypeParams.IsPresent) field.MemberOwnerTypeParams = Array.Empty<BirTypeParameter>();
                 }
                 break;
             case BirEventGet value when value.Static.OrDefault():
-                if (Select(value.Type.OrDefault()) is { } eventOwner) value.Type = new TypeNode.Fqn(eventOwner);
+                if (Select(value.Type.OrDefault()) is { } eventOwner) value.Type = eventOwner;
                 break;
             case BirEventRaise value when value.Static.OrDefault():
-                if (Select(value.Type.OrDefault()) is { } raiseOwner) value.Type = new TypeNode.Fqn(raiseOwner);
+                if (Select(value.Type.OrDefault()) is { } raiseOwner) value.Type = raiseOwner;
                 break;
             case BirCallStatic call:
-                string selected = null;
+                TypeNode.Fqn selected = null;
                 // Preserve the two selected axes' original priority. Only a
                 // successful selection consumes ownerType into physical owner.
                 if (Select(call.OwnerType.OrDefault()) is { } logical)
                 {
-                    call.OwnerType = new TypeNode.Fqn(logical);
+                    call.OwnerType = logical;
                     selected = logical;
                 }
                 if (Select(call.Owner.OrDefault()) is { } physical)
                 {
-                    call.Owner = new TypeNode.Fqn(physical);
+                    call.Owner = physical;
                     selected = physical;
                 }
                 if (selected != null)
                 {
                     if (call.MemberOwnerTypeParams.IsPresent) call.MemberOwnerTypeParams = Array.Empty<BirTypeParameter>();
-                    call.Owner = new TypeNode.Fqn(selected);
+                    call.Owner = selected;
                     call.OwnerType = default;
                 }
                 break;

@@ -17,7 +17,7 @@ static partial class ClrMemberResolution
         // even though the reference surface can answer for it: the stdlib runtime build compiles against a
         // PREVIOUS build of the assembly it is producing, so kotlin.text.HexFormat+$Companion resolved there and
         // was handed a reference to itself that the emitter's own universe then could not contain.
-        if (bindingLocalTypes.Contains(owner.Name)) return null;
+        if (owner.DeclarationAssembly == null && bindingLocalTypes.Contains(owner.Name)) return null;
         var open = ResolveOwnerType(owner, refs: bindingReferences);
         if (open == null) return null;
         var field = open.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);

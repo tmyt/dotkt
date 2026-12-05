@@ -17749,7 +17749,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<TypeNode[]> field6 = default;
         OptionalField<IBirStatement[]> field7 = default;
         OptionalField<TypeNode> field8 = default;
-        OptionalField<string> field9 = default;
+        OptionalField<TypeNode> field9 = default;
         OptionalField<string> field10 = default;
         OptionalField<string> field11 = default;
         OptionalField<string> field12 = default;
@@ -17798,7 +17798,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     break;
                 case "externalCompanionOwner":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field9 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "companionCaptureOwner":
                     Seen(ref seen, 1UL << 10);
@@ -17971,7 +17971,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             if (value.ExternalCompanionOwner.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.ExternalCompanionOwner.Value);
+                CirMessagePack.WriteType(ref writer, value.ExternalCompanionOwner.Value, depth + 1);
             }
         }
         if (value.CompanionCaptureOwner.IsPresent)

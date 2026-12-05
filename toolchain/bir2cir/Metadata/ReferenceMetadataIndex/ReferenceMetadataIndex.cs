@@ -67,24 +67,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly HashSet<string> _conflictingBasicEnums = new(StringComparer.Ordinal);
     // A trusted G<*,...> representation on a compiler-generated non-generic interface is the explicit existential ABI
     // relation. No physical-name suffix participates in recognition.
-    readonly Dictionary<string, string> _existentialPhysicalBySemanticOwner = new(StringComparer.Ordinal);
+    readonly ScopedOwnerFacts<string> _existentialPhysicalBySemanticOwner = new();
     readonly Dictionary<(string Assembly, string Owner), string> _scopedExistentialCarriers = new();
     readonly Dictionary<(string Assembly, string Carrier), string> _scopedExistentialDeclarations = new();
     readonly Dictionary<(string Assembly, string Carrier), string> _scopedExistentialSemanticOwners = new();
     readonly Dictionary<string, List<(string Owner, int[] Slots, string Declaration, string Invoke)>> _managedReferenceContracts = new(StringComparer.Ordinal);
     readonly HashSet<string> _existentialPhysicalOwners = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _existentialSemanticByPhysicalOwner = new(StringComparer.Ordinal);
+    readonly ScopedOwnerFacts<string> _existentialSemanticByPhysicalOwner = new();
     readonly HashSet<string> _fileClassOwners = new(StringComparer.Ordinal);          // trusted Kotlin top-level declaration hosts
-    readonly Dictionary<string, bool> _companionStaticByPhysicalOwner = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _singletonCompanionCarrierBySemanticOwner = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _semanticOwnerByCompanionCarrier = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _companionCarrierByPhysicalOwner = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _companionSourceNameByPhysicalOwner = new(StringComparer.Ordinal);
+    readonly ScopedOwnerFacts<bool> _companionStaticByPhysicalOwner = new();
+    readonly ScopedOwnerFacts<string> _singletonCompanionCarrierBySemanticOwner = new();
+    readonly ScopedOwnerFacts<string> _semanticOwnerByCompanionCarrier = new();
+    readonly ScopedOwnerFacts<string> _companionCarrierByPhysicalOwner = new();
+    readonly ScopedOwnerFacts<string> _companionSourceNameByPhysicalOwner = new();
     readonly Dictionary<string, string> _companionExtensionMembers = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _companionPhysicalOwnerBySemanticType = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _genericStaticCarrierBySemanticOwner = new(StringComparer.Ordinal);
-    readonly HashSet<string> _genericStaticCarriers = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string> _companionSemanticTypeByPhysicalOwner = new(StringComparer.Ordinal);
+    readonly ScopedOwnerFacts<string> _companionPhysicalOwnerBySemanticType = new();
+    readonly ScopedOwnerFacts<string> _genericStaticCarrierBySemanticOwner = new();
+    readonly ScopedOwnerFacts<string> _genericStaticCarriers = new();
+    readonly ScopedOwnerFacts<string> _companionSemanticTypeByPhysicalOwner = new();
     readonly Dictionary<string, int> _ownerArity = new(StringComparer.Ordinal);      // Kotlin FQN -> generic arity
     readonly Dictionary<string, string[]> _ownerTypeParams = new(StringComparer.Ordinal); // Kotlin FQN -> generic param names
     // Exact CLR declarations of referenced owner parameters. C# 14 static-extension grouping types must repeat the
@@ -606,7 +606,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
         var selected = matches[0];
         var selectedSignature = selected.GetParameters()
-            .Select(parameter => DeclarationTypeNode(parameter.ParameterType)).ToArray();
+            .Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, this)).ToArray();
+        bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
+            DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
         // A scalar identity already resolves a sole declaration completely. Parameter-shape validation is needed
         // only where a same-source-name declaration family actually has a sibling of the same callable shape; that
         // is the boundary at which falling back to structural overload selection could bind the wrong MethodDef.
@@ -618,7 +620,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // still validate in the exact physical frame; do not turn different generic positions into wildcards.
         var physicalMatches = selectedSignature.All(type => type != null)
             && selectedSignature.Select((type, index) =>
-                DeclarationDescribesCall(type, completedCallSignature[index])
+                PhysicalSlotMatches(type, completedCallSignature[index])
                 || IsExistentialValueParameter(type)
                     && SemanticDeclarationDescribesCall(type, completedCallSignature[index])).All(matchesCall => matchesCall);
         // A super call can carry the selected declaration's constructed signature rather than its open
@@ -627,7 +629,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (!physicalMatches && selectedSignature.All(type => type != null)
             && ClrMemberReferences.DeclaringTypeRef(this, localTypes, selected, callOwner, ownerArguments) is TypeNode.Fqn constructed)
             physicalMatches = ConstructedDeclarationDescribesCall(selectedSignature, completedCallSignature,
-                constructed.Args ?? Array.Empty<TypeNode>());
+                constructed.Args ?? Array.Empty<TypeNode>(), PhysicalSlotMatches);
         // Reified declarations may have compiler-owned physical parameters that are intentionally absent from the
         // Kotlin semantic signature. Such a carrier can still identify the declaration, but it is not a complete
         // validator for this physical call shape.
@@ -649,7 +651,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && binding.KotlinParameterTypes.Select((type, index) =>
                 SemanticDeclarationDescribesCall(type, callSignature[index])
                 || selectedSignature[index] != null
-                    && DeclarationDescribesCall(selectedSignature[index], completedCallSignature[index]))
+                    && PhysicalSlotMatches(selectedSignature[index], completedCallSignature[index]))
                 .All(matchesCall => matchesCall);
         var signatureMatches = !requiresParameterValidation || semanticMatches || physicalMatches || parameterCarriersMatch;
         if (selectedSignature.Any(type => type == null) || !signatureMatches)
@@ -679,8 +681,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 SemanticDeclarationDescribesCall(types.Slot(type), signature[index])).All(matches => matches);
     }
     static bool ConstructedDeclarationDescribesCall(IReadOnlyList<TypeNode> declaration,
-        IReadOnlyList<TypeNode> call, TypeNode[] ownerArguments) => declaration.Count == call.Count
-        && declaration.Select((type, index) => DeclarationDescribesCall(
+        IReadOnlyList<TypeNode> call, TypeNode[] ownerArguments, Func<TypeNode, TypeNode, bool> describes = null) => declaration.Count == call.Count
+        && declaration.Select((type, index) => (describes ?? DeclarationDescribesCall)(
             SupertypeGraph.SubstOwnerTvs(type, ownerArguments), call[index])).All(matches => matches);
     public int[] NullableWitnessTypeParameterIndices(string id) =>
         id != null && _declarationById.TryGetValue(id, out var binding)
@@ -934,13 +936,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 var semantic = StripGenericArity(DottedFqn(kv.Key));
                 var physical = StripGenericArity(DottedFqn(kv.Value));
                 _scopedExistentialSemanticOwners.Add((asm.Name, kv.Value), semantic);
-                if (!_existentialPhysicalBySemanticOwner.TryAdd(semantic, physical)
-                    || _existentialPhysicalBySemanticOwner[semantic] != physical)
-                    throw new InvalidOperationException($"conflicting Kotlin existential ABI for '{semantic}'");
+                _existentialPhysicalBySemanticOwner.Add(asm.Name, semantic, physical);
                 _existentialPhysicalOwners.Add(physical);
-                if (!_existentialSemanticByPhysicalOwner.TryAdd(physical, semantic)
-                    || _existentialSemanticByPhysicalOwner[physical] != semantic)
-                    throw new InvalidOperationException($"conflicting Kotlin existential physical owner '{physical}'");
+                _existentialSemanticByPhysicalOwner.Add(asm.Name, physical, semantic);
             }
             foreach (var (semantic, contracts) in asm.DotKt.ManagedReferenceContracts)
             {
@@ -953,9 +951,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var kv in asm.DotKt.CompanionStaticByPhysicalOwner)
             {
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
-                if (!_companionStaticByPhysicalOwner.TryAdd(physicalOwner, kv.Value) ||
-                    _companionStaticByPhysicalOwner[physicalOwner] != kv.Value)
-                    throw new InvalidOperationException($"conflicting Kotlin companion representation for '{physicalOwner}'");
+                _companionStaticByPhysicalOwner.Add(asm.Name, physicalOwner, kv.Value);
             }
             foreach (var kv in asm.DotKt.SingletonCompanionCarrierBySemanticOwner)
             {
@@ -964,31 +960,23 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 // vocabulary, but consumers that resolve the physical TypeDef must not have to guess where a dotted
                 // source separator becomes CLR's nested `+` separator.
                 var carrier = kv.Value;
-                if (!_singletonCompanionCarrierBySemanticOwner.TryAdd(semanticOwner, carrier) ||
-                    _singletonCompanionCarrierBySemanticOwner[semanticOwner] != carrier)
-                    throw new InvalidOperationException($"conflicting Kotlin singleton companion carrier for '{semanticOwner}'");
+                _singletonCompanionCarrierBySemanticOwner.Add(asm.Name, semanticOwner, carrier);
             }
             foreach (var kv in asm.DotKt.CompanionSemanticOwnerByCarrier)
             {
                 var carrierKey = StripGenericArity(DottedFqn(kv.Key));
                 var semanticOwner = StripGenericArity(DottedFqn(kv.Value));
-                if (!_semanticOwnerByCompanionCarrier.TryAdd(carrierKey, semanticOwner) ||
-                    _semanticOwnerByCompanionCarrier[carrierKey] != semanticOwner)
-                    throw new InvalidOperationException($"conflicting Kotlin semantic owner for companion carrier '{kv.Key}'");
+                _semanticOwnerByCompanionCarrier.Add(asm.Name, carrierKey, semanticOwner);
             }
             foreach (var kv in asm.DotKt.CompanionCarrierByPhysicalOwner)
             {
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
-                if (!_companionCarrierByPhysicalOwner.TryAdd(physicalOwner, kv.Value) ||
-                    _companionCarrierByPhysicalOwner[physicalOwner] != kv.Value)
-                    throw new InvalidOperationException($"conflicting Kotlin companion physical owner '{physicalOwner}'");
+                _companionCarrierByPhysicalOwner.Add(asm.Name, physicalOwner, kv.Value);
             }
             foreach (var kv in asm.DotKt.CompanionSourceNameByPhysicalOwner)
             {
                 var physicalOwner = StripGenericArity(DottedFqn(kv.Key));
-                if (!_companionSourceNameByPhysicalOwner.TryAdd(physicalOwner, kv.Value) ||
-                    _companionSourceNameByPhysicalOwner[physicalOwner] != kv.Value)
-                    throw new InvalidOperationException($"conflicting Kotlin companion source name for '{physicalOwner}'");
+                _companionSourceNameByPhysicalOwner.Add(asm.Name, physicalOwner, kv.Value);
             }
             foreach (var kv in asm.DotKt.CompanionExtensionMembers)
             {
@@ -1000,20 +988,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             {
                 var semanticType = StripGenericArity(DottedFqn(kv.Key));
                 var physicalOwner = kv.Value;
-                if (!_companionPhysicalOwnerBySemanticType.TryAdd(semanticType, physicalOwner) ||
-                    _companionPhysicalOwnerBySemanticType[semanticType] != physicalOwner)
-                    throw new InvalidOperationException($"conflicting Kotlin companion declaration identity '{semanticType}'");
-                else if (!_companionSemanticTypeByPhysicalOwner.TryAdd(
-                    StripGenericArity(DottedFqn(physicalOwner)), semanticType) ||
-                    _companionSemanticTypeByPhysicalOwner[StripGenericArity(DottedFqn(physicalOwner))] != semanticType)
-                    throw new InvalidOperationException($"conflicting Kotlin companion physical declaration owner '{physicalOwner}'");
+                _companionPhysicalOwnerBySemanticType.Add(asm.Name, semanticType, physicalOwner);
+                _companionSemanticTypeByPhysicalOwner.Add(asm.Name,
+                    StripGenericArity(DottedFqn(physicalOwner)), semanticType);
             }
             foreach (var kv in asm.DotKt.GenericStaticCarrierBySemanticOwner)
             {
                 var semantic = StripGenericArity(DottedFqn(kv.Key));
-                if (!_genericStaticCarrierBySemanticOwner.TryAdd(semantic, kv.Value))
-                    throw new InvalidOperationException($"conflicting generic-static carrier for '{semantic}'");
-                _genericStaticCarriers.Add(StripGenericArity(DottedFqn(kv.Value)));
+                _genericStaticCarrierBySemanticOwner.Add(asm.Name, semantic, kv.Value);
+                _genericStaticCarriers.Add(asm.Name, CarrierKey(kv.Value), kv.Value);
             }
             foreach (var kv in asm.DotKt.TypeArity) _ownerArity[kv.Key] = kv.Value;
             foreach (var kv in asm.DotKt.KotlinConstructorOwnerFrames)
@@ -1113,9 +1096,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                         StripGenericArity(DottedFqn(kv.Key)), out var staticCarrier))
                 {
                     var declaration = StripGenericArity(DottedFqn(kv.Value));
-                    if (!_genericStaticCarrierBySemanticOwner.TryAdd(declaration, staticCarrier)
-                        && _genericStaticCarrierBySemanticOwner[declaration] != staticCarrier)
-                        throw new InvalidOperationException($"conflicting generic-static carrier for '{declaration}'");
+                    _genericStaticCarrierBySemanticOwner.Add(asm.Name, declaration, staticCarrier);
                 }
                 // A relocated declaration may already be named by its exact CLR identity when a containing
                 // collection slot is projected. Both identities retain the same trusted existential contract.
@@ -1124,9 +1105,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 {
                     var declaration = StripGenericArity(DottedFqn(kv.Value));
                     var carrier = StripGenericArity(DottedFqn(existential));
-                    if (!_existentialPhysicalBySemanticOwner.TryAdd(declaration, carrier)
-                        && _existentialPhysicalBySemanticOwner[declaration] != carrier)
-                        throw new InvalidOperationException($"conflicting Kotlin existential ABI for '{declaration}'");
+                    _existentialPhysicalBySemanticOwner.Add(asm.Name, declaration, carrier);
                 }
             }
             foreach (var kv in asm.DotKt.InnerCapturedCount)
@@ -1893,8 +1872,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // declaration while the outer member is being bound.
         if (declaration is TypeNode.Fqn declarationApplication
             && call is TypeNode.Fqn { Args: null } physicalCarrier
-            && TryExistentialPhysicalOwner(declarationApplication.Name, out var declaredCarrier)
-            && string.Equals(declaredCarrier, physicalCarrier.Name, StringComparison.Ordinal)) return true;
+            && IsReferenceExistentialCarrierOf(declarationApplication, physicalCarrier)) return true;
         // An exact structural slot identity remains exact even when its owner argument is hidden by a projection.
         if (declaration.Equals(call)) return true;
         // kotc keeps an already-selected CLR overload's owner slot in `sig` (`Duo<*, String>.Pick(B)` carries
@@ -2909,29 +2887,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool IsFileClassOwner(string ownerFqn) =>
         ownerFqn != null && _fileClassOwners.Contains(StripGenericArity(DottedFqn(ownerFqn)));
 
-    public bool TryCompanionIsStatic(string physicalOwner, out bool isStatic) =>
-        _companionStaticByPhysicalOwner.TryGetValue(
-            StripGenericArity(DottedFqn(physicalOwner)), out isStatic);
-
     // A late compiler synthesis can name a Kotlin companion member by its SEMANTIC owner after NetInteropBinding has
     // already run (SuspendColdLowering's Result factories are the current producer). Recover the exact singleton
     // carrier only from the validated trusted association; no suffix/name reconstruction is permitted.
     public bool TrySingletonCompanionCarrier(string semanticOwner, out string carrier) =>
         _singletonCompanionCarrierBySemanticOwner.TryGetValue(StripGenericArity(semanticOwner), out carrier);
-
-    public bool TryCompanionCarrierByPhysicalOwner(string physicalOwner, out string carrier) =>
-        _companionCarrierByPhysicalOwner.TryGetValue(
-            StripGenericArity(DottedFqn(physicalOwner)), out carrier);
-
-    public bool TryCompanionAccessor(string physicalOwner, string memberName, out string carrier)
-    {
-        carrier = null;
-        var key = StripGenericArity(DottedFqn(physicalOwner));
-        return memberName != null &&
-            _companionSourceNameByPhysicalOwner.TryGetValue(key, out var sourceName) &&
-            memberName == sourceName &&
-            _companionCarrierByPhysicalOwner.TryGetValue(key, out carrier);
-    }
 
     public bool TryCompanionExtensionMember(
         string owner, string receiverJson, string kind, string sourceName, out string physicalName)
@@ -2942,43 +2902,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return true;
         physicalName = null;
         return false;
-    }
-
-    public bool TryCompanionPhysicalOwner(string semanticType, out string physicalOwner) =>
-        _companionPhysicalOwnerBySemanticType.TryGetValue(
-            StripGenericArity(DottedFqn(semanticType)), out physicalOwner);
-
-    public bool TryGenericStaticCarrier(string semanticOwner, out string physicalOwner) =>
-        _genericStaticCarrierBySemanticOwner.TryGetValue(
-            StripGenericArity(DottedFqn(semanticOwner)), out physicalOwner);
-
-    public bool IsGenericStaticCarrier(string physicalOwner) =>
-        _genericStaticCarriers.Contains(StripGenericArity(DottedFqn(physicalOwner)));
-
-    public bool TryCompanionSemanticType(string physicalOwner, out string semanticType) =>
-        _companionSemanticTypeByPhysicalOwner.TryGetValue(
-            StripGenericArity(DottedFqn(physicalOwner)), out semanticType);
-
-    public bool TryCompanionSemanticOwner(string physicalCarrier, out string semanticOwner) =>
-        _semanticOwnerByCompanionCarrier.TryGetValue(
-            StripGenericArity(DottedFqn(physicalCarrier)), out semanticOwner);
-
-    // Recover the exact reflected carrier token from an already-physical dotted CIR/KLIB token. Both directions are
-    // explicit trusted metadata associations; no `$` suffix or nested-boundary inference participates.
-    public bool TryCompanionMetadataCarrier(string physicalType, out string metadataCarrier)
-    {
-        metadataCarrier = null;
-        return TryCompanionSemanticType(physicalType, out var semanticType) &&
-            _companionPhysicalOwnerBySemanticType.TryGetValue(semanticType, out metadataCarrier);
-    }
-
-    public Type ResolveCompanionMetadataCarrier(string physicalType, int genericArity = 0)
-    {
-        if (!TryCompanionMetadataCarrier(physicalType, out var metadataCarrier))
-            throw new InvalidOperationException(
-                $"trusted companion physical type '{physicalType}' has no exact metadata carrier mapping");
-        return ProbeNetType(metadataCarrier, genericArity) ?? throw new InvalidOperationException(
-            $"trusted companion metadata carrier '{metadataCarrier}' is absent from the exact compile references");
     }
 
     // The frontend deliberately preserves the Kotlin surface of a CLR static class as an `object`: an event read on
@@ -3058,7 +2981,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceOwner == null || sourceName == null || accessorKind is not ("get" or "set")
             || !TryReferenceExistentialCarrier(sourceOwner, out var carrier)
             || !TryMembersByBirOwner(carrier, out var members)
-            || !TryExistentialSemanticOwner(carrier.Name, out var semanticOwner)) return false;
+            || !TryExistentialSemanticOwner(carrier, out var semanticOwner)) return false;
         var reflectedOwner = ResolveRefType(sourceOwner);
         var field = reflectedOwner?.GetField(sourceName,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
@@ -4018,14 +3941,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// </summary>
     public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
         IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner, Type selectedOwner = null,
-        bool requireExactDeclaration = false)
+        out MethodInfo declaration, out Type declaringOwner) =>
+        TryResolveStaticMemberSignature(ownerFqn == null ? null : new TypeNode.Fqn(ownerFqn, ownerTypeArguments),
+            name, methodArity, isStatic, callSignature, ownerTypeArguments,
+            out declarationSignature, out declaration, out declaringOwner);
+
+    public bool TryResolveStaticMemberSignature(TypeNode.Fqn ownerToken, string name, int methodArity, bool isStatic,
+        IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
+        out MethodInfo declaration, out Type declaringOwner, bool requireExactDeclaration = false)
     {
         declarationSignature = null;
         declaration = null;
         declaringOwner = null;
-        if (ownerFqn == null || name == null || callSignature == null)
+        if (ownerToken == null || name == null || callSignature == null)
             return false;
+        var ownerFqn = ownerToken.Name;
         var bareOwner = BareOwnerFqn(ownerFqn);
         var ownerArity = ownerTypeArguments is { Length: > 0 }
             ? ownerTypeArguments.Length
@@ -4039,19 +3969,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // legitimately be absent from the reference surface.
         var physicalSpelling = ownerFqn.Contains('`') || ownerFqn.Contains('+');
         string exactOwner = null;
-        var hasExactOwner = selectedOwner == null && !physicalSpelling && TryExactPhysicalTypeName(ownerFqn, ownerArity, out exactOwner);
+        var scoped = ownerToken.DeclarationAssembly != null;
+        var hasExactOwner = !scoped && !physicalSpelling && TryExactPhysicalTypeName(ownerFqn, ownerArity, out exactOwner);
         if (hasExactOwner && exactOwner == null)
             throw new InvalidOperationException(
                 $"ambiguous CLR metadata identity for nested type '{bareOwner}' with flattened arity {ownerArity}");
         // A bare semantic name with generic arguments must not win a same-named non-generic declaration
         // (`EventHandler` beside `EventHandler<T>`). Only a spelling that already encodes physical arity/nesting is
         // authoritative before the arity-aware probes.
-        var owner = selectedOwner ?? (hasExactOwner
+        var owner = scoped ? ResolveSelectedType(ownerToken) : hasExactOwner
             ? ResolveRefType(exactOwner) ?? PhysicalTypeNamed(exactOwner)
             : (physicalSpelling || ownerArity == 0 ? ResolveRefType(ownerFqn) : null)
                 ?? ResolveRefType(bareOwner, ownerArity)
                 ?? PhysicalTypeNamed(ownerFqn)
-                ?? PhysicalTypeNamed(bareOwner, ownerArity));
+                ?? PhysicalTypeNamed(bareOwner, ownerArity);
         if (owner == null)
             return false;
         // Instance as well as static: a call on a referenced Kotlin owner — every method on an `object`, reached
@@ -4083,8 +4014,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // describes the Kotlin one — ArrayDeque implements MutableList<T> there and has no Add at all, though the
         // assembly that ships it does. When the reference surface knows the owner but not the member, ask the
         // shipped twin, which is the assembly the call links against.
-        if (candidates.Count == 0 && selectedOwner == null
-            && PhysicalTypeNamed(bareOwner, ownerArity) is { } shipped && shipped != owner)
+        if (candidates.Count == 0 && (scoped ? PhysicalOwnerOf(owner) : PhysicalTypeNamed(bareOwner, ownerArity)) is { } shipped
+            && shipped != owner)
         {
             owner = shipped;
             candidates = shipped.GetMethods(BindingFlags.Public | BindingFlags.NonPublic
@@ -4228,9 +4159,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         DeclarationDescribesCallCore(declaration, candidate, false)
         || DeclarationDescribesCallCore(candidate, declaration, false);
 
-    static bool DeclarationDescribesCallCore(TypeNode declaration, TypeNode call, bool allowVariableErasure)
+    static bool DeclarationDescribesCallCore(TypeNode declaration, TypeNode call, bool allowVariableErasure,
+        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null)
     {
-        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure);
+        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure, compatibleScopes);
         if (declaration == call) return true;
         // A star projection states no bound, so it describes whatever the declaration says — the erasure the
         // reference twin shows as `object` is one such answer, not a different type. Without this a
@@ -4280,7 +4212,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return true;
         if (declaration is TypeNode.Fqn dfqn && call is TypeNode.Fqn cfqn)
         {
-            if (ParamKey(dfqn) != ParamKey(cfqn)) return false;
+            if (ParamKey(dfqn) != ParamKey(cfqn) || compatibleScopes?.Invoke(dfqn, cfqn) == false) return false;
             if (dfqn.Args == null || cfqn.Args == null) return dfqn.Args == null && cfqn.Args == null;
             return dfqn.Args.Length == cfqn.Args.Length
                 && dfqn.Args.Select((p, i) => Describes(p, cfqn.Args[i])).All(x => x);
@@ -4324,7 +4256,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Either side may already have crossed a representation pass (for example kotlin.CharSequence versus its
         // dotkt$CharSequence CLR view). Identity has already selected the MethodDef, so this is an ABI-equivalence
         // validation rather than candidate matching; accept the established equivalence in either direction.
-        if (DeclarationDescribesCall(declaration, call) || DeclarationDescribesCall(call, declaration)) return true;
+        if (DeclarationDescribesCallCore(declaration, call, true, CompatibleDeclarationScopes)
+            || DeclarationDescribesCallCore(call, declaration, true, CompatibleDeclarationScopes)) return true;
         if (declaration is TypeNode.Projection declarationProjection)
             return SemanticDeclarationDescribesCall(
                 declarationProjection.Of,
@@ -4333,22 +4266,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return SemanticDeclarationDescribesCall(declaration, callProjectionOnly.Of);
         if (declaration is TypeNode.Fqn df && call is TypeNode.Fqn cf)
         {
+            if (!CompatibleDeclarationScopes(df, cf)) return false;
             // Companion declarations and materialized values can use different spellings of the same carrier.
             // Validate that identity through trusted metadata, never by reconstructing a nested type name.
             if (df.Args == null && cf.Args == null
-                && !IsLocalEmittedType(df.Name) && !IsLocalEmittedType(cf.Name)
-                && (TryCompanionPhysicalOwner(df.Name, out var declarationCompanion)
-                    || TryCompanionMetadataCarrier(df.Name, out declarationCompanion))
-                && (TryCompanionPhysicalOwner(cf.Name, out var callCompanion)
-                    || TryCompanionMetadataCarrier(cf.Name, out callCompanion)))
+                && (df.DeclarationAssembly != null || !IsLocalEmittedType(df.Name))
+                && (cf.DeclarationAssembly != null || !IsLocalEmittedType(cf.Name))
+                && (TryCompanionPhysicalOwner(df, out var declarationCompanion)
+                    || TryCompanionMetadataCarrier(df, out declarationCompanion))
+                && (TryCompanionPhysicalOwner(cf, out var callCompanion)
+                    || TryCompanionMetadataCarrier(cf, out callCompanion)))
                 return declarationCompanion == callCompanion;
             // A preserved source descriptor can meet an already-projected value slot. The
             // producer's explicit existential-owner metadata establishes this equivalence;
             // neither a carrier name convention nor an erased object slot does so.
-            if (cf.Args == null && TryExistentialPhysicalOwner(df.Name, out var declarationCarrier)
-                && declarationCarrier == cf.Name
-                || df.Args == null && TryExistentialPhysicalOwner(cf.Name, out var callCarrier)
-                && callCarrier == df.Name) return true;
+            if (cf.Args == null && IsReferenceExistentialCarrierOf(df, cf)
+                || df.Args == null && IsReferenceExistentialCarrierOf(cf, df)) return true;
             // Either signature can already carry the producer-bound metadata identity. Compare both through
             // the recorded correspondence; physical declaration versus semantic use is equally legitimate.
             var sameOwner = RecordedPhysicalTypeName(df.Name) == RecordedPhysicalTypeName(cf.Name);
@@ -5891,7 +5824,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     new TypeNode[] { source }, source, Array.Empty<TypeNode>(), Frame("T"),
                     Array.Empty<TypeNode>(), out _))
                 throw new InvalidOperationException("Inherited implementation selection lost its source arity or selected physical parameter");
-            index._existentialPhysicalBySemanticOwner["Stored"] = "StoredCarrier";
+            index._existentialPhysicalBySemanticOwner.Add("Test", "Stored", "StoredCarrier");
             index._membersByOwner["CarrierGetter"] = new List<MemberBinding> {
                 new("CarrierGetter", "read", 0, null, false, false,
                     SourcePropertyName: "value", AccessorKind: "get",
@@ -6021,10 +5954,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var aliasIndex = Build(Array.Empty<string>());
             const string companionSource = "probe.Owner.<companion:Named>";
             const string companionPhysical = "probe.Owner+$Named";
-            aliasIndex._companionPhysicalOwnerBySemanticType[companionSource] = companionPhysical;
-            aliasIndex._companionSemanticTypeByPhysicalOwner["probe.Owner.$Named"] = companionSource;
-            aliasIndex._companionPhysicalOwnerBySemanticType["probe.Other.<companion:Named>"] = "probe.Other+$Named";
-            aliasIndex._companionSemanticTypeByPhysicalOwner["probe.Other.$Named"] = "probe.Other.<companion:Named>";
+            aliasIndex._companionPhysicalOwnerBySemanticType.Add("Test", companionSource, companionPhysical);
+            aliasIndex._companionSemanticTypeByPhysicalOwner.Add("Test", "probe.Owner.$Named", companionSource);
+            aliasIndex._companionPhysicalOwnerBySemanticType.Add("Test", "probe.Other.<companion:Named>", "probe.Other+$Named");
+            aliasIndex._companionSemanticTypeByPhysicalOwner.Add("Test", "probe.Other.$Named", "probe.Other.<companion:Named>");
             var semanticCompanion = new TypeNode.Fqn(companionSource);
             foreach (var physical in new[] { companionPhysical, "probe.Owner.$Named" })
                 if (!aliasIndex.SemanticDeclarationDescribesCall(semanticCompanion, new TypeNode.Fqn(physical))

@@ -132,8 +132,9 @@ static partial class CompanionRepresentationLowering
         }).ToArray();
     }
 
-    static BirStaticFieldGet SingletonLoad(string name) => new() {
-        OwnerType = new TypeNode.Fqn(name), Name = "$INSTANCE", Sty = new TypeNode.Fqn(name),
+    static BirStaticFieldGet SingletonLoad(string name) => SingletonLoad(new TypeNode.Fqn(name));
+    static BirStaticFieldGet SingletonLoad(TypeNode.Fqn owner) => new() {
+        OwnerType = owner, Name = "$INSTANCE", Sty = owner,
     };
 
     static void RewriteUses(BirGraphValue root, IReadOnlyList<Association> associations)
@@ -143,7 +144,7 @@ static partial class CompanionRepresentationLowering
             if (node is IBirExecutablePayload) return node;
             foreach (var association in associations)
             {
-                if (node is BirCompanionValue companionValue && companionValue.CompanionType.OrDefault() is TypeNode.Fqn named
+                if (node is BirCompanionValue companionValue && companionValue.CompanionType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } named
                     && named.Name == association.SemanticName) return SingletonLoad(association.PhysicalName);
                 var (owner, receiver) = node switch {
                     BirCallInstance value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
@@ -154,9 +155,9 @@ static partial class CompanionRepresentationLowering
                     BirNewBoundDelegate value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
                     _ => (null, null),
                 };
-                if (owner is TypeNode.Fqn selected && IsCompanionMemberOwner(selected.Name, association)
+                if (owner is TypeNode.Fqn { DeclarationAssembly: null } selected && IsCompanionMemberOwner(selected.Name, association)
                     && receiver is BirCompanionValue receiverValue
-                    && receiverValue.CompanionType.OrDefault() is TypeNode.Fqn source
+                    && receiverValue.CompanionType.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } source
                     && source.Name == association.SemanticName)
                 {
                     var physical = new TypeNode.Fqn(association.PhysicalName);
@@ -188,7 +189,8 @@ static partial class CompanionRepresentationLowering
     // Structural recursion over TypeNode data; the only representation decision
     // is the explicit semantic-to-physical association allocated above.
     static TypeNode RewriteCompanionType(TypeNode type, Association association) => MapCompanionTypes(type,
-        named => named.Name == association.SemanticName ? new TypeNode.Fqn(association.PhysicalName) : named);
+        named => named.DeclarationAssembly == null && named.Name == association.SemanticName
+            ? new TypeNode.Fqn(association.PhysicalName) : named);
 
     static TypeNode MapCompanionTypes(TypeNode type, Func<TypeNode.Fqn, TypeNode> rewrite) => type switch {
         TypeNode.Fqn named => rewrite(named with { Args = named.Args?.Select(argument => MapCompanionTypes(argument, rewrite)).ToArray() }),

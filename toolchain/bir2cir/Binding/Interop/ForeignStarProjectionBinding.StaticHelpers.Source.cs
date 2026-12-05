@@ -25,9 +25,8 @@ static partial class ForeignStarProjectionBinding
         {
             // An authored alias helper may not yet have reached CLR binding.
             // The binding here owns the one selection; the runtime only closes it.
-            if (!refs.TryResolveStaticMemberSignature(owner.Name, call.Method.OrDefault(), typeArguments.Length, true,
+            if (!refs.TryResolveStaticMemberSignature(owner, call.Method.OrDefault(), typeArguments.Length, true,
                     call.CalleeParams.OrDefault() ?? signature, owner.Args, out _, out var declaration, out _,
-                    owner.DeclarationAssembly == null ? null : refs.ResolveSelectedType(owner),
                     requireExactDeclaration: true))
                 throw new InvalidOperationException("Projected alias helper has no exact static declaration");
             definition = RuntimeMethodDefinitions.SelectExternal(declaration, refs);

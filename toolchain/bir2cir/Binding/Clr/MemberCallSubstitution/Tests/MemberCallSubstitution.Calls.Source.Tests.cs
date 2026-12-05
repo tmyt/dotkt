@@ -232,8 +232,8 @@ sealed partial class ReferenceMetadataIndex
                 DeclaringReference = DeclaringReference.Of(authored),
             };
         }
-        index._companionPhysicalOwnerBySemanticType["Probe.Companion"] = "Probe.Carrier";
-        index._semanticOwnerByCompanionCarrier["Probe.Carrier"] = "Probe.Math";
+        index._companionPhysicalOwnerBySemanticType.Add("Test", "Probe.Companion", "Probe.Carrier");
+        index._semanticOwnerByCompanionCarrier.Add("Test", "Probe.Carrier", "Probe.Math");
         index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
             ByrefPositions: new[] { 1 }, ParamTypeNodes: new TypeNode[] { text, integer }, ReturnTypeNode: new TypeNode.Fqn("kotlin.Boolean"));
         index._declarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,

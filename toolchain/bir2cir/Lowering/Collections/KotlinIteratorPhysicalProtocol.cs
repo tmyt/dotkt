@@ -1,51 +1,74 @@
-using System;
-using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// Late CLR bridge synthesis must consume the allocated iterator ABI, not recreate its Kotlin generic signature.
-static class KotlinIteratorPhysicalProtocol
+// The adapter's storage and calls share the selected physical iterator ABI.
+sealed class KotlinIteratorPhysicalProtocol
 {
     const string Iterator = "kotlin.collections.Iterator";
+    sealed record Slot(string Name, TypeNode[] Signature, TypeNode Return, string ReferencedId = null);
 
-    internal static TypeNode Carrier(ReferenceMetadataIndex refs) =>
-        refs.TryExistentialPhysicalOwner(Iterator, out var carrier)
-            ? new TypeNode.Fqn(carrier)
-            : throw new InvalidOperationException("Iterator declaration has no existential physical owner");
+    readonly Slot _hasNext, _next;
+    internal TypeNode.Fqn Carrier { get; }
 
-    internal static IBirExpression CallSource(ReferenceMetadataIndex refs, IBirExpression receiver,
-        string member, TypeNode element, TypeNode result)
+    KotlinIteratorPhysicalProtocol(TypeNode.Fqn carrier, Slot hasNext, Slot next)
+        => (Carrier, _hasNext, _next) = (carrier, hasNext, next);
+
+    internal static Lazy<KotlinIteratorPhysicalProtocol> Prepare(ReferenceMetadataIndex refs,
+        IReadOnlyList<BirFileDeclaration> roots, IReadOnlyDictionary<string, string> localCarriers) => new(() => {
+        if (localCarriers == null) return FromReference(refs);
+        var types = roots.SelectMany(root => root.Types.OrEmpty());
+        // Runtime mode decides how to emit this output, not which module owns
+        // Iterator. Only an actual declaration here selects the local protocol.
+        var declaration = types.SingleOrDefault(type => type.Name.OrDefault() == Iterator);
+        if (declaration == null) return FromReference(refs);
+        if (!localCarriers.TryGetValue(Iterator, out var local))
+            throw new InvalidOperationException("The locally declared Iterator has no selected carrier");
+        return FromLocal(declaration, types.Single(type => type.Name.OrDefault() == local));
+    });
+
+    static KotlinIteratorPhysicalProtocol FromLocal(IBirTypeDeclaration declaration, IBirTypeDeclaration carrier)
     {
-        var (owner, name, signature, physicalReturn) = Plan(refs, member, element);
-        var call = new BirCallInstance {
-            OwnerType = BirGraphValue.CopyType(owner), Virtual = true,
-            Recv = OptionalField<IBirExpression>.Of(receiver), Method = name,
-            Sig = signature.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(physicalReturn),
-            Args = Array.Empty<IBirExpression>(),
-        };
-        // The caller supplies a fresh read or transfers its actual occurrence.
-        // The final physical member binder, not this protocol selection, owns MemberRef.
-        return physicalReturn.Equals(result) ? call : new BirCast {
-            Type = BirGraphValue.CopyType(result), E = OptionalField<IBirExpression>.Of(call),
-        };
+        Slot Select(string member)
+        {
+            var source = declaration.Methods.OrEmpty().Single(method => method.DeclarationSourceName.OrDefault() == member
+                && !method.Static.OrDefault() && method.Params.OrEmpty().Length == 0 && method.TypeParams.OrEmpty().Length == 0);
+            var identity = FBoundStarProjectionErasure.ExistentialSlotIdentity(source.DeclarationId.Value, declaration.Name.Value);
+            var slot = carrier.Methods.OrEmpty().Single(method => method.DeclarationId.OrDefault() == identity);
+            return new(slot.Name.Value, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value);
+        }
+        return new(new TypeNode.Fqn(carrier.Name.Value), Select("hasNext"), Select("next"));
     }
 
-    static (TypeNode.Fqn Owner, string Name, TypeNode[] Signature, TypeNode Return) Plan(
-        ReferenceMetadataIndex refs, string member, TypeNode element)
+    static KotlinIteratorPhysicalProtocol FromReference(ReferenceMetadataIndex refs)
     {
-        if (!refs.TryStarProjectionMember(new TypeNode.Fqn(Iterator, new[] { element }), member,
-                null, 0, Array.Empty<TypeNode>(), 0, null, out var owner, out var name,
-                out var signature, out _, out var physicalReturn, out _))
-            throw new InvalidOperationException($"Iterator member {member} has no existential physical slot");
-        // This bridge authors physical calls after source member selection.
-        // The selected carrier is already the concrete TypeDef. Link to the
-        // appropriate stdlib declaration for this output.
-        if (owner.KotlinAssembly != null)
-            owner = owner with {
-                Assembly = refs.LinkAssemblyName(owner.KotlinAssembly),
-                KotlinAssembly = null,
-            };
-        return (owner, name, signature, physicalReturn);
+        var semantic = refs.SelectedStdlibKotlinType(Iterator, [new TypeNode.Tv("type", 0)]);
+        if (!refs.TryReferenceExistentialCarrier(semantic, out var carrier))
+            throw new InvalidOperationException("Iterator declaration has no existential physical owner");
+        Slot Select(string member)
+        {
+            if (!refs.TryStarProjectionMember(semantic, member, null, 0, [], 0, null,
+                    out var owner, out var name, out var signature, out _, out var ret, out var selection)
+                || owner.Name != carrier.Name || refs.LinkAssemblyName(owner.DeclarationAssembly) != carrier.Assembly
+                || selection.Slot == null)
+                throw new InvalidOperationException($"Iterator member {member} has no selected existential physical slot");
+            return new(name, signature, ret, selection.Slot);
+        }
+        return new(carrier, Select("hasNext"), Select("next"));
+    }
+
+    internal IBirExpression CallSource(IBirExpression receiver, string member, TypeNode result)
+    {
+        var slot = member switch { "hasNext" => _hasNext, "next" => _next, _ => throw new ArgumentOutOfRangeException(nameof(member)) };
+        var call = new BirCallInstance {
+            OwnerType = BirGraphValue.CopyType(Carrier), Virtual = true,
+            Recv = OptionalField<IBirExpression>.Of(receiver), Method = slot.Name,
+            Sig = slot.Signature.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(slot.Return),
+            Args = Array.Empty<IBirExpression>(),
+        };
+        if (slot.ReferencedId != null) call.DeclarationId = slot.ReferencedId;
+        return slot.Return.Equals(result) ? call : new BirCast {
+            Type = BirGraphValue.CopyType(result), E = OptionalField<IBirExpression>.Of(call),
+        };
     }
 }

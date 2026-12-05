@@ -160,19 +160,20 @@ static partial class MemberCallSubstitution
         IReadOnlyList<TypeNode> declarationSignature = node.ArgTypes.OrDefault() ?? node.ShapeTypes.OrDefault() ?? node.Sig.OrDefault();
         if (declarationSignature?.Any(type => type == null) == true) declarationSignature = null;
         if (declarationSignature == null && companionArguments.Length == 0) declarationSignature = Array.Empty<TypeNode>();
-        var carrier = refs.TryCompanionPhysicalOwner(memberOwner, out var mappedCarrier) ? mappedCarrier : memberOwner;
-        var companionOwner = ReferenceMetadataIndex.BareOwnerFqn(carrier);
+        var carrier = refs.TryCompanionPhysicalOwner(owner, out var mappedCarrier) ? mappedCarrier : owner;
+        var companionOwner = ReferenceMetadataIndex.BareOwnerFqn(carrier.Name);
         var selectedId = node.DeclarationId.OrDefault();
         var hasCompanionBinding = refs.TryDeclarationClrBinding(selectedId, out var companionBinding)
-            || refs.TryExactMemberClrBinding(companionOwner, companionMember, methodArity, declarationSignature, out companionBinding);
+            || carrier.DeclarationAssembly == null
+                && refs.TryExactMemberClrBinding(companionOwner, companionMember, methodArity, declarationSignature, out companionBinding);
         ExactClrMemberBinding inheritedBinding = null;
         IBirExpression mappedReceiver = null;
         if (instance && hasCompanionBinding && refs.TryCompanionSemanticOwner(carrier, out var semanticOwner)
-            && refs.TryResolveClrOwner(semanticOwner, out _, out _))
+            && refs.TryResolveClrOwner(semanticOwner.Name, out _, out _))
         {
             mappedReceiver = CloneCallExpression(node.Receiver.OrDefault());
-            ownerToken = semanticOwner;
-            owner = new TypeNode.Fqn(semanticOwner, owner.Args);
+            ownerToken = semanticOwner.Name;
+            owner = semanticOwner with { Args = owner.Args };
             instance = false;
         }
         if (instance && IsSourceProperty(node, "storage", "get")
@@ -421,8 +422,8 @@ static partial class MemberCallSubstitution
     }
 
     static (TypeNode Owner, Type Type) ResolveInjectedPropertyOwnerValue(ReferenceMetadataIndex refs, TypeNode.Fqn owner) =>
-        refs.TryGenericStaticCarrier(owner.Name, out var carrier)
-            ? (new TypeNode.Fqn(carrier), refs.ResolveRefType(carrier, 0))
+        refs.TryGenericStaticCarrier(owner, out var carrier)
+            ? (carrier, refs.ResolveRefType(carrier))
             : (CopyCallType(owner), refs.ResolveRefType(owner));
 
     static BirGraphValue Constrainify(BirGraphValue built, SourceCall source, ReferenceMetadataIndex refs,

@@ -9,7 +9,23 @@ static partial class ReverseEnumeratorBridgeSynthesis
         static void Need(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Owning reverse iterator: " + message); }
         var refs = ReferenceMetadataIndex.CreateIteratorProtocolSourceTestIndex();
-        var carrier = KotlinIteratorPhysicalProtocol.Carrier(refs);
+        var iteratorType = new BirInterfaceDefinition { Name = KotlinIterator, Methods = new[] {
+            ProtocolMethod("hasNext", "hasNext"), ProtocolMethod("next", "next"),
+        } };
+        var localCarrier = new BirInterfaceDefinition { Name = "test.CurrentIterator", Methods = new[] {
+            ProtocolMethod("physicalHasNext", "hasNext", localSlot: true), ProtocolMethod("physicalNext", "next", localSlot: true),
+        } };
+        BirFunctionDeclaration ProtocolMethod(string name, string source, bool localSlot = false) => new() {
+            Name = name, DeclarationSourceName = source, Params = Array.Empty<BirParameter>(),
+            DeclarationId = localSlot ? FBoundStarProjectionErasure.ExistentialSlotIdentity("iterator-" + source, KotlinIterator) : "iterator-" + source,
+            Ret = new TypeNode.Fqn(source == "hasNext" ? "System.Boolean" : "System.Object"),
+        };
+        var protocol = KotlinIteratorPhysicalProtocol.Prepare(refs,
+            [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { iteratorType, localCarrier } }],
+            new Dictionary<string, string> { [KotlinIterator] = localCarrier.Name.Value });
+        var carrier = protocol.Value.Carrier;
+        Need(carrier == new TypeNode.Fqn(localCarrier.Name.Value),
+            "local iterator ABI was replaced by the reference twin's carrier");
         var integer = new TypeNode.Fqn("System.Int32"); var text = new TypeNode.Fqn("System.String");
         var ownerT = new TypeNode.Tv("type", 0); var ownerU = new TypeNode.Tv("type", 1);
         BirFunctionDeclaration Iterator(string name, TypeNode semantic, bool abstractMethod = false) => new() {
@@ -53,7 +69,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 "adapter was published before attachment or outside the first file actually owing a bridge");
             notifications.Add("adapter");
         }
-        var emitted = ApplyAll(roots, refs, Methods, Types);
+        var emitted = ApplyAll(roots, refs, Methods, Types, protocol);
         Need(emitted.Count == 1 && ReferenceEquals(firstBridge.Types.Value.Last(), emitted[0])
             && empty.Types.Value.Length == 1 && laterBridge.Types.Value.Length == 1,
             "adapter publication/return did not report the actual sole attached type");
@@ -96,18 +112,19 @@ static partial class ReverseEnumeratorBridgeSynthesis
             "erased Current capability advanced the cursor, cast its payload, or selected a native Current slot");
         var branch = ((BirIf)adapter.Methods.Value[0].Body.Value[0]).Branches.Value.Single();
         Need(branch.Cond.Value is BirCallInstance hasNext && hasNext.Method.Value == "physicalHasNext"
+            && hasNext.OwnerType.Value == carrier
             && branch.Body.Value[0] is BirSetField { Value.Value: BirCallStatic { Method.Value: "kotlinFunctionObject",
                 Args.Value: [BirCallInstance next] } } && next.Method.Value == "physicalNext"
-            && next.Ret.Value == new TypeNode.Fqn("System.Object") && !next.MemberRef.IsPresent,
+            && next.OwnerType.Value == carrier && next.Ret.Value == new TypeNode.Fqn("System.Object") && !next.MemberRef.IsPresent,
             "iterator protocol bypassed its selected physical slot/result or bound MemberRef before the genuine binder");
-        var independent = AdapterSource("IndependentAdapter", refs);
+        var independent = AdapterSource("IndependentAdapter", protocol.Value);
         Need(!ReferenceEquals(independent, adapter) && !ReferenceEquals(independent.Fields.Value[0], adapter.Fields.Value[0])
             && !roots.SelectMany(root => root.Types.OrEmpty()).Any(type => ReferenceEquals(type, independent)),
             "AdapterSource reused an attached declaration/template instead of returning fresh unattached output");
 
         var receiver = new BirCallStatic { Owner = new TypeNode.Fqn("Producer"), Method = "NextReceiver",
             Ret = carrier, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
-        var projected = (BirCast)KotlinIteratorPhysicalProtocol.CallSource(refs, receiver, "next", text, text);
+        var projected = (BirCast)protocol.Value.CallSource(receiver, "next", text);
         Need(ReferenceEquals(((BirCallInstance)projected.E.Value).Recv.Value, receiver)
             && projected.Type.Value == text && !((BirCallInstance)projected.E.Value).MemberRef.IsPresent,
             "result adaptation cloned its actual receiver or guessed an early member reference");
@@ -142,7 +159,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             refs, bottomRoot.Types.Value.ToDictionary(t => t.Name.Value), slots)?.Element == text,
             "bottom override reserved the delegated native element instead of the Kotlin iterable element");
         bottomMethod.RetKotlinType = default;
-        var noAdapter = ApplyAll(bottomRoots, refs, (_, _, _) => {}, (_, _) => {}, slots);
+        var noAdapter = ApplyAll(bottomRoots, refs, (_, _, _) => {}, (_, _) => {}, protocol, slots);
         Need(noAdapter.Count == 0 && bottomRoot.Types.Value.Length == 1
             && mixed.Methods.Value[1].Body.Value.Single() is BirReturn { Value.Value: BirThrowExpression { Value.Value: BirCallInstance } },
             "bottom-only module emitted an adapter or lost the non-returning call during physical binding");

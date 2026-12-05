@@ -6,7 +6,8 @@ static partial class KotlinMapStorageSynthesis
 {
     internal static IReadOnlyList<string> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, bool defineCarrier, Func<TypeNode, TypeNode> projectReferencedValueType,
-        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes)
+        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes,
+        Lazy<KotlinIteratorPhysicalProtocol> iteratorProtocol)
     {
         ArgumentNullException.ThrowIfNull(publishTypes);
         ArgumentNullException.ThrowIfNull(projectReferencedValueType);
@@ -28,8 +29,9 @@ static partial class KotlinMapStorageSynthesis
         var host = roots.First();
         // These are fresh declarations; publish only the attached records, in
         // the same carrier-then-enumerator order as the physical definitions.
-        IBirTypeDeclaration[] appended = { CarrierSource(refs, projectReferencedValueType),
-            ReverseEnumeratorBridgeSynthesis.AdapterSource(EnumeratorName, refs) };
+        var iterator = iteratorProtocol.Value;
+        IBirTypeDeclaration[] appended = { CarrierSource(refs, projectReferencedValueType, iterator.Carrier),
+            ReverseEnumeratorBridgeSynthesis.AdapterSource(EnumeratorName, iterator) };
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();
         publishTypes(host, appended);
         return new[] { CarrierName, EnumeratorName };
@@ -111,7 +113,7 @@ static partial class KotlinMapStorageSynthesis
     }
 
     static BirInterfaceDefinition CarrierSource(ReferenceMetadataIndex refs,
-        Func<TypeNode, TypeNode> projectReferencedValueType, bool declarationOnly = false)
+        Func<TypeNode, TypeNode> projectReferencedValueType, TypeNode iteratorCarrier = null, bool declarationOnly = false)
     {
         var dictionary = F(Dictionary, K, V);
         var collection = F(Collection, Pair);
@@ -193,8 +195,8 @@ static partial class KotlinMapStorageSynthesis
         copy.Params = default; copy.Body = default;
         methods.Add(Define(collection, "CopyTo", Void, copyParameters, () => copyBody.ToArray()));
         BirNew Enumerator() => new() { Type = F(EnumeratorName, Pair), LocalCtorIndex = 0,
-            ArgTypes = new[] { SourceType(KotlinIteratorPhysicalProtocol.Carrier(refs)) },
-            Args = new IBirExpression[] { SourceCast(KotlinIteratorPhysicalProtocol.Carrier(refs), SourceHelper(refs, projectReferencedValueType,
+            ArgTypes = new[] { SourceType(iteratorCarrier) },
+            Args = new IBirExpression[] { SourceCast(iteratorCarrier, SourceHelper(refs, projectReferencedValueType,
                 "clrAuthoredMapIterator", Any, new[] { K, V }, new TypeNode[] { new TypeNode.Fqn("kotlin.Any") },
                 SourceSlot("dotktMapEntries", Any))) } };
         methods.Add(Define(enumerable, "GetEnumerator", iterator, Array.Empty<BirParameter>(), () => new IBirStatement[] { SourceReturn(Enumerator()) }));
