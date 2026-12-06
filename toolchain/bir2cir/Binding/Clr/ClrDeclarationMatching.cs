@@ -673,26 +673,26 @@ static class ClrDeclarationMatching
     internal static TypeNode PhysicalTypeOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t,
         TypeNode[] ownerArgs, bool scoped = false)
     {
-        return Read(t, semanticSurface: true);
+        return Read(t);
 
-        TypeNode Read(Type type, bool semanticSurface)
+        TypeNode Read(Type type)
         {
             if (type.IsGenericParameter)
                 return type.DeclaringMethod == null && ownerArgs != null && type.GenericParameterPosition < ownerArgs.Length
                     ? ownerArgs[type.GenericParameterPosition]
                     : new TypeNode.Tv(type.DeclaringMethod != null ? "method" : "type", type.GenericParameterPosition);
-            if (type.IsByRef) return new TypeNode.ByRef(Read(type.GetElementType(), semanticSurface));
-            if (type.IsPointer) return new TypeNode.Ptr(Read(type.GetElementType(), semanticSurface));
-            if (type.IsArray) return ArrayOf(type, Read(type.GetElementType(), semanticSurface));
+            if (type.IsByRef) return new TypeNode.ByRef(Read(type.GetElementType()));
+            if (type.IsPointer) return new TypeNode.Ptr(Read(type.GetElementType()));
+            if (type.IsArray) return ArrayOf(type, Read(type.GetElementType()));
             var def = SafeDef(type);
             var assembly = def.Assembly.GetName().Name;
-            var semanticTwin = semanticSurface && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly
+            var semanticTwin = ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly
                 && ReferenceMetadataReader.IsDotKtEmittedAssembly(def.Assembly) && ReferenceMetadataReader.OwnsKotlinAbi(def);
             var arguments = type.IsGenericType && !type.IsGenericTypeDefinition
-                ? type.GetGenericArguments().Select(a => Read(a, semanticTwin)).ToArray() : null;
-            // Shipped metadata already names the TypeDef. In particular a
-            // nested argument in a native construction is not a new Kotlin
-            // classifier lookup, even when its own assembly was built by DotKt.
+                ? type.GetGenericArguments().Select(Read).ToArray() : null;
+            // Use the origin of each selected TypeDef, not of its containing
+            // application. A native generic head can contain a semantic
+            // reference-twin argument; an ordinary shipped argument is physical.
             if (!semanticTwin)
                 return new TypeNode.Fqn(PhysicalTypeName(def), arguments) {
                     Assembly = scoped ? LinkScope(references, def) : null,
