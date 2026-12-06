@@ -33,7 +33,7 @@ static partial class InheritedMemberOwnerBinding
                 enclosing = new(name, arity == 0 ? null
                     : Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
             }
-            if (node is BirCallInstance call && call.Overrides.HasValue
+            if (node is BirCallInstance call && !HasSelectedPhysicalOwner(call) && call.Overrides.HasValue
                 && call.Overrides.Value.SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault()) is { } declaredEdge
                 && isPublishedDeclaration(declaredEdge, call.ApplicationTypeArguments.OrEmpty().Length))
             {
@@ -79,18 +79,19 @@ static partial class InheritedMemberOwnerBinding
     static void BindSource(BirGraphValue node, IReadOnlyDictionary<string, TypeShape> shapes,
         ReferenceMetadataIndex references, TypeNode.Fqn enclosing)
     {
+        if (HasSelectedPhysicalOwner(node)) return;
         var facts = node switch {
-            BirCallInstance call => (call.OwnerType.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault()),
-            BirNewBoundDelegate call => (call.OwnerType.OrDefault(), call.Recv.OrDefault(), false, call.ClrOwnerResolved.OrDefault()),
-            BirBoundClrDelegate call => (call.ClrType.OrDefault(), call.Recv.OrDefault(), false, call.ClrOwnerResolved.OrDefault()),
-            BirNativeInstance call => (call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault()),
-            BirPropertyGet call => (call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault()),
-            BirPropertySet call => (call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault(), call.ClrOwnerResolved.OrDefault()),
-            BirEventAdd call => (call.Type.OrDefault(), call.Recv.OrDefault(), false, call.ClrOwnerResolved.OrDefault()),
-            BirEventRemove call => (call.Type.OrDefault(), call.Recv.OrDefault(), false, call.ClrOwnerResolved.OrDefault()),
-            _ => ((TypeNode)null, (IBirExpression)null, false, false),
+            BirCallInstance call => (call.OwnerType.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault()),
+            BirNewBoundDelegate call => (call.OwnerType.OrDefault(), call.Recv.OrDefault(), false),
+            BirBoundClrDelegate call => (call.ClrType.OrDefault(), call.Recv.OrDefault(), false),
+            BirNativeInstance call => (call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault()),
+            BirPropertyGet call => (call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault()),
+            BirPropertySet call => (call.Type.OrDefault(), call.Recv.OrDefault(), call.Super.OrDefault()),
+            BirEventAdd call => (call.Type.OrDefault(), call.Recv.OrDefault(), false),
+            BirEventRemove call => (call.Type.OrDefault(), call.Recv.OrDefault(), false),
+            _ => ((TypeNode)null, (IBirExpression)null, false),
         };
-        if (facts.Item4 || facts.Item1 is not TypeNode.Fqn owner) return;
+        if (facts.Item1 is not TypeNode.Fqn owner) return;
         var projected = ProjectUseOwner(owner, ReceiverStamp(facts.Item2), facts.Item2 is BirThis, facts.Item3,
             enclosing, shapes, references, sourceFrames: true);
         if (projected == null) return;
