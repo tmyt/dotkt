@@ -152,7 +152,7 @@ static partial class FBoundStarProjectionErasure
             storage.Interfaces = storage.Interfaces.OrEmpty().Select(ProjectInterface).DistinctBy(SupertypeGraph.TypeKey).ToArray();
             callables.CloseUpperOperations(storage, plan);
             callables.BindStorageOverrides(exact, storage, plan, carriers.LocalOwners);
-            ProjectNativeInterfaceStorage(storage, plan, references);
+            ProjectNativeInterfaceStorage(storage, plan, references, emittedTypes, referenceBuild);
             storage.Attrs = storage.Attrs.OrEmpty().Where(a =>
                 a.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeClassifierAttribute }).ToArray();
             storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).ToArray();
