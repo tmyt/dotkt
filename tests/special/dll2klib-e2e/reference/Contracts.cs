@@ -23,6 +23,11 @@ public interface IVisibleEnvelope<T>
 {
 }
 
+public interface IIndependentFace
+{
+    int ReadLegacy();
+}
+
 public interface IExternalDefaultSlot
 {
     int Value();
