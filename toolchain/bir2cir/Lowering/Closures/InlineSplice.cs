@@ -30,7 +30,11 @@ static class InlineSplice
         }).Apply();
 
     internal static HashSet<string> CollectAppLocalMethodIds(IEnumerable<BirFileDeclaration> roots)
-        => roots.SelectMany(root => root.Methods.OrEmpty()).Where(method => method.DeclarationId.HasValue)
+        // Static placement participates before splice and can move a selected
+        // helper from the file facade into a local type without changing its ID.
+        => roots.SelectMany(root => root.Methods.OrEmpty().Concat(root.Types.OrEmpty()
+                .SelectMany(type => type.Methods.OrEmpty()).Where(method => method.Static.OrDefault())))
+            .Where(method => method.DeclarationId.HasValue)
             .Select(method => method.DeclarationId.Value).ToHashSet(StringComparer.Ordinal);
 
     internal static Dictionary<string, DispatchDef> CollectDispatchHierarchy(IEnumerable<BirFileDeclaration> roots)

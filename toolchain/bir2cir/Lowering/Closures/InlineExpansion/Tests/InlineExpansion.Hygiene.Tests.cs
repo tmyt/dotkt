@@ -22,11 +22,17 @@ sealed partial class InlineExpansion
         var foreign = unrelated with { CalleeOwner = foreignOwner };
         var sameId = foreign with { DeclarationId = "local" };
         var pending = local with { DeclarationId = "pending" };
+        var linked = local with { MemberRef = new BirMemberReference {
+            Kind = "method", Assembly = "OtherModule", DeclaringType = localOwner, Name = "helper",
+            CallingConvention = "static", GenericArity = 0, ParameterTypes = Array.Empty<TypeNode>(), ReturnType = integer,
+        } };
         engine.Pass.PendingHelpers.Add(new BirFunctionDeclaration { Name = "helper", DeclarationId = "pending", Static = true });
         if (engine.HasUnmaterializableNested(local) || engine.HasNonAppLocalDelegate(pending)
             || !engine.HasUnmaterializableNested(unrelated) || !engine.HasNonAppLocalDelegate(foreign)
             || !engine.HasUnmaterializableNested(sameId) || !engine.HasNonAppLocalDelegate(sameId)
-            || engine.IsAppLocalDelegate(local with { CalleeOwner = localOwner with { ProducerRelative = true } }))
+            || engine.IsAppLocalDelegate(local with { CalleeOwner = localOwner with { ProducerRelative = true } })
+            || engine.IsAppLocalDelegate(local with { CalleeOwner = localOwner with { Assembly = "OtherModule" } })
+            || engine.IsAppLocalDelegate(linked))
             throw new InvalidOperationException("Inline delegate admission substituted a spelling match for the selected local declaration");
         engine.Pass.PendingHelpers.Clear();
         var label = new BirLabel { Id = 2 };
