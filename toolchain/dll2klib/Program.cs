@@ -4117,17 +4117,14 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         elementType = null!;
         selection = null;
-        // These exact core protocols carry the element directly. A
-        // namesake must satisfy the ordinary structural protocol instead.
-        if (enumerableType.Argument.Count == 1 &&
-            enumerableType.Argument[0].Type is { } protocolElement &&
-            IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerable`1"))
-        {
-            elementType = protocolElement.Clone();
-            return true;
-        }
+        // The core interfaces, including a face reached through another
+        // assembly, also choose actual factory and cursor declarations.
+        // Do not publish a bare iterator member that a later pass must
+        // interpret using the receiver's CLR interfaces.
+        var genericFace = IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerable`1");
+        var coreFace = genericFace || IsCoreCollectionInterface(protocol.Definition, "System.Collections", "IEnumerable");
         var (reader, handle, path) = protocol.Definition;
-        if ((!scanExternal && path != _definitionPath) || !visited.Add((reader, handle)))
+        if ((!scanExternal && !coreFace && path != _definitionPath) || !visited.Add((reader, handle)))
             return false;
         if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
         var definition = reader.GetTypeDefinition(handle);
@@ -4154,10 +4151,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (IteratorSignatureValue(nativeReturn) is not TypeNode.Fqn cursor) continue;
             var nativeCursor = IteratorOwner(resolved.Definition, cursor.Args);
             if (!TryEnumeratorElement(concreteEnumerator, resolved, nativeCursor, names, signatures,
-                out elementType, out var move, out var current, scanExternal))
+                out elementType, out var move, out var current, scanExternal || coreFace))
                 continue;
-            if (!IsCoreCollectionInterface(protocol.Definition, "System.Collections", "IEnumerable"))
-                selection = new NativeIteratorProtocol(IteratorSlot(reader, nativeOwner, methodHandle), move, current);
+            if (genericFace && enumerableType.Argument is [{ Type: { } protocolElement }])
+                elementType = protocolElement.Clone();
+            selection = new NativeIteratorProtocol(IteratorSlot(reader, nativeOwner, methodHandle), move, current);
             return true;
         }
 

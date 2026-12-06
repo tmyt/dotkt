@@ -9,12 +9,7 @@ static partial class ForInLowering
 {
     internal static void SelfTestTypedRangePrefix()
     {
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
-        var locals = new HashSet<string>(StringComparer.Ordinal);
-        var supers = new Dictionary<string, List<string>>(StringComparer.Ordinal) {
-            ["ConcreteSequence"] = new() { "IntermediateSequence" },
-            ["IntermediateSequence"] = new() { "kotlin.sequences.Sequence" },
-        };
+        bool SelectsStdlibRanges(string id) => id == "stdlib-range-overload";
         BirForIn Loop(string type) => new() {
             SrcType = new TypeNode.Fqn(type), Src = Read("source"), Var = "item",
             Elem = new TypeNode.Fqn("kotlin.Int"), Body = Array.Empty<IBirStatement>(),
@@ -31,16 +26,17 @@ static partial class ForInLowering
         var method = file.Methods.Value[0];
         var originalBody = method.Body.Value;
         var fallback = user.Fallback.Value;
-        if (!ReferenceEquals(Apply(file, true, supers, locals, refs), file)
+        if (!ReferenceEquals(Apply(file, true, SelectsStdlibRanges), file)
             || !ReferenceEquals(file.Methods.Value[0], method) || !ReferenceEquals(method.Body.Value, originalBody)
             || method.Body.Value[0] is not BirForRange { RangeType.Value: TypeNode.Fqn { Name: "kotlin.ranges.IntRange" } }
             || method.Body.Value[1] is not BirForRange
-            || method.Body.Value[2] is not BirForEach { ErasedEnumeration.Value: false }
-            || method.Body.Value[3] is not BirForEach || !ReferenceEquals(method.Body.Value[4], fallback))
-            throw new InvalidOperationException("forIn source classification changed declaration ownership or hierarchy selection");
+            || !ReferenceEquals(method.Body.Value[2], sequence.Fallback.Value)
+            || !ReferenceEquals(method.Body.Value[3], concrete.Fallback.Value)
+            || !ReferenceEquals(method.Body.Value[4], fallback))
+            throw new InvalidOperationException("forIn rewrote an iterator without a selected native protocol or changed declaration ownership");
         var appConcrete = Loop("ConcreteSequence");
         var appFile = File(appConcrete);
-        Apply(appFile, false, supers, locals, refs);
+        Apply(appFile, false, SelectsStdlibRanges);
         if (!ReferenceEquals(appFile.Methods.Value[0].Body.Value[0], appConcrete.Fallback.Value))
             throw new InvalidOperationException("App forIn unexpectedly used the stdlib-only subtype fast path");
 
@@ -57,7 +53,7 @@ static partial class ForInLowering
         appRange.Src = source;
         appRange.Label = "loop";
         var appRangeFile = File(appRange);
-        Apply(appRangeFile, false, supers, locals, refs);
+        Apply(appRangeFile, false, SelectsStdlibRanges);
         RangeForLowering.Apply(appRangeFile, false);
         var block = (BirBlock)appRangeFile.Methods.Value[0].Body.Value[0];
         var captured = (BirVariable)block.Body.Value[0];
@@ -70,9 +66,10 @@ static partial class ForInLowering
             throw new InvalidOperationException("App range did not capture its source exactly once for the two accessors");
 
         // Classification is preorder, including the shared deterministic allocator.
-        BirForIn DownTo(string variable) => new() {
+        BirForIn DownTo(string variable, string declaration = "stdlib-range-overload") => new() {
             SrcType = new TypeNode.Fqn("kotlin.ranges.IntProgression"), Var = variable,
             Src = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "downTo",
+                DeclarationId = declaration,
                 Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
                 Args = new IBirExpression[] { Read("from"), Read("to") } },
             Body = Array.Empty<IBirStatement>(), Fallback = new BirBlock { Body = Array.Empty<IBirStatement>() },
@@ -81,7 +78,7 @@ static partial class ForInLowering
         outer.Body = new IBirStatement[] { DownTo("inner") };
         var before = _tmp;
         var descendingFile = File(outer);
-        Apply(descendingFile, false, supers, locals, refs);
+        Apply(descendingFile, false, SelectsStdlibRanges);
         var outerBlock = (BirBlock)descendingFile.Methods.Value[0].Body.Value[0];
         var outerFor = (BirFor)outerBlock.Body.Value[2];
         var innerBlock = (BirBlock)outerFor.Body.Value[0];
@@ -89,11 +86,11 @@ static partial class ForInLowering
             || ((BirVariable)innerBlock.Body.Value[0]).Name.Value != "$downTo$" + (before + 2) + "$from"
             || outerFor.Cmp.Value != ">=" || outerFor.Step.Value != -1)
             throw new InvalidOperationException("Descending loop order or deterministic temporary allocation changed");
-        var shadowed = DownTo("shadowed");
+        var shadowed = DownTo("shadowed", "external-range-overload");
         var shadowedFile = File(shadowed);
-        Apply(shadowedFile, false, supers, new HashSet<string> { "downTo" }, refs);
+        Apply(shadowedFile, false, SelectsStdlibRanges);
         if (!ReferenceEquals(shadowedFile.Methods.Value[0].Body.Value[0], shadowed.Fallback.Value))
-            throw new InvalidOperationException("A local downTo shadow lost its authored iterator path");
+            throw new InvalidOperationException("A same-named external progression factory lost its authored iterator path");
 
         MembershipAndConstruction();
         Console.WriteLine("[typed range prefix] self-test OK (source classification, ordering, slots, width, and ownership)");

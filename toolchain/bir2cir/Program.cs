@@ -590,7 +590,7 @@ sealed class Pipeline
         // within the same owning graph; no intermediate DOM handoff is needed.
         foreach (var source in captured)
         {
-            ForInLowering.Apply(source, !appBuild, inventory.DirectSuperNames, inventory.LocalTopLevelFunctions, refs);
+            ForInLowering.Apply(source, !appBuild, refs);
             RangeForLowering.Apply(source, !appBuild);
             RangeMembershipLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             RangeConstructionLowering.Apply(source);
