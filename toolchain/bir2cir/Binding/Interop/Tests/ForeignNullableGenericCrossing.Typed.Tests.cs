@@ -74,7 +74,7 @@ static partial class ForeignNullableGenericCrossing
             throw new InvalidOperationException("Owning slot validation did not consume the raw stash or modified pending output metadata");
         CheckScopedInheritedSlots();
         CheckNativeSlotOccupancy();
-        Console.WriteLine("[owning foreign boundary] self-test OK (selected parameter/return, source-slot correspondence, record consumption)");
+        Console.WriteLine("[owning foreign boundary] self-test OK (selected parameter/return and record consumption)");
     }
 
     static void CheckNativeSlotOccupancy()
