@@ -18,20 +18,20 @@ static class InlineSplice
     }
 
     internal static void Apply(BirFileDeclaration file, ReferenceMetadataIndex references,
-        IReadOnlyCollection<string> moduleMethods, IReadOnlyDictionary<string, DispatchDef> dispatch,
+        IReadOnlyCollection<string> moduleMethodIds, IReadOnlyDictionary<string, DispatchDef> dispatch,
         CompanionExtensionBinding.LocalIndex companions, bool requireCompleteDefaults)
         => new InlineExpansion(new InlinePassContext {
             File = file, References = references, Bodies = InlineBirStash.Current,
             Dispatch = dispatch, CompanionExtensions = companions,
             NextSpliceIdentity = () => Interlocked.Increment(ref counter),
-            AppLocalMethods = new HashSet<string>(moduleMethods, StringComparer.Ordinal),
+            AppLocalMethodIds = new HashSet<string>(moduleMethodIds, StringComparer.Ordinal),
             NextLabelId = InlineExpansion.MaxLabelId(file) + 1,
             RequireCompleteDefaults = requireCompleteDefaults,
         }).Apply();
 
-    internal static HashSet<string> CollectAppLocalMethodNames(IEnumerable<BirFileDeclaration> roots)
-        => roots.SelectMany(root => root.Methods.OrEmpty()).Where(method => method.Name.HasValue)
-            .Select(method => method.Name.Value).ToHashSet(StringComparer.Ordinal);
+    internal static HashSet<string> CollectAppLocalMethodIds(IEnumerable<BirFileDeclaration> roots)
+        => roots.SelectMany(root => root.Methods.OrEmpty()).Where(method => method.DeclarationId.HasValue)
+            .Select(method => method.DeclarationId.Value).ToHashSet(StringComparer.Ordinal);
 
     internal static Dictionary<string, DispatchDef> CollectDispatchHierarchy(IEnumerable<BirFileDeclaration> roots)
     {

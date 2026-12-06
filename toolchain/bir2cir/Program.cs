@@ -524,7 +524,7 @@ sealed class Pipeline
         // the explicit opaque-carrier binder still owns classifier binding.
         InlineBirStash.Reset();
         foreach (var source in captured) InlineBirStash.Stash(source);
-        var appLocalFileClassMethods = InlineSplice.CollectAppLocalMethodNames(captured);
+        var appLocalFileClassMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         var inlineDispatchHierarchy = InlineSplice.CollectDispatchHierarchy(captured);
         // Precondition helpers and non-literal repeat lower before expansion, so
         // discarded closures remain ingredients rather than orphan TypeDefs.
@@ -535,7 +535,7 @@ sealed class Pipeline
             PreconditionLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             RepeatInlineLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
-            InlineSplice.Apply(source, refs, appLocalFileClassMethods, inlineDispatchHierarchy,
+            InlineSplice.Apply(source, refs, appLocalFileClassMethodIds, inlineDispatchHierarchy,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
         }
         ValueTypeOracle isValueFqn = type => refs.IsValueType(type) || sourceIndex.ValueTypes.Contains(type.Name);
