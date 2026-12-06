@@ -31,21 +31,26 @@ It returns the result directly when it completes synchronously or `COROUTINE_SUS
 
 At a CLR export boundary, DotKt creates a root continuation backed by `TaskCompletionSource<T>` and connects the cold entry point to the public task. This preserves Kotlin coroutine composition internally while presenting a conventional .NET API.
 
-## Awaiting .NET tasks from Kotlin
+## Awaiting .NET awaitables from Kotlin
 
-The reverse bridge is supplied as metadata-only suspend members in the corresponding reference KLIBs:
+DotKt projects a metadata-only `suspend` `await()` into the reference KLIB for the .NET
+awaitable pattern. It supports a parameterless instance `GetAwaiter()` and a CLR
+extension `GetAwaiter(this X)` from a referenced assembly. The awaiter must expose
+`bool IsCompleted` and a parameterless `GetResult()`, and implement `INotifyCompletion`.
+The Kotlin result type comes from `GetResult()` (`void` becomes `Unit`).
 
-```kotlin
-suspend fun Task.await(): Unit
-suspend fun <T> Task<T>.await(): T
-```
+`Task`, `ValueTask`, and custom awaitables can use their own awaiters. For example,
+WinRT `IAsyncOperation<T>` can use `.await()` when the assembly providing its extension
+`GetAwaiter()` is referenced and the projected `await` extension is in scope.
 
-The fast path uses `GetAwaiter().GetResult()` when the task is complete. Otherwise the current coroutine suspends, registers a completion callback, and resumes through the task awaiter.
+The bridge obtains the awaiter once. If `IsCompleted` is true, it calls `GetResult()`
+immediately. Otherwise it registers the continuation with `OnCompleted` and calls
+`GetResult()` when the coroutine resumes.
 
 ## Exceptions and cancellation
 
 - A non-cancellation exception escaping an exported suspend function faults its returned task.
-- An exception from an awaited task is rethrown into the Kotlin coroutine through the awaiter.
+- An exception from `GetResult()` is rethrown into the Kotlin coroutine.
 - Kotlin `CancellationException` and CLR `OperationCanceledException` cancel the exported task.
   For `OperationCanceledException`, the bridge also passes through its cancellation token.
 - `CancellationToken` is not an implicit parameter of every suspend function. Token-based APIs are explicit interop and library design.

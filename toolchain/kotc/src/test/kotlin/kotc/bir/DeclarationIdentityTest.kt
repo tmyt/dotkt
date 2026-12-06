@@ -38,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class DeclarationIdentityTest {
     private val pkg = IrExternalPackageFragmentImpl(IrExternalPackageFragmentSymbolImpl(), FqName("identitytest"))
@@ -165,6 +166,19 @@ class DeclarationIdentityTest {
         assertNotEquals(id("LibraryA"), BirEmitter().declarationId(declaration))
         assertEquals(BirEmitter().declarationId(declaration),
             BirEmitter(declarationModule = "UnrelatedConsumer").declarationId(declaration))
+    }
+
+    @Test
+    fun liftedDeclarationIdentityIsRelativeToItsProducingModule() {
+        fun id(module: String?, source: String = "identitytest|Shared.kt|0", ordinal: Int = 0) =
+            BirEmitter(declarationModule = module).liftedDeclarationIdentity(source, ordinal)
+
+        assertEquals(id("LibraryA"), id("LibraryA"))
+        assertNotEquals(id("LibraryA"), id("LibraryB"))
+        assertNotEquals(id(null), id("stdlib"))
+        assertNotEquals(id("LibraryA"), id("LibraryA", ordinal = 1))
+        assertNotEquals(id("a|b", "F"), id("a", "b|F"))
+        assertTrue(id("Producer|clr-physical-only").matches(Regex("dotkt-lifted-v1:[0-9a-f]{64}")))
     }
 
     @Test

@@ -1,9 +1,13 @@
+import callableScope.CopyValue
+import callableScope.FieldCopyValue
 import callableScope.FrameTwin
 import callableScope.NestedFrameTwin
 import callableScope.PlainFrame
 import callableScope.storageFrameValue
 import callableScope.fromA
 import callableScope.fromB
+import callableScope.liftedFromA
+import callableScope.liftedFromB
 import callableScope.FieldTwin
 import callableScope.GenericTwin
 import callableScope.StaticNest
@@ -27,8 +31,12 @@ private fun runSuspended(invoke: suspend () -> Int): Int {
 }
 
 fun main() {
+    check(CopyValue(42).copy().value == 42)
+    check(FieldCopyValue(43).copy().value == 43)
     check(fromA { it + 1 } == 23)
     check(fromB { it + 1 } == 45)
+    check(liftedFromA(1) == 11)
+    check(liftedFromB(2) == 22)
     check(representationA() == 63)
     check(representationB() == 123)
     check(isProducerCompanion(producerCompanion()))

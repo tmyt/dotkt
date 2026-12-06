@@ -166,8 +166,6 @@ public sealed partial record CirTypeDeclaration : ICirContainer
     public OptionalField<CirModifiers> Mods { get; init; }
     [JsonPropertyName("pos"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<CirSourcePosition> Pos { get; init; }
-    [JsonPropertyName("interfaceSlotRefs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<CirInterfaceSlotSet[]> InterfaceSlotRefs { get; init; }
     [JsonPropertyName("clrEvents"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<CirEvent[]> ClrEvents { get; init; }
     [JsonPropertyName("underlying"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -428,16 +426,6 @@ public sealed partial record CirMethodImpl
     public OptionalField<MemberRefNode> MemberRef { get; init; }
 }
 
-public sealed partial record CirInterfaceSlotSet
-{
-    [JsonPropertyName("owner"), JsonRequired]
-    public required TypeNode Owner { get; init; }
-    [JsonPropertyName("assembly"), JsonRequired]
-    public required string Assembly { get; init; }
-    [JsonPropertyName("slots"), JsonRequired]
-    public required MemberRefNode[] Slots { get; init; }
-}
-
 public sealed partial record CirEvent
 {
     [JsonPropertyName("k"), JsonRequired]
@@ -466,7 +454,7 @@ internal static class DeclarationWireContract
         ("CirPInvoke", ["module", "entryPoint", "callingConvention", "callingConventionType", "charSet", "charSetType", "exactSpelling", "setLastError", "preserveSig", "bestFitMapping", "throwOnUnmappableChar", "pseudoFields", "attributeCtorRef"]),
         ("CirModifiers", ["inline", "infix", "operator", "tailrec", "external", "ext", "extensionReceiver", "override", "abstract", "open", "suspend", "data", "sealed", "inner", "enum", "fun", "annotation", "value", "object", "const", "lateinit", "vararg", "noinline", "crossinline", "inlineOnly", "context"]),
         ("CirFileDeclaration", ["fileClass", "methods", "fields", "types", "properties", "assemblyAttrs", "attrs", "wellKnownRefs", "pos"]),
-        ("CirTypeDeclaration", ["name", "kind", "vis", "generated", "abstract", "final", "specialName", "beforeFieldInit", "nestedIn", "base", "interfaces", "typeParams", "capturedTypeParams", "fields", "ctors", "methods", "properties", "attrs", "mods", "pos", "interfaceSlotRefs", "clrEvents", "underlying", "entries", "params", "ret", "retAttrs", "implementationOnly"]),
+        ("CirTypeDeclaration", ["name", "kind", "vis", "generated", "abstract", "final", "specialName", "beforeFieldInit", "nestedIn", "base", "interfaces", "typeParams", "capturedTypeParams", "fields", "ctors", "methods", "properties", "attrs", "mods", "pos", "clrEvents", "underlying", "entries", "params", "ret", "retAttrs", "implementationOnly"]),
         ("CirTypeParameter", ["name", "variance", "constraints", "specialConstraints", "attrs"]),
         ("CirParameter", ["name", "type", "mods", "default", "attrs", "nullableFlags", "suspendFnType", "ctxFnType"]),
         ("CirMethod", ["name", "static", "override", "virtual", "abstract", "vis", "params", "ret", "body", "typeParams", "attrs", "retAttrs", "mods", "pos", "generated", "objectOverride", "clrFinal", "specialName", "suspendBridge", "clrInterfaceSlotBridge", "requiresClrOverride", "clrOverrideRef", "clrInterfaceImpls", "clrBaseImpls", "extern", "pinvoke", "bodyTerminates", "independentAliasSlot", "physicalSlotBridge", "inlineBir", "retNothing", "retNullableFlags", "retSuspendFnType", "suspendRet", "retCtxFnType", "entryPoint", "entryPointAttrs", "localMethodDefinitionSlot"]),
@@ -475,7 +463,6 @@ internal static class DeclarationWireContract
         ("CirProperty", ["name", "type", "get", "getSig", "getRet", "getMethodArity", "set", "setSig", "setRet", "setMethodArity", "attrs", "nullableFlags", "suspendFnType", "mods", "vis", "recv", "pos"]),
         ("CirEnumEntry", ["name", "ordinal", "underlying", "physicalValue", "attrs"]),
         ("CirMethodImpl", ["owner", "member", "arity", "params", "ret", "typeParams", "memberRef"]),
-        ("CirInterfaceSlotSet", ["owner", "assembly", "slots"]),
         ("CirEvent", ["k", "name", "delegateType"]),
         ("CirSourcePosition", ["f", "l", "c"]),
     ];
@@ -493,7 +480,6 @@ internal static class DeclarationWireContract
         ("CirProperty", ["get", "set"]),
         ("CirEnumEntry", []),
         ("CirMethodImpl", []),
-        ("CirInterfaceSlotSet", []),
         ("CirEvent", []),
         ("CirSourcePosition", []),
     ];

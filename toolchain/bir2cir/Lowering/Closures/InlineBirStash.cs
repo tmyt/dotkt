@@ -12,7 +12,7 @@ static class InlineBirStash
 {
     internal static InlineBirIndex Current { get; private set; } = new();
     public static void Reset() => Current = new();
-    public static void Stash(BirFileDeclaration root) => Current.Stash(root);
+    public static void Stash(IReadOnlyList<BirFileDeclaration> roots) => Current.Stash(roots);
 }
 
 // This is the executable publication authority. The earlier TypedInlineBirIndex
@@ -31,24 +31,34 @@ sealed class InlineBirIndex
     internal IReadOnlyList<BirInlinePayload> OwnerlessCandidates(string name, int parameters, int arity) =>
         name == null ? null : ownerless.GetValueOrDefault($"{name}|{parameters}|{arity}");
 
-    internal void Stash(BirFileDeclaration root)
+    internal void Stash(IReadOnlyList<BirFileDeclaration> roots)
     {
-        var fileClass = root.FileClass.OrDefault();
         var generated = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
-        foreach (var method in root.Methods.OrEmpty())
-            if (method.Generated.OrDefault() && method.Name.HasValue)
-                generated.TryAdd(method.Name.Value, method);
-        if (fileClass != null)
-            foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
-        foreach (var type in root.Types.OrEmpty())
+        // Generic-static placement can move a lift into a type in another file.
+        // Capture the current module inventory before publishing any of its bodies.
+        foreach (var root in roots)
+            foreach (var method in root.Methods.OrEmpty().Concat(root.Types.OrEmpty().SelectMany(type => type.Methods.OrEmpty())))
+                if (method.PayloadLift.OrDefault() && (method.DeclarationId.OrDefault() is not string id
+                    || !generated.TryAdd(id, method)))
+                    throw new InvalidOperationException("missing or duplicate executable payload lift identity");
+        foreach (var root in roots)
         {
-            if (!type.Name.HasValue) continue;
-            var owner = type.Name.Value;
-            // Keep the physical owner in the published payload, but index a
-            // moved generic companion static by its explicit semantic owner.
-            var lookupOwner = type.StaticCarrier.OrDefault()?.Owner.OrDefault() ?? owner;
-            foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, lookupOwner);
+            var fileClass = root.FileClass.OrDefault();
+            if (fileClass != null)
+                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
+            foreach (var type in root.Types.OrEmpty())
+            {
+                if (!type.Name.HasValue) continue;
+                var owner = type.Name.Value;
+                // Keep the physical owner in the published payload, but index a
+                // moved generic companion static by its explicit semantic owner.
+                var lookupOwner = type.StaticCarrier.OrDefault()?.Owner.OrDefault() ?? owner;
+                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, lookupOwner);
+            }
         }
+        // Inline publication consumes the source-only eligibility fact. A copied payload
+        // carries the selected declarations explicitly, so its membership no longer uses it.
+        foreach (var method in generated.Values) method.PayloadLift = default;
     }
 
     void StashMethod(string owner, BirFunctionDeclaration method, string fileClass,
@@ -71,7 +81,7 @@ sealed class InlineBirIndex
         }.DeepClone();
         var lifted = new List<BirFunctionDeclaration>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var statement in payload.Body.Value) CollectLifted((BirGraphValue)statement, fileClass, generated, seen, lifted);
+        foreach (var statement in payload.Body.Value) CollectLifted((BirGraphValue)statement, generated, seen, lifted);
         payload.Lifted = lifted.ToArray();
         DeclarationSignatureIdentity.RemoveCapturedFacts(payload);
 
@@ -92,19 +102,15 @@ sealed class InlineBirIndex
         method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, outgoing);
     }
 
-    static void CollectLifted(BirGraphValue node, string fileClass,
+    static void CollectLifted(BirGraphValue root,
         IReadOnlyDictionary<string, BirFunctionDeclaration> generated, HashSet<string> seen,
         List<BirFunctionDeclaration> into)
     {
-        if (node is BirNewDelegate target && target.CalleeOwner.OrDefault() is TypeNode.Fqn owner && owner.Name == fileClass
-            && target.Method.HasValue && generated.TryGetValue(target.Method.Value, out var declaration) && seen.Add(target.Method.Value))
-        {
-            var clone = (BirFunctionDeclaration)declaration.DeepClone();
-            into.Add(clone);
-            // A generated delegate target may itself create another generated
-            // delegate. User-authored references are never copied into carriers.
-            CollectLifted(clone, fileClass, generated, seen, into);
-        }
-        node.VisitChildren(child => CollectLifted(child, fileClass, generated, seen, into));
+        LexicalDeclarationIds.WalkBody(root, node => {
+            if (LexicalDeclarationIds.LocalLiftTarget(node) is not string id
+                || !generated.TryGetValue(id, out var declaration) || !seen.Add(id)) return;
+            into.Add((BirFunctionDeclaration)declaration.DeepClone() with { PayloadLift = default });
+            CollectLifted(declaration, generated, seen, into);
+        });
     }
 }

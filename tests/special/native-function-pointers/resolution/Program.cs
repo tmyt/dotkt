@@ -113,8 +113,7 @@ foreach (var (name, argument) in expected)
         var type = Bir("BirClassDefinition", ("Name", "Fixture." + name + member), ("Methods", BirArray("BirFunctionDeclaration", body)));
         var root = Bir("BirFileDeclaration", ("Types", BirArray("IBirTypeDeclaration", type)));
         stamp.Invoke(null, new object[] { null!, BirArray("BirFileDeclaration", root), index, false });
-        var set = ((Array)Value(type, "InterfaceSlotRefs")).Cast<object>().Single();
-        var slot = ((Array)Value(set, "Slots")).Cast<object>().Single();
+        var slot = Value(descriptor, "MemberRef");
         var openParameters = member == "Ping" ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Tv("type", 0) };
         var linkedDeclaration = declaration with { Assembly = definingAssembly };
         if ((TypeNode)Value(descriptor, "Owner") != linkedDeclaration || !((TypeNode[])Value(descriptor, "Params")).SequenceEqual(parameters)

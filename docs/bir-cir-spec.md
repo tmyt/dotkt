@@ -258,16 +258,24 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   hidden only in the outgoing snapshot, including defaults nested inside it.
   `bir2cir` encodes carriers at their owning capture/metadata boundary and `ilemit` emits the supplied
   attribute applications. The `bir2cir` cross-module splice and `dll2klib` decoders use the same codec.
+- In opaque inline and default executable payloads only, a type with `producerRelative: true`
+  names an exact TypeDef in the assembly carrying the attribute. The producer binds that metadata name
+  from its own type placements; the reference reader replaces the relative scope with the attribute's
+  defining assembly before the body is spliced. Types declared by the copied body itself remain local to
+  that body, and lexical type variables are not assembly references. Embedded default expressions use the
+  same binding. Inline payloads can carry executable `parameterStorage` and `dispatchType` separately
+  from `params`, which retain the source signature used for declaration selection.
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
-  `lifted` is the transitive closure of raw, compiler-generated file-class method declarations reached by
-  `newDelegate` edges from `body`; every entry MUST carry `generated:true`, `static:true`, `params`, `ret`,
-  and `body`. `fileClass` is the declaration identity those carried delegate edges originally target.
+  `lifted` is the transitive closure of executable-body lifts (`payloadLift:true`) reached by selected,
+  producer-local delegate or static call edges from `body`. Every entry carries its declaration ID,
+  `generated:true`, `static:true`, `params`, `ret`, and `body`. A separately owned compiler-generated
+  assembly method is not an executable-body lift, regardless of visibility or spelling.
   At a cross-module splice, bir2cir re-hoists the complete `lifted` set into the consuming file class under
   fresh names and rewrites the delegate edges before normal lowering. Same-module splices use the original
-  declarations. The payload is closed structurally from `generated:true`; generated-name spelling is not an
-  ownership signal. Readers consume the current `v:1` shape directly; compiler artifacts with another shape are outside
+  declarations. Carried edges keep their selected ID, method name and owner in step when relocated.
+  Readers consume the current `v:1` shape directly; compiler artifacts with another shape are outside
   the supported input set, with no compatibility translation or dedicated rebuild guidance.
 
 ## 1. Type — the universal type representation (FULL structured, no exceptions)
@@ -574,14 +582,15 @@ calls are forbidden in final CIR.
 
 When an accessor explicitly implements an external CLR property, bir2cir records the exact external accessor as one
 scalar member reference. An external base-class virtual carries the `requiresClrOverride:true` MethodImpl instruction
-and its exact operand in the declaration's `clrOverrideRef`; the external declaration operands required by interface
-MethodImpl descriptors are named in the owner-scoped `interfaceSlotRefs` table. A class accessor can itself be the
-MethodImpl body.
+and its exact operand in the declaration's `clrOverrideRef`. Each external interface or base MethodImpl descriptor
+carries its own `memberRef` on the implementing MethodDef. The reference names one open declaration and carries
+its constructed declaring owner, including assembly scopes and generic argument positions. A class accessor can
+itself be the MethodImpl body.
 A default accessor declared on an interface requires the CLR explicit-interface shape instead: bir2cir emits a
 private forwarding body with `clrInterfaceSlotBridge:true`, and ilemit maps that CIR instruction directly to a
 `Private|Virtual|Final|NewSlot` MethodDef plus the stated MethodImpl. Neither path derives a slot from an accessor name.
-When otherwise-identical generic slots differ by constraints, the MethodImpl descriptor also carries the exact
-`typeParams` declarations; ilemit compares that resolved vector opaquely and does not reinterpret Kotlin bounds.
+For a local declaration descriptor, the exact `typeParams` disambiguate CLR slots that differ in their constraints.
+An external descriptor already names the selected MethodDef; the emitter does not choose a slot again.
 
 A declaration's `interfaces` array is likewise the COMPLETE physical interface set of the emitted TypeDef: ilemit
 emits one InterfaceImpl row per entry, in the stated order, and adds no interface of its own to a declared type.
@@ -619,6 +628,8 @@ Class-inherited methods and property accessors likewise retain their class-frame
 allocatable physical `name`, and contain no executable body, declaration attributes, or source positions. They are
 not additional method declarations; only inherited methods whose override closure reaches an interface declaration
 need this fact.
+The implementation owner on these inherited facts retains its selected declaration assembly. The reached supertype
+edge supplies its constructed generic arguments; its name alone cannot replace the selected owner.
 Accessor entries additionally carry `propertyName`, `propertyAccessor`, and their shared `propertyAssociation`; the backend must consume that explicit
 role rather than recover it from the accessor's physical method name.
 Inherited parameter facts retain declaration roles such as extension receiver, context parameter and vararg.
@@ -1040,7 +1051,11 @@ globally from the package and signature alone. The SDK and command-line
 driver supply the output's identity as the source domain. The stdlib's
 frontend KLIB, reference assembly and runtime assembly share one domain.
 An imported callable retains its producer's ID; default expressions,
-inline payloads and their contained IDs are not rebased to the caller.
+inline payloads and their external uses are not rebased to the caller.
+Newly lifted callables use the emitter's same logical module domain plus
+their source file coordinate and a file-local allocation ordinal, hashed
+independently of their generated CLR name. The declaration and its delegate
+operand share the same allocated ID.
 A direct `kotc` invocation that supplies BIR for an independently linkable
 assembly sets the process environment variable `DOTKT_DECLARATION_MODULE`
 to its target name.

@@ -315,8 +315,17 @@ sealed partial class Emitter
         {
             if (body.IsArray != iface.IsArray || body.IsByRef != iface.IsByRef || body.IsPointer != iface.IsPointer)
                 return false;
-            if (body.IsArray && body.GetArrayRank() != iface.GetArrayRank()) return false;
+            if (body.IsArray && (body.GetArrayRank() != iface.GetArrayRank() || body.IsSZArray != iface.IsSZArray)) return false;
             return SlotParamMatches(body.GetElementType(), iface.GetElementType());
+        }
+        if (body.IsFunctionPointer || iface.IsFunctionPointer)
+        {
+            if (!body.IsFunctionPointer || !iface.IsFunctionPointer || body.IsUnmanagedFunctionPointer != iface.IsUnmanagedFunctionPointer
+                || !body.GetFunctionPointerCallingConventions().SequenceEqual(iface.GetFunctionPointerCallingConventions())) return false;
+            var left = body.GetFunctionPointerParameterTypes();
+            var right = iface.GetFunctionPointerParameterTypes();
+            return left.Length == right.Length && left.Zip(right, SlotParamMatches).All(equal => equal)
+                && SlotParamMatches(body.GetFunctionPointerReturnType(), iface.GetFunctionPointerReturnType());
         }
         if (body.IsGenericType || iface.IsGenericType)
         {
@@ -329,17 +338,13 @@ sealed partial class Emitter
                 ifaceDef = iface.IsGenericTypeDefinition ? iface : iface.GetGenericTypeDefinition();
             }
             catch { return false; }
-            // member-lookup-residual: TYPE identity comparison, not member lookup.
-            if (!ReferenceEquals(bodyDef, ifaceDef) && bodyDef != ifaceDef
-                && (bodyDef.Name != ifaceDef.Name || (bodyDef.Namespace ?? "") != (ifaceDef.Namespace ?? "")))
-                return false;
+            if (bodyDef != ifaceDef) return false;
             var bodyArgs = body.GetGenericArguments();
             var ifaceArgs = iface.GetGenericArguments();
             return bodyArgs.Length == ifaceArgs.Length
                    && bodyArgs.Zip(ifaceArgs, SlotParamMatches).All(match => match);
         }
-        // member-lookup-residual: TYPE identity comparison, not member lookup.
-        return body.Name == iface.Name && (body.Namespace ?? "") == (iface.Namespace ?? "");
+        return false;
     }
 
     // Whose scope a generic parameter belongs to. A REFLECTED declaration answers directly; an EMITTED
@@ -347,61 +352,6 @@ sealed partial class Emitter
     // for a type's parameter AND for a method's), so `_emittedMethodTps` is the only thing that can tell them apart.
     bool IsMethodScoped(Type t) =>
         t.IsGenericParameter && (t.DeclaringMethod != null || _emittedMethodTps.Contains(t));
-
-    // Consume bir2cir's resolved `clrInterfaceImpls` directive. Matching is structural against the already-substituted
-    // interface spec and parameter signature; no assignability, hierarchy, or covariance decision occurs here.
-    readonly HashSet<(TypeInfo Owner, MethodSigKey Body, CirMethodImpl Descriptor)> _consumedInterfaceImpls = new();
-
-    (TypeInfo, MethodSigKey, CirMethodImpl) InterfaceImplKey(TypeInfo ti, CirMethod method, CirMethodImpl impl)
-        => (ti, DefinitionSigKey(method.Name, method), impl);
-
-    void ValidateInterfaceImplsConsumed()
-    {
-        foreach (var (_, ti) in _types)
-        {
-            if (ti.Def == null) continue;
-            foreach (var method in ti.Def.DeclaredMethods)
-            {
-                foreach (var impl in method.ClrInterfaceImpls.OrEmpty())
-                    if (!_consumedInterfaceImpls.Contains(InterfaceImplKey(ti, method, impl)))
-                        throw new InvalidOperationException(
-                            $"ilemit: resolved interface MethodImpl on '{ti.TB}' was not consumed: {impl.Member}");
-            }
-        }
-    }
-
-    MethodBuilder FindExplicitInterfaceBridge(TypeInfo ti, DotKt.Bir.TypeNode.Fqn ifaceSpec, string member,
-        MethodSigKey slotSig, DotKt.Bir.TypeNode slotRet, CirMethod slotMethod)
-    {
-        if (ti.Def == null) return null;
-        var ifaceKey = SigCanon(ifaceSpec);
-        foreach (var method in ti.Def.DeclaredMethods)
-        {
-            foreach (var impl in method.ClrInterfaceImpls.OrEmpty())
-            {
-                if (impl.Owner is not DotKt.Bir.TypeNode.Fqn owner
-                    || SigCanon(owner) != ifaceKey
-                    || impl.Member != member
-                    || slotRet == null || !impl.Ret.Equals(slotRet)
-                    || !DescriptorTypeParamsMatch(impl, slotMethod, ifaceSpec.Args)) continue;
-                // ARITY comes from the DESCRIPTOR, not from the slot being matched. Taking it from the slot made a
-                // directive for `put(T?)` answer for `<U> put(T?)` as well — one bridge wired to two CLR slots,
-                // which the CLR rejects outright.
-                if (DescribedArity(impl) != slotSig.GenericArity) continue;
-                var describedSig = SigKey(member, slotSig.GenericArity,
-                    impl.Params);
-                if (describedSig != slotSig) continue;
-                // The descriptor lives on this exact method declaration. Accessors with the same physical name are
-                // ordinary CLR overloads (member-extension/index parameters), so the name-keyed compatibility index is
-                // insufficient and may point at a different MethodBuilder.
-                var bridgeName = PhysicalMethodName(method);
-                if (!ti.MethodsBySig.TryGetValue(DefinitionSigKey(bridgeName, method), out var bridge)) return null;
-                _consumedInterfaceImpls.Add(InterfaceImplKey(ti, method, impl));
-                return bridge;
-            }
-        }
-        return null;
-    }
 
     static bool DescriptorTypeParamsMatch(CirMethodImpl descriptor, CirMethod declaration,
         DotKt.Bir.TypeNode[] ownerArgs = null)
@@ -435,112 +385,6 @@ sealed partial class Emitter
 
     static HashSet<string> TypeParameterSpecialConstraints(CirTypeParameter parameter)
         => parameter.SpecialConstraints.OrEmpty().ToHashSet(StringComparer.Ordinal);
-
-    // Consume exact MethodImpl descriptors whose declaration is another interface emitted in this assembly. The
-    // descriptor already states the owner/member/arity/parameter/return identity and the implementing MethodDef;
-    // this routine only turns that CIR instruction into the corresponding metadata row. In particular it does not
-    // inspect method bodies or select a default implementation from the interface hierarchy.
-    void WireResolvedEmittedInterfaceImpls(TypeInfo ti, DotKt.Bir.TypeNode.Fqn ifaceSpec, TypeInfo iface, Type ifaceType,
-        HashSet<(string Owner, MethodBuilder Declaration)> seen)
-    {
-        if (iface.Def == null) return;
-        var constructed = ifaceSpec.Args is { Length: > 0 } ? ifaceType : null;
-        var specArgs = ifaceSpec.Args;
-        foreach (var method in iface.Def.DeclaredMethods)
-        {
-            if (method.ClrInterfaceSlotBridge.OrDefault()) continue;
-            var name = PhysicalMethodName(method);
-            var slotSig = SigKey(name, DeclaredMethodArity(method),
-                method.Params.Select(p => SubstTv(p.Type, specArgs)));
-            var slotRet = SubstTv(method.Ret, specArgs);
-            var bridge = FindExplicitInterfaceBridge(ti, ifaceSpec, name, slotSig, slotRet, method);
-            if (bridge == null) continue;
-            var declaration = iface.MethodsBySig.TryGetValue(DefinitionSigKey(name, method), out var exact)
-                ? exact
-                : null;
-            if (declaration == null)
-                throw new InvalidOperationException(
-                    $"ilemit: resolved interface MethodImpl declaration {ifaceSpec.Name}.{slotSig} is absent");
-            // The selected builder is the authoritative declaration identity. Persisted builders do not yet have
-            // distinct metadata tokens here; use object identity rather than serializing signatures or reading tokens.
-            if (!seen.Add((SigCanon(ifaceSpec), declaration))) continue;
-            WireMethodOverride(ti.TB, bridge,
-                constructed != null ? AnchorMethod(constructed, declaration) : declaration);
-        }
-    }
-
-    // The same directive, consumed for a REFERENCED or BCL interface slot. The emitted-interface branch can match
-    // bir2cir's `clrInterfaceImpls` by sig TOKEN because both sides are CIR type nodes; here the slot is reflection
-    // `Type`s, so the bridge is matched by the identical structural parameter comparison the name-based lookup uses.
-    // Still consumption only: which member fills the slot, and with exactly which signature, is bir2cir's decision.
-    //
-    // Without this a bridge for a referenced supertype is emitted and then never wired: the name-based lookup below
-    // searches for a body CALLED like the slot, and a bridge is deliberately named nothing of the sort.
-    MethodBuilder FindExternalInterfaceBridge(TypeInfo ti, MethodInfo declaration, Type ifaceType, string member,
-        int methodArity, Type[] ips, Type interfaceRet, DotKt.Bir.TypeNode.Fqn ifaceSpec = null)
-    {
-        if (ti.Def == null) return null;
-        var slotParameters = ParametersOf(declaration);
-        bool MatchesSlot(DotKt.Bir.TypeNode described, Type value, ParameterInfo parameter)
-        {
-            var required = new List<DotKt.Bir.TypeNode>();
-            var optional = new List<DotKt.Bir.TypeNode>();
-            while (described is DotKt.Bir.TypeNode.Mod modifier)
-            {
-                (modifier.Req ? required : optional).Add(modifier.M);
-                described = modifier.Of;
-            }
-            Type Close(Type modifier) => ifaceType.IsGenericType
-                ? SubstituteIfaceArgs(modifier, ifaceType.GetGenericArguments()) : modifier;
-            // A MethodImpl descriptor uses ordinary CIR types (including primitive shorthands)
-            // for its modifiers as well as its payload; a scalar memberRef uses metadata names.
-            return ModifiersEqual(required, parameter.GetRequiredCustomModifiers().Select(Close).ToArray(), MapType)
-                && ModifiersEqual(optional, parameter.GetOptionalCustomModifiers().Select(Close).ToArray(), MapType)
-                && GenericParamMatches(described, value, ownerArgs: null);
-        }
-        foreach (var method in ti.Def.DeclaredMethods)
-        {
-            foreach (var impl in method.ClrInterfaceImpls.OrEmpty())
-            {
-                // Prefer the exact CIR spec whenever the worklist carries it. Constructing the same generic interface
-                // twice over a local GenericTypeParameterBuilder can produce distinct TypeBuilderInstantiation objects,
-                // so reflection-object identity is not structural identity. A base interface discovered only through
-                // reflection has no CIR spec here and retains the mapped-type comparison as its fallback.
-                if (impl.Owner is not DotKt.Bir.TypeNode.Fqn owner
-                    || (ifaceSpec != null ? SigCanon(owner) != SigCanon(ifaceSpec) : MapType(owner) != ifaceType)
-                    || impl.Member != member || impl.Params.Length != ips.Length) continue;
-                if (DescribedArity(impl) != methodArity) continue;
-                if (interfaceRet == null || !MatchesSlot(impl.Ret, interfaceRet, declaration.ReturnParameter))
-                    continue;
-                // The descriptor is the producer's exact answer. Consume its full parameter vector before considering
-                // the body; owner/member/arity alone do not distinguish overloaded CLR indexer/property accessors.
-                var descriptorMatches = true;
-                var describedIndex = 0;
-                foreach (var node in impl.Params)
-                {
-                    if (node == null || !MatchesSlot(node, ips[describedIndex], slotParameters[describedIndex]))
-                    {
-                        descriptorMatches = false;
-                        break;
-                    }
-                    describedIndex++;
-                }
-                if (!descriptorMatches) continue;
-                // Select the MethodImpl body from the declaration that owns this descriptor, not from the last-wins
-                // name index. Multiple property accessors intentionally share `prop_get<name>`/`prop_set<name>`.
-                var bridgeName = PhysicalMethodName(method);
-                if (!ti.MethodsBySig.TryGetValue(DefinitionSigKey(bridgeName, method), out var bridge)) continue;
-                if (_mparams.TryGetValue(bridge, out var bps) && bps.Length == ips.Length
-                    && bps.Zip(ips, SlotParamMatches).All(x => x)
-                    && SlotParamMatches(bridge.ReturnType, interfaceRet))
-                {
-                    _consumedInterfaceImpls.Add(InterfaceImplKey(ti, method, impl));
-                    return bridge;
-                }
-            }
-        }
-        return null;
-    }
 
     // The METHOD GENERIC ARITY a MethodImpl descriptor states. Part of the CLI signature (ECMA-335 I.8.6.1.6), so
     // part of the identity a directive is matched by. CIR is internal ABI: an incomplete descriptor is malformed,
@@ -768,18 +612,18 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Tv { Scope: "type" } tv when args != null && tv.I >= 0 && tv.I < args.Length => args[tv.I],
         DotKt.Bir.TypeNode.Fqn { Args: { } fa } f => f with { Args = fa.Select(a => SubstTv(a, args)).ToArray() },
         DotKt.Bir.TypeNode.Nullable n => new DotKt.Bir.TypeNode.Nullable(SubstTv(n.Of, args)),
+        DotKt.Bir.TypeNode.Oblivious o => o with { Of = SubstTv(o.Of, args) },
         DotKt.Bir.TypeNode.Array a => new DotKt.Bir.TypeNode.Array(SubstTv(a.Elem, args), a.Rank, a.SzArray),
         DotKt.Bir.TypeNode.ByRef b => new DotKt.Bir.TypeNode.ByRef(SubstTv(b.Of, args)),
         DotKt.Bir.TypeNode.Ptr pointer => new DotKt.Bir.TypeNode.Ptr(SubstTv(pointer.Of, args)),
         DotKt.Bir.TypeNode.FnPtr pointer => pointer with {
             Ret = SubstTv(pointer.Ret, args), Params = pointer.Params.Select(p => SubstTv(p, args)).ToArray(),
         },
-        DotKt.Bir.TypeNode.Fn fn => new DotKt.Bir.TypeNode.Fn(
-            fn.Suspend,
-            SubstTv(fn.Ret, args),
-            fn.Params.Select(p => SubstTv(p, args)).ToArray(),
-            fn.Recv == null ? null : SubstTv(fn.Recv, args),
-            fn.Clr),
+        DotKt.Bir.TypeNode.Fn fn => fn with {
+            Ret = SubstTv(fn.Ret, args), Params = fn.Params.Select(p => SubstTv(p, args)).ToArray(),
+            Recv = fn.Recv == null ? null : SubstTv(fn.Recv, args),
+            Ctx = fn.Ctx?.Select(type => SubstTv(type, args)).ToArray(),
+        },
         _ => t,
     };
 
@@ -921,123 +765,6 @@ sealed partial class Emitter
         throw new InvalidOperationException(
             $"ilemit: generic call to {type?.FullName}.{name}<{typeArgs.Length}> carries no resolved member "
             + "reference. Every external member arrives named; a node without one is an earlier-layer drop");
-    }
-
-    // True iff a structured TypeNode mentions a type variable anywhere — the split between a fully-CONCRETE declared
-    // param (resolvable by MapType, matched by exact identity) and a var-bearing one (matched structurally, positional).
-    static bool ContainsTv(DotKt.Bir.TypeNode t) => t switch
-    {
-        DotKt.Bir.TypeNode.Tv => true,
-        DotKt.Bir.TypeNode.Array a => ContainsTv(a.Elem),
-        DotKt.Bir.TypeNode.ByRef b => ContainsTv(b.Of),
-        DotKt.Bir.TypeNode.Nullable n => ContainsTv(n.Of),
-        DotKt.Bir.TypeNode.Oblivious o => ContainsTv(o.Of),
-        DotKt.Bir.TypeNode.Fn fn => ContainsTv(fn.Ret) || fn.DelegateParams.Any(ContainsTv),
-        DotKt.Bir.TypeNode.FnPtr pointer => ContainsTv(pointer.Ret) || pointer.Params.Any(ContainsTv),
-        DotKt.Bir.TypeNode.Mod modifier => ContainsTv(modifier.M) || ContainsTv(modifier.Of),
-        DotKt.Bir.TypeNode.Ptr pointer => ContainsTv(pointer.Of),
-        DotKt.Bir.TypeNode.Fqn f => f.Args != null && f.Args.Any(ContainsTv),
-        _ => false,
-    };
-
-    // Structural equality between a carried (CLR-lowered) DECLARED parameter TypeNode and the parameter type of a
-    // candidate generic-method definition, under positional type-variable equality. A fully-concrete node resolves via
-    // MapType and requires EXACT identity (no assignability scoring); a var-bearing node recurses structurally so a
-    // `{t:tv,scope:method,i}` matches the candidate's i-th method generic parameter (`Box<T>` matches `Box`1[!!0]`).
-    // `ownerArgs` = the constructed receiver's type args (null when the owner is non-generic / an open def): a
-    // `{t:tv,scope:type,i}` matches whatever those args substituted into the candidate's param at that position.
-    bool GenericParamMatches(DotKt.Bir.TypeNode node, Type p, Type[] ownerArgs)
-    {
-        if (!ContainsTv(node))
-        {
-            // Constructing the same closed generic over a local TypeBuilder can produce distinct
-            // TypeBuilderInstantiation objects. The descriptor still names a complete concrete type; compare its
-            // physical structure exactly instead of requiring reflection-object identity.
-            try { return SlotParamMatches(MapType(node), p); } catch { return false; }
-        }
-        switch (node)
-        {
-            case DotKt.Bir.TypeNode.Tv { Scope: "type" } ttv:
-                // The enclosing-type type-var. On a CONSTRUCTED owner it is already substituted on the candidate param
-                // (compare against the owner's i-th arg); on an open owner/def it stays a GenericTypeParameter (positional).
-                if (ownerArgs != null && ttv.I >= 0 && ttv.I < ownerArgs.Length) return ownerArgs[ttv.I] == p;
-                return p.IsGenericParameter && p.GenericParameterPosition == ttv.I && p.DeclaringMethod == null;
-            case DotKt.Bir.TypeNode.Tv mtv:   // scope "method"
-                return p.IsGenericParameter && p.GenericParameterPosition == mtv.I && p.DeclaringMethod != null;
-            case DotKt.Bir.TypeNode.Array a:
-                return p.IsArray && GenericParamMatches(a.Elem, p.GetElementType(), ownerArgs);
-            case DotKt.Bir.TypeNode.ByRef b:
-                return p.IsByRef && GenericParamMatches(b.Of, p.GetElementType(), ownerArgs);
-            case DotKt.Bir.TypeNode.Nullable n:
-                return p.IsGenericType && p.GetGenericTypeDefinition() == Bcl("System.Nullable`1")
-                       && GenericParamMatches(n.Of, p.GetGenericArguments()[0], ownerArgs);
-            case DotKt.Bir.TypeNode.Oblivious o:
-                return GenericParamMatches(o.Of, p, ownerArgs);
-            case DotKt.Bir.TypeNode.Fn fn:
-                return GenericDelegateMatches(fn, p, ownerArgs);
-            case DotKt.Bir.TypeNode.Fqn f:   // f.Args != null (ContainsTv implies a var-bearing arg)
-                if (!p.IsGenericType) return false;
-                var pa = p.GetGenericArguments();
-                if (pa.Length != f.Args.Length) return false;
-                Type candDef; try { candDef = p.GetGenericTypeDefinition(); } catch { return false; }
-                if (SameGenericDef(f.Name, f.Args.Length) != candDef) return false;
-                for (int i = 0; i < pa.Length; i++) if (!GenericParamMatches(f.Args[i], pa[i], ownerArgs)) return false;
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    // The generic type DEFINITION of a carried (CLR-lowered) name: an emitted open type (this assembly) or a referenced
-    // .NET generic by arity-suffixed FQN. Null when unresolvable (a non-match, never a silent object-degrade).
-    Type SameGenericDef(string name, int arity)
-    {
-        if (_types.TryGetValue(name, out var oti)) return oti.AsType;
-        try { return ResolveType(name.Contains('`') ? name : name + "`" + arity); } catch { return null; }
-    }
-
-    // A type-variable-bearing function-type declared param against the candidate's delegate param — the shape path,
-    // reached only from the switch above (a fully-concrete function type resolves through MapType and requires exact
-    // Reflection identity, since #220 gave every supported function-type arity a single definition site). CIR carries
-    // the exact nominal family; matching a same-shaped KFunc against System.Func would reintroduce the ABI ambiguity
-    // bir2cir is responsible for eliminating.
-    bool GenericDelegateMatches(DotKt.Bir.TypeNode.Fn fn, Type p, Type[] ownerArgs)
-    {
-        var dp = fn.DelegateParams;
-        bool isVoid = fn.Ret is DotKt.Bir.TypeNode.Fqn { Name: "void" or "System.Void", Args: null };
-        string expectedNs;
-        string expectedName;
-        switch (fn.Clr)
-        {
-            case "System.Action": expectedNs = "System"; expectedName = "Action"; break;
-            case "System.Func": expectedNs = "System"; expectedName = "Func"; break;
-            case "DotKt.Runtime.CompilerServices.KAction":
-                expectedNs = "DotKt.Runtime.CompilerServices"; expectedName = "KAction"; break;
-            case "DotKt.Runtime.CompilerServices.KFunc":
-                expectedNs = "DotKt.Runtime.CompilerServices"; expectedName = "KFunc"; break;
-            default: return false;
-        }
-        // The NON-generic `System.Action` (0-arg, void) — a `()->Unit` lambda param (`column(setup, content: ()->Unit)`).
-        if (!p.IsGenericType)
-            return isVoid && dp.Length == 0 && expectedNs == "System" && expectedName == "Action"
-                   // member-lookup-residual: a TYPE-shape predicate, not a member lookup
-                   && p.Name == "Action" && p.Namespace == "System";
-        var dn = p.GetGenericTypeDefinition().Name;
-        var dns = p.GetGenericTypeDefinition().Namespace;
-        var ga = p.GetGenericArguments();
-        if (isVoid)
-        {
-            if (expectedName is not ("Action" or "KAction") || dns != expectedNs
-                || !dn.StartsWith(expectedName + "`", StringComparison.Ordinal)
-                || ga.Length != dp.Length) return false;
-            for (int i = 0; i < dp.Length; i++) if (!GenericParamMatches(dp[i], ga[i], ownerArgs)) return false;
-            return true;
-        }
-        if (expectedName is not ("Func" or "KFunc") || dns != expectedNs
-            || !dn.StartsWith(expectedName + "`", StringComparison.Ordinal)
-            || ga.Length != dp.Length + 1) return false;
-        for (int i = 0; i < dp.Length; i++) if (!GenericParamMatches(dp[i], ga[i], ownerArgs)) return false;
-        return GenericParamMatches(fn.Ret, ga[^1], ownerArgs);
     }
 
 }
