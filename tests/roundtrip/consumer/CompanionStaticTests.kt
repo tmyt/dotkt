@@ -116,6 +116,11 @@ class CompanionStaticRoundtripTests {
         assertEquals(43, Box.localClassValue())
         assertEquals("generic-box", importedGenericBoxCode)
         assertEquals(41, Box.runInline { 40 })
+        val calls = mutableListOf<String>()
+        val make = Box.nestedInline { calls.add("call") }
+        assertEquals(listOf("call"), calls)
+        assertEquals(43, make()())
+        assertEquals(listOf("call"), calls)
         assertEquals(21, localGenericCompanionInline())
         assertEquals("box-default", Box.withDefault())
         assertEquals("nested-generic", GenericOuter.Nested.label())

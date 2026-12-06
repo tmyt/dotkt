@@ -67,6 +67,10 @@ class Box<T>(val v: T) {
         fun get_collidingAccessor(): Int = 9
         fun <R> echoNullable(value: R?): R? = value
         inline fun runInline(block: () -> Int): Int = block() + 1
+        inline fun nestedInline(block: () -> Unit): () -> (() -> Int) {
+            block()
+            return { { 43 } }
+        }
         fun withDefault(value: String = "box-default"): String = value
         var count: Int = 0
         @Volatile @ClrField private var volatileSecret: Int = 7
