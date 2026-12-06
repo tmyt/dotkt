@@ -26,7 +26,8 @@ static partial class ClrMemberResolution
             var read = new BirPropertyGet { Type = list, Name = "Count", Recv = receiver, Ret = integer,
                 DeclarationId = "selected-before-physical-storage" };
             Resolve(read);
-            Need(read.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlyCollection", Args: [var argument] }
+            Need(read.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [var argument] } target
+                && target.Assembly == read.MemberRef.Value.Assembly.Value
                 && argument == text && read.Member.Value == "accessor" && read.Accessor.Value == "get_Count"
                 && read.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.PropertyAccessor
                 && read.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var referenceArgument] } && referenceArgument == text
@@ -145,6 +146,25 @@ static partial class ClrMemberResolution
                 "nearest field/property precedence or protected accessor visibility changed");
             Reject(() => FindEventAccessor(typeof(INativeStorageAmbiguousEvents), "Changed", true,
                 BindingFlags.Public | BindingFlags.Instance));
+            var eventAssembly = typeof(NativeStorageEventChild).Assembly;
+            var eventScope = eventAssembly.GetName().Name;
+            using var eventRefs = ReferenceMetadataIndex.Build(
+                [typeof(object).Assembly.Location, Assembly.Load("System.Runtime").Location, eventAssembly.Location]);
+            var eventOwner = Type(nameof(NativeStorageEventChild)) with { Assembly = eventScope };
+            var eventReceiver = new BirLocal { Name = "derived", Sty = eventOwner };
+            foreach (var (call, name) in new[] {
+                (RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "add_Changed"),
+                (RestrictedEventCall(new BirEventRemove { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "remove_Changed"),
+            })
+                Need(call is BirCallInstance instance && instance.DotktDeclarationIdentityBound.OrDefault()
+                    && instance.MemberRef.OrDefault() is { } selected
+                    && selected.Assembly.Value == eventScope && selected.Name.Value == name
+                    && selected.DeclaringType.Value is TypeNode.Fqn {
+                        Name: "NativeStorageEventBase`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }
+                    && selected.ParameterTypes.Value is [TypeNode.Fqn { Args: [TypeNode.Tv { I: 0 }] }]
+                    && instance.Sig.Value is [TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Int32" }] }]
+                    && ReferenceEquals(instance.Recv.Value, eventReceiver) && ReferenceEquals(instance.Args.Value[0], handler),
+                    "restricted event lost the selected accessor, closed frame or actual operands");
             Console.WriteLine("[native storage binding] self-test OK (properties, fields, events, exact overrides, presence and owning operands)");
         }
     }
@@ -155,6 +175,8 @@ class NativeStorageNearestField : NativeStoragePropertyBase { public new object 
 class NativeStorageFieldBase { public object Slot = null; }
 class NativeStorageNearestProperty : NativeStorageFieldBase { public new object Slot { get; set; } }
 class NativeStorageProtected { public object Slot { get; protected set; } }
+class NativeStorageEventBase<T> { protected event Action<T> Changed { add { } remove { } } }
+sealed class NativeStorageEventChild : NativeStorageEventBase<int> { }
 interface INativeStorageEventLeft { event Action Changed; }
 interface INativeStorageEventRight { event Action Changed; }
 interface INativeStorageAmbiguousEvents : INativeStorageEventLeft, INativeStorageEventRight { }
