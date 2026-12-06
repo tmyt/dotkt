@@ -60,6 +60,8 @@ dotnet "$metadata_inspector" --klib-class-functions "$external_klib" Probe.CoreE
 dotnet build "$ROOT/tests/special/dll2klib-e2e/pointer-inspector/PointerInspector.csproj" \
 	-c Release -o "$OUT/tools/pointer-inspector" -v:q --nologo
 dotnet build "$ROOT/tests/special/dll2klib-e2e/reference/Probe.csproj" -c Release -v:q --nologo
+dotnet build "$ROOT/tests/special/dll2klib-e2e/structural-enumeration/StructuralEnumeration.csproj" \
+	-c Release -o "$OUT/structural-enumeration" -v:q --nologo
 dotnet build "$ROOT/tests/special/dll2klib-e2e/transitive-reference/TransitiveReferenceGenerator.csproj" \
 	-c Release -o "$OUT/tools/transitive-reference" -v:q --nologo
 dotnet build "$ROOT/tests/special/csharp14-static-extensions/malformed/StaticExtensionMalformedGenerator.csproj" \
@@ -71,6 +73,7 @@ dotnet build "$ROOT/tests/special/dll2klib-e2e/forwarder/facade-v2/ForwarderFaca
 
 PROBE_REF="$ROOT/tests/special/dll2klib-e2e/reference/obj/Release/net10.0/ref/Probe.dll"
 PROBE_IMPL="$ROOT/tests/special/dll2klib-e2e/reference/bin/Release/net10.0/Probe.dll"
+STRUCTURAL_REF="$OUT/structural-enumeration/StructuralEnumeration.dll"
 CONTRACTS_REF="$ROOT/tests/special/dll2klib-e2e/reference/obj/Release/net10.0/ref/Probe.Contracts.dll"
 CONTRACTS_IMPL="$ROOT/tests/special/dll2klib-e2e/reference/bin/Release/net10.0/Probe.Contracts.dll"
 PROBE_KLIB="$OUT/klib/Probe.klib"
@@ -327,6 +330,7 @@ PY
 # are nominal SAM declarations, not structural function types supplied by stdlib.
 # Keep the small projection sets above for their targeted incremental-cache checks.
 printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" "$PROPERTY_SLOTS" \
+	"$STRUCTURAL_REF" \
 	> "$OUT/consumer-references.rsp"
 dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 0 @"$OUT/consumer-references.rsp"
 consumer_classpath="$FE_KLIB"
@@ -336,6 +340,7 @@ done
 
 # The only classpath metadata for Probe.Widget is the packed KLIB.
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
+	"$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
 	-no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/bir"
 grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
@@ -362,7 +367,15 @@ expect_constraint_failure() {
 		|| die "invalid $name generic constraint diagnostic did not state $requirement"
 }
 
-compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$PROBE_REF" "$CONTRACTS_REF")"
+compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
+
+structural_invalid="$OUT/invalid-structural-iterator.log"
+if dotnet "$BIR2CIR_DLL" "$OUT/invalid-structural-iterator-cir" --compile-refs "$compile_refs" \
+	"$OUT/bir/invalid-structural-iterator.bir.json" >"$structural_invalid" 2>&1; then
+	die "structural iterator with a ref-like element unexpectedly reached CIR"
+fi
+grep -q 'yields a value that cannot be boxed by a Kotlin Iterator' "$structural_invalid" \
+	|| die "structural iterator with a ref-like element lacked its representation diagnostic"
 
 pointer_fixture_bir="$OUT/invalid-pointer-bir"
 mkdir -p "$pointer_fixture_bir"
@@ -526,13 +539,13 @@ dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$compile_refs" \
 grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"
 dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \
-	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF")" \
-	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL")" \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")" \
+	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$STRUCTURAL_REF")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
 	"$OUT/cir/000-dotkt-roundtrip-attrs.cir.json" \
 	"$OUT/cir/consumer.cir.json" "$OUT/cir/ClosedKotlinSlots.cir.json"
 write_runtimeconfig "$OUT/il" Consumer
-cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/il/"
+cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$STRUCTURAL_REF" "$OUT/il/"
 
 actual="$(dotnet "$OUT/il/Consumer.dll")"
 [[ "$actual" == "524" ]] || die "generated program returned '$actual', expected '524'"

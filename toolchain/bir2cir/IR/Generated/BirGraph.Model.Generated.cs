@@ -6297,6 +6297,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
     public OptionalField<string> PairedMember { get; set; }
     public OptionalField<int> ReadonlyOperands { get; set; }
     public OptionalField<bool> ConversionTarget { get; set; }
+    public OptionalField<string> IteratorProtocol { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -6319,6 +6320,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
     {
         if (Member.HasValue) { visit((string)Member.Value); }
         if (PairedMember.HasValue) { visit((string)PairedMember.Value); }
+        if (IteratorProtocol.HasValue) { visit((string)IteratorProtocol.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -6384,7 +6386,8 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
             && EqualField(Member, value.Member, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(PairedMember, value.PairedMember, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ReadonlyOperands, value.ReadonlyOperands, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
-            && EqualField(ConversionTarget, value.ConversionTarget, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
+            && EqualField(ConversionTarget, value.ConversionTarget, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(IteratorProtocol, value.IteratorProtocol, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -6393,6 +6396,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         WriteOptional(writer, "pairedMember", PairedMember, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "readonlyOperands", ReadonlyOperands, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "conversionTarget", ConversionTarget, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "iteratorProtocol", IteratorProtocol, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -6403,6 +6407,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         if (PairedMember.IsPresent) result["pairedMember"] = PairedMember.IsNull ? null : JsonValue.Create(PairedMember.Value);
         if (ReadonlyOperands.IsPresent) result["readonlyOperands"] = ReadonlyOperands.IsNull ? null : JsonValue.Create(ReadonlyOperands.Value);
         if (ConversionTarget.IsPresent) result["conversionTarget"] = ConversionTarget.IsNull ? null : JsonValue.Create(ConversionTarget.Value);
+        if (IteratorProtocol.IsPresent) result["iteratorProtocol"] = IteratorProtocol.IsNull ? null : JsonValue.Create(IteratorProtocol.Value);
         projected?.Invoke(this, result);
         return result;
     }

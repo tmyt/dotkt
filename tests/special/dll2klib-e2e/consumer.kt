@@ -2,6 +2,10 @@ package consumer
 
 import Probe.Widget
 import Probe.WidgetExtensions
+import Probe.StructuralEnumeration.StructuralSource
+import Probe.StructuralEnumeration.StructuralSourceWithOtherFaces
+import Probe.StructuralEnumeration.ConstructedStructuralSource
+import System.Collections.Generic.IEnumerable as TypedEnumerable
 import Probe.IAdder
 import Probe.BothIndependentFaces
 import Probe.IIndependentFace
@@ -162,9 +166,37 @@ fun consume(): Int {
 }
 
 fun main() {
+    checkStructuralEnumeration()
     val both = BothIndependentFaces()
     val legacy: LegacyIndependentFace = both
     val generic: IIndependentFace<Int> = both
     check(legacy.ReadLegacy() + generic.ReadValue() == 42)
     println(consume())
+}
+
+private fun checkStructuralEnumeration() {
+    val structural = StructuralSource()
+    var sum = 0
+    for (value in structural) sum += value
+    check(sum == 3)
+
+    val first = structural.iterator()
+    val second = structural.iterator()
+    check(first.hasNext() && first.hasNext())
+    check(first.next() == 1 && second.next() == 1)
+    check(first.next() == 2 && !first.hasNext() && !first.hasNext())
+    check(second.next() == 2 && !second.hasNext())
+
+    val competing = StructuralSourceWithOtherFaces()
+    var pattern = 0
+    for (value in competing) pattern += value
+    check(pattern == 3 && competing.iterator().next() == 1)
+    val typed: TypedEnumerable<Int> = competing
+    var typedSum = 0
+    for (value in typed) typedSum += value
+    check(typedSum == -1 && typed.iterator().next() == -1)
+
+    val constructed = ConstructedStructuralSource<Int, String>("selected base slot")
+    val exact = constructed.iterator()
+    check(exact.next() == "selected base slot" && !exact.hasNext())
 }
