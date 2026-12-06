@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -10,19 +8,17 @@ using DotKt.Cir;
 static partial class ForInLowering
 {
     const string IntRangeFqn = "kotlin.ranges.IntRange";
-    const string IntProgressionFqn = "kotlin.ranges.IntProgression";
+    internal const string IntProgressionFqn = "kotlin.ranges.IntProgression";
     static int _tmp;
-    // The counted for operation is Int32. Wider progressions retain their
-    // authored iterator fallback, rather than acquiring width-mismatched IL.
-    static readonly HashSet<string> DownToProgressionFqns = new(StringComparer.Ordinal)
-    { "kotlin.ranges.IntProgression" };
 
     public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, ReferenceMetadataIndex references) =>
         Apply(root, stdlibBuild, id =>
             references.SelectedReferenceMemberOwner(id) is { Name: "kotlin.ranges._RangesKt", KotlinAssembly: { } scope } &&
-            string.Equals(scope, references.CompileStdlibName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(scope, references.CompileStdlibName, StringComparison.OrdinalIgnoreCase),
+            references.TrySelectStdlibType);
 
-    static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, Func<string, bool> selectsStdlibRanges)
+    static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, Func<string, bool> selectsStdlibRanges,
+        Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
         Walk(root);
         return root;
@@ -33,26 +29,31 @@ static partial class ForInLowering
         {
             if (node == null || node is IBirExecutablePayload) return node;
             var current = node is BirForIn loop
-                ? Rewrite(loop, stdlibBuild, selectsStdlibRanges) : node;
+                ? Rewrite(loop, stdlibBuild, selectsStdlibRanges, selectStdlibType) : node;
             current.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             return current;
         }
     }
 
-    static BirGraphValue Rewrite(BirForIn loop, bool stdlibBuild, Func<string, bool> selectsStdlibRanges)
+    static BirGraphValue Rewrite(BirForIn loop, bool stdlibBuild, Func<string, bool> selectsStdlibRanges,
+        Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
         var type = loop.SrcType.OrDefault();
-        if (IsCountedRange(type, stdlibBuild)) return BuildForRange(loop);
-        if (!stdlibBuild && TryBuildDownTo(loop, selectsStdlibRanges) is { } descending) return descending;
+        if (type is TypeNode.Fqn owner && (owner.Name == IntRangeFqn || stdlibBuild && owner.Name == IntProgressionFqn))
+        {
+            var selected = stdlibBuild
+                ? owner.DeclarationAssembly == null && owner.ProducerRelative != true ? owner : null
+                : selectStdlibType(owner);
+            if (selected != null) return BuildForRange(loop, selected);
+        }
+        if (!stdlibBuild && TryBuildDownTo(loop, selectsStdlibRanges, selectStdlibType) is { } descending) return descending;
         return loop.Fallback.HasValue ? loop.Fallback.Value : loop;
     }
 
-    static bool IsCountedRange(TypeNode type, bool stdlibBuild) => type is TypeNode.Fqn owner
-        && (owner.Name == IntRangeFqn || stdlibBuild && owner.Name == IntProgressionFqn);
-
-    static BirBlock TryBuildDownTo(BirForIn loop, Func<string, bool> selectsStdlibRanges)
+    static BirBlock TryBuildDownTo(BirForIn loop, Func<string, bool> selectsStdlibRanges, Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
-        if (loop.SrcType.OrDefault() is not TypeNode.Fqn owner || !DownToProgressionFqns.Contains(owner.Name)
+        // The counter is Int32, so wider progressions keep their authored loop.
+        if (loop.SrcType.OrDefault() is not TypeNode.Fqn { Name: IntProgressionFqn } owner || selectStdlibType(owner) == null
             || loop.Src.OrDefault() is not BirCallStatic source
             || source.Method.OrDefault() != "downTo" || source.Args.OrDefault() is not { Length: 2 } args
             || source.Sig.OrDefault() is not { Length: 2 } sig
@@ -74,11 +75,11 @@ static partial class ForInLowering
         } };
     }
 
-    static BirForRange BuildForRange(BirForIn loop) => new() {
+    static BirForRange BuildForRange(BirForIn loop, TypeNode.Fqn selectedRange) => new() {
         Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
         Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null,
         Range = loop.Src.IsPresent ? loop.Src : OptionalField<IBirExpression>.Null,
-        RangeType = loop.SrcType.IsPresent ? loop.SrcType : OptionalField<TypeNode>.Null,
+        RangeType = selectedRange,
         Body = loop.Body.IsPresent ? loop.Body : OptionalField<IBirStatement[]>.Null,
     };
 

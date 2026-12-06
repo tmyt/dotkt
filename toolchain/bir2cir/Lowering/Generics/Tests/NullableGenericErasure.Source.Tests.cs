@@ -8,7 +8,7 @@ static partial class NullableGenericErasure
     {
         SourcePositionsSelfTest();
         SourceStampsSelfTest();
-        Console.WriteLine("[nullable generic erasure] typed self-test OK (positions, source facts, loop arguments, stamps)");
+        Console.WriteLine("[nullable generic erasure] typed self-test OK (positions, source facts, stamps)");
     }
 
     static void SourceRequire(bool condition, string message)

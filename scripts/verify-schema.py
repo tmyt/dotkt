@@ -40,7 +40,6 @@ TYPE_TAGS = {"fqn", "tv", "star", "projection", "fn", "nullable", "oblivious", "
 # change. `declaringType` is the shape's discriminator (no other document shape has it), which is what
 # catches a parallel member-identity spelling invented under some other key.
 MEMBER_REF_KEYS = {"memberRef", "baseCtorRef", "clrOverrideRef", "ctorRef", "addRef", "addRangeRef", "toArrayRef",
-                    "enumerableGetRef", "enumerableGetErasedRef", "currentRef", "currentErasedRef", "moveNextRef",
                     "combineRef", "removeRef", "compareExchangeRef", "hasValueRef", "valueRef", "invokeRef", "delegateCtorRef",
                     "fieldRef", "attributeCtorRef", "fromHandleRef"}
 
@@ -55,11 +54,6 @@ MEMBER_REF_KIND_BY_CARRIER = {
     "addRef": {"method"},
     "addRangeRef": {"method"},
     "toArrayRef": {"method"},
-    "enumerableGetRef": {"method"},
-    "enumerableGetErasedRef": {"method"},
-    "currentRef": {"method", "propertyAccessor"},
-    "currentErasedRef": {"method", "propertyAccessor"},
-    "moveNextRef": {"method"},
     "combineRef": {"method"},
     "removeRef": {"method"},
     "compareExchangeRef": {"method"},
@@ -76,8 +70,6 @@ MEMBER_REF_KIND_BY_CARRIER = {
 COLLECTION_TEMPLATE_REFS = {
     # A spread argument accumulates into a list and hands over its array: four members, same rule.
     "spreadConcat": ("ctorRef", "addRef", "addRangeRef", "toArrayRef"),
-    # An inlined `for` walks the enumerator protocol; both arms are named because which one the emitter can
-    # speak is a Reflection.Emit fact, not a choice about which member is meant.
 }
 
 # Other operation-local roles whose consumer emits an external operand. These live on the operation rather than

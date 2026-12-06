@@ -9,6 +9,9 @@ import Probe.StructuralEnumeration.CompetingGenericFaces
 import Probe.StructuralEnumeration.SharedIteratorSlot
 import Probe.StructuralEnumeration.DistinctIteratorSlot
 import Probe.StructuralEnumeration.RefLikePermittingSource
+import Probe.StructuralEnumeration.RawFirstEnumerable
+import Probe.StructuralEnumeration.ForeignRange
+import Probe.StructuralEnumeration.IForeignRange
 import explicitslotprobe.downTo as foreignDownTo
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -16,6 +19,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 import System.Collections.Generic.IEnumerable as TypedEnumerable
+import System.Text.StringBuilder
 import Probe.IAdder
 import Probe.BothIndependentFaces
 import Probe.IIndependentFace
@@ -179,6 +183,7 @@ fun main() {
     checkStructuralEnumeration()
     checkSuspendingEnumeration()
     checkProgressionIdentity()
+    checkCountedEndpoints()
     val both = BothIndependentFaces()
     val legacy: LegacyIndependentFace = both
     val generic: IIndependentFace<Int> = both
@@ -203,23 +208,38 @@ private suspend fun waitForEnumerationResume(value: Int) {
 
 private suspend fun sumAfterResume(input: TypedEnumerable<Int>): Int {
     var sum = 0
-    for (value in input) {
+    scan@ for (value in input) {
         waitForEnumerationResume(value)
+        if (value == 42) continue@scan
         sum += value
     }
     return sum
 }
 
 private fun checkSuspendingEnumeration() {
-    var finished: Int? = null
-    val body: suspend () -> Int = { sumAfterResume(StructuralSourceWithOtherFaces()) }
-    body.startCoroutine(object : Continuation<Int> {
-        override val context = EmptyCoroutineContext
-        override fun resumeWith(result: Result<Int>) { finished = result.getOrThrow() }
-    })
-    check(finished == null && supplied == -1)
-    checkNotNull(parked).resume(Unit)
-    check(finished == -1)
+    fun checkResumesAt(points: List<Int>, expected: Int, body: suspend () -> Int) {
+        var finished: Int? = null
+        body.startCoroutine(object : Continuation<Int> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<Int>) { finished = result.getOrThrow() }
+        })
+        for (point in points) {
+            check(finished == null && supplied == point)
+            val continuation = checkNotNull(parked)
+            parked = null
+            continuation.resume(Unit)
+        }
+        check(parked == null && finished == expected)
+    }
+    checkResumesAt(listOf(42, 43), 43) { sumAfterResume(RawFirstEnumerable()) }
+    checkResumesAt(listOf(Int.MIN_VALUE), 1) {
+        var count = 0
+        for (value in Int.MIN_VALUE downTo Int.MIN_VALUE) {
+            if (++count == 2) break
+            waitForEnumerationResume(value)
+        }
+        count
+    }
 }
 
 private fun checkProgressionIdentity() {
@@ -229,6 +249,35 @@ private fun checkProgressionIdentity() {
     val standard = mutableListOf<Int>()
     for (value in 5 downTo 1) standard.add(value)
     check(standard == listOf(5, 4, 3, 2, 1))
+}
+
+private fun checkCountedEndpoints() {
+    var count = 0
+    descending@ for (value in Int.MIN_VALUE downTo Int.MIN_VALUE) {
+        if (++count == 2) break
+        check(value == Int.MIN_VALUE)
+        continue@descending
+    }
+    check(count == 1)
+    count = 0
+    for (value in Int.MAX_VALUE..Int.MAX_VALUE) {
+        if (++count == 2) break
+        check(value == Int.MAX_VALUE)
+    }
+    check(count == 1)
+}
+
+private operator fun StringBuilder.iterator(): Iterator<Int> = listOf(1, 2).iterator()
+private operator fun IForeignRange.iterator(): Iterator<Int> = listOf(42).iterator()
+
+private fun interface IteratorScan {
+    fun run(): Any?
+}
+
+private fun <T> makeScan(source: TypedEnumerable<T>): IteratorScan = IteratorScan {
+    var result: Any? = null
+    for (value in source) result = value
+    result
 }
 
 private class LocalIterationValue(val number: Int)
@@ -277,4 +326,19 @@ private fun checkStructuralEnumeration() {
     val constructed = ConstructedStructuralSource<Int, String>("selected base slot")
     val exact = constructed.iterator()
     check(exact.next() == "selected base slot" && !exact.hasNext())
+
+    val rawFirst = RawFirstEnumerable()
+    var rawFirstSum = 0
+    for (value in rawFirst) rawFirstSum += value
+    check(rawFirstSum == 85 && rawFirst.iterator().next() == 42)
+    check(makeScan(CompetingGenericFaces(42)).run() == 42)
+
+    val authored = StringBuilder()
+    var authoredSum = 0
+    for (value in authored) authoredSum += value
+    check(authoredSum == 3 && authored.iterator().next() == 1)
+
+    var foreignRangeSum = 0
+    for (value in ForeignRange.Create()) foreignRangeSum += value
+    check(foreignRangeSum == 42)
 }

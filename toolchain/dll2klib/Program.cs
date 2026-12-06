@@ -4016,11 +4016,12 @@ internal sealed partial class AssemblyScanner : IDisposable
                 names,
                 signatures,
                 [],
-                out var element, out var selection, scanExternal: false) &&
+                out var element, out var selection, scanExternal: false,
+                allowRawCore: IsCoreCollectionInterface(application.Definition, "System.Collections", "IEnumerable")) &&
             (rawEnumerable == null || !IsInOwnerCoreLibrary(handle, rawEnumerable) ||
              !(TryInheritedEnumerableElement() || TryEnumerableElement(signatures.NamedType("System.Collections.IEnumerable"),
                 new(rawEnumerable), IteratorOwner(rawEnumerable, null), names, signatures, [],
-                out element, out selection, scanExternal: true))))
+                out element, out selection, scanExternal: true, allowRawCore: true))))
             return;
 
         bool TryInheritedEnumerableElement()
@@ -4113,7 +4114,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         HashSet<(MetadataReader, TypeDefinitionHandle)> visited,
         out KType elementType,
         out NativeIteratorProtocol? selection,
-        bool scanExternal)
+        bool scanExternal,
+        bool allowRawCore = false)
     {
         elementType = null!;
         selection = null;
@@ -4122,7 +4124,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         // Do not publish a bare iterator member that a later pass must
         // interpret using the receiver's CLR interfaces.
         var genericFace = IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerable`1");
-        var coreFace = genericFace || IsCoreCollectionInterface(protocol.Definition, "System.Collections", "IEnumerable");
+        var rawFace = IsCoreCollectionInterface(protocol.Definition, "System.Collections", "IEnumerable");
+        // The raw core face is either the type being projected or the last
+        // fallback, never a competing inherited candidate. InterfaceImpl order
+        // must not hide a typed or structural iterator behind it.
+        if (rawFace && !allowRawCore) return false;
+        var coreFace = genericFace || rawFace;
         var (reader, handle, path) = protocol.Definition;
         if ((!scanExternal && !coreFace && path != _definitionPath) || !visited.Add((reader, handle)))
             return false;

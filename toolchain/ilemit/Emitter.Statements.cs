@@ -218,6 +218,12 @@ sealed partial class Emitter
                 }
                 foreach (var b in s.Body) EmitStmt(b);
                 _il.MarkLabel(cont);
+                if (CountedLoopStep.Guard(s.Step, s.Cmp) is { } guard)
+                {
+                    _il.Emit(OpCodes.Ldloc, local);
+                    _il.Emit(OpCodes.Ldc_I4, guard.LastSafe);
+                    _il.Emit(guard.Increasing ? OpCodes.Bgt : OpCodes.Blt, end);
+                }
                 _il.Emit(OpCodes.Ldloc, local);
                 _il.Emit(OpCodes.Ldc_I4, s.Step);
                 _il.Emit(OpCodes.Add); _il.Emit(OpCodes.Stloc, local);

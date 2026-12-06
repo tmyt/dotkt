@@ -29,6 +29,12 @@ public sealed class CompetingGenericFaces<T>(T value) : IEnumerable<T>
     IEnumerator IEnumerable.GetEnumerator() => new[] { "raw" }.GetEnumerator();
 }
 
+public sealed class RawFirstEnumerable : IEnumerable, IEnumerable<int>
+{
+    IEnumerator IEnumerable.GetEnumerator() => new[] { -2 }.GetEnumerator();
+    IEnumerator<int> IEnumerable<int>.GetEnumerator() => ((IEnumerable<int>)new[] { 42, 43 }).GetEnumerator();
+}
+
 public class SharedIteratorSlot : IEnumerable<string>
 {
     public IEnumerator<string> GetEnumerator() => ((IEnumerable<string>)new[] { "native" }).GetEnumerator();

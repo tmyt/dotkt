@@ -736,6 +736,8 @@ Control flow: the structured `for*` family and the CFG `label`/`brIf`/`goto` whi
 Every executable CIR `break`, `continue`, `goto`, and `brIf` states a mandatory Boolean `leave` fact.
 Structured loops and their `break`/`continue` edges carry the same exact integer `loopId`; bir2cir consumes
 Kotlin lexical loop labels into this identity, and ilemit binds only its physical continue/break anchors.
+The fixed-step `for` uses an Int32 counter and exits if the next step would overflow that counter.
+Its `continue` edge runs the same guarded increment as a body that completes normally.
 `bir2cir` assigns each destination its exact try-body/catch/finally region path after all physical operand
 normalization; an edge leaving that path uses `leave:true`, and one staying in the same region uses `false`.
 `ilemit` consumes this fact mechanically, including expanding conditional leave into an inverted branch over

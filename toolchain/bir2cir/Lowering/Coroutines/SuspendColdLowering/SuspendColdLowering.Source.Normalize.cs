@@ -89,7 +89,10 @@ static partial class SuspendColdLowering
                     $"suspend-lowering: counted for in '{(_ownerClass ?? _fileClass)}.{_name}' carries no integer step.");
                 output.Add(Var(variable, IntTn, counted.From.OrDefault())); output.Add(Label(start));
                 output.Add(BrIf(Bin(comparison, Local(variable), counted.To.OrDefault()), false, end)); output.AddRange(body);
-                output.Add(Label(cont)); output.Add(SetLocal(variable, Bin("+", Local(variable), IntConst(counted.Step.Value))));
+                output.Add(Label(cont));
+                if (CountedLoopStep.Guard(counted.Step.Value, comparison) is { } guard)
+                    output.Add(BrIf(Bin(guard.Increasing ? ">" : "<", Local(variable), IntConst(guard.LastSafe)), true, end));
+                output.Add(SetLocal(variable, Bin("+", Local(variable), IntConst(counted.Step.Value))));
                 output.Add(Goto(start)); output.Add(Label(end)); return;
             }
             var array = (BirForArray)node;

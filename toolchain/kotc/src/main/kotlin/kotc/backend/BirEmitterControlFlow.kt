@@ -174,15 +174,9 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 	// loop-variable element type off the array operand's (now faithful) type.
 	if (source != null && isArrayType(source.type))
 		return BirForArray(whileLoop.label, localSlotName(loopVar), expr(source), body)
-	// NON-array for-loops: kotc no longer classifies the source at all — whether it is a counted RANGE, an
-	// `a downTo b` counter, a stdlib collection, a `kotlin.sequences.Sequence`, or a dll2klib-projected .NET
-	// enumerable are each a `kotlin.ranges.*`/`kotlin.collections.*` FQN, a `downTo` operator identity, or a
-	// .NET-type / `@Clr` resolution against the reference assemblies — a Kotlin<->CLR relation that belongs in
-	// bir2cir. kotc emits ONE faithful `forIn` for EVERY non-array source: the FAITHFUL source + its runtime type
-	// token (`srcType`) + the element type (`elem`, a pure Kotlin loop-var fact) + the loop body, plus the
-	// `fallback` = the frontend-provided FIR-desugared iterator-protocol block.
-	// bir2cir may replace a counted range or a proven native iterator
-	// protocol. Otherwise the resolved Kotlin iterator block is retained.
+	// Non-array loops carry the source candidate, its type, the loop body,
+	// and the frontend's resolved iterator protocol. bir2cir may replace the
+	// loop only when it can prove the counted range or native iterator path.
 	//
 	// The frontend resolved the result of next(). The source object's own
 	// generic arguments need not describe that result.
