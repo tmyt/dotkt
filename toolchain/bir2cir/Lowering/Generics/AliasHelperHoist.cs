@@ -14,25 +14,16 @@ static partial class AliasHelperHoist
         objectSlot && IsNativeArrayOwner(owner);
 
     static TypeNode RemapTypeVariables(TypeNode type, IReadOnlyDictionary<(string Scope, int Index), int> frame) =>
-        RewriteType(type, variable => frame.TryGetValue((variable.Scope, variable.I), out var index)
-            ? new TypeNode.Tv("method", index) : variable);
+        TypedExecutableFrames.RewriteType(type, variable => frame.TryGetValue((variable.Scope, variable.I), out var index)
+            ? new TypeNode.Tv("method", index) : null);
 
-    static TypeNode RewriteType(TypeNode type, Func<TypeNode.Tv, TypeNode> rewrite) => type switch {
-        TypeNode.Tv variable => rewrite(variable),
-        TypeNode.Fqn value => new TypeNode.Fqn(value.Name, value.Args?.Select(argument => RewriteType(argument, rewrite)).ToArray()),
-        TypeNode.Projection value => new TypeNode.Projection(value.Variance, RewriteType(value.Of, rewrite)),
-        TypeNode.Nullable value => new TypeNode.Nullable(RewriteType(value.Of, rewrite)),
-        TypeNode.Oblivious value => new TypeNode.Oblivious(RewriteType(value.Of, rewrite)),
-        TypeNode.Array value => new TypeNode.Array(RewriteType(value.Elem, rewrite)),
-        TypeNode.ByRef value => new TypeNode.ByRef(RewriteType(value.Of, rewrite)),
-        TypeNode.Ptr value => new TypeNode.Ptr(RewriteType(value.Of, rewrite)),
-        TypeNode.Mod value => new TypeNode.Mod(value.Req, RewriteType(value.M, rewrite), RewriteType(value.Of, rewrite)),
-        TypeNode.Fn value => new TypeNode.Fn(value.Suspend, RewriteType(value.Ret, rewrite),
-            value.Params.Select(parameter => RewriteType(parameter, rewrite)).ToArray(),
-            value.Recv == null ? null : RewriteType(value.Recv, rewrite), value.Clr,
-            value.Ctx?.Select(parameter => RewriteType(parameter, rewrite)).ToArray()),
-        _ => type,
-    };
+    // The hoisted declaration and its call descriptor use the same lexical move.
+    internal static TypeNode RebindRule3Type(TypeNode type, int ownerArity) =>
+        TypedExecutableFrames.RewriteType(type, variable => variable.Scope switch {
+            "type" => new TypeNode.Tv("method", variable.I),
+            "method" => new TypeNode.Tv("method", ownerArity + variable.I),
+            _ => null,
+        });
 
     // Source frame roles, not arity or names, identify each ordinary/storage
     // counterpart. The declaration and the Rule-3 call descriptor use one rule.

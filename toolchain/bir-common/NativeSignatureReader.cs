@@ -187,9 +187,16 @@ public sealed class NativeSignatureReader
     }
     public sealed record Signature(TypeNode Return, TypeNode[] Parameters);
     public static MethodSignature<TypeNode> Declaration(MetadataReader reader, EntityHandle method) =>
+        ReadDeclaration(reader, method, new Provider<TypeNode>(NodeFactory.Instance));
+
+    public static MethodSignature<ScopedType> DeclarationWithIdentity(MetadataReader reader, EntityHandle method,
+        ScopedType[] arguments, Func<string, string, Type?> nominal, Func<string, Type?> core) =>
+        ReadDeclaration(reader, method, new Provider<ScopedType>(new ScopedFactory(nominal, core), arguments));
+
+    static MethodSignature<T> ReadDeclaration<T>(MetadataReader reader, EntityHandle method, Provider<T> provider) =>
         method.Kind == HandleKind.MethodDefinition
-            ? reader.GetMethodDefinition((MethodDefinitionHandle)method).DecodeSignature(new Provider<TypeNode>(NodeFactory.Instance), reader)
-            : reader.GetMemberReference((MemberReferenceHandle)method).DecodeMethodSignature(new Provider<TypeNode>(NodeFactory.Instance), reader);
+            ? reader.GetMethodDefinition((MethodDefinitionHandle)method).DecodeSignature(provider, reader)
+            : reader.GetMemberReference((MemberReferenceHandle)method).DecodeMethodSignature(provider, reader);
     readonly Dictionary<(string Path, Guid Mvid, int Token), Signature> _methods = new();
     readonly Dictionary<(string Path, Guid Mvid, int Token), TypeNode> _fields = new();
 

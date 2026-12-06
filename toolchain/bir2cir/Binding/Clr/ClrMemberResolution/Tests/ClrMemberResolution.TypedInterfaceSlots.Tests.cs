@@ -31,10 +31,7 @@ static partial class ClrMemberResolution
         var implementation = new BirFunctionDeclaration { Name = "implementation", Params = Array.Empty<BirParameter>(), Ret = text,
             ClrInterfaceImpls = new[] { getter, (BirMethodImpl)getter.DeepClone(), generic } };
         var cls = new BirClassDefinition { Name = "Fixture.Class", Kind = "class", Methods = new[] { implementation } };
-        var prebound = new BirClassDefinition { Name = "Fixture.Prebound", Kind = "class", InterfaceSlotRefs = OptionalField<BirInterfaceSlotSet[]>.Null,
-            Methods = new[] { new BirFunctionDeclaration { Name = "prebound", ClrInterfaceImpls = new[] {
-                (BirMethodImpl)getter.DeepClone(), (BirMethodImpl)getter.DeepClone() } } } };
-        var first = new BirFileDeclaration { FileClass = "Implementation", Types = new IBirTypeDeclaration[] { cls, prebound } };
+        var first = new BirFileDeclaration { FileClass = "Implementation", Types = new IBirTypeDeclaration[] { cls } };
         var second = new BirFileDeclaration { FileClass = "Declaration", Types = new IBirTypeDeclaration[] { iface } };
         var roots = new[] { first, second };
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
@@ -43,9 +40,8 @@ static partial class ClrMemberResolution
             || implementation.ClrInterfaceImpls.Value.Length != 2 || getter.Member.Value != "get_Value" || getter.Ret.Value != text
             || !ReferenceEquals(implementation.ClrInterfaceImpls.Value[1], generic) || generic.Ret.Value != text
             || generic.Params.Value[0] != new TypeNode.Tv("method", 0)
-            || cls.InterfaceSlotRefs.IsPresent || !prebound.InterfaceSlotRefs.IsNull
-            || prebound.Methods.Value[0].ClrInterfaceImpls.Value.Length != 2)
-            throw new InvalidOperationException("Typed local interface slots lost exact physical names, generic frames, bridge exclusions, deduplication or marker presence");
+            || getter.MemberRef.IsPresent || generic.MemberRef.IsPresent)
+            throw new InvalidOperationException("Typed local interface slots lost exact physical names, generic frames, bridge exclusions or deduplication");
         var stable = first.DeepClone();
         ResolveInterfaceSlots(null, roots, refs);
         if (!first.StructurallyEquals(stable)) throw new InvalidOperationException("Final typed local interface resolution was not stable");
@@ -65,12 +61,12 @@ static partial class ClrMemberResolution
             || native.SameNativeDeclaration(new TypeNode.Fqn("System.Action", [text, text]), exactAction))
             throw new InvalidOperationException("Native slot ownership lost the selected TypeDef or confused same-named declarations of different arities");
         ResolveInterfaceSlots(null, new[] { externalRoot }, native);
-        var set = externalClass.InterfaceSlotRefs.Value.Single();
-        var slot = set.Slots.Value.Single();
+        var slot = external.MemberRef.Value;
         if (!ReferenceEquals(externalMethod.ClrInterfaceImpls.Value.Single(), external)
             || slot.Name.Value != "GetEnumerator" || !slot.ParameterTypes.HasValue || slot.ParameterTypes.Value.Length != 0
             || slot.DeclaringType.Value is not TypeNode.Fqn { Args.Length: 1 } declaration
-            || declaration.Args[0] != text || string.IsNullOrEmpty(set.Assembly.Value)
+            || declaration.Args[0] != text || string.IsNullOrEmpty(slot.Assembly.Value)
+            || external.Owner.Value != (declaration with { Assembly = slot.Assembly.Value })
             || external.Ret.Value is not TypeNode.Fqn { Args.Length: 1 } result || result.Args[0] != text)
             throw new InvalidOperationException("Typed external interface slots lost exact selected references or constructed declaring frames");
         Console.WriteLine("[typed interface slots] self-test OK (cross-file local frames, physical accessors, exclusions, external metadata, deduplication)");
@@ -109,12 +105,12 @@ static partial class ClrMemberResolution
                 Methods = new[] { new BirFunctionDeclaration { Name = "body",
                     ClrInterfaceImpls = inheritedFirst ? new[] { inheritedSlot, directSlot } : new[] { directSlot, inheritedSlot } } } };
             ResolveInterfaceSlots(null, [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { implementation } }], refs);
-            var set = implementation.InterfaceSlotRefs.Value.Single();
             var linkedArgument = argument with { Assembly = typeof(MetadataBase).Assembly.GetName().Name };
             var expected = directOwner with { Args = [linkedArgument] };
-            if (set.Owner.Value != (expected with { Assembly = linkedArgument.Assembly })
-                || set.Slots.Value.Length != 2 || set.Slots.Value.Any(slot => slot.DeclaringType.Value != expected)
-                || directSlot.Owner.Value != set.Owner.Value || inheritedSlot.Owner.Value != set.Owner.Value)
+            var exactOwner = expected with { Assembly = linkedArgument.Assembly };
+            if (directSlot.Owner.Value != exactOwner || inheritedSlot.Owner.Value != exactOwner
+                || directSlot.MemberRef.Value.DeclaringType.Value != expected || inheritedSlot.MemberRef.Value.DeclaringType.Value != expected
+                || directSlot.MemberRef.Value.Name.Value != "Ping" || inheritedSlot.MemberRef.Value.Name.Value != "Put")
                 throw new InvalidOperationException("Direct and inherited slots did not emit one scoped constructed owner");
         }
         var raw = new TypeNode.Fqn(typeof(IComparable).FullName);

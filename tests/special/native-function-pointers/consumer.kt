@@ -1,6 +1,7 @@
 import NativePointers.Api
 import NativePointers.GenericApi
 import NativePointers.CallbackBase
+import NativePointers.ICdeclSlot
 import NativePointers.NullableApi
 import NativePointers.AnnotatedApi
 import kotlin.clr.ClrFunctionPointer
@@ -44,6 +45,12 @@ class CallbackOverride : CallbackBase() {
     override val Callback: ClrFunctionPointer<Managed, (Int) -> Int> get() = Api.Get()
 }
 
+private interface CdeclDefault : ICdeclSlot {
+    @kotlin.clr.ClrName("ExplicitCdeclEcho")
+    override fun Echo(value: ClrFunctionPointer<Cdecl, (Int) -> Int>): ClrFunctionPointer<Cdecl, (Int) -> Int> = value
+}
+private class CdeclSlot : CdeclDefault
+
 fun <T, U> generic(api: GenericApi<T>, p: ClrFunctionPointer<Managed, (T, U) -> U>): ClrFunctionPointer<Managed, (T, U) -> U> =
     api.Echo<U>(p)
 
@@ -64,6 +71,7 @@ private fun applyCaptured(key: NativePointers.Capture<out System.IO.Stream>) {
 
 fun main() {
     applyCaptured(NativePointers.Capture<System.IO.MemoryStream>())
+    check(Api.CallCdeclSlot(CdeclSlot()) == 42)
     val pointer = managed(Api.Get())
     Api.Value = pointer
     Api.Property = Api.Value

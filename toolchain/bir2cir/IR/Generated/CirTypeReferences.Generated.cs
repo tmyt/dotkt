@@ -109,9 +109,6 @@ sealed partial class CirTypeReferences
         if (value.Attrs.HasValue)
             foreach (var item0 in value.Attrs.Value)
                 Visit_cirAttributeApplication(item0);
-        if (value.InterfaceSlotRefs.HasValue)
-            foreach (var item0 in value.InterfaceSlotRefs.Value)
-                Visit_cirInterfaceSlotSet(item0);
         if (value.ClrEvents.HasValue)
             foreach (var item0 in value.ClrEvents.Value)
                 Visit_cirEvent(item0);
@@ -260,13 +257,6 @@ sealed partial class CirTypeReferences
                 Visit_cirAttributeApplication(item0);
         if (includeBodies && value.PreStmts.HasValue)
             Visit_cirStatementList(value.PreStmts.Value);
-    }
-
-    void Visit_cirInterfaceSlotSet(CirInterfaceSlotSet value)
-    {
-        VisitType(value.Owner);
-        foreach (var item0 in value.Slots)
-            Visit_memberRef(item0);
     }
 
     void Visit_cirEvent(CirEvent value)

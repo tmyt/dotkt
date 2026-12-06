@@ -70,7 +70,7 @@ class InheritMyApp : Base() {
 fun genimViaIface(c: IConv): String = c.Convert<String>("hello")
 
 // The implementation side is the important half of the generic-interface case: ilemit must wire the generic
-// MethodImpl from bir2cir's exact interfaceSlotRefs, not enumerate the external interface and select by name.
+// MethodImpl from the exact reference on its descriptor, not enumerate the external interface and select by name.
 private class KotlinConv : LocalConv {
     override fun <U> Convert(o: Any?): U = o as U
 }

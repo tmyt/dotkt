@@ -6,8 +6,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
+- Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).
 - Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).
+- Validate nullable CLR override positions on their actual inherited slots, regardless of interface order (#2279).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
 - Imported CLR annotations accept Kotlin class literals in fixed and named `System.Type` operands, including typed marshalling metadata (#2198).
 - Preserve the selected CLR type when another referenced assembly defines an inaccessible namesake (#2243).
@@ -19,16 +21,21 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 - Consolidate Kotlin-only callable facts into one metadata record without changing the CLR signature or Kotlin import surface (#2223).
 - Keep Kotlin callable identities distinct when independently built DLLs contain same-shaped internal declarations.
+- Preserve the selected callable when inline and default payloads move generated helpers across DLLs (#2288).
+- Keep lifted callable IDs distinct when independently built DLLs contain the same source file and lambda names (#2289).
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
+- CLR-alias helper moves preserve the selected declaration when another helper has the same name (#2286).
 - Preserve the generic representation of each selected Kotlin type when referenced DLLs contain same-named types (#2250).
 - Validate nullable generic CLR override slots against the selected assembly when inherited types share a name (#2278).
+- Preserve the selected declaring assembly in CLR-alias helper signatures and their calls (#2284).
 - Reuse the CLR backing-field annotations of companion extensions instead of storing their values twice (#2189).
 - Preserve retained Kotlin declaration annotations across DLL imports, including deprecation, opt-in, DSL markers, and annotations used by compiler plugins; emit representable CLR attributes at their actual sites (#2176).
 - CLR types with a declared default indexed property use that property for Kotlin bracket access; other indexed properties retain their named CLR accessors (#2178).
 - Preserve read-only top-level `@ClrField` properties across DLLs (#2184).
 - Preserve context function types returned by suspend declarations across DLLs (#2219).
 - Close Kotlin slot types with their declared interface arguments when importing explicit CLR implementations (#2218).
+- Preserve the selected CLR interface MethodImpl when referenced assemblies contain interfaces with the same name (#2274).
 
 ## 0.9.37 (2026-12-02)
 
