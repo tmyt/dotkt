@@ -5033,19 +5033,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         physicalMethodName = null;
         isVirtual = false;
-        if (!TryKotlinPropertyAccessorBinding(ownerFqn, propertyName, accessorKind, paramCount,
+        if (!TryKotlinPropertyAccessorBinding(new TypeNode.Fqn(ownerFqn), propertyName, accessorKind, paramCount,
             methodArity, accessorSignature, ownerTypeArguments, out var selected)) return false;
         physicalMethodName = selected.Name;
         isVirtual = selected.IsVirtual;
         return true;
     }
 
-    internal bool TryKotlinPropertyAccessorBinding(string ownerFqn, string propertyName, string accessorKind, int paramCount,
+    internal bool TryKotlinPropertyAccessorBinding(TypeNode.Fqn owner, string propertyName, string accessorKind, int paramCount,
         int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
         out MemberBinding selected)
     {
         selected = null;
-        if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
+        if (!TryMembersByBirOwner(owner, out var list)) return false;
         var declarations = list.Where(member => member.SourcePropertyName == propertyName
                 && !member.IsPropertyBridge && member.AccessorKind == accessorKind && member.ParamCount == paramCount
                 && member.MethodArity == methodArity)

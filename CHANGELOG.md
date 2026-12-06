@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
+- Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).
 - Validate nullable CLR override positions on their actual inherited slots, regardless of interface order (#2279).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
