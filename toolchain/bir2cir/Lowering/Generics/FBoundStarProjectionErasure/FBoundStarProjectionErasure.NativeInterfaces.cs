@@ -15,7 +15,7 @@ static partial class FBoundStarProjectionErasure
         if (mappings.Count == 0) return;
         TypeNode Map(TypeNode t) => CapturedGenericInvocation.Map(t, tv =>
             tv.Scope == "type" && mappings.TryGetValue(tv.I, out var value) ? value : tv);
-        bool Native(TypeNode t) => t is TypeNode.Fqn { Args.Length: > 0 } f && !refs.HasDotKtOwner(f.Name) && refs.IsInterfaceType(f);
+        bool Native(TypeNode t) => t is TypeNode.Fqn { Args.Length: > 0 } f && refs.UsesNativeInterfaceSlots(f);
         TypeNode Interface(TypeNode t)
         {
             if (!Native(t) || t is not TypeNode.Fqn face) return t;
