@@ -48,24 +48,32 @@ static partial class NullableRepresentationDemand
         IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null)
     {
         var localBindings = BindLocalFunctions(roots);
-        var owners = new List<SourceOwnerDemand>();
-        foreach (var view in NullableRepresentationViews.Owners(roots))
-        {
-            var methods = view.Methods.OrEmpty().Select(method => new SourceMethodDemand(new MethodView(method), new(), new()))
-                .Concat(view.Inherited.Select(method => new SourceMethodDemand(method, new(), new()))).ToList();
-            void DiscoverLocals(BirGraphValue node, bool ownRoot = false)
-            {
-                if (node is BirAttribute or IBirExecutablePayload) return;
-                if (node is BirLocalFunction { Decl.HasValue: true } local)
-                    methods.Add(new SourceMethodDemand(new MethodView(local.Decl.Value), new(), new(), IsLocal: true));
-                node.VisitChildren(child => {
-                    if (!ownRoot || child is not (IBirTypeDeclaration or BirRefTypeDeclaration)) DiscoverLocals(child);
-                });
-            }
-            DiscoverLocals(view.Node, ownRoot: true);
-            owners.Add(new SourceOwnerDemand(view, new(), new(), methods));
-        }
+        var owners = NullableRepresentationViews.Owners(roots)
+            .Select(view => new SourceOwnerDemand(view, new(), new(), [])).ToList();
         var declarations = owners.Where(owner => owner.IsTypeDeclaration).ToDictionary(owner => owner.View.Name, StringComparer.Ordinal);
+        // A file's method array can carry a lift belonging to a Kotlin
+        // type. Read its stated lexical frame without moving the method.
+        SourceOwnerDemand LexicalOwner(SourceOwnerDemand container, BirFunctionDeclaration method) =>
+            container.Declaration is BirFileDeclaration && method.SemanticOwner.OrDefault() is string semantic
+            && semantic != container.View.Name && declarations.TryGetValue(semantic, out var target) ? target : container;
+        void DiscoverLocals(BirGraphValue node, SourceOwnerDemand owner)
+        {
+            if (node is BirAttribute or IBirExecutablePayload) return;
+            if (node is BirLocalFunction { Decl.HasValue: true } local)
+                owner.Methods.Add(new SourceMethodDemand(new MethodView(local.Decl.Value), new(), new(), IsLocal: true));
+            node.VisitChildren(child => DiscoverLocals(child, owner));
+        }
+        foreach (var owner in owners)
+        {
+            foreach (var method in owner.View.Methods.OrEmpty())
+                LexicalOwner(owner, method).Methods.Add(new SourceMethodDemand(new MethodView(method), new(), new()));
+            owner.Methods.AddRange(owner.View.Inherited.Select(method => new SourceMethodDemand(method, new(), new())));
+        }
+        foreach (var owner in owners)
+            owner.View.Node.VisitChildren(child => {
+                if (child is not (IBirTypeDeclaration or BirRefTypeDeclaration))
+                    DiscoverLocals(child, child is BirFunctionDeclaration method ? LexicalOwner(owner, method) : owner);
+            });
         // A native interface has one physical argument for this source variable.
         // Publish the joint storage demand on the implementing declaration so an
         // open construction can forward it even when the caller has no value operand.

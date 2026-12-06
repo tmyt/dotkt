@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Lower nested lambdas using the generic instance owner where their generated methods are declared (#2316).
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
 - Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).
 - Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
