@@ -4003,22 +4003,22 @@ internal sealed partial class AssemblyScanner : IDisposable
                     TypeParameter = _md.GetGenericParameter(parameter).Index,
                 },
             });
+        var application = new ResolvedTypeApplication(new(_md, handle, _definitionPath));
         if (!TryEnumerableElement(
                 self,
-                new(_md, handle, _definitionPath),
+                application,
                 names,
                 signatures,
                 [],
                 out var element, scanExternal: false) &&
             (rawEnumerable == null || !IsInOwnerCoreLibrary(handle, rawEnumerable) ||
              !(TryInheritedEnumerableElement() || TryEnumerableElement(signatures.NamedType("System.Collections.IEnumerable"),
-                rawEnumerable, names, signatures, [], out element, scanExternal: true))))
+                new(rawEnumerable), names, signatures, [], out element, scanExternal: true))))
             return;
 
         bool TryInheritedEnumerableElement()
         {
-            if (def.BaseType.IsNil || !_publicTypeCatalog.TryResolveDefinition(_md, def.BaseType, out var parent,
-                    _definitionPath, exactAssemblyIdentity: true))
+            if (def.BaseType.IsNil || _publicTypeCatalog.ResolveExactApplication(application, def.BaseType) is not { } parent)
                 return false;
             var context = new GenericContext(handle, default, def.GetGenericParameters().ToDictionary(h => h, h => _md.GetGenericParameter(h).Index));
             var baseType = signatures.DecodeEntity(def.BaseType, context, platform: false);
@@ -4068,7 +4068,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private bool TryEnumerableElement(
         KType enumerableType,
-        ResolvedTypeDefinition protocol,
+        ResolvedTypeApplication protocol,
         NameTable names,
         SignatureDecoder signatures,
         HashSet<(MetadataReader, TypeDefinitionHandle)> visited,
@@ -4080,12 +4080,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         // namesake must satisfy the ordinary structural protocol instead.
         if (enumerableType.Argument.Count == 1 &&
             enumerableType.Argument[0].Type is { } protocolElement &&
-            IsCoreCollectionInterface(protocol, "System.Collections.Generic", "IEnumerable`1"))
+            IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerable`1"))
         {
             elementType = protocolElement.Clone();
             return true;
         }
-        var (reader, handle, path) = protocol;
+        var (reader, handle, path) = protocol.Definition;
         if ((!scanExternal && path != _definitionPath) || !visited.Add((reader, handle)))
             return false;
         if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
@@ -4107,8 +4107,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (signature.ParameterTypes.Length != 0) continue;
             var concreteEnumerator = SubstituteTypeParameters(
                 signature.ReturnType, enumerableType.Argument);
-            if (_publicTypeCatalog.TryResolveMethodReturnDefinition(reader, methodHandle, out var resolved,
-                    path, exactAssemblyIdentity: true) &&
+            if (_publicTypeCatalog.ResolveExactMethodReturn(protocol, methodHandle) is { } resolved &&
                 TryEnumeratorElement(concreteEnumerator, resolved, names, signatures, out elementType, scanExternal))
                 return true;
         }
@@ -4121,17 +4120,17 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             var super = signatures.DecodeEntity(superHandle, context, platform: false);
             super = SubstituteTypeParameters(super, enumerableType.Argument);
-            if (_publicTypeCatalog.TryResolveDefinition(reader, superHandle, out var resolved, path,
-                    exactAssemblyIdentity: true) &&
+            if (_publicTypeCatalog.ResolveExactApplication(protocol, superHandle) is { } resolved &&
                 TryEnumerableElement(super, resolved, names, signatures, visited, out elementType, scanExternal))
                 return true;
         }
+        visited.Remove((reader, handle));
         return false;
     }
 
     private bool TryEnumeratorElement(
         KType enumeratorType,
-        ResolvedTypeDefinition protocol,
+        ResolvedTypeApplication protocol,
         NameTable names,
         SignatureDecoder signatures,
         out KType elementType,
@@ -4140,12 +4139,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         elementType = null!;
         if (enumeratorType.Argument.Count == 1 &&
             enumeratorType.Argument[0].Type is { } protocolElement &&
-            IsCoreCollectionInterface(protocol, "System.Collections.Generic", "IEnumerator`1"))
+            IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerator`1"))
         {
             elementType = protocolElement.Clone();
             return true;
         }
-        var (reader, handle, path) = protocol;
+        var (reader, handle, path) = protocol.Definition;
         if (!scanExternal && path != _definitionPath) return false;
         if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
         var definition = reader.GetTypeDefinition(handle);
@@ -4157,7 +4156,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             var method = reader.GetMethodDefinition(methodHandle);
             if (reader.GetString(method.Name) != "MoveNext" ||
                 !IsPublicOrProtected(method.Attributes) ||
-                (method.Attributes & MethodAttributes.Static) != 0)
+                (method.Attributes & MethodAttributes.Static) != 0 ||
+                method.GetGenericParameters().Count != 0)
                 return false;
             var signature = method.DecodeProjectedSignature(
                 signatures, context with { Method = methodHandle });

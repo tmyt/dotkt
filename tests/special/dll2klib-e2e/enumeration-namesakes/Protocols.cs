@@ -1,7 +1,16 @@
+namespace System.Collections
+{
+    public interface IEnumerable { int ReadLegacy(); }
+}
+
 namespace System.Collections.Generic
 {
     public interface IEnumerable<T> { T Read(); }
-    public interface IEnumerator<T> { T Read(); }
+    public interface IEnumerator<T>
+    {
+        T Current { get; }
+        bool MoveNext<U>();
+    }
 }
 
 namespace Probe
@@ -21,4 +30,11 @@ namespace Probe
     {
         public StructuralEnumerator GetEnumerator() => new StructuralEnumerator();
     }
+
+    public class GenericSource<T> where T : new()
+    {
+        public T GetEnumerator() => new T();
+    }
+
+    public sealed class ClosedSource : GenericSource<StructuralEnumerator> { }
 }
