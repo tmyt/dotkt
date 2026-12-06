@@ -92,7 +92,8 @@ round-trip, wide-delegate, and packaged-SDK scenarios. Test entry points live be
   `docs/dotkt-semantics.md` §6/§10)
 
 Kotlin coroutines run on .NET: `suspend` functions can call across assemblies, Kotlin can
-use `.await()` on .NET tasks, and C# can await Kotlin `suspend` functions through their
+use `.await()` on [.NET awaitables](docs/coroutine-abi.md#awaiting-net-awaitables-from-kotlin),
+and C# can await Kotlin `suspend` functions through their
 Task-based bridges. For `launch`, `async`, Flow, and channels, use the separate
 [`dotktx.coroutines` library](docs/user/supported-features.md#external-kotlinx-libraries).
 
