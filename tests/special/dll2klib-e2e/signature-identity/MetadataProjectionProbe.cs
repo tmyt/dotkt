@@ -92,9 +92,9 @@ internal static class MetadataProjectionProbe
                 default, md.GetOrAddBlob(token), 0, default);
             return md.AddTypeReference(assembly, md.GetOrAddString(ns), md.GetOrAddString(name));
         }
-        TypeSpecificationHandle Constructed(byte[] key)
+        TypeSpecificationHandle Constructed(AssemblyName identity, byte[] key)
         {
-            var head = Reference(coreName, key, "System.Collections.Generic", "IEnumerable`1");
+            var head = Reference(identity, key, "System.Collections.Generic", "IEnumerable`1");
             var signature = new BlobBuilder();
             new BlobEncoder(signature).TypeSpecificationSignature().GenericInstantiation(head, 1, isValueType: false)
                 .AddArgument().Int32();
@@ -106,8 +106,9 @@ internal static class MetadataProjectionProbe
         byte[] differentKey = [.. token];
         differentKey[0] ^= 0xff;
         var bad = Reference(coreName, differentKey);
-        var goodConstruction = Constructed(token);
-        var badConstruction = Constructed(differentKey);
+        var goodConstruction = Constructed(coreName, token);
+        var forwardedConstruction = Constructed(facadeName, facadeName.GetPublicKeyToken()!);
+        var badConstruction = Constructed(coreName, differentKey);
         var blob = new BlobBuilder();
         new MetadataRootBuilder(md).Serialize(blob, 0, 0);
         using var metadata = MetadataReaderProvider.FromMetadataImage(blob.ToImmutableArray());
@@ -118,6 +119,7 @@ internal static class MetadataProjectionProbe
         Check(!Resolve(bad), "signature identity accepted a different signing key");
         Check(Resolve(goodConstruction) && !Resolve(badConstruction),
             "a constructed type lost the exact assembly identity of its generic definition");
+        Check(Resolve(forwardedConstruction), "a forwarded generic definition lost its exact TypeDef");
         Console.WriteLine("Exact signature reference identity allows version substitution, not key substitution: PASS");
     }
 
