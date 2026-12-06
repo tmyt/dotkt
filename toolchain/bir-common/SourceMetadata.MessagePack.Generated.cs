@@ -649,6 +649,7 @@ public static class SourceMetadataMessagePack
         string? packageName = default;
         string[]? ownerPath = default;
         string? name = default;
+        string? declaringAssembly = default;
         for (var i = 0; i < count; i++)
         {
             switch (ReadText(ref reader))
@@ -665,18 +666,22 @@ public static class SourceMetadataMessagePack
                     Seen(ref seen, 4UL);
                     name = ReadText(ref reader);
                     break;
+                case "declaringAssembly":
+                    Seen(ref seen, 8UL);
+                    declaringAssembly = ReadText(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        return new SourceClassifier(packageName!, ownerPath!, name!);
+        return new SourceClassifier(packageName!, ownerPath!, name!, declaringAssembly);
     }
 
     private static void WriteSourceClassifier(ref MessagePackWriter writer, SourceClassifier value, int depth)
     {
         if (depth >= BirJson.MaxDepth) throw new FormatException();
-        writer.WriteMapHeader(3);
+        writer.WriteMapHeader(3 + (value.DeclaringAssembly is null ? 0 : 1));
         writer.Write("packageName");
         IrMessagePack.WriteString(ref writer, value.PackageName);
         writer.Write("ownerPath");
@@ -688,6 +693,11 @@ public static class SourceMetadataMessagePack
         }
         writer.Write("name");
         IrMessagePack.WriteString(ref writer, value.Name);
+        if (value.DeclaringAssembly is { } declaringAssembly)
+        {
+            writer.Write("declaringAssembly");
+            IrMessagePack.WriteString(ref writer, declaringAssembly);
+        }
     }
 
     private static SourceTypeParameter ReadSourceTypeParameter(ref MessagePackReader reader)

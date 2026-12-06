@@ -1631,6 +1631,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public OptionalField<SourceTypeAlias[]> TypeAliases { get; set; }
     public OptionalField<SourceCallable[]> SourceCallables { get; set; }
     public OptionalField<SourceDeclarationAnnotations[]> DeclarationAnnotations { get; set; }
+    public OptionalField<string> DeclarationAssembly { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<BirAttribute[]> AssemblyAttrs { get; set; }
     public OptionalField<BirAttribute[]> Attrs { get; set; }
@@ -1673,6 +1674,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public override void VisitStringFields(Action<string> visit)
     {
         if (FileClass.HasValue) { visit((string)FileClass.Value); }
+        if (DeclarationAssembly.HasValue) { visit((string)DeclarationAssembly.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -1837,6 +1839,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
             && EqualField(TypeAliases, value.TypeAliases, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(SourceCallables, value.SourceCallables, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(DeclarationAnnotations, value.DeclarationAnnotations, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
+            && EqualField(DeclarationAssembly, value.DeclarationAssembly, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AssemblyAttrs, value.AssemblyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -1854,6 +1857,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         WriteOptional(writer, "typeAliases", TypeAliases, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "sourceCallables", SourceCallables, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "declarationAnnotations", DeclarationAnnotations, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "declarationAssembly", DeclarationAssembly, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "assemblyAttrs", AssemblyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -1873,6 +1877,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (TypeAliases.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (SourceCallables.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (DeclarationAnnotations.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
+        if (DeclarationAssembly.IsPresent) result["declarationAssembly"] = DeclarationAssembly.IsNull ? null : JsonValue.Create(DeclarationAssembly.Value);
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (AssemblyAttrs.IsPresent) result["assemblyAttrs"] = AssemblyAttrs.IsNull ? null : new JsonArray(AssemblyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());

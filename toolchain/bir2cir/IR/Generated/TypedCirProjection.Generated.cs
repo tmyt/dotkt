@@ -166,7 +166,7 @@ sealed partial class TypedCirProjection
 
     internal CirFileDeclaration ProjectCirFileDeclaration(BirFileDeclaration value)
     {
-        if (value.DeclarationAnnotations.IsPresent || value.RefTypes.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SourceCallables.IsPresent || value.TypeAliases.IsPresent)
+        if (value.DeclarationAnnotations.IsPresent || value.DeclarationAssembly.IsPresent || value.RefTypes.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SourceCallables.IsPresent || value.TypeAliases.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFileDeclaration");
         return new CirFileDeclaration
         {

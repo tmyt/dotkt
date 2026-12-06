@@ -161,7 +161,7 @@ internal object BirMessagePack {
 
     private fun writeBirFileDeclaration(value: BirFileDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1) + (if (value.declarationAssembly == null) 0 else 1))
         packer.packString("fileClass")
         MessagePackText.write(packer, value.fileClass)
         packer.packString("fields")
@@ -215,6 +215,10 @@ internal object BirMessagePack {
             for (item0 in child) {
                 SourceMetadataMessagePack.write(item0, packer, depth + 1 + 1)
             }
+        }
+        value.declarationAssembly?.let { child ->
+            packer.packString("declarationAssembly")
+            MessagePackText.write(packer, child)
         }
     }
 

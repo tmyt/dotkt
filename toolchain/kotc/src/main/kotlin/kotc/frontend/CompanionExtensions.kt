@@ -6,14 +6,18 @@
 package kotc.frontend
 
 import kotc.bir.TypeNode
+import kotc.pipeline.ClrFirClassifierIds
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirProperty
+import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+import org.jetbrains.kotlin.fir.declarations.getStringArgument
 import org.jetbrains.kotlin.fir.declarations.utils.isCompanionExtension
 import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
+import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
@@ -26,6 +30,9 @@ import org.jetbrains.kotlin.fir.types.ConeFlexibleType
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
 import org.jetbrains.kotlin.fir.types.ConeTypeParameterType
 import org.jetbrains.kotlin.fir.types.coneTypeOrNull
+import org.jetbrains.kotlin.name.ClassId
+import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
 
 /**
  * Kotlin 2.4 `companion fun C.foo()` / `companion val C.bar` — a COMPANION EXTENSION: a receiverless static
@@ -47,6 +54,7 @@ import org.jetbrains.kotlin.fir.types.coneTypeOrNull
  * handoff; writing its eventual metadata carrier is a separate operation, not the internal representation.
  */
 object ClrCompanionExtensions {
+	private val external = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
 	/** "<file path>|<end offset>" -> the resolved source receiver type. */
 	private val byKey = java.util.concurrent.ConcurrentHashMap<String, TypeNode>()
 	private data class UseFact(val start: Int, val end: Int, val receiver: TypeNode)
@@ -110,10 +118,10 @@ object ClrCompanionExtensions {
 	 * fact up from whichever IR declaration it is emitting — the static field comes from the property, the
 	 * `get_`/`set_` methods from the accessors.
 	 */
-	fun capture(session: FirSession, files: List<FirFile>) {
+	internal fun capture(session: FirSession, files: List<FirFile>, classifierIds: ClrFirClassifierIds) {
 		for (f in files) {
 			val path = f.sourceFile?.path ?: continue
-			for (d in f.declarations) record(session, path, d)
+			for (d in f.declarations) record(session, path, d, classifierIds)
 			f.accept(object : FirDefaultVisitorVoid() {
 				private fun resolved(reference: org.jetbrains.kotlin.fir.references.FirReference): FirCallableDeclaration? =
 					runCatching {
@@ -125,7 +133,7 @@ object ClrCompanionExtensions {
 					val receiver = target.receiverParameter?.typeRef?.coneTypeOrNull ?: return
 					val source = element.source ?: return
 					if (source.startOffset < 0 || source.endOffset < source.startOffset) return
-					val type = associatedType(session, receiver)
+					val type = associatedType(session, receiver, classifierIds)
 					byUseFile.computeIfAbsent(path) { java.util.concurrent.ConcurrentLinkedQueue() }
 						.add(UseFact(source.startOffset, source.endOffset, type))
 				}
@@ -169,10 +177,10 @@ object ClrCompanionExtensions {
 		}
 	}
 
-	private fun record(session: FirSession, path: String, d: FirDeclaration) {
+	private fun record(session: FirSession, path: String, d: FirDeclaration, classifierIds: ClrFirClassifierIds) {
 		if (d !is FirCallableDeclaration || !d.isCompanionExtension) return
 		val receiver = d.receiverParameter?.typeRef?.coneTypeOrNull ?: return
-		val type = associatedType(session, receiver)
+		val type = associatedType(session, receiver, classifierIds)
 		d.source?.let { put(path, it.endOffset, type) }
 		if (d is FirProperty) {
 			d.getter?.source?.let { put(path, it.endOffset, type) }
@@ -198,10 +206,23 @@ object ClrCompanionExtensions {
 	 * fir2ir only in an already-erroneous compilation, and carrying its printable identity is a better outcome there
 	 * than a backend failure on frontend-rejected source.
 	 */
-	private fun associatedType(session: FirSession, type: ConeKotlinType): TypeNode = when (type) {
-		is ConeFlexibleType -> associatedType(session, type.lowerBound)
-		is ConeDefinitelyNotNullType -> associatedType(session, type.original)
-		is ConeClassLikeType -> TypeNode.Fqn(type.fullyExpandedType(session).lookupTag.classId.asFqNameString())
+	private fun associatedType(session: FirSession, type: ConeKotlinType, classifierIds: ClrFirClassifierIds): TypeNode = when (type) {
+		is ConeFlexibleType -> associatedType(session, type.lowerBound, classifierIds)
+		is ConeDefinitelyNotNullType -> associatedType(session, type.original, classifierIds)
+		is ConeClassLikeType -> {
+			val tag = type.fullyExpandedType(session).lookupTag
+			val symbol = tag.toSymbol(session)
+			val logical = (classifierIds.identity(tag.classId) ?: symbol?.let(classifierIds::identity))?.logical ?: tag.classId
+			val binding = symbol?.fir?.getAnnotationByClassId(external, session)
+			fun member(name: String) = binding?.getStringArgument(Name.identifier(name))?.takeIf { it.isNotEmpty() }
+			val physical = member("physicalOwner")
+			if (physical == null) TypeNode.Fqn(logical.asFqNameString())
+			else {
+				val path = logical.relativeClassName.pathSegments().map { it.asString() }
+				TypeNode.Fqn(physical, classifier = TypeNode.SourceClassifier(logical.packageFqName.asString(), path.dropLast(1), path.last()),
+					assembly = member("declaringAssembly"), kotlinAssembly = member("kotlinAssembly"))
+			}
+		}
 		is ConeTypeParameterType -> TypeNode.Fqn(type.lookupTag.typeParameterSymbol.name.asString())
 		else -> TypeNode.Fqn(type.toString())
 	}

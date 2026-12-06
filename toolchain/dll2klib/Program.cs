@@ -334,6 +334,7 @@ internal static class Program
                 Write(zip, "default/linkdata/module", header.ToByteArray());
                 foreach (var fragment in fragments)
                 {
+                    fragment.Message.DeclaringAssembly = assemblyName;
                     var dir = string.IsNullOrEmpty(fragment.PackageName)
                         ? "default/linkdata/root_package"
                         : "default/linkdata/package_" + fragment.PackageName;
@@ -357,6 +358,7 @@ internal static class Program
             "ir_signature_versions=1,2\n" +
             "metadata_version=2.4.0\n" +
             $"unique_name={uniqueName}\n" +
+            "dotkt_clr_projection=true\n" +
             (hasEncodedStringTables ? $"{KlibStringTables.ManifestProperty}={KlibStringTables.Codec}\n" : ""));
 
     private sealed record InputMetadata(
@@ -944,6 +946,7 @@ internal sealed class InnerReferenceCatalog
 
 internal sealed record CompanionCatalogEntry(
     string AssemblyIdentity,
+    string? ClassifierAssembly,
     string MetadataName,
     string SemanticPackage,
     string[] SemanticClasses,
@@ -1002,6 +1005,7 @@ internal sealed class CompanionReferenceCatalog
                 var semanticPackage = SignatureDecoderSeeds.DefinitionKotlinPackage(md, owner);
                 definitions.Add(new CompanionCatalogEntry(
                     AssemblyIdentity(md),
+                    SignatureDecoderSeeds.ClassifierAssembly(md),
                     DefinitionName(md, handle),
                     semanticPackage,
                     SourceClasses(carrier, semanticPackage),
@@ -1603,6 +1607,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             _sourceMetadata.Project(packageName, fragment, names, NativeKotlinSiteAnnotations);
             fragment.Strings = names.Strings;
             fragment.QualifiedNames = names.QualifiedNames;
+            fragment.ClassifierAuthority.Add(names.ClassifierAuthorities);
             if (fragment.Class.Count != 0 ||
                 fragment.Package.Function.Count != 0 ||
                 fragment.Package.Property.Count != 0 ||
@@ -4263,13 +4268,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         Google.Protobuf.Collections.RepeatedField<Annotation> annotations,
         NameTable names)
     {
-        if (annotations.Any(a =>
-            names.ClassName(a.Id) == "kotlin.internal.LowPriorityInOverloadResolution"))
-            return;
-        annotations.Add(new Annotation
-        {
-            Id = names.Class("kotlin.internal.LowPriorityInOverloadResolution"),
-        });
+        var id = names.Class("kotlin.internal.LowPriorityInOverloadResolution", SignatureDecoderSeeds.StdlibClassifierAssembly);
+        if (!annotations.Any(a => a.Id == id)) annotations.Add(new Annotation { Id = id });
     }
 
     private static void ApplySourceFunctionPriority(Function function, int kotlinFlags, NameTable names)
@@ -4453,12 +4453,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Dominates(Ranks(preferred), rank)))
                     continue;
                 var annotation = annotations(candidate);
-                if (!annotation.Any(a =>
-                    names.ClassName(a.Id) == "kotlin.internal.LowPriorityInOverloadResolution"))
-                    annotation.Add(new Annotation
-                    {
-                        Id = names.Class("kotlin.internal.LowPriorityInOverloadResolution"),
-                    });
+                AddLowPriorityAnnotation(annotation, names);
             }
         }
     }
@@ -6615,7 +6610,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private int ClassName(TypeDefinitionHandle handle, NameTable names)
     {
         var (package, chain) = KotlinDefinitionPath(handle);
-        return names.Class(package, chain);
+        return names.Class(package, chain, SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private (string Package, IReadOnlyList<string> Chain) KotlinDefinitionPath(TypeDefinitionHandle handle)
@@ -6637,10 +6632,11 @@ internal sealed partial class AssemblyScanner : IDisposable
                         $"semantic companion owner '{semanticOwner}' is outside Kotlin package '{semanticPackage}'");
             return names.Class(
                 semanticPackage,
-                classPart.Split('.', StringSplitOptions.None).Append(sourceName));
+                classPart.Split('.', StringSplitOptions.None).Append(sourceName),
+                SignatureDecoderSeeds.ClassifierAssembly(_md));
         }
         var (package, chain) = KotlinDefinitionPath(handle);
-        return names.Class(package, chain.Append(sourceName));
+        return names.Class(package, chain.Append(sourceName), SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private IReadOnlyDictionary<TypeDefinitionHandle, int> SemanticCompanionTypeNames(NameTable names) =>
@@ -6661,7 +6657,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var chain = classPart.Split('.', StringSplitOptions.None);
         if (chain.Length == 0)
             throw new InvalidDataException($"semantic companion owner '{semanticName}' has no class name");
-        return names.Class(package, chain);
+        return names.Class(package, chain, SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private string KotlinFullName(TypeDefinitionHandle handle)
@@ -7009,10 +7005,12 @@ internal static class Flags
 internal sealed class NameTable
 {
     private readonly Dictionary<string, int> _strings = new(StringComparer.Ordinal);
-    private readonly Dictionary<(int Parent, int Short, QualifiedNameTable.Types.QualifiedName.Types.Kind Kind), int> _qualified = new();
+    private readonly Dictionary<(int Parent, int Short, QualifiedNameTable.Types.QualifiedName.Types.Kind Kind, string? Assembly), int> _qualified = new();
     private readonly Dictionary<int, string> _classNames = new();
+    private readonly List<int> _classifierAuthorities = new();
     public StringTable Strings { get; } = new();
     public QualifiedNameTable QualifiedNames { get; } = new();
+    public IReadOnlyList<int> ClassifierAuthorities => _classifierAuthorities;
 
     public int String(string value)
     {
@@ -7032,23 +7030,23 @@ internal sealed class NameTable
         return parent;
     }
 
-    public int Class(string fqName)
+    public int Class(string fqName, string? declaringAssembly = null)
     {
         var dot = fqName.LastIndexOf('.');
         var package = dot < 0 ? "" : fqName[..dot];
         var simple = dot < 0 ? fqName : fqName[(dot + 1)..];
-        var id = Qualified(Package(package), String(simple), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class);
+        var id = Qualified(Package(package), String(simple), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class, declaringAssembly);
         _classNames[id] = fqName;
         return id;
     }
 
-    public int Class(string package, IEnumerable<string> nestedNames)
+    public int Class(string package, IEnumerable<string> nestedNames, string? declaringAssembly = null)
     {
         var parent = Package(package);
         var full = package;
         foreach (var name in nestedNames)
         {
-            parent = Qualified(parent, String(name), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class);
+            parent = Qualified(parent, String(name), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class, declaringAssembly);
             full = string.IsNullOrEmpty(full) ? name : full + "." + name;
             _classNames[parent] = full;
         }
@@ -7058,9 +7056,9 @@ internal sealed class NameTable
     public string? ClassName(int id) => _classNames.GetValueOrDefault(id);
     public string StringValue(int id) => Strings.String[id];
 
-    private int Qualified(int parent, int shortName, QualifiedNameTable.Types.QualifiedName.Types.Kind kind)
+    private int Qualified(int parent, int shortName, QualifiedNameTable.Types.QualifiedName.Types.Kind kind, string? assembly = null)
     {
-        var key = (parent, shortName, kind);
+        var key = (parent, shortName, kind, assembly);
         if (_qualified.TryGetValue(key, out var id)) return id;
         id = QualifiedNames.QualifiedName.Count;
         QualifiedNames.QualifiedName.Add(new QualifiedNameTable.Types.QualifiedName
@@ -7070,6 +7068,11 @@ internal sealed class NameTable
             Kind = kind,
         });
         _qualified.Add(key, id);
+        if (assembly is not null)
+        {
+            _classifierAuthorities.Add(id);
+            _classifierAuthorities.Add(String(assembly));
+        }
         return id;
     }
 }
@@ -7125,6 +7128,14 @@ internal sealed record SignatureDecoderSeeds(
         MetadataAttributes> ReaderAttributes = new();
     internal static MetadataAttributes Attributes(MetadataReader reader) =>
         ReaderAttributes.GetValue(reader, value => new MetadataAttributes(value));
+
+    internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
+
+    internal static string? ClassifierAssembly(MetadataReader reader) => !reader.IsAssembly ? null
+        // Neither CLR stdlib twin has a projected KLIB. Their shared, marked
+        // source authority is the compiler-supplied frontend stdlib KLIB.
+        : Attributes(reader).IsStandardLibrary ? StdlibClassifierAssembly
+        : reader.GetString(reader.GetAssemblyDefinition().Name);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader,
         Dictionary<string, EntityHandle>> PhysicalTypes = new();
     internal static EntityHandle PhysicalType(MetadataReader reader, string name) =>
@@ -7622,15 +7633,19 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     int DefinitionKotlinClassName(MetadataReader reader, TypeDefinitionHandle handle)
     {
         var (package, names) = DefinitionKotlinPath(reader, handle);
-        return _names.Class(package, names);
+        return _names.Class(package, names, SignatureDecoderSeeds.ClassifierAssembly(reader));
     }
 
-    (string Package, IReadOnlyList<string> Names) ReferenceKotlinPath(
+    (string Package, IReadOnlyList<string> Names, string? Assembly) ReferenceKotlinPath(
         MetadataReader reader, TypeReferenceHandle handle)
     {
-        if (_publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition)
-            && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
-            return DefinitionKotlinPath(definition.Reader, definition.Handle);
+        var selected = _publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition, exactAssemblyIdentity: true);
+        var assembly = selected ? SignatureDecoderSeeds.ClassifierAssembly(definition.Reader) : PublicTypeCatalog.ReferenceAssemblyName(reader, handle);
+        if (selected && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
+        {
+            var (defPackage, defNames) = DefinitionKotlinPath(definition.Reader, definition.Handle);
+            return (defPackage, defNames, assembly);
+        }
         var metadataNames = new Stack<string>();
         var current = handle;
         var package = "";
@@ -7653,19 +7668,19 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             names.Add(_arityNames.Simple(rawScope, metadataName));
             rawScope = string.IsNullOrEmpty(rawScope) ? metadataName : rawScope + "." + metadataName;
         }
-        return (package, names);
+        return (package, names, assembly);
     }
 
     string ReferenceKotlinName(MetadataReader reader, TypeReferenceHandle handle)
     {
-        var (package, names) = ReferenceKotlinPath(reader, handle);
+        var (package, names, _) = ReferenceKotlinPath(reader, handle);
         return string.Join(".", names.Prepend(package).Where(x => !string.IsNullOrEmpty(x)));
     }
 
     int ReferenceKotlinClassName(MetadataReader reader, TypeReferenceHandle handle)
     {
-        var (package, names) = ReferenceKotlinPath(reader, handle);
-        return _names.Class(package, names);
+        var (package, names, assembly) = ReferenceKotlinPath(reader, handle);
+        return _names.Class(package, names, assembly);
     }
 
     string ReferenceMetadataName(MetadataReader reader, TypeReferenceHandle handle)
@@ -8070,9 +8085,19 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         return type;
     }
 
-    private KType NamedCarrierClassifier(TypeNode.Fqn type) => type.Classifier is { } source
-        ? Named(_names.Class(source.PackageName, source.OwnerPath.Append(source.Name)))
-        : NamedCarrierClassifier(NormalizeKotlinName(type.Name));
+    private KType NamedCarrierClassifier(TypeNode.Fqn type)
+    {
+        var assembly = type.DeclarationAssembly;
+        if (type.Classifier is { } source)
+            return Named(_names.Class(source.PackageName, source.OwnerPath.Append(source.Name), assembly));
+        var name = NormalizeKotlinName(type.Name);
+        if (type.KotlinAssembly is not null)
+            return Named(_names.Class(name, declaringAssembly: assembly));
+        if (assembly is null) return NamedUnscopedCarrierClassifier(name);
+        if (_publicTypeCatalog.ResolveScopedDefinition(assembly, name) is { } definition)
+            return Named(DefinitionKotlinClassName(definition.Reader, definition.Handle));
+        return ProjectCarrierMetadataPath(name, assembly);
+    }
 
     private KType.Types.Argument FromTypeArgument(TypeNode argument) => argument switch
     {
@@ -8109,7 +8134,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     // Carrier TypeNodes can name an exact nested metadata path with '+'. Keep the package/class boundary and each
     // nesting segment explicit in the KLIB qualified-name table; treating the whole suffix as one top-level simple
     // name creates a different Kotlin classifier even when its rendered text looks similar.
-    private KType NamedCarrierClassifier(string name)
+    private KType NamedUnscopedCarrierClassifier(string name)
     {
         if (_semanticCompanionClassifiers.TryGetValue(name, out var companionName)) return Named(companionName);
         if (_companionCatalog.TryResolveClassifier(name, out var companion))
@@ -8121,6 +8146,11 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             var source = DefinitionKotlinPath(definition.Reader, definition.Handle);
             return Named(_names.Class(source.Package, source.Names));
         }
+        return ProjectCarrierMetadataPath(name);
+    }
+
+    private KType ProjectCarrierMetadataPath(string name, string? assembly = null)
+    {
         var firstNested = name.IndexOf('+');
         var outer = firstNested < 0 ? name : name[..firstNested];
         var packageEnd = outer.LastIndexOf('.');
@@ -8138,7 +8168,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             projected.Add(_arityNames.Simple(rawScope, rawName));
             rawScope = string.IsNullOrEmpty(rawScope) ? rawName : rawScope + "." + rawName;
         }
-        return new KType { ClassName = _names.Class(package, projected) };
+        return Named(_names.Class(package, projected, assembly));
     }
 
     private KType FromFunction(TypeNode.Fn function)
@@ -8293,7 +8323,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     }
     private KType ExternalCompanion(CompanionCatalogEntry entry, bool platform)
     {
-        var className = _names.Class(entry.SemanticPackage, entry.SemanticClasses);
+        var className = _names.Class(entry.SemanticPackage, entry.SemanticClasses, entry.ClassifierAssembly);
         return platform ? Platform(className) : Named(className);
     }
     private KType FromDefinition(TypeDefinitionHandle handle, bool platform)

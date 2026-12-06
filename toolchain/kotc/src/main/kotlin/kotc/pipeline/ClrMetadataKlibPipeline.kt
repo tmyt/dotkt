@@ -15,6 +15,7 @@ import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataFrontendPipelineArtifa
 import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataSerializationArtifact
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.config.CompilerConfigurationKey
 import org.jetbrains.kotlin.config.KotlinCompilerVersion
 import org.jetbrains.kotlin.config.languageVersionSettings
 import org.jetbrains.kotlin.fir.backend.Fir2IrConfiguration
@@ -35,6 +36,10 @@ import org.jetbrains.kotlin.library.metadata.KlibMetadataProtoBuf
 import org.jetbrains.kotlin.library.writer.KlibWriter
 import org.jetbrains.kotlin.library.writer.includeMetadata
 import org.jetbrains.kotlin.util.metadataVersion
+import kotc.backend.TypeAliasDeclarations
+import kotc.backend.declarationModuleKey
+
+internal val compilerStdlibKlibKey = CompilerConfigurationKey.create<Boolean>("Compiler stdlib KLIB")
 
 /**
  * The klib-build-only tail of the pipeline: run Fir2Ir on the fragment-actualized FIR (SAME
@@ -111,9 +116,13 @@ object ClrMetadataKlibSerializerPhase : PipelinePhase<ClrMetadataKlibFir2IrArtif
 		)
 
 		val fragments = mutableMapOf<String, MutableList<ByteArray>>()
+		val authority = if (configuration.get(compilerStdlibKlibKey) == true) ClrKlibScopeCodec.STDLIB_AUTHORITY
+			else configuration.getNotNull(declarationModuleKey)
 		serializer.forEachFile { _, _, firFile, _, packageFqName ->
+			val fragment = serializer.serializeSingleFileMetadata(firFile)
+			val selection = TypeAliasDeclarations.classifierIdentity(frontend, firFile.moduleData.session)
 			fragments.getOrPut(packageFqName.asString()) { mutableListOf() }
-				.add(serializer.serializeSingleFileMetadata(firFile).toByteArray())
+				.add(ClrKlibScopeCodec.encode(fragment, authority, selection).toByteArray())
 		}
 
 		val header = KlibMetadataProtoBuf.Header.newBuilder()
@@ -147,6 +156,7 @@ object ClrMetadataKlibSerializerPhase : PipelinePhase<ClrMetadataKlibFir2IrArtif
 				moduleName(configuration[CommonConfigurationKeys.MODULE_NAME]!!)
 				versions(versions)
 				platformAndTargets(BuiltInsPlatform.COMMON)
+				customProperties { setProperty(ClrKlibScopeCodec.MANIFEST_KEY, "true") }
 			}
 			includeMetadata(serializedMetadata)
 		}.writeTo(destDir.absolutePath)

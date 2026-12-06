@@ -265,6 +265,10 @@ internal object SourceMetadataJson {
         sb.append(']')
         sb.append(",\"name\":")
         TypeNodeJson.writeString(value.name, sb)
+        value.declaringAssembly?.let { child ->
+            sb.append(",\"declaringAssembly\":")
+            TypeNodeJson.writeString(child, sb)
+        }
         sb.append('}')
     }
 

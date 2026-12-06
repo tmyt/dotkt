@@ -19,7 +19,7 @@ public sealed record SourcePropertyAccessors(int? GetterFlags = null, int? Sette
 
 public sealed record SourceValueParameter(string Name, int Flags, SourceType Type, SourceType? VarargElementType = null);
 
-public sealed record SourceClassifier(string PackageName, string[] OwnerPath, string Name);
+public sealed record SourceClassifier(string PackageName, string[] OwnerPath, string Name, string? DeclaringAssembly = null);
 
 public sealed record SourceTypeParameter(int Id, string Name, string Variance, SourceType[] Bounds, SourceAnnotation[] Annotations);
 
@@ -146,7 +146,8 @@ internal static class SourceMetadataDataEquality
         || left is not null && right is not null
             && global::System.String.Equals(left.PackageName, right.PackageName, global::System.StringComparison.Ordinal)
             && ArrayEqual(left.OwnerPath, right.OwnerPath, (left0, right0) => global::System.String.Equals(left0, right0, global::System.StringComparison.Ordinal))
-            && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal);
+            && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal)
+            && global::System.String.Equals(left.DeclaringAssembly, right.DeclaringAssembly, global::System.StringComparison.Ordinal);
 
     internal static bool Equal(SourceTypeParameter? left, SourceTypeParameter? right) =>
         global::System.Object.ReferenceEquals(left, right)
