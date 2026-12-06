@@ -29,7 +29,7 @@ static partial class ReifiedNullabilityWitnessLowering
     static BirFileDeclaration SourceFile(params BirFunctionDeclaration[] methods) => new() {
         FileClass = "WitnessProbe", Types = Array.Empty<IBirTypeDeclaration>(), Methods = methods,
     };
-    static void SourceRun(BirFileDeclaration file) => Apply(file, NullableWitnessDemand.Collect(new[] { file }, null), null, null, null);
+    static void SourceRun(BirFileDeclaration file) => Apply([file], NullableWitnessDemand.Collect([file], null), null, null, null);
     static void SourceCheck(bool condition, string context)
     {
         if (!condition) throw new InvalidOperationException("typed nullable-witness self-test: " + context);
@@ -149,9 +149,14 @@ static partial class ReifiedNullabilityWitnessLowering
         BirFunctionDeclaration Other(string id, BirNewDelegate reference) => SourceMethod(id, id,
             new[] { SourceParameter("A"), SourceParameter("B") }, SourceReturn(reference)) with { Ret = reference.FuncType };
         var others = new[] { Other("sibling", sibling), Other("foreign-same-id", external), Other("foreign", foreign), Other("linked", linked) };
-        var file = SourceFile(new[] { target, sameName, caller }.Concat(others).ToArray());
-        var demand = NullableWitnessDemand.Collect([file], null);
+        var producer = SourceFile(target, sameName);
+        var firstUse = SourceFile(new[] { caller }.Concat(others).ToArray()) with { FileClass = "FirstConsumer" };
+        var secondCaller = Other("second", (BirNewDelegate)construction.DeepClone());
+        var secondUse = SourceFile(secondCaller) with { FileClass = "SecondConsumer" };
+        BirFileDeclaration[] files = [firstUse, producer, secondUse];
+        var demand = NullableWitnessDemand.Collect(files, null);
         SourceCheck(demand.Indices(caller.DeclarationId.Value).SequenceEqual(new[] { 1 })
+            && demand.Indices(secondCaller.DeclarationId.Value).SequenceEqual(new[] { 1 })
             && others.All(method => demand.Indices(method.DeclarationId.Value).Length == 0), "generated delegate demand follows exact local uses only");
 
         BirCallStatic Direct(string name, string id) => new() {
@@ -161,23 +166,33 @@ static partial class ReifiedNullabilityWitnessLowering
         };
         var unrelatedDirect = Direct("generated", sameName.DeclarationId.Value);
         var directCaller = SourceMethod("direct", "witness:direct", Array.Empty<BirTypeParameter>(), SourceReturn(unrelatedDirect));
-        file.Methods = file.Methods.Value.Append(directCaller).ToArray();
-        var survivingFile = (BirFileDeclaration)file.DeepClone();
-        survivingFile.Methods.Value[^1].Body = new[] { SourceReturn(Direct("renamed-direct", target.DeclarationId.Value)) };
+        secondUse.Methods = new[] { secondCaller, directCaller };
+        var surviving = files.Select(file => (BirFileDeclaration)file.DeepClone()).ToArray();
+        surviving[^1].Methods.Value[^1].Body = new[] { SourceReturn(Direct("renamed-direct", target.DeclarationId.Value)) };
         var rejected = false;
-        try { SourceRun(survivingFile); }
+        try { Apply(surviving, NullableWitnessDemand.Collect(surviving, null), null, null, null); }
         catch (InvalidOperationException error) when (error.Message.Contains("'witness:generated' survives outside its delegate construction", StringComparison.Ordinal)) { rejected = true; }
         SourceCheck(rejected, "a renamed direct call cannot survive retirement of its selected declaration");
 
-        Apply(file, demand, null, null, null);
-        SourceCheck(file.Methods.Value.Length == 7 && ReferenceEquals(file.Methods.Value[0], sameName)
-            && ReferenceEquals(file.Methods.Value[1], caller)
+        var retiredTargets = 0;
+        Apply(files, demand, null, null, retired => {
+            SourceCheck(ReferenceEquals(retired, target)
+                && ((BirReturn)caller.Body.Value[0]).Value.Value is BirNewClosure
+                && ((BirReturn)secondCaller.Body.Value[0]).Value.Value is BirNewClosure,
+                "retirement is exact and follows all sibling conversions");
+            retiredTargets++;
+        });
+        SourceCheck(retiredTargets == 1 && producer.Methods.Value is [var survivor] && ReferenceEquals(survivor, sameName)
             && ReferenceEquals(((BirReturn)directCaller.Body.Value[0]).Value.Value, unrelatedDirect),
             "only the selected generated declaration was retired; same-spelling direct calls remain bound");
         SourceCheck(others.Zip(new[] { sibling, external, foreign, linked }).All(pair =>
             pair.First.Params.Value.Length == 0 && ReferenceEquals(((BirReturn)pair.First.Body.Value[0]).Value.Value, pair.Second)),
             "unrelated and already selected foreign delegates are not replaced");
         var closure = ((BirReturn)caller.Body.Value[0]).Value.Value as BirNewClosure;
+        var secondClosure = (BirNewClosure)((BirReturn)secondCaller.Body.Value[0]).Value.Value;
+        SourceCheck(closure?.ClosureType.Value != secondClosure.ClosureType.Value
+            && closure?.SynthClass.Value.SemanticOwner.Value == secondClosure.SynthClass.Value.SemanticOwner.Value,
+            "each consumer file gets its own physical closure without changing the semantic owner");
         SourceCheck(closure?.SynthClass.HasValue == true && closure.SynthClass.Value._syntheticFrameBound.OrDefault()
             && closure.TypeArgs.Value[0] is TypeNode.Tv { Scope: "method", I: 1 }
             && closure.SynthClass.Value.TypeParams.Value.Length == 1 && closure.SynthClass.Value.Fields.Value.Length == 1,
@@ -195,7 +210,8 @@ static partial class ReifiedNullabilityWitnessLowering
         var reflectType = new TypeNode.Fn(false, reflectedTarget.Ret.Value, Array.Empty<TypeNode>());
         var reflectedUse = Other("reflect", construction with { FuncType = reflectType });
         var reflectedExternalUse = Other("reflect-external", external with { FuncType = reflectType });
-        var reflectedDemand = NullableWitnessDemand.Collect([SourceFile(reflectedTarget, reflectedUse, reflectedExternalUse)], null);
+        var reflectedDemand = NullableWitnessDemand.Collect([SourceFile(reflectedTarget),
+            SourceFile(reflectedUse, reflectedExternalUse) with { FileClass = "ReflectionConsumer" }], null);
         SourceCheck(reflectedDemand.Reflected?.Indices("reflect").SequenceEqual(new[] { 1 }) == true
             && reflectedDemand.Reflected.Indices("reflect-external").Length == 0,
             "reflected witness demand follows the same local declaration edge");
@@ -208,7 +224,7 @@ static partial class ReifiedNullabilityWitnessLowering
         var concrete = construction with { FuncType = reflectType,
             TypeArgs = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.String") } };
         var concreteUse = Other("reflect-concrete", concrete);
-        var concreteFile = SourceFile(reflectedTarget, concreteUse);
+        BirFileDeclaration[] concreteFiles = [SourceFile(reflectedTarget), SourceFile(concreteUse) with { FileClass = "ReflectionConsumer" }];
         TypeNode Kotlin(string name) => new TypeNode.Fqn("kotlin." + name);
         BirFunctionDeclaration Helper(string name, params TypeNode[] parameters) => SourceMethod(name, "witness:" + name, []) with {
             Params = parameters.Select(type => new BirParameter { Type = type }).ToArray(), Ret = reflectedTarget.Ret,
@@ -218,7 +234,7 @@ static partial class ReifiedNullabilityWitnessLowering
             Helper("reflectedType", Kotlin("String"), new TypeNode.Nullable(Kotlin("reflect.KClassifier")),
                 Kotlin("Boolean"), new TypeNode.Array(Kotlin("reflect.KTypeProjection"))));
         helperFile.FileClass = "DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt";
-        Apply(concreteFile, NullableWitnessDemand.Collect([concreteFile], null), null, null, null,
+        Apply(concreteFiles, NullableWitnessDemand.Collect(concreteFiles, null), null, null, null,
             new SourceHelperBinder([helperFile], null));
         var reflectiveClosure = (BirNewClosure)((BirReturn)concreteUse.Body.Value[0]).Value.Value;
         SourceCheck(reflectiveClosure.Captures.Value is [BirNew { Args.Value: [_, _, _, BirConstant { Value.Value: BirLiteral.NullLiteral }] },
@@ -317,7 +333,7 @@ static partial class ReifiedNullabilityWitnessLowering
         // Demand was collected in the source frame before physical companion expansion.
         var source = SourceMethod("source", "witness:represented", new[] { SourceParameter("T") }, SourceReturn(SourceTest(new TypeNode.Tv("method", 0))));
         var demand = NullableWitnessDemand.Collect(new[] { SourceFile(source) }, null);
-        Apply(SourceFile(method), demand, null, null, null);
+        Apply([SourceFile(method)], demand, null, null, null);
         SourceCheck(method.NullableWitnessIndices.Value.SequenceEqual(new[] { 0 }) && method.Params.Value.Length == 1
             && ((BirFieldGet)ordinary.KotlinTypeWitness.Value).Recv.Value is BirLocal
             && nullable.KotlinTypeWitness.Value is BirBinaryOperation { Op.Value: "|",

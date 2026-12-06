@@ -13,3 +13,13 @@ fun inlineCrossFileSink(n: Int, g: (Int) -> Int): Int = g(n)
 // that lambda to a `__lambdaN` in THIS file's file class + a `newDelegate`.
 inline fun inlineCrossFilePick(cond: Boolean, primary: () -> Int): Int =
     if (cond) primary() else inlineCrossFileSink(7) { it + 100 }
+
+inline fun <reified T> inlineCrossFilePredicate(effect: () -> Unit): (Any?) -> Boolean {
+    effect()
+    return { it is T }
+}
+
+fun inlineCrossFileFactoryControl(): Boolean {
+    val acceptsInt = inlineCrossFilePredicate<Int> {}
+    return acceptsInt(42) && !acceptsInt(null)
+}

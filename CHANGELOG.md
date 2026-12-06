@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve reified delegate targets when a same-assembly inline call is expanded into another file (#2293).
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
 - Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).

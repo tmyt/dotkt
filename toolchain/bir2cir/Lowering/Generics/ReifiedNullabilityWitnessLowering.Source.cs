@@ -7,47 +7,65 @@ using DotKt.Cir;
 
 static partial class ReifiedNullabilityWitnessLowering
 {
-    sealed record SourceGeneratedTarget(BirFunctionDeclaration Method, string ClosureName, string Owner, int[] Indices);
+    sealed record SourceGeneratedTarget(BirGraphValue OwnerRecord, BirFunctionDeclaration Method, string ClosureName, string Owner, int[] Indices);
     sealed record SourceGeneratedType(IBirTypeDeclaration Type, int[] Indices);
+    sealed record SourceGeneratedModule(NullableWitnessDemand.TypedFrameDemands Frames,
+        IReadOnlyDictionary<string, SourceGeneratedTarget> Targets, IReadOnlySet<BirFunctionDeclaration> Retired,
+        IReadOnlyDictionary<string, SourceGeneratedType> Types);
     sealed record SourceWitnessFrame(IReadOnlyDictionary<int, IBirExpression> Method,
         IReadOnlyDictionary<int, IBirExpression> Type, ReflectedDeclarationParameters.Scope Parameters = null);
 
-    internal static void Apply(BirFileDeclaration file, NullableWitnessDemand demand,
+    internal static void Apply(IReadOnlyList<BirFileDeclaration> files, NullableWitnessDemand demand,
         ReferenceMetadataIndex refs, ValueRepresentationLowering values,
         Action<BirFunctionDeclaration> retireSourceDeclaration, SourceHelperBinder helpers = null,
         ReflectedDeclarationParameters declarationsOfParameters = null)
     {
-        var frames = demand.AnalyzeGeneratedFrames(file);
-        var targets = SourceGeneratedTargets(file, frames.Targets);
+        var frames = demand.AnalyzeGeneratedFrames(files);
+        var targets = SourceGeneratedTargets(files, frames.Targets);
+        var retired = new HashSet<BirFunctionDeclaration>(targets.Values.Select(target => target.Method), ReferenceEqualityComparer.Instance);
         var generatedTypes = new Dictionary<string, SourceGeneratedType>(StringComparer.Ordinal);
-        foreach (var type in file.Types.OrEmpty())
+        foreach (var type in files.SelectMany(file => file.Types.OrEmpty()))
             if (type.Generated.OrDefault() && type.Name.HasValue
                 && frames.Types.TryGetValue(type.Name.Value, out var indices) && indices.Length != 0
                 && !generatedTypes.TryAdd(type.Name.Value, new(type, indices)))
                 throw new InvalidOperationException($"bir2cir: ambiguous nullable-sensitive generated type '{type.Name.Value}'");
+        var plan = new SourceGeneratedModule(frames, targets, retired, generatedTypes);
 
+        // Consumers in every file read the prepared declaration before its owner detaches it.
+        for (var index = 0; index < files.Count; index++)
+            ApplyFile(files[index], index, plan, demand, refs, values, helpers, declarationsOfParameters);
+
+        foreach (var group in targets.Values.GroupBy<SourceGeneratedTarget, BirGraphValue>(target => target.OwnerRecord, ReferenceEqualityComparer.Instance))
+        {
+            var retained = NullableWitnessDemand.TypedMethods(group.Key).Where(method => !retired.Contains(method)).ToArray();
+            foreach (var target in group) retireSourceDeclaration?.Invoke(target.Method);
+            if (group.Key is BirFileDeclaration file) file.Methods = retained;
+            else ((IBirTypeDeclaration)group.Key).Methods = retained;
+        }
+        foreach (var file in files)
+            file.Visit(node => {
+                if (SelectedLocalStaticCallable.Id(node) is { } id && targets.ContainsKey(id))
+                    throw new InvalidOperationException($"bir2cir: nullable-sensitive generated declaration '{id}' survives outside its delegate construction");
+                if (node is BirTypeParameter parameter) parameter.Reified = default;
+            });
+    }
+
+    static void ApplyFile(BirFileDeclaration file, int fileIndex, SourceGeneratedModule plan, NullableWitnessDemand demand,
+        ReferenceMetadataIndex refs, ValueRepresentationLowering values, SourceHelperBinder helpers,
+        ReflectedDeclarationParameters declarationsOfParameters)
+    {
+        var frames = plan.Frames;
         void Owner(BirGraphValue owner)
         {
             var type = owner as IBirTypeDeclaration;
             var scope = new ReflectedDeclarationParameters.Scope(null, null, declarationsOfParameters?.Type(type?.Name.OrDefault()),
                 type == null ? null : NullableRepresentationViews.TypeFacts(owner)?.NullableFrame, declarationsOfParameters);
             var typeWitnesses = type?.Name.HasValue == true
-                && generatedTypes.TryGetValue(type.Name.Value, out var generated)
+                && plan.Types.TryGetValue(type.Name.Value, out var generated)
                 && ReferenceEquals(type, generated.Type) ? MaterializeSourceType(type, generated.Indices) : null;
             var methods = owner is BirFileDeclaration source ? source.Methods : type.Methods;
             foreach (var method in methods.OrEmpty())
-                if (!targets.Values.Any(target => ReferenceEquals(target.Method, method))) Method(method, typeWitnesses, scope);
-            if (methods.HasValue)
-            {
-                var retained = methods.Value.Where(method => !targets.Values.Any(target => ReferenceEquals(target.Method, method))).ToArray();
-                if (retained.Length != methods.Value.Length)
-                {
-                    foreach (var target in targets.Values.Where(target => methods.Value.Any(method => ReferenceEquals(method, target.Method))))
-                        retireSourceDeclaration?.Invoke(target.Method);
-                    if (owner is BirFileDeclaration sourceFile) sourceFile.Methods = retained;
-                    else type.Methods = retained;
-                }
-            }
+                if (!plan.Retired.Contains(method)) Method(method, typeWitnesses, scope);
             if (type != null)
                 foreach (var ctor in type.Ctors.OrEmpty()) Walk(ctor, new(null, typeWitnesses, scope));
             foreach (var field in owner is BirFileDeclaration fieldsFile ? fieldsFile.Fields.OrEmpty() : type.Fields.OrEmpty())
@@ -144,8 +162,10 @@ static partial class ReifiedNullabilityWitnessLowering
                 }
             }
             if (node is BirNewDelegate target && SelectedLocalStaticCallable.Id(target) is { } targetId
-                && targets.TryGetValue(targetId, out var generated))
-                return MaterializeSourceDelegate(target, generated, Capture(frames.Reflected?.Targets.GetValueOrDefault(targetId)), Walk);
+                && plan.Targets.TryGetValue(targetId, out var generated))
+                // Synthesis deduplicates within a file. Separate consumer files must not emit the same TypeDef.
+                return MaterializeSourceDelegate(target, generated with { ClosureName = generated.ClosureName + "$" + fileIndex },
+                    Capture(frames.Reflected?.Targets.GetValueOrDefault(targetId)), Walk);
 
             // Pending witnesses already belong to this caller frame. Never analyze or prepare their generated
             // expressions again; repeat admission is rejected by PrepareSourceWitnesses below.
@@ -197,8 +217,8 @@ static partial class ReifiedNullabilityWitnessLowering
                         demand.Reflected?.Indices(id), helpers);
                 }
             }
-            if (node is BirNew { Type.Value: TypeNode.Fqn constructed }
-                && generatedTypes.TryGetValue(constructed.Name, out var construction))
+            if (node is BirNew { Type.Value: TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } constructed }
+                && plan.Types.TryGetValue(constructed.Name, out var construction))
                 PrepareSourceWitnesses(node, constructed.Args ?? Array.Empty<TypeNode>(), construction.Indices, witnesses, values,
                     $"generated type '{constructed.Name}'", frames.Reflected?.Types.GetValueOrDefault(constructed.Name), helpers);
             return node;
@@ -206,14 +226,9 @@ static partial class ReifiedNullabilityWitnessLowering
 
         Owner(file);
         foreach (var type in file.Types.OrEmpty()) Owner((BirGraphValue)type);
-        file.Visit(node => {
-            if (SelectedLocalStaticCallable.Id(node) is { } id && targets.ContainsKey(id))
-                throw new InvalidOperationException($"bir2cir: nullable-sensitive generated declaration '{id}' survives outside its delegate construction");
-            if (node is BirTypeParameter parameter) parameter.Reified = default;
-        });
     }
 
-    static Dictionary<string, SourceGeneratedTarget> SourceGeneratedTargets(BirFileDeclaration file,
+    static Dictionary<string, SourceGeneratedTarget> SourceGeneratedTargets(IReadOnlyList<BirFileDeclaration> files,
         IReadOnlyDictionary<string, int[]> demands)
     {
         var result = new Dictionary<string, SourceGeneratedTarget>(StringComparer.Ordinal);
@@ -223,11 +238,15 @@ static partial class ReifiedNullabilityWitnessLowering
             foreach (var method in NullableWitnessDemand.TypedMethods(owner))
                 if (method.Generated.OrDefault() && method.Static.OrDefault() && method.DeclarationId.OrDefault() is { } id
                     && demands.TryGetValue(id, out var indices) && indices.Length != 0
-                    && !result.TryAdd(id, new(method, $"dotkt${Sanitize(name)}$NullableWitnessClosure{ordinal++}", name, indices)))
+                    && !result.TryAdd(id, new(owner, method, $"dotkt${Sanitize(name)}$NullableWitnessClosure{ordinal++}", name, indices)))
                     throw new InvalidOperationException($"bir2cir: duplicate nullable-sensitive generated delegate declaration '{id}'");
         }
-        Owner(file, file.FileClass.OrDefault() ?? "file");
-        foreach (var type in file.Types.OrEmpty()) Owner((BirGraphValue)type, type.Name.OrDefault() ?? file.FileClass.OrDefault() ?? "file");
+        foreach (var file in files)
+        {
+            var fileClass = file.FileClass.OrDefault() ?? "file";
+            Owner(file, fileClass);
+            foreach (var type in file.Types.OrEmpty()) Owner((BirGraphValue)type, type.Name.OrDefault() ?? fileClass);
+        }
         return result;
     }
 
