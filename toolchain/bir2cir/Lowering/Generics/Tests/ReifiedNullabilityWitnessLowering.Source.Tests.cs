@@ -129,14 +129,54 @@ static partial class ReifiedNullabilityWitnessLowering
         var target = SourceMethod("generated", "witness:generated", new[] { SourceParameter("U") }, SourceReturn(test));
         target.Generated = true;
         var construction = new BirNewDelegate {
-            Method = "generated", CalleeOwner = new TypeNode.Fqn("WitnessProbe"),
+            Method = "renamed", DeclarationId = target.DeclarationId, CalleeOwner = new TypeNode.Fqn("WitnessProbe"),
             TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) },
             FuncType = new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Boolean"), Array.Empty<TypeNode>()),
         };
         var caller = SourceMethod("caller", "witness:generated-caller", new[] { SourceParameter("A"), SourceParameter("B") }, SourceReturn(construction));
-        var file = SourceFile(target, caller);
-        SourceRun(file);
-        SourceCheck(file.Methods.Value is [var retained] && ReferenceEquals(retained, caller), "generated target removed by actual declaration identity");
+        caller.Ret = construction.FuncType;
+        var sameName = SourceMethod("generated", "witness:unrelated", new[] { SourceParameter("U") }, SourceReturn(new BirConstant {
+            Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(false),
+        }));
+        sameName.Generated = true;
+        var sibling = construction with { Method = "generated", DeclarationId = sameName.DeclarationId };
+        var external = construction with { Method = "generated", CalleeOwner = new TypeNode.Fqn("WitnessProbe") { KotlinAssembly = "Producer" } };
+        var foreign = external with { DeclarationId = "witness:foreign" };
+        var linked = construction with { Method = "generated", MemberRef = new BirMemberReference {
+            Kind = "method", Assembly = "Producer", DeclaringType = new TypeNode.Fqn("WitnessProbe"), Name = "generated",
+            GenericArity = 1, ReturnType = new TypeNode.Fqn("kotlin.Boolean"), CallingConvention = "static", ParameterTypes = Array.Empty<TypeNode>(),
+        } };
+        BirFunctionDeclaration Other(string id, BirNewDelegate reference) => SourceMethod(id, id,
+            new[] { SourceParameter("A"), SourceParameter("B") }, SourceReturn(reference)) with { Ret = reference.FuncType };
+        var others = new[] { Other("sibling", sibling), Other("foreign-same-id", external), Other("foreign", foreign), Other("linked", linked) };
+        var file = SourceFile(new[] { target, sameName, caller }.Concat(others).ToArray());
+        var demand = NullableWitnessDemand.Collect([file], null);
+        SourceCheck(demand.Indices(caller.DeclarationId.Value).SequenceEqual(new[] { 1 })
+            && others.All(method => demand.Indices(method.DeclarationId.Value).Length == 0), "generated delegate demand follows exact local uses only");
+
+        BirCallStatic Direct(string name, string id) => new() {
+            Method = name, DeclarationId = id, Owner = new TypeNode.Fqn("WitnessProbe"),
+            TypeArgs = new TypeNode[] { new TypeNode.Fqn("kotlin.String") }, Args = Array.Empty<IBirExpression>(),
+            Ret = new TypeNode.Fqn("kotlin.Boolean"),
+        };
+        var unrelatedDirect = Direct("generated", sameName.DeclarationId.Value);
+        var directCaller = SourceMethod("direct", "witness:direct", Array.Empty<BirTypeParameter>(), SourceReturn(unrelatedDirect));
+        file.Methods = file.Methods.Value.Append(directCaller).ToArray();
+        var survivingFile = (BirFileDeclaration)file.DeepClone();
+        survivingFile.Methods.Value[^1].Body = new[] { SourceReturn(Direct("renamed-direct", target.DeclarationId.Value)) };
+        var rejected = false;
+        try { SourceRun(survivingFile); }
+        catch (InvalidOperationException error) when (error.Message.Contains("'witness:generated' survives outside its delegate construction", StringComparison.Ordinal)) { rejected = true; }
+        SourceCheck(rejected, "a renamed direct call cannot survive retirement of its selected declaration");
+
+        Apply(file, demand, null, null, null);
+        SourceCheck(file.Methods.Value.Length == 7 && ReferenceEquals(file.Methods.Value[0], sameName)
+            && ReferenceEquals(file.Methods.Value[1], caller)
+            && ReferenceEquals(((BirReturn)directCaller.Body.Value[0]).Value.Value, unrelatedDirect),
+            "only the selected generated declaration was retired; same-spelling direct calls remain bound");
+        SourceCheck(others.Zip(new[] { sibling, external, foreign, linked }).All(pair =>
+            pair.First.Params.Value.Length == 0 && ReferenceEquals(((BirReturn)pair.First.Body.Value[0]).Value.Value, pair.Second)),
+            "unrelated and already selected foreign delegates are not replaced");
         var closure = ((BirReturn)caller.Body.Value[0]).Value.Value as BirNewClosure;
         SourceCheck(closure?.SynthClass.HasValue == true && closure.SynthClass.Value._syntheticFrameBound.OrDefault()
             && closure.TypeArgs.Value[0] is TypeNode.Tv { Scope: "method", I: 1 }
@@ -147,6 +187,43 @@ static partial class ReifiedNullabilityWitnessLowering
             && ((BirFieldGet)operation.KotlinTypeWitness.Value).Recv.Value is BirFieldGet
             && !ReferenceEquals(operation, test) && !ReferenceEquals(closure.SynthClass.Value.TypeParams.Value[0], target.TypeParams.Value[0]),
             "generated closure owns cloned target body and remapped witness occurrences");
+
+        var reflectedTarget = SourceMethod("generated", target.DeclarationId.Value, new[] { SourceParameter("U") },
+            SourceReturn(new BirReflectedType { Operand = new TypeNode.Tv("method", 0) }));
+        reflectedTarget.Generated = true;
+        reflectedTarget.Ret = new TypeNode.Fqn("kotlin.reflect.KType");
+        var reflectType = new TypeNode.Fn(false, reflectedTarget.Ret.Value, Array.Empty<TypeNode>());
+        var reflectedUse = Other("reflect", construction with { FuncType = reflectType });
+        var reflectedExternalUse = Other("reflect-external", external with { FuncType = reflectType });
+        var reflectedDemand = NullableWitnessDemand.Collect([SourceFile(reflectedTarget, reflectedUse, reflectedExternalUse)], null);
+        SourceCheck(reflectedDemand.Reflected?.Indices("reflect").SequenceEqual(new[] { 1 }) == true
+            && reflectedDemand.Reflected.Indices("reflect-external").Length == 0,
+            "reflected witness demand follows the same local declaration edge");
+
+        reflectedTarget.TypeParams = new[] { SourceParameter("U"), SourceParameter("V") };
+        reflectedTarget.Body = new IBirStatement[] {
+            new BirExpressionStatement { Expr = SourceTest(new TypeNode.Tv("method", 0)) },
+            SourceReturn(new BirReflectedType { Operand = new TypeNode.Tv("method", 1) }),
+        };
+        var concrete = construction with { FuncType = reflectType,
+            TypeArgs = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.String") } };
+        var concreteUse = Other("reflect-concrete", concrete);
+        var concreteFile = SourceFile(reflectedTarget, concreteUse);
+        TypeNode Kotlin(string name) => new TypeNode.Fqn("kotlin." + name);
+        BirFunctionDeclaration Helper(string name, params TypeNode[] parameters) => SourceMethod(name, "witness:" + name, []) with {
+            Params = parameters.Select(type => new BirParameter { Type = type }).ToArray(), Ret = reflectedTarget.Ret,
+        };
+        var helperFile = SourceFile(
+            Helper("reflectedWitnessType", Kotlin("Any"), Kotlin("Boolean")),
+            Helper("reflectedType", Kotlin("String"), new TypeNode.Nullable(Kotlin("reflect.KClassifier")),
+                Kotlin("Boolean"), new TypeNode.Array(Kotlin("reflect.KTypeProjection"))));
+        helperFile.FileClass = "DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt";
+        Apply(concreteFile, NullableWitnessDemand.Collect([concreteFile], null), null, null, null,
+            new SourceHelperBinder([helperFile], null));
+        var reflectiveClosure = (BirNewClosure)((BirReturn)concreteUse.Body.Value[0]).Value.Value;
+        SourceCheck(reflectiveClosure.Captures.Value is [BirNew { Args.Value: [_, _, _, BirConstant { Value.Value: BirLiteral.NullLiteral }] },
+            BirNew { Args.Value: [_, _, _, BirCallStatic { DeclarationId.Value: "witness:reflectedType" }] }],
+            "only the reflected selected slot captures a concrete type shape");
     }
 
     static void SourceCaptureWitnessSelfTest()
