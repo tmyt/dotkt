@@ -156,7 +156,8 @@ static partial class ClrMemberResolution
                 (RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "add_Changed"),
                 (RestrictedEventCall(new BirEventRemove { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "remove_Changed"),
             })
-                Need(call is BirCallInstance instance && instance.MemberRef.OrDefault() is { } selected
+                Need(call is BirCallInstance instance && instance.DotktDeclarationIdentityBound.OrDefault()
+                    && instance.MemberRef.OrDefault() is { } selected
                     && selected.Assembly.Value == eventScope && selected.Name.Value == name
                     && selected.DeclaringType.Value is TypeNode.Fqn {
                         Name: "NativeStorageEventBase`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }
