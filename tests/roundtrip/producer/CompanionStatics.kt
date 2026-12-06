@@ -71,6 +71,9 @@ class Box<T>(val v: T) {
             block()
             return { { 43 } }
         }
+        val nestedInitializer: () -> (() -> Int) = { { 44 } }
+        val nestedGetter: () -> (() -> Int) get() = { { 45 } }
+        fun <R> genericLambda(): () -> R? = { null }
         fun withDefault(value: String = "box-default"): String = value
         var count: Int = 0
         @Volatile @ClrField private var volatileSecret: Int = 7
@@ -92,6 +95,11 @@ class Box<T>(val v: T) {
 }
 
 fun localGenericCompanionInline(): Int = Box.runInline { 20 }
+
+fun localNestedCompanionInline(early: Boolean): Int {
+    val make = Box.nestedInline { if (early) return 46 }
+    return make()()
+}
 
 class GenericOuter<T> {
     class Nested<U> {
