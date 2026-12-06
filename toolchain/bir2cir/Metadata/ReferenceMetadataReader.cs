@@ -951,9 +951,6 @@ static class ReferenceMetadataReader
                 if (implementation.MethodBody.Kind != HandleKind.MethodDefinition) continue;
                 if (!TryMethodImplMember(reader, implementation.MethodDeclaration, out var parent, out var declarationMember))
                     continue;
-                var body = reader.GetMethodDefinition((MethodDefinitionHandle)implementation.MethodBody);
-                var bodyOwner = new DeclaringReference(assembly,
-                    NativeSignatureReader.NominalLeaf(reader, body.GetDeclaringType()).Name, moduleVersion);
                 if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
                         new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
                     throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
@@ -967,8 +964,7 @@ static class ReferenceMetadataReader
                         NominalMetadataOwner(reader, parent))
                     : null;
                 metadata.MethodImplBindings.Add(new MethodImplBinding(
-                    bodyOwner,
-                    MetadataTokens.GetToken(implementation.MethodBody),
+                    new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
                     declarationOwner,
                     declarationMember,
                     declarationKey));

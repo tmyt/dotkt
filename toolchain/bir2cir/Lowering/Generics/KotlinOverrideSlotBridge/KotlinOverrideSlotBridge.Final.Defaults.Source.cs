@@ -143,7 +143,7 @@ static partial class KotlinOverrideSlotBridge
                             FinalMethodHeader(selected.SourceMember,fact.Params.Value,fact.Ret.Value,arity,parameters),
                             "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,
                             new[] { SourceImplDescriptor(descriptorOwner,selected.DeclarationMember,selected.MethodArity,
-                                slotParameters,slotReturn,selected.TypeParams,false) },[],[],true);
+                                slotParameters,slotReturn,SubstituteParameters(selected.TypeParams,arguments),false) },[],[],true);
                     }
                     continue;
                 }

@@ -8,6 +8,8 @@ sealed partial class ReferenceMetadataIndex
     static void ScopedMethodImplRows()
     {
         const string bodyOwner = "MethodImplScope.Provider", contract = "MethodImplScope.Contract";
+        const string genericOwner = "MethodImplScope.GenericProvider,Impl`2", genericContract = "MethodImplScope.GenericContract`1";
+        const string bound = "MethodImplScope.IBound";
         const string first = "MethodImplScopeA", second = "MethodImplScopeB";
         var directory = Directory.CreateTempSubdirectory("dotkt-methodimpl-scope-");
         try
@@ -38,6 +40,14 @@ sealed partial class ReferenceMetadataIndex
                     if (constraints is not [var parameter] || !parameter.SpecialConstraints.HasValue
                         || !parameter.SpecialConstraints.Value.SequenceEqual(new[] { scope == first ? "class" : "new" }))
                         throw new InvalidOperationException("MethodImpl constraints came from a competing declaration");
+                    // Start at the selected reflected body to test the PE/reflection join independently of type lookup.
+                    var generic = index._membersByPhysicalOwner.Values.SelectMany(bodies => bodies).Single(body =>
+                        body.DeclaringReference.AssemblyName == scope && body.Name == "GenericBridge");
+                    var genericRow = index.MethodImplRows(generic).Single();
+                    var genericConstraints = index.MethodImplDeclarationConstraints(genericRow).Single().Constraints.Value;
+                    if (genericConstraints?.Length != 2 || !genericConstraints.Contains(new TypeNode.Tv("type", 1))
+                        || !genericConstraints.Any(value => value is TypeNode.Fqn { Name: bound } nominal && nominal.Assembly == scope))
+                        throw new InvalidOperationException("MethodImpl constraints lost their constructed declaring frame or nominal scope");
                     return selected;
                 }
             }
@@ -74,6 +84,28 @@ sealed partial class ReferenceMetadataIndex
             il.Emit(OpCodes.Ret);
             provider.DefineMethodOverride(body, TypeBuilder.GetMethod(application, method));
             provider.CreateType();
+
+            var marker = module.DefineType(bound, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract).CreateType();
+            var genericFace = module.DefineType(genericContract, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            var input = genericFace.DefineGenericParameters("T")[0];
+            var read = genericFace.DefineMethod("Read", slot, typeof(int), Type.EmptyTypes);
+            var required = read.DefineGenericParameters("U")[0];
+            required.SetBaseTypeConstraint(input);
+            required.SetInterfaceConstraints(marker);
+            var genericProvider = module.DefineType(genericOwner, TypeAttributes.Public | TypeAttributes.Abstract);
+            var secondArgument = genericProvider.DefineGenericParameters("A", "B")[1];
+            var appliedFace = genericFace.CreateType().MakeGenericType(secondArgument);
+            genericProvider.AddInterfaceImplementation(appliedFace);
+            var genericBody = genericProvider.DefineMethod("GenericBridge", MethodAttributes.Private | MethodAttributes.Virtual |
+                MethodAttributes.NewSlot | MethodAttributes.Final, typeof(int), Type.EmptyTypes);
+            var actual = genericBody.DefineGenericParameters("U")[0];
+            actual.SetBaseTypeConstraint(secondArgument);
+            actual.SetInterfaceConstraints(marker);
+            var genericIl = genericBody.GetILGenerator();
+            genericIl.Emit(OpCodes.Ldc_I4_1);
+            genericIl.Emit(OpCodes.Ret);
+            genericProvider.DefineMethodOverride(genericBody, TypeBuilder.GetMethod(appliedFace, read));
+            genericProvider.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
             assembly.Save(path);
             return path;

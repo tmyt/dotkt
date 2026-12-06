@@ -127,7 +127,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Exact ECMA MethodImpl declarations keyed by their compiler-authored body. The frontend says which inherited
     // Kotlin default implementation was selected; this index contributes only the referenced DLL's physical slot
     // allocation for a trusted accessor bridge. No hierarchy/default-body inference is performed here.
-    readonly Dictionary<(DeclaringReference Owner, int BodyToken), List<MethodImplBinding>> _methodImplsByBody = new();
+    readonly Dictionary<MethodDefOrigin, List<MethodImplBinding>> _methodImplsByBody = new();
     readonly Dictionary<string, MemberBinding> _declarationById = new(StringComparer.Ordinal);
     readonly Dictionary<string, DeclaringReference> _constructorOwnerById = new(StringComparer.Ordinal);
     readonly HashSet<string> _conflictingConstructorOwners = new(StringComparer.Ordinal);
@@ -1055,7 +1055,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             }
             foreach (var implementation in asm.DotKt.MethodImplBindings)
             {
-                var key = (implementation.BodyOwner, implementation.BodyToken);
+                var key = implementation.Body;
                 if (!_methodImplsByBody.TryGetValue(key, out var implementations))
                     _methodImplsByBody[key] = implementations = new List<MethodImplBinding>();
                 implementations.Add(implementation);
@@ -1445,7 +1445,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => body.DeclaringReference is { } owner
-        && _methodImplsByBody.TryGetValue((owner, body.MetadataToken), out var rows) ? rows : [];
+        && _methodImplsByBody.TryGetValue(new MethodDefOrigin(owner.AssemblyName, owner.ModuleVersionId, body.MetadataToken),
+            out var rows) ? rows : [];
 
     bool TryMethodImplMembers(TypeNode.Fqn owner, out List<MemberBinding> members)
     {
@@ -5141,9 +5142,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         var definition = ResolveSelectedType(implementation.DeclarationOwner);
         var method = definition.GetMethods(declared).SingleOrDefault(candidate => candidate.IsGenericMethod
-            && candidate.Name == implementation.DeclarationMember && MatchesNativeMethod(candidate, implementation.DeclarationKey));
-        if (method == null || !TryMethodImplMembers(implementation.DeclarationOwner, out var members)) return null;
-        return CloneReferencedTypeParameters(members.Single(member => member.MetadataToken == method.MetadataToken).MethodTypeParams);
+            && candidate.Name == implementation.DeclarationMember && MatchesNativeMethod(candidate, implementation.DeclarationKey))
+            ?? throw new InvalidOperationException($"No selected generic MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");
+        // These are the physical constraints of the exact declaring MethodDef. Close its !n through the
+        // recorded MemberRef owner before a consumer substitutes the provider's own !n. Leave !!n intact.
+        return KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
+            method.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(), implementation.DeclarationOwner.Args);
     }
 
     // Property identity and get/set role do not distinguish same-name context/member-extension overloads. The
@@ -6303,7 +6307,10 @@ sealed record ReferencedUnsafeAccessorMethod(string PhysicalMember, TypeNode[] P
 sealed record ReferencedDeclarationSlot(string Owner, string Name, int Arity, TypeNode[] Parameters,
     TypeNode Return, bool IsInterface, bool SignatureAllocated);
 
-sealed record MethodImplBinding(DeclaringReference BodyOwner, int BodyToken, TypeNode.Fqn DeclarationOwner,
+// A MethodDef row is already unique in its module; its type's textual spelling is not part of the key.
+readonly record struct MethodDefOrigin(string AssemblyName, Guid ModuleVersionId, int Token);
+
+sealed record MethodImplBinding(MethodDefOrigin Body, TypeNode.Fqn DeclarationOwner,
     string DeclarationMember, string DeclarationKey);
 
 sealed record ReferencedPropertyMethodImpl(string SourceMember, TypeNode.Fqn DeclarationOwner, string DeclarationMember,
