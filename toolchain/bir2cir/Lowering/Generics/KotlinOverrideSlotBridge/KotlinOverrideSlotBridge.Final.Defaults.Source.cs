@@ -298,6 +298,7 @@ static partial class KotlinOverrideSlotBridge
                 slotParameters,slotReturn,slotTypeParameters,false);
             if (descriptor.MemberRef.HasValue) projected.MemberRef=(BirMemberReference)descriptor.MemberRef.Value.DeepClone();
             projected.LocalOverrideTargets=descriptor.LocalOverrideTargets;
+            projected.SelectedNativeInterface=descriptor.SelectedNativeInterface;
             context.Attach(declaration,bridge,projected,true);
         }
     }
