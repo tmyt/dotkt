@@ -10,7 +10,7 @@ dotnet build "$fixture/relay/ScopeRelay.ktproj" -c Release -o "$output/relay" -v
 need_dotnet_reference_sets
 dotnet "$DLL2KLIB_DLL" --out "$output/klibs" \
     @<(printf '%s\n' "$scope_outputs/public/ScopePublic.dll" "$scope_outputs/library/ScopeLibrary.dll" \
-        "$output/relay/ScopeRelay.dll" "${FRAMEWORK_COMPILE_REF_PATHS[@]}")
+        "$output/relay/ScopeRelay.dll" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "${FRAMEWORK_COMPILE_REF_PATHS[@]}")
 
 public="$output/klibs/ScopePublic.klib"
 friend="$output/klibs/ScopeLibrary.klib"
