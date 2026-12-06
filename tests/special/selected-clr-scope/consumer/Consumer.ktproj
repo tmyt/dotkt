@@ -9,6 +9,7 @@
     <Reference Include="ScopePublic" HintPath="$(ScopeFixture)/public/ScopePublic.dll" Private="$(PublicCopyLocal)" />
     <Reference Include="ScopeShadow" HintPath="$(ScopeFixture)/shadow/ScopeShadow.dll" Private="$(ShadowCopyLocal)" />
     <Reference Include="ScopeLibrary" HintPath="$(ScopeFixture)/library/ScopeLibrary.dll" />
+    <Reference Include="ScopeTagShadow" HintPath="$(ScopeFixture)/shadow-kotlin/ScopeTagShadow.dll" />
   </ItemGroup>
   <Import Project="../../../../eng/KotlinClr.targets" />
 </Project>

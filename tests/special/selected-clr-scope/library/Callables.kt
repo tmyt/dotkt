@@ -1,5 +1,7 @@
 package ScopeCase
 
+interface KotlinPeer<A>
+
 class Payload(val value: Int)
 
 fun readPayload(value: Payload = Payload(41)): Int = value.value
