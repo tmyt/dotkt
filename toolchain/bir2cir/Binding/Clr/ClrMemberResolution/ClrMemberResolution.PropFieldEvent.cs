@@ -36,9 +36,10 @@ static partial class ClrMemberResolution
             | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
         if (FindPropAccessor(open, name, write, flags) is { } accessor)
         {
-            var target = RetargetedInterfaceOwner(bindingReferences, open, accessor, ownerFqn);
-            return new(target, "accessor", accessor.Name,
-                ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor, MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args),
+            var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor,
+                MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args);
+            var target = NativeAccessorReceiver(open, accessor, ownerFqn, reference);
+            return new(target, "accessor", reference.Name, reference,
                 isStatic ? null : Dispatch(accessor, open, superCall), NativeDeclaredReturn(bindingReferences, accessor.ReturnType),
                 write ? SubstOwnerParams(bindingReferences, accessor.GetParameters()[^1].ParameterType,
                     (target as TypeNode.Fqn ?? ownerFqn).Args ?? Array.Empty<TypeNode>()) : null);
@@ -71,9 +72,10 @@ static partial class ClrMemberResolution
                 NativeDeclaredReturn(bindingReferences, direct.FieldType),
                 write ? SubstOwnerParams(bindingReferences, direct.FieldType, ownerFqn.Args ?? Array.Empty<TypeNode>()) : null);
         }
-        var target = RetargetedInterfaceOwner(bindingReferences, open, accessor, ownerFqn);
-        return new(target, "accessor", accessor.Name,
-            ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor, MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args),
+        var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor,
+            MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args);
+        var target = NativeAccessorReceiver(open, accessor, ownerFqn, reference);
+        return new(target, "accessor", reference.Name, reference,
             Dispatch(accessor, open, false), NativeDeclaredReturn(bindingReferences, accessor.ReturnType),
             write ? SubstOwnerParams(bindingReferences, accessor.GetParameters()[^1].ParameterType,
                 (target as TypeNode.Fqn ?? ownerFqn).Args ?? Array.Empty<TypeNode>()) : null);
@@ -93,7 +95,7 @@ static partial class ClrMemberResolution
         var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor, MemberRefNode.Kinds.EventAccessor, open, ownerFqn.Args);
         var handler = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(reference.ParameterTypes[0],
             ((TypeNode.Fqn)reference.DeclaringType).Args ?? Array.Empty<TypeNode>(), Array.Empty<TypeNode>());
-        return new(RetargetedInterfaceOwner(bindingReferences, open, accessor, ownerFqn), null, accessor.Name, reference,
+        return new(NativeAccessorReceiver(open, accessor, ownerFqn, reference), null, reference.Name, reference,
             isStatic ? null : Dispatch(accessor, open, false), NativeDeclaredReturn(bindingReferences, accessor.ReturnType),
             SignatureValueTypes.Of(handler));
     }
@@ -228,31 +230,13 @@ static partial class ClrMemberResolution
     internal static bool IsPublicOrProtected(MethodBase method) =>
         method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly;
 
-    // When the resolved accessor lives on a GENERIC base INTERFACE of the owner (`IReadOnlyCollection<T>.get_Count`
-    // accessed on `IReadOnlyList<T>`), retarget the node's owner slot to that constructed base interface. The receiver
-    // is assignable to that base without a cast, and ilemit then links `get_Count` DIRECTLY on the substituted
-    // `IReadOnlyCollection<X>` owner — sidestepping LinkClrMethod's base-interface fallback, which returns the OPEN base
-    // method (an unbound `!0` token -> BadImageFormat in a generic method body). Only fires for an INTERFACE owner whose accessor is declared
-    // on a DIFFERENT (base) interface; a base-CLASS accessor already re-anchors correctly through reflection.
-
-    static TypeNode RetargetedInterfaceOwner(ReferenceMetadataIndex bindingReferences, Type open, MethodInfo acc, TypeNode.Fqn ownerFqn)
-    {
-        if (!open.IsInterface) return ownerFqn;
-        var decl = acc.DeclaringType;
-        if (decl == null || ClrDeclarationMatching.SafeDef(decl) == ClrDeclarationMatching.SafeDef(open)) return ownerFqn;
-        // The metadata universe resolves an open generic owner through a harmless object-closed probe in a few
-        // reflection paths.  An accessor obtained from that probe may therefore report
-        // `IReadOnlyCollection<object>` even though the owner's actual base edge is
-        // `IReadOnlyList<T> : IReadOnlyCollection<T>`.  Recover the declaration edge from the OPEN owner's own
-        // interface graph before substituting the call site's arguments; the accessor identifies WHICH interface,
-        // while the graph identifies HOW its type parameters relate to the owner.  Using acc.DeclaringType directly
-        // would bake the probe's object into every generic property call.
-        var openDefinition = ClrDeclarationMatching.SafeDef(open) ?? open;
-        var declarationEdge = ClrDeclarationMatching.SafeInterfaces(openDefinition)
-            .Where(iface => ClrDeclarationMatching.SafeDef(iface) == ClrDeclarationMatching.SafeDef(decl))
-            .SingleOrDefault() ?? decl;
-        return SubstOwnerParams(bindingReferences, declarationEdge, ownerFqn.Args ?? Array.Empty<TypeNode>());
-    }
+    // An interface receiver can use its selected base-interface view. Class
+    // and value receivers keep their own dispatch shape; they may need an
+    // address or constrained call even when the accessor lives elsewhere.
+    static TypeNode.Fqn NativeAccessorReceiver(Type open, MethodInfo accessor, TypeNode.Fqn receiver, MemberRefNode reference) =>
+        open.IsInterface && ClrDeclarationMatching.SafeDef(accessor.DeclaringType) != ClrDeclarationMatching.SafeDef(open)
+            ? ExactDeclaringOwner(reference)
+            : receiver;
 
     // An MLC Type (a base interface instance `IReadOnlyCollection<T_open>`, its args naming the OWNER def's generic
     // params) -> a lowered TypeNode with each owner-def generic PARAM replaced by the owner's actual TypeNode arg at that
@@ -316,7 +300,7 @@ static partial class ClrMemberResolution
     // Retained event callbacks are physical callers outside the source declaration's lexical family. Resolve a
     // restricted referenced accessor through Event/MethodSemantics, then use the ordinary member-call path before
     // UnsafeAccessorLowering. No target is widened and ilemit need not infer visibility or event semantics.
-    sealed record RestrictedEventDispatch(TypeNode Owner, string Name, TypeNode[] Signature, bool Virtual, string Visibility);
+    sealed record RestrictedEventDispatch(MemberRefNode Reference, bool Virtual, string Visibility);
     static RestrictedEventDispatch RestrictedEventPlan(ReferenceMetadataIndex refs, TypeNode.Fqn owner,
         string name, bool add, bool isStatic)
     {
@@ -326,8 +310,9 @@ static partial class ClrMemberResolution
             | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
         var accessor = FindEventAccessor(declaration, name, add, flags, allowNonPublic: true);
         if (accessor == null || !(accessor.IsPrivate || accessor.IsFamily || accessor.IsFamilyOrAssembly || accessor.IsAssembly)) return null;
-        return new(RetargetedInterfaceOwner(refs, declaration, accessor, owner), accessor.Name,
-            accessor.GetParameters().Select(p => ClrDeclarationMatching.MemberSigOf(refs, p.ParameterType)).ToArray(), accessor.IsVirtual,
+        var reference = ClrMemberReferences.MemberRefOf(refs, null, accessor, MemberRefNode.Kinds.EventAccessor,
+            declaration, owner.Args);
+        return new(reference, accessor.IsVirtual,
             accessor.IsPrivate ? "private" : accessor.IsAssembly ? "internal" : "protected");
     }
 
@@ -343,11 +328,17 @@ static partial class ClrMemberResolution
         if (localAccessor || type is not TypeNode.Fqn owner) return null;
         var plan = RestrictedEventPlan(refs, owner, name, add, isStatic);
         if (plan == null) return null;
-        if (isStatic) return new BirCallStatic { OwnerType = BirGraphValue.CopyType(plan.Owner), Method = plan.Name,
-            Sig = plan.Signature, Args = new[] { handler }, Virtual = plan.Virtual,
+        var reference = plan.Reference;
+        var declaring = ExactDeclaringOwner(reference);
+        var signature = reference.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(
+            SignatureValueTypes.Of(type), declaring.Args ?? Array.Empty<TypeNode>())).ToArray();
+        if (isStatic) return new BirCallStatic { OwnerType = declaring, Method = reference.Name,
+            MemberRef = BirMemberReference.FromPhysical(reference), Sig = signature,
+            Args = new[] { handler }, Virtual = plan.Virtual,
             Ret = new TypeNode.Fqn("void"), Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility };
-        return new BirCallInstance { OwnerType = BirGraphValue.CopyType(plan.Owner), Method = plan.Name,
-            Sig = plan.Signature, Recv = OptionalField<IBirExpression>.Of(receiver), Args = new[] { handler },
+        return new BirCallInstance { OwnerType = declaring, Method = reference.Name,
+            MemberRef = BirMemberReference.FromPhysical(reference), Sig = signature,
+            Recv = OptionalField<IBirExpression>.Of(receiver), Args = new[] { handler },
             Virtual = plan.Virtual, Ret = new TypeNode.Fqn("void"), Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility };
     }
 
