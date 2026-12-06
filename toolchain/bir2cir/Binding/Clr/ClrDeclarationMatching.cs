@@ -683,14 +683,21 @@ static class ClrDeclarationMatching
         if (t.IsPointer) return new TypeNode.Ptr(PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
         if (t.IsArray) return ArrayOf(t, PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
         var def = t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t;
-        var kotlinName = AliasKey(def);
+        var kotlinOrigin = ReferenceMetadataReader.IsDotKtEmittedAssembly(def.Assembly);
         TypeNode[] loweredArgs = null;
         if (t.IsGenericType && !t.IsGenericTypeDefinition)
         {
-            var argsAreSlots = !ArgumentsAreMethodSlots(t);
+            var argsAreSlots = !kotlinOrigin || !ArgumentsAreMethodSlots(t);
             loweredArgs = t.GetGenericArguments()
                 .Select(a => PhysicalTypeOf(references, localTypes, a, ownerArgs, typeArg: argsAreSlots, scoped)).ToArray();
         }
+        // A native metadata type is already physical. A name-keyed Kotlin
+        // layout may belong to an unrelated declaration in another assembly.
+        if (!kotlinOrigin)
+            return new TypeNode.Fqn(PhysicalTypeName(def), loweredArgs) {
+                Assembly = scoped ? LinkScope(references, def) : null,
+            };
+        var kotlinName = AliasKey(def);
         // ONE implementation of "which CLR type does this Kotlin type become", shared with the pass that lowered
         // the declaration being named. Reproducing it here instead reproduced part of it: the arg-position
         // collapse but not the generic-classifier erasure, and not the contravariant `Comparable<Any?>` collapse.

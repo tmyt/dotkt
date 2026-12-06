@@ -60,6 +60,7 @@ fun starTest(value: Any): Boolean = value is Slot<*>
 
 fun main() {
     val value = forward()
+    check(Factory.MakeParcel().ReadParcel() == "public parcel")
     check(Factory.IsNodeType(Tokens().token()))
     check(Factory.IsNodeAttribute(Tokens::class, "token"))
     check(nodeTypeTest(value) && nodeCast(value) === value)

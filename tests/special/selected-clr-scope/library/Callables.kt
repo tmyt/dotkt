@@ -1,5 +1,7 @@
 package ScopeCase
 
+private interface NativeParcel<T> { fun mark(value: T): Int }
+
 class Payload(val value: Int)
 
 fun readPayload(value: Payload = Payload(41)): Int = value.value

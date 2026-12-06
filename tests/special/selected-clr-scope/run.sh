@@ -19,6 +19,11 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '[.. | objects | .memberRef? | select(.name? == "ReadParcel" or .name? == "MakeParcel")]
+                | length == 2 and all(.[]; .assembly == "ScopePublic")
+                    and any(.[]; .name == "MakeParcel" and .returnType.assembly == "ScopePublic"
+                        and .returnType.name == "ScopeCase.NativeParcel`1")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.InheritedText")
                 | [.inheritedClassMethods[] | select(.member == "ReadText" or .member == "ReadValue")
                     | .inheritedImplementation.owner | .assembly == "ScopePublic" and .args == null] == [true, true]' \

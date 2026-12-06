@@ -712,7 +712,10 @@ static partial class FBoundStarProjectionErasure
 
         internal bool RequiresKotlinValueCarrier(TypeNode.Fqn application)
         {
-            if (application.Args is not { Length: > 0 } || Values?.IsBindingAlias(application.Name) == true) return false;
+            // At the source clock, Assembly already selects a CLR declaration.
+            // A Kotlin namesake cannot give it a Kotlin value carrier.
+            if (application.Args is not { Length: > 0 } || application.Assembly != null
+                || Values?.IsBindingAlias(application.Name) == true) return false;
             if (application.DeclarationAssembly == null && LocalDeclaration(application.Name) is { } local)
                 return local.Kind is "class" or "interface" && local.SourceGeneric && Values.OwnsValueSlots(application.Name)
                     && (!local.NamedLocal || TryExistentialCarrier(application.Name, out _));
