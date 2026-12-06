@@ -20,6 +20,9 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '[.. | objects | select(.k? == "callInstance") | .memberRef?
+                | select(.declaringType.name? == "ScopeCase.ScopeSelector$selection`1") | .assembly] == ["ScopeLibrary"]' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '[.. | objects | .memberRef? | select(.name? == "ReadParcel" or .name? == "MakeParcel")]
                 | length == 2 and all(.[]; .assembly == "ScopePublic")
                     and any(.[]; .name == "MakeParcel" and .returnType.assembly == "ScopePublic"

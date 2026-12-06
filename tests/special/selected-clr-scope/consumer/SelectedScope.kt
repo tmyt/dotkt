@@ -16,6 +16,7 @@ import ScopeCase.increment
 import ScopeCase.authored
 import ScopeCase.readDefault
 import ScopeCase.readPayload
+import ScopeCase.scopeSelection
 import System.Runtime.CompilerServices.IteratorStateMachineAttribute
 
 class Inherited : Node(), IValue {
@@ -111,6 +112,7 @@ fun main() {
     check(fromLibrary.value == "library" && Authored("use").read() == "use")
     check(readDefault() == "default")
     check(readPayload() == 41)
+    check(scopeSelection().select("selected") == "selected")
     check(ScopeCase.Payload("local").value == "local")
     val authoredBase: Authored<String> = AuthoredInherited()
     check(authoredBase.value == "override" && authoredBase.read() == "derived")
