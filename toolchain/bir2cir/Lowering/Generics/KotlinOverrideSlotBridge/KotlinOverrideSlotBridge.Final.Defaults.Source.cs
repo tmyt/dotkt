@@ -140,8 +140,39 @@ static partial class KotlinOverrideSlotBridge
                     // A reached CLR edge has a physical assembly even when it names a Kotlin declaration.
                     // The frontend's selected declaration owns the native/Kotlin distinction.
                     var native = refs.ResolveSelectedType(implementationOwner);
-                    if (arity != 0 || refs.SelectNativePropertyOverride(native,spec,implementation.Member.Value,accessor,fact.Params.Value)
-                        is not { IsPublic: true, IsAbstract: false } method) continue;
+                    if (arity != 0) continue;
+                    var method = refs.SelectNativePropertyOverride(native,spec,implementation.Member.Value,accessor,fact.Params.Value);
+                    if (method is not { IsPublic: true, IsAbstract: false })
+                    {
+                        // The provider need not declare a public accessor of its own. The selected
+                        // override edge names the contract; its MethodImpl on the provider names
+                        // the body. Checking either by the body's physical spelling loses this slot.
+                        var provider = refs.MetadataInterfaceRoot(native,spec.Args ?? []);
+                        foreach (var edge in fact.Overrides.OrEmpty())
+                        {
+                            if (edge.Owner.OrDefault() is not TypeNode.Fqn { Assembly: not null } edgeOwner
+                                || !edge.Member.HasValue || edge.Kind.OrDefault() != implementation.Kind.OrDefault()) continue;
+                            var edgeDefinition = refs.ResolveSelectedType(edgeOwner);
+                            foreach (var slotOwner in refs.MetadataInterfaceAncestors([provider])
+                                         .Where(owner => owner.Definition == edgeDefinition))
+                            {
+                                var slotArgs = slotOwner.Owner.Args ?? [];
+                                var constructedSlot = ReferenceMetadataIndex.ClrDefinitionType(edgeDefinition) with { Args = slotOwner.Owner.Args };
+                                var slot = refs.SelectNativePropertyOverride(edgeDefinition,constructedSlot,
+                                    edge.Member.Value,accessor,fact.Params.Value);
+                                if (slot == null || refs.DeclaredNativeSlotBody(provider,new(slotOwner,slot))
+                                    is not { Method: { IsPublic: false, IsAbstract: false } body }) continue;
+                                var signature = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,slot,
+                                    MemberRefNode.Kinds.Method,edgeDefinition,slotArgs,exactSignature:true);
+                                if (HasFinalSourceCollision(definition,declaration,slot.Name,arity,
+                                    signature.ParameterTypes.Select(type=>SupertypeGraph.SubstOwnerTvs(type,slotArgs)).ToArray(),
+                                    SupertypeGraph.SubstOwnerTvs(signature.ReturnType,slotArgs),context,includeNonVirtual:false))
+                                    throw UnrepresentableInheritedDefault(definition.Name,implementationOwner.Name,implementation.Member.Value,
+                                        accessor,$"the selected external body is not a public concrete MethodDef ({spec.Name}.{body.Name})");
+                            }
+                        }
+                        continue;
+                    }
                     var arguments = spec.Args ?? [];
                     var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,method,MemberRefNode.Kinds.Method,
                         native,arguments,exactSignature:true);
