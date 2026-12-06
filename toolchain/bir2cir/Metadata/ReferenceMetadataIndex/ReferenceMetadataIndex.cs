@@ -2195,6 +2195,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     string ReferencedTypeKind(TypeNode.Fqn type)
     {
         if (type == null) return null;
+        if (type.DeclarationAssembly != null) return TypeKind(ResolveSelectedType(type));
         var identity = OwnerIdentity(type.Name, type.Args?.Length ?? 0);
         string kind;
         if (HasExactOwnerPunctuation(type.Name))

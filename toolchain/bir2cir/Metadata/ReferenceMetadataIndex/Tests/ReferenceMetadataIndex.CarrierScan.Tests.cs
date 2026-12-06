@@ -88,11 +88,11 @@ sealed partial class ReferenceMetadataIndex
     {
         var directory = Directory.CreateTempSubdirectory("dotkt-scoped-variance-");
         const string owner = "VarianceScope.Source`1";
-        string Emit(string name, GenericParameterAttributes variance)
+        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true)
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
             var definition = assembly.DefineDynamicModule(name).DefineType(owner,
-                TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0));
             definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
             definition.CreateType();
             var path = Path.Combine(directory.FullName, name + ".dll");
@@ -122,6 +122,15 @@ sealed partial class ReferenceMetadataIndex
                         throw new InvalidOperationException("Scoped variance facts shared an assembly-independent cache entry");
                 if (analysis.Get(unscoped, 1, 0) != null || analysis.Get(new TypeNode.Fqn("Relay"), 1, 0) != "out")
                     throw new InvalidOperationException("Scoped variance inherited a local namesake's invalidation");
+            }
+            var classPath = Emit("VarianceClass", GenericParameterAttributes.None, isInterface: false);
+            var @class = unscoped with { Assembly = "VarianceClass" };
+            foreach (var order in new[] { new[] { first, classPath }, new[] { classPath, first } })
+            {
+                using var kinds = Build([typeof(object).Assembly.Location, .. order]);
+                if (!kinds.IsClassType(@class) || kinds.IsInterfaceType(@class)
+                    || !kinds.IsInterfaceType(covariant) || kinds.IsClassType(covariant))
+                    throw new InvalidOperationException("Scoped kind facts shared an assembly-independent name entry");
             }
         }
         finally { directory.Delete(recursive: true); }
