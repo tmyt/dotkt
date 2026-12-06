@@ -277,9 +277,10 @@ static partial class FBoundStarProjectionErasure
 
         string BoundKind(TypeNode.Fqn bound)
         {
-            if (Preparation.SourceSupertypes.TryGetValue(bound.Name, out var def)) return def.Kind;
+            if (bound.DeclarationAssembly == null && Preparation.SourceSupertypes.TryGetValue(bound.Name, out var def))
+                return def.Kind;
             if (References.PhysicalConstraintType(bound) is not TypeNode.Fqn exact) return null;
-            var native = References.PhysicalTypeForProof(exact.Name, exact.Args?.Length ?? 0);
+            var native = References.PhysicalTypeForProof(exact);
             return native?.IsInterface == true ? "interface" : native?.IsClass == true ? "class" : null;
         }
 

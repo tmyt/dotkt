@@ -9,6 +9,8 @@ public interface ISelectedDefault
 public class Slot<T>
 {
     public virtual T ReadValue(T value) => value;
+    public string ReadTag() => "public slot";
+    public string Tag => "public property";
 }
 public class Node : Slot<string>
 {

@@ -9,6 +9,8 @@ internal interface ISelectedDefault
 internal class Slot<T>
 {
     public virtual int ReadValue(int value) => value - 42;
+    public string ReadTag() => "shadow slot";
+    public string Tag => "shadow property";
 }
 internal class Node : Slot<string>
 {

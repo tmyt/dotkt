@@ -57,6 +57,8 @@ fun nodeCast(value: Any): Any? = value as? Node
 fun forward(): Node = Factory.Make()
 fun star(value: Slot<*>): Any = value
 fun starTest(value: Any): Boolean = value is Slot<*>
+fun <S : Slot<*>> constrainedTag(value: S): String = value.ReadTag()
+fun <S : Slot<*>> constrainedProperty(value: S): String = value.Tag
 
 fun main() {
     val value = forward()
@@ -81,6 +83,7 @@ fun main() {
     val generic: Slot<String> = GenericInherited()
     check(star(generic) === generic)
     check(starTest(generic) && !starTest("other"))
+    check(constrainedTag(generic) == "public slot" && constrainedProperty(generic) == "public property")
     check(increment(41) == 42)
     check(increment("abc") == 3)
     val fromLibrary = authored()
