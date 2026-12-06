@@ -156,6 +156,16 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(selectedUntil), SelectsMember, SelectsType);
         if (selectedUntil.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<" } })
             throw new InvalidOperationException("A selected stdlib until was not expanded as a half-open interval");
+        var foreignRange = Membership(until, Integer(2), integer, IntRangeFqn);
+        foreignRange.OwnerType = new TypeNode.Fqn(IntRangeFqn) { Assembly = "Namesake" };
+        var foreignRangeStatement = new BirExpressionStatement { Expr = foreignRange };
+        var foreignPrimitive = Bounds("rangeTo", integer with { Assembly = "Namesake" }, Integer(1), Integer(3));
+        var foreignBounds = Membership(foreignPrimitive, Integer(2), integer, IntRangeFqn);
+        var foreignBoundsStatement = new BirExpressionStatement { Expr = foreignBounds };
+        RangeMembershipLowering.Apply(File(foreignRangeStatement, foreignBoundsStatement), SelectsMember, SelectsType);
+        if (!ReferenceEquals(foreignRangeStatement.Expr.Value, foreignRange)
+            || !ReferenceEquals(foreignBoundsStatement.Expr.Value, foreignBounds))
+            throw new InvalidOperationException("A foreign classifier with an intrinsic spelling enabled membership lowering");
         var namedLikeContains = Membership(until, Integer(2), integer, IntRangeFqn);
         namedLikeContains.DeclarationId = "not-stdlib";
         var unresolvedMembership = new BirExpressionStatement { Expr = namedLikeContains };
