@@ -78,9 +78,9 @@ static partial class FBoundStarProjectionErasure
             "current first occurrence, owner-frame role or last-Original alias header was replaced");
         Require(absentLogical.ProjectionCanChangeConstruction(foreignApplication)
             && !source.ProjectionCanChangeConstruction(foreignApplication)
-            && !source.TryExistentialCarrier(referenceFace, out _)
-            && source.TryExistentialCarrier("Owned", out var carrier) && carrier == "Owned" + CarrierMark
-            && !source.TryExistentialCarrier("RetiredList", out _),
+            && !source.TryExistentialCarrier(new TypeNode.Fqn(referenceFace), out _)
+            && source.TryExistentialCarrier(new TypeNode.Fqn("Owned"), out var carrier) && carrier.Name == "Owned" + CarrierMark
+            && !source.TryExistentialCarrier(new TypeNode.Fqn("RetiredList"), out _),
             "explicit local facts did not block reference variance or an unallocated local acquired a carrier");
 
         // Read through the current binding and the retired record, not frozen

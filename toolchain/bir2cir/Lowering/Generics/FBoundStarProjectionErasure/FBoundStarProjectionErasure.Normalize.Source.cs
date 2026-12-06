@@ -16,9 +16,7 @@ static partial class FBoundStarProjectionErasure
                     physicalArray.Elem);
             return StripProjectionShell(logical) is TypeNode.Fqn source
                 && StripProjectionShell(physical) is TypeNode.Fqn target
-                && (source.DeclarationAssembly == null && target.DeclarationAssembly == null
-                    && state.Owners.TryGetValue(source.Name, out var local) && local.ErasedName == target.Name
-                    || state.References.IsReferenceExistentialCarrierOf(source, target));
+                && state.Projection.IsCarrierOf(source, target);
         }
         bool TryCarrier(TypeNode type, out TypeNode.Fqn result)
         {
@@ -82,10 +80,10 @@ static partial class FBoundStarProjectionErasure
             };
             if (!exact && StripSourceNullability(target) is TypeNode.Fqn { Args: { } } castType
                 && TryCarrier(SourceCarrierExpressionType(operand as BirGraphValue), out var operandCarrier)
-                && state.Projection.TryExistentialCarrier(castType.Name, out var castCarrier)
-                && operandCarrier.Name == castCarrier)
+                && state.Projection.TryExistentialCarrier(castType, out var castCarrier)
+                && state.References.SameCarrierDefinition(castCarrier, operandCarrier))
             {
-                var physical = ReplaceProjectionCore(target, castType, new TypeNode.Fqn(castCarrier));
+                var physical = ReplaceProjectionCore(target, castType, castCarrier);
                 if (node is BirCast cast)
                 {
                     cast.Type = BirGraphValue.CopyType(physical);

@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Keep selected CLR generic signatures unchanged when a referenced Kotlin assembly declares a namesake (#2337).
 - Keep projected CLR interface arguments independent of same-named Kotlin types in other assemblies (#2333).
 - Keep physical CLR type proofs scoped to the selected declaration when another reference defines a same-named type (#2327).
 - Lower nested lambdas using the generic instance owner where their generated methods are declared (#2316).

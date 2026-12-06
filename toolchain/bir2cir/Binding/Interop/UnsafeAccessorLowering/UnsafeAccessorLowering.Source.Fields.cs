@@ -31,9 +31,11 @@ static partial class UnsafeAccessorLowering
         // A delegate-storage read can name an open owner while its actual
         // receiver supplies the constructed declaring frame.
         if (owner.Args is not { Length: > 0 } && edge.Receiver is BirGraphNode receiver
-            && BirNodeType.Of(receiver) is TypeNode.Fqn constructed && constructed.Name == owner.Name && constructed.Args is { Length: > 0 })
-            owner = constructed;
-        context.Hosts.TryGetValue(owner.Name, out var host);
+            && BirNodeType.Of(receiver) is TypeNode.Fqn constructed && constructed.Args is { Length: > 0 }
+            && (context.References?.SameNominalTypeDefinition(owner, constructed)
+                ?? (owner.Name == constructed.Name && owner.DeclarationAssembly == constructed.DeclarationAssembly)))
+            owner = owner with { Args = constructed.Args };
+        var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return node;
         BirFieldDeclaration target = null;
         if (host != null)
@@ -53,8 +55,7 @@ static partial class UnsafeAccessorLowering
                 out BirTypeParameter[] referencedParameters, out isPublic);
             if (selected != null)
             {
-                owner = selected.DeclaringType as TypeNode.Fqn
-                    ?? throw new InvalidOperationException("UnsafeAccessor field has no exact declaring owner");
+                owner = ClrMemberResolution.ExactDeclaringOwner(selected);
                 frontendType = selected.ReturnType;
                 // The selected field remains authoritative; custom modifiers
                 // do not become the accessor's Kotlin-visible value type.
@@ -73,7 +74,7 @@ static partial class UnsafeAccessorLowering
             return node;
         }
         var actualType = owner.Args is { Length: > 0 } ? SubstituteOwnerSlots(fieldType, owner.Args) : fieldType;
-        var key = $"{caller.Name}|field|{owner.Name}|{edge.Name}|{isStatic}|{SourceTypeKey(fieldType)}";
+        var key = $"{caller.Name}|field|{owner.DeclarationAssembly}|{owner.Name}|{edge.Name}|{isStatic}|{SourceTypeKey(fieldType)}";
         var nullableReturn = target?.NullableGeneric.OrDefault() is { } nullable ? new TypeNode.ByRef(nullable) : null;
         var definition = EnsureSourceAccessor(caller, context, key, edge.Name, isStatic ? 4 : 3, owner,
             SourceOwnerParameters(host, ownerParameters, owner, context.References), null,
