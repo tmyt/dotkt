@@ -158,10 +158,7 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 	// even `reified T` rides on this (no inlining) — see [[clr-not-jvm-discard-jvmisms]].
 	(t.classifierOrNull as? org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol)?.let { tp ->
 		// While splicing an `inline fun`'s body, its OWN type params are substituted with the call's type arguments.
-		typeArgSubst[tp.owner]?.let { return it }
-		val lexical = tvOf(tp.owner)
-		liftedTypeArgSubst[lexical.scope to lexical.i]?.let { return it }
-		return lexical
+		return currentTypeParameter(tp.owner)
 	}
 	// The intrinsic `kotlin.clr.ClrRef<T>` -> `byRef T` (a managed reference).
 	if (t.classFqName?.asString() == "kotlin.clr.ClrRef")
@@ -347,6 +344,11 @@ internal fun BirEmitter.tvOf(param: IrTypeParameter): TypeNode.Tv {
 	return if (decl is IrClass) TypeNode.Tv("type", innerEnclosingTypeParams(decl).size + param.index)
 	else TypeNode.Tv("method", param.index)
 }
+
+internal fun IrTypeParameter.declaringSlot() = parent to index
+
+internal fun BirEmitter.currentTypeParameter(param: IrTypeParameter): TypeNode =
+	typeArgSubst[param] ?: liftedTypeArgSubst[param.declaringSlot()] ?: tvOf(param)
 
 /** True if a structured type contains a type variable (`tv`) anywhere — replaces the `.contains("gp:")` scan.
  *  A non-generic synthetic (`dotkt_KProperty`) can't bake a `tv`, so this gates the fall-through. */

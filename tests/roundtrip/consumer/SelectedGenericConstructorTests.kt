@@ -16,6 +16,12 @@ private fun <T, U> importedInnerFactory(owner: SelectionReferenceOuter<T>):
 private fun <T, U> importedUnboundInnerFactory(): (SelectionReferenceOuter<T>, U) -> SelectionReferenceOuter<T>.GenericChild<U> =
     SelectionReferenceOuter<T>::GenericChild
 
+private fun <T> nestedUnboundInnerFactory(): (SelectionReferenceOuter<T>, Int) -> SelectionReferenceOuter<T>.GenericChild<Int> {
+    fun <U> make(): (SelectionReferenceOuter<T>, U) -> SelectionReferenceOuter<T>.GenericChild<U> =
+        SelectionReferenceOuter<T>::GenericChild
+    return make<Int>()
+}
+
 private fun <T> deferredInnerFactory(owner: SelectionReferenceOuter<String>): () -> Any = {
     val make: (T) -> SelectionReferenceOuter<String>.GenericChild<T> = owner::GenericChild
     make
@@ -84,6 +90,7 @@ class SelectedGenericConstructorTests {
         val unbound = importedUnboundInnerFactory<String, Int>()
         check(unbound(DerivedSelectionOuter("first"), 41).read() == ("first" to 41))
         check(unbound(SelectionReferenceOuter("second"), 43).read() == ("second" to 43))
+        check(nestedUnboundInnerFactory<String>()(SelectionReferenceOuter("nested"), 47).read() == ("nested" to 47))
     }
 
     private fun checkImportedInnerConstructorReferences() {

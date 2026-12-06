@@ -136,7 +136,7 @@ internal fun BirEmitter.freeTypeParams(types: List<IrType>): List<org.jetbrains.
  * lift may already have rebound the source parameter into its own class/method frame; bypassing that substitution
  * resurrects the old lexical token and leaves the construction naming a generic parameter that is no longer in scope. */
 internal fun BirEmitter.liftedTypeArguments(parameters: List<IrTypeParameter>): List<TypeNode>? =
-	parameters.takeIf { it.isNotEmpty() }?.map { typeArgSubst[it] ?: tvOf(it) }
+	parameters.takeIf { it.isNotEmpty() }?.map { currentTypeParameter(it) }
 
 /** Render a synthetic METHOD declaration in the fresh dense generic frame that declaration owns. The construction
  * edge is rendered before entering this helper via [liftedTypeArguments]; definition-side signatures, bodies, and
@@ -146,7 +146,7 @@ private inline fun <T> BirEmitter.withLiftedMethodFrame(
 	block: () -> T,
 ): T {
 	val saved = parameters.associateWith { typeArgSubst[it] }
-	val origins = parameters.map { tvOf(it).let { token -> token.scope to token.i } }
+	val origins = parameters.map { it.declaringSlot() }
 	require(origins.distinct().size == origins.size) {
 		"lifted method generic frame contains duplicate lexical type-parameter identities"
 	}
