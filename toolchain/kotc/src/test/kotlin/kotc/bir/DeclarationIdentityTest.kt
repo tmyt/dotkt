@@ -5,6 +5,7 @@ package kotc.bir
 import kotc.backend.BirEmitter
 import kotc.backend.DefaultTypeFrame
 import kotc.backend.clrExternalOwner
+import kotc.backend.declaringSlot
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.builders.declarations.addValueParameter
@@ -95,12 +96,12 @@ class DeclarationIdentityTest {
         for ((declaration, expected) in listOf(method to "carried-method", getter to "carried-getter", setter to "carried-setter")) {
             val emitter = BirEmitter()
             emitter.typeArgSubst[t] = TypeNode.Fqn("identitytest.CallerOnly")
-            emitter.liftedTypeArgSubst["type" to 0] = TypeNode.Tv("method", 7)
+            emitter.liftedTypeArgSubst[t.declaringSlot()] = TypeNode.Tv("method", 7)
             val defaults = DefaultTypeFrame(values = { stringType })
             emitter.defaultTypeFrame = defaults
             assertEquals(expected, emitter.declarationId(declaration))
             assertEquals(TypeNode.Fqn("identitytest.CallerOnly"), emitter.typeArgSubst[t])
-            assertEquals(TypeNode.Tv("method", 7), emitter.liftedTypeArgSubst["type" to 0])
+            assertEquals(TypeNode.Tv("method", 7), emitter.liftedTypeArgSubst[t.declaringSlot()])
             assertSame(defaults, emitter.defaultTypeFrame)
             val source = BirEmitter(sourceFragments = setOf(pkg))
             val own = source.declarationId(declaration)
@@ -238,8 +239,8 @@ class DeclarationIdentityTest {
                 if (mode == 0 || mode == 3)
                     parameters.forEach { emitter.typeArgSubst[it] = TypeNode.Fqn("identitytest.CallerOnly") }
                 if (mode == 1 || mode == 3) {
-                    emitter.liftedTypeArgSubst["type" to 0] = TypeNode.Fqn("identitytest.CallerOnly")
-                    emitter.liftedTypeArgSubst["method" to 0] = TypeNode.Tv("method", 7)
+                    emitter.liftedTypeArgSubst[t.declaringSlot()] = TypeNode.Fqn("identitytest.CallerOnly")
+                    emitter.liftedTypeArgSubst[v.declaringSlot()] = TypeNode.Tv("method", 7)
                 }
                 if (mode == 2 || mode == 3) {
                     emitter.defaultTypeFrame = DefaultTypeFrame(
