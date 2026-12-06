@@ -75,6 +75,7 @@ sealed partial class ReferenceMetadataIndex
         }
         AssemblyAndFacadeMarkerIdentity(semantic);
         MemberMetadataReadback();
+        ScopedLogicalSuspendResult();
         TypeMetadataReadback();
         ScopedCarrierRelations();
         ScopedSelectedMethodSignature();
@@ -235,9 +236,43 @@ sealed partial class ReferenceMetadataIndex
     }
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,
-        bool WrongTarget = false, int NativePropertyRows = 0);
+        bool WrongTarget = false, int NativePropertyRows = 0, bool SuspendProbe = false);
     sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false, bool ContractInterface = false,
         GenericParameterAttributes Variance = GenericParameterAttributes.None, bool WrongInvoker = false);
+
+    static void ScopedLogicalSuspendResult()
+    {
+        const string kotlin = "SuspendResultKotlin", native = "SuspendResultNative";
+        const string subject = "CarrierScanSubject`1";
+        var directory = Directory.CreateTempSubdirectory("dotkt-suspend-result-scope-");
+        try
+        {
+            var payload = MemberMetadataCodec.Encode(new(MemberFlags.Suspend,
+                SuspendResult: new MemberSuspendResult.Literal(new TypeNode.Fqn("kotlin.Int"))), MemberMetadataTarget.Method);
+            var producer = Path.Combine(directory.FullName, kotlin + ".dll");
+            var namesake = Path.Combine(directory.FullName, native + ".dll");
+            File.WriteAllBytes(producer, CarrierScanImage(kotlin, BirCarrier.MessagePackV1, payload,
+                marked: true, generated: true, member: new(SuspendProbe: true)));
+            File.WriteAllBytes(namesake, CarrierScanImage(native, BirCarrier.MessagePackV1, payload,
+                marked: false, generated: true, member: new(SuspendProbe: true)));
+            foreach (var files in new[] { new[] { producer, namesake }, new[] { namesake, producer } })
+            {
+                using var index = Build([typeof(object).Assembly.Location, .. files]);
+                Type Owner(string scope) => index.ResolveSelectedType(new TypeNode.Fqn(subject) { Assembly = scope });
+                var producerOwner = Owner(kotlin);
+                var namesakeOwner = Owner(native);
+                var source = producerOwner.GetMethod("Read");
+                var foreign = namesakeOwner.GetMethod("Read");
+                var openOwner = producerOwner.MakeGenericType(namesakeOwner.GetGenericArguments());
+                if (source.MetadataToken != foreign.MetadataToken || source.Module.ModuleVersionId == foreign.Module.ModuleVersionId
+                    || !index.HasLogicalSuspendResult(source) || index.HasLogicalSuspendResult(foreign)
+                    || !index.HasLogicalSuspendResult(openOwner.GetMethod("Read"))
+                    || index.HasLogicalSuspendResult(producerOwner.GetMethod("Plain")))
+                    throw new InvalidOperationException("Logical suspend result escaped its declaring MethodDef");
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
 
     static void TypeMetadataReadback()
     {
@@ -498,10 +533,13 @@ sealed partial class ReferenceMetadataIndex
         metadata.AddParameter(ParameterAttributes.None, Text("content"), 2);
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
         var contractInterface = typeMetadata?.ContractInterface == true;
+        var suspendProbe = member?.SuspendProbe == true;
         var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract |
-            (contractInterface ? TypeAttributes.Interface : TypeAttributes.Sealed),
-            default, Text(contractInterface ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
+            (contractInterface ? TypeAttributes.Interface : suspendProbe ? 0 : TypeAttributes.Sealed),
+            default, Text(contractInterface || suspendProbe ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
+        if (suspendProbe)
+            metadata.AddGenericParameter(subject, GenericParameterAttributes.None, Text("T"), 0);
         if (contractInterface)
         {
             metadata.AddGenericParameter(subject, typeMetadata!.Variance, Text("T"), 0);
@@ -522,15 +560,19 @@ sealed partial class ReferenceMetadataIndex
         metadata.AddConstant(field, "literal");
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
-                | MethodAttributes.Static, MethodImplAttributes.IL,
+                | (suspendProbe ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
             Text("Read"), contractInterface
                 ? typeMetadata!.WrongInvoker ? Signature(0, 2, 0x1c, 0x1c, 0x10, 0x08) : Signature(0, 2, 0x1c, 0x1c, 0x10, 0x13, 0)
-                : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), Body(encoder => {
+                : suspendProbe ? Signature(0x20, 0, 0x1c)
+                : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), suspendProbe ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
+        if (suspendProbe)
+            metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                MethodImplAttributes.IL, Text("Plain"), Signature(0x20, 0, 0x1c), -1, MetadataTokens.ParameterHandle(4));
         if (contractInterface)
         {
             var slot = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,

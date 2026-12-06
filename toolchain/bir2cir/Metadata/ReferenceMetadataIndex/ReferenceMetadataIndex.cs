@@ -124,6 +124,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // ambiguous (Outer`1+Leaf`1 and Outer+Leaf`2). Current-format ClrExternal tokens carry the exact TypeDef identity;
     // keep a separate physical index so those facts never fall back through the ambiguous semantic spelling.
     readonly Dictionary<string, List<MemberBinding>> _membersByPhysicalOwner = new(StringComparer.Ordinal);
+    readonly HashSet<(DeclaringReference Declaration, int MethodDef)> _logicalSuspendResults = new();
     // Exact ECMA MethodImpl declarations keyed by their compiler-authored body. The frontend says which inherited
     // Kotlin default implementation was selected; this index contributes only the referenced DLL's physical slot
     // allocation for a trusted accessor bridge. No hierarchy/default-body inference is performed here.
@@ -1026,6 +1027,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var s in asm.DotKt.RestrictsSuspensionTypes) _restrictsSuspension.Add(s);
             foreach (var m in asm.DotKt.MemberBindings)
             {
+                if (m is { Suspend: true, SuspendReturnType: not null, DeclaringReference: { } declaration })
+                    _logicalSuspendResults.Add((declaration, m.MetadataToken));
                 if (m.DeclarationId is string declarationId)
                 {
                     if (!_declarationById.TryAdd(declarationId, m))
@@ -1360,12 +1363,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner != null && TryMembersByBirOwner(owner, out var list)
         && list.Any(m => m.Suspend && string.Equals(m.Name, name, StringComparison.Ordinal));
 
-    // Exact MethodDef identity, not a same-name overload: only a trusted logical-result carrier identifies
-    // the compiler-generated Task wrapper as suspend ABI rather than an ordinary CLR generic result.
+    // The token is local to its declaring module. Only the scanned MethodDef's trusted
+    // logical result identifies its Task wrapper as Kotlin suspend ABI.
     internal bool HasLogicalSuspendResult(MethodInfo method) =>
-        method.DeclaringType?.FullName is string owner && TryMembersByBirOwner(owner, out var members)
-        && members.Any(member => member.MetadataToken == method.MetadataToken
-            && member.Suspend && member.SuspendReturnType != null);
+        method.DeclaringType is { } owner && _logicalSuspendResults.Contains((DeclaringReference.Of(owner), method.MetadataToken));
 
     // #78 Defect A (cross-assembly axis) — the exact-owner HasSuspendMember above misses a suspend member declared on a
     // SUPERTYPE of the call site's referenced static-receiver (e.g. a local subclass extending a referenced coroutine
