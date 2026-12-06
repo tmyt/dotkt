@@ -5,6 +5,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
+using DotKt.Toolchain;
 using MessagePack;
 
 sealed partial class ReferenceMetadataIndex
@@ -76,7 +77,56 @@ sealed partial class ReferenceMetadataIndex
         TypeMetadataReadback();
         ScopedCarrierRelations();
         ScopedSelectedMethodSignature();
+        ScopedInheritedNativeMethodDef();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
+    }
+
+    static void ScopedInheritedNativeMethodDef()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-inherited-methoddef-scope-");
+        const string owner = "InheritedMethodDefScope.Base", member = "Read";
+        string Emit(string name, Type value)
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+            var definition = assembly.DefineDynamicModule(name).DefineType(owner, TypeAttributes.Public);
+            var method = definition.DefineMethod(member, MethodAttributes.Public | MethodAttributes.Virtual |
+                MethodAttributes.NewSlot, value, [value]);
+            var il = method.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Ret);
+            definition.CreateType();
+            var path = Path.Combine(directory.FullName, name + ".dll");
+            assembly.Save(path);
+            return path;
+        }
+        try
+        {
+            const string first = "InheritedMethodDefFirst", second = "InheritedMethodDefSecond";
+            var a = Emit(first, typeof(string));
+            var b = Emit(second, typeof(int));
+            foreach (string[] paths in new[] { new[] { a, b }, new[] { b, a } })
+            {
+                using var index = Build([typeof(object).Assembly.Location, .. paths]);
+                var left = index.ResolveRefTypeIn(owner, first).GetMethod(member);
+                var right = index.ResolveRefTypeIn(owner, second).GetMethod(member);
+                if (left.MetadataToken != right.MetadataToken || left.Module.ModuleVersionId == right.Module.ModuleVersionId)
+                    throw new InvalidOperationException("The scoped inherited MethodDef test did not arrange a token collision");
+                foreach (var method in new[] { left, right })
+                {
+                    var reader = index._universe.ModuleMetadata(method.Module);
+                    var key = RawSignatureTypeProvider<object>.MethodKey(reader,
+                        (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
+                    var scope = new TypeNode.Fqn(owner) { Assembly = method.DeclaringType.Assembly.GetName().Name };
+                    if (!index.TrySelectedInheritedNativeDeclaration(scope, member, key, out var selected)
+                        || selected.MetadataToken != method.MetadataToken
+                        || selected.PhysicalReturn is not TypeNode.Fqn result || result.Name != method.ReturnType.FullName
+                        || selected.PhysicalParameters is not [TypeNode.Fqn parameter]
+                        || parameter.Name != method.GetParameters()[0].ParameterType.FullName)
+                        throw new InvalidOperationException("Inherited native MethodDef binding changed the selected module");
+                }
+            }
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     static void ScopedCarrierRelations()

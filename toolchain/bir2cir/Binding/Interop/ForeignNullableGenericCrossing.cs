@@ -7,6 +7,7 @@ using System.Text;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using static ReferenceMetadataIndex;
 
 // THE ONE SHAPE CARRIER-ARGUMENT ERASURE CANNOT MEET (#86).
 //
@@ -70,9 +71,9 @@ static partial class ForeignNullableGenericCrossing
     // a walk over every root at once can do the second, which is why this half does not run per file the way the
     // call-side sweep below does.
     //
-    // Read the pre-erasure fact before it is packed. The typed pending
-    // declaration slot owns the ref/app output. The raw stash has no reader
-    // after this check and must not reach CIR, including in the runtime build.
+    // The selected override carries identity; the raw nullable-erasure stash
+    // does not. Retire that stash after the boundary check. The typed pending
+    // declaration slots, not the raw fields, own any metadata output.
     public static void CheckImplementedSlots(IReadOnlyList<(BirFileDeclaration Root, string File)> roots,
         ReferenceMetadataIndex refs)
     {
@@ -107,61 +108,48 @@ static partial class ForeignNullableGenericCrossing
         // subclasses are asked instead, and reach the same slot through this walk.
         var mustFillAbstract = type.Kind != "interface" && !type.Abstract;
 
-        // THE SLOTS THIS TYPE INHERITS, grouped by CLR identity — name, method generic ARITY (ECMA-335 I.8.6.1.6
-        // makes it part of the signature, so `M<T>(int)` and `M(int)` are two slots) and the declared parameter
-        // vector. A group is one slot seen from several supertypes, and its abstractness is the group's: `class B :
-        // A` overriding an abstract `A.M` contributes a CONCRETE `M` under the same key, so a Kotlin `class C : B()`
-        // inherits an obligation that is already discharged and must not be refused for it.
-        //
-        // IN THE SPEC'S OWN FRAME. The reflected declaration is the OPEN definition's — `Base<T>.Put(T, List<int?>)`
-        // — and the class that derives from `Base<String>` declares `Put(String, List<object>)`. Left open, the
-        // comparison below fails at the type-variable and the uninhabitable override goes through, so the spec's
-        // arguments are substituted in exactly as the override-slot bridge substitutes them.
-        var groups = new Dictionary<string, Slot>(StringComparer.Ordinal);
-        foreach (var (spec, _) in SupertypeGraph.Reachable(cls, defs, refs))
+        // A declaration belongs to a specific CLR TypeDef application. Sibling
+        // methods with identical names and signatures are still different slots.
+        var owners = new HashSet<MetadataInterfaceOwner>();
+        var interfaces = new List<MetadataInterfaceOwner>();
+        MetadataInterfaceOwner nativeBase = null;
+        var crossings = new List<(MetadataMethodSlot Identity, Slot Shape, string Where, TypeNode Type)>();
+        foreach (var (spec, isInterface) in SupertypeGraph.Reachable(cls, defs, refs))
         {
-            if (spec.DeclarationAssembly == null && defs.ContainsKey(spec.Name)) continue; // declared here
+            if (spec.DeclarationAssembly == null && defs.ContainsKey(spec.Name)) continue;
+            var definition = ClrMemberResolution.ResolveOwnerType(spec, refs);
+            if (definition == null) continue;
             var supArgs = spec.Args ?? Array.Empty<TypeNode>();
-            foreach (var m in ReflectedSlots(spec, refs, reflectedSlots))
+            var owner = refs.MetadataInterfaceRoot(definition, supArgs);
+            if (!owners.Add(owner)) continue;
+            if (isInterface) interfaces.Add(owner);
+            else nativeBase ??= owner;
+            foreach (var m in ReflectedSlots(definition, refs, reflectedSlots))
             {
-                var ps = m.Params.Select(p => SupertypeGraph.SubstOwnerTvs(p, supArgs)).ToArray();
-                var ret = m.Ret == null ? null : SupertypeGraph.SubstOwnerTvs(m.Ret, supArgs);
-                var key = m.Name + "`" + m.Arity + "(" + string.Join(",", ps.Select(SupertypeGraph.TypeKey)) + ")";
-                if (!groups.TryGetValue(key, out var slot))
-                    groups[key] = slot = new Slot
-                    {
-                        Name = m.Name, Owner = m.Owner ?? spec.Name, Arity = m.Arity, Params = ps, Ret = ret,
-                        PhysicalOwner = m.PhysicalOwner,
-                        SuspendResult = m.SuspendResult,
-                    };
-                if (m.Implemented) slot.Implemented = true;
+                var slot = m with {
+                    Params = m.Params.Select(p => SupertypeGraph.SubstOwnerTvs(p, supArgs)).ToArray(),
+                    Ret = m.Ret == null ? null : SupertypeGraph.SubstOwnerTvs(m.Ret, supArgs),
+                };
+                if (Crossing(slot) is { } crossing)
+                    crossings.Add((new(owner, m.Declaration), slot, crossing.Where, crossing.Type));
             }
         }
 
-        foreach (var slot in groups.Values)
+        foreach (var (identity, slot, where, positionType) in crossings)
         {
-            var crossing = Crossing(slot);
-            if (crossing == null) continue;
-            // OBLIGED, and not merely inheriting. An undischarged abstract slot must be filled by an instantiable
-            // type; a slot that already has an implementation is only this type's problem where this type OVERRIDES
-            // it — and "overrides it" is decided by the signature the override would physically state, not by the
-            // member's name and parameter count, which cannot tell `Take(List<int?>)` from an unrelated
-            // `Take(string)` sibling the author actually wrote.
-            if (!((mustFillAbstract && !slot.Implemented) || Declares(type.Methods, slot, refs))) continue;
-            throw RefuseSlot(file, type.Name ?? "<type>", slot.Owner, slot.Name, crossing.Value.Where,
-                crossing.Value.Type);
+            if (!(mustFillAbstract && !refs.NativeSlotHasBody(identity, nativeBase, interfaces))
+                && !Declares(type.Methods, identity, refs)) continue;
+            throw RefuseSlot(file, type.Name ?? "<type>", slot.Owner, slot.Name, where, positionType);
         }
     }
 
-    sealed class Slot
+    sealed record Slot
     {
+        public MethodInfo Declaration;
         public string Name;
         public string Owner;
-        public string PhysicalOwner;
-        public int Arity;
         public TypeNode[] Params;
         public TypeNode Ret;
-        public bool Implemented;
         public bool SuspendResult;
     }
 
@@ -173,50 +161,29 @@ static partial class ForeignNullableGenericCrossing
     // special names left a Kotlin property override emitting the mismatched slot and dying at load exactly as a
     // method override did, and the same is true of the other two.
     //
-    // AN EXPLICIT INTERFACE IMPLEMENTATION DISCHARGES ITS SLOT. Reflection names one
-    // `<Namespace>.<Interface>.<Member>`, so it lands under a key of its own and the interface's abstract member
-    // stayed marked unimplemented — which made a Kotlin class deriving from a .NET class that already implements the
-    // crossing interface owe a slot it does not. It is recorded under BOTH names: its own, and the member name the
-    // interface declares.
-    //
-    // The OWNER is the member's DECLARING type, not the supertype the walk happened to reach it through: reflection
-    // hands a class its inherited members too, and the message must name the type that states the slot.
-    static Slot[] ReflectedSlots(TypeNode.Fqn spec, ReferenceMetadataIndex refs, Dictionary<Type, Slot[]> cache)
+    // Each edge exposes only its own declarations. Inherited methods are read
+    // separately in their own owner frame by the supertype walk.
+    static Slot[] ReflectedSlots(Type open, ReferenceMetadataIndex refs, Dictionary<Type, Slot[]> cache)
     {
-        var open = ClrMemberResolution.ResolveOwnerType(spec, refs: refs);
-        if (open == null) return [];
         if (cache.TryGetValue(open, out var cached)) return cached;
         var result = new List<Slot>();
         MethodInfo[] members;
-        try { members = open.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance); }
+        try { members = open.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly); }
         catch (NotSupportedException) { return cache[open] = []; }
         foreach (var m in members)
         {
-            if (!m.IsVirtual) continue;
+            if (!m.IsVirtual || refs.IsReabstractingNativeInterfaceBody(m)) continue;
             try
             {
-                var slot = new Slot
+                result.Add(new Slot
                 {
+                    Declaration = m,
                     Name = m.Name,
-                    Owner = DeclaringName(m, refs) ?? spec.Name,
-                    PhysicalOwner = ClrMemberResolution.DeclaringTypeIdentity(refs, m),
-                    Arity = m.IsGenericMethodDefinition ? m.GetGenericArguments().Length : 0,
+                    Owner = DeclaringName(m, refs) ?? open.FullName,
                     Params = m.GetParameters().Select(p => ClrDeclarationMatching.MemberSigOf(refs, p.ParameterType)).ToArray(),
                     Ret = m.ReturnType == typeof(void) ? null : ClrDeclarationMatching.MemberSigOf(refs, m.ReturnType),
-                    Implemented = !m.IsAbstract,
                     SuspendResult = refs.HasLogicalSuspendResult(m),
-                };
-                result.Add(slot);
-                // The interface member an explicit implementation fills. Its own name is qualified, so without this
-                // the interface's abstract declaration never meets the body that discharges it.
-                var dot = slot.Name.LastIndexOf('.');
-                if (!m.IsAbstract && dot > 0)
-                    result.Add(new Slot
-                    {
-                        Name = slot.Name[(dot + 1)..], Owner = slot.Owner, Arity = slot.Arity,
-                        PhysicalOwner = slot.PhysicalOwner, Params = slot.Params, Ret = slot.Ret, Implemented = true,
-                        SuspendResult = slot.SuspendResult,
-                    });
+                });
             }
             catch (Exception e) when (e is NotSupportedException or TypeLoadException or FileNotFoundException) { }
         }
@@ -252,212 +219,35 @@ static partial class ForeignNullableGenericCrossing
         return null;
     }
 
-    // Does this type declare a BODY that fills this slot? The declaration cannot equal the slot — the crossing
-    // position is precisely where it cannot — so it is compared against the slot's ERASED IMAGE, which is what a
-    // Kotlin declaration filling it physically states. `NullableGenericErasure.ErasedLoweredSlot` is that image, and
-    // it is the identity at every position the erasure leaves alone, so an untouched parameter still has to match
-    // exactly and a sibling overload of the same name and arity is not mistaken for this one. Where the image
-    // coincides with a slot some sibling states OUTRIGHT, the two are told apart by the erasure's own record —
-    // see below.
-    //
-    // A BODY, and not merely a declaration: Kotlin re-declares an inherited abstract member on the deriving
-    // interface as a fake override, so `interface KI : ITake` carries a `Take` of its own. That states the slot
-    // again and fills nothing. It is told apart by the body being EMPTY — kotc emits `body: []` for a fake override
-    // and carries no `abstract` flag on it, while a body the author wrote has at least its own return, so even an
-    // `override fun Put(xs: List<Int?>) {}` (which IS unfillable, and is refused) has a statement in it.
-    //
-    // The RETURN is deliberately not compared, and it needs no record either. Kotlin lets an override narrow it,
-    // and a narrowed return is a different pass's business (`CovariantInterfaceReturnBridge`); name, method
-    // generic arity and the whole parameter vector identify the CLR slot on their own. The parameter comparison
-    // below has a second job the return has no counterpart for — telling this slot's body from a sibling that
-    // states the same physical signature — and a RETURN-position crossing cannot pose that question at all: two
-    // members with one name, one arity and one parameter vector differing only in return type are two CLR slots
-    // but ONE Kotlin declaration, which the frontend rejects ("return type is not a subtype of the return type of
-    // the overridden member"). So no accepted program reaches here with a return whose owner is in doubt, and
-    // asking the record about it could only drop a refusal that is owed.
-    //
-    // WHICH SOURCE SLOT A BODY BELONGS TO IS NOT A PHYSICAL QUESTION, and asking it physically is how a sibling
-    // came to answer for the crossing. The image of `Take(List<int?>)` is `Take(List<object>)`, which a sibling may
-    // declare FOR REAL — and then two different Kotlin overrides, `Take(xs: List<Int?>)` and
-    // `Take(ys: List<Any?>)`, state that one physical signature. Only the first is the crossing's; the second fills
-    // the sibling and owes it nothing. The two are told apart by the fact this erasure itself recorded on the
-    // declaration: at a position it MOVED, the parameter carries the PRE-ERASURE Kotlin type.
-    // So a body is this slot's only where, at every PARAMETER this slot crosses at, it
-    // records the type THIS slot states (the return cannot pose the question — see above).
-    //
-    // AND THE RECORD IS READ, NOT COUNTED. Presence alone is the same conflation one level in: `List<Boolean?>` is
-    // recorded exactly as `List<Int?>` is and erases to the same `List<object>`, so a body that legitimately fills a
-    // DotKt supertype's `Take(List<Boolean?>)` would answer for the foreign `Take(List<int?>)` slot it never
-    // mentions — refusing a program that has a perfectly good lowering.
-    //
-    // Deciding it by "some other slot already states that signature" instead let ANY body of that shape off, which
-    // is the silent miscompile the refusal exists to prevent: the CLR binds the emitted body to the `object` slot
-    // and a call through `Take(List<int?>)` runs the BASE implementation.
-    static bool Declares(IReadOnlyList<BirFunctionDeclaration> methods, Slot slot, ReferenceMetadataIndex refs)
+    // Only a body whose recorded override or final MethodImpl names this
+    // declaration can make an already-occupied native slot this type's problem.
+    static bool Declares(IReadOnlyList<BirFunctionDeclaration> methods, MetadataMethodSlot selected, ReferenceMetadataIndex refs)
     {
-        // The reflected slot reader uses document type spelling while current-format declarations may already carry
-        // an exact metadata TypeDef name. Compare both through the reference index's authoritative physical identity;
-        // stripping arity here would merge legal nested/same-flattened-arity collisions, which is the defect #505
-        // removes.
-        var want = slot.Params.Select(p => PhysicalNorm(NullableGenericErasure.ErasedLoweredSlot(p), refs)).ToArray();
-        var moved = slot.Params.Select(NullableGenericErasure.ErasureWouldMove).ToArray();
         foreach (var method in methods)
         {
-            if (method.Static.OrDefault() || method.Abstract.OrDefault()) continue;
-            if (!method.Body.HasValue || method.Body.Value.Length == 0) continue;
-            // Property/accessor allocation may replace the source name with an internal collision-free name before
-            // this check. Its exact MethodImpl target is then the authoritative declaration relation; compare that
-            // full reference rather than trying to reverse the allocated name back into Kotlin vocabulary.
-            if (ExplicitlyOverrides(method.ClrOverrideRef.OrDefault(), slot, refs)) return true;
-            if (method.Name.OrDefault() != slot.Name) continue;
-            if (method.TypeParams.OrEmpty().Length != slot.Arity) continue;
-            if (!method.Params.HasValue || method.Params.Value.Length != want.Length) continue;
-            var ok = true;
-            for (var i = 0; i < method.Params.Value.Length && ok; i++)
-            {
-                var parameter = method.Params.Value[i];
-                ok = parameter.Type.OrDefault() is TypeNode type && PhysicalNorm(type, refs) == want[i]
-                     && (!moved[i] || StatesSlot(parameter, slot.Params[i], refs));
-            }
-            if (ok) return true;
+            if (method.Static.OrDefault() || method.Abstract.OrDefault()
+                || method.Body.OrDefault() is not { Length: > 0 }) continue;
+            var exact = method.ClrInterfaceImpls.OrEmpty().Concat(method.ClrBaseImpls.OrEmpty())
+                .Select(impl => impl.MemberRef.OrDefault()).Prepend(method.ClrOverrideRef.OrDefault());
+            if (exact.Any(reference => reference != null && ExplicitlyOverrides(reference, selected, refs))) return true;
+            if (method.SelectedNativeOverrides is { } overrides && overrides.Any(edge =>
+                edge.Member == selected.Method.Name && MatchingOwner(edge.Owner, selected, refs)
+                && refs.MatchesNativeMethod(selected.Method, edge.Key))) return true;
         }
         return false;
     }
 
-    static bool ExplicitlyOverrides(BirMemberReference reference, Slot slot, ReferenceMetadataIndex refs)
+    static bool MatchingOwner(TypeNode type, MetadataMethodSlot slot, ReferenceMetadataIndex refs) =>
+        type is TypeNode.Fqn owner && ClrMemberResolution.ResolveOwnerType(owner, refs) == slot.Owner.Definition
+        && refs.MetadataInterfaceRoot(slot.Owner.Definition, owner.Args ?? []).Equals(slot.Owner);
+
+    static bool ExplicitlyOverrides(BirMemberReference reference, MetadataMethodSlot slot, ReferenceMetadataIndex refs)
     {
-        if (reference == null || reference.Name.OrDefault() != slot.Name
-            || !reference.GenericArity.HasValue || reference.GenericArity.Value != slot.Arity
+        if (reference.Name.OrDefault() != slot.Method.Name || reference.GenericArity.OrDefault() != slot.Method.GetGenericArguments().Length
             || reference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
-            || refs.ExactReflectedOwner(owner.Name, owner.Args?.Length ?? 0) != slot.PhysicalOwner
-            || !reference.ParameterTypes.HasValue || reference.ParameterTypes.Value.Length != slot.Params.Length)
-            return false;
-        for (var i = 0; i < reference.ParameterTypes.Value.Length; i++)
-            if (reference.ParameterTypes.Value[i] is not TypeNode parameter
-                || PhysicalNorm(AsDocumentNullable(parameter), refs) != PhysicalNorm(slot.Params[i], refs))
-                return false;
-        var referencedReturn = AsDocumentNullable(reference.ReturnType.OrDefault());
-        return slot.Ret == null ? referencedReturn is TypeNode.Fqn { Name: "void" or "System.Void" }
-            : referencedReturn != null
-              && PhysicalNorm(referencedReturn, refs) == PhysicalNorm(slot.Ret, refs);
+            || !MatchingOwner(owner with { Assembly = reference.Assembly.OrDefault() ?? owner.Assembly }, slot, refs)) return false;
+        return refs.IsSelectedNativeSlotSignature(reference, slot.Method);
     }
-
-    // Does this declaration slot record THIS crossing's pre-erasure type?
-    static bool StatesSlot(BirParameter decl, TypeNode slotType, ReferenceMetadataIndex refs)
-        => decl != null && PreErasureTypeOf(decl) is TypeNode pre
-           && SameSlot(pre, slotType, argument: false, refs.Aliases);
-
-    static TypeNode PreErasureTypeOf(BirParameter declaration) =>
-        declaration.RoundtripSlot.OrDefault()?.Erased.OrDefault() ?? declaration.NullableGeneric.OrDefault();
-
-    // Is the recorded pre-erasure type the one this foreign slot states? ONLY THE MOVED POSITIONS ARE COMPARED,
-    // because they are the only ones with anything left to say: every position the erasure left alone survived
-    // physically and was matched exactly by the caller, so re-asking about it can only add ways to disagree.
-    //
-    // The record states the KOTLIN type the author wrote (`List<Int?>`) and the foreign declaration the CLR one
-    // (`List<Nullable<int32>>`). At a moved position the two name the same type through the stdlib's own
-    // `@ClrTypeAlias` — `kotlin.Int` IS `System.Int32` — which is the same map every other Kotlin-to-CLR name
-    // decision in this layer reads, so no second correspondence is invented here. Everywhere else the walk only
-    // needs the two SHAPES to correspond, and where they do not it asks whether anything below moved at all: if
-    // nothing did, there was nothing there to tell one slot from another.
-    //
-    // Positions are read off `NullableGenericErasure.Erase`: an Fqn's arguments, an array's element and a
-    // delegate's RETURN are arguments; a byref referent, a nullable's inner and a delegate's PARAMETERS are slots.
-    static bool SameSlot(TypeNode carrier, TypeNode slot, bool argument, IReadOnlyDictionary<string, string> aliases)
-    {
-        carrier = Bare(carrier);
-        slot = Bare(slot);
-        // THE MOVED POSITION — the one the physical comparison could not see, and so the one that must agree.
-        if (argument && slot is TypeNode.Nullable sn)
-            return carrier is TypeNode.Nullable cn && PreKey(cn.Of, aliases) == PreKey(sn.Of, aliases);
-        switch (carrier, slot)
-        {
-            case (TypeNode.Fqn { Args: { } ca }, TypeNode.Fqn { Args: { } sa }) when ca.Length == sa.Length:
-                for (var i = 0; i < ca.Length; i++) if (!SameSlot(ca[i], sa[i], true, aliases)) return false;
-                return true;
-            case (TypeNode.Array c, TypeNode.Array s):
-                return SameSlot(c.Elem, s.Elem, true, aliases);
-            case (TypeNode.ByRef c, TypeNode.ByRef s):
-                return SameSlot(c.Of, s.Of, false, aliases);
-            case (TypeNode.Nullable c, TypeNode.Nullable s):
-                return SameSlot(c.Of, s.Of, false, aliases);
-            case (TypeNode.Fn c, TypeNode.Fn s) when FnSlots(c).Length == FnSlots(s).Length:
-                if (!SameSlot(c.Ret, s.Ret, true, aliases)) return false;
-                TypeNode[] cs = FnSlots(c), ss = FnSlots(s);
-                for (var i = 0; i < cs.Length; i++) if (!SameSlot(cs[i], ss[i], false, aliases)) return false;
-                return true;
-            default:
-                return !(argument
-                    ? NullableGenericErasure.ErasureWouldMoveArgument(slot)
-                    : NullableGenericErasure.ErasureWouldMove(slot));
-        }
-    }
-
-    // An NRT-OBLIVIOUS wrapper is an annotation on a type rather than a position in it.
-    static TypeNode Bare(TypeNode t) => t is TypeNode.Oblivious o ? Bare(o.Of) : t;
-
-    // A function type's SLOT positions, in the order the delegate states them: the contexts lead, then the
-    // receiver, then the declared parameters — the roles recorded structurally or as residual slot facts
-    // on the physical delegate. `Erase` treats all three alike, so a walk
-    // that compared only `Params` desynchronized against a foreign `Func<…>` the moment either was present.
-    static TypeNode[] FnSlots(TypeNode.Fn fn)
-    {
-        var slots = new List<TypeNode>();
-        if (fn.Ctx != null) slots.AddRange(fn.Ctx);
-        if (fn.Recv != null) slots.Add(fn.Recv);
-        slots.AddRange(fn.Params);
-        return slots.ToArray();
-    }
-
-    // One spelling for a PRE-ERASURE name, so a Kotlin record and a CLR declaration compare: the @ClrTypeAlias
-    // index on top of the same top-type normalization the physical comparison uses.
-    static string PreKey(TypeNode t, IReadOnlyDictionary<string, string> aliases) => Norm(Alias(t, aliases));
-
-    static TypeNode Alias(TypeNode t, IReadOnlyDictionary<string, string> aliases) => t switch
-    {
-        TypeNode.Oblivious o => Alias(o.Of, aliases),
-        TypeNode.Fqn f => new TypeNode.Fqn(aliases.TryGetValue(f.Name, out var bcl) ? bcl : f.Name,
-            f.Args?.Select(a => Alias(a, aliases)).ToArray()),
-        TypeNode.Array a => new TypeNode.Array(Alias(a.Elem, aliases), a.Rank, a.SzArray),
-        TypeNode.Nullable n => new TypeNode.Nullable(Alias(n.Of, aliases)),
-        TypeNode.ByRef b => new TypeNode.ByRef(Alias(b.Of, aliases)),
-        _ => t,
-    };
-
-    // One spelling per CLR type, so a reflected declaration and a lowered Kotlin one compare. They agree everywhere
-    // except the top type, which reflection names `System.Object` and the lowering names `object`, and the NRT
-    // OBLIVIOUS wrapper, which is an annotation on a type rather than a type.
-    static string Norm(TypeNode t) => SupertypeGraph.TypeKey(Canon(t));
-
-    static string PhysicalNorm(TypeNode t, ReferenceMetadataIndex refs) =>
-        SupertypeGraph.TypeKey(Exact(Canon(t), refs));
-
-    static TypeNode Exact(TypeNode t, ReferenceMetadataIndex refs) => t switch
-    {
-        TypeNode.Fqn f => new TypeNode.Fqn(
-            refs.ExactReflectedOwner(f.Name, f.Args?.Length ?? 0),
-            f.Args?.Select(a => Exact(a, refs)).ToArray()),
-        TypeNode.Array a => new TypeNode.Array(Exact(a.Elem, refs), a.Rank, a.SzArray),
-        TypeNode.Nullable n => new TypeNode.Nullable(Exact(n.Of, refs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(Exact(b.Of, refs)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(Exact(o.Of, refs)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, Exact(fn.Ret, refs),
-            fn.Params.Select(p => Exact(p, refs)).ToArray(),
-            fn.Recv == null ? null : Exact(fn.Recv, refs), fn.Clr,
-            fn.Ctx?.Select(p => Exact(p, refs)).ToArray()),
-        _ => t,
-    };
-
-    static TypeNode Canon(TypeNode t) => t switch
-    {
-        TypeNode.Oblivious o => Canon(o.Of),
-        TypeNode.Fqn { Name: "System.Object", Args: null } => new TypeNode.Fqn("object"),
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name, args.Select(Canon).ToArray()),
-        TypeNode.Array a => new TypeNode.Array(Canon(a.Elem), a.Rank, a.SzArray),
-        TypeNode.Nullable n => new TypeNode.Nullable(Canon(n.Of)),
-        TypeNode.ByRef b => new TypeNode.ByRef(Canon(b.Of)),
-        _ => t,
-    };
 
     static InvalidOperationException RefuseSlot(string file, string type, string owner, string member, string slot,
         TypeNode t)

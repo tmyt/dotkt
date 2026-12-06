@@ -26,41 +26,23 @@ static partial class DefaultArgSplice
     {
         var parsed = (IBirExpression)ObjectSlotRename.Apply((BirGraphValue)Clone(source));
         AssertPlanned((BirGraphValue)parsed, false);
-        var freshened = false;
         if (parsed is BirDefaultCarrier carrier)
         {
             var methods = carrier.Lifted.OrEmpty();
-            var rename = methods.Where(method => method.Name.HasValue).ToDictionary(method => method.Name.Value,
-                _ => "__dflt$lambda$" + FreshDefaultIdentity(), StringComparer.Ordinal);
             parsed = carrier.Expr.OrDefault();
             if (parsed == null) return null;
-            void Targets(BirGraphValue root) => root.Visit(node => {
-                if (node is BirNewDelegate { Method.HasValue: true } target && rename.TryGetValue(target.Method.Value, out var fresh))
-                {
-                    target.Method = fresh;
-                    target.CalleeOwner = localOwner == null ? OptionalField<TypeNode>.Null : new TypeNode.Fqn(localOwner);
-                }
-            });
-            Targets((BirGraphValue)parsed);
-            foreach (var method in methods)
-            {
-                if (method.Name.HasValue && rename.TryGetValue(method.Name.Value, out var fresh)) method.Name = fresh;
-                Targets(method);
-            }
-            LexicalDeclarationIds.Freshen(new[] { (BirGraphValue)parsed }.Concat(methods).ToArray());
-            freshened = true;
-            foreach (var method in methods)
+            if (methods.Length == 0) LexicalDeclarationIds.Freshen((BirGraphValue)parsed);
+            else
             {
                 if (localOwner == null) throw new InvalidOperationException("default carrier has no authored consumer file owner");
-                method.SemanticOwner = default;
-                hoist.Add((BirFunctionDeclaration)Rehome(method, localOwner, FreshDefaultIdentity()));
+                LexicalDeclarationIds.RelocateLifts((BirGraphValue)parsed, methods, localOwner,
+                    () => "__dflt$lambda$" + FreshDefaultIdentity());
             }
+            foreach (var method in methods)
+                hoist.Add((BirFunctionDeclaration)Rehome(method, localOwner, FreshDefaultIdentity()));
         }
-        if (parsed != null)
-        {
-            if (!freshened) LexicalDeclarationIds.Freshen((BirGraphValue)parsed);
-            CallEvalLowering.FreshenPlanIds((BirGraphValue)parsed);
-        }
+        else if (parsed != null) LexicalDeclarationIds.Freshen((BirGraphValue)parsed);
+        if (parsed != null) CallEvalLowering.FreshenPlanIds((BirGraphValue)parsed);
         return parsed;
     }
 
