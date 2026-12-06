@@ -473,7 +473,7 @@ sealed partial class ProjectedCallableEntries
     }
 
     bool Nominal(BirTypeParameter p) => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(b =>
-        !FBoundStarProjectionErasure.IsObjectish(b) && (kinds.TryGetValue(b.Name, out var k) ? k == "class" : references.IsClassType(b)));
+        !FBoundStarProjectionErasure.IsObjectish(b) && BoundKind(b) == "class");
 
     ProjectedMethodPlan DeclarationPlan(IBirTypeDeclaration owner, BirFunctionDeclaration method, ProjectedClassStorageFrame frame)
     {

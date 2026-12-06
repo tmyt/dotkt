@@ -224,7 +224,7 @@ sealed partial class GenericRepresentationPolicy
         var accessible = true;
         BirGraphNameFields.VisitTypeNodes(proof, node => {
             if (!accessible || node is not TypeNode.Fqn named) return;
-            if (!_localOwners.Contains(named.Name))
+            if (named.DeclarationAssembly != null || !_localOwners.Contains(named.Name))
             {
                 if (_references?.IsNonPublicStorageType(named) == true) accessible = false;
                 return;

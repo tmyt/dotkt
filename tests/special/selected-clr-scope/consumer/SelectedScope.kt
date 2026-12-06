@@ -11,6 +11,7 @@ import ScopeCase.Node
 import ScopeCase.NodeSource
 import ScopeCase.Slot
 import ScopeCase.Transform
+import ScopeCase.Witness
 import ScopeCase.increment
 import ScopeCase.authored
 import ScopeCase.readDefault
@@ -35,6 +36,9 @@ class DefaultWithCollision : ISelectedDefault {
 class GenericInherited : Slot<String>()
 
 interface VarianceRelay<out T> : ISource<T>
+fun <T : ISource<String>> keepNativeSource(value: T): T = value
+fun <T : Witness<String>> listOfWitness(value: T): System.Collections.Generic.List<T> =
+    System.Collections.Generic.List<T>().apply { Add(value) }
 
 class Source : NodeSource() {
     override val Current: Node get() = Node()
@@ -57,6 +61,8 @@ class Tokens {
 
 fun nodeTypeTest(value: Any): Boolean = value is Node
 fun nodeCast(value: Any): Any? = value as? Node
+@Suppress("UNCHECKED_CAST")
+fun <T : Node> castNodes(value: Any): Array<T>? = value as? Array<T>
 fun forward(): Node = Factory.Make()
 fun star(value: Slot<*>): Any = value
 fun starTest(value: Any): Boolean = value is Slot<*>
@@ -70,6 +76,10 @@ fun main() {
     check(Factory.IsNodeType(Tokens().token()))
     check(Factory.IsNodeAttribute(Tokens::class, "token"))
     check(nodeTypeTest(value) && nodeCast(value) === value)
+    val nodes = arrayOf(value)
+    check(castNodes<Node>(nodes) === nodes && castNodes<Node>(arrayOf("other")) == null)
+    val witness = Witness<String>()
+    check(listOfWitness(witness)[0] === witness)
     val construct = Factory::Make
     check(nodeTypeTest(construct()) && nodeTypeTest(Node()))
     check(Factory.Invoke { it + 1 } == 42)

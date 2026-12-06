@@ -2175,6 +2175,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal bool IsNonPublicStorageType(TypeNode.Fqn type)
     {
+        if (type.DeclarationAssembly != null) return !ResolveSelectedType(type).IsVisible;
         var arity = type.Args?.Length ?? 0;
         var name = TryResolveClrOwner(type.Name, out var alias, out _) ? alias : RecordedPhysicalTypeName(type.Name);
         if (!HasExactOwnerPunctuation(name) && TryExactPhysicalTypeName(name, arity, out var exact) && exact != null)

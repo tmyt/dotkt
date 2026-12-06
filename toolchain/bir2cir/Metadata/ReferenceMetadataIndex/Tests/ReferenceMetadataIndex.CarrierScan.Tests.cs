@@ -77,9 +77,53 @@ sealed partial class ReferenceMetadataIndex
         MemberMetadataReadback();
         TypeMetadataReadback();
         ScopedCarrierRelations();
+        ScopedVarianceFacts();
         ScopedSelectedMethodSignature();
         ScopedInheritedNativeMethodDef();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
+    }
+
+    static void ScopedVarianceFacts()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-scoped-variance-");
+        const string owner = "VarianceScope.Source`1";
+        string Emit(string name, GenericParameterAttributes variance)
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+            var definition = assembly.DefineDynamicModule(name).DefineType(owner,
+                TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
+            definition.CreateType();
+            var path = Path.Combine(directory.FullName, name + ".dll");
+            assembly.Save(path);
+            return path;
+        }
+
+        try
+        {
+            var first = Emit("VarianceCovariant", GenericParameterAttributes.Covariant);
+            var second = Emit("VarianceInvariant", GenericParameterAttributes.None);
+            using var index = Build([typeof(object).Assembly.Location, first, second]);
+            var variable = new TypeNode.Tv("type", 0);
+            var unscoped = new TypeNode.Fqn(owner, [variable]);
+            var covariant = unscoped with { Assembly = "VarianceCovariant" };
+            var invariant = unscoped with { Assembly = "VarianceInvariant" };
+            var declarations = new Dictionary<string, ClrVarianceFacts.Declaration> {
+                [owner] = new("interface", 0, ["out"], [new(variable, -1)]),
+                ["Relay"] = new("interface", 0, ["out"], [new(covariant, 1)]),
+            };
+            foreach (var reverse in new[] { false, true })
+            {
+                var analysis = new ClrTypeVariance.Analysis(declarations, index);
+                var selected = new[] { (covariant, "out"), (invariant, (string)null) };
+                foreach (var (scope, expected) in reverse ? selected.Reverse() : selected)
+                    if (analysis.Get(scope, 1, 0) != expected)
+                        throw new InvalidOperationException("Scoped variance facts shared an assembly-independent cache entry");
+                if (analysis.Get(unscoped, 1, 0) != null || analysis.Get(new TypeNode.Fqn("Relay"), 1, 0) != "out")
+                    throw new InvalidOperationException("Scoped variance inherited a local namesake's invalidation");
+            }
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     static void ScopedInheritedNativeMethodDef()
