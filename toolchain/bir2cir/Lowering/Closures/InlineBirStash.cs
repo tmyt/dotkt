@@ -12,7 +12,7 @@ static class InlineBirStash
 {
     internal static InlineBirIndex Current { get; private set; } = new();
     public static void Reset() => Current = new();
-    public static void Stash(BirFileDeclaration root) => Current.Stash(root);
+    public static void Stash(IReadOnlyList<BirFileDeclaration> roots) => Current.Stash(roots);
 }
 
 // This is the executable publication authority. The earlier TypedInlineBirIndex
@@ -31,24 +31,30 @@ sealed class InlineBirIndex
     internal IReadOnlyList<BirInlinePayload> OwnerlessCandidates(string name, int parameters, int arity) =>
         name == null ? null : ownerless.GetValueOrDefault($"{name}|{parameters}|{arity}");
 
-    internal void Stash(BirFileDeclaration root)
+    internal void Stash(IReadOnlyList<BirFileDeclaration> roots)
     {
-        var fileClass = root.FileClass.OrDefault();
         var generated = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
-        foreach (var method in root.Methods.OrEmpty())
-            if (method.PayloadLift.OrDefault() && (method.DeclarationId.OrDefault() is not string id
-                || !generated.TryAdd(id, method)))
-                throw new InvalidOperationException("missing or duplicate executable payload lift identity");
-        if (fileClass != null)
-            foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
-        foreach (var type in root.Types.OrEmpty())
+        // Generic-static placement can move a lift into a type in another file.
+        // Capture the current module inventory before publishing any of its bodies.
+        foreach (var root in roots)
+            foreach (var method in root.Methods.OrEmpty().Concat(root.Types.OrEmpty().SelectMany(type => type.Methods.OrEmpty())))
+                if (method.PayloadLift.OrDefault() && (method.DeclarationId.OrDefault() is not string id
+                    || !generated.TryAdd(id, method)))
+                    throw new InvalidOperationException("missing or duplicate executable payload lift identity");
+        foreach (var root in roots)
         {
-            if (!type.Name.HasValue) continue;
-            var owner = type.Name.Value;
-            // Keep the physical owner in the published payload, but index a
-            // moved generic companion static by its explicit semantic owner.
-            var lookupOwner = type.StaticCarrier.OrDefault()?.Owner.OrDefault() ?? owner;
-            foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, lookupOwner);
+            var fileClass = root.FileClass.OrDefault();
+            if (fileClass != null)
+                foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
+            foreach (var type in root.Types.OrEmpty())
+            {
+                if (!type.Name.HasValue) continue;
+                var owner = type.Name.Value;
+                // Keep the physical owner in the published payload, but index a
+                // moved generic companion static by its explicit semantic owner.
+                var lookupOwner = type.StaticCarrier.OrDefault()?.Owner.OrDefault() ?? owner;
+                foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, lookupOwner);
+            }
         }
         // Inline publication consumes the source-only eligibility fact. A copied payload
         // carries the selected declarations explicitly, so its membership no longer uses it.

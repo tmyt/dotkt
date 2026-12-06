@@ -25,7 +25,7 @@ static class InlineBirStashTests
             Body = body,
         };
         var sourceOwner = new TypeNode.Fqn("kotlin.Member");
-        var first = Generated("first", Point(), Run(Invoke("second", sourceOwner)));
+        var first = Generated("first", Point(), Run(Invoke("second", new TypeNode.Fqn("Box$Static"))));
         first.SignatureOverrideDeclarations = new[] { "captured-slot" };
         var second = Generated("second", Run(Delegate("first")));
         var third = Generated("third", Point());
@@ -57,19 +57,21 @@ static class InlineBirStashTests
         var dispatch = new BirFunctionDeclaration { Name = "dispatch", Mods = new BirModifiers { Inline = true },
             Params = Array.Empty<BirParameter>(), Ret = integer, Body = Array.Empty<IBirStatement>() };
         var carrier = new BirClassDefinition { Name = "Box$Static", Kind = "class", StaticCarrier = new BirStaticCarrier { Owner = "Box" },
-            Methods = new[] { extension } };
-        var root = new BirFileDeclaration { FileClass = facade, Methods = new[] { method, overload, first, second, third, user, assemblyHelper },
-            Types = new IBirTypeDeclaration[] { carrier, new BirClassDefinition { Name = "kotlin.Member", Kind = "class", Methods = new[] { dispatch } } } };
+            Methods = new[] { extension, second } };
+        var root = new BirFileDeclaration { FileClass = facade, Methods = new[] { method, overload, first, third, user, assemblyHelper },
+            Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "kotlin.Member", Kind = "class", Methods = new[] { dispatch } } } };
+        var sibling = new BirFileDeclaration { FileClass = "CompanionSibling", Types = new IBirTypeDeclaration[] { carrier } };
         var sourceMethods = root.Methods.Value;
         var sourceBody = method.Body.Value;
         var sourceParameter = method.Params.Value[0];
         var index = new InlineBirIndex();
-        index.Stash(root);
+        index.Stash([root, sibling]);
         var local = index.Declaration("pick-int");
         var outgoing = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
         if (!ReferenceEquals(root.Methods.Value, sourceMethods) || !ReferenceEquals(method.Body.Value, sourceBody)
             || !ReferenceEquals(method.Params.Value[0], sourceParameter)
             || !parameter.GenericParameterSignatureBounds.HasValue || !first.SignatureOverrideDeclarations.HasValue
+            || second.PayloadLift.IsPresent
             || local.Lifted.Value.Length != 2 || local.Lifted.Value[0].Name.Value != "first" || local.Lifted.Value[1].Name.Value != "second"
             || outgoing.Lifted.Value.Length != 2
             || local.Lifted.Value[0].SignatureOverrideDeclarations.IsPresent
