@@ -101,6 +101,7 @@ object ClrMetadataConfigurationUpdater : ConfigurationUpdater<K2MetadataCompiler
 		configuration.putIfNotNull(K2MetadataConfigurationKeys.FRIEND_PATHS, arguments.friendPaths?.toList())
 		configuration.putIfNotNull(K2MetadataConfigurationKeys.REFINES_PATHS, arguments.refinesPaths?.toList())
 		configuration.installClrDiagnosticsPolicy()
+		configuration.clrFirClassifierIds().installDiagnosticNames(configuration)
 		arguments.destination?.let {
 			configuration.put(CLIConfigurationKeys.METADATA_DESTINATION_DIRECTORY, File(it))
 		} ?: configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(

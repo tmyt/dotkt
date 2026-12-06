@@ -62,3 +62,4 @@ for codec in json msgpack; do
             "$OUT/shadow-kotlin/ScopeTagShadow.dll"
     done
 done
+bash "$ROOT/tests/special/selected-clr-scope/visibility/run.sh" "$OUT"

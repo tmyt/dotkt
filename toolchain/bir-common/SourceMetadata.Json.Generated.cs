@@ -670,6 +670,7 @@ public static class SourceMetadataJson
         string? packageName = default;
         string[]? ownerPath = default;
         string? name = default;
+        string? declaringAssembly = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(ref reader, JsonTokenType.PropertyName);
@@ -689,12 +690,16 @@ public static class SourceMetadataJson
                     Seen(ref seen, 4UL);
                     name = ReadString(ref reader);
                     break;
+                case "declaringAssembly":
+                    Seen(ref seen, 8UL);
+                    declaringAssembly = ReadString(ref reader);
+                    break;
                 default: throw new FormatException();
             }
         }
         Require(ref reader, JsonTokenType.EndObject);
         if ((seen & 7UL) != 7UL) throw new FormatException();
-        return new SourceClassifier(packageName!, ownerPath!, name!);
+        return new SourceClassifier(packageName!, ownerPath!, name!, declaringAssembly);
     }
 
     private static void WriteSourceClassifier(Utf8JsonWriter writer, SourceClassifier value)
@@ -711,6 +716,11 @@ public static class SourceMetadataJson
         writer.WriteEndArray();
         writer.WritePropertyName("name");
         writer.WriteStringValue(value.Name);
+        if (value.DeclaringAssembly is { } declaringAssembly)
+        {
+            writer.WritePropertyName("declaringAssembly");
+            writer.WriteStringValue(declaringAssembly);
+        }
         writer.WriteEndObject();
     }
 

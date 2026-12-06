@@ -75,7 +75,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 		val diagnosticsReporter = configuration.diagnosticsCollector
 		val rootModuleName = Name.special("<${configuration.moduleName!!}>")
 
-		val libraryList = DependencyListForCliModule.build(rootModuleName) {
+		fun newDependencyList() = DependencyListForCliModule.build(rootModuleName) {
 			val refinedPaths = configuration.get(K2MetadataConfigurationKeys.REFINES_PATHS)?.map { File(it) }.orEmpty()
 			dependencies(configuration.jvmClasspathRoots.filter { it !in refinedPaths }.map { it.absolutePath })
 			dependencies(configuration.jvmModularRoots.map { it.absolutePath })
@@ -92,8 +92,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 				.map { it.file.path },
 			configuration = configuration,
 		).all
-		val stringTables = ClrKlibStringTables(klibs)
-		val fragmentTables = ClrFragmentStringTables()
+		val classifierIds = configuration.clrFirClassifierIds()
 
 		val environment = KotlinCoreEnvironment.createForProduction(
 			rootDisposable,
@@ -106,6 +105,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 		)
 		val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar) + ClrStaticStatusRegistrar + ClrAttributeArguments.Registrar
 		val ktFiles = environment.getSourceFiles()
+		classifierIds.reserveSourceClassifiers(ktFiles)
 		val sourceFiles = ktFiles.map { KtPsiSourceFile(it) }
 
 		for (ktFile in ktFiles) {
@@ -135,7 +135,6 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 			projectEnvironment.getPackagePartProvider(librariesScope) as PackageAndMetadataPartProvider
 		val languageVersionSettings = configuration.languageVersionSettings
 		val targetPlatform = configuration.targetPlatform ?: CommonPlatforms.defaultCommonPlatform
-		val sessionFactory = FirMetadataSessionFactory(targetPlatform)
 		val metadataContext = AbstractFirMetadataSessionFactory.Context(
 			createJvmContext = {
 				FirJvmSessionFactory.Context(
@@ -147,61 +146,64 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 			},
 			createJsContext = { FirJsSessionFactory.Context(configuration) },
 		)
-		val sessionsWithSources = SessionConstructionUtils.prepareSessions(
-			ktFiles, configuration, rootModuleName, targetPlatform,
-			metadataCompilationMode = !hasCommonSources, libraryList, extensionRegistrars,
-			isCommonSourceForPsi, isScript = { false }, fileBelongsToModuleForPsi,
-			createMetadataSessionFactoryContextForHmppCommonLibrarySession = { metadataContext },
-			createSharedLibrarySession = {
-				sessionFactory.createSharedLibrarySession(
-					rootModuleName, languageVersionSettings, extensionRegistrars, metadataContext,
-				).also(::installClrStaticDeserialization)
-			},
-			createLibrarySession = { sharedLibrarySession ->
-				sessionFactory.createLibrarySession(
-					sharedLibrarySession,
-					libraryList.moduleDataProvider,
-					extensionRegistrars,
-					AbstractFirMetadataSessionFactory.JarMetadataProviderComponents(
-						packagePartProvider, librariesScope, projectEnvironment,
-					),
-					stringTables.standard,
-					languageVersionSettings,
-					metadataContext,
-					additionalProviders = { session, modules, scopes, _ -> stringTables.providers(session, modules, scopes) },
-				).also(::installClrStaticDeserialization)
-			},
-			createSourceSession = { moduleData, kmpModuleKind, sessionConfigurator ->
-				fragmentTables.beforeSourceSessions()
-				sessionFactory.createSourceSession(
-					moduleData,
-					projectEnvironment,
-					incrementalCompilationContext,
-					extensionRegistrars,
-					configuration,
-					metadataContext,
-					kmpModuleKind,
-					init = sessionConfigurator,
-				)
-			},
-			additionalProvidersForMetadataLibrarySessionsInHmppMode = { session, modules, scopes, libraries ->
-				installClrPlatformDefaults(session)
-				fragmentTables.record(session, modules, scopes, libraries)
-				emptyList()
-			},
-		)
-
-		// One pipeline execution = one set of frontend-only facts. Both tables are objects, so their maps would
-		// otherwise outlive the compilation inside a HOSTED kotc and a later run could read a stale entry.
+		// Frontend-only facts must not outlive an invocation of hosted kotc.
 		kotc.frontend.ClrContextFnTypes.reset()
 		kotc.frontend.ClrStaticOwners.reset()
 		kotc.frontend.SelectedCallDeclarations.reset()
 		kotc.frontend.ClrCompanionExtensions.reset()
 		kotc.frontend.ClrProjectedMemberExtensionProperties.reset()
-		val outputs = sessionsWithSources.map { (session, files) ->
-			installKotlinJvmDefaultImport(session)
-			val firFiles = session.buildClrFirFromKtFiles(files)
-			resolveAndCheckClrFir(session, firFiles, diagnosticsReporter).also {
+		val modules = prepareClrSourceModules(classifierIds) {
+			val libraryList = newDependencyList()
+			val stringTables = ClrKlibStringTables(klibs, classifierIds)
+			val fragmentTables = ClrFragmentStringTables(classifierIds)
+			val sessionFactory = FirMetadataSessionFactory(targetPlatform)
+			SessionConstructionUtils.prepareSessions(
+				ktFiles, configuration, rootModuleName, targetPlatform,
+				metadataCompilationMode = !hasCommonSources, libraryList, extensionRegistrars,
+				isCommonSourceForPsi, isScript = { false }, fileBelongsToModuleForPsi,
+				createMetadataSessionFactoryContextForHmppCommonLibrarySession = { metadataContext },
+				createSharedLibrarySession = {
+					sessionFactory.createSharedLibrarySession(
+						rootModuleName, languageVersionSettings, extensionRegistrars, metadataContext,
+					).also(::installClrStaticDeserialization)
+				},
+				createLibrarySession = { sharedLibrarySession ->
+					sessionFactory.createLibrarySession(
+						sharedLibrarySession,
+						libraryList.moduleDataProvider,
+						extensionRegistrars,
+						AbstractFirMetadataSessionFactory.JarMetadataProviderComponents(
+							packagePartProvider, librariesScope, projectEnvironment,
+						),
+						stringTables.standard,
+						languageVersionSettings,
+						metadataContext,
+						additionalProviders = { session, modules, scopes, _ -> stringTables.providers(session, modules, scopes) },
+					).also(::installClrStaticDeserialization)
+				},
+				createSourceSession = { moduleData, kmpModuleKind, sessionConfigurator ->
+					fragmentTables.beforeSourceSessions()
+					sessionFactory.createSourceSession(
+						moduleData,
+						projectEnvironment,
+						incrementalCompilationContext,
+						extensionRegistrars,
+						configuration,
+						metadataContext,
+						kmpModuleKind,
+						init = sessionConfigurator,
+					)
+				},
+				additionalProvidersForMetadataLibrarySessionsInHmppMode = { session, modules, scopes, libraries ->
+					installClrPlatformDefaults(session)
+					fragmentTables.record(session, modules, scopes, libraries)
+					emptyList()
+				},
+			)
+		}
+		val outputs = modules.map { module ->
+			val session = module.session
+			resolveAndCheckClrFir(module, diagnosticsReporter).also {
 				kotc.frontend.SelectedCallDeclarations.capture(it.fir)
 				normalizeClrStaticReceivers(session, it.fir)
 				// Capture the CONTEXT-FUNCTION-TYPE arities while FIR still has them — fir2ir erases the
@@ -215,7 +217,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 				// the FIR-resolved property/accessor identity for that exact use before the association is erased.
 				kotc.frontend.ClrProjectedMemberExtensionProperties.capture(session, it.fir)
 			}
-		}
+		}.toList()
 
 		outputs.runClrPlatformCheckers(diagnosticsReporter)
 		checkKotlinPackageUsageForPsi(configuration, sourceFiles.asKtFilesList())

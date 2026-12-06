@@ -80,7 +80,8 @@ data class SourceValueParameter(
 data class SourceClassifier(
     val packageName: String,
     val ownerPath: List<String>,
-    val name: String
+    val name: String,
+    val declaringAssembly: String? = null
 )
 
 data class SourceTypeParameter(

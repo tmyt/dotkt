@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.fir.pipeline.Fir2KlibMetadataSerializer
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
 import org.jetbrains.kotlin.library.metadata.KlibMetadataProtoBuf
@@ -30,6 +31,7 @@ import org.jetbrains.kotlin.metadata.deserialization.Flags
 import org.jetbrains.kotlin.metadata.deserialization.NameResolverImpl
 import org.jetbrains.kotlin.metadata.deserialization.TypeTable
 import java.io.File
+import kotc.pipeline.clrFirClassifierIdsKey
 
 /** Source-owned classifier metadata, not executable types or CLR generic frames. The actualization-aware
  * frontend serializer is the authority for underlying/expanded types, annotations, and parameter identities.
@@ -38,6 +40,17 @@ import java.io.File
 internal object TypeAliasDeclarations {
     data class Headers(val aliases: Map<String, List<SourceTypeAlias>> = emptyMap(),
                        val annotations: Map<String, List<SourceDeclarationAnnotations>> = emptyMap())
+
+    fun classifierIdentity(frontend: MetadataFrontendPipelineArtifact, session: org.jetbrains.kotlin.fir.FirSession):
+        (ClassId) -> kotc.pipeline.ClrFirClassifierIds.Identity? = resolve@{ id ->
+        val ids = frontend.configuration.get(clrFirClassifierIdsKey) ?: return@resolve null
+        ids.identity(id)?.let { return@resolve it }
+        val symbol = session.symbolProvider.getClassLikeSymbolByClassId(id) ?: return@resolve null
+        ids.identity(symbol)?.let { return@resolve it }
+        frontend.configuration.get(declarationModuleKey)
+            ?.takeIf { symbol.fir.origin.fromSource }
+            ?.let { kotc.pipeline.ClrFirClassifierIds.Identity(id, it) }
+    }
 
     fun collect(frontend: MetadataFrontendPipelineArtifact, result: Fir2IrActualizedResult, captureAnnotations: Boolean): Headers {
 
@@ -77,14 +90,14 @@ internal object TypeAliasDeclarations {
             if (hasClassifierAnnotations || annotationDependencies.isNotEmpty() || hasAliases) {
                 val fragment = serializer.serializeSingleFileMetadata(firFile)
                 val resolver = NameResolverImpl(fragment.strings, fragment.qualifiedNames)
-                val projection = Projection(resolver)
+                val projection = Projection(resolver, classifierIdentity(frontend, firFile.moduleData.session))
                 val fileAnnotations = mutableListOf<SourceDeclarationAnnotations>()
                 val aliases = mutableListOf<SourceTypeAlias>()
                 val packageTypes = TypeTable(fragment.`package`.typeTable)
                 for (alias in fragment.`package`.typeAliasList)
                     aliases += projection.declaration(packageName.asString(), emptyList<String>(), alias, packageTypes)
                 for (owner in fragment.class_List) {
-                    val identity = projection.classifier(owner.fqName)
+                    val identity = projection.classifier(owner.fqName, reference = false)
                     val classId = ClassId.fromString(resolver.getQualifiedClassName(owner.fqName))
                     // A public nested annotation is not effectively public under a hidden enclosing classifier.
                     val dependency = classId in annotationDependencies
@@ -104,7 +117,9 @@ internal object TypeAliasDeclarations {
         return Headers(declarations, annotations)
     }
 
-    internal class Projection(private val names: NameResolverImpl) {
+    internal class Projection(private val names: NameResolverImpl,
+        private val classifierIdentity: (ClassId) -> kotc.pipeline.ClrFirClassifierIds.Identity? = { null },
+    ) {
         private fun MutableList<SourceAnnotationSite>.addSite(site: String, annotations: List<ProtoBuf.Annotation>,
             index: Int? = null, name: String? = null) {
             if (annotations.isNotEmpty()) add(SourceAnnotationSite(site, index, name, annotations.map(::annotation)))
@@ -157,8 +172,13 @@ internal object TypeAliasDeclarations {
         }
 
         private var parameterIds: Map<String, Int> = emptyMap()
-        fun classifier(index: Int): SourceClassifier {
+        fun classifier(index: Int, reference: Boolean = true): SourceClassifier {
             check(!names.isLocalClassName(index)) { "local classifier in typealias declaration metadata" }
+            if (reference) classifierIdentity(ClassId.fromString(names.getQualifiedClassName(index)))?.let { identity ->
+                val id = identity.logical
+                val path = id.relativeClassName.pathSegments().map { it.asString() }
+                return SourceClassifier(id.packageFqName.asString(), path.dropLast(1), path.last(), identity.assembly)
+            }
             val packages = mutableListOf<String>()
             val path = mutableListOf<String>()
             var current = index

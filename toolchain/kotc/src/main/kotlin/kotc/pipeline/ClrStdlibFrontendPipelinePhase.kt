@@ -40,7 +40,7 @@ object ClrStdlibFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtif
 		val (configuration, rootDisposable) = input
 		val diagnosticsReporter = configuration.diagnosticsCollector
 		val rootModuleName = Name.special("<${configuration.moduleName!!}>")
-		val libraryList = DependencyListForCliModule.build(rootModuleName) {
+		fun newDependencyList() = DependencyListForCliModule.build(rootModuleName) {
 			val refinedPaths = configuration.get(K2MetadataConfigurationKeys.REFINES_PATHS)?.map { File(it) }.orEmpty()
 			dependencies(configuration.jvmClasspathRoots.filter { it !in refinedPaths }.map { it.absolutePath })
 			dependencies(configuration.jvmModularRoots.map { it.absolutePath })
@@ -66,37 +66,39 @@ object ClrStdlibFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtif
 			SyntaxErrorReporter.reportSyntaxErrors(ktFile, diagnosticsReporter)
 		}
 		val extensionRegistrars = configuration.getCompilerExtensions(FirExtensionRegistrar) + ClrStaticStatusRegistrar + ClrAttributeArguments.Registrar
-		val sessionsWithSources = prepareClrNativeSessions(
-			ktFiles,
-			configuration,
-			rootModuleName,
-			resolvedLibraries = klibs,
-			libraryList,
-			extensionRegistrars,
-			isCommonSourceForPsi,
-			fileBelongsToModuleForPsi,
-		)
+		kotc.frontend.ClrContextFnTypes.reset()
+		kotc.frontend.ClrStaticOwners.reset()
+		kotc.frontend.SelectedCallDeclarations.reset()
+		kotc.frontend.ClrCompanionExtensions.reset()
+		kotc.frontend.ClrProjectedMemberExtensionProperties.reset()
+		val modules = prepareClrSourceModules(configuration.clrFirClassifierIds()) {
+			prepareClrNativeSessions(
+				ktFiles,
+				configuration,
+				rootModuleName,
+				resolvedLibraries = klibs,
+				newDependencyList(),
+				extensionRegistrars,
+				isCommonSourceForPsi,
+				fileBelongsToModuleForPsi,
+			)
+		}
 		// Same CONTEXT-FUNCTION-TYPE capture the app phase performs, and for a reachable reason: the stdlib itself
 		// declares six of them — `kotlin.context(with, block: context(T) () -> R)` and its 2..6-context siblings — and
 		// fir2ir erases which leading arguments were contexts. Without capturing here those public slots carry no
 		// arity, so a consuming module restores `(T) -> R` for `context(T) () -> R`. See [ClrContextFnTypes].
 		// The COMPANION-EXTENSION receiver capture rides along for the same reason and with the same lifetime: fir2ir
 		// drops a `companion fun C.foo()`'s receiver parameter outright. See [ClrCompanionExtensions].
-		kotc.frontend.ClrContextFnTypes.reset()
-		kotc.frontend.ClrStaticOwners.reset()
-		kotc.frontend.SelectedCallDeclarations.reset()
-		kotc.frontend.ClrCompanionExtensions.reset()
-		kotc.frontend.ClrProjectedMemberExtensionProperties.reset()
-		val outputs = sessionsWithSources.map { (session, files) ->
-			installKotlinJvmDefaultImport(session)
-			resolveAndCheckClrFir(session, session.buildClrFirFromKtFiles(files), diagnosticsReporter).also {
+		val outputs = modules.map { module ->
+			val session = module.session
+			resolveAndCheckClrFir(module, diagnosticsReporter).also {
 				kotc.frontend.SelectedCallDeclarations.capture(it.fir)
 				normalizeClrStaticReceivers(session, it.fir)
 				kotc.frontend.ClrContextFnTypes.capture(it.fir)
 				kotc.frontend.ClrCompanionExtensions.capture(session, it.fir)
 				kotc.frontend.ClrProjectedMemberExtensionProperties.capture(session, it.fir)
 			}
-		}
+		}.toList()
 		outputs.runClrPlatformCheckers(diagnosticsReporter)
 		checkKotlinPackageUsageForPsi(configuration, ktFiles)
 		FirDiagnosticsCompilerResultsReporter.reportToMessageCollector(diagnosticsReporter, configuration)

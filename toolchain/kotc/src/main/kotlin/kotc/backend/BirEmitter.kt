@@ -131,6 +131,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	private val declarationModule: String? = null) {
 
 	internal var constructedOverrides: kotc.frontend.FirOverrideConstructions? = null
+	internal var classifierIds: kotc.pipeline.ClrFirClassifierIds? = null
 
 	/** Frontend-authoritative callable identity. The JVM-oriented FIR2IR pipeline does not populate IdSignature for
 	 * every source declaration, so kotc authors an equivalent stable fingerprint from the PRE-CLR Kotlin declaration
@@ -709,7 +710,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun typeName(k: IrClass): String =
 		// A companion keeps a deliberately non-CLR semantic identity in BIR. CompanionRepresentationLowering consumes
 		// this name before CIR and chooses the physical owner/static or singleton representation.
-		anonNames[k] ?: if (k.name.asString() == "<no name provided>")
+		anonNames[k] ?: classifierIds?.identity(k.classId)?.logical?.asSingleFqName()?.asString()
+		?: if (k.name.asString() == "<no name provided>")
 			"dotkt\$obj${scopeCounter++}".also { anonNames[k] = it }
 		else if (k.isCompanion && k.parent is IrClass)
 			typeName(k.parent as IrClass) + ".<companion:" + k.name.asString() + ">"

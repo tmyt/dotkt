@@ -27,7 +27,16 @@ object Codes {
     const val code = 7
     @get:Marker val String.code: Int get() = 19
 }
-class CompositeBox<T>(var value: T)
+class CompositeBox<T>(var value: T) {
+    @Target(AnnotationTarget.ANNOTATION_CLASS)
+    annotation class Decoration
+}
+
+fun exportedBox(): CompositeBox<String> = CompositeBox("library")
+
+@CompositeBox.Decoration
+annotation class GenerateBox
+
 interface Relay<T> {
     fun echo(value: T): T
     operator fun get(index: Int): T

@@ -195,4 +195,9 @@ message PackageFragment {
   optional bool is_empty = 172;
   optional string fq_name = 173;
   repeated int32 class_name = 174 [packed = true];
+  // DotKt projection extensions. Authority belongs to a qualified-name
+  // occurrence, not to the logical class spelling. The packed vector contains
+  // (qualified_name_index, assembly_string_index) pairs.
+  repeated int32 classifier_authority = 190 [packed = true];
+  optional string declaring_assembly = 191;
 }
