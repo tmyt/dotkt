@@ -14,12 +14,17 @@ fun inlineCrossFileSink(n: Int, g: (Int) -> Int): Int = g(n)
 inline fun inlineCrossFilePick(cond: Boolean, primary: () -> Int): Int =
     if (cond) primary() else inlineCrossFileSink(7) { it + 100 }
 
-inline fun <reified T> inlineCrossFilePredicate(effect: () -> Unit): (Any?) -> Boolean {
-    effect()
-    return { it is T }
+class InlineCrossFileWitnessFactory {
+    inline fun <reified T> predicate(effect: () -> Unit): (Any?) -> (() -> Boolean) {
+        effect()
+        return { value ->
+            val accepted = value is T
+            { accepted }
+        }
+    }
 }
 
 fun inlineCrossFileFactoryControl(): Boolean {
-    val acceptsInt = inlineCrossFilePredicate<Int> {}
-    return acceptsInt(42) && !acceptsInt(null)
+    val acceptsInt = InlineCrossFileWitnessFactory().predicate<Int> {}
+    return acceptsInt(42)() && !acceptsInt(null)()
 }

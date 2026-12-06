@@ -128,6 +128,7 @@ static partial class ReifiedNullabilityWitnessLowering
         var test = SourceTest(new TypeNode.Tv("method", 0));
         var target = SourceMethod("generated", "witness:generated", new[] { SourceParameter("U") }, SourceReturn(test));
         target.Generated = true;
+        target.SemanticOwner = "DeclaredFactory";
         var construction = new BirNewDelegate {
             Method = "renamed", DeclarationId = target.DeclarationId, CalleeOwner = new TypeNode.Fqn("WitnessProbe"),
             TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) },
@@ -191,7 +192,8 @@ static partial class ReifiedNullabilityWitnessLowering
         var closure = ((BirReturn)caller.Body.Value[0]).Value.Value as BirNewClosure;
         var secondClosure = (BirNewClosure)((BirReturn)secondCaller.Body.Value[0]).Value.Value;
         SourceCheck(closure?.ClosureType.Value != secondClosure.ClosureType.Value
-            && closure?.SynthClass.Value.SemanticOwner.Value == secondClosure.SynthClass.Value.SemanticOwner.Value,
+            && closure?.SynthClass.Value.SemanticOwner.Value == "DeclaredFactory"
+            && secondClosure.SynthClass.Value.SemanticOwner.Value == "DeclaredFactory",
             "each consumer file gets its own physical closure without changing the semantic owner");
         SourceCheck(closure?.SynthClass.HasValue == true && closure.SynthClass.Value._syntheticFrameBound.OrDefault()
             && closure.TypeArgs.Value[0] is TypeNode.Tv { Scope: "method", I: 1 }
@@ -281,12 +283,21 @@ static partial class ReifiedNullabilityWitnessLowering
             Methods = new[] { SourceMethod("test", "witness:generated-type-test", Array.Empty<BirTypeParameter>(), SourceReturn(generatedTest)) },
             Fields = Array.Empty<BirFieldDeclaration>(), Ctors = new[] { new BirConstructor { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() } },
         };
-        var allocation = new BirNew { Type = new TypeNode.Fqn("WitnessGenerated", new TypeNode[] { new TypeNode.Fqn("kotlin.String") }), Args = Array.Empty<IBirExpression>() };
-        var generatedFile = SourceFile(SourceMethod("factory", "witness:factory", Array.Empty<BirTypeParameter>(), SourceReturn(allocation)));
+        var application = new TypeNode.Fqn("WitnessGenerated", [variable]);
+        var allocation = new BirNew { Type = application, Args = Array.Empty<IBirExpression>() };
+        var externalAllocation = allocation with { Type = application with { KotlinAssembly = "OtherProducer" } };
+        var factory = SourceMethod("factory", "witness:factory", [SourceParameter("T")], SourceReturn(allocation)) with { Ret = allocation.Type };
+        var externalFactory = SourceMethod("external", "witness:external-factory", [SourceParameter("T")], SourceReturn(externalAllocation)) with { Ret = externalAllocation.Type };
+        var generatedFile = SourceFile();
         generatedFile.Types = new IBirTypeDeclaration[] { generated };
-        SourceRun(generatedFile);
+        BirFileDeclaration[] files = [SourceFile(factory, externalFactory) with { FileClass = "AllocationConsumer" }, generatedFile];
+        var demand = NullableWitnessDemand.Collect(files, null);
+        SourceCheck(demand.Indices(factory.DeclarationId.Value).SequenceEqual([0])
+            && demand.Indices(externalFactory.DeclarationId.Value).Length == 0, "sibling allocation inherits only the module's generated type demand");
+        Apply(files, demand, null, null, null);
         SourceCheck(ReferenceEquals(generatedFile.Types.Value[0], generated) && generated.Fields.Value.Length == 1
             && generated.Ctors.Value[0].Params.Value.Length == 1 && allocation.NullablePendingWitnesses.Value.Length == 1
+            && !externalAllocation.NullablePendingWitnesses.IsPresent
             && generatedTest.KotlinRuntimeTypeWitness.HasValue, "generated type field/constructor/allocation connected mutation");
     }
 

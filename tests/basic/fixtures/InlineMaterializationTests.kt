@@ -86,8 +86,8 @@ class InlineMaterializationTests {
         assertEquals(107, inlineCrossFileWrap(20) { inlineCrossFilePick(false) { 5 } })  // 107
         assertEquals(5, inlineCrossFileWrap(10) { inlineCrossFilePick(true) { 5 } })     // 5
 
-        val acceptsText = inlineCrossFilePredicate<String?> {}
-        check(acceptsText(null) && acceptsText("ok") && !acceptsText(42))
+        val acceptsText = InlineCrossFileWitnessFactory().predicate<String?> {}
+        check(acceptsText(null)() && acceptsText("ok")() && !acceptsText(42)())
         check(inlineCrossFileFactoryControl())
     }
 
