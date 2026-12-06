@@ -61,9 +61,10 @@ class KotlinAddsForeignSlotThroughLocalBase : KotlinBeforeAddingForeignSlot(), I
 
 // And where the crossing slot's ERASED IMAGE is a signature a sibling states outright, the override belongs to the
 // sibling. `Take(List<int?>)` images to `Take(List<object>)`, which `ImageSibling` also really declares.
-class KotlinImageSiblingOverride : ImageSibling() {
+open class KotlinImageSiblingOverride : ImageSibling() {
     override fun Take(ys: NetList<Any?>): String = "kt-o"
 }
+class KotlinAddsForeignSlotBesideImage : KotlinImageSiblingOverride(), INotObliged
 
 // AND THE IMAGE MAY BE A SLOT OF A DIFFERENT SUPERTYPE ENTIRELY. `List<Boolean?>` erases to the same `List<object>`
 // as the foreign `Take(List<int?>)`, and — unlike the `List<Any?>` sibling above — it is a possibly-VALUE argument,
@@ -136,9 +137,16 @@ class NullableValueGenericInteropTests {
     @TestAttribute
     fun aDischargedSlotAndAnImageSiblingAreNotThisTypesObligation() {
         assertEquals("filled", KotlinBelowNetImplementation().Describe())   // filled
-        assertEquals("net-list", NativeInterfaceCalls.Take(KotlinAddsForeignSlot()))
-        assertEquals("net-list", NativeInterfaceCalls.Take(KotlinAddsForeignSlotThroughLocalBase()))
-        assertEquals("kt-before:s", KotlinAddsForeignSlotThroughLocalBase().Take("s"))
+        val direct = KotlinAddsForeignSlot()
+        val indirect = KotlinAddsForeignSlotThroughLocalBase()
+        assertEquals("net-list", NativeInterfaceCalls.Take(direct))
+        assertEquals("net-list", NativeInterfaceCalls.Take(indirect))
+        assertEquals(true, NativeInterfaceCalls.UsesInheritedMethod<OverloadBase>(direct))
+        assertEquals(true, NativeInterfaceCalls.UsesInheritedMethod<OverloadBase>(indirect))
+        assertEquals("kt-before:s", indirect.Take("s"))
+        val image = KotlinAddsForeignSlotBesideImage()
+        assertEquals("net-q", NativeInterfaceCalls.Take(image))
+        assertEquals(true, NativeInterfaceCalls.UsesInheritedMethod<ImageSibling>(image))
         val o: ImageSibling = KotlinImageSiblingOverride()
         assertEquals("kt-o", o.Take(NetList<Any?>()))   // kt-o   through the List<object> slot the sibling declares
     }
