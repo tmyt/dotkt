@@ -151,6 +151,35 @@ static class InlineBirStashTests
             || !((BirGraphValue)((BirExpressionStatement)materialized.Stmts.Value[0]).Expr.Value).StructurallyEquals(Delegate("first", owner: foreignOwner))
             || !((BirGraphValue)((BirExpressionStatement)materialized.Stmts.Value[1]).Expr.Value).StructurallyEquals(Delegate("foreign", "first")))
             throw new InvalidOperationException("Default carrier changed a foreign or unrelated lift identity");
+
+        // Defaults prepared inside a published inline body have a newly
+        // allocated local declaration that must itself travel with that body.
+        var take = new BirFunctionDeclaration {
+            Name = "take", DeclarationId = "take-default-lift", Static = true, Mods = new BirModifiers { Inline = true },
+            Params = new[] { new BirParameter { Name = "callback", Type = defaultUse.FuncType,
+                Attrs = new[] { DefaultBirCarrier.Create(0, (BirGraphValue)importedDefault) } } },
+            Ret = integer, Body = Array.Empty<IBirStatement>(),
+        };
+        var forwardCall = new BirCallInline {
+            Owner = new TypeNode.Fqn("Relay"), Callee = new TypeNode.Fqn("Relay.take"),
+            DeclarationId = take.DeclarationId, Pc = 1, Ga = 0, Args = new IBirExpression[] { null },
+            SemanticOwner = "Relay", RetType = integer,
+        };
+        var forward = new BirFunctionDeclaration {
+            Name = "forward", DeclarationId = "forward-default-lift", Static = true, Mods = new BirModifiers { Inline = true },
+            Params = Array.Empty<BirParameter>(), Ret = integer, Body = new IBirStatement[] { Run(forwardCall) },
+        };
+        var relay = new BirFileDeclaration { FileClass = "Relay", Methods = new[] { take, forward } };
+        DefaultArgSplice.PrepareInlineDefaults([relay], refs)();
+        new InlineBirIndex().Stash([relay]);
+        var forwarded = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, forward.InlineBir.Value);
+        var prepared = (BirValueBlock)((BirCallInline)((BirExpressionStatement)forwarded.Body.Value.Single()).Expr.Value)
+            .PreparedDefaults.Value.Single();
+        var selectedLift = (BirNewDelegate)prepared.Result.Value;
+        var currentLift = relay.Methods.Value.Single(candidate => candidate.DeclarationId.OrDefault() == selectedLift.DeclarationId.Value);
+        if (forwarded.Lifted.Value is not [var carried] || carried.DeclarationId.Value != currentLift.DeclarationId.Value
+            || currentLift.PayloadLift.IsPresent || carried.PayloadLift.IsPresent)
+            throw new InvalidOperationException("Inline publication lost the exact declaration from a prepared default");
         Console.WriteLine("[typed executable inline stash] self-test OK (transitive lifted, receivers, selection, source spans, independent materialization)");
     }
 }
