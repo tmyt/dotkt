@@ -72,7 +72,7 @@ static partial class NullableRepresentationMaterialization
             return new(frame, method, applicationTypes, isValue, argumentHead, policy,
                 references?.ScopedApplicationFrame(owner, retainPhysicalOrder: true, constructor: constructor) ?? frame,
                 references?.ScopedApplicationFrame(owner, constructor: constructor) ?? frame,
-                policy?.UsesNativeOwnerSlots(owner.Name) == true);
+                policy?.UsesNativeOwnerSlots(owner) == true);
         }
         var declarations = demands.SelectMany(owner => owner.Methods.Select(method => (owner, method)))
             .Where(pair => pair.method.View.Id != null).ToDictionary(pair => pair.method.View.Id,

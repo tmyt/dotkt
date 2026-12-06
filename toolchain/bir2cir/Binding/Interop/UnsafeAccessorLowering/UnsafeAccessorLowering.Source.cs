@@ -194,8 +194,9 @@ static partial class UnsafeAccessorLowering
     static string SourceTypeKey(TypeNode type) => type == null ? "null" : TypeNode.ToJson(type);
     static TypeNode CopySourceType(TypeNode type) => type == null ? null : BirGraphValue.CopyType(type);
     static TypeNode[] CopySourceTypes(IEnumerable<TypeNode> types) => types.Select(CopySourceType).ToArray();
-    static TypeNode OpenSourceOwner(TypeNode.Fqn owner, int count) => new TypeNode.Fqn(owner.Name,
-        count == 0 ? null : Enumerable.Range(0, count).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+    static TypeNode OpenSourceOwner(TypeNode.Fqn owner, int count) => owner with {
+        Args = count == 0 ? null : Enumerable.Range(0, count).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray(),
+    };
     static TypeNode SourceCallOwner(SourceHost caller, SourceAccessor definition, TypeNode.Fqn target)
         => definition.HolderName == null ? SourceSelfType(caller)
             : new TypeNode.Fqn(definition.HolderName, target.Args is { Length: > 0 } ? CopySourceTypes(target.Args) : null);
@@ -204,6 +205,7 @@ static partial class UnsafeAccessorLowering
     static BirTypeParameter[] SourceOwnerParameters(SourceHost host, BirTypeParameter[] semantic,
         TypeNode.Fqn owner, ReferenceMetadataIndex refs)
         => host != null ? (host.Type == null ? Array.Empty<BirTypeParameter>() : TypeParameterFrame.Declarations(host.Type).ToArray())
+            : owner.Assembly != null ? refs?.SelectedOwnerTypeParametersInPhysicalFrame(owner, scopedConstraints: true) ?? semantic
             : refs?.OwnerTypeParametersInPhysicalFrame(owner.Name)?.ToArray() ?? semantic;
     static BirTypeParameter[] SourceMethodParameters(BirFunctionDeclaration target, BirTypeParameter[] semantic)
         => target?.TypeParams.OrDefault() ?? semantic;

@@ -1767,21 +1767,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         var aliasTargets = sourceSupertypes?.InterfaceAliasTargets;
         void AddProjectedInterfaces()
         {
-            var implementedInterfaces = ProjectedPublicInterfaces(def, names, signatures, typeContext, aliasTargets: aliasTargets).ToList();
-            var genericInterfaceNames = implementedInterfaces
-                .Where(x => x.Argument.Count != 0 && x.HasClassName)
-                .Select(x => names.ClassName(x.ClassName)?.Split('.').Last())
-                .Where(x => x is not null)
-                .ToHashSet(StringComparer.Ordinal);
-            if (isInterface && def.GetGenericParameters().Any())
-                genericInterfaceNames.Add(kotlinName);
-            foreach (var supertype in implementedInterfaces)
+            foreach (var supertype in ProjectedPublicInterfaces(def, names, signatures, typeContext, aliasTargets: aliasTargets))
             {
-                // Drop the legacy non-generic shadow when the same CLR class implements a generic collection face.
-                if (supertype.Argument.Count == 0 && supertype.HasClassName &&
-                    names.ClassName(supertype.ClassName)?.Split('.').Last() is string simple &&
-                    genericInterfaceNames.Contains(simple))
-                    continue;
                 if (signatures.IsKotlinComparable(supertype) && supertype.Argument.Count == 0)
                     continue;
                 if (signatures.IsCompilerOwnedSlotCarrier(supertype))
@@ -2798,6 +2785,10 @@ internal sealed partial class AssemblyScanner : IDisposable
     {
         var projected = new Dictionary<string, KType>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<(string CoreLibrary, string Contract)>? genericCollectionFaces = null;
+        Dictionary<string, (string CoreLibrary, string Contract)>? legacyCollectionFaces = null;
+        if (!includePublicAncestors && (definition.Attributes & TypeAttributes.Interface) != 0)
+            RecordCoreCollectionFace(null, new(_md, context.Type, _definitionPath));
         foreach (var implementationHandle in definition.GetInterfaceImplementations())
         {
             var entity = _md.GetInterfaceImplementation(implementationHandle).Interface;
@@ -2809,7 +2800,37 @@ internal sealed partial class AssemblyScanner : IDisposable
                 _publicTypeCatalog.Surface(_md, entity),
                 definitionPath: null);
         }
-        return projected.Values;
+        return legacyCollectionFaces is null || genericCollectionFaces is null ? projected.Values : projected
+            .Where(pair => !legacyCollectionFaces.TryGetValue(pair.Key, out var face) || !genericCollectionFaces.Contains(face))
+            .Select(pair => pair.Value);
+
+        void RecordCoreCollectionFace(string? projectedKey, ResolvedTypeDefinition selected)
+        {
+            var reader = selected.Reader;
+            var row = reader.GetTypeDefinition(selected.Handle);
+            var ns = reader.GetString(row.Namespace);
+            var name = reader.GetString(row.Name);
+            // Only the core collection protocol has these paired compatibility
+            // faces. The exact TypeDefs must belong to the same core image.
+            var generic = ns == "System.Collections.Generic";
+            var contract = (ns, name) switch
+            {
+                ("System.Collections", "ICollection" or "IComparer" or "IDictionary" or "IEnumerable"
+                    or "IEnumerator" or "IEqualityComparer" or "IList") => name,
+                ("System.Collections.Generic", "ICollection`1" or "IComparer`1" or "IDictionary`2" or "IEnumerable`1"
+                    or "IEnumerator`1" or "IEqualityComparer`1" or "IList`1") => name[..^2],
+                _ => null,
+            };
+            if (contract is null || selected.DefinitionPath is not { } path ||
+                _publicTypeCatalog.ResolveScopedDefinition(AssemblySimpleName(reader), "System.Object") is not { } core ||
+                core.DefinitionPath != path)
+                return;
+            var root = core.Reader.GetTypeDefinition(core.Handle);
+            if (!root.BaseType.IsNil || (root.Attributes & TypeAttributes.Interface) != 0) return;
+            if (generic) (genericCollectionFaces ??= []).Add((path, contract));
+            else if (projectedKey is not null)
+                (legacyCollectionFaces ??= new(StringComparer.Ordinal)).Add(projectedKey, (path, contract));
+        }
 
         static bool Replaced(MetadataReader reader, EntityHandle row, IReadOnlyDictionary<string, string>? bindings) =>
             bindings is not null && NativeSignatureReader.Type(reader, row) is TypeNode.Fqn face && bindings.Values.Contains(face.Name, StringComparer.Ordinal);
@@ -2828,7 +2849,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             var typeKey = TypeKey(type);
             if (surface.IsPublic)
             {
-                projected.TryAdd(typeKey, type);
+                if (projected.TryAdd(typeKey, type) && !includePublicAncestors && type.HasClassName &&
+                    names.ClassName(type.ClassName)?.StartsWith("System.Collections.", StringComparison.Ordinal) == true &&
+                    _publicTypeCatalog.TryResolveDefinition(reader, entity, out var selected,
+                        definitionPath ?? _definitionPath, exactAssemblyIdentity: true))
+                    RecordCoreCollectionFace(typeKey, selected);
                 // Ordinary public interfaces continue through the walk so metadata that
                 // omits redundant public ancestor rows still contributes the complete accessible CLR relation and
                 // MethodImpl declaration-key set.

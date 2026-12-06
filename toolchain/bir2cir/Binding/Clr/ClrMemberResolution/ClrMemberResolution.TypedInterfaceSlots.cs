@@ -73,6 +73,18 @@ static partial class ClrMemberResolution
     static Type ExternalSlotOwner(TypeNode.Fqn face, ReferenceMetadataIndex refs) =>
         ResolveOwnerType(face, refs) ?? refs.PhysicalTypeNamed(face.Name, face.Args?.Length ?? 0);
 
+    internal static MemberRefNode NativeInterfaceDeclarationReference(ReferenceMetadataIndex refs,
+        IReadOnlySet<string> localTypes, MethodInfo selected, TypeNode.Fqn owner, bool metadataBuild)
+    {
+        // The source slot resolver already stamps the application of the
+        // *declaring* interface, not the derived interface used to reach it.
+        var definition = selected.DeclaringType;
+        if (owner.DeclarationAssembly != null && definition != refs.ResolveSelectedType(owner))
+            throw new InvalidOperationException($"bir2cir: selected MethodImpl declaration does not belong to '{owner.Name}'");
+        return metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, selected, owner)
+            : ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes, selected, definition, owner.Args ?? []);
+    }
+
     static void StampInterfaceSlots(IReadOnlySet<string> bindingLocalTypes, IBirTypeDeclaration type,
         IReadOnlyDictionary<(string Name, int Arity), IBirTypeDeclaration> definitions, ReferenceMetadataIndex refs, bool metadataBuild,
         Func<IBirTypeDeclaration, TypeNode[], TypeNode> makeInheritedEdge)
@@ -85,12 +97,14 @@ static partial class ClrMemberResolution
         if (descriptors.Length == 0) return;
         var owners = new List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)>();
         var slotComparer = new InterfaceSlotTypeComparer(refs);
-        foreach (var group in descriptors.GroupBy(entry => SupertypeGraph.TypeKey(entry.Owner), StringComparer.Ordinal))
+        foreach (var group in descriptors.GroupBy(entry => (Owner: SupertypeGraph.TypeKey(entry.Owner),
+            Selected: entry.Descriptor.SelectedNativeInterface != null)))
         {
             var iface = group.First().Owner;
             // An application's canonical runtime template is not an emitted local
             // declaration when the reference set owns its actual CLR identity.
-            if (iface.DeclarationAssembly == null && definitions.TryGetValue((iface.Name, iface.Args?.Length ?? 0), out var local)
+            if (!group.Key.Selected && iface.DeclarationAssembly == null
+                && definitions.TryGetValue((iface.Name, iface.Args?.Length ?? 0), out var local)
                 && (!local.Generated.OrDefault() || !ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(iface.Name)
                     || refs.PhysicalTypeNamed(iface.Name, TypeParameterFrame.Count(local)) == null))
             {
@@ -98,25 +112,35 @@ static partial class ClrMemberResolution
                 owners.Add((iface, null, null));
                 continue;
             }
-            var open = ExternalSlotOwner(iface, refs)
+            var open = group.Key.Selected ? null : ExternalSlotOwner(iface, refs)
                 ?? throw new InvalidOperationException($"bir2cir: interface MethodImpl owner '{iface.Name}' does not resolve in the reference set");
             var arguments = iface.Args ?? Array.Empty<TypeNode>();
-            var declarationOwners = refs.MetadataInterfaceOwners(open, arguments, openShape: !metadataBuild).ToArray();
+            ReferenceMetadataIndex.MetadataInterfaceOwner[] declarationOwners = null;
             foreach (var entry in group)
             {
                 var descriptor = entry.Descriptor;
                 var (member, arity, parameters, result) = ReadInterfaceDescriptor(iface, descriptor, local: false);
-                var named = declarationOwners.SelectMany(edge => edge.Definition.GetMethods(
+                InterfaceCandidate Candidate(MethodInfo method, MemberRefNode reference,
+                    ReferenceMetadataIndex.MetadataInterfaceOwner selectedOwner)
+                {
+                    var declaringArguments = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? [];
+                    return new InterfaceCandidate(method, reference, declaringArguments,
+                        reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
+                        SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), selectedOwner);
+                }
+                var named = descriptor.SelectedNativeInterface is { } exact
+                    ? new List<InterfaceCandidate> { Candidate(exact,
+                        NativeInterfaceDeclarationReference(refs, bindingLocalTypes, exact, iface, metadataBuild),
+                        refs.MetadataInterfaceRoot(exact.DeclaringType, arguments)) }
+                    : (declarationOwners ??= refs.MetadataInterfaceOwners(open, arguments, openShape: !metadataBuild).ToArray())
+                    .SelectMany(edge => edge.Definition.GetMethods(
                         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                     .Where(method => method.Name == member && IsPublicOrProtected(method) && method.GetGenericArguments().Length == arity
                         && method.GetParameters().Length == parameters.Length)
                     .Select(method => {
                         var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, method, edge.Owner)
                             : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, selectedMetadataEdge: edge.Owner);
-                        var declaringArguments = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
-                        return new InterfaceCandidate(method, reference, declaringArguments,
-                            reference.ParameterTypes.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter, declaringArguments)).ToArray(),
-                            SupertypeGraph.SubstOwnerTvs(reference.ReturnType, declaringArguments), edge);
+                        return Candidate(method, reference, edge);
                     })).ToList();
                 var candidates = named.Where(candidate => candidate.Parameters.SequenceEqual(parameters, slotComparer)
                     && slotComparer.Equals(candidate.Return, result)).ToList();

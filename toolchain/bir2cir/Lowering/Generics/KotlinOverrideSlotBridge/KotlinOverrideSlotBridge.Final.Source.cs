@@ -197,6 +197,14 @@ static partial class KotlinOverrideSlotBridge
             context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection,
             physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner);
 
+        // A fake override may name a descendant as the slot owner although its selected MethodDef
+        // belongs to the constructed provider. That path is not another abstract sibling obligation.
+        bool IsInheritedDefaultAlias(SelectedInheritedSourceMethod selected, TypeNode.Fqn provider, SelectedSlot slot) =>
+            SourceDeclarationId(selected.DeclarationId) is { } id
+            && SourceDeclarationId(slot.SelectedReferencedDeclarationId ?? slot.SelectedLocal?.DeclarationId) == id
+            && ReachesFromDeclaredPhysicalInterface(new Def { Interfaces = [slot.DescriptorSpec] }, provider,
+                defs, refs, isValue, context.LocalNames);
+
         void Fill(SelectedSlot slot)
         {
             var implementation = slot.Implementation;
@@ -207,6 +215,7 @@ static partial class KotlinOverrideSlotBridge
             // A DIM supplies its own interface chain, but cannot supply a distinct
             // abstract slot declared on a sibling that the class also implements.
             if (selectedBody?.DefaultProvider is { } provider && (slot.HasDefault
+                || IsInheritedDefaultAlias(selectedBody, provider, slot)
                 || SupertypeGraph.Reaches(provider, slot.SemanticSpec, defs, refs)
                 || slot.Referenced && ReachesFromDeclaredPhysicalInterface(new Def { Interfaces = [provider] },
                     slot.DescriptorSpec, defs, refs, isValue, context.LocalNames))) return;
@@ -311,6 +320,7 @@ static partial class KotlinOverrideSlotBridge
             {
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec,slot.DescriptorMember,implementation.Arity,
                     slot.Signature ?? slot.Parameters,slot.Return,typeParameters,slot.UnitValueReturn,local);
+                descriptor.SelectedNativeInterface = slot.NativeInterfaceMethod;
                 if (slot.NativeBaseMethod is { } selected && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn reached)
                     descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs,
                         context.LocalNames, selected, MemberRefNode.Kinds.Method, selected.DeclaringType, reached.Args ?? []));

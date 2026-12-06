@@ -19,7 +19,7 @@ sealed partial class ProjectedCallableEntries
     readonly Dictionary<string, ReferencedDeclarationSlot> localSlots = new(StringComparer.Ordinal);
     readonly HashSet<string> exactFacades = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirFunctionDeclaration> constrainedSlots = new(StringComparer.Ordinal);
-    readonly Dictionary<string, BirTypeParameter[]> ownerConstraints = new(StringComparer.Ordinal);
+    readonly Dictionary<(string Name, string Scope), BirTypeParameter[]> ownerConstraints = new();
     readonly Dictionary<string, string> kinds;
     readonly Dictionary<string, BirClassDefinition> classes;
     readonly ReferenceMetadataIndex references;
@@ -338,9 +338,18 @@ sealed partial class ProjectedCallableEntries
     }
 
     ProjectedClassStorageFrame Frame(BirTypeParameter[] parameters, bool locations = false) => ProjectedClassStorageFrame.Plan(parameters,
-        (_, bound) => (bound, kinds.GetValueOrDefault(bound.Name) ?? (references.IsInterfaceType(bound) ? "interface" :
-            references.IsClassType(bound) || references.PhysicalTypeForProof(bound.Name, bound.Args?.Length ?? 0)?.IsClass == true
-                ? "class" : null)), locations)?.WithDeclaredProofs(values, references.PhysicalConstraintType);
+        (_, bound) => (bound, BoundKind(bound)), locations)?.WithDeclaredProofs(values, references.PhysicalConstraintType);
+
+    string BoundKind(TypeNode.Fqn bound)
+    {
+        if (bound.DeclarationAssembly != null)
+        {
+            var selected = references.PhysicalTypeForProof(bound);
+            return selected?.IsInterface == true ? "interface" : selected?.IsClass == true ? "class" : null;
+        }
+        return kinds.GetValueOrDefault(bound.Name) ?? (references.IsInterfaceType(bound) ? "interface" :
+            references.IsClassType(bound) || references.PhysicalTypeForProof(bound)?.IsClass == true ? "class" : null);
+    }
 
     NullableRepresentationFrame RepresentationsFor(BirFunctionDeclaration m) =>
         m.LocalBodyEntry?.Frame ?? m.ColdRepresentation?.Frame ?? m.RoundtripDeclarationIdentity.OrDefault()?.NullableRepresentationFrame.OrDefault()
@@ -464,7 +473,7 @@ sealed partial class ProjectedCallableEntries
     }
 
     bool Nominal(BirTypeParameter p) => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(b =>
-        !FBoundStarProjectionErasure.IsObjectish(b) && (kinds.TryGetValue(b.Name, out var k) ? k == "class" : references.IsClassType(b)));
+        !FBoundStarProjectionErasure.IsObjectish(b) && BoundKind(b) == "class");
 
     ProjectedMethodPlan DeclarationPlan(IBirTypeDeclaration owner, BirFunctionDeclaration method, ProjectedClassStorageFrame frame)
     {
@@ -872,11 +881,12 @@ sealed partial class ProjectedCallableEntries
         TypeNode[] closed = null;
         for (int i = 0; i < args.Length; i++)
         {
-            if (Scope.ReferenceValue(args[i], owner, method, b => kinds.TryGetValue(b.Name, out var kind)
+            if (Scope.ReferenceValue(args[i], owner, method, b => b.DeclarationAssembly == null && kinds.TryGetValue(b.Name, out var kind)
                 ? kind == "class" : references.IsClassType(b)) is not { } value || !args.Contains(value)) continue;
-            if (!ownerConstraints.TryGetValue(application.Name, out var rows))
-                ownerConstraints[application.Name] = rows = classes.TryGetValue(application.Name, out var local)
-                    ? TypeParameterFrame.Declarations(local).ToArray() : references.PhysicalOwnerTypeParametersInPhysicalFrame(application.Name, nativeNames: true);
+            var key = (application.Name, application.DeclarationAssembly);
+            if (!ownerConstraints.TryGetValue(key, out var rows))
+                ownerConstraints[key] = rows = application.DeclarationAssembly == null && classes.TryGetValue(application.Name, out var local)
+                    ? TypeParameterFrame.Declarations(local).ToArray() : references.SelectedOwnerTypeParametersInPhysicalFrame(application, nativeNames: true);
             if (rows?.Length != args.Length || rows[i].SpecialConstraints.OrEmpty().Length != 0 ||
                 rows[i].Constraints.OrEmpty().Where(b => !FBoundStarProjectionErasure.IsObjectish(b)).ToArray() is not
                     [TypeNode.Tv { Scope: "type" } upper] || args[upper.I] != value) continue;

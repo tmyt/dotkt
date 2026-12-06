@@ -295,10 +295,10 @@ static class ClrMemberReferences
     }
 
     // `SubstOwnerParams`'s projection in the reference's own spelling: an owner-definition generic parameter
-    // becomes the receiver's argument at that position, everything else keeps the target's verbatim name.
-    // The declaring edge's own arguments, projected onto the receiver's. A storage slot, so the collapse applies.
+    // becomes the receiver's argument at that position. Physical TypeDefs keep their exact scope, and
+    // semantic reference-twin TypeDefs are converted by the owning type lowering.
     static TypeNode SubstOwnerParamsPhysical(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t, TypeNode[] ownerArgs) =>
-        ClrDeclarationMatching.PhysicalTypeOf(references, localTypes, t, ownerArgs ?? Array.Empty<TypeNode>(), typeArg: true);
+        ClrDeclarationMatching.PhysicalTypeOf(references, localTypes, t, ownerArgs ?? Array.Empty<TypeNode>(), scoped: true);
 
     static Type SafeBase(Type t) { try { return t.BaseType; } catch { return null; } }
 
