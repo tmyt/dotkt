@@ -164,7 +164,6 @@ static class Bir2Cir
                 ClrEventImplBinding.SelfTestTypedEventSlots();
                 ExistentialReceiverBinding.SourceSelfTest();
                 GenericDowncastRealignment.SourceSelfTest();
-                SequenceForEachLowering.SourceSelfTest();
                 RefBodySquash.SourceSelfTest();
                 StarProjectionBoundLowering.SourcePreparationSelfTest();
                 ExternalGenericConstraintValidation.SourcePreparationSelfTest();
@@ -1057,7 +1056,6 @@ sealed class Pipeline
             ContinuationErasure.ConsumeExactOuterSource(source);
             GenericDowncastRealignment.Apply(source, genericDowncastHierarchy);
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);
-            if (!referenceBuild) SequenceForEachLowering.Apply(source);
             // Body retirement must precede projection while actual registered
             // owners remain attached. Signatures and opaque metadata survive.
             if (referenceBuild) RefBodySquash.Squash(source, suspendTransitions.RetireDiscardedSubtree);

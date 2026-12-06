@@ -5,9 +5,16 @@ import Probe.WidgetExtensions
 import Probe.StructuralEnumeration.StructuralSource
 import Probe.StructuralEnumeration.StructuralSourceWithOtherFaces
 import Probe.StructuralEnumeration.ConstructedStructuralSource
+import Probe.StructuralEnumeration.CompetingGenericFaces
 import Probe.StructuralEnumeration.SharedIteratorSlot
 import Probe.StructuralEnumeration.DistinctIteratorSlot
 import Probe.StructuralEnumeration.RefLikePermittingSource
+import explicitslotprobe.downTo as foreignDownTo
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.suspendCoroutine
 import System.Collections.Generic.IEnumerable as TypedEnumerable
 import Probe.IAdder
 import Probe.BothIndependentFaces
@@ -170,6 +177,8 @@ fun consume(): Int {
 
 fun main() {
     checkStructuralEnumeration()
+    checkSuspendingEnumeration()
+    checkProgressionIdentity()
     val both = BothIndependentFaces()
     val legacy: LegacyIndependentFace = both
     val generic: IIndependentFace<Int> = both
@@ -183,6 +192,46 @@ private class KotlinIteratorOverride : SharedIteratorSlot() {
 
 private fun <T> firstBoxable(source: RefLikePermittingSource<T>): T =
     source.iterator().next()
+
+private var parked: Continuation<Unit>? = null
+private var supplied: Int? = null
+
+private suspend fun waitForEnumerationResume(value: Int) {
+    supplied = value
+    suspendCoroutine<Unit> { parked = it }
+}
+
+private suspend fun sumAfterResume(input: TypedEnumerable<Int>): Int {
+    var sum = 0
+    for (value in input) {
+        waitForEnumerationResume(value)
+        sum += value
+    }
+    return sum
+}
+
+private fun checkSuspendingEnumeration() {
+    var finished: Int? = null
+    val body: suspend () -> Int = { sumAfterResume(StructuralSourceWithOtherFaces()) }
+    body.startCoroutine(object : Continuation<Int> {
+        override val context = EmptyCoroutineContext
+        override fun resumeWith(result: Result<Int>) { finished = result.getOrThrow() }
+    })
+    check(finished == null && supplied == -1)
+    checkNotNull(parked).resume(Unit)
+    check(finished == -1)
+}
+
+private fun checkProgressionIdentity() {
+    val foreign = mutableListOf<Int>()
+    for (value in 5 foreignDownTo 1) foreign.add(value)
+    check(foreign == listOf(105, 103, 101))
+    val standard = mutableListOf<Int>()
+    for (value in 5 downTo 1) standard.add(value)
+    check(standard == listOf(5, 4, 3, 2, 1))
+}
+
+private class LocalIterationValue(val number: Int)
 
 private fun checkStructuralEnumeration() {
     check(firstBoxable(RefLikePermittingSource<Int>()) == 0)
@@ -218,6 +267,12 @@ private fun checkStructuralEnumeration() {
     var typedSum = 0
     for (value in typed) typedSum += value
     check(typedSum == -1 && typed.iterator().next() == -1)
+
+    val local: TypedEnumerable<LocalIterationValue> = CompetingGenericFaces(LocalIterationValue(42))
+    check(local.iterator().next().number == 42)
+    var localSum = 0
+    for (value in local) localSum += value.number
+    check(localSum == 42)
 
     val constructed = ConstructedStructuralSource<Int, String>("selected base slot")
     val exact = constructed.iterator()

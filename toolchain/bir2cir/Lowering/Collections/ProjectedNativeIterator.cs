@@ -39,7 +39,10 @@ static class ProjectedNativeIterator
             if (node is BirForIn loop && SelectedLoopFallback(loop) is { } selected)
             {
                 var (fallback, iterator, direct) = selected;
-                if (direct && BindInvocation(iterator, Selection(iterator), refs, lexicalType, lexicalMethod) is { Core: true } binding)
+                // A suspend-spanning body already has the owning CFG used by
+                // cold lowering. Keep that graph and bind its iterator call.
+                if (direct && !SuspendColdLowering.HasOwnSuspensionSource(loop.Body.OrEmpty()) &&
+                    BindInvocation(iterator, Selection(iterator), refs, lexicalType, lexicalMethod) is { Core: true } binding)
                     return Walk(LowerLoop(loop, iterator, binding, refs, names), names, lexicalType, lexicalMethod);
                 return Walk(fallback, names, lexicalType, lexicalMethod);
             }

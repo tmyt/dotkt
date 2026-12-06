@@ -1217,9 +1217,6 @@ static partial class TypedPhysicalValueCoercion
             case BirForArray loop:
                 if (loop.Array.HasValue) loop.Array = Expr(loop.Array.Value);
                 RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index); return;
-            case BirForEach loop:
-                if (loop.Src.HasValue) loop.Src = Expr(loop.Src.Value);
-                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index); return;
             case BirForIn loop:
                 if (loop.Src.HasValue) loop.Src = Expr(loop.Src.Value);
                 RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index);
