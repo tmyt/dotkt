@@ -36,7 +36,10 @@ sealed class InlineBirIndex
         var fileClass = root.FileClass.OrDefault();
         var generated = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
         foreach (var method in root.Methods.OrEmpty())
-            if (method.Generated.OrDefault() && method.Static.OrDefault() && method.DeclarationId.OrDefault() is string id
+            // A visible generated method remains an assembly declaration. Only a
+            // private implementation is eligible to move with an executable payload.
+            if (method.Generated.OrDefault() && method.Static.OrDefault() && method.Vis.OrDefault() is null or "private"
+                && method.DeclarationId.OrDefault() is string id
                 && !generated.TryAdd(id, method))
                 throw new InvalidOperationException($"duplicate lifted declaration identity '{id}'");
         if (fileClass != null)

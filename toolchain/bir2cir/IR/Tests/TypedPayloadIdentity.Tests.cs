@@ -11,11 +11,16 @@ static partial class LexicalDeclarationIds
         var original = new BirValueBlock {
             Stmts = new IBirStatement[] {
                 new BirLocalFunction { Id = "local", Decl = new BirFunctionDeclaration {
-                    Name = "lambda", Generated = true, DeclarationId = id, Params = Array.Empty<BirParameter>(),
+                    Name = "lambda", Generated = true, Static = true, DeclarationId = id, Params = Array.Empty<BirParameter>(),
                     Body = new IBirStatement[] {
                         new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id } },
                         new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, Owner = foreign } },
                         new BirExpressionStatement { Expr = new BirLocalFunctionReference { Id = "local" } },
+                        new BirExpressionStatement { Expr = new BirCallInstance { DeclarationId = id } },
+                        new BirExpressionStatement { Expr = new BirNewBoundDelegate { DeclarationId = id } },
+                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id, NativeMethodKey = "selected-native" } },
+                        new BirExpressionStatement { Expr = new BirCallStatic { DeclarationId = id,
+                            ExternalMember = new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(foreign), Member = "External" } } },
                     },
                 } },
                 new BirExpressionStatement { Expr = new BirCallLocal { Id = "local" } },
@@ -37,6 +42,8 @@ static partial class LexicalDeclarationIds
             || Local(original).Decl.Value.DeclarationId.Value != id
             || local.Id.Value == "local" || local.Id.Value == Local(second).Id.Value
             || ((BirLocalFunctionReference)body[2]).Id.Value != local.Id.Value
+            || ((BirCallInstance)body[3]).DeclarationId.Value != id || ((BirNewBoundDelegate)body[4]).DeclarationId.Value != id
+            || ((BirCallStatic)body[5]).DeclarationId.Value != id || ((BirCallStatic)body[6]).DeclarationId.Value != id
             || ((BirCallLocal)((BirExpressionStatement)first.Stmts.Value[1]).Expr.Value).Id.Value != local.Id.Value)
             throw new InvalidOperationException("Cloned generated declaration identities lost their exact graph edges");
         Console.WriteLine("[lexical declaration ids] self-test OK (owning generated clones, recursion, foreign same-ID references)");

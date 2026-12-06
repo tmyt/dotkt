@@ -12,6 +12,8 @@ sealed partial class InlineExpansion
         if (destination == null) return "cannot re-hoist a closed [KotlinInline] delegate target because the consuming BIR file has no fileClass";
         var methods = payload.Lifted.Value.Select(method => (BirFunctionDeclaration)method.DeepClone()).ToArray();
         LexicalDeclarationIds.RelocateLifts(body, methods, destination, () => "__inl$lift$" + Pass.NextSpliceIdentity());
+        foreach (var method in methods)
+            RenameSpliceSynthClasses(method, Pass.NextSpliceIdentity(), destination);
         Pass.PendingHelpers.AddRange(methods);
         return null;
     }
