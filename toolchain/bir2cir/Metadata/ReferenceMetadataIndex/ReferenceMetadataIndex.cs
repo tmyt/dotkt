@@ -221,9 +221,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
 
     internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
+        => ReadMetadataOwner(root, args, openShape, CallerDefinition);
+
+    static MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
+        Func<TypeNode.Fqn, Type> definition)
     {
         var arguments = args.Select((argument, index) => {
-            var scoped = NativeSignatureReader.ScopedType.Bind(argument, CallerDefinition, type => type switch {
+            var scoped = NativeSignatureReader.ScopedType.Bind(argument, definition, type => type switch {
                 TypeNode.Nullable n => new TypeNode.Fqn("System.Nullable`1", [n.Of]),
                 TypeNode.Fn { Clr: not null } fn => BirTypeLowering.DelegateFqnOf(fn),
                 _ => null,
@@ -236,7 +240,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(MetadataInterfaceOwner root) => WalkInterfaceOwners([root]);
 
     internal Type CallerDefinition(TypeNode.Fqn type)
+        => CallerDefinition(type, out _);
+
+    Type CallerDefinition(TypeNode.Fqn type, out bool ambiguous)
     {
+        ambiguous = false;
         // Canonical synthetic operands belong to the runtime image when
         // present. The ordinary compile-reference twin alias must not give
         // the scoped and unscoped spellings different physical TypeDefs.
@@ -254,7 +262,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var name = TryExactPhysicalTypeName(type.Name, type.Args?.Length ?? 0, out var exact) && exact?.Contains('+') == true
             ? exact : type.Name;
         return _universe.ResolveType(name,
-            HasExactOwnerPunctuation(name) ? 0 : type.Args?.Length ?? 0, throwOnAmbiguity: false);
+            HasExactOwnerPunctuation(name) ? 0 : type.Args?.Length ?? 0, out ambiguous, throwOnAmbiguity: false);
     }
 
     internal MetadataInterfaceOwner MetadataBaseOwner(MetadataInterfaceOwner owner)
@@ -3868,7 +3876,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         if (ResolveNetType(provider) is not { IsInterface: true } type || DescribeTypeDef(type).KotlinAbi)
             return false;
-        var providerOwner = MetadataInterfaceRoot(type, provider.Args ?? []);
+        var ambiguousProvider = false;
+        var providerOwner = ReadMetadataOwner(type, provider.Args ?? [], openShape: false, definition: argument => {
+            var resolved = CallerDefinition(argument, out var ambiguous);
+            ambiguousProvider |= ambiguous;
+            return resolved;
+        });
+        if (ambiguousProvider) return false;
         foreach (var slot in DeclaredMethodImpls(type))
         {
             if (!slot.ConcreteDefaultBody || NativeMethodImplOwner(providerOwner, slot) is not { } declaring
@@ -3892,8 +3906,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var physicalParameters = method.GetParameters();
             if (physicalParameters.Length != parameters.Length || !physicalParameters.Select((p, i) =>
                 MatchesAccessorUse(Project(p.ParameterType), parameters[i])).All(matches => matches)) continue;
+            var reference = ClrMemberReferences.MemberRefOf(this, _localEmittedTypes, method,
+                MemberRefNode.Kinds.Method, declaring.Definition, arguments, exactSignature: true);
             var candidate = DescribeSelectedMethod(match, owner.Name) with {
                 IsFinal = match.IsFinal, KotlinParameters = match.KotlinParameterTypes,
+                NativeReference = reference, SignatureParameters = reference.ParameterTypes,
+                PhysicalParameters = reference.ParameterTypes.Select(SignatureValueTypes.Of).ToArray(),
+                PhysicalReturn = SignatureValueTypes.Of(reference.ReturnType),
             };
             if (role == "get" ? !MatchesAccessorUse(Project(method.ReturnType), result) : candidate.ReturnsValue) continue;
             if (callOwner != null) return false;
@@ -3903,8 +3922,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return callOwner != null;
 
         bool MatchesAccessorUse(TypeNode expected, TypeNode actual) =>
-            DeclarationDescribesCallCore(expected, actual, false, SameScope)
-            || DeclarationDescribesCallCore(actual, expected, false, SameScope);
+            DeclarationDescribesCallCore(expected, actual, false, SameScope, exactArrayShape: true)
+            || DeclarationDescribesCallCore(actual, expected, false, SameScope, exactArrayShape: true);
         bool SameScope(TypeNode.Fqn left, TypeNode.Fqn right) =>
             left.DeclarationAssembly == null && right.DeclarationAssembly == null
             || CallerDefinition(left) is { } definition && definition == CallerDefinition(right);
@@ -4274,9 +4293,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         || DeclarationDescribesCallCore(candidate, declaration, false);
 
     static bool DeclarationDescribesCallCore(TypeNode declaration, TypeNode call, bool allowVariableErasure,
-        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null)
+        Func<TypeNode.Fqn, TypeNode.Fqn, bool> compatibleScopes = null, bool exactArrayShape = false)
     {
-        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure, compatibleScopes);
+        bool Describes(TypeNode left, TypeNode right) => DeclarationDescribesCallCore(left, right, allowVariableErasure,
+            compatibleScopes, exactArrayShape);
         if (declaration == call) return true;
         // A star projection states no bound, so it describes whatever the declaration says — the erasure the
         // reference twin shows as `object` is one such answer, not a different type. Without this a
@@ -4323,7 +4343,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // meets a declaration the reference twin reflects as int[]. The kinds differ, so no same-kind arm below
         // can see them, and ParamKey is already the single place that knows the two are the same type.
         if (declaration is TypeNode.Array != call is TypeNode.Array && ParamKey(declaration) == ParamKey(call))
-            return true;
+            return !exactArrayShape || (declaration as TypeNode.Array ?? (TypeNode.Array)call) is { Rank: 1, SzArray: true };
         if (declaration is TypeNode.Fqn dfqn && call is TypeNode.Fqn cfqn)
         {
             if (ParamKey(dfqn) != ParamKey(cfqn) || compatibleScopes?.Invoke(dfqn, cfqn) == false) return false;
@@ -4334,7 +4354,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (declaration is TypeNode.Nullable dn && call is TypeNode.Nullable cn)
             return Describes(dn.Of, cn.Of);
         if (declaration is TypeNode.Array da && call is TypeNode.Array ca)
-            return Describes(da.Elem, ca.Elem);
+            return (!exactArrayShape || da.Rank == ca.Rank && da.SzArray == ca.SzArray) && Describes(da.Elem, ca.Elem);
         if (declaration is TypeNode.ByRef db && call is TypeNode.ByRef cb)
             return Describes(db.Of, cb.Of);
         if (declaration is TypeNode.Fn dfn && call is TypeNode.Fn cfn)
@@ -6408,6 +6428,7 @@ sealed record ReferencedMethodDeclaration(string PhysicalMember, TypeNode[] Para
     public TypeNode[] KotlinParameters { get; init; }
     public byte[][] ParameterNullableFlags { get; init; }
     public Func<int, TypeNode> QueryParameterBound { get; init; }
+    public MemberRefNode NativeReference { get; init; }
 }
 
 sealed record ReferencedUnsafeAccessorMethod(string PhysicalMember, TypeNode[] Parameters, TypeNode Return,
