@@ -100,6 +100,16 @@ Opaque byte payloads use MessagePack binary, integral/floating-bit values retain
 their declared widths, and text uses the shared UTF-16-preserving string codec.
 Neither codec reconstructs semantics or changes the physical CIR contract.
 
+### File facade ownership
+
+BIR `fileClass` identifies the source file facade group. When the nominal
+facade name coincides with a Kotlin classifier, kotc uses the distinct
+`<file-facade>:<nominal-name>` owner in the root and its uses. Before capturing
+module scopes, bir2cir assigns that facade group an unused CLR name and
+rewrites its exact owner references, including uses in saved defaults. CIR
+contains the physical name only. Executable carriers and projected properties
+retain the producing assembly when they refer to its facade across DLLs.
+
 ### Kotlin alias declarations
 
 BIR roots carry `typeAliases`, a list of this module's actualized Kotlin alias declarations. An alias-only
