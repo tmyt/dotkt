@@ -316,19 +316,25 @@ static partial class CapturedGenericInvocation
         if (clone.Constraints.HasValue) clone.Constraints = clone.Constraints.Value.Select(map).ToArray();
         return clone;
     }
-    internal static TypeNode Map(TypeNode type, Func<TypeNode.Tv, TypeNode> tv) => type switch
+    internal static TypeNode Map(TypeNode type, Func<TypeNode.Tv, TypeNode> tv,
+        Func<TypeNode.Fqn, int, bool> keepArgument = null)
     {
-        TypeNode.Tv variable => tv(variable),
-        TypeNode.Fqn f => f with { Args = f.Args?.Select(arg => Map(arg, tv)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(Map(n.Of, tv)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(Map(o.Of, tv)),
-        TypeNode.Fn f => new TypeNode.Fn(f.Suspend, Map(f.Ret, tv), f.Params.Select(type => Map(type, tv)).ToArray(),
-            f.Recv == null ? null : Map(f.Recv, tv), f.Clr, f.Ctx?.Select(type => Map(type, tv)).ToArray()),
-        TypeNode.Array a => new TypeNode.Array(Map(a.Elem, tv), a.Rank, a.SzArray),
-        TypeNode.ByRef r => new TypeNode.ByRef(Map(r.Of, tv)),
-        TypeNode.Ptr p => new TypeNode.Ptr(Map(p.Of, tv)),
-        TypeNode.FnPtr f => f with { Ret = Map(f.Ret, tv), Params = f.Params.Select(p => Map(p, tv)).ToArray() },
-        TypeNode.Mod m => new TypeNode.Mod(m.Req, Map(m.M, tv), Map(m.Of, tv)),
-        _ => type,
-    };
+        TypeNode Rewrite(TypeNode current) => current switch
+        {
+            TypeNode.Tv variable => tv(variable),
+            TypeNode.Fqn f => f with { Args = f.Args?.Select((arg, i) =>
+                keepArgument?.Invoke(f, i) == true ? arg : Rewrite(arg)).ToArray() },
+            TypeNode.Nullable n => new TypeNode.Nullable(Rewrite(n.Of)),
+            TypeNode.Oblivious o => new TypeNode.Oblivious(Rewrite(o.Of)),
+            TypeNode.Fn f => new TypeNode.Fn(f.Suspend, Rewrite(f.Ret), f.Params.Select(Rewrite).ToArray(),
+                Rewrite(f.Recv), f.Clr, f.Ctx?.Select(Rewrite).ToArray()),
+            TypeNode.Array a => new TypeNode.Array(Rewrite(a.Elem), a.Rank, a.SzArray),
+            TypeNode.ByRef r => new TypeNode.ByRef(Rewrite(r.Of)),
+            TypeNode.Ptr p => new TypeNode.Ptr(Rewrite(p.Of)),
+            TypeNode.FnPtr f => f with { Ret = Rewrite(f.Ret), Params = f.Params.Select(Rewrite).ToArray() },
+            TypeNode.Mod m => new TypeNode.Mod(m.Req, Rewrite(m.M), Rewrite(m.Of)),
+            _ => current,
+        };
+        return Rewrite(type);
+    }
 }
