@@ -88,8 +88,12 @@ round-trip, wide-delegate, and packaged-SDK scenarios. Test entry points live be
   inline/nullability/sealed/bounds via `[Kotlin*]` attributes (see
   `docs/dotkt-semantics.md` §6/§10)
 
-The `suspend`⇔`Task<T>` ABI is settled. Remaining bugs and planned work, including coroutine
-limitations, are tracked exclusively in [GitHub Issues](https://github.com/tmyt/dotkt/issues).
+Kotlin coroutines run on .NET: `suspend` functions can call across assemblies, Kotlin can
+use `.await()` on .NET tasks, and C# can await Kotlin `suspend` functions through their
+Task-based bridges. For `launch`, `async`, Flow, and channels, use the separate
+[`dotktx.coroutines` library](docs/user/supported-features.md#external-kotlinx-libraries).
+
+Remaining bugs and planned work are tracked in [GitHub Issues](https://github.com/tmyt/dotkt/issues).
 
 ## Quick start (repo)
 
