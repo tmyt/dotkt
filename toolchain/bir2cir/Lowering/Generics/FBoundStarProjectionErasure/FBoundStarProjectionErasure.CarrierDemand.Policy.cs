@@ -49,7 +49,7 @@ static partial class FBoundStarProjectionErasure
     {
         internal ReferenceMetadataIndex References => references;
         internal ConstructionDeclaration Definition(string name) => definition(name);
-        internal string Variance(string name, int arity, int index) => new ClrTypeVariance.Analysis(variance, references).Get(name, arity, index);
+        internal string Variance(TypeNode.Fqn owner, int arity, int index) => new ClrTypeVariance.Analysis(variance, references).Get(owner, arity, index);
         internal static CarrierTypeContext ForSource(CurrentDeclarationPreparation preparation, ReferenceMetadataIndex refs) => new(
             name => preparation.Bindings.SourceDefinitions.TryGetValue(name, out var binding)
                 && binding.Source is IBirTypeDeclaration type ? new(type.Kind.OrDefault(), type.Base.OrDefault() as TypeNode.Fqn,
@@ -71,21 +71,14 @@ static partial class FBoundStarProjectionErasure
         {
             if (SupertypeGraph.TypeKey(sourceArguments[index]) == SupertypeGraph.TypeKey(target.Args[index]))
                 continue;
-            if (!TryClrVariance(target.Name, target.Args.Length, index, context, out var variance)
-                || variance is not ("in" or "out")
+            var variance = context.Variance(target, target.Args.Length, index);
+            if (variance is not ("in" or "out")
                 || !(variance == "out"
                     ? IsClrAssignable(sourceArguments[index], target.Args[index], context, physicalTypes)
                     : IsClrAssignable(target.Args[index], sourceArguments[index], context, physicalTypes)))
                 return false;
         }
         return true;
-    }
-
-    static bool TryClrVariance(string ownerName, int ownerArity, int index,
-        CarrierTypeContext context, out string variance)
-    {
-        variance = context.Variance(ownerName, ownerArity, index);
-        return variance != null;
     }
 
     static bool IsClrAssignable(TypeNode source, TypeNode target,
@@ -131,7 +124,8 @@ static partial class FBoundStarProjectionErasure
     {
         var refs = context.References;
         if (type is not TypeNode.Fqn named || refs.IsByRefLikeFqn(named)) return false;
-        if (context.Definition(named.Name) is { } local) return local.Kind is "struct" or "enum";
+        if (named.DeclarationAssembly == null && context.Definition(named.Name) is { } local)
+            return local.Kind is "struct" or "enum";
         var reflected = ResolveClosedReferenceType(named, refs, physicalTypes);
         return reflected is { IsValueType: true, IsByRefLike: false } && reflected.FullName != "System.Void";
     }
@@ -144,11 +138,12 @@ static partial class FBoundStarProjectionErasure
             : IsDefinitelyClrReferenceType(nullable.Of, context, physicalTypes),
         TypeNode.Oblivious oblivious => IsDefinitelyClrReferenceType(oblivious.Of, context, physicalTypes),
         TypeNode.Array or TypeNode.Fn => true,
-        TypeNode.Fqn f when context.Definition(f.Name) is { } local =>
+        TypeNode.Fqn f when f.DeclarationAssembly == null && context.Definition(f.Name) is { } local =>
             local.Kind is not ("struct" or "enum"),
         TypeNode.Fqn f => (physicalTypes
-                ? context.References.PhysicalTypeForProof(f.Name, f.Args?.Length ?? 0)
-                : context.References.ResolveNetType(context.References.Aliases.TryGetValue(f.Name, out var alias) ? alias : f.Name,
+                ? context.References.PhysicalTypeForProof(f)
+                : f.Assembly != null ? context.References.ResolveNetType(f)
+                : context.References.ResolveNetType(context.References.Aliases.GetValueOrDefault(f.Name, f.Name),
                     f.Args?.Length ?? 0)) is Type reflected
             && !reflected.IsValueType,
         _ => false,

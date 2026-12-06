@@ -112,9 +112,9 @@ sealed partial class GenericRepresentationPolicy
         ? _references?.ResolveForeignProjectionType(application) != null
         : !OwnsValueSlots(application.Name) && HasNativeConstraint(application);
 
-    internal TypeNode StorageConstraint(TypeNode.Fqn bound) => OwnsValueSlots(bound.Name)
+    internal TypeNode StorageConstraint(TypeNode.Fqn bound) => bound.Assembly != null ? bound : OwnsValueSlots(bound.Name)
         ? bound.Args is { Length: > 0 }
-            ? new TypeNode.Fqn(bound.Name, bound.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray()) : bound
+            ? bound with { Args = bound.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray() } : bound
         : HasNativeConstraint(bound) ? bound : null;
 
     // The storage witness may be an existential interface even when the value's concrete
@@ -228,7 +228,7 @@ sealed partial class GenericRepresentationPolicy
         var accessible = true;
         BirGraphNameFields.VisitTypeNodes(proof, node => {
             if (!accessible || node is not TypeNode.Fqn named) return;
-            if (!_localOwners.Contains(named.Name))
+            if (named.DeclarationAssembly != null || !_localOwners.Contains(named.Name))
             {
                 if (_references?.IsNonPublicStorageType(named) == true) accessible = false;
                 return;

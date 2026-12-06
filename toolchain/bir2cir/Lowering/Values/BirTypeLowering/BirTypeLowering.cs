@@ -626,7 +626,7 @@ static partial class BirTypeLowering
 
     internal static TypeNode CanonicalPhysicalSlotType(TypeNode type) => type switch
     {
-        TypeNode.Fqn { Args: null } f => f with { Name = f.Name switch
+        TypeNode.Fqn { Args: null, DeclarationAssembly: null } f => f with { Name = f.Name switch
         {
             "void" => "System.Void",
             "int" => "System.Int32",
