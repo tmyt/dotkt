@@ -483,7 +483,7 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     private static string AssemblyName(MetadataReader md) =>
         md.GetString(md.GetAssemblyDefinition().Name);
 
-    private static string? ReferenceAssemblyName(MetadataReader md, TypeReferenceHandle handle)
+    internal static string? ReferenceAssemblyName(MetadataReader md, TypeReferenceHandle handle)
     {
         var scope = md.GetTypeReference(handle).ResolutionScope;
         return scope.Kind switch

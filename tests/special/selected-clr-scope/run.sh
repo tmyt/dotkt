@@ -50,3 +50,4 @@ for codec in json msgpack; do
             "$OUT/public/ScopePublic.dll" "$OUT/shadow/ScopeShadow.dll" "$OUT/library/ScopeLibrary.dll"
     done
 done
+bash "$ROOT/tests/special/selected-clr-scope/visibility/run.sh" "$OUT"

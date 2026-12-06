@@ -445,7 +445,7 @@ internal sealed class KotlinSourceMetadata
     }
 
     static int Classifier(SourceClassifier source, NameTable names) =>
-        names.Class(source.PackageName, source.OwnerPath.Append(source.Name));
+        names.Class(source.PackageName, source.OwnerPath.Append(source.Name), source.DeclaringAssembly);
     static string Identity(SourceTypeAlias source) => string.Join('.', source.OwnerPath
         .Prepend(source.PackageName).Append(source.Name).Where(part => part.Length > 0));
     internal static int Visibility(string visibility) => visibility switch {

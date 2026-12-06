@@ -34,8 +34,9 @@ internal fun prepareClrNativeSessions(
     extensionRegistrars: List<FirExtensionRegistrar>,
     isCommonSource: (KtFile) -> Boolean,
     fileBelongsToModule: (KtFile, String) -> Boolean,
-) = ClrKlibStringTables(resolvedLibraries).let { tables ->
-    val fragmentTables = ClrFragmentStringTables()
+) = configuration.clrFirClassifierIds().let { classifierIds ->
+    val tables = ClrKlibStringTables(resolvedLibraries, classifierIds)
+    val fragmentTables = ClrFragmentStringTables(classifierIds)
     val factory = object : FirNativeSessionFactory() {
         override fun createAdditionalDependencyProviders(
             session: FirSession, moduleDataProvider: ModuleDataProvider,

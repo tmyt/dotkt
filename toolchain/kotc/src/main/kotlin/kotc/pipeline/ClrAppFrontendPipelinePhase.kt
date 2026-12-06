@@ -92,8 +92,9 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 				.map { it.file.path },
 			configuration = configuration,
 		).all
-		val stringTables = ClrKlibStringTables(klibs)
-		val fragmentTables = ClrFragmentStringTables()
+		val classifierIds = configuration.clrFirClassifierIds()
+		val stringTables = ClrKlibStringTables(klibs, classifierIds)
+		val fragmentTables = ClrFragmentStringTables(classifierIds)
 
 		val environment = KotlinCoreEnvironment.createForProduction(
 			rootDisposable,
