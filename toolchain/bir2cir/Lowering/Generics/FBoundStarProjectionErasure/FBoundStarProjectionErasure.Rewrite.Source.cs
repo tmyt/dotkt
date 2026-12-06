@@ -494,10 +494,7 @@ static partial class FBoundStarProjectionErasure
         };
         if (target.Args is not { } arguments || arguments.Any(ContainsExplicitExistential)
             || StripSourceNullability(source) is not TypeNode.Fqn application) return false;
-        var values = application.Args ?? Array.Empty<TypeNode>();
-        if (SameDeclarationOwner(application.Name, target.Name))
-            return values.Length == arguments.Length && values.Select(SupertypeGraph.TypeKey).SequenceEqual(arguments.Select(SupertypeGraph.TypeKey));
-        var projected = state.ProjectArguments(application, target.Name);
+        var projected = state.ProjectArguments(application, target);
         return projected != null && projected.Count == arguments.Length
             && projected.Select(SupertypeGraph.TypeKey).SequenceEqual(arguments.Select(SupertypeGraph.TypeKey));
     }

@@ -208,7 +208,7 @@ internal sealed partial class PublicTypeCatalog : IDisposable
                 ? ResolveExactReference(reader, (TypeReferenceHandle)handle)
                 : ResolveDefinition(reader, (TypeReferenceHandle)handle),
             HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)handle)
-                .DecodeSignature(new DefinitionProvider(this, definitionPath), genericContext: null),
+                .DecodeSignature(new DefinitionProvider(this, definitionPath, exactAssemblyIdentity), genericContext: null),
             _ => null,
         };
         resolved = value!;
@@ -377,11 +377,13 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     {
         private readonly PublicTypeCatalog _catalog;
         private readonly string? _definitionPath;
+        private readonly bool _exactAssemblyIdentity;
 
-        internal DefinitionProvider(PublicTypeCatalog catalog, string? definitionPath)
+        internal DefinitionProvider(PublicTypeCatalog catalog, string? definitionPath, bool exactAssemblyIdentity = false)
         {
             _catalog = catalog;
             _definitionPath = definitionPath;
+            _exactAssemblyIdentity = exactAssemblyIdentity;
         }
 
         public ResolvedTypeDefinition? GetArrayType(ResolvedTypeDefinition? elementType, ArrayShape shape) => null;
@@ -407,7 +409,9 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         public ResolvedTypeDefinition? GetTypeFromReference(
             MetadataReader reader,
             TypeReferenceHandle handle,
-            byte rawTypeKind) => _catalog.ResolveDefinition(reader, handle);
+            byte rawTypeKind) => _exactAssemblyIdentity
+                ? _catalog.ResolveExactReference(reader, handle)
+                : _catalog.ResolveDefinition(reader, handle);
         public ResolvedTypeDefinition? GetTypeFromSpecification(
             MetadataReader reader,
             object? genericContext,

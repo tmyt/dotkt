@@ -18,9 +18,8 @@ static partial class FBoundStarProjectionErasure
         {
             if (value.Null) continue;
             if (StripSourceNullability(value.Type) is not TypeNode.Fqn source) return false;
-            var projected = SameDeclarationOwner(source.Name, target.Name) ? source.Args ?? Array.Empty<TypeNode>()
-                : ProjectConstructedArguments(source, target.Name, context)?.ToArray();
-            if (projected == null || projected.Length != target.Args.Length) return false;
+            var projected = ProjectConstructedArguments(source, target, context);
+            if (projected == null || projected.Count != target.Args.Length) return false;
             sawTypedElement = true;
             if (string.Join("\0", projected.Select(SupertypeGraph.TypeKey)) != targetKey
                 && !CanUseClrVariance(target, projected, context)) incompatible = true;
@@ -33,9 +32,8 @@ static partial class FBoundStarProjectionErasure
     static bool RequiresExistentialConversion(TypeNode sourceType, TypeNode.Fqn target, CarrierTypeContext context)
     {
         if (StripSourceNullability(sourceType) is not TypeNode.Fqn source) return false;
-        var projected = SameDeclarationOwner(source.Name, target.Name) ? source.Args ?? Array.Empty<TypeNode>()
-            : ProjectConstructedArguments(source, target.Name, context)?.ToArray();
-        if (projected == null || projected.Length != target.Args.Length) return false;
+        var projected = ProjectConstructedArguments(source, target, context);
+        if (projected == null || projected.Count != target.Args.Length) return false;
         return string.Join("\0", projected.Select(SupertypeGraph.TypeKey)) != string.Join("\0", target.Args.Select(SupertypeGraph.TypeKey))
             && !CanUseClrVariance(target, projected, context);
     }
@@ -113,7 +111,7 @@ static partial class FBoundStarProjectionErasure
             && refs.TryResolveClrOwner(sourceFqn.Name, out _, out _))
             return false;
 
-        var projected = ProjectConstructedArguments(sourceFqn, targetFqn.Name, context);
+        var projected = ProjectConstructedArguments(sourceFqn, targetFqn, context);
         if (projected == null) return false;
         if (targetFqn.Args == null) return true;
         return projected.Count == targetFqn.Args.Length
@@ -149,10 +147,11 @@ static partial class FBoundStarProjectionErasure
         _ => false,
     };
 
-    static IReadOnlyList<TypeNode> ProjectConstructedArguments(TypeNode.Fqn source, string targetName,
+    static IReadOnlyList<TypeNode> ProjectConstructedArguments(TypeNode.Fqn source, TypeNode.Fqn target,
         CarrierTypeContext context)
     {
         var refs = context.References;
+        if (SameDeclarationOwner(source, target, context)) return source.Args ?? Array.Empty<TypeNode>();
         var queue = new Queue<(TypeNode.Fqn Type, int Depth)>();
         queue.Enqueue((source, 0));
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -164,18 +163,18 @@ static partial class FBoundStarProjectionErasure
             var (current, depth) = queue.Dequeue();
             if (matchDepth is int nearest && depth > nearest) break;
             var currentArguments = current.Args ?? Array.Empty<TypeNode>();
-            var key = current.Name + "|[" + string.Join(",", currentArguments.Select(TypeNode.ToJson)) + "]";
+            var key = SupertypeGraph.TypeKey(current with { Classifier = null });
             if (!seen.Add(key)) continue;
-            if (SameDeclarationOwner(current.Name, targetName))
+            if (SameDeclarationOwner(current, target, context))
             {
                 matchDepth = depth;
-                matches.TryAdd(key, currentArguments);
+                matches.TryAdd(string.Join("\0", currentArguments.Select(SupertypeGraph.TypeKey)), currentArguments);
                 continue;
             }
 
             IEnumerable<TypeNode.Fqn> Edges()
             {
-                if (context.Definition(current.Name) is { } definition)
+                if (current.DeclarationAssembly == null && context.Definition(current.Name) is { } definition)
                 {
                     if (definition.Base != null) yield return definition.Base;
                     foreach (var edge in definition.Interfaces) yield return edge;
