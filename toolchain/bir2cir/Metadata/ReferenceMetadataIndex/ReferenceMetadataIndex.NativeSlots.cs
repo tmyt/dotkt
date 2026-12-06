@@ -33,6 +33,19 @@ sealed partial class ReferenceMetadataIndex
         && left.GenericParameterCount == right.GenericParameterCount && left.RequiredParameterCount == right.RequiredParameterCount
         && left.ReturnType.Equals(right.ReturnType) && left.ParameterTypes.SequenceEqual(right.ParameterTypes);
 
+    bool MatchesMetadataSlotSignature(MethodInfo method, MetadataInterfaceOwner owner,
+        MethodSignature<NativeSignatureReader.ScopedType> wanted)
+    {
+        var module = _universe.ModuleMetadata(method.Module);
+        var row = module.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
+        var prefix = module.GetBlobReader(row.Signature);
+        var header = prefix.ReadSignatureHeader();
+        if (header != wanted.Header) return false;
+        var arity = header.IsGeneric ? prefix.ReadCompressedInteger() : 0;
+        return arity == wanted.GenericParameterCount && prefix.ReadCompressedInteger() == wanted.ParameterTypes.Length
+            && SameMetadataSlotSignature(ScopedMethodSignature(method, owner), wanted);
+    }
+
     internal bool IsSelectedNativeSlotSignature(BirMemberReference reference, MethodInfo declaration)
     {
         var signature = ScopedMethodSignature(declaration);
@@ -153,16 +166,24 @@ sealed partial class ReferenceMetadataIndex
         var frames = MetadataClassFrames(nativeBase).Select(frame => frame.Closed).ToArray();
         if (frames.Any(frame => MetadataInterfaceAncestors([frame]).Contains(target.Owner))) return null;
         var wanted = ScopedMethodSignature(target.Method, target.Owner);
+        MetadataMethodSlot? selected = null, root = null;
         foreach (var frame in frames)
+        foreach (var method in NamedVirtualSlots(frame.Definition, target.Method.Name, publicOnly: true))
         {
-            var matches = NamedVirtualSlots(frame.Definition, target.Method.Name, publicOnly: true)
-                .Where(method => SameMetadataSlotSignature(ScopedMethodSignature(method, frame), wanted)).Take(2).ToArray();
-            if (matches.Length == 0) continue;
-            if (matches is not [{ IsAbstract: false } method]) return null;
+            if (!MatchesMetadataSlotSignature(method, frame, wanted)) continue;
             var body = new MetadataMethodSlot(frame, method);
-            return SameNativeMethodConstraints(body, target) ? body : null;
+            var bodyRoot = NativeClassSlotRoot(body);
+            // Several declarations in an override chain are one virtual slot.
+            // Distinct slots can converge after instantiation. Declaration
+            // depth does not prove which one the runtime would select.
+            if (root is { } previous && previous != bodyRoot) return null;
+            if (frames.TakeWhile(provider => !provider.Equals(frame)).Any(provider =>
+                    DeclaredNativeSlotBody(provider, body) is not null)) return null;
+            selected ??= body;
+            root = bodyRoot;
         }
-        return null;
+        return selected is { Method.IsAbstract: false } concrete && SameNativeMethodConstraints(concrete, target)
+            ? concrete : null;
     }
 
     bool SameNativeMethodConstraints(MetadataMethodSlot left, MetadataMethodSlot right)
@@ -202,7 +223,7 @@ sealed partial class ReferenceMetadataIndex
             // CLR locates the parent virtual slot before checking access. A
             // private NewSlot cannot be skipped to credit a different ancestor.
             var previous = NamedVirtualSlots(parent.Open.Definition, declaration.Method.Name).FirstOrDefault(candidate =>
-                SameMetadataSlotSignature(ScopedMethodSignature(candidate, parent.Open), signature));
+                MatchesMetadataSlotSignature(candidate, parent.Open, signature));
             if (previous != null) return new(parent.Closed, previous);
         }
         return null;

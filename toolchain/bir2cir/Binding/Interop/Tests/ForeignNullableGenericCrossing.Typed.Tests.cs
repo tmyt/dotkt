@@ -151,6 +151,10 @@ static partial class ForeignNullableGenericCrossing
                 GenericRead(type, body: true, GenericParameterAttributes.None));
             var constrainedBody = Class("ConstrainedBody", typeof(object), false, type =>
                 GenericRead(type, body: true, GenericParameterAttributes.ReferenceTypeConstraint));
+            var olderVirtual = Class("OlderVirtual", typeof(object), false, type =>
+                Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true));
+            var newerVirtual = Class("NewerVirtual", olderVirtual, false, type =>
+                Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true));
             var abstractInterface = module.DefineType("IReabstracting", face);
             abstractInterface.AddInterfaceImplementation(narrow);
             abstractInterface.DefineMethodOverride(Define(abstractInterface, "HiddenRead", MethodAttributes.Private |
@@ -190,6 +194,7 @@ static partial class ForeignNullableGenericCrossing
             Check("IntroducedNativeSlot", filled, [narrow]);
             Check("IntroducedSiblingSlot", implicitProvided, [sameShape]);
             Check("IntroducedGenericSlot", genericBody, [unbounded]);
+            Reject(narrow.FullName, newerVirtual, narrow);
             Reject(unbounded.FullName, constrainedBody, unbounded);
             Check("Default", null, [inheritedDefault]);
             Check("SharedClassSlot", renamedBody, []);

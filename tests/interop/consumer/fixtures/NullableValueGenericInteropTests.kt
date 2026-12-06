@@ -54,7 +54,9 @@ class KotlinBelowNetImplementation : NetFillsIt()
 // An inherited public virtual MethodDef can also fill a CLR interface
 // first added by Kotlin. Only the CLR caller ever supplies the argument.
 class KotlinAddsForeignSlot : OverloadBase(), INotObliged
-open class KotlinBeforeAddingForeignSlot : OverloadBase()
+open class KotlinBeforeAddingForeignSlot : OverloadBase() {
+    override fun Take(s: String): String = "kt-before:" + s
+}
 class KotlinAddsForeignSlotThroughLocalBase : KotlinBeforeAddingForeignSlot(), INotObliged
 
 // And where the crossing slot's ERASED IMAGE is a signature a sibling states outright, the override belongs to the
@@ -136,6 +138,7 @@ class NullableValueGenericInteropTests {
         assertEquals("filled", KotlinBelowNetImplementation().Describe())   // filled
         assertEquals("net-list", NativeInterfaceCalls.Take(KotlinAddsForeignSlot()))
         assertEquals("net-list", NativeInterfaceCalls.Take(KotlinAddsForeignSlotThroughLocalBase()))
+        assertEquals("kt-before:s", KotlinAddsForeignSlotThroughLocalBase().Take("s"))
         val o: ImageSibling = KotlinImageSiblingOverride()
         assertEquals("kt-o", o.Take(NetList<Any?>()))   // kt-o   through the List<object> slot the sibling declares
     }
