@@ -523,7 +523,7 @@ sealed class Pipeline
         // hide them. Later declaration/body walks do not descend into these bytes;
         // the explicit opaque-carrier binder still owns classifier binding.
         InlineBirStash.Reset();
-        foreach (var source in captured) InlineBirStash.Stash(source);
+        InlineBirStash.Stash(captured);
         var appLocalFileClassMethods = InlineSplice.CollectAppLocalMethodNames(captured);
         var inlineDispatchHierarchy = InlineSplice.CollectDispatchHierarchy(captured);
         // Precondition helpers and non-literal repeat lower before expansion, so
