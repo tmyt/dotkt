@@ -42,6 +42,8 @@ class InheritedGenericDefaultCollisionTests {
         assertEquals(362, indirectSelected.compareTo(indirect))
         assertEquals(362, indirectNative.compareTo(indirect))
         assertEquals(363, indirect.CompareTo(indirect))
+        assertEquals(364, indirectSelected.compareTo(marker))
+        assertEquals(365, indirect.CompareTo(marker))
 
         val multiple = NativeDefaultListImplementation<String>()
         val direct: NativeDefaultListSource<List<String>> = multiple
