@@ -128,9 +128,9 @@ dotnet build        # compile only
 dotnet run          # compile + run
 ```
 
-It is a normal MSBuild project, so it also builds inside **Visual Studio / Rider / VS Code**
-(F5/Ctrl+B work; `.kt` edits are tracked by the fast up-to-date check). The output assembly is
-plain public IL — a C# project can `<ProjectReference>` it directly.
+The SDK tracks `.kt` edits in MSBuild's up-to-date checks. Editor project and launch support
+vary; `dotnet build` and `dotnet run` do not depend on that integration. A C# project can
+reference the output assembly directly via `<ProjectReference>`.
 
 The SDK caches up to 256 KLIB ZIP readers per compilation to avoid repeatedly opening the
 CLR reference libraries. Set `DotKtKlibZipFileAccessorCacheLimit` to adjust this bound, or `0` to
@@ -159,6 +159,11 @@ Starting with 0.9.20, the SDK normally emits a Portable PDB next to the Kotlin D
 matching pair and the original `.kt` files to set a line breakpoint on an executable Kotlin statement in a .NET
 debugger. Set `DebugType=none` to omit the PDB; `DebugType=portable` also works with
 `Optimize=true`. The SDK supports external Portable PDBs, not embedded PDBs.
+
+If VS Code does not find a launch target for a `.ktproj`, use a
+[`coreclr` launch configuration](https://code.visualstudio.com/docs/csharp/debugger-settings)
+with `program` pointing to the built DLL. The Kotlin editor's JVM Run/Debug action is not a
+substitute for launching the .NET debugger.
 
 Basic breakpoint binding and step-over were tested with NetCoreDbg 3.2.0-1092 on Linux and
 .NET 10.0.12. Optimized code may step differently. Inlined code within one build retains its
