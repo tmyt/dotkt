@@ -61,6 +61,9 @@ import System.Collections.Generic.List as ClrList
 import GenericValueInterop.IProjectedMark
 import GenericValueInterop.INestedMarkedRecord
 import GenericValueInterop.INestedMarkedSlot
+import GenericValueInterop.IPrimaryMarkedSlot
+import GenericValueInterop.IMaterialMarkedSlot
+import GenericValueInterop.IMarkedTag
 import GenericValueInterop.NativeConstraintBox
 import GenericValueInterop.NativeDependentBox
 import GenericValueInterop.IMarkedRecord
@@ -282,12 +285,15 @@ class ConstrainedNullableBoundTests {
         where A : MemoryStream, A : IProjectedMark {
         override fun Roundtrip(value: NativeConstraintBox<A>): NativeConstraintBox<A> = value
     }
+    private class LocalNativeBox<C : MemoryStream>
     private class NestedNativeSlot<A, B : A>(private val item: B) :
-        INestedMarkedSlot<A, A, NativeDependentBox<MemoryStream, A, A>> where A : MemoryStream, A : IProjectedMark {
-        override fun Echo(value: A, marker: A): A {
+        INestedMarkedSlot<A, A, NativeDependentBox<MemoryStream, A, A>>, IPrimaryMarkedSlot<A>,
+        IMaterialMarkedSlot<A>, IMarkedTag<LocalNativeBox<A>> where A : MemoryStream, A : IProjectedMark {
+        override fun <X : A> Echo(value: A, marker: X): A {
             check(value === item && value === marker)
             return value
         }
+        override fun Shared(value: A): A = value
     }
     private class IndependentNativeTag<A,B> : IMarkedRecordTag<A>
         where A : MemoryStream, A : IProjectedMark, B : MemoryStream, B : IProjectedMark

@@ -8,7 +8,7 @@ static partial class FBoundStarProjectionErasure
     // sibling, expose the same A that a Kotlin value supplies to a CLR
     // generic argument, not the nominal class witness used for base access.
     static void ProjectNativeInterfaceStorage(BirClassDefinition storage, ProjectedStorageOwner plan, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> emittedTypes, bool referenceBuild)
+        IReadOnlySet<string> emittedTypes, bool referenceBuild, Func<TypeNode.Fqn, IBirTypeDeclaration> localDefinition)
     {
         var start = TypeParameterFrame.Declarations(storage).Count() - plan.Slots.Length;
         var mappings = plan.Slots.Select((s, i) => (s, i)).Where(row => row.s.NativeArgument)
@@ -16,18 +16,24 @@ static partial class FBoundStarProjectionErasure
         if (mappings.Count == 0) return;
         bool Native(TypeNode t) => t is TypeNode.Fqn { Args.Length: > 0 } f && refs.UsesNativeInterfaceSlots(f);
         var physicalParameters = new Dictionary<(string Assembly, string Name, int Arity), BirTypeParameter[]>();
+        IBirTypeDeclaration Local(TypeNode.Fqn type) => type.DeclarationAssembly == null ? localDefinition(type) : null;
         bool IsClassBound(TypeNode type) => StripSourceNullability(type) is TypeNode.Fqn bound
-            && !IsObjectish(bound) && refs.IsClassType(bound);
-        bool KeepClassArgument(TypeNode.Fqn application, int index)
+            && !IsObjectish(bound) && (Local(bound) is { } definition
+                ? definition.Kind.OrDefault() == "class" : refs.IsClassType(bound));
+        bool KeepClassArgument(TypeNode.Fqn application, int index, bool nativeRoot)
         {
             // The constraint applies to the argument's own nominal type. A
             // constructed argument still has to satisfy its declaration's
             // constraints, in its own binder, on each of its nested arguments.
             if (StripSourceNullability(application.Args[index]) is not TypeNode.Tv { Scope: "type" } argument
                 || !mappings.ContainsKey(argument.I)) return false;
+            var declaration = Local(application);
+            if (declaration == null && application.DeclarationAssembly == null && !nativeRoot) return false;
             var key = (application.DeclarationAssembly, application.Name, application.Args.Length);
             if (!physicalParameters.TryGetValue(key, out var parameters))
-                physicalParameters[key] = parameters = refs.SelectedOwnerTypeParametersInPhysicalFrame(application, scopedConstraints: true);
+                physicalParameters[key] = parameters = declaration != null
+                    ? TypeParameterFrame.Declarations(declaration).ToArray()
+                    : refs.SelectedOwnerTypeParametersInPhysicalFrame(application, scopedConstraints: true);
             if (parameters == null || parameters.Length != application.Args.Length) return false;
             var visited = new HashSet<int>();
             // A dependent bound such as C : B names B in the selected TypeDef,
@@ -41,11 +47,13 @@ static partial class FBoundStarProjectionErasure
         }
         TypeNode Map(TypeNode t, bool nativeRoot = false) => CapturedGenericInvocation.Map(t, tv =>
             tv.Scope == "type" && mappings.TryGetValue(tv.I, out var value) ? value : tv,
-            (head, index) => (head.Assembly != null || nativeRoot && ReferenceEquals(head, t))
-                && KeepClassArgument(head, index));
+            (head, index) => KeepClassArgument(head, index, nativeRoot && ReferenceEquals(head, t)));
         TypeNode Interface(TypeNode t) => Native(t) ? Map(t, nativeRoot: true) : t;
         storage.Interfaces = storage.Interfaces.OrEmpty().Select(Interface).ToArray();
-        foreach (var method in storage.Methods.OrEmpty())
+        var bodies = storage.Methods.OrEmpty();
+        var adapters = new List<BirFunctionDeclaration>();
+        var names = bodies.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+        foreach (var method in bodies)
         {
             var slots = method.ClrInterfaceImpls.OrEmpty()
                 .Select(s => (Slot: s, Projected: Interface(s.Owner.OrDefault())))
@@ -64,49 +72,71 @@ static partial class FBoundStarProjectionErasure
                 return Map(t);
             }));
         }
+        if (adapters.Count != 0) storage.Methods = bodies.Concat(adapters).ToArray();
 
         bool ProjectSelectedSlots(BirFunctionDeclaration body, (BirMethodImpl Slot, TypeNode Projected)[] slots)
         {
             TypeNode Key(TypeNode t) => ClrMemberResolution.MethodImplComparisonType(t, refs);
-            var closures = new Dictionary<BirMethodImpl, (TypeNode[] Parameters, TypeNode Return)>(ReferenceEqualityComparer.Instance);
+            string Signature(TypeNode[] parameters, TypeNode result, BirTypeParameter[] generics) =>
+                SupertypeGraph.TypeKey(Key(result)) + "(" + string.Join(",", parameters.Select(t => SupertypeGraph.TypeKey(Key(t)))) + ")"
+                + KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(generics, [], refs.WitnessConstraintKey);
+            var closures = new Dictionary<BirMethodImpl, BirMethodImpl>(ReferenceEqualityComparer.Instance);
             foreach (var (slot, owner) in slots)
             {
                 var reference = ClrMemberResolution.NativeInterfaceDeclarationReference(refs, emittedTypes,
                     slot.SelectedNativeInterface, (TypeNode.Fqn)owner, referenceBuild);
                 var args = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? [];
                 TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, args);
-                if (slot.TypeParams.HasValue && KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                    slot.SelectedNativeInterface.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray(),
-                    args, refs.WitnessConstraintKey) != KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
-                        slot.TypeParams.Value, [], refs.WitnessConstraintKey)) return false;
-                closures.Add(slot, (reference.ParameterTypes.Select(Close).ToArray(), Close(reference.ReturnType)));
+                var projected = slot with {
+                    Owner = BirGraphValue.CopyType(owner),
+                    Params = reference.ParameterTypes.Select(t => BirGraphValue.CopyType(Close(t))).ToArray(),
+                    Ret = BirGraphValue.CopyType(Close(reference.ReturnType)),
+                    // The previous operand was closed over the old application.
+                    // Final slot stamping still has the selected MethodDef.
+                    MemberRef = default,
+                };
+                if (slot.TypeParams.HasValue || reference.GenericArity != 0)
+                    projected.TypeParams = slot.SelectedNativeInterface.GetGenericArguments()
+                        .Select(refs.SelectedNativeTypeParameter).Select(p => CapturedGenericInvocation.CloneParameter(p, Close)).ToArray();
+                closures.Add(slot, projected);
             }
-            var (parameters, result) = closures[slots[0].Slot];
-            var parameterKeys = parameters.Select(Key).ToArray();
-            var resultKey = Key(result);
-            bool Same(TypeNode[] otherParams, TypeNode otherRet) =>
-                resultKey == Key(otherRet) && parameterKeys.SequenceEqual(otherParams.Select(Key));
-            var attached = body.ClrInterfaceImpls.OrEmpty().Concat(body.ClrBaseImpls.OrEmpty());
-            if (attached.Any(slot => !closures.TryGetValue(slot, out var closure)
-                ? !Same(slot.Params.Value, slot.Ret.Value) : !Same(closure.Parameters, closure.Return))) return false;
-            var current = body.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
-            if (!Same(current, body.Ret.Value))
+            var current = Signature(body.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+                body.Ret.Value, body.TypeParams.OrDefault());
+            var attached = body.ClrInterfaceImpls.OrEmpty().Select(s => (Slot: closures.GetValueOrDefault(s) ?? s, Interface: true))
+                .Concat(body.ClrBaseImpls.OrEmpty().Select(s => (Slot: s, Interface: false)));
+            // A synthesized forwarding body may originally have shared a CLR
+            // shape across independent slots. Once their TypeSpecs diverge,
+            // partition by their exact signatures, not the old body identity.
+            var groups = attached.GroupBy(row => Signature(row.Slot.Params.Value, row.Slot.Ret.Value, row.Slot.TypeParams.OrDefault()))
+                .OrderByDescending(group => group.Key == current).ToArray();
+            if (body.OverrideAdapterGroup == null && (groups.Length != 1 || groups[0].Key != current)) return false;
+            for (var index = groups.Length - 1; index >= 0; index--)
             {
-                // Only the generated bridge owns this boundary. Its forwarding
-                // operands stay bound to the implementation's separate frame;
-                // final physical value coercion reads the new parameter types.
-                if (body.OverrideAdapterGroup == null || current.Length != parameters.Length
-                    || body.Params.Value.Any(p => p.FunctionSignatureType.HasValue)) return false;
-                for (var i = 0; i < parameters.Length; i++)
-                    body.Params.Value[i].Type = BirGraphValue.CopyType(parameters[i]);
-                body.Ret = BirGraphValue.CopyType(result);
-            }
-            foreach (var (slot, owner) in slots)
-            {
-                var closure = closures[slot];
-                slot.Owner = owner;
-                slot.Params = closure.Parameters.Select(BirGraphValue.CopyType).ToArray();
-                slot.Ret = BirGraphValue.CopyType(closure.Return);
+                var group = groups[index];
+                var bridge = index == 0 ? body : (BirFunctionDeclaration)body.DeepClone();
+                if (index != 0)
+                {
+                    var stem = body.Name.Value + "$projectedSlot";
+                    var name = stem;
+                    for (var suffix = 0; !names.Add(name); suffix++) name = stem + suffix;
+                    bridge.Name = name;
+                    adapters.Add(bridge);
+                }
+                bridge.ClrInterfaceImpls = group.Where(row => row.Interface).Select(row => row.Slot).ToArray();
+                bridge.ClrBaseImpls = group.Where(row => !row.Interface).Select(row => row.Slot).ToArray();
+                if (group.Key == current) continue;
+                var signature = group.First().Slot;
+                // Change the forwarding entry's boundary, not its selected
+                // callee or its executable type arguments. The final physical
+                // value coercion reads this entry's actual parameter types.
+                for (var i = 0; i < signature.Params.Value.Length; i++)
+                {
+                    bridge.Params.Value[i].Type = BirGraphValue.CopyType(signature.Params.Value[i]);
+                    bridge.Params.Value[i].FunctionSignatureType = default;
+                }
+                bridge.Ret = BirGraphValue.CopyType(signature.Ret.Value);
+                if (signature.TypeParams.HasValue)
+                    bridge.TypeParams = signature.TypeParams.Value.Select(p => (BirTypeParameter)p.DeepClone()).ToArray();
             }
             return true;
         }

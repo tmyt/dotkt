@@ -111,8 +111,10 @@ public sealed class NativeDependentBox<B, C, M> : NativeConstraintRoot
 public interface INestedMarkedSlot<C, M, U>
     where C : System.IO.MemoryStream where M : IProjectedMark where U : NativeConstraintRoot
 {
-    C Echo(C value, M marker);
+    C Echo<X>(C value, X marker) where X : M;
 }
+public interface IPrimaryMarkedSlot<C> where C : System.IO.MemoryStream { C Shared(C value); }
+public interface IMaterialMarkedSlot<M> where M : IProjectedMark { M Shared(M value); }
 public sealed class TwoMarkedTags : IMarkedTag<int>, IMarkedTag<string> { }
 public sealed class ForeignFirstSelector : roundtrip.constrainedbound.MarkedSelector
 {
@@ -280,7 +282,10 @@ public static class NativeBoxApi
     public static bool DispatchNestedSlot<T>(object record, System.IO.MemoryStream value, T marker) where T : IProjectedMark =>
         record is INestedMarkedSlot<System.IO.MemoryStream, T,
             NativeDependentBox<System.IO.MemoryStream, System.IO.MemoryStream, T>> slot
-            && ReferenceEquals(slot.Echo(value, marker), value);
+            && record is IPrimaryMarkedSlot<System.IO.MemoryStream> primary
+            && record is IMaterialMarkedSlot<T> material
+            && ReferenceEquals(slot.Echo(value, marker), value)
+            && ReferenceEquals(primary.Shared(value), value) && ReferenceEquals(material.Shared(marker), marker);
     public static string InterfaceWitness<T>() where T : IProjectedMark => typeof(T).Name;
     public static string JointInterfaceWitness<T>() where T : ILeftMark, IRightMark => typeof(T).Name;
     public static T LastMarked<T>(T first, T second) where T : IProjectedMark => second;
