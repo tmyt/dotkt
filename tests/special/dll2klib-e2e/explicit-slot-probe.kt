@@ -35,7 +35,11 @@ import Probe.StaticAndExplicitMethodCarrier
 import Probe.PublicAndExplicitPropertyCarrier
 import Probe.PublicAndExplicitIndexerCarrier
 import Probe.PublicAndExplicitEventCarrier
+import Probe.StructuralEnumeration.StructuralSourceWithOtherFaces
 import kotlin.clr.clrEvent
+
+inline fun firstStructuralValue(source: StructuralSourceWithOtherFaces, transform: (Int) -> Int): Int =
+    transform(source.iterator().next())
 
 @PropertySlots.ModifiedConstructorAttribute(42)
 class ModifiedAnnotationSite

@@ -247,13 +247,24 @@ sealed partial class ReferenceMetadataIndex
         return null;
     }
 
-    internal bool NativeSlotHasBody(MetadataMethodSlot target, MetadataInterfaceOwner nativeBase,
-        IReadOnlyList<MetadataInterfaceOwner> interfaces)
+    // Reuse the same CLR slot map when a caller has already selected a
+    // MethodDef and needs to prove that interface dispatch enters that slot.
+    internal bool NativeInterfaceMapsTo(TypeNode.Fqn receiver, MethodInfo slot, TypeNode.Fqn face,
+        MethodInfo selected, TypeNode.Fqn selectedOwner)
     {
-        var interfaceSlot = target.Owner.Definition.IsInterface;
+        var definition = ResolveSelectedType(receiver);
+        var target = new MetadataMethodSlot(MetadataInterfaceRoot(slot.DeclaringType, face.Args ?? []), slot);
+        var expected = new MetadataMethodSlot(MetadataInterfaceRoot(selected.DeclaringType, selectedOwner.Args ?? []), selected);
+        return MappedNativeSlotBody(target, MetadataInterfaceRoot(definition, receiver.Args ?? []),
+            interfaceSlot: true) is { } mapped &&
+            mapped.Method.Module == expected.Method.Module && mapped.Method.MetadataToken == expected.Method.MetadataToken &&
+            mapped.Owner.Equals(expected.Owner);
+    }
+
+    MetadataMethodSlot? MappedNativeSlotBody(MetadataMethodSlot target, MetadataInterfaceOwner nativeBase, bool interfaceSlot)
+    {
         MetadataMethodSlot? mapped = null;
         var declarations = new List<MetadataMethodSlot>();
-        if (!interfaceSlot) target = NativeClassSlotRoot(target);
         if (nativeBase != null)
         {
             foreach (var (_, provider) in MetadataClassFrames(nativeBase).Reverse())
@@ -277,7 +288,15 @@ sealed partial class ReferenceMetadataIndex
                 else mapped = explicitBody;
             }
         }
-        if (mapped is { } body) return !body.Method.IsAbstract;
+        return mapped;
+    }
+
+    internal bool NativeSlotHasBody(MetadataMethodSlot target, MetadataInterfaceOwner nativeBase,
+        IReadOnlyList<MetadataInterfaceOwner> interfaces)
+    {
+        var interfaceSlot = target.Owner.Definition.IsInterface;
+        if (!interfaceSlot) target = NativeClassSlotRoot(target);
+        if (MappedNativeSlotBody(target, nativeBase, interfaceSlot) is { } body) return !body.Method.IsAbstract;
         if (!interfaceSlot) return !target.Method.IsAbstract;
         if (nativeBase != null && NewlyIntroducedNativeInterfaceBody(nativeBase, target) is not null) return true;
 

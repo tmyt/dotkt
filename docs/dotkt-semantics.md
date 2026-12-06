@@ -1416,6 +1416,10 @@ fun inspect(directory: DirectoryInfo) {
 Enumeration evaluates the source once, obtains one enumerator, and requests elements lazily through
 `MoveNext`/`Current`. Native exceptions propagate normally. Native source declarations retain their CLR types
 rather than being rewritten to Kotlin `Iterable` or `Sequence`; iteration adds no new runtime classifier rules.
+For a structural `iterator()`, DotKt uses the selected `GetEnumerator`, `MoveNext`, and `Current` declarations.
+An unrelated explicit `IEnumerable` implementation does not replace them. When the selected factory also
+implements the CLR enumeration slot, iteration keeps that slot's virtual dispatch. The cursor must fit in
+a managed object, and its elements must be boxable by the Kotlin iterator.
 A Kotlin override of the projected raw `iterator()` also supplies the non-generic CLR enumeration slot,
 unless the subclass implements `GetEnumerator()` itself. A call to `super.iterator()` needs an accessible,
 concrete base implementation: a private explicit `IEnumerable.GetEnumerator()` can be called through the

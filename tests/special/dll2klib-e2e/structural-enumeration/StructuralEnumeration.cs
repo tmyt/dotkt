@@ -23,6 +23,24 @@ public sealed class StructuralSourceWithOtherFaces : IEnumerable<int>
     IEnumerator IEnumerable.GetEnumerator() => new[] { -2 }.GetEnumerator();
 }
 
+public class SharedIteratorSlot : IEnumerable<string>
+{
+    public IEnumerator<string> GetEnumerator() => ((IEnumerable<string>)new[] { "native" }).GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => new[] { "raw" }.GetEnumerator();
+}
+
+public class DistinctIteratorSlot : IEnumerable<string>
+{
+    public virtual IEnumerator<string> GetEnumerator() => ((IEnumerable<string>)new[] { "pattern" }).GetEnumerator();
+    IEnumerator<string> IEnumerable<string>.GetEnumerator() => ((IEnumerable<string>)new[] { "typed" }).GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => new[] { "raw" }.GetEnumerator();
+}
+
+public abstract class AbstractIteratorFactory
+{
+    public abstract PatternCursor GetEnumerator();
+}
+
 public struct PatternCursor<T>(T value)
 {
     private bool moved;
@@ -46,4 +64,21 @@ public sealed class RefLikeElementCursor
 public sealed class RefLikeElementSource
 {
     public RefLikeElementCursor GetEnumerator() => new();
+}
+
+public sealed class RefLikePermittingCursor<T> where T : allows ref struct
+{
+    private bool moved;
+    public bool MoveNext() => !moved && (moved = true);
+    public T Current => default!;
+}
+
+public sealed class RefLikePermittingSource<T> where T : allows ref struct
+{
+    public RefLikePermittingCursor<T> GetEnumerator() => new();
+}
+
+public interface IRefLikePermittingConsumer
+{
+    bool HasNext<T>(RefLikePermittingSource<T> source) where T : allows ref struct;
 }

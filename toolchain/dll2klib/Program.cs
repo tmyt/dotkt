@@ -4063,6 +4063,12 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private static TypeNode.Fqn IteratorNominal(string scope, string name) => new(name) { Assembly = scope };
 
+    private static TypeNode IteratorSignatureValue(TypeNode type)
+    {
+        while (type is TypeNode.Mod modifier) type = modifier.Of;
+        return type;
+    }
+
     private static TypeNode.Fqn IteratorOwner(ResolvedTypeDefinition definition, TypeNode[]? arguments)
     {
         var (scope, name) = NativeSignatureReader.NominalLeaf(definition.Reader, definition.Handle);
@@ -4142,7 +4148,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (_publicTypeCatalog.ResolveExactMethodReturn(protocol, methodHandle) is not { } resolved)
                 continue;
             var nativeReturn = NativeSignatureReader.Declaration(reader, methodHandle, nativeOwner.Args, IteratorNominal).ReturnType;
-            if (nativeReturn is not TypeNode.Fqn cursor) continue;
+            if (IteratorSignatureValue(nativeReturn) is not TypeNode.Fqn cursor) continue;
             var nativeCursor = IteratorOwner(resolved.Definition, cursor.Args);
             if (!TryEnumeratorElement(concreteEnumerator, resolved, nativeCursor, names, signatures,
                 out elementType, out var move, out var current, scanExternal))
@@ -4194,6 +4200,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var context = new GenericContext(handle, default, ids);
         var moveReader = reader;
         var moveOwner = nativeOwner;
+        var moveApplication = protocol;
         var moves = definition.GetMethods();
         if (genericInterface)
         {
@@ -4205,6 +4212,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 .SingleOrDefault(target => target != null &&
                     IsCoreCollectionInterface(target.Definition, "System.Collections", "IEnumerator"));
             if (baseEnumerator is null) return false;
+            moveApplication = baseEnumerator;
             moveReader = baseEnumerator.Definition.Reader;
             moveOwner = IteratorOwner(baseEnumerator.Definition, null);
             moves = moveReader.GetTypeDefinition(baseEnumerator.Definition.Handle).GetMethods();
@@ -4217,8 +4225,15 @@ internal sealed partial class AssemblyScanner : IDisposable
                 (method.Attributes & MethodAttributes.Static) != 0 ||
                 method.GetGenericParameters().Count != 0)
                 return false;
-            var signature = NativeSignatureReader.Declaration(moveReader, methodHandle);
-            return signature.ParameterTypes.Length == 0 && signature.ReturnType is TypeNode.Fqn { Name: "System.Boolean" };
+            var signature = NativeSignatureReader.Declaration(moveReader, methodHandle, nominal: IteratorNominal);
+            if (signature.ParameterTypes.Length != 0 ||
+                IteratorSignatureValue(signature.ReturnType) is not TypeNode.Fqn { Name: "System.Boolean", Args: null } boolean)
+                return false;
+            // Primitive Boolean carries no scope. A nominal spelling must
+            // resolve to the actual core type, not a same-named declaration.
+            return boolean.Assembly is null ||
+                _publicTypeCatalog.ResolveExactMethodReturn(moveApplication, methodHandle) is { } resolved &&
+                IsCoreLibraryDefinition(resolved.Definition);
         });
         if (moveHandle.IsNil) return false;
 
