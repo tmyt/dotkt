@@ -146,7 +146,14 @@ static partial class InheritedMemberOwnerBinding
                 if (owners.Count == 1)
                 {
                     owner = owners[0]; call.SetOwner(owner);
-                    if (local && selected.Method.Params.HasValue)
+                    if (!local)
+                    {
+                        // The selected reference declaration and its reached application are authoritative.
+                        // A nearer CLR interface slot can share the spelling but cannot own this call.
+                        MarkVirtual(owner);
+                        return;
+                    }
+                    if (selected.Method.Params.HasValue)
                     {
                         sig = selected.Method.Params.Value.Select(parameter => parameter.Type.OrDefault()
                             ?? throw new InvalidOperationException($"Local declaration '{id}' has an untyped parameter")).ToArray();
