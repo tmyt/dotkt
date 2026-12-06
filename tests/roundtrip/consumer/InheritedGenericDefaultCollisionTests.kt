@@ -2,6 +2,7 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import roundtrip.defaultpropertyslot.ReferencedCompareMarker
 import roundtrip.defaultpropertyslot.ReferencedGenericRenamedDefaultMethodSlot
+import roundtrip.defaultpropertyslot.ReferencedIndirectGenericDefaultMethodSlot
 import GenericValueInterop.NativeTextComparisonBase
 
 private open class ImportedGenericDefaultCollisionBase<T> {
@@ -11,6 +12,9 @@ private open class ImportedGenericDefaultCollisionBase<T> {
 
 private class ImportedGenericDefaultCollision<T> : ImportedGenericDefaultCollisionBase<T>(),
     ReferencedGenericRenamedDefaultMethodSlot<List<T>>
+
+private class ImportedIndirectGenericDefaultCollision<T> : ImportedGenericDefaultCollisionBase<T>(),
+    ReferencedIndirectGenericDefaultMethodSlot<List<T>>
 
 private interface NativeDefaultListSource<T> : Comparable<NativeDefaultListSource<T>> {
     override fun compareTo(other: NativeDefaultListSource<T>): Int = 366
@@ -31,6 +35,13 @@ class InheritedGenericDefaultCollisionTests {
         val marker = ReferencedCompareMarker(listOf("value"))
         assertEquals(364, selected.compareTo(marker))
         assertEquals(365, instance.CompareTo(marker))
+
+        val indirect = ImportedIndirectGenericDefaultCollision<String>()
+        val indirectSelected: ReferencedGenericRenamedDefaultMethodSlot<List<String>> = indirect
+        val indirectNative: Comparable<ReferencedGenericRenamedDefaultMethodSlot<List<String>>> = indirect
+        assertEquals(362, indirectSelected.compareTo(indirect))
+        assertEquals(362, indirectNative.compareTo(indirect))
+        assertEquals(363, indirect.CompareTo(indirect))
 
         val multiple = NativeDefaultListImplementation<String>()
         val direct: NativeDefaultListSource<List<String>> = multiple
