@@ -1,17 +1,62 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 static partial class LexicalDeclarationIds
 {
+    static int _cloneCounter;
+    static int FreshCloneIdentity() => System.Threading.Interlocked.Increment(ref _cloneCounter);
+
     internal static void Freshen(params BirGraphValue[] roots)
+        => Freshen(null, null, roots);
+
+    // Re-name declarations and re-point their selected uses in the same clone.
+    // The destination is a physical placement, never an input to selection.
+    internal static void RelocateLifts(BirGraphValue body, BirFunctionDeclaration[] methods, string destination,
+        Func<string> allocateName)
+    {
+        var placement = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var method in methods)
+        {
+            var id = method.DeclarationId.OrDefault();
+            if (id == null || !method.Generated.OrDefault() || !method.Static.OrDefault()
+                || !method.Params.HasValue || !method.Ret.HasValue || !method.Body.HasValue || !placement.TryAdd(id, allocateName()))
+                throw new InvalidOperationException("invalid lifted declaration identity in executable payload");
+            method.Name = placement[id];
+            method.SemanticOwner = default;
+        }
+        Freshen(placement, new TypeNode.Fqn(destination), new[] { body }.Concat(methods).ToArray());
+    }
+
+    internal static string LocalLiftTarget(BirGraphValue node) => node switch {
+        BirNewDelegate value when !value.MemberRef.HasValue && Local(value.CalleeOwner.OrDefault()) => value.DeclarationId.OrDefault(),
+        BirNewBoundDelegate value when !value.MemberRef.HasValue && Local(value.CalleeOwner.OrDefault())
+            && Local(value.OwnerType.OrDefault()) => value.DeclarationId.OrDefault(),
+        BirCallStatic value when !value.MemberRef.HasValue && Local(value.CalleeOwner.OrDefault())
+            && Local(value.Owner.OrDefault()) && Local(value.OwnerType.OrDefault()) => value.DeclarationId.OrDefault(),
+        _ => null,
+    };
+
+    static bool Local(TypeNode owner) => owner is not TypeNode.Fqn { DeclarationAssembly: not null }
+        and not TypeNode.Fqn { ProducerRelative: true };
+
+    internal static void WalkBody(BirGraphValue node, Action<BirGraphValue> visit)
+    {
+        if (node is IBirExecutablePayload or BirDefaultCarrier) return;
+        visit(node);
+        node.VisitChildren(child => WalkBody(child, visit));
+    }
+
+    static void Freshen(IReadOnlyDictionary<string, string> placement, TypeNode.Fqn destination, BirGraphValue[] roots)
     {
         var clone = FreshCloneIdentity();
         var locals = new Dictionary<string, string>(StringComparer.Ordinal);
         var generated = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var root in roots)
-            root?.Visit(node => {
+            if (root != null) WalkBody(root, node => {
                 if (node is BirFunctionDeclaration { Params.HasValue: true, Body.HasValue: true, DeclarationId.HasValue: true } method && method.Generated.OrDefault()
                     && !generated.TryAdd(method.DeclarationId.Value, DeclarationIdentityBinding.PhysicalOnlyId(method.DeclarationId.Value, "clone:" + clone)))
                     throw new InvalidOperationException("duplicate generated declaration identity in cloned BIR payload");
@@ -21,22 +66,46 @@ static partial class LexicalDeclarationIds
         if (locals.Count == 0 && generated.Count == 0) return;
         string Rename(string id) => id != null && generated.TryGetValue(id, out var next) ? next : id;
         foreach (var root in roots)
-            root?.Visit(node => {
+            if (root != null) WalkBody(root, node => {
+                var lift = LocalLiftTarget(node);
+                if (lift != null && placement != null && placement.TryGetValue(lift, out var name))
+                {
+                    switch (node)
+                    {
+                        case BirNewDelegate call: call.Method = name; call.CalleeOwner = destination; break;
+                        case BirNewBoundDelegate call: call.Method = name; call.CalleeOwner = destination; break;
+                        case BirCallStatic call:
+                            call.Method = name;
+                            call.CalleeOwner = destination;
+                            if (call.Owner.HasValue) call.Owner = destination;
+                            if (call.OwnerType.HasValue) call.OwnerType = destination;
+                            break;
+                    }
+                }
                 switch (node)
                 {
-                    case BirFunctionDeclaration value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirConstructor value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirCallStatic value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirCallInstance value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirNewDelegate value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirCallInline value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirNewBoundDelegate value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirConstrainedCall value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirOverride value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirEventAdd value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirEventRemove value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirPropertyGet value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
-                    case BirPropertySet value when value.DeclarationId.HasValue: value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirFunctionDeclaration { Params.HasValue: true, Body.HasValue: true, DeclarationId.HasValue: true } value
+                        when value.Generated.OrDefault():
+                        value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirCallStatic value when lift != null: value.DeclarationId = Rename(lift); break;
+                    case BirNewDelegate value when lift != null: value.DeclarationId = Rename(lift); break;
+                    case BirNewBoundDelegate value when lift != null: value.DeclarationId = Rename(lift); break;
+                    case BirCallInstance value when value.DeclarationId.HasValue && !value.MemberRef.HasValue && Local(value.OwnerType.OrDefault()):
+                        value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirCallInline value when value.DeclarationId.HasValue && Local(value.Owner.OrDefault()) && Local(value.Callee.OrDefault()):
+                        value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirConstrainedCall value when value.DeclarationId.HasValue && !value.MemberRef.HasValue && Local(value.Iface.OrDefault()):
+                        value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirOverride value when value.DeclarationId.HasValue && Local(value.Owner.OrDefault()):
+                        value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirEventAdd value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
+                        && Local(value.AccessorOwner.OrDefault()) && Local(value.Type.OrDefault()): value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirEventRemove value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
+                        && Local(value.AccessorOwner.OrDefault()) && Local(value.Type.OrDefault()): value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirPropertyGet value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
+                        && Local(value.AccessorOwner.OrDefault()) && Local(value.Type.OrDefault()): value.DeclarationId = Rename(value.DeclarationId.Value); break;
+                    case BirPropertySet value when value.DeclarationId.HasValue && !value.MemberRef.HasValue
+                        && Local(value.AccessorOwner.OrDefault()) && Local(value.Type.OrDefault()): value.DeclarationId = Rename(value.DeclarationId.Value); break;
                 }
                 switch (node)
                 {

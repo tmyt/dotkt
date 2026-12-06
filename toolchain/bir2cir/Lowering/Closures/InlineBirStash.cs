@@ -36,8 +36,9 @@ sealed class InlineBirIndex
         var fileClass = root.FileClass.OrDefault();
         var generated = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
         foreach (var method in root.Methods.OrEmpty())
-            if (method.Generated.OrDefault() && method.Name.HasValue)
-                generated.TryAdd(method.Name.Value, method);
+            if (method.Generated.OrDefault() && method.Static.OrDefault() && method.DeclarationId.OrDefault() is string id
+                && !generated.TryAdd(id, method))
+                throw new InvalidOperationException($"duplicate lifted declaration identity '{id}'");
         if (fileClass != null)
             foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
         foreach (var type in root.Types.OrEmpty())
@@ -71,7 +72,7 @@ sealed class InlineBirIndex
         }.DeepClone();
         var lifted = new List<BirFunctionDeclaration>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var statement in payload.Body.Value) CollectLifted((BirGraphValue)statement, fileClass, generated, seen, lifted);
+        foreach (var statement in payload.Body.Value) CollectLifted((BirGraphValue)statement, generated, seen, lifted);
         payload.Lifted = lifted.ToArray();
         DeclarationSignatureIdentity.RemoveCapturedFacts(payload);
 
@@ -92,19 +93,15 @@ sealed class InlineBirIndex
         method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, outgoing);
     }
 
-    static void CollectLifted(BirGraphValue node, string fileClass,
+    static void CollectLifted(BirGraphValue root,
         IReadOnlyDictionary<string, BirFunctionDeclaration> generated, HashSet<string> seen,
         List<BirFunctionDeclaration> into)
     {
-        if (node is BirNewDelegate target && target.CalleeOwner.OrDefault() is TypeNode.Fqn owner && owner.Name == fileClass
-            && target.Method.HasValue && generated.TryGetValue(target.Method.Value, out var declaration) && seen.Add(target.Method.Value))
-        {
-            var clone = (BirFunctionDeclaration)declaration.DeepClone();
-            into.Add(clone);
-            // A generated delegate target may itself create another generated
-            // delegate. User-authored references are never copied into carriers.
-            CollectLifted(clone, fileClass, generated, seen, into);
-        }
-        node.VisitChildren(child => CollectLifted(child, fileClass, generated, seen, into));
+        LexicalDeclarationIds.WalkBody(root, node => {
+            if (LexicalDeclarationIds.LocalLiftTarget(node) is not string id
+                || !generated.TryGetValue(id, out var declaration) || !seen.Add(id)) return;
+            into.Add((BirFunctionDeclaration)declaration.DeepClone());
+            CollectLifted(declaration, generated, seen, into);
+        });
     }
 }

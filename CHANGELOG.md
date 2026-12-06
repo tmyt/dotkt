@@ -18,6 +18,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 - Consolidate Kotlin-only callable facts into one metadata record without changing the CLR signature or Kotlin import surface (#2223).
 - Keep Kotlin callable identities distinct when independently built DLLs contain same-shaped internal declarations.
+- Preserve the selected callable when inline and default payloads move generated helpers across DLLs (#2288).
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
 - Preserve the generic representation of each selected Kotlin type when referenced DLLs contain same-named types (#2250).

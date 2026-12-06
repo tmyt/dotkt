@@ -12,19 +12,22 @@ static class InlineBirStashTests
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         BirSourcePoint Point() => new() { Span = new BirSourceSpan { F = "producer.kt", L = 7 } };
-        BirExpressionStatement Delegate(string method, string owner = facade) => new() {
-            Expr = new BirNewDelegate { Method = method, CalleeOwner = new TypeNode.Fqn(owner),
-                FuncType = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()) },
+        BirNewDelegate Delegate(string id, string spelling = null, TypeNode.Fqn owner = null) => new() {
+            Method = spelling ?? id, DeclarationId = id, CalleeOwner = owner ?? new TypeNode.Fqn(facade),
+            FuncType = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()),
         };
+        BirExpressionStatement Run(BirNewDelegate target) => new() { Expr = target };
         BirFunctionDeclaration Generated(string name, params IBirStatement[] body) => new() {
-            Name = name, Static = true, Generated = true, Params = Array.Empty<BirParameter>(), Ret = integer,
+            Name = name, DeclarationId = name, Static = true, Generated = true, Params = Array.Empty<BirParameter>(), Ret = integer,
             Body = body,
         };
-        var first = Generated("first", Point(), Delegate("second"));
+        var first = Generated("first", Point(), Run(Delegate("second")));
         first.SignatureOverrideDeclarations = new[] { "captured-slot" };
-        var second = Generated("second", Delegate("first"));
+        var second = Generated("second", Run(Delegate("first")));
         var third = Generated("third", Point());
         var user = Generated("user", Point()); user.Generated = false;
+        var sourceOwner = new TypeNode.Fqn("kotlin.Member");
+        var foreignOwner = new TypeNode.Fqn(facade) { KotlinAssembly = "ForeignProducer" };
         var defaultBody = new BirValueBlock { Stmts = new IBirStatement[] { Point() },
             Result = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) } };
         var parameter = new BirParameter { Name = "value", Type = integer,
@@ -33,7 +36,9 @@ static class InlineBirStashTests
         var method = new BirFunctionDeclaration {
             Name = "pick", DeclarationId = "pick-int", Static = true, Mods = new BirModifiers { Inline = true },
             TypeParams = Array.Empty<BirTypeParameter>(), Params = new[] { parameter }, Ret = integer,
-            Body = new IBirStatement[] { Point(), Delegate("first"), Delegate("first"), Delegate("user"), Delegate("third", "foreign.Owner") },
+            Body = new IBirStatement[] { Point(), Run(Delegate("first", "third", sourceOwner)), Run(Delegate("first")),
+                Run(Delegate("user")), Run(Delegate("third", owner: foreignOwner)), Run(Delegate("unrelated", "third")),
+                Run(Delegate("first", owner: foreignOwner)) },
         };
         var overload = new BirFunctionDeclaration {
             Name = "pick", DeclarationId = "pick-string", Static = true, Mods = new BirModifiers { Inline = true },
@@ -96,6 +101,43 @@ static class InlineBirStashTests
         if (local.Body.Value[0] is not BirSourcePoint { Span.HasValue: true }
             || InlineSplice.ResolvePayload(Call(integer, "pick-int"), index, null).Payload.Body.Value[0] is not BirSourcePoint { Span.HasValue: true })
             throw new InvalidOperationException("Executable splice materializations share mutable stash nodes");
+
+        // Exercise the publication/import boundary before re-hoisting: the
+        // original lexical class is not a scope for the carried callable use.
+        using var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        OpaqueCarrierTypeBinding.ApplyAll([root], refs);
+        var imported = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
+        OpaqueCarrierTypeBinding.BindImportedExecutablePayload(imported, "Producer");
+        var block = new BirValueBlock { Stmts = imported.Body };
+        var liftNumber = 0;
+        LexicalDeclarationIds.RelocateLifts(block, imported.Lifted.Value, "Consumer", () => "relocated-" + liftNumber++);
+        BirNewDelegate Use(int indexInBody) => (BirNewDelegate)((BirExpressionStatement)block.Stmts.Value[indexInBody]).Expr.Value;
+        var actual = Use(1);
+        var moved = imported.Lifted.Value[0];
+        if (actual.Method.Value != moved.Name.Value || actual.DeclarationId.Value != moved.DeclarationId.Value
+            || actual.DeclarationId.Value == "first" || actual.CalleeOwner.Value is not TypeNode.Fqn { Name: "Consumer", DeclarationAssembly: null }
+            || Use(4).CalleeOwner.Value != foreignOwner || Use(4).DeclarationId.Value != "third" || Use(4).Method.Value != "third"
+            || Use(5).DeclarationId.Value != "unrelated" || Use(5).Method.Value != "third"
+            || Use(6).CalleeOwner.Value != foreignOwner || Use(6).DeclarationId.Value != "first" || Use(6).Method.Value != "first")
+            throw new InvalidOperationException("Inline carrier changed a foreign or unrelated lift identity");
+
+        var defaultCarrier = new BirDefaultCarrier {
+            Expr = new BirValueBlock { Stmts = new IBirStatement[] { Run(Delegate("first", owner: foreignOwner)), Run(Delegate("foreign", "first")) },
+                Result = Delegate("first", "other-spelling", sourceOwner) },
+            Lifted = new[] { Generated("first", Point()) },
+        };
+        var defaultOwner = new BirFunctionDeclaration { Attrs = new[] { DefaultBirCarrier.Create(0, defaultCarrier) } };
+        OpaqueCarrierTypeBinding.ApplyAll([new BirFileDeclaration { Methods = new[] { defaultOwner }, Types = root.Types }], refs);
+        var importedDefault = DefaultBirCarrier.Decode(defaultOwner.Attrs.Value[0]);
+        OpaqueCarrierTypeBinding.BindImportedExecutablePayload((BirGraphValue)importedDefault, "Producer");
+        var hoisted = new System.Collections.Generic.List<BirFunctionDeclaration>();
+        var materialized = (BirValueBlock)DefaultArgSplice.MaterializeDefault(importedDefault, hoisted, "Consumer");
+        if (materialized.Result.Value is not BirNewDelegate defaultUse || defaultUse.Method.Value != hoisted.Single().Name.Value
+            || defaultUse.DeclarationId.Value != hoisted.Single().DeclarationId.Value
+            || defaultUse.CalleeOwner.Value is not TypeNode.Fqn { Name: "Consumer", DeclarationAssembly: null }
+            || !((BirGraphValue)((BirExpressionStatement)materialized.Stmts.Value[0]).Expr.Value).StructurallyEquals(Delegate("first", owner: foreignOwner))
+            || !((BirGraphValue)((BirExpressionStatement)materialized.Stmts.Value[1]).Expr.Value).StructurallyEquals(Delegate("foreign", "first")))
+            throw new InvalidOperationException("Default carrier changed a foreign or unrelated lift identity");
         Console.WriteLine("[typed executable inline stash] self-test OK (transitive lifted, receivers, selection, source spans, independent materialization)");
     }
 }
