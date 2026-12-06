@@ -63,23 +63,49 @@ static partial class AliasHelperHoist
 
         var nativeArray = new TypeNode.Array(new TypeNode.Fqn("Target", [ownerVariable]) { Assembly = "NativeProducer" },
             Rank: 2, SzArray: false);
-        var target = new BirFunctionDeclaration { Name = "lifted", SemanticOwner = "kotlin.Array", Static = true,
+        const string liftId = "dotkt-lifted-v1:Facade:lifted";
+        var target = new BirFunctionDeclaration { Name = "lifted", DeclarationId = liftId, Generated = true,
+            SemanticOwner = "kotlin.Array", Static = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "R" } },
             Params = new[] { new BirParameter { Name = "value", Type = nativeArray } }, Ret = methodVariable,
             Body = Array.Empty<IBirStatement>() };
-        var edge = new BirNewDelegate { Method = "lifted", CalleeOwner = new TypeNode.Fqn("kotlin.Array"),
+        var lexicalOwner = new TypeNode.Fqn("kotlin.Array");
+        var foreignOwner = lexicalOwner with { KotlinAssembly = "ForeignProducer" };
+        var edge = new BirNewDelegate { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner,
             TypeArgs = new TypeNode[] { methodVariable, ownerVariable } };
+        var namesake = edge with { Method = target.Name, DeclarationId = "different-lift",
+            TypeArgs = new TypeNode[] { ownerVariable, methodVariable } };
+        var foreign = namesake with { DeclarationId = liftId, CalleeOwner = foreignOwner };
+        target.Body = new IBirStatement[] { new BirExpressionStatement { Expr = foreign } };
+        var nativeOwner = lexicalOwner with { Assembly = "NativeProducer" };
+        var producerOwner = lexicalOwner with { ProducerRelative = true };
+        var native = foreign with { CalleeOwner = nativeOwner };
+        var producer = foreign with { CalleeOwner = producerOwner };
+        var exact = foreign with { CalleeOwner = lexicalOwner,
+            MemberRef = new BirMemberReference { Assembly = "LinkedProducer", Name = target.Name } };
+        var staticUse = new BirCallStatic { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner };
+        var boundUse = new BirNewBoundDelegate { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner };
         var plain = new BirClassDefinition { Name = "Kept", Kind = "class", Methods = new[] { source } };
         var alias = new BirClassDefinition { Name = "kotlin.Array", Kind = "class" };
         var rehomeRoot = new BirFileDeclaration { FileClass = "Facade", Types = new IBirTypeDeclaration[] { alias, plain },
-            Methods = new[] { target, new BirFunctionDeclaration { Body = new IBirStatement[] { new BirExpressionStatement { Expr = edge } } } } };
+            Methods = new[] { target, new BirFunctionDeclaration { Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = edge }, new BirExpressionStatement { Expr = namesake },
+                new BirExpressionStatement { Expr = native }, new BirExpressionStatement { Expr = producer },
+                new BirExpressionStatement { Expr = exact },
+                new BirExpressionStatement { Expr = staticUse },
+                new BirExpressionStatement { Expr = boundUse },
+            } } } };
         var transitions = new AliasDeclarationTransitions();
         Apply(rehomeRoot, ReferenceMetadataIndex.Build(Array.Empty<string>()), policy, transitions, _ => { });
         Require(ReferenceEquals(rehomeRoot.Types.Value[0], plain) && ReferenceEquals(plain.Methods.Value[0], source)
             && ReferenceEquals(rehomeRoot.Methods.Value[0], target) && target.SemanticOwner.Value == "Facade"
             && target.Params.Value[0].Type.Value is TypeNode.Array { Rank: 2, SzArray: false,
                 Elem: TypeNode.Fqn { Assembly: "NativeProducer", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } }
-            && target.Ret.Value == methodVariable && edge.CalleeOwner.Value == new TypeNode.Fqn("Facade"),
+            && target.Ret.Value == methodVariable && edge.CalleeOwner.Value == new TypeNode.Fqn("Facade")
+            && namesake.CalleeOwner.Value == lexicalOwner && foreign.CalleeOwner.Value == foreignOwner
+            && native.CalleeOwner.Value == nativeOwner && producer.CalleeOwner.Value == producerOwner
+            && exact.CalleeOwner.Value == lexicalOwner && exact.MemberRef.Value.Assembly.Value == "LinkedProducer"
+            && staticUse.CalleeOwner.Value == edge.CalleeOwner.Value && boundUse.CalleeOwner.Value == edge.CalleeOwner.Value,
             "kept records or authored generated-helper frame association changed");
         transitions.ValidateSourceContinuations(new[] { rehomeRoot });
         var retained = rehomeRoot.Types.Value;

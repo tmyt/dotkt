@@ -21,6 +21,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Keep Kotlin callable identities distinct when independently built DLLs contain same-shaped internal declarations.
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
+- CLR-alias helper moves preserve the selected declaration when another helper has the same name (#2286).
 - Preserve the generic representation of each selected Kotlin type when referenced DLLs contain same-named types (#2250).
 - Validate nullable generic CLR override slots against the selected assembly when inherited types share a name (#2278).
 - Preserve the selected declaring assembly in CLR-alias helper signatures and their calls (#2284).
