@@ -2436,7 +2436,6 @@ internal static class BirGraphDom
                 case "nestedIn": break;
                 case "capturedTypeParams": break;
                 case "pos": break;
-                case "interfaceSlotRefs": break;
                 case "clrEvents": break;
                 case "underlying": break;
                 case "entries": break;
@@ -2477,7 +2476,6 @@ internal static class BirGraphDom
             NestedIn = Field<string>(fields, "nestedIn", value => value!.GetValue<string>()),
             CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             Pos = Field<BirDeclarationPosition>(fields, "pos", value => ReadBirDeclarationPosition(value!)),
-            InterfaceSlotRefs = Field<BirInterfaceSlotSet[]>(fields, "interfaceSlotRefs", value => ((JsonArray)value!).Select(item0 => ReadBirInterfaceSlotSet(item0!)).ToArray()),
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
@@ -2582,7 +2580,6 @@ internal static class BirGraphDom
                 case "methods": break;
                 case "properties": break;
                 case "mods": break;
-                case "interfaceSlotRefs": break;
                 case "clrEvents": break;
                 case "underlying": break;
                 case "params": break;
@@ -2620,7 +2617,6 @@ internal static class BirGraphDom
             Methods = Field<BirFunctionDeclaration[]>(fields, "methods", value => ((JsonArray)value!).Select(item0 => ReadBirFunctionDeclaration(item0!)).ToArray()),
             Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!)).ToArray()),
             Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
-            InterfaceSlotRefs = Field<BirInterfaceSlotSet[]>(fields, "interfaceSlotRefs", value => ((JsonArray)value!).Select(item0 => ReadBirInterfaceSlotSet(item0!)).ToArray()),
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
@@ -2678,7 +2674,6 @@ internal static class BirGraphDom
                 case "beforeFieldInit": break;
                 case "nestedIn": break;
                 case "capturedTypeParams": break;
-                case "interfaceSlotRefs": break;
                 case "underlying": break;
                 case "entries": break;
                 case "params": break;
@@ -2731,7 +2726,6 @@ internal static class BirGraphDom
             BeforeFieldInit = Field<bool>(fields, "beforeFieldInit", value => value!.GetValue<bool>()),
             NestedIn = Field<string>(fields, "nestedIn", value => value!.GetValue<string>()),
             CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
-            InterfaceSlotRefs = Field<BirInterfaceSlotSet[]>(fields, "interfaceSlotRefs", value => ((JsonArray)value!).Select(item0 => ReadBirInterfaceSlotSet(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
             Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
@@ -5810,25 +5804,6 @@ internal static class BirGraphDom
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             DotktValueReturn = Field<bool>(fields, "dotktValueReturn", value => value!.GetValue<bool>()),
             ReferenceMember = Field<string>(fields, "referenceMember", value => value!.GetValue<string>()),
-        };
-    }
-
-    internal static BirInterfaceSlotSet ReadBirInterfaceSlotSet(JsonNode source)
-    {
-        var fields = source.AsObject();
-        foreach (var field in fields)
-            switch (field.Key)
-            {
-                case "owner": break;
-                case "assembly": break;
-                case "slots": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirInterfaceSlotSet at {source.GetPath()}");
-            }
-        return new BirInterfaceSlotSet
-        {
-            Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Assembly = Field<string>(fields, "assembly", value => value!.GetValue<string>()),
-            Slots = Field<BirMemberReference[]>(fields, "slots", value => ((JsonArray)value!).Select(item0 => ReadBirMemberReference(item0!)).ToArray()),
         };
     }
 

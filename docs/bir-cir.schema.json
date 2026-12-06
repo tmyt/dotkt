@@ -1834,7 +1834,6 @@
         "properties": { "type": "array", "items": { "$ref": "#/$defs/cirProperty" } },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "mods": { "$ref": "#/$defs/mods" }, "pos": { "$ref": "#/$defs/pos" },
-        "interfaceSlotRefs": { "type": "array", "items": { "$ref": "#/$defs/cirInterfaceSlotSet" } },
         "clrEvents": { "type": "array", "items": { "$ref": "#/$defs/cirEvent" } },
         "underlying": { "$ref": "#/$defs/type" },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/cirEnumEntry" } },
@@ -1940,11 +1939,6 @@
         "params": { "type": "array", "items": { "$ref": "#/$defs/type" } }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/cirTypeParameter" } }, "memberRef": { "$ref": "#/$defs/memberRef" }
       }, "required": ["owner", "member", "arity", "params", "ret"], "additionalProperties": false
-    },
-    "cirInterfaceSlotSet": {
-      "type": "object", "x-dotkt-model": { "name": "CirInterfaceSlotSet", "domain": "cirDeclarations" },
-      "properties": { "owner": { "$ref": "#/$defs/type" }, "assembly": { "type": "string" }, "slots": { "type": "array", "items": { "$ref": "#/$defs/memberRef" } } },
-      "required": ["owner", "assembly", "slots"], "additionalProperties": false
     },
     "cirEvent": {
       "type": "object", "x-dotkt-model": { "name": "CirEvent", "domain": "cirDeclarations" },
@@ -3006,7 +3000,7 @@
         "params": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "ret": { "$ref": "#/$defs/type" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" }, "$comment": "Optional exact generic-parameter declarations, including constraints, when CLR overloads otherwise share member/arity/params/ret." },
-        "memberRef": { "$ref": "#/$defs/memberRef", "$comment": "Required when clrBaseImpls names a declaration in another assembly; bir2cir resolves the descriptor and ilemit links this identity one-to-one." }
+        "memberRef": { "$ref": "#/$defs/memberRef", "$comment": "Required when a MethodImpl names a declaration in another assembly; bir2cir resolves the descriptor and ilemit links this identity one-to-one." }
       },
       "required": ["owner", "member", "arity", "params", "ret"],
       "additionalProperties": false
