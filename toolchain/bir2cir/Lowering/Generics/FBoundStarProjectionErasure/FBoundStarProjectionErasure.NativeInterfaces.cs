@@ -13,17 +13,27 @@ static partial class FBoundStarProjectionErasure
         var mappings = plan.Slots.Select((s, i) => (s, i)).Where(row => row.s.NativeArgument)
             .GroupBy(row => row.s.OwnerIndex).ToDictionary(g => g.Key, g => new TypeNode.Tv("type", start + g.First().i));
         if (mappings.Count == 0) return;
-        TypeNode Map(TypeNode t) => CapturedGenericInvocation.Map(t, tv =>
-            tv.Scope == "type" && mappings.TryGetValue(tv.I, out var value) ? value : tv);
         bool Native(TypeNode t) => t is TypeNode.Fqn { Args.Length: > 0 } f && !refs.HasDotKtOwner(f.Name) && refs.IsInterfaceType(f);
-        TypeNode Interface(TypeNode t)
+        var physicalClassSlots = new Dictionary<(string Assembly, string Name, int Arity), bool[]>();
+        bool KeepClassArgument(TypeNode.Fqn application, int index)
         {
-            if (!Native(t) || t is not TypeNode.Fqn face) return t;
-            var formals = refs.SelectedOwnerTypeParametersInPhysicalFrame(face);
-            return face with { Args = face.Args.Select((a, i) =>
-                formals[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(b => !IsObjectish(b) && refs.IsClassType(b))
-                    ? a : Map(a)).ToArray() };
+            var key = (application.DeclarationAssembly, application.Name, application.Args.Length);
+            if (!physicalClassSlots.TryGetValue(key, out var slots))
+            {
+                // A native interface facet does not prove a class constraint
+                // of another declaration, including a nested construction.
+                var parameters = refs.SelectedOwnerTypeParametersInPhysicalFrame(application, scopedConstraints: true);
+                slots = parameters?.Select(p => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>()
+                    .Any(b => !IsObjectish(b) && refs.IsClassType(b))).ToArray();
+                physicalClassSlots.Add(key, slots);
+            }
+            return slots != null && index < slots.Length && slots[index];
         }
+        TypeNode Map(TypeNode t, bool nativeRoot = false) => CapturedGenericInvocation.Map(t, tv =>
+            tv.Scope == "type" && mappings.TryGetValue(tv.I, out var value) ? value : tv,
+            (head, index) => (head.Assembly != null || nativeRoot && ReferenceEquals(head, t))
+                && KeepClassArgument(head, index));
+        TypeNode Interface(TypeNode t) => Native(t) ? Map(t, nativeRoot: true) : t;
         storage.Interfaces = storage.Interfaces.OrEmpty().Select(Interface).ToArray();
         foreach (var method in storage.Methods.OrEmpty())
         {
@@ -34,6 +44,7 @@ static partial class FBoundStarProjectionErasure
             // the other hand, is in the referenced declaration's own frame.
             method.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, t) => {
                 if (n is BirMemberReference && field != "declaringType") return t;
+                if (n is BirMethodImpl && field == "owner") return Interface(t);
                 if (n is BirCallInstance call && call.Recv.OrDefault() is BirThis ||
                     n is BirFieldGet get && get.Recv.OrDefault() is BirThis ||
                     n is BirSetField set && set.Recv.OrDefault() is BirThis) return t;

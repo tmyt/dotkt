@@ -103,6 +103,8 @@ public class NativeStreamBase<T> where T : System.IO.MemoryStream, IProjectedMar
 public interface IMarkedTag<T> { }
 public interface IMarkedRecord<T> where T : IProjectedMark { T Read(); void Write(T item); }
 public interface IMarkedRecordTag<T> where T : IProjectedMark { }
+public interface INestedMarkedRecord<T, U> where T : IProjectedMark { U Roundtrip(U value); }
+public sealed class NativeConstraintBox<T> where T : System.IO.MemoryStream { }
 public sealed class TwoMarkedTags : IMarkedTag<int>, IMarkedTag<string> { }
 public sealed class ForeignFirstSelector : roundtrip.constrainedbound.MarkedSelector
 {
@@ -261,6 +263,12 @@ public static class NativeBoxApi
         return record.Read();
     }
     public static bool HasRecordTag<T>(object record) where T : IProjectedMark => record is IMarkedRecordTag<T>;
+    public static bool DispatchNestedRecord<T>(object record) where T : IProjectedMark
+    {
+        var box = new NativeConstraintBox<System.IO.MemoryStream>();
+        return record is INestedMarkedRecord<T, NativeConstraintBox<System.IO.MemoryStream>> nested
+            && ReferenceEquals(nested.Roundtrip(box), box);
+    }
     public static string InterfaceWitness<T>() where T : IProjectedMark => typeof(T).Name;
     public static string JointInterfaceWitness<T>() where T : ILeftMark, IRightMark => typeof(T).Name;
     public static T LastMarked<T>(T first, T second) where T : IProjectedMark => second;
