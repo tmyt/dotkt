@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using static ReferenceMetadataReader;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -31,6 +32,19 @@ sealed partial class ReferenceMetadataIndex
         MethodSignature<NativeSignatureReader.ScopedType> right) => left.Header == right.Header
         && left.GenericParameterCount == right.GenericParameterCount && left.RequiredParameterCount == right.RequiredParameterCount
         && left.ReturnType.Equals(right.ReturnType) && left.ParameterTypes.SequenceEqual(right.ParameterTypes);
+
+    bool MatchesMetadataSlotSignature(MethodInfo method, MetadataInterfaceOwner owner,
+        MethodSignature<NativeSignatureReader.ScopedType> wanted)
+    {
+        var module = _universe.ModuleMetadata(method.Module);
+        var row = module.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
+        var prefix = module.GetBlobReader(row.Signature);
+        var header = prefix.ReadSignatureHeader();
+        if (header != wanted.Header) return false;
+        var arity = header.IsGeneric ? prefix.ReadCompressedInteger() : 0;
+        return arity == wanted.GenericParameterCount && prefix.ReadCompressedInteger() == wanted.ParameterTypes.Length
+            && SameMetadataSlotSignature(ScopedMethodSignature(method, owner), wanted);
+    }
 
     internal bool IsSelectedNativeSlotSignature(BirMemberReference reference, MethodInfo declaration)
     {
@@ -139,6 +153,67 @@ sealed partial class ReferenceMetadataIndex
         return null;
     }
 
+    // This interface is first introduced by a class in the compilation, so
+    // there is no inherited InterfaceImpl to look up. Compare the physical
+    // declarations as they appear in that class's frame, not their Kotlin
+    // parameter images. An existing map must still go through its own rules.
+    MetadataMethodSlot? NewlyIntroducedNativeInterfaceBody(MetadataInterfaceOwner nativeBase, MetadataMethodSlot target)
+    {
+        var face = target.Owner.Definition;
+        if (!face.IsInterface || !target.Method.IsPublic || !target.Method.IsVirtual
+            || ScopedOwnerMetadata(face.Assembly.GetName().Name)?.DotKtOwners.Contains(StripGenericArity(DottedFqn(face.FullName))) == true)
+            return null;
+        var frames = MetadataClassFrames(nativeBase).Select(frame => frame.Closed).ToArray();
+        if (frames.Any(frame => MetadataInterfaceAncestors([frame]).Contains(target.Owner))) return null;
+        var wanted = ScopedMethodSignature(target.Method, target.Owner);
+        MetadataMethodSlot? selected = null, root = null;
+        foreach (var frame in frames)
+        foreach (var method in NamedVirtualSlots(frame.Definition, target.Method.Name, publicOnly: true))
+        {
+            if (!MatchesMetadataSlotSignature(method, frame, wanted)) continue;
+            var body = new MetadataMethodSlot(frame, method);
+            var bodyRoot = NativeClassSlotRoot(body);
+            // Several declarations in an override chain are one virtual slot.
+            // Distinct slots can converge after instantiation. Declaration
+            // depth does not prove which one the runtime would select.
+            if (root is { } previous && previous != bodyRoot) return null;
+            if (frames.TakeWhile(provider => !provider.Equals(frame)).Any(provider =>
+                    DeclaredNativeSlotBody(provider, body) is not null)) return null;
+            selected ??= body;
+            root = bodyRoot;
+        }
+        return selected is { Method.IsAbstract: false } concrete && SameNativeMethodConstraints(concrete, target)
+            ? concrete : null;
+    }
+
+    bool SameNativeMethodConstraints(MetadataMethodSlot left, MetadataMethodSlot right)
+    {
+        if (!left.Method.IsGenericMethod && !right.Method.IsGenericMethod) return true;
+        (GenericParameterAttributes Flags, HashSet<NativeSignatureReader.ScopedType> Constraints)[] Frame(MetadataMethodSlot slot)
+        {
+            var reader = _universe.ModuleMetadata(slot.Method.Module);
+            var method = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(slot.Method.MetadataToken));
+            return method.GetGenericParameters().Select(reader.GetGenericParameter).OrderBy(parameter => parameter.Index)
+                .Select(parameter => (parameter.Attributes, parameter.GetConstraints().Select(handle =>
+                    ReadScopedOwner(slot.Owner, reader, reader.GetGenericParameterConstraint(handle).Type)).ToHashSet())).ToArray();
+        }
+        var a = Frame(left); var b = Frame(right);
+        return a.Length == b.Length && a.Zip(b).All(pair => pair.First.Flags == pair.Second.Flags
+            && pair.First.Constraints.SetEquals(pair.Second.Constraints));
+    }
+
+    internal bool UsesInheritedNativeBodyForNewInterface(TypeNode.Fqn baseType, TypeNode.Fqn body, int token,
+        TypeNode.Fqn face, MethodInfo slot)
+    {
+        if (ClrMemberResolution.ResolveOwnerType(baseType, this) is not { IsInterface: false } root
+            || ClrMemberResolution.ResolveOwnerType(body, this) is not { IsInterface: false } declaring
+            || ClrMemberResolution.ResolveOwnerType(face, this) != slot.DeclaringType) return false;
+        var target = new MetadataMethodSlot(MetadataInterfaceRoot(slot.DeclaringType, face.Args ?? []), slot);
+        var inherited = NewlyIntroducedNativeInterfaceBody(MetadataInterfaceRoot(root, baseType.Args ?? []), target);
+        return inherited is { } selected && selected.Method.MetadataToken == token
+            && selected.Owner.Equals(MetadataInterfaceRoot(declaring, body.Args ?? []));
+    }
+
     MetadataMethodSlot? NativeReuseTarget(MetadataMethodSlot declaration)
     {
         if ((declaration.Method.Attributes & MethodAttributes.NewSlot) != 0) return null;
@@ -148,7 +223,7 @@ sealed partial class ReferenceMetadataIndex
             // CLR locates the parent virtual slot before checking access. A
             // private NewSlot cannot be skipped to credit a different ancestor.
             var previous = NamedVirtualSlots(parent.Open.Definition, declaration.Method.Name).FirstOrDefault(candidate =>
-                SameMetadataSlotSignature(ScopedMethodSignature(candidate, parent.Open), signature));
+                MatchesMetadataSlotSignature(candidate, parent.Open, signature));
             if (previous != null) return new(parent.Closed, previous);
         }
         return null;
@@ -204,6 +279,7 @@ sealed partial class ReferenceMetadataIndex
         }
         if (mapped is { } body) return !body.Method.IsAbstract;
         if (!interfaceSlot) return !target.Method.IsAbstract;
+        if (nativeBase != null && NewlyIntroducedNativeInterfaceBody(nativeBase, target) is not null) return true;
 
         // A more specific interface can implement or reabstract the selected
         // declaration. A default body on an unrelated slot is never a provider.
