@@ -40,6 +40,8 @@ suspend fun Task.await(): Unit
 suspend fun <T> Task<T>.await(): T
 ```
 
+`ValueTask<T>` also supports `.await()`, using its own awaiter without converting it to a `Task<T>`.
+
 The fast path uses `GetAwaiter().GetResult()` when the task is complete. Otherwise the current coroutine suspends, registers a completion callback, and resumes through the task awaiter.
 
 ## Exceptions and cancellation
