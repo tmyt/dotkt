@@ -23,6 +23,15 @@ for codec in json msgpack; do
                 | [.inheritedClassMethods[] | select(.member == "ReadText" or .member == "ReadValue")
                     | .inheritedImplementation.owner | .assembly == "ScopePublic" and .args == null] == [true, true]' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
+                | [.inheritedDefaultAccessors[].implementation, .inheritedDefaultMethods[].implementation]
+                | length == 2 and all(.[]; .owner.assembly == "ScopePublic" and .owner.args == null)' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
+                | [.methods[].clrInterfaceImpls[]? | select(.member == "get_Value")]
+                | length == 1 and all(.[]; .memberRef.assembly == "ScopePublic"
+                    and .memberRef.declaringType.name == "ScopeCase.ISelectedDefault")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             # MemberRef carries the scope beside its declaring type, but a
             # standalone carrier operand must carry its own selected scope.
             jq -e '

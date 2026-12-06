@@ -62,6 +62,7 @@ import roundtrip.defaultpropertyslot.ReferencedDefaultPropertySlot
 import roundtrip.defaultpropertyslot.ReferencedGenericDefaultPropertySlot
 import roundtrip.defaultpropertyslot.ReferencedPropertySlotBase
 import roundtrip.covariantdefaultpropertyslot.ReferencedCovariantDefaultPropertySlot
+import roundtrip.covariantdefaultpropertyslot.IndirectCovariantDefaultPropertySlot
 import roundtrip.defaultpropertyslot.ReferencedEmptyDefaultSlot
 import roundtrip.defaultpropertyslot.ReferencedRenamedDefaultMethodSlot
 import roundtrip.defaultpropertyslot.ReferencedNullableOverloadSlot
@@ -124,11 +125,16 @@ private class ReferencedGenericDefaultPropertyWithFunctionCollision :
     fun set_value(next: String) {}
 }
 
-private class ReferencedCovariantDefaultPropertyWithFunctionCollision :
-    ReferencedCovariantDefaultPropertySlot {
-    fun get_value(): RoundtripPropertyInterop.PropertySlotBaseValue =
+private open class CovariantDefaultPropertyFunctionCollision {
+    open fun get_value(): RoundtripPropertyInterop.PropertySlotBaseValue =
         RoundtripPropertyInterop.PropertySlotBaseValue("referenced-covariant-function")
 }
+
+private class ReferencedCovariantDefaultPropertyWithFunctionCollision :
+    CovariantDefaultPropertyFunctionCollision(), ReferencedCovariantDefaultPropertySlot
+
+private class IndirectCovariantDefaultPropertyWithFunctionCollision :
+    CovariantDefaultPropertyFunctionCollision(), IndirectCovariantDefaultPropertySlot
 
 private class ReferencedPropertySlotDerived : ReferencedPropertySlotBase() {
     override var value: Int = 340
@@ -196,6 +202,11 @@ class RoundtripSurfaceTests {
         val covariantProperty: RoundtripPropertyInterop.IReadOnlyNominalPropertySlot = covariantImplementation
         ClassicAssert.AreEqual("referenced-covariant-property", covariantProperty.value.Text)
         ClassicAssert.AreEqual("referenced-covariant-function", covariantImplementation.get_value().Text)
+
+        val indirectImplementation = IndirectCovariantDefaultPropertyWithFunctionCollision()
+        val indirectProperty: RoundtripPropertyInterop.IReadOnlyNominalPropertySlot = indirectImplementation
+        ClassicAssert.AreEqual("referenced-covariant-property", indirectProperty.value.Text)
+        ClassicAssert.AreEqual("referenced-covariant-function", indirectImplementation.get_value().Text)
 
         val derived = ReferencedPropertySlotDerived()
         val referencedBaseProperty: RoundtripPropertyInterop.IPropertySlot = derived

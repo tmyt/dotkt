@@ -135,11 +135,11 @@ static partial class KotlinOverrideSlotBridge
                     continue;
                 }
                 var refs = context.References;
-                if (spec.Assembly != null)
+                if (implementationOwner.Assembly != null)
                 {
-                    // The selected native property association belongs to
-                    // this TypeDef; another DLL's getter cannot fill its slot.
-                    var native = refs.ResolveSelectedType(spec);
+                    // A reached CLR edge has a physical assembly even when it names a Kotlin declaration.
+                    // The frontend's selected declaration owns the native/Kotlin distinction.
+                    var native = refs.ResolveSelectedType(implementationOwner);
                     if (arity != 0 || refs.SelectNativePropertyOverride(native,spec,implementation.Member.Value,accessor,fact.Params.Value)
                         is not { IsPublic: true, IsAbstract: false } method) continue;
                     var arguments = spec.Args ?? [];
