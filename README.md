@@ -25,10 +25,13 @@ DotKt ships the Kotlin standard library compiled for the CLR (`DotKt.Stdlib`); y
 Direct IL, one unflagged path:
 
 ```
-Kotlin IR → BirEmitter → BIR (JSON) → bir2cir → CIR (JSON) → ilemit → CIL
+Kotlin IR → BirEmitter → BIR → bir2cir → CIR → ilemit → CIL
 ```
 
-Each stage owns one concern: **kotc** (the Kotlin frontend, no CLR knowledge) emits BIR;
+BIR and CIR use JSON by default. The SDK also supports
+[MessagePack for both](docs/user/getting-started.md#4-build-and-run).
+
+Each stage owns one concern: **kotc** preserves Kotlin semantics in BIR without choosing CLR representations;
 **bir2cir** owns the Kotlin↔CLR relation (it reads the stdlib reference dll's
 `@ClrTypeAlias`/`@ClrIntrinsic` bindings and lowers Kotlin types/calls to their BCL forms);
 **ilemit** is pure CLR codegen via `Reflection.Emit` (no Kotlin knowledge). **dll2klib** projects
@@ -88,8 +91,13 @@ round-trip, wide-delegate, and packaged-SDK scenarios. Test entry points live be
   inline/nullability/sealed/bounds via `[Kotlin*]` attributes (see
   `docs/dotkt-semantics.md` §6/§10)
 
-The `suspend`⇔`Task<T>` ABI is settled. Remaining bugs and planned work, including coroutine
-limitations, are tracked exclusively in [GitHub Issues](https://github.com/tmyt/dotkt/issues).
+Kotlin coroutines run on .NET: `suspend` functions can call across assemblies, Kotlin can
+use `.await()` on [.NET awaitables](docs/coroutine-abi.md#awaiting-net-awaitables-from-kotlin),
+and C# can await Kotlin `suspend` functions through their
+Task-based bridges. For `launch`, `async`, Flow, and channels, use the separate
+[`dotktx.coroutines` library](docs/user/supported-features.md#external-kotlinx-libraries).
+
+Remaining bugs and planned work are tracked in [GitHub Issues](https://github.com/tmyt/dotkt/issues).
 
 ## Quick start (repo)
 
@@ -148,8 +156,8 @@ See also [Windows native resource settings](docs/application-manifest.md).
 |------|------|
 | `toolchain/kotc/` | the Kotlin→BIR compiler frontend (Kotlin/JVM gradle module; source package `kotc.*`) |
 | `toolchain/dll2klib/` | CLR reference assembly → standard metadata-only KLIB for frontend resolution |
-| `toolchain/bir2cir/` | **BIR (JSON) → CIR (JSON)**: the Kotlin↔CLR lowering (reads the stdlib ref.dll bindings) |
-| `toolchain/ilemit/` | **CIR (JSON) → CIL** via `System.Reflection.Emit` |
+| `toolchain/bir2cir/` | **BIR → CIR**: the Kotlin↔CLR lowering (reads the stdlib ref.dll bindings) |
+| `toolchain/ilemit/` | **CIR → CIL** via `System.Reflection.Emit` |
 | `libraries/stdlib/` | the **CLR Kotlin stdlib** sources (common Kotlin + `clr/` actuals + `@Clr*` bindings) |
 | `packaging/` | NuGet packages: `DotKt.Sdk`, `DotKt.Sdk.Mpp`, `DotKt.Toolchain`, `DotKt.Stdlib`, `DotKt.Templates` |
 | `tests/` | categorized NUnit projects plus the few shell scenarios that require external process/build state |
@@ -162,14 +170,13 @@ See also [Windows native resource settings](docs/application-manifest.md).
 
 ## How it works (design)
 
-The frontend is the **stock JVM pipeline** (Configuration → FIR → Fir2Ir); we own only the final
-backend phase, so resolution against the (CLR-built) Kotlin stdlib is correct. `kotc` serializes
-Kotlin IR to a compact JSON "BIR" with **no CLR knowledge**; `bir2cir` applies the Kotlin↔CLR
+DotKt reuses the official Kotlin frontend (FIR and FIR-to-IR), with CLR reference and import
+integration. `kotc` projects Kotlin IR into BIR; `bir2cir` applies the Kotlin↔CLR
 relation (type lowering, `@ClrTypeAlias`/`@ClrIntrinsic` substitution from the stdlib reference
 dll, the String↔CharSequence bridge, default-argument splicing); `ilemit` emits verifiable CIL.
 Keeping lowering before IL emission is what makes control flow, generics-shaped overloads,
-nullable value types, etc. tractable. Reified CLR generics carry Kotlin's type arguments for
-real, so `T::class` / `is T` need no inlining tricks.
+nullable value types, etc. tractable. CLR generics carry physical type arguments at runtime;
+the compiler supplies additional type information when Kotlin checks need it.
 
 ## Toolchain / caveats
 

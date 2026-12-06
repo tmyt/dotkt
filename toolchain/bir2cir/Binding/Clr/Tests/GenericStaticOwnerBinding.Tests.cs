@@ -53,7 +53,7 @@ static partial class GenericStaticOwnerBinding
                 throw new InvalidOperationException("Generic static capture check ignored a live owner-frame use or capture bound");
         var source = new BirFunctionDeclaration { Name = "source", Static = true, KotlinStatic = true, DeclarationId = "source-id",
             Body = new IBirStatement[] { Expr(read), Expr(raise), Expr(access), Expr(construction) } };
-        var helper = new BirFunctionDeclaration { Name = "lifted", Generated = true, SemanticOwner = "Generic", DeclarationId = "helper-id",
+        var helper = new BirFunctionDeclaration { Name = "lifted", Static = true, Generated = true, SemanticOwner = "Generic", DeclarationId = "helper-id",
             TypeParams = new[] { new BirTypeParameter { Name = "M" } }, Ret = new TypeNode.Tv("method", 0) };
         var property = new BirPropertyDeclaration { Name = "Property", KotlinStatic = true };
         var @event = new BirClrEventBacking { Name = "Changed", Static = true };
@@ -87,6 +87,15 @@ static partial class GenericStaticOwnerBinding
             || protectedNested.Vis.OrDefault() != "public" || protectedNested.NestedIn.OrDefault() != carrierName
             || implementation.SemanticOwner.OrDefault() != carrierName || implementation.StaticSemanticOwner.IsPresent)
             throw new InvalidOperationException("Generic static placement lost declaration identity, source frames, or initialization ownership");
+        var engine = new InlineExpansion(new InlinePassContext {
+            File = root, References = null, Bodies = null, Dispatch = null, CompanionExtensions = null,
+            NextSpliceIdentity = () => 1, AppLocalMethodIds = InlineSplice.CollectAppLocalMethodIds(roots),
+        });
+        var inner = new TypeNode.Fn(false, text, Array.Empty<TypeNode>());
+        var lambda = new BirInlineLambda { Result = create with { FuncType = inner, TypeArgs = new TypeNode[] { text } } };
+        foreach (var suspending in new[] { false, true })
+            if (!engine.MaterializeCarrier(lambda, new TypeNode.Fn(suspending, inner, Array.Empty<TypeNode>()), [], carrierName).Succeeded)
+                throw new InvalidOperationException("Inline materialization lost the local delegate's selected identity after static placement");
         ApplyEventOwnersAll(roots, null);
         if (read.Type.Value != new TypeNode.Fqn(carrierName) || raise.Type.Value != new TypeNode.Fqn(carrierName)
             || !ReferenceEquals(raise.Args.Value.Single(), argument) || !ReferenceEquals(((BirExpressionStatement)source.Body.Value[0]).Expr.Value, read))

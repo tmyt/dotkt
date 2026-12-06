@@ -628,6 +628,8 @@ Class-inherited methods and property accessors likewise retain their class-frame
 allocatable physical `name`, and contain no executable body, declaration attributes, or source positions. They are
 not additional method declarations; only inherited methods whose override closure reaches an interface declaration
 need this fact.
+The implementation owner on these inherited facts retains its selected declaration assembly. The reached supertype
+edge supplies its constructed generic arguments; its name alone cannot replace the selected owner.
 Accessor entries additionally carry `propertyName`, `propertyAccessor`, and their shared `propertyAssociation`; the backend must consume that explicit
 role rather than recover it from the accessor's physical method name.
 Inherited parameter facts retain declaration roles such as extension receiver, context parameter and vararg.

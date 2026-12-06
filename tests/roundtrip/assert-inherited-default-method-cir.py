@@ -63,8 +63,9 @@ imported_spec = {**native_spec, "args": [imported_carrier]}
 imported_obligation = {**obligations[0], "owner": {**imported_spec, "assembly": "System.Runtime"},
                        "params": [imported_carrier],
                        "memberRef": {**native_ref, "declaringType": imported_spec}}
-exact_owner = {"t": "fqn", "name": owner + "`2", "args": [
+exact_owner_spec = {"t": "fqn", "name": owner + "`2", "args": [
     {"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}
+exact_owner = {**exact_owner_spec, "assembly": "RoundtripProducer"}
 assert physical_type["typeParams"] == [{"name": "T"}, {"name": "$storage0"}]
 for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultCollision"):
     implementation = next(item for item in consumer["types"] if item["name"] == name)
@@ -76,7 +77,7 @@ for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultC
     assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is True, name
     assert calls[0]["sig"] == [carrier] and calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}, name
     assert calls[0]["memberRef"]["assembly"] == "RoundtripProducer", name
-    assert calls[0]["memberRef"]["declaringType"] == exact_owner, name
+    assert calls[0]["memberRef"]["declaringType"] == exact_owner_spec, name
     assert calls[0]["memberRef"]["parameterTypes"] == [imported_carrier], name
 source_carrier = {"t": "fqn", "name": "NativeDefaultListSource$star"}
 exact_view = {"t": "fqn", "name": "System.IComparable`1", "args": [source_carrier]}
