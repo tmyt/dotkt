@@ -13,6 +13,7 @@ sealed partial class ReferenceMetadataIndex
     // boundaries. A direct decoder test cannot detect permissive scan catches.
     internal static void CarrierScanSelfTest()
     {
+        ScopedMethodImplRows();
         var semantic = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
         var content = SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return);
         void Scan(string codec, byte[] bytes, bool marked, bool generated, bool reject)
@@ -76,7 +77,6 @@ sealed partial class ReferenceMetadataIndex
         TypeMetadataReadback();
         ScopedCarrierRelations();
         ScopedSelectedMethodSignature();
-        ScopedMethodImplRows();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
