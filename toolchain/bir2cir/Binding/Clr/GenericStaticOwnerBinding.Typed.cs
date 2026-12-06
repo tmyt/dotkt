@@ -4,6 +4,8 @@ using DotKt.Cir;
 
 static partial class GenericStaticOwnerBinding
 {
+    sealed record LiftedStaticHelper(string SourceOwner, BirFunctionDeclaration Method, BirFileDeclaration Container);
+
     public static void Materialize(IReadOnlyList<BirFileDeclaration> roots)
     {
         var original = roots.SelectMany(root => root.Types.OrEmpty()).ToArray();
@@ -18,12 +20,13 @@ static partial class GenericStaticOwnerBinding
             && (type.Fields.OrEmpty().Any(field => field.Static.OrDefault() && field.KotlinStatic.OrDefault())
                 || type.Methods.OrEmpty().Any(method => method.Static.OrDefault() && method.KotlinStatic.OrDefault())))
             .Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
-        var generated = new Dictionary<(string Owner, string Name), (BirFunctionDeclaration Method, BirFileDeclaration Container)>();
+        var generated = new Dictionary<string, LiftedStaticHelper>(StringComparer.Ordinal);
         foreach (var root in roots)
             foreach (var method in root.Methods.OrEmpty())
-                if (method.Generated.OrDefault() && method.SemanticOwner.OrDefault() is string owner && carrierOwners.Contains(owner)
-                    && method.Name.OrDefault() is string name && !generated.TryAdd((owner, name), (method, root)))
-                    throw new InvalidOperationException($"generated method '{owner}.{name}' has multiple declarations");
+                if (method.Generated.OrDefault() && method.Static.OrDefault()
+                    && method.SemanticOwner.OrDefault() is string owner && carrierOwners.Contains(owner)
+                    && method.DeclarationId.OrDefault() is string id && !generated.TryAdd(id, new(owner, method, root)))
+                    throw new InvalidOperationException($"duplicate generated static declaration '{id}'");
         foreach (var root in roots)
         {
             var declarations = root.Types.OrEmpty();
@@ -64,12 +67,10 @@ static partial class GenericStaticOwnerBinding
                     implementation.StaticSemanticOwner = default;
                 }
                 var helpers = CollectLiftedHelpers(fields.Cast<BirGraphValue>().Concat(methods), name, carrierName, methods, generated);
-                var physicalMethods = methods.Concat(helpers).ToArray();
-                foreach (var helper in helpers)
+                var physicalMethods = methods.Concat(helpers.Select(helper => helper.Method)).ToArray();
+                foreach (var (_, helper, container) in helpers)
                 {
                     helper.SemanticOwner = default;
-                    var helperName = helper.Name.OrDefault() ?? throw new InvalidOperationException("generated static helper has no name");
-                    var container = generated[(name, helperName)].Container;
                     container.Methods = Remove(container.Methods, new[] { helper });
                 }
                 foreach (var member in fields.Cast<BirGraphValue>().Concat(physicalMethods))
@@ -147,28 +148,40 @@ static partial class GenericStaticOwnerBinding
         return OptionalField<T[]>.Of(values.Value.Where(value => !identities.Contains(value)).ToArray());
     }
 
-    static BirFunctionDeclaration[] CollectLiftedHelpers(IEnumerable<BirGraphValue> roots, string semanticOwner, string physicalOwner,
+    static LiftedStaticHelper[] CollectLiftedHelpers(IEnumerable<BirGraphValue> roots, string semanticOwner, string physicalOwner,
         IReadOnlyList<BirFunctionDeclaration> movedMethods,
-        IReadOnlyDictionary<(string Owner, string Name), (BirFunctionDeclaration Method, BirFileDeclaration Container)> generated)
+        IReadOnlyDictionary<string, LiftedStaticHelper> generated)
     {
         var physicalNames = movedMethods.Select(method => method.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        var helpers = new List<BirFunctionDeclaration>();
+        var selectedMethods = movedMethods.Where(method => method.DeclarationId.HasValue)
+            .ToDictionary(method => method.DeclarationId.Value, StringComparer.Ordinal);
+        var visited = new HashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
+        var helpers = new List<LiftedStaticHelper>();
         void Walk(BirGraphValue node)
         {
+            if (node is IBirExecutablePayload) return;
             RetargetSemanticOwner(node, semanticOwner, physicalOwner);
-            if (node is BirNewDelegate { CalleeOwner.HasValue: true, CalleeOwner.Value: TypeNode.Fqn target } value
-                && target.Name == semanticOwner && value.Method.OrDefault() is string name)
+            if (node is BirNewDelegate value && SelectedLocalStaticCallable.Id(value) is { } id)
             {
-                if (generated.TryGetValue((semanticOwner, name), out var helper))
+                if (generated.TryGetValue(id, out var helper) && helper.SourceOwner == semanticOwner)
                 {
-                    if (physicalNames.Contains(name)) throw new InvalidOperationException($"generated static helper '{semanticOwner}.{name}' collides with a moved source declaration");
-                    physicalNames.Add(name);
-                    if (names.Add(name)) { helpers.Add(helper.Method); Walk(helper.Method); }
+                    var name = helper.Method.Name.OrDefault()
+                        ?? throw new InvalidOperationException($"generated static declaration '{id}' has no physical name");
+                    if (visited.Add(helper.Method))
+                    {
+                        if (!physicalNames.Add(name))
+                            throw new InvalidOperationException($"generated static helper '{semanticOwner}.{name}' collides with a different declaration");
+                        helpers.Add(helper);
+                        Walk(helper.Method);
+                    }
+                    value.CalleeOwner = new TypeNode.Fqn(physicalOwner);
+                    value.Method = name;
                 }
-                else if (!physicalNames.Contains(name))
-                    throw new InvalidOperationException($"static member on generic owner '{semanticOwner}' has an unresolved delegate target '{name}'");
-                value.CalleeOwner = new TypeNode.Fqn(physicalOwner);
+                else if (selectedMethods.TryGetValue(id, out var selected))
+                {
+                    value.CalleeOwner = new TypeNode.Fqn(physicalOwner);
+                    value.Method = selected.Name;
+                }
             }
             node.VisitChildren(Walk);
         }
