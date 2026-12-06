@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Use the selected receiver and the actual Kotlin annotation to determine a suspend lambda's state machine base (#2324).
 - Keep nested lambdas in a generic class's static companion block independent of the class's type arguments (#2315).
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
 - Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).

@@ -1,6 +1,7 @@
 package ScopeCase
 
 class Payload(val value: Int)
+class SuspendReceiver
 
 fun readPayload(value: Payload = Payload(41)): Int = value.value
 

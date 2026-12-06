@@ -118,7 +118,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // (`E : Enum<E>`) stores null — no closed generic to substitute to — so its `<*>` arg is left unchanged.
     readonly Dictionary<string, TypeNode[]> _ownerTypeParamBounds = new(StringComparer.Ordinal);
     readonly HashSet<string> _helperTypes = new(StringComparer.Ordinal);             // emitted "dotkt$ClrH_*"
-    readonly HashSet<string> _restrictsSuspension = new(StringComparer.Ordinal);     // @RestrictsSuspension owners
+    readonly Dictionary<Type, bool> _restrictedSuspensionReceivers = new();
     readonly Dictionary<string, List<MemberBinding>> _membersByOwner = new(StringComparer.Ordinal);
     // The semantic owner index above deliberately omits CLR arity punctuation. Legal metadata can therefore make it
     // ambiguous (Outer`1+Leaf`1 and Outer+Leaf`2). Current-format ClrExternal tokens carry the exact TypeDef identity;
@@ -1023,7 +1023,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var kv in asm.DotKt.TypeParamConstraints) _ownerTypeParamConstraints[kv.Key] = kv.Value;
             foreach (var kv in asm.DotKt.TypeParamBounds) _ownerTypeParamBounds[kv.Key] = kv.Value;
             foreach (var h in asm.DotKt.HelperTypes) _helperTypes.Add(h);
-            foreach (var s in asm.DotKt.RestrictsSuspensionTypes) _restrictsSuspension.Add(s);
             foreach (var m in asm.DotKt.MemberBindings)
             {
                 if (m.DeclarationId is string declarationId)
@@ -1404,10 +1403,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return false;
     }
 
-    // Does this owner type carry @kotlin.coroutines.RestrictsSuspension (a restricted-suspension scope, e.g.
-    // SequenceScope)? A suspend lambda with such a receiver gets the RestrictedSuspendLambda SM base (bundle-6 P5).
-    public bool HasRestrictsSuspension(string ownerToken) =>
-        ownerToken != null && _restrictsSuspension.Contains(BareOwnerFqn(ownerToken));
+    internal bool HasRestrictsSuspension(TypeNode.Fqn receiver)
+    {
+        if (CallerDefinition(receiver) is not { } definition) return false;
+        // An existential is an ABI view of the annotated declaration, not a new source receiver.
+        var scope = definition.Assembly.GetName().Name;
+        if (_scopedExistentialDeclarations.TryGetValue((scope, ExactPhysicalMetadataName(definition)), out var owner))
+        {
+            if (ResolveRefTypeIn(owner, scope) is not { } source) return false;
+            definition = source;
+        }
+        if (_restrictedSuspensionReceivers.TryGetValue(definition, out var restricted)) return restricted;
+        // Both TypeDefs matter: the selected receiver and the Kotlin annotation in the compile stdlib.
+        var marker = ResolveRefTypeIn("kotlin.coroutines.RestrictsSuspension", CompileStdlibName);
+        return _restrictedSuspensionReceivers[definition] = marker != null
+            && definition.GetCustomAttributesData().Any(attribute => attribute.AttributeType == marker);
+    }
 
     public int Count => _assemblies.Count;
     public IReadOnlyList<ReferenceAssembly> Assemblies => _assemblies;
@@ -6185,9 +6196,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string[]> TypeParamConstraints = new(StringComparer.Ordinal); // ownerFqn -> per-param "struct"/"class"/"unconstrained"
     public readonly Dictionary<string, TypeNode[]> TypeParamBounds = new(StringComparer.Ordinal); // DOTTED ownerFqn -> per-param declared bound TypeNode (null when unconstrained/objectish)
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
-    // Types carrying @kotlin.coroutines.RestrictsSuspension (BINARY-retained, so present on the ref.dll). A suspend
-    // lambda whose RECEIVER is such a scope (e.g. SequenceScope) gets the RestrictedSuspendLambda SM base (bundle-6 P5).
-    public readonly HashSet<string> RestrictsSuspensionTypes = new(StringComparer.Ordinal);
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape
     public readonly List<MethodImplBinding> MethodImplBindings = new();                   // trusted exact accessor bridge -> CLR slot
     public readonly List<CtorBinding> CtorBindings = new();                               // per-ctor declaration shape (#86 D1)

@@ -19,6 +19,10 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '[.types[] | select(.name | endswith("$sm")) | .base.name] | sort == [
+                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
+                "kotlin.coroutines.clr.internal.SuspendLambda"]' \
+                "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
             jq -e '.types[] | select(.name == "scope.consumer.InheritedText")
                 | [.inheritedClassMethods[] | select(.member == "ReadText" or .member == "ReadValue")
                     | .inheritedImplementation.owner | .assembly == "ScopePublic" and .args == null] == [true, true]' \
