@@ -33,7 +33,7 @@ static partial class FBoundStarProjectionErasure
                     || (target.Args?.Length ?? 0) != 0
                     || StripSourceNullability(BirGraphStaticType.Surface(value, variables)) is not TypeNode.Fqn source
                     || !IsCapturedInner(source, demand.Owners, refs)
-                    || ProjectConstructedArguments(source, target.Name, context) is not { Count: 0 }) return value;
+                    || ProjectConstructedArguments(source, target, context) is not { Count: 0 }) return value;
                 return new BirCast { Type = BirGraphValue.CopyType(targetType), Sty = BirGraphValue.CopyType(targetType),
                     E = OptionalField<IBirExpression>.Of(value), _exactBridgeCast = true };
             }

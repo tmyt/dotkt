@@ -42,7 +42,9 @@ static partial class CapturedGenericInvocation
             if (name.HasValue) locals[name.Value] = parameters.OrDefault();
         }
         IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null;
-        string OwnerIdentity(string name) => locals.ContainsKey(name) ? name : refs?.RecordedPhysicalTypeName(name) ?? name;
+        (string Name, string Scope) OwnerIdentity(TypeNode.Fqn type) => type.DeclarationAssembly != null
+            ? (type.Name, type.DeclarationAssembly)
+            : (locals.ContainsKey(type.Name) ? type.Name : refs?.RecordedPhysicalTypeName(type.Name) ?? type.Name, null);
         BirFileDeclaration currentFile = null;
         Dictionary<string, BirFunctionDeclaration> lexical = null;
         return roots.Select(root => {
@@ -66,7 +68,9 @@ static partial class CapturedGenericInvocation
             // neither an out bound nor an in bound is the CLR construction.
             bool NeedsCapture(TypeNode type) => type is TypeNode.Star or TypeNode.Projection ||
                 CaptureOwner(type) is { Args.Length: > 0 } component && refs != null &&
-                !refs.HasDotKtOwner(component.Name) && refs.ResolveNetType(component) is { } native &&
+                (component.DeclarationAssembly == null ? !refs.HasDotKtOwner(component.Name)
+                    : component.Assembly != null && !refs.DescribeSelectedType(component).KotlinAbi)
+                && refs.ResolveNetType(component) is { } native &&
                 !native.IsValueType && FBoundStarProjectionErasure.ContainsExistentialProjection(component);
             // An NRT-oblivious T! still denotes the same CLR generic slot as T.
             // Do not look through nullable or constructed types: their storage need not be T.
@@ -79,14 +83,12 @@ static partial class CapturedGenericInvocation
                     || !formalArgs.Any(IsMethodSlot)
                     || CaptureOwner(BirNodeType.Of(arguments[index] as BirGraphNode)) is not { Args: { } actualArgs } actual
                     || !actualArgs.Any(NeedsCapture)) continue;
-                var formalOwner = OwnerIdentity(formal.Name);
+                var formalOwner = OwnerIdentity(formal);
                 actualArgs = View(actual, formalOwner);
                 if (actualArgs == null) continue;
                 if (actualArgs.Length != formalArgs.Length) continue;
-                var local = locals.TryGetValue(formal.Name, out var localParameters);
-                var parameters = local ? localParameters : refs.OwnerTypeParametersInPhysicalFrame(formal.Name);
-                var frame = !local && refs.NullableTypeFrames.TryGetValue(formal.Name, out var referencedFrame)
-                    ? referencedFrame : null;
+                var (parameters, frame) = formal.DeclarationAssembly == null && locals.TryGetValue(formal.Name, out var local)
+                    ? new ReferenceMetadataIndex.SourceOwnerParameterFacts(local, null) : refs.SourceOwnerParameters(formal);
                 if (parameters == null || (frame?.SourceArity ?? parameters.Count) != formalArgs.Length) continue;
                 var positions = Enumerable.Range(0, formalArgs.Length).Where(slot =>
                         IsMethodSlot(formalArgs[slot])
@@ -106,7 +108,7 @@ static partial class CapturedGenericInvocation
         // A generic producer returning List<T> applies its invocation's T. It
         // does not discover T from the resulting list. Keep an existential
         // return (List<*>) and a call which itself recovered T as real evidence.
-        int[] AppliedPositions(IBirExpression operand, string formalOwner, int[] positions)
+        int[] AppliedPositions(IBirExpression operand, (string Name, string Scope) formalOwner, int[] positions)
         {
             if (operand is BirThrowExpression) return positions; // no value reaches the call
             if (operand is BirValueBlock block)
@@ -180,14 +182,15 @@ static partial class CapturedGenericInvocation
                 t.I < typeArgs.Length && typeArgs[t.I] is not (TypeNode.Star or TypeNode.Projection) && !Recovered(t.I)).ToArray();
         }
 
-        TypeNode[] View(TypeNode.Fqn type, string owner)
+        TypeNode[] View(TypeNode.Fqn type, (string Name, string Scope) owner)
         {
-            if (OwnerIdentity(type.Name) == owner) return type.Args;
+            if (OwnerIdentity(type) == owner) return type.Args;
             hierarchy ??= SupertypeGraph.CollectSource(roots);
             var seed = new SupertypeGraph.Def { Interfaces = new[] { type } };
             var views = SupertypeGraph.Reachable(seed, hierarchy, refs, sourceFrames: true)
-                .Where(edge => OwnerIdentity(edge.spec.Name) == owner)
-                .Select(edge => edge.spec with { Name = owner }).DistinctBy(SupertypeGraph.TypeKey).Take(2).ToArray();
+                .Where(edge => OwnerIdentity(edge.spec) == owner)
+                .Select(edge => new TypeNode.Fqn(owner.Name, edge.spec.Args) { Assembly = owner.Scope })
+                .DistinctBy(SupertypeGraph.TypeKey).Take(2).ToArray();
             return views.Length == 1 ? views[0].Args : null;
         }
 

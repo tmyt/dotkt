@@ -4,6 +4,35 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
+    internal static void ScopedCarrierNormalizationSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn left, TypeNode.Fqn right)
+    {
+        if (!refs.TryReferenceExistentialCarrier(left, out var leftPhysical)
+            || !refs.TryReferenceExistentialCarrier(right, out var rightPhysical)
+            || leftPhysical.Name != rightPhysical.Name || leftPhysical.Assembly != left.KotlinAssembly
+            || rightPhysical.Assembly != right.KotlinAssembly || refs.IsReferenceExistentialCarrierOf(left, rightPhysical)
+            || refs.IsReferenceExistentialCarrierOf(left, new TypeNode.Fqn(leftPhysical.Name)))
+            throw new InvalidOperationException("The selected carrier relation collapsed two TypeDefs with the same spelling");
+
+        BirCast Cast(TypeNode.Fqn operand, string name) => new() {
+            Type = left, Sty = left, E = OptionalField<IBirExpression>.Of(new BirLocal { Name = name, Sty = operand }),
+        };
+        var matching = Cast(leftPhysical, "left");
+        var namesake = Cast(rightPhysical, "right");
+        var method = new BirFunctionDeclaration {
+            Name = "check", Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = matching }, new BirExpressionStatement { Expr = namesake } },
+        };
+        var root = new BirFileDeclaration { FileClass = "CarrierUse", Methods = new[] { method } };
+        var context = SourceSynthesisTestContext(root, refs);
+        var types = CarrierTypeContext.ForSource(context.Demand.Preparation, refs);
+        if (ProjectConstructedArguments(left, left, types) is not { Count: 1 }
+            || ProjectConstructedArguments(left, right, types) != null)
+            throw new InvalidOperationException("Constructed argument projection crossed a same-named declaration boundary");
+        NormalizeInnerFactoryLocalsSource(method, new SourceRewriteState(context, (_, _) => null));
+        if (matching.Type.Value != leftPhysical || namesake.Type.Value != left)
+            throw new InvalidOperationException("Carrier cast normalization lost the selected assembly or used the operand's namesake");
+    }
+
     internal static void NormalizationSourceSelfTest()
     {
         static void Require(bool value, string message)

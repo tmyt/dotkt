@@ -243,6 +243,8 @@ static partial class FBoundStarProjectionErasure
     static bool IsCapturedInner(TypeNode type, IReadOnlyDictionary<string, Owner> owners,
         ReferenceMetadataIndex refs) => type switch
     {
+        TypeNode.Fqn { Args.Length: > 0, DeclarationAssembly: not null } selected =>
+            refs.TryInnerCapturedOwner(selected, out var count, out _) && count > 0,
         TypeNode.Fqn { Args: { Length: > 0 } } named =>
             owners.TryGetValue(named.Name, out var local) && local.Inner && local.OuterCount > 0
             || refs.TryInnerCapturedCount(named.Name, out var captured) && captured > 0,
@@ -416,7 +418,7 @@ static partial class FBoundStarProjectionErasure
 
     static TypeNode PhysicalBoundClassifier(TypeNode bound, CarrierProjectionContext context) =>
         StripSourceNullability(bound) is TypeNode.Fqn { Args: { Length: > 0 } } named
-            && !context.References.TryResolveClrOwner(named.Name, out _, out _)
+            && !context.Values.IsBindingAlias(named)
             && context.TryExistentialCarrier(named, out var carrier)
                 ? carrier : null;
 
@@ -537,8 +539,11 @@ static partial class FBoundStarProjectionErasure
     // Current-format referenced BIR can carry the exact CLR TypeDef spelling while reflection-derived inheritance
     // edges use the semantic Kotlin spelling. They identify the same declaration after arity/nesting normalization.
     // Keep two distinct exact CLR spellings distinct: flattened semantic names cannot disambiguate their ownership.
-    static bool SameDeclarationOwner(string left, string right)
+    static bool SameDeclarationOwner(TypeNode.Fqn a, TypeNode.Fqn b, ReferenceMetadataIndex refs)
     {
+        if (a.DeclarationAssembly != null || b.DeclarationAssembly != null)
+            return refs.SameNominalTypeDefinition(a, b);
+        var (left, right) = (a.Name, b.Name);
         if (string.Equals(left, right, StringComparison.Ordinal)) return true;
         var leftExact = left.Contains('`') || left.Contains('+');
         var rightExact = right.Contains('`') || right.Contains('+');

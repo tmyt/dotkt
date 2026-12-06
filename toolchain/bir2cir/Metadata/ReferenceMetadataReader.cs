@@ -530,6 +530,7 @@ static class ReferenceMetadataReader
                         metadata.TypeParamNames[DottedFqn(ownerFqn)] = gargs.Select(g => g.Name).ToArray();
                         var declarations = gargs.Select(GenericParamSourceDeclaration).ToArray();
                         RestoreKotlinTypeParameterVariances(sourceFacts, declarations);
+                        metadata.TypeParamDeclarationsByTypeDef.Add(exactPhysicalOwner, declarations);
                         metadata.TypeParamDeclarations[ownerFqn] = declarations;
                         metadata.TypeParamDeclarations[DottedFqn(ownerFqn)] = declarations;
                         if (dotKtAuthored && !HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
@@ -1732,6 +1733,8 @@ static class ReferenceMetadataReader
         var a = attrs.FirstOrDefault(x => x.AttributeType.FullName is "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic");
         return a != null && a.ConstructorArguments.Count > 0 ? a.ConstructorArguments[0].Value as string : null;
     }
+
+    internal static string SelectedClrTypeAlias(Type definition) => ClrAliasOf(definition.GetCustomAttributesData());
 
     // The member-level CLR binding: @ClrIntrinsic("Name"). Returns the BCL member name (the call is
     // rewritten to owner.Name), or null when the member carries no intrinsic (a rule-3 candidate).

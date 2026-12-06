@@ -30,6 +30,26 @@ sealed partial class ReferenceMetadataIndex
             && _assembliesByName.TryGetValue(selected.Identity.Name, out reference) ? reference.DotKt : null;
     }
 
+    internal readonly record struct SourceOwnerParameterFacts(IReadOnlyList<BirTypeParameter> Rows, NullableRepresentationFrame Frame);
+    readonly Dictionary<(Type Definition, bool Kotlin), SourceOwnerParameterFacts> _selectedSourceOwnerParameters = new();
+
+    internal SourceOwnerParameterFacts SourceOwnerParameters(TypeNode.Fqn owner)
+    {
+        if (owner.DeclarationAssembly == null)
+            return new(OwnerTypeParametersInPhysicalFrame(owner.Name), OwnerRepresentationFrame(owner));
+        var definition = ResolveSelectedType(owner);
+        var kotlin = owner.KotlinAssembly != null;
+        var key = (definition, kotlin);
+        if (_selectedSourceOwnerParameters.TryGetValue(key, out var found)) return found;
+        var metadata = kotlin ? ScopedOwnerMetadata(definition.Assembly.GetName().Name) : null;
+        var exact = ReferenceMetadataReader.ExactPhysicalMetadataName(definition);
+        var rows = kotlin
+            ? metadata?.TypeParamDeclarationsByTypeDef.GetValueOrDefault(exact) ?? []
+            : definition.GetGenericArguments().Select(parameter => ReferenceMetadataReader.GenericParamDeclaration(parameter,
+                native: true, projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true))).ToArray();
+        return _selectedSourceOwnerParameters[key] = new(Array.AsReadOnly(rows), metadata?.NullableFrames.GetValueOrDefault(exact));
+    }
+
     internal NullableRepresentationFrame OwnerRepresentationFrame(TypeNode.Fqn owner, bool constructor = false)
     {
         if (owner.KotlinAssembly is { } scope)
