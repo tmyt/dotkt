@@ -3724,12 +3724,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         out ReferencedMethodDeclaration declaration)
     {
         declaration = null;
-        if (!TryMembersByBirOwner(owner.Name, out var list)) return false;
-        var open = ClrMemberResolution.ResolveOwnerType(owner, this);
+        if (ClrMemberResolution.ResolveOwnerType(owner, this) is not { } open) return false;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         var selected = open.GetMethods(flags).SingleOrDefault(m => m.Name == member && MatchesNativeMethod(m, key));
         if (selected == null) return false; // An inherited interface completion is not a MethodDef on the class.
-        var match = list.Single(m => m.MetadataToken == selected.MetadataToken);
+        var declaring = DeclaringReference.Of(selected.DeclaringType);
+        if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
+            || members.SingleOrDefault(binding => binding.DeclaringReference == declaring
+                && binding.MetadataToken == selected.MetadataToken) is not { } match) return false;
         declaration = DescribeSelectedMethod(match, owner.Name);
         return true;
     }
