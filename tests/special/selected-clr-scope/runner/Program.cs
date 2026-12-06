@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
@@ -5,7 +6,7 @@ using System.Runtime.Loader;
 using (var pe = new PEReader(File.OpenRead(args[0])))
 {
     var metadata = pe.GetMetadataReader();
-    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "CallablesKt", "Factory", "Callback", "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star"]);
+    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "ISource`1", "CallablesKt", "Factory", "Callback", "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star"]);
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
@@ -21,6 +22,13 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     }
     if (expected.Count != 0)
         throw new InvalidOperationException($"Missing TypeRefs: {string.Join(", ", expected)}");
+
+    var relay = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+        .Single(type => metadata.GetString(type.Namespace) == "scope.consumer"
+            && metadata.GetString(type.Name) == "VarianceRelay`1");
+    var parameter = metadata.GetGenericParameter(relay.GetGenericParameters().Single());
+    if ((parameter.Attributes & GenericParameterAttributes.VarianceMask) != GenericParameterAttributes.Covariant)
+        throw new InvalidOperationException("The selected CLR base interface must preserve covariance on VarianceRelay<T>");
 }
 
 var loader = AssemblyLoadContext.Default;

@@ -61,6 +61,10 @@ static partial class BirTypeLowering
             "existing explicit wrapper diverged from the owning entry");
         var selected = Named("External.Inner") with { KotlinAssembly = "Library" };
         var selectedAlias = list with { KotlinAssembly = "Library" };
+        var selectedInt = Named("int") with { Assembly = "NativeNames" };
+        Require(CanonicalPhysicalSlotType(selectedInt) == selectedInt
+            && CanonicalPhysicalSlotType(Named("int")) == Named("System.Int32"),
+            "primitive spelling normalization changed an assembly-scoped declaration");
         Require(LowerSlot(selected, actual, PhysicalSlotRole.Value)
                 is TypeNode.Fqn { Name: "External.Inner", Assembly: "Library", KotlinAssembly: null }
             && LowerSlot(selected, reference, PhysicalSlotRole.Value)

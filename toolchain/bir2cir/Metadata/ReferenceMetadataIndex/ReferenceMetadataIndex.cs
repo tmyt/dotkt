@@ -2185,6 +2185,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal bool IsNonPublicStorageType(TypeNode.Fqn type)
     {
+        if (type.DeclarationAssembly != null) return !ResolveSelectedType(type).IsVisible;
         var arity = type.Args?.Length ?? 0;
         var name = TryResolveClrOwner(type.Name, out var alias, out _) ? alias : RecordedPhysicalTypeName(type.Name);
         if (!HasExactOwnerPunctuation(name) && TryExactPhysicalTypeName(name, arity, out var exact) && exact != null)
@@ -2203,6 +2204,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     string ReferencedTypeKind(TypeNode.Fqn type)
     {
         if (type == null) return null;
+        if (type.DeclarationAssembly != null) return TypeKind(ResolveSelectedType(type));
         var identity = OwnerIdentity(type.Name, type.Args?.Length ?? 0);
         string kind;
         if (HasExactOwnerPunctuation(type.Name))
@@ -2686,9 +2688,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Variance is a physical GenericParam fact, including for Kotlin-authored owners. ResolveNetType intentionally
     // excludes those owners for semantic call binding; the reference twin's flags are not runtime proof either.
-    internal string PhysicalOwnerTypeParameterVariance(string owner, int arity, int index)
+    internal string PhysicalOwnerTypeParameterVariance(TypeNode.Fqn owner, int arity, int index)
     {
-        var type = PhysicalGenericOwner(owner, arity);
+        var type = owner.DeclarationAssembly != null ? PhysicalTypeForProof(owner) : PhysicalGenericOwner(owner.Name, arity);
         var parameters = type?.IsGenericTypeDefinition == true ? type.GetGenericArguments() : null;
         if (parameters == null || index < 0 || index >= parameters.Length) return null;
         return (parameters[index].GenericParameterAttributes & GenericParameterAttributes.VarianceMask) switch
@@ -2701,10 +2703,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Only for already-selected physical representation facts, never semantic call classification.
     // A nominal carrier is an actual physical TypeDef, not a source classifier needing a declaration map.
-    internal Type PhysicalTypeForProof(string owner, int arity)
+    internal Type PhysicalTypeForProof(TypeNode.Fqn owner)
     {
-        if (owner == null || IsLocalEmittedType(owner)) return null;
-        var type = ResolveRefType(owner, arity) ?? PhysicalTypeNamed(owner, arity);
+        if (owner == null) return null;
+        if (owner.DeclarationAssembly != null) return PhysicalProofOwner(ResolveSelectedType(owner));
+        if (IsLocalEmittedType(owner.Name)) return null;
+        var arity = owner.Args?.Length ?? 0;
+        var type = ResolveRefType(owner.Name, arity) ?? PhysicalTypeNamed(owner.Name, arity);
         return type == null ? null : PhysicalProofOwner(type);
     }
 

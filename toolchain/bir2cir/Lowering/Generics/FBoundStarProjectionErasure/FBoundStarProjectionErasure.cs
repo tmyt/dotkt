@@ -222,8 +222,9 @@ static partial class FBoundStarProjectionErasure
     internal static Type ResolveClosedReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false)
     {
         var arity = type.Args?.Length ?? 0;
-        var name = !physicalTypes && refs.Aliases.TryGetValue(type.Name, out var alias) ? alias : type.Name;
-        var open = physicalTypes ? refs.PhysicalTypeForProof(name, arity) : refs.ResolveNetType(name, arity);
+        var open = physicalTypes ? refs.PhysicalTypeForProof(type)
+            : type.Assembly != null ? refs.ResolveNetType(type)
+            : refs.ResolveNetType(refs.Aliases.GetValueOrDefault(type.Name, type.Name), arity);
         if (open == null) return null;
         if (arity == 0) return open;
         if (!open.IsGenericTypeDefinition) return null;
