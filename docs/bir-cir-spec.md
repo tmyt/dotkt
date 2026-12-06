@@ -1049,7 +1049,9 @@ frontend KLIB, reference assembly and runtime assembly share one domain.
 An imported callable retains its producer's ID; default expressions,
 inline payloads and their external uses are not rebased to the caller.
 Newly lifted callables use the emitter's same logical module domain plus
-their file-local allocation identity, independently of their CLR name.
+their source file coordinate and a file-local allocation ordinal, hashed
+independently of their generated CLR name. The declaration and its delegate
+operand share the same allocated ID.
 A direct `kotc` invocation that supplies BIR for an independently linkable
 assembly sets the process environment variable `DOTKT_DECLARATION_MODULE`
 to its target name.
