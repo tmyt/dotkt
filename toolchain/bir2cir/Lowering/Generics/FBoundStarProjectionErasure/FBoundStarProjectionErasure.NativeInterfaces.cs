@@ -13,7 +13,7 @@ static partial class FBoundStarProjectionErasure
         var mappings = plan.Slots.Select((s, i) => (s, i)).Where(row => row.s.NativeArgument)
             .GroupBy(row => row.s.OwnerIndex).ToDictionary(g => g.Key, g => new TypeNode.Tv("type", start + g.First().i));
         if (mappings.Count == 0) return;
-        bool Native(TypeNode t) => t is TypeNode.Fqn { Args.Length: > 0 } f && !refs.HasDotKtOwner(f.Name) && refs.IsInterfaceType(f);
+        bool Native(TypeNode t) => t is TypeNode.Fqn { Args.Length: > 0 } f && refs.UsesNativeInterfaceSlots(f);
         var physicalClassSlots = new Dictionary<(string Assembly, string Name, int Arity), bool[]>();
         bool KeepClassArgument(TypeNode.Fqn application, int index)
         {
