@@ -217,66 +217,6 @@ sealed partial class Emitter
         return IsSanctioned(declaration) ? Sanction(anchored) : anchored;
     }
 
-    /// <summary>
-    /// The exact external declarations named by this implementing type's MethodImpl descriptors for one interface.
-    /// Absence is malformed CIR whenever such a descriptor owner reaches emission.
-    /// </summary>
-    /// <remarks>
-    /// `owner` is the open anchoring face; each scalar reference is resolved by identity and re-anchored onto the
-    /// constructed interface by the caller when its arguments include a local TypeBuilder.
-    /// </remarks>
-    MethodInfo[] NamedInterfaceSlots(TypeInfo ti, TypeNode.Fqn ownerSpec, Type owner)
-    {
-        if (ti.TypeDeclaration is not { InterfaceSlotRefs.HasValue: true } declaration)
-            throw new InvalidOperationException(
-                $"ilemit: type '{ti.TB}' reaches external interface '{owner}' without interfaceSlotRefs");
-        // This is a carrier identity, not a call-binding key: preserve type-variable scope and position so I<!0>
-        // cannot accept a set or slot stated for I<!1>. SigCanon deliberately wildcards those for overload binding.
-        var ownerDef = owner.IsGenericType && !owner.IsGenericTypeDefinition
-            ? owner.GetGenericTypeDefinition() : owner;
-        var ownerKey = NominalDefinitionSignature(ownerDef, ownerSpec.Args);
-        var assembly = ownerDef.Assembly.GetName().Name;
-        bool SameOwner(TypeNode.Fqn stated, string statedAssembly) =>
-            string.Equals(statedAssembly, assembly, StringComparison.Ordinal)
-            && (stated.Assembly == null || string.Equals(stated.Assembly, statedAssembly, StringComparison.OrdinalIgnoreCase))
-            && DefinitionSigCanon(stated with { Assembly = statedAssembly }) == ownerKey;
-        var matches = declaration.InterfaceSlotRefs.Value.Where(set =>
-            set.Owner is TypeNode.Fqn statedOwner && SameOwner(statedOwner, set.Assembly)).ToArray();
-        if (matches.Length != 1)
-            throw new InvalidOperationException(
-                $"ilemit: type '{ti.TB}' carries {matches.Length} interface-slot set(s) for "
-                + $"'{ownerKey}' in assembly '{assembly}', expected exactly one");
-        var found = new List<MethodInfo>();
-        foreach (var reference in matches[0].Slots)
-        {
-            if (reference == null)
-                throw new InvalidOperationException(
-                    $"ilemit: type '{ti.TB}' carries a non-reference slot for '{ownerKey}'");
-            if (reference.Kind != MemberRefNode.Kinds.Method
-                || reference.DeclaringType is not TypeNode.Fqn statedOwner
-                || !SameOwner(statedOwner, reference.Assembly))
-                throw new InvalidOperationException(
-                    $"ilemit: type '{ti.TB}' carries a slot outside constructed interface '{ownerKey}' "
-                    + $"in assembly '{assembly}'");
-            // A producer-authored reference that does not resolve is a malformed CIR/reference-set pair. Swallowing
-            // that mismatch here re-enables the reflection fallback this carrier exists to remove and reports only a
-            // later provenance miss, hiding the actual descriptor that disagreed.
-            var resolved = ResolveMemberRef(reference);
-            if (resolved is not MethodInfo m)
-                throw new InvalidOperationException(
-                    $"ilemit: interface slot {reference.Describe()} is not a method");
-            var anchored = owner == ownerDef ? m : ReflectOnConstructed(owner, m) as MethodInfo ?? m;
-            // Re-anchoring is a mechanical view of the declaration selected by the reference. Preserve that
-            // provenance on the exact MethodInfo later handed to DefineMethodOverride.
-            found.Add(Sanction(anchored));
-        }
-        // The carrier is owner-scoped. Returning null here used to retain the reflection-enumerated set, so a token
-        // sanctioned by an unrelated call/type could make a missing carrier pass the module-wide provenance audit.
-        // An empty set is the exact producer answer for this owner; never fall back to reflection once the type has
-        // supplied its slot contract.
-        return found.ToArray();
-    }
-
     /// <summary>The fixed BCL member a role names. Absent means the producer did not state it.</summary>
     T WellKnown<T>(string role) where T : MemberInfo =>
         _wellKnown.TryGetValue(role, out var m) && m is T typed ? typed

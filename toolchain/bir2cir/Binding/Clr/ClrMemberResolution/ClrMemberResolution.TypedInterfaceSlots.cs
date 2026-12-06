@@ -9,8 +9,8 @@ static partial class ClrMemberResolution
     /// <summary>The exact external operands of the resolved interface MethodImpl tables.</summary>
     /// <remarks>
     /// Exact name/signature implementations bind under ordinary CLR rules. Each explicit obligation already names
-    /// its body and declaration shape in clrInterfaceImpls. Resolve only those rows; ilemit consumes the resulting
-    /// owner-scoped table without enumerating interfaces or searching the implementing type's overload set.
+    /// its body and declaration shape in clrInterfaceImpls. Freeze the selected external MethodRef on that same
+    /// directive so ilemit never has to join a table of slots back to implementing bodies.
     /// </remarks>
     // Final physical declarations are indexed module-wide before any owner is stamped.
     // This inventory retains the actual mutable MethodDefs, not reconstructed source declarations.
@@ -52,22 +52,6 @@ static partial class ClrMemberResolution
         }
     }
 
-    static OptionalField<BirInterfaceSlotSet[]> InterfaceSlotSets(IBirTypeDeclaration type) => type switch {
-        BirClassDefinition value => value.InterfaceSlotRefs,
-        BirInterfaceDefinition value => value.InterfaceSlotRefs,
-        BirEnumDefinition value => value.InterfaceSlotRefs,
-        _ => throw new InvalidOperationException("Unaccounted physical interface-slot owner"),
-    };
-    static void SetInterfaceSlotSets(IBirTypeDeclaration type, BirInterfaceSlotSet[] sets)
-    {
-        switch (type) {
-            case BirClassDefinition value: value.InterfaceSlotRefs = sets; break;
-            case BirInterfaceDefinition value: value.InterfaceSlotRefs = sets; break;
-            case BirEnumDefinition value: value.InterfaceSlotRefs = sets; break;
-            default: throw new InvalidOperationException("Unaccounted physical interface-slot owner");
-        }
-    }
-
     sealed record InterfaceCandidate(MethodInfo Method, MemberRefNode Reference,
         TypeNode[] DeclaringArguments, TypeNode[] Parameters, TypeNode Return,
         ReferenceMetadataIndex.MetadataInterfaceOwner SelectionOwner);
@@ -93,13 +77,12 @@ static partial class ClrMemberResolution
         IReadOnlyDictionary<(string Name, int Arity), IBirTypeDeclaration> definitions, ReferenceMetadataIndex refs, bool metadataBuild,
         Func<IBirTypeDeclaration, TypeNode[], TypeNode> makeInheritedEdge)
     {
-        if (InterfaceSlotSets(type).IsPresent || !type.Methods.HasValue) return;
+        if (!type.Methods.HasValue) return;
         var methods = type.Methods.Value;
         var descriptors = methods.SelectMany(method => method.ClrInterfaceImpls.OrEmpty())
-            .Where(descriptor => descriptor.Owner.OrDefault() is TypeNode.Fqn)
+            .Where(descriptor => !descriptor.MemberRef.HasValue && descriptor.Owner.OrDefault() is TypeNode.Fqn)
             .Select(descriptor => (Owner: (TypeNode.Fqn)descriptor.Owner.Value, Descriptor: descriptor)).ToArray();
         if (descriptors.Length == 0) return;
-        var slotSets = new Dictionary<TypeNode, (BirInterfaceSlotSet Set, HashSet<(Module, int)> Slots)>();
         var owners = new List<(TypeNode.Fqn Spec, Type External, ReferenceMetadataIndex.MetadataInterfaceOwner Selected)>();
         var slotComparer = new InterfaceSlotTypeComparer(refs);
         foreach (var group in descriptors.GroupBy(entry => SupertypeGraph.TypeKey(entry.Owner), StringComparer.Ordinal))
@@ -166,38 +149,25 @@ static partial class ClrMemberResolution
                 var assembly = selected.Reference.Assembly;
                 if (string.IsNullOrEmpty(assembly))
                     throw new InvalidOperationException($"bir2cir: external interface '{declaringOwner.Name}' has no assembly identity");
-                // Both direct and inherited views of this TypeSpec emit the same linked owner, including the
-                // scopes of its generic arguments. The MemberRef stores only the head's scope separately.
+                // Direct and inherited views of one TypeSpec emit the same linked owner, including the
+                // scopes of its generic arguments. Keep the exact MethodDef attached to this directive.
                 declaringOwner = (TypeNode.Fqn)PhysicalSlotIdentityKey(declaringOwner with { Assembly = assembly }, refs,
                     preserveUnresolvedName: true, linkScopes: true);
-                var setKey = PhysicalSlotIdentityKey(declaringOwner, refs, eraseOblivious: true);
-                if (!slotSets.TryGetValue(setKey, out var slotSet))
-                {
-                    slotSet = (new BirInterfaceSlotSet {
-                        Owner = BirGraphValue.CopyType(declaringOwner), Assembly = assembly,
-                        Slots = Array.Empty<BirMemberReference>(),
-                    }, new());
-                    slotSets.Add(setKey, slotSet);
-                }
-                declaringOwner = (TypeNode.Fqn)slotSet.Set.Owner.Value;
                 var slotArgs = declaringOwner.Args ?? Array.Empty<TypeNode>();
                 TypeNode Close(TypeNode slot) => BirGraphValue.CopyType(SupertypeGraph.SubstOwnerTvs(slot, slotArgs));
                 descriptor.Params = selected.Reference.ParameterTypes.Select(Close).ToArray();
                 descriptor.Ret = Close(selected.Reference.ReturnType);
                 descriptor.Owner = BirGraphValue.CopyType(declaringOwner);
+                descriptor.MemberRef = BirMemberReference.FromPhysical(selected.Reference with {
+                    DeclaringType = declaringOwner with { Assembly = null },
+                });
                 owners.Add((declaringOwner, selected.Method.DeclaringType, selected.SelectionOwner));
-                if (slotSet.Slots.Add((selected.Method.Module, selected.Method.MetadataToken)))
-                {
-                    var reference = selected.Reference with { DeclaringType = declaringOwner with { Assembly = null } };
-                    slotSet.Set.Slots = slotSet.Set.Slots.Value.Append(BirMemberReference.FromPhysical(reference)).ToArray();
-                }
             }
         }
         // Normalize to exact declarations before deduplication: mixed Kotlin/CLR
         // spellings such as int/System.Int32 must not be guessed equivalent early.
         DeduplicateResolvedInterfaceDescriptors(methods);
         DeclareReimplementedInterfaces(type, owners, definitions, refs, makeInheritedEdge);
-        if (slotSets.Count != 0) SetInterfaceSlotSets(type, slotSets.Values.Select(value => value.Set).ToArray());
     }
 
     // Preserve the old physical comparison policy AND the defining identity of

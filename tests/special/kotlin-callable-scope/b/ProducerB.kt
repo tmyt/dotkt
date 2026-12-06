@@ -4,6 +4,9 @@ import kotlin.clr.ClrField
 
 // Use a distinct file facade while keeping the same Kotlin declaration names.
 
+internal data class CopyValue(val value: String)
+internal data class FieldCopyValue(val value: String)
+
 internal class Twin {
     fun value(): Int = 22
 }
@@ -32,3 +35,15 @@ internal class StaticTwin<T> {
 fun representationB(): Int = GenericTwin.companionValue() + StaticTwin.staticValue()
 
 internal class FieldTwin<T>(@ClrField val value: T)
+
+internal class FrameTwin<T : Any>(val value: T)
+
+fun storageFrameValue(): Int = FrameTwin(43).value
+
+internal class NestedFrameTwin<T : Any>(val outer: T) {
+    inner class Child<U>(val inner: U)
+
+    fun setFirst(items: Array<T>, next: T) {
+        items[0] = next
+    }
+}

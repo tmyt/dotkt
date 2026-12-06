@@ -1,3 +1,9 @@
+import callableScope.CopyValue
+import callableScope.FieldCopyValue
+import callableScope.FrameTwin
+import callableScope.NestedFrameTwin
+import callableScope.PlainFrame
+import callableScope.storageFrameValue
 import callableScope.fromA
 import callableScope.fromB
 import callableScope.FieldTwin
@@ -6,6 +12,9 @@ import callableScope.StaticNest
 import callableScope.StaticTwin
 import callableScope.representationA
 import callableScope.representationB
+import callableScope.isProducerCompanion
+import callableScope.localCompanion
+import callableScope.producerCompanion
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -20,10 +29,14 @@ private fun runSuspended(invoke: suspend () -> Int): Int {
 }
 
 fun main() {
+    check(CopyValue(42).copy().value == 42)
+    check(FieldCopyValue(43).copy().value == 43)
     check(fromA { it + 1 } == 23)
     check(fromB { it + 1 } == 45)
     check(representationA() == 63)
     check(representationB() == 123)
+    check(isProducerCompanion(producerCompanion()))
+    check(!isProducerCompanion(localCompanion()))
     check(GenericTwin.companionValue() == 31)
     check(StaticTwin.staticValue() == 32)
     val property = GenericTwin.Companion::companionProperty
@@ -39,4 +52,11 @@ fun main() {
     check(StaticNest.Nested.field == 37)
     StaticNest.Nested.field = 38
     check(StaticNest.Nested.field == 38)
+    val frame = FrameTwin<Int>(41)
+    val values = arrayOf(0)
+    frame.setFirst(values, 42)
+    check(frame.value == 41 && values[0] == 42 && storageFrameValue() == 43)
+    check(PlainFrame<String>().run { 44 } == 44)
+    val nested: NestedFrameTwin<String>.Child<Int> = NestedFrameTwin("producer-a").Child(45)
+    check(nested.read() == ("producer-a" to 45))
 }

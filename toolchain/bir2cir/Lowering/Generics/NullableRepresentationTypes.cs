@@ -201,7 +201,8 @@ sealed class NullableRepresentationTypes
     TypeNode Named(TypeNode.Fqn source, NullableGenericErasure.Pos position, bool storage)
     {
         var arguments = source.Args;
-        _types.TryGetValue(source.Name, out var frame);
+        var frame = source.DeclarationAssembly == null
+            ? _types.GetValueOrDefault(source.Name) : _policy?.ScopedApplicationFrame(source);
         TypeNode MapArgument(TypeNode type, NullableRepresentationFrame.Role role) =>
             ArgumentForRole(type, _policy?.ApplicationRole(source.Name, role) ?? role);
         var mapped = source with {

@@ -105,15 +105,19 @@ static partial class BottomCollectionNativeViews
             Owner = Face(Runtime), Method = "Source", Ret = Obj, Sig = new[] { Obj }, Args = [value],
         };
         CirMethod Method(string name, TypeNode result, CirParameter[] parameters, ICirStatement[] body,
-            TypeNode.Fqn slot = null, string slotName = null) => new() {
-            Name = name, Static = slot == null, Override = false, Virtual = slot != null,
-            Vis = "public", Generated = true, ClrFinal = slot != null, Ret = result, Params = parameters, Body = body,
-            ClrInterfaceImpls = slot == null ? default(OptionalField<CirMethodImpl[]>) : new[] { new CirMethodImpl {
-                Owner = slot, Member = slotName ?? name, Arity = 0,
-                Params = parameters.Select(p => p.Type).ToArray(), Ret = result,
-                MemberRef = slot.Name == Capability ? default(OptionalField<MemberRefNode>) : Bind(slot, slotName ?? name, parameters.Length),
-            } },
-        };
+            TypeNode.Fqn slot = null, string slotName = null)
+        {
+            var target = slot == null || slot.Name == Capability ? null : Bind(slot, slotName ?? name, parameters.Length);
+            return new() {
+                Name = name, Static = slot == null, Override = false, Virtual = slot != null,
+                Vis = "public", Generated = true, ClrFinal = slot != null, Ret = result, Params = parameters, Body = body,
+                ClrInterfaceImpls = slot == null ? default(OptionalField<CirMethodImpl[]>) : new[] { new CirMethodImpl {
+                    Owner = target == null ? slot : slot with { Assembly = target.Assembly }, Member = slotName ?? name, Arity = 0,
+                    Params = parameters.Select(p => p.Type).ToArray(), Ret = result,
+                    MemberRef = target == null ? default(OptionalField<MemberRefNode>) : target,
+                } },
+            };
+        }
         var baseCtor = ClrMemberResolution.ParameterlessBaseCtorRef(null, refs, "System.Object");
         CirTypeDeclaration Carrier(string name, TypeNode fieldType, TypeNode[] interfaces, CirMethod[] methods) => new() {
             Name = name, Kind = CirTypeKind.Class, Vis = "public", Generated = true, Final = true,
@@ -122,11 +126,6 @@ static partial class BottomCollectionNativeViews
             Ctors = new[] { new CirConstructor { Vis = "public", Params = [Parameter("source", fieldType)], BaseArgs = Array.Empty<ICirExpression>(), BaseCtorRef = baseCtor,
                 Body = [new CirFieldStore { OwnerType = Face(name, tv), Name = "source", Recv = new CirThis(), Value = Read("source") }] } },
             Methods = methods,
-            InterfaceSlotRefs = methods.SelectMany(method => method.ClrInterfaceImpls.OrEmpty())
-                .Where(slot => slot.MemberRef.HasValue).Select(slot => slot.MemberRef.Value)
-                .GroupBy(reference => (reference.DeclaringType, reference.Assembly))
-                .Select(group => new CirInterfaceSlotSet { Owner = group.Key.DeclaringType,
-                    Assembly = group.Key.Assembly, Slots = group.Distinct().ToArray() }).ToArray(),
         };
         CirFieldRead Field(string owner) => new() { OwnerType = Face(owner, tv), Name = "source", Recv = new CirThis() };
         var types = new List<CirTypeDeclaration>();

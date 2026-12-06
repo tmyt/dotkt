@@ -41,6 +41,15 @@ namespace NrtParams
         public CtorProbe(string format, params object?[] args) => Which = "params:" + args.Length;
     }
 
+    public sealed class GenericCtorProbe<T>
+    {
+        public string Which { get; }
+
+        public GenericCtorProbe() => Which = "empty";
+        public GenericCtorProbe(T value) => Which = "typed:" + value;
+        public GenericCtorProbe(int value) => Which = "fixed:" + value;
+    }
+
     public static class Extensions
     {
         public static string Pick(this string? value) => "fixed:" + (value ?? "<null>");

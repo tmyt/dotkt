@@ -14,6 +14,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 {
 
     readonly List<ReferenceAssembly> _assemblies;
+    readonly Dictionary<string, ReferenceAssembly> _assembliesByName;
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<BirAttribute, ConstructorInfo> _boundAttributeConstructors = new();
 
     internal void RecordBoundAttributeConstructor(BirAttribute application, ConstructorInfo constructor) =>
@@ -94,7 +95,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly Dictionary<string, NullableRepresentationFrame> _ownerNullableFrames = new(StringComparer.Ordinal);
     public IReadOnlyDictionary<string, NullableRepresentationFrame> NullableTypeFrames => _ownerNullableFrames;
     readonly Dictionary<string, NullableRepresentationFrame> _kotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
-    public IReadOnlyDictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames => _kotlinConstructorOwnerFrames;
     // A referenced concrete type satisfies the CLR new() constraint exactly when it is a non-abstract reference type
     // with a public parameterless instance constructor, or any value type. This is a physical metadata fact used by
     // ExternalGenericConstraintValidation; Kotlin has no nominal upper bound that can encode it.
@@ -673,7 +673,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool MaterializedDeclarationDescribesCall(MemberBinding binding, IReadOnlyList<TypeNode> signature)
     {
         var policy = new GenericRepresentationPolicy(_ownerAlias, this);
-        var types = new NullableRepresentationTypes(SourceHierarchyFrame(binding.Owner), binding.NullableFrame,
+        var types = new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
             _ownerNullableFrames, IsValueType, policy: policy,
             nativeOwnerSlots: policy.UsesNativeOwnerSlots(binding.Owner));
         return binding.DeclarationSemanticParams.Length == signature.Count
@@ -873,6 +873,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         _nativeSignatures = nativeSignatures ?? new NativeSignatureReader();
         _assemblies = assemblies;
+        _assembliesByName = assemblies.ToDictionary(assembly => assembly.Name, StringComparer.OrdinalIgnoreCase);
         _compileRefs = compileRefs;
         _metadataBuild = metadataBuild;
         _universe = new ReferenceMetadataUniverse(compileRefs);
@@ -886,6 +887,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             new ReferenceExecutablePayloads.ScanInput(assembly.DotKt.KotlinDefaults,
                 assembly.DotKt.KotlinDefaultsConflicted, assembly.DotKt.KotlinDefaultsByDeclarationId,
                 assembly.DotKt.InlinePayloads, assembly.DotKt.InlinePayloadsByDeclarationId)));
+        var ambiguousFrames = new HashSet<string>(StringComparer.Ordinal);
+        var ambiguousConstructorFrames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var asm in assemblies)
         {
             foreach (var kv in asm.DotKt.Aliases)
@@ -1000,16 +1003,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             }
             foreach (var kv in asm.DotKt.TypeArity) _ownerArity[kv.Key] = kv.Value;
             foreach (var kv in asm.DotKt.KotlinConstructorOwnerFrames)
-                _kotlinConstructorOwnerFrames[kv.Key] = kv.Value;
+                AddUnscopedFrame(_kotlinConstructorOwnerFrames, ambiguousConstructorFrames, kv);
             foreach (var kv in asm.DotKt.TypeParamNames) _ownerTypeParams[kv.Key] = kv.Value;
             foreach (var kv in asm.DotKt.TypeParamDeclarations)
                 _ownerTypeParamDeclarations[kv.Key] = kv.Value == null ? null
                     : Array.AsReadOnly(CloneReferencedTypeParameters(kv.Value));
             foreach (var kv in asm.DotKt.NullableFrames)
             {
-                if (_ownerNullableFrames.TryGetValue(kv.Key, out var prior) && !SameFrame(prior, kv.Value))
-                    throw new InvalidOperationException($"Conflicting nullable representation frame for '{kv.Key}'");
-                _ownerNullableFrames[kv.Key] = kv.Value;
+                if (!AddUnscopedFrame(_ownerNullableFrames, ambiguousFrames, kv))
+                    _unscopedInnerFrameCatalogs.Remove(kv.Key);
+                else if (asm.DotKt.InnerSemanticOwner.ContainsKey(StripGenericArity(DottedFqn(kv.Key))))
+                    _unscopedInnerFrameCatalogs.Add(kv.Key, asm.DotKt);
             }
             foreach (var owner in asm.DotKt.PublicParameterlessConstructibleOwners)
                 _publicParameterlessConstructibleOwners.Add(owner);
@@ -2520,10 +2524,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return owner != null;
     }
 
-    internal NullableRepresentationFrame SelectedKotlinOwnerFrame(TypeNode.Fqn owner) =>
-        owner.KotlinAssembly is { } scope && _scopedKotlinTypeShapes.TryGetValue((scope, owner.Name), out var declaration)
-            ? declaration.SourceFacts?.NullableFrame : null;
-
     public bool IsExistentialPhysicalOwner(string physicalOwner) =>
         _existentialPhysicalOwners.Contains(StripGenericArity(DottedFqn(BareOwnerFqn(physicalOwner))));
 
@@ -2534,9 +2534,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _existentialSemanticByPhysicalOwner.TryGetValue(
             StripGenericArity(DottedFqn(BareOwnerFqn(physicalOwner))), out semanticOwner);
 
-    internal TypeNode.Fqn ExistentialSourceType(string carrier) =>
-        IsExistentialPhysicalOwner(carrier) && ResolveRefType(carrier, 0) is {} declaration
-            ? TypeFacts(declaration)?.Representation as TypeNode.Fqn : null;
+    internal TypeNode.Fqn ExistentialSourceType(TypeNode.Fqn carrier)
+    {
+        if (!TryReferenceExistentialDeclaration(carrier, out var owner)) return null;
+        var declaration = ResolveRefType(carrier);
+        if (declaration == null || TypeFacts(declaration)?.Representation is not TypeNode.Fqn source) return null;
+        return owner.KotlinAssembly == null ? source : source with {
+            Name = owner.Name, KotlinAssembly = owner.KotlinAssembly, Assembly = null,
+        };
+    }
     public bool TryKotlinRichEnumStaticApis(string ownerFqn, out string values, out string valueOf)
     {
         if (TryKotlinRichEnum(ownerFqn, out var metadata))
@@ -5027,19 +5033,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         physicalMethodName = null;
         isVirtual = false;
-        if (!TryKotlinPropertyAccessorBinding(ownerFqn, propertyName, accessorKind, paramCount,
+        if (!TryKotlinPropertyAccessorBinding(new TypeNode.Fqn(ownerFqn), propertyName, accessorKind, paramCount,
             methodArity, accessorSignature, ownerTypeArguments, out var selected)) return false;
         physicalMethodName = selected.Name;
         isVirtual = selected.IsVirtual;
         return true;
     }
 
-    internal bool TryKotlinPropertyAccessorBinding(string ownerFqn, string propertyName, string accessorKind, int paramCount,
+    internal bool TryKotlinPropertyAccessorBinding(TypeNode.Fqn owner, string propertyName, string accessorKind, int paramCount,
         int methodArity, IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments,
         out MemberBinding selected)
     {
         selected = null;
-        if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
+        if (!TryMembersByBirOwner(owner, out var list)) return false;
         var declarations = list.Where(member => member.SourcePropertyName == propertyName
                 && !member.IsPropertyBridge && member.AccessorKind == accessorKind && member.ParamCount == paramCount
                 && member.MethodArity == methodArity)
