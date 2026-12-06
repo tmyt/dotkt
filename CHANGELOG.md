@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Lower nested lambdas using the generic instance owner where their generated methods are declared (#2316).
 - Keep nested lambdas in a generic class's static companion block independent of the class's type arguments (#2315).
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
 - Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).
@@ -28,6 +29,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve the selected owner of an inherited implementation when another DLL contains a same-named type (#2304).
 - Preserve the selected callable when inline and default payloads move generated helpers across DLLs (#2288).
 - Preserve generic type arguments used only inside a nested lambda (#2312).
+- Preserve the lexical generic arguments of local functions reached by a lambda (#2314).
 - Keep lifted callable IDs distinct when independently built DLLs contain the same source file and lambda names (#2289).
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
@@ -42,6 +44,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve context function types returned by suspend declarations across DLLs (#2219).
 - Close Kotlin slot types with their declared interface arguments when importing explicit CLR implementations (#2218).
 - Preserve the selected CLR interface MethodImpl when referenced assemblies contain interfaces with the same name (#2274).
+- Preserve a default interface implementation imported through an intermediate generic interface without emitting competing CLR slot bodies (#2309).
 
 ## 0.9.37 (2026-12-02)
 

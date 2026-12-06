@@ -63,21 +63,22 @@ imported_spec = {**native_spec, "args": [imported_carrier]}
 imported_obligation = {**obligations[0], "owner": {**imported_spec, "assembly": "System.Runtime"},
                        "params": [imported_carrier],
                        "memberRef": {**native_ref, "declaringType": imported_spec}}
-implementation = next(item for item in consumer["types"] if item["name"] == "ImportedGenericDefaultCollision")
-forwarders = [method for method in implementation["methods"]
-              if imported_obligation in method.get("clrInterfaceImpls", [])]
-assert len(forwarders) == 1
-calls = [node for node in objects(forwarders[0]["body"]) if node.get("k") == "callInstance"]
 exact_owner_spec = {"t": "fqn", "name": owner + "`2", "args": [
     {"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"}]}
 exact_owner = {**exact_owner_spec, "assembly": "RoundtripProducer"}
 assert physical_type["typeParams"] == [{"name": "T"}, {"name": "$storage0"}]
-assert len(calls) == 1 and calls[0]["ownerType"] == exact_owner
-assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is True
-assert calls[0]["sig"] == [carrier] and calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}
-assert calls[0]["memberRef"]["assembly"] == "RoundtripProducer"
-assert calls[0]["memberRef"]["declaringType"] == exact_owner_spec
-assert calls[0]["memberRef"]["parameterTypes"] == [imported_carrier]
+for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultCollision"):
+    implementation = next(item for item in consumer["types"] if item["name"] == name)
+    bindings = [(method, slot) for method in implementation["methods"]
+                for slot in method.get("clrInterfaceImpls", []) if slot["member"] == "CompareTo"]
+    assert len(bindings) == 1 and bindings[0][1] == imported_obligation, name
+    calls = [node for node in objects(bindings[0][0]["body"]) if node.get("k") == "callInstance"]
+    assert len(calls) == 1 and calls[0]["ownerType"] == exact_owner, name
+    assert calls[0]["method"] == body["name"] and calls[0].get("virtual") is True, name
+    assert calls[0]["sig"] == [carrier] and calls[0]["ret"] == {"t": "fqn", "name": "System.Int32"}, name
+    assert calls[0]["memberRef"]["assembly"] == "RoundtripProducer", name
+    assert calls[0]["memberRef"]["declaringType"] == exact_owner_spec, name
+    assert calls[0]["memberRef"]["parameterTypes"] == [imported_carrier], name
 source_carrier = {"t": "fqn", "name": "NativeDefaultListSource$star"}
 exact_view = {"t": "fqn", "name": "System.IComparable`1", "args": [source_carrier]}
 source_interface = next(item for item in consumer["types"] if item["name"] == "NativeDefaultListSource")
