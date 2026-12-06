@@ -90,6 +90,9 @@ class SelectedGenericConstructorTests {
         val unbound = importedUnboundInnerFactory<String, Int>()
         check(unbound(DerivedSelectionOuter("first"), 41).read() == ("first" to 41))
         check(unbound(SelectionReferenceOuter("second"), 43).read() == ("second" to 43))
+        val derived: (DerivedSelectionOuter, Int) -> SelectionReferenceOuter<String>.Child =
+            DerivedSelectionOuter::Child
+        check(derived(DerivedSelectionOuter("derived"), 45).read() == ("derived" to 45))
         check(nestedUnboundInnerFactory<String>()(SelectionReferenceOuter("nested"), 47).read() == ("nested" to 47))
     }
 
