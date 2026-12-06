@@ -71,6 +71,7 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.classifierOrNull
+import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.isUnit
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isBoxedArray
@@ -182,13 +183,27 @@ internal fun BirEmitter.localFunctionTypeArgs(
  *  A local whose type is an enclosing variable therefore needs the whole body re-expressed in the lift's own frame (the
  *  treatment bir2cir's ClosureSynthesis.RebindSyntheticTypeVariables gives a lifted closure class). Adding the type
  *  here alone converts bir2cir's loud refusal into invalid IL, so the refusal stands until that lands. */
-internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> {
+internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> =
+	bodyTypeOperands(fn, newCycleGuard())
+
+private fun BirEmitter.bodyTypeOperands(
+	fn: org.jetbrains.kotlin.ir.declarations.IrFunction,
+	activeAccessors: MutableSet<IrElement>,
+): List<IrType> {
 	val out = ArrayList<IrType>()
 	val scannedAccessors = newCycleGuard()
 	fn.body?.acceptVoid(object : IrVisitorVoid() {
 		override fun visitElement(element: org.jetbrains.kotlin.ir.IrElement) {
-			// Don't descend into NESTED lambdas/local funs — each declaration computes its own free type parameters.
-			if (element is IrFunctionExpression || element is org.jetbrains.kotlin.ir.declarations.IrFunction) return
+			if (element is IrFunctionExpression) {
+				// The lambda owns its body, but its construction here must supply its free type arguments.
+				val nested = element.function
+				val types = nested.parameters.map { it.type } + nested.returnType +
+					capturedVars(nested, includeThis = true).map { it.type } + bodyTypeOperands(nested, activeAccessors)
+				freeTypeParams(types).filter { it.parent !== nested }.mapTo(out) { it.symbol.defaultType }
+				return
+			}
+			// Named functions have separate declaration and call-site operand frames.
+			if (element is org.jetbrains.kotlin.ir.declarations.IrFunction) return
 			when (element) {
 				is IrTypeOperatorCall -> out.add(element.typeOperand)
 				is IrClassReference -> out.add(element.classType)
@@ -199,8 +214,10 @@ internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declaration
 					if (element is IrConstructorCall) element.constructedOwnerFrame()?.let(out::add)
 					if (element is IrCall) {
 						val accessor = element.symbol.owner
-						if (accessor in localDelegates && scannedAccessors.add(accessor))
-							accessor.body?.acceptVoid(this)
+						if (accessor in localDelegates && scannedAccessors.add(accessor) && activeAccessors.add(accessor)) {
+							try { accessor.body?.acceptVoid(this) }
+							finally { activeAccessors.remove(accessor) }
+						}
 					}
 				}
 				else -> {}

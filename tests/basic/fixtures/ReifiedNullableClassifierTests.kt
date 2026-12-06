@@ -19,6 +19,8 @@ private inline fun <reified T> nullableClassifierRejectsNull(): Boolean = try {
     nullableClassifierNativeNullException(failure)
 }
 private inline fun <reified T> nullableClassifierDelegate(): (Any?) -> Boolean = { it is T }
+private inline fun <reified T, reified U> nestedClassifierDelegate(): (Any?) -> (() -> Pair<Boolean, Boolean>) =
+    { value -> { (value is T) to (value is U) } }
 private inline fun <reified T> nullableClassifierEffectMatches(noinline next: () -> Any?): Boolean = next() is T
 private inline fun <reified T> nullableClassifierEffectSafeCast(noinline next: () -> Any?): T? = next() as? T
 private inline fun <reified T> nullableClassifierEffectCast(noinline next: () -> Any?): T = next() as T
@@ -83,6 +85,10 @@ class ReifiedNullableClassifierTests {
         ClassicAssert.IsTrue(check(42))
         ClassicAssert.IsFalse(check("wrong"))
         ClassicAssert.IsFalse(check(Any()))
+        val nested = nestedClassifierDelegate<Int?, String>()
+        ClassicAssert.AreEqual(true to false, nested(null)())
+        ClassicAssert.AreEqual(false to true, nested("text")())
+        ClassicAssert.AreEqual(false to false, nested(42L)())
     }
 
     @TestAttribute

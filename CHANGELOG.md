@@ -23,6 +23,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Keep Kotlin callable identities distinct when independently built DLLs contain same-shaped internal declarations.
 - Read inherited CLR signatures from the selected module even when another DLL has the same type name and method token (#2303).
 - Preserve the selected callable when inline and default payloads move generated helpers across DLLs (#2288).
+- Preserve reified type arguments used only inside a nested lambda (#2312).
 - Keep lifted callable IDs distinct when independently built DLLs contain the same source file and lambda names (#2289).
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
