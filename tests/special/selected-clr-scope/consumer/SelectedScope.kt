@@ -16,7 +16,12 @@ import ScopeCase.increment
 import ScopeCase.authored
 import ScopeCase.readDefault
 import ScopeCase.readPayload
+import ScopeCase.scopeSelection
 import System.Runtime.CompilerServices.IteratorStateMachineAttribute
+
+private fun <T> captureWitness(input: Witness<T>): Any = input
+
+fun readCapturedWitness(input: Witness<*>): Any = captureWitness(input)
 
 class Inherited : Node(), IValue {
     override fun Read(): Int = 42
@@ -73,6 +78,7 @@ fun writeSlot(values: Array<Slot<String>>, value: Slot<String>) { values[0] = va
 
 fun main() {
     val value = forward()
+    check(Factory.MakeParcel().ReadParcel() == "public parcel")
     check(Factory.IsNodeType(Tokens().token()))
     check(Factory.IsNodeAttribute(Tokens::class, "token"))
     check(nodeTypeTest(value) && nodeCast(value) === value)
@@ -80,6 +86,7 @@ fun main() {
     check(castNodes<Node>(nodes) === nodes && castNodes<Node>(arrayOf("other")) == null)
     val witness = Witness<String>()
     check(listOfWitness(witness)[0] === witness)
+    check(readCapturedWitness(witness) === witness)
     val construct = Factory::Make
     check(nodeTypeTest(construct()) && nodeTypeTest(Node()))
     check(Factory.Invoke { it + 1 } == 42)
@@ -110,6 +117,7 @@ fun main() {
     check(fromLibrary.value == "library" && Authored("use").read() == "use")
     check(readDefault() == "default")
     check(readPayload() == 41)
+    check(scopeSelection().select("selected") == "selected")
     check(ScopeCase.Payload("local").value == "local")
     val authoredBase: Authored<String> = AuthoredInherited()
     check(authoredBase.value == "override" && authoredBase.read() == "derived")

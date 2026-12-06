@@ -91,6 +91,10 @@ static partial class ClrMemberResolution
             var rawTarget = refs.RawEnumeratorBaseTarget(new TypeNode.Fqn("ScopedDerived"));
             if (rawTarget.Method.DeclaringType != directRaw.Definition || rawTarget.Owner != directRaw.Owner)
                 throw new InvalidOperationException("The same default cursor body through a constructed base became ambiguous");
+            var inheritedReference = ClrMemberReferences.MemberRefOf(refs, null, rawTarget.Method,
+                MemberRefNode.Kinds.Method, inherited.Definition, []);
+            if (((TypeNode.Fqn)inheritedReference.DeclaringType).Args is not [TypeNode.Fqn { Name: "N.Value", Assembly: "ScopedValueA" }])
+                throw new InvalidOperationException("The reflected inherited MemberRef lost the selected generic argument");
             var comparable = refs.ResolveRefType("System.IComparable", 1);
             var shorthand = refs.MetadataInterfaceOwners(comparable, [new TypeNode.Fqn("object")]).First();
             var explicitCore = refs.MetadataInterfaceOwners(comparable, [new TypeNode.Fqn("System.Object")]).First();

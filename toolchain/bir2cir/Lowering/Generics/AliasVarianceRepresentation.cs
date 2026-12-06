@@ -19,8 +19,17 @@ static class AliasVarianceRepresentation
     internal static bool RequiresErasureFromSource(TypeNode.Fqn application, ReferenceMetadataIndex refs,
         IReadOnlyList<string> sourceVariances, string binding = null, NullableRepresentationFrame sourceFrame = null)
     {
-        if (application.Args is not { Length: > 0 } arguments) return false;
-        if (binding == null && !refs.Aliases.TryGetValue(application.Name, out binding)) return false;
+        if (application.Args is not { Length: > 0 } arguments || application.Assembly != null) return false;
+        if (application.KotlinAssembly != null)
+        {
+            // A bound reference owns the alias and its parameter frame. Local
+            // facts supplied by a caller belong only to an unscoped source use.
+            binding = refs.DescribeSelectedType(application).ClrAlias;
+            sourceVariances = null;
+            sourceFrame = null;
+        }
+        else binding ??= refs.Aliases.GetValueOrDefault(application.Name);
+        if (binding == null) return false;
         // Ordinary values must admit every Kotlin-variant view of the generic declaration.
         // A collapsed native head does not make those values implement its non-generic face.
         sourceVariances = ResolveSourceVariances(application, refs, sourceVariances, ref sourceFrame);
@@ -43,15 +52,17 @@ static class AliasVarianceRepresentation
         parameters != null && (frame == null ? arity == parameters.Count
             : arity == frame.SourceArity || arity == frame.PhysicalArity);
 
-    internal static bool HasSourceVariance(TypeNode.Fqn application, ReferenceMetadataIndex refs) =>
-        OrdinaryParameters(ReferencedVariances(application, refs),
-            refs.NullableTypeFrames.GetValueOrDefault(application.Name))?.Any(variance => variance is "in" or "out") == true;
+    internal static bool HasSourceVariance(TypeNode.Fqn application, ReferenceMetadataIndex refs)
+    {
+        var facts = refs.SourceOwnerParameters(application);
+        return OrdinaryParameters(Variances(facts), facts.Frame)?.Any(variance => variance is "in" or "out") == true;
+    }
 
     static IReadOnlyList<string> Variances(JsonArray parameters) => parameters?.Select(parameter =>
         (parameter as JsonObject)?["variance"]?.GetValue<string>()).ToArray();
 
-    static IReadOnlyList<string> ReferencedVariances(TypeNode.Fqn application, ReferenceMetadataIndex refs) =>
-        refs.OwnerTypeParametersInPhysicalFrame(application.Name)?.Select(parameter => parameter.Variance.OrDefault()).ToArray();
+    static IReadOnlyList<string> Variances(ReferenceMetadataIndex.SourceOwnerParameterFacts facts) =>
+        facts.Rows?.Select(parameter => parameter.Variance.OrDefault()).ToArray();
 
     static IReadOnlyList<string> ResolveSourceVariances(TypeNode.Fqn application, ReferenceMetadataIndex refs,
         IReadOnlyList<string> sourceVariances, ref NullableRepresentationFrame sourceFrame)
@@ -59,8 +70,9 @@ static class AliasVarianceRepresentation
         // Null is absent declaration facts; an explicit empty declaration must not
         // acquire the referenced declaration's parameters or frame.
         if (sourceVariances != null) return sourceVariances;
-        sourceFrame ??= refs.NullableTypeFrames.GetValueOrDefault(application.Name);
-        return ReferencedVariances(application, refs);
+        var facts = refs.SourceOwnerParameters(application);
+        sourceFrame ??= facts.Frame;
+        return Variances(facts);
     }
 
     // Companions describe representations of source arguments, not new CLR
@@ -90,9 +102,9 @@ static class AliasVarianceRepresentation
     internal static TypeNode[] ResultOwnerArguments(TypeNode.Fqn application, ReferenceMetadataIndex refs)
     {
         if (!RequiresErasure(application, refs)) return application.Args;
-        var parameters = OrdinaryParameters(ReferencedVariances(application, refs),
-            refs.NullableTypeFrames.GetValueOrDefault(application.Name));
-        var arguments = SourceArguments(application.Args, refs.NullableTypeFrames.GetValueOrDefault(application.Name));
+        var facts = refs.SourceOwnerParameters(application);
+        var parameters = OrdinaryParameters(Variances(facts), facts.Frame);
+        var arguments = SourceArguments(application.Args, facts.Frame);
         return ProjectVariantArguments(arguments, parameters);
     }
 

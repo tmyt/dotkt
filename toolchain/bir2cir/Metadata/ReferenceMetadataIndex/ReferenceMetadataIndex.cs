@@ -1731,22 +1731,43 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ResolveRefTypeIn(source.Name, source.DeclarationAssembly) ??
         throw new InvalidOperationException($"Selected type '{source.Name}' has no definition in '{source.DeclarationAssembly}'");
 
+    internal readonly record struct SelectedTypeFacts(Type Definition, bool KotlinAbi, string ClrAlias);
+    readonly Dictionary<Type, SelectedTypeFacts> _selectedTypeFacts = new();
+
+    internal SelectedTypeFacts DescribeSelectedType(TypeNode.Fqn owner) => DescribeTypeDef(ResolveSelectedType(owner));
+
+    SelectedTypeFacts DescribeTypeDef(Type definition)
+    {
+        if (!_selectedTypeFacts.TryGetValue(definition, out var facts))
+        {
+            var kotlinAbi = _scopedKotlinTypeShapes.ContainsKey(
+                (definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition)));
+            facts = new(definition, kotlinAbi, kotlinAbi ? SelectedClrTypeAlias(definition) : null);
+            _selectedTypeFacts.Add(definition, facts);
+        }
+        return facts;
+    }
+
     internal Type ResolveNetType(TypeNode.Fqn source) => source.KotlinAssembly != null
         ? null : source.Assembly != null ? ResolveSelectedType(source)
             : ResolveNetType(ReflectedOwnerFqn(source.Name), source.Args?.Length ?? 0);
 
-    internal Type ResolveForeignProjectionType(TypeNode.Fqn source, IReadOnlyList<TypeNode> arguments = null) =>
-        source.Assembly != null ? ResolveSelectedType(source)
-        : source.KotlinAssembly != null && !TryResolveClrOwner(source.Name, out _, out _) ? null
-        : ResolveForeignProjectionType(source.Name, arguments ?? source.Args);
+    internal Type ResolveForeignProjectionType(TypeNode.Fqn source, IReadOnlyList<TypeNode> arguments = null)
+    {
+        if (source.Assembly != null) return ResolveSelectedType(source);
+        arguments ??= source.Args;
+        if (source.KotlinAssembly != null)
+            return DescribeSelectedType(source).ClrAlias is { } alias
+                ? ResolveForeignAliasProjection(source.Name, alias, arguments) : null;
+        return ResolveForeignProjectionType(source.Name, arguments);
+    }
 
     internal bool UsesNativeInterfaceSlots(TypeNode.Fqn owner)
     {
         // Physical lowering puts both native and Kotlin references in Assembly.
         // Classify the selected TypeDef, not its spelling or its CIR scope field.
         return ResolveForeignProjectionType(owner) is { IsInterface: true } definition
-            && !_scopedKotlinTypeShapes.ContainsKey(
-                (definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition)));
+            && !DescribeTypeDef(definition).KotlinAbi;
     }
 
     internal Type ResolveRefType(TypeNode.Fqn source) => source.DeclarationAssembly != null
@@ -1765,19 +1786,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // guessing from namespace or from the lowered spelling.
     public Type ResolveForeignProjectionType(string sourceOwner, IReadOnlyList<TypeNode> arguments)
     {
-        var genericArity = arguments?.Count ?? 0;
         if (TryResolveClrOwner(sourceOwner, out var aliasOwner, out _))
-        {
-            // A collapsed alias head is an operational/declaration face, not a constructed generic owner.
-            // Ordinary variant values may still use opaque storage and their declaration-owned classifier;
-            // this path must not invent a closed native owner from that storage.
-            if (BirTypeLowering.AliasHeadRequiresSourceIdentity(sourceOwner, aliasOwner)
-                && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(
-                    sourceOwner, aliasOwner, arguments, Aliases)) return null;
-            return ResolveNetType(aliasOwner, genericArity);
-        }
+            return ResolveForeignAliasProjection(sourceOwner, aliasOwner, arguments);
         if (HasDotKtOwner(sourceOwner)) return null;
-        return ResolveNetType(ReflectedOwnerFqn(sourceOwner), genericArity);
+        return ResolveNetType(ReflectedOwnerFqn(sourceOwner), arguments?.Count ?? 0);
+    }
+
+    Type ResolveForeignAliasProjection(string source, string target, IReadOnlyList<TypeNode> arguments)
+    {
+        // A collapsed alias head is an operational/declaration face, not a constructed generic owner.
+        // Ordinary variant values may still use opaque storage and their declaration-owned classifier;
+        // this path must not invent a closed native owner from that storage.
+        if (BirTypeLowering.AliasHeadRequiresSourceIdentity(source, target)
+            && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source, target, arguments, Aliases)) return null;
+        return ResolveNetType(target, arguments?.Count ?? 0);
     }
 
     // Resolve one exact public CLR member used through a Kotlin star-projected FOREIGN generic. There is no CLR
@@ -2483,18 +2505,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _existentialPhysicalBySemanticOwner.TryGetValue(
             StripGenericArity(DottedFqn(BareOwnerFqn(semanticOwner))), out physicalOwner);
 
-    internal bool TrySelectedExistentialCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
-    {
-        carrier = null;
-        if (owner.KotlinAssembly is not { } scope) return false;
-        if (!_scopedExistentialCarriers.TryGetValue((scope, owner.Name), out var name))
-            return false;
-        // The association names a generated CLR TypeDef, not another Kotlin
-        // classifier. Some consumers insert it after ordinary type lowering.
-        carrier = new TypeNode.Fqn(name) { Assembly = LinkAssemblyName(scope) };
-        return true;
-    }
-
     internal string SelectedExistentialSemanticOwner(TypeNode.Fqn carrier)
     {
         var definition = ResolveSelectedType(carrier);
@@ -2511,14 +2521,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal bool TryReferenceExistentialCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {
-        if (owner.KotlinAssembly != null) return TrySelectedExistentialCarrier(owner, out carrier);
-        if (owner.Assembly is { } scope)
+        if (owner.DeclarationAssembly is { } scope)
         {
             carrier = null;
             if (ResolveRefTypeIn(owner.Name, scope) is not { } selected) return false;
             scope = selected.Assembly.GetName().Name;
             if (!_scopedExistentialCarriers.TryGetValue((scope, ExactPhysicalMetadataName(selected)), out var physical))
                 return false;
+            // The association names a generated CLR TypeDef, not another
+            // Kotlin classifier. Keep its actual metadata spelling and scope.
             carrier = new TypeNode.Fqn(physical) { Assembly = LinkAssemblyName(scope) };
             return true;
         }
@@ -2527,12 +2538,23 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return carrier != null;
     }
 
-    internal bool IsReferenceExistentialCarrierOf(TypeNode.Fqn owner, TypeNode.Fqn carrier)
+    internal bool IsReferenceExistentialCarrierOf(TypeNode.Fqn owner, TypeNode.Fqn carrier) =>
+        TryReferenceExistentialCarrier(owner, out var expected) && SameCarrierDefinition(expected, carrier);
+
+    internal bool SameCarrierDefinition(TypeNode.Fqn expected, TypeNode.Fqn candidate) =>
+        expected.Args is not { Length: > 0 } && candidate.Args is not { Length: > 0 }
+        && SameNominalTypeDefinition(expected, candidate);
+
+    internal bool SameNominalTypeDefinition(TypeNode.Fqn expected, TypeNode.Fqn candidate)
     {
-        if (!TryReferenceExistentialCarrier(owner, out var expected)) return false;
-        if (expected.DeclarationAssembly == null && carrier.DeclarationAssembly == null)
-            return expected.Name == carrier.Name;
-        return CallerDefinition(expected) is { } definition && definition == CallerDefinition(carrier);
+        var left = expected.DeclarationAssembly;
+        var right = candidate.DeclarationAssembly;
+        if (left == null || right == null)
+            return left == null && right == null && expected.Name == candidate.Name;
+        if (expected.Name == candidate.Name && string.Equals(left, right, StringComparison.OrdinalIgnoreCase)) return true;
+        // Only scoped lookups on both sides may unify a forwarded declaration.
+        // An unscoped name is not proof of the expected TypeDef.
+        return ResolveRefTypeIn(expected.Name, left) is { } definition && definition == ResolveRefTypeIn(candidate.Name, right);
     }
 
     internal bool TryReferenceExistentialDeclaration(TypeNode.Fqn carrier, out TypeNode.Fqn owner)
@@ -5461,7 +5483,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // scopes. In particular an inherited interface need not come from
         // the assembly of the type whose interface list contains it.
         TypeNode.Fqn Edge(Type type) => type == null ? null
-            : ClrDeclarationMatching.PhysicalTypeOf(this, null, type, null, typeArg: true, scoped: true) as TypeNode.Fqn;
+            : ClrDeclarationMatching.PhysicalTypeOf(this, null, type, null, scoped: true) as TypeNode.Fqn;
         if (owner.KotlinAssembly is { } origin)
         {
             if (!_scopedKotlinTypeShapes.TryGetValue((origin, owner.Name), out shape)) return false;
@@ -6199,6 +6221,7 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, int> TypeArity = new(StringComparer.Ordinal);       // ownerFqn -> generic arity
     public readonly Dictionary<string, string[]> TypeParamNames = new(StringComparer.Ordinal); // ownerFqn -> generic param names
     public readonly Dictionary<string, BirTypeParameter[]> TypeParamDeclarations = new(StringComparer.Ordinal); // ownerFqn -> exact typed descriptor rows
+    public readonly Dictionary<string, BirTypeParameter[]> TypeParamDeclarationsByTypeDef = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> NullableFrames = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
     public readonly HashSet<ReferenceMetadataReader.OwnerTypeIdentity> PublicParameterlessConstructibleOwners = new();

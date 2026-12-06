@@ -1,6 +1,18 @@
 package ScopeCase
 
+private interface NativeParcel<T> { fun mark(value: T): Int }
 interface KotlinPeer<A>
+
+interface ScopeSelector<T> {
+    fun <R : T> select(value: R): R
+}
+
+private class TextSelector : ScopeSelector<CharSequence> {
+    override fun <R : CharSequence> select(value: R): R = value
+}
+
+fun scopeSelection(): ScopeSelector<CharSequence> = TextSelector()
+fun eraseSelection(value: ScopeSelector<*>): Any = value
 
 class Payload(val value: Int)
 
