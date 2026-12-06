@@ -443,7 +443,7 @@ static partial class KotlinOverrideSlotBridge
                             semanticSelection ? null : refs.PhysicalConstraintType),
                         selectedSuspend: suspendValues || semanticSelection && impl.Suspend, out selectedClassDeclaration,
                         semanticConstraints: semanticSelection,
-                        selectedDeclarationId: o.DeclarationId))
+                        selectedDeclarationId: o.DeclarationId, physicalValueSignature: phase == Phase.PhysicalBridges))
                     continue;
                 if (phase == Phase.PhysicalBridges
                     && (nativeInterfaceSlot ?? nativeSelection.Method ?? (selectedSpec.Assembly != null && nativeOwner != null
@@ -466,6 +466,7 @@ static partial class KotlinOverrideSlotBridge
                         spec.Name, member, null, methodArity, implementationSignature, supArgs,
                         MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: true, out suspendDeclaration, semanticConstraints: false, selectedDeclarationId: null))
                         continue;
+                    if (!suspendDeclaration.IsOverridable) continue;
                     // The hot MethodDef states the completion type. Retain the logical result
                     // when it already has that representation (notably nullable Unit).
                     slotRet0 = suspendDeclaration.Return;
@@ -491,7 +492,8 @@ static partial class KotlinOverrideSlotBridge
                             MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: false,
                             out declaration,
                             semanticConstraints: false, selectedDeclarationId: o.PhysicalDeclarationId
-                                ?? o.DeclarationId)) continue;
+                                ?? o.DeclarationId, physicalValueSignature: true)) continue;
+                    if (!declaration.IsOverridable) continue;
                     slotRet0 = declaration.PhysicalReturn;
                     slotParams0 = declaration.PhysicalParameters;
                     selectedPhysicalMember = declaration.PhysicalMember;

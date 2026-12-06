@@ -6,15 +6,22 @@ import ScopeCase.IValue
 import ScopeCase.IBound
 import ScopeCase.IConstrained
 import ScopeCase.ISelectedDefault
+import ScopeCase.ISource
 import ScopeCase.Node
 import ScopeCase.NodeSource
 import ScopeCase.Slot
 import ScopeCase.Transform
+import ScopeCase.Witness
 import ScopeCase.increment
 import ScopeCase.authored
 import ScopeCase.readDefault
 import ScopeCase.readPayload
+import ScopeCase.scopeSelection
 import System.Runtime.CompilerServices.IteratorStateMachineAttribute
+
+private fun <T> captureWitness(input: Witness<T>): Any = input
+
+fun readCapturedWitness(input: Witness<*>): Any = captureWitness(input)
 
 class Inherited : Node(), IValue {
     override fun Read(): Int = 42
@@ -32,6 +39,11 @@ class DefaultWithCollision : ISelectedDefault {
 }
 
 class GenericInherited : Slot<String>()
+
+interface VarianceRelay<out T> : ISource<T>
+fun <T : ISource<String>> keepNativeSource(value: T): T = value
+fun <T : Witness<String>> listOfWitness(value: T): System.Collections.Generic.List<T> =
+    System.Collections.Generic.List<T>().apply { Add(value) }
 
 class Source : NodeSource() {
     override val Current: Node get() = Node()
@@ -54,15 +66,27 @@ class Tokens {
 
 fun nodeTypeTest(value: Any): Boolean = value is Node
 fun nodeCast(value: Any): Any? = value as? Node
+@Suppress("UNCHECKED_CAST")
+fun <T : Node> castNodes(value: Any): Array<T>? = value as? Array<T>
 fun forward(): Node = Factory.Make()
 fun star(value: Slot<*>): Any = value
 fun starTest(value: Any): Boolean = value is Slot<*>
+fun <S : Slot<*>> constrainedTag(value: S): String = value.ReadTag()
+fun <S : Slot<*>> constrainedProperty(value: S): String = value.Tag
+fun readSlot(values: Array<Slot<String>>): Slot<String> = values[0]
+fun writeSlot(values: Array<Slot<String>>, value: Slot<String>) { values[0] = value }
 
 fun main() {
     val value = forward()
+    check(Factory.MakeParcel().ReadParcel() == "public parcel")
     check(Factory.IsNodeType(Tokens().token()))
     check(Factory.IsNodeAttribute(Tokens::class, "token"))
     check(nodeTypeTest(value) && nodeCast(value) === value)
+    val nodes = arrayOf(value)
+    check(castNodes<Node>(nodes) === nodes && castNodes<Node>(arrayOf("other")) == null)
+    val witness = Witness<String>()
+    check(listOfWitness(witness)[0] === witness)
+    check(readCapturedWitness(witness) === witness)
     val construct = Factory::Make
     check(nodeTypeTest(construct()) && nodeTypeTest(Node()))
     check(Factory.Invoke { it + 1 } == 42)
@@ -81,14 +105,22 @@ fun main() {
     val generic: Slot<String> = GenericInherited()
     check(star(generic) === generic)
     check(starTest(generic) && !starTest("other"))
+    check(constrainedTag(generic) == "public slot" && constrainedProperty(generic) == "public property")
+    val slots = arrayOf(generic)
+    check(readSlot(slots) === generic)
+    val replacement = Slot<String>()
+    writeSlot(slots, replacement)
+    check(readSlot(slots) === replacement)
     check(increment(41) == 42)
     check(increment("abc") == 3)
     val fromLibrary = authored()
     check(fromLibrary.value == "library" && Authored("use").read() == "use")
     check(readDefault() == "default")
     check(readPayload() == 41)
+    check(scopeSelection().select("selected") == "selected")
     check(ScopeCase.Payload("local").value == "local")
     val authoredBase: Authored<String> = AuthoredInherited()
     check(authoredBase.value == "override" && authoredBase.read() == "derived")
     check((fromLibrary as Any) is Authored<*>)
+    checkNativeTag()
 }

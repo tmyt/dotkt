@@ -1,6 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -66,6 +72,167 @@ static partial class InheritedMemberOwnerBinding
             || ProjectUseOwner(new TypeNode.Fqn("probe.Contract"), new TypeNode.Fqn("probe.Inner", new TypeNode[] { text, variable }),
                 false, false, null, shape, references, true) != new TypeNode.Fqn("probe.Contract", new TypeNode[] { text }))
             throw new InvalidOperationException("Source owner projection guessed an ambiguous owner or permuted own-first source arguments");
+        ScopedInheritedOwnerSelfTest();
         Console.WriteLine("[source owner projection] self-test OK (flat module, unique hierarchy, own-first frames, exact slots, no late binding)");
+    }
+
+    static void ScopedInheritedOwnerSelfTest()
+    {
+        const string name = "Scoped.Contract`1";
+        const string baseName = "Scoped.Base";
+        const string genericBaseName = "Scoped.GenericBase`1";
+        const string left = "InheritedOwnerLeft", right = "InheritedOwnerRight";
+        const string facade = "InheritedOwnerFacade", forwardedName = "Scoped.Forwarded`1";
+        var directory = Directory.CreateTempSubdirectory("dotkt-inherited-owner-");
+        try
+        {
+            using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location, Emit(left), Emit(right), Forwarder()]);
+            var tv = new TypeNode.Tv("type", 0);
+            var argument = new TypeNode.Fqn("System.String");
+            var array = new TypeNode.Array(tv, Rank: 2, SzArray: false);
+            var selected = new TypeNode.Fqn(name, [array]) { Assembly = right };
+            var other = new TypeNode.Fqn(name, [array]) { Assembly = left };
+            var receiver = new TypeNode.Fqn("Scoped.Consumer", [argument]);
+            var inherited = new TypeNode.Fqn(typeof(IEnumerable<>).FullName) {
+                Assembly = typeof(IEnumerable<>).Assembly.GetName().Name,
+            };
+            var shapes = new Dictionary<string, TypeShape>(StringComparer.Ordinal) {
+                [receiver.Name] = new() { Name = receiver.Name, TypeParamCount = 1, Interfaces = [other, selected] },
+            };
+            foreach (var sourceFrames in new[] { true, false })
+            {
+                if (ProjectUseOwner(new TypeNode.Fqn(name), receiver, false, false, null, shapes, refs, sourceFrames) != null)
+                    throw new InvalidOperationException("Inherited owner projection merged two distinct scoped TypeDefs");
+                var projected = ProjectUseOwner(selected, receiver, false, false, null, shapes, refs, sourceFrames);
+                if (projected?.Assembly != right
+                    || projected.Args?.Single() is not TypeNode.Array { Rank: 2, SzArray: false } applied
+                    || applied.Elem != argument)
+                    throw new InvalidOperationException("Inherited owner projection lost the selected TypeDef or the rank of its array argument");
+                // Walk real PE hierarchy rows too: the same intermediate name
+                // closes the common inherited TypeDef over a different shape.
+                foreach (var (scope, expected) in new (string, TypeNode)[] {
+                    (left, new TypeNode.Array(argument, Rank: 2, SzArray: false)), (right, argument),
+                })
+                {
+                    var intermediate = new TypeNode.Fqn(name, [argument]) { Assembly = scope };
+                    var parent = ProjectUseOwner(inherited, intermediate, false, false, null, shapes, refs, sourceFrames);
+                    if (parent?.Args?.Single() != expected || refs.CallerDefinition(parent) != refs.CallerDefinition(inherited))
+                        throw new InvalidOperationException($"Inherited owner projection borrowed a TypeSpec from a namesake instead of {scope}");
+                }
+            }
+            var baseType = new TypeNode.Fqn(baseName) { Assembly = right };
+            var derived = new TypeNode.Fqn("Scoped.Derived");
+            var call = new BirCallInstance { OwnerType = derived, Method = "Read", Recv = new BirLocal { Name = "value", Sty = derived },
+                Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = new TypeNode.Fqn("System.Int32") };
+            var direct = call with { OwnerType = baseType };
+            var genericOwner = new TypeNode.Fqn(genericBaseName, [argument]) { Assembly = right };
+            var genericArgument = new TypeNode.Tv("method", 0);
+            var generic = new BirCallInstance { OwnerType = genericOwner, Method = "Pick",
+                Recv = new BirLocal { Name = "generic", Sty = genericOwner },
+                Args = new IBirExpression[] { new BirLocal { Name = "x" }, new BirLocal { Name = "y" } },
+                TypeArgs = new TypeNode[] { argument }, Sig = new TypeNode[] { argument, genericArgument }, Ret = genericArgument };
+            var objectType = new TypeNode.Fqn("System.Object");
+            var exactOwner = new TypeNode.Fqn(name, [objectType]) { Assembly = right };
+            var selectedReference = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
+                right, exactOwner with { Assembly = null }, "Get", 0, tv, MemberRefNode.Instance, []));
+            var exact = new BirNativeInstance { Type = exactOwner, Method = "Get", Dispatch = "callvirt", MemberRef = selectedReference,
+                Recv = new BirLocal { Name = "value", Sty = derived }, Ret = objectType };
+            var root = new BirFileDeclaration { FileClass = "Scoped.Probe", Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Name = derived.Name, Kind = "class", Base = baseType, Methods = Array.Empty<BirFunctionDeclaration>(),
+                    Interfaces = new TypeNode[] { new TypeNode.Fqn(name, [argument]) { Assembly = right } } },
+            }, Methods = new[] { new BirFunctionDeclaration { Name = "test", Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = direct },
+                new BirExpressionStatement { Expr = generic }, new BirExpressionStatement { Expr = exact },
+            } } } };
+            ApplyAll([root], refs);
+            var failures = new List<string>();
+            if (call.OwnerType.Value != baseType || !direct.Virtual.OrDefault() || !call.Virtual.OrDefault())
+                failures.Add($"selected inherited method: owner={call.OwnerType.Value}, direct virtual={direct.Virtual.OrDefault()}, inherited virtual={call.Virtual.OrDefault()}");
+            if (!generic.Virtual.OrDefault()) failures.Add("constructed owner's virtual generic method");
+            if (exact.Type.Value != exactOwner || exact.MemberRef.Value != selectedReference || exact.Ret.Value != objectType)
+                failures.Add("rebound an exact covariant native parent application");
+            if (refs.DeclaresVirtualInstanceMember(new TypeNode.Fqn(baseName), "ReadUnique", 0, [], 0, []))
+                failures.Add("ambiguous owner borrowed a namesake's unique method");
+            var local = new Dictionary<string, TypeShape>(StringComparer.Ordinal) {
+                [name] = new() { Name = name, Kind = "class", TypeParamCount = 1 },
+            };
+            if (IsInterface(new TypeNode.Fqn(name, [argument]), local, refs)) failures.Add("reference interface reclassified a local class");
+            var forwarded = new TypeNode.Fqn(forwardedName, [argument]) { Assembly = facade };
+            shapes[receiver.Name].Interfaces = [forwarded, forwarded with { Assembly = left, Classifier = new("Scoped", [], "Forwarded") }];
+            var byName = ProjectUseOwner(new TypeNode.Fqn(forwardedName), receiver, false, false, null, shapes, refs, sourceFrames: true);
+            if (byName?.Args?.Single() != argument || refs.CallerDefinition(byName) != refs.CallerDefinition(forwarded))
+                failures.Add("a facade and its defining TypeDef made one inherited application ambiguous");
+            if (!refs.TryReferenceTypeShape(new TypeNode.Fqn("kotlin.String") { Assembly = right }, out _, out var kind,
+                    out _, out _) || kind != "class") failures.Add("Kotlin alias blocked a scoped native CLR type");
+            if (failures.Count != 0) throw new InvalidOperationException("Scoped inheritance: " + string.Join("; ", failures));
+
+            string Emit(string scope)
+            {
+                var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
+                var module = assembly.DefineDynamicModule(scope);
+                var definition = module.DefineType(name,
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                var contractArgument = definition.DefineGenericParameters("T")[0];
+                contractArgument.SetGenericParameterAttributes(GenericParameterAttributes.Covariant);
+                definition.AddInterfaceImplementation(typeof(IEnumerable<>).MakeGenericType(
+                    scope == left ? contractArgument.MakeArrayType(2) : contractArgument));
+                definition.DefineMethod("Get", MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Abstract,
+                    contractArgument, Type.EmptyTypes);
+                definition.CreateType();
+                var parent = module.DefineType(baseName, TypeAttributes.Public);
+                var method = parent.DefineMethod("Read", MethodAttributes.Public | (scope == right ? MethodAttributes.Virtual : 0),
+                    typeof(int), Type.EmptyTypes);
+                var body = method.GetILGenerator();
+                body.Emit(OpCodes.Ldc_I4_0);
+                body.Emit(OpCodes.Ret);
+                if (scope == right)
+                {
+                    var unique = parent.DefineMethod("ReadUnique", MethodAttributes.Public | MethodAttributes.Virtual,
+                        typeof(int), Type.EmptyTypes).GetILGenerator();
+                    unique.Emit(OpCodes.Ldc_I4_0);
+                    unique.Emit(OpCodes.Ret);
+                }
+                parent.CreateType();
+                var genericParent = module.DefineType(genericBaseName, TypeAttributes.Public);
+                var ownerSlot = genericParent.DefineGenericParameters("T")[0];
+                var pick = genericParent.DefineMethod("Pick", MethodAttributes.Public | MethodAttributes.Virtual);
+                var methodSlot = pick.DefineGenericParameters("U")[0];
+                pick.SetReturnType(methodSlot);
+                pick.SetParameters(ownerSlot, methodSlot);
+                pick.GetILGenerator().Emit(OpCodes.Ldarg_2);
+                pick.GetILGenerator().Emit(OpCodes.Ret);
+                genericParent.CreateType();
+                if (scope == left)
+                {
+                    var forwardTarget = module.DefineType(forwardedName, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                    forwardTarget.DefineGenericParameters("T");
+                    forwardTarget.CreateType();
+                }
+                else module.DefineType("kotlin.String", TypeAttributes.Public).CreateType();
+                var path = Path.Combine(directory.FullName, scope + ".dll");
+                assembly.Save(path);
+                return path;
+            }
+
+            string Forwarder()
+            {
+                var metadata = new MetadataBuilder();
+                var file = facade + ".dll";
+                metadata.AddModule(0, metadata.GetOrAddString(file), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
+                metadata.AddAssembly(metadata.GetOrAddString(facade), new Version(0, 0, 0, 0), default, default, default, AssemblyHashAlgorithm.None);
+                metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"),
+                    default, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+                var target = metadata.AddAssemblyReference(metadata.GetOrAddString(left), new Version(0, 0, 0, 0), default, default, default, default);
+                metadata.AddExportedType(TypeAttributes.Public | (TypeAttributes)0x00200000,
+                    metadata.GetOrAddString("Scoped"), metadata.GetOrAddString("Forwarded`1"), target, 0);
+                var image = new BlobBuilder();
+                new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
+                    new MetadataRootBuilder(metadata), new BlobBuilder()).Serialize(image);
+                var path = Path.Combine(directory.FullName, file);
+                File.WriteAllBytes(path, image.ToArray());
+                return path;
+            }
+        }
+        finally { directory.Delete(recursive: true); }
     }
 }

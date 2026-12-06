@@ -186,11 +186,12 @@ static partial class CovariantInterfaceReturnBridge
                 if (!refs.TrySelectedOverrideDeclarationByShape(semanticOwner.Name, sourceMember, accessor, arity,
                         parameters, ownerArguments, KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                             implementation.TypeParams.OrDefault(), ownArguments, refs.PhysicalConstraintType),
-                        suspend, out var declaration, semanticConstraints: false, selectedDeclarationId: null)) continue;
+                        suspend, out var declaration, semanticConstraints: false, selectedDeclarationId: null,
+                        physicalValueSignature: true)) continue;
                 // A projected Kotlin interface can expose a nonvirtual
                 // facade over its actual virtual entry. A MethodImpl cannot
                 // target that facade; the projected callable owns the slot.
-                if (!declaration.IsVirtual) continue;
+                if (!declaration.IsOverridable) continue;
                 var declarationParameters = declaration.TypeParams;
                 var slotParameters = declaration.PhysicalParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, physicalArguments)).ToArray();
                 var declaredReturn = declaration.PhysicalReturn;
@@ -229,7 +230,8 @@ static partial class CovariantInterfaceReturnBridge
                             out slotParameters, out slotReturn)) continue;
                     var referenceReturn = SupertypeGraph.SubstOwnerTvs(declaration.PhysicalReturn, physicalArguments);
                     if (!BirTypeLowering.SamePhysicalSlotType(referenceReturn, slotReturn, refs.Aliases, isValue,
-                            refs.PhysicalTypeNames, returnPosition: true, nullableFrames: refs.NullableTypeFrames)) continue;
+                            refs.PhysicalTypeNames, returnPosition: true, nullableFrames: refs.NullableTypeFrames,
+                            slotOwners: refs)) continue;
                 }
                 if (slotParameters.Any(type => type == null) || slotReturn == null
                     || !ParametersPhysicallyEqual(SourceParameterTypes(implementation), slotParameters, ownArguments, refs, isValue)) continue;
@@ -240,7 +242,7 @@ static partial class CovariantInterfaceReturnBridge
                     : implementationReturnOriginal, ownArguments);
                 if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn, implementationReturn,
                         refs.Aliases, isValue, refs.PhysicalTypeNames, returnPosition: true,
-                        nullableFrames: refs.NullableTypeFrames, leftReturnsValue: returnsValue)
+                        nullableFrames: refs.NullableTypeFrames, leftReturnsValue: returnsValue, slotOwners: refs)
                     || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
                 TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue,
                     refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames);

@@ -47,6 +47,23 @@ fun <T> genericClosureCapLocalFn(x: T): T {
     return inner()
 }
 
+private fun <T> localCallableResult(): Int = 41
+private fun <T> localCallableFrames(): Pair<() -> Int, () -> (() -> Int)> {
+    fun local(): Int = localCallableResult<T>()
+    fun forwarded(n: Int): Int = if (n == 0) local() else 1 + forwarded(n - 1)
+    fun selected(): Int = forwarded(2)
+    return ({ local() }) to ({ ::selected })
+}
+
+private fun <A, B> localCallablePairResult(): Int = 42
+private fun <T> localCallableNestedFrames(): () -> Int {
+    fun <U> middle(): () -> Int {
+        fun leaf(): Int = localCallablePairResult<T, U>()
+        return { leaf() }
+    }
+    return middle<Long>()
+}
+
 // ---- il-genhof : generic fn iterating List<T> applying a (T)->Unit lambda (TypeBuilderInstantiation.GetMethod) ----
 fun <T> genericHigherOrderEach(xs: List<T>, f: (T) -> Unit) { for (x in xs) f(x) }
 
@@ -202,6 +219,10 @@ class LambdaTests {
         log.add("ret:" + genericClosureCapRet(5))           // ret:5
         log.add("lf:" + genericClosureCapLocalFn(6))        // lf:6
         assertEquals("1|fn:2|3|4|ret:5|lf:6", log.joinToString("|"))
+        val (direct, reference) = localCallableFrames<String>()
+        assertEquals(41, direct())
+        assertEquals(43, reference()())
+        assertEquals(42, localCallableNestedFrames<String>()())
     }
 
     @TestAttribute

@@ -160,15 +160,15 @@ static partial class FBoundStarProjectionErasure
                     || parent.Owner.OrDefault() is not TypeNode.Fqn baseType
                     || parent.TypeParams.OrEmpty().Length == 0) return;
                 var id = parent.DeclarationId.OrDefault();
-                var kotlinParent = values.OwnsValueSlots(baseType.Name);
-                if (kotlinParent && id == null || values.IsBindingAlias(baseType.Name)) return;
+                var kotlinParent = values.OwnsValueSlots(baseType);
+                if (kotlinParent && id == null || values.IsBindingAlias(baseType)) return;
                 System.Type[] nativeRows = null;
                 var parentKey = parent.NativeMethodKey.OrDefault();
                 foreach (var edge in fact.Overrides.OrEmpty())
                 {
                     if (edge.NativeMethodKey.OrDefault() is not string key ||
-                        edge.Owner.OrDefault() is not TypeNode.Fqn slot || values.IsBindingAlias(slot.Name) ||
-                        values.OwnsValueSlots(slot.Name) || !references.IsInterfaceType(slot)) continue;
+                        edge.Owner.OrDefault() is not TypeNode.Fqn slot || values.IsBindingAlias(slot) ||
+                        values.OwnsValueSlots(slot) || !references.IsInterfaceType(slot)) continue;
                     var required = ClrDeclarationMatching.GenericRowsForNativeKey(references,
                         ClrMemberResolution.ResolveOwnerType(slot, references), edge.Member.Value, key);
                     if (!kotlinParent && parentKey != null)
@@ -220,7 +220,7 @@ static partial class FBoundStarProjectionErasure
                 foreach (var edge in method.Overrides.OrEmpty())
                 {
                     if (edge.Owner.OrDefault() is not TypeNode.Fqn selectedOwner
-                        || values.IsBindingAlias(selectedOwner.Name) || values.OwnsValueSlots(selectedOwner.Name)) continue;
+                        || values.IsBindingAlias(selectedOwner) || values.OwnsValueSlots(selectedOwner)) continue;
                     var selected = ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(null, selectedOwner,
                         edge.Member.OrDefault(), parameters.Length, true,
                         method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray(), references,

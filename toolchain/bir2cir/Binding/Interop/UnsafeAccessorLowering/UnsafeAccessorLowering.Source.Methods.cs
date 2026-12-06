@@ -42,12 +42,12 @@ static partial class UnsafeAccessorLowering
         if (edge.ExactBridge) return node;
         DropSourceMemberFacts(node);
         // Selected native owner is authoritative even after a value-view cast.
-        var selectedOwner = node switch {
-            BirCallInstance c => c.MemberRef.OrDefault()?.DeclaringType.OrDefault(),
-            BirCallStatic c => c.MemberRef.OrDefault()?.DeclaringType.OrDefault(),
-            BirConstrainedCall c => c.MemberRef.OrDefault()?.DeclaringType.OrDefault(),
+        var selectedOwner = ClrMemberResolution.ExactDeclaringOwner(node switch {
+            BirCallInstance c => c.MemberRef.OrDefault(),
+            BirCallStatic c => c.MemberRef.OrDefault(),
+            BirConstrainedCall c => c.MemberRef.OrDefault(),
             _ => null,
-        };
+        });
         if (selectedOwner != null)
         {
             if (node is BirCallInstance instance) instance.OwnerType = CopySourceType(selectedOwner);
@@ -64,7 +64,7 @@ static partial class UnsafeAccessorLowering
         if (edge.Owner is not TypeNode.Fqn owner || edge.Method == null) return node;
         KotlinPropertyAccessors.TryCallIdentity(edge.PropertyName, edge.PropertyKind, edge.Method, edge.Prop,
             out var propertyName, out var propertyKind);
-        context.Hosts.TryGetValue(owner.Name, out var targetHost);
+        var targetHost = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (targetHost != null && SourcePrivateAccess(caller.Name, targetHost.Name, context.Hosts)) return node;
         var signature = edge.Signature;
         var arity = edge.TypeArgs.OrEmpty().Length;
@@ -104,6 +104,7 @@ static partial class UnsafeAccessorLowering
             var method = ClrDeclarationMatching.MethodForNativeKey(refs, open, targetName, arity, !edge.Static, nativeKey);
             var physical = ClrMemberResolution.MemberRefOf(null, refs, method, "method", open, owner.Args);
             keyedReference = BirMemberReference.FromPhysical(physical);
+            owner = ClrMemberResolution.ExactDeclaringOwner(physical);
             referenced = new(method.Name, physical.ParameterTypes, physical.ReturnType,
                 ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity).OrDefault(), null, method.IsPublic);
         }
@@ -118,7 +119,7 @@ static partial class UnsafeAccessorLowering
             ?? throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{targetName}' has an untyped parameter")).ToArray();
         if (context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             edge.Static, scope, signature.Append(declaredReturn))) return node;
-        var key = $"{caller.Name}|method|{owner.Name}|{targetName}|{edge.Static}|{arity}|"
+        var key = $"{caller.Name}|method|{owner.DeclarationAssembly}|{owner.Name}|{targetName}|{edge.Static}|{arity}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(declaredReturn) + "|declaration:" + id;
         var definition = EnsureSourceAccessor(caller, context, key, targetName, edge.Static ? 2 : 1, owner,
             SourceOwnerParameters(targetHost, edge.OwnerParameters, owner, context.References),

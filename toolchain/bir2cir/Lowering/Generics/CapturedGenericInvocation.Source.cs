@@ -470,11 +470,13 @@ static partial class CapturedGenericInvocation
                 var index = entry.Argument.Value;
                 if (CaptureOwner(SignatureValueTypes.Of(witnesses[index].Construction)) is not { Args: { } parts } owner)
                     throw new InvalidOperationException("Captured argument has no declaration-owned construction witness");
-                var localOwner = definitions.GetValueOrDefault(owner.Name);
-                var head = new TypeNode.Fqn(localOwner != null ? owner.Name : PhysicalName(owner, refs));
+                var localOwner = owner.DeclarationAssembly == null ? definitions.GetValueOrDefault(owner.Name) : null;
+                var head = owner.DeclarationAssembly is { } scope
+                    ? new TypeNode.Fqn(owner.Name) { Assembly = refs.LinkAssemblyName(scope) }
+                    : new TypeNode.Fqn(localOwner != null ? owner.Name : PhysicalName(owner, refs));
                 var ownerFrame = localOwner != null
                     ? NullableRepresentationViews.TypeFacts((BirGraphValue)localOwner.Type)?.NullableFrame
-                    : refs.NullableTypeFrames.GetValueOrDefault(owner.Name);
+                    : refs.CapturedWitnessOwnerFrame(owner);
                 foreach (var position in entry.OwnerPositions.Value)
                 {
                     // Other occurrences of this method variable need not be invariant.
