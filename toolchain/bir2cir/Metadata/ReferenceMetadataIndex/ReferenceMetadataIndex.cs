@@ -2722,9 +2722,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Single(method => method.MetadataToken == declaration.MetadataToken);
     }
 
-    internal TypeNode.Fqn SelectedReferenceMemberOwner(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference is { } source
-            ? new TypeNode.Fqn(source.MetadataName) { KotlinAssembly = source.AssemblyName } : null;
+    internal TypeNode.Fqn SelectedReferenceMemberOwner(string id)
+    {
+        if (id == null || !_declarationById.TryGetValue(id, out var binding)) return null;
+        // The scanned MethodDef supplies its TypeDef. Its semantic owner name
+        // is not a second link authority for the selected declaration.
+        var source = binding.DeclaringReference;
+        return new TypeNode.Fqn(source.MetadataName) { KotlinAssembly = source.AssemblyName };
+    }
 
     Type ResolveDeclarationOwner(MemberBinding declaration)
     {

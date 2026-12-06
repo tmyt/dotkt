@@ -22,13 +22,8 @@ static partial class NullableRepresentationMaterialization
                 BirGraphNode => node.DeclarationIdentityFact.OrDefault(),
                 _ => null,
             };
-            if (referencedDeclaration is string id && references != null)
-            {
-                if (references.NullableMethodFrame(id) is { } frame) importedMethods[id] = frame;
-                if (references.SelectedReferenceMemberOwner(id) == null
-                    && references.TryDeclarationIdentity(id, out _, out var owner, out _, out _) && !importedTypes.ContainsKey(owner))
-                    importedTypes[owner] = new(references.OwnerArity(owner), Array.Empty<int>());
-            }
+            if (referencedDeclaration is string id && references?.NullableMethodFrame(id) is { } frame)
+                importedMethods[id] = frame;
             node.VisitChildren(FindCalls);
         }
         foreach (var root in roots) FindCalls(root);
@@ -87,9 +82,8 @@ static partial class NullableRepresentationMaterialization
             foreach (var method in owner.Methods.Where(method => method.IsLocal))
                 locals.Add(method.Declaration, Mapping(owner.Frame, method.Frame, owner.Declaration is BirFileDeclaration ? null : owner.View.Name));
         foreach (var (id, frame) in importedMethods)
-            if (!declarations.ContainsKey(id) && references.TryDeclarationIdentity(id, out _, out var owner, out _, out _))
+            if (!declarations.ContainsKey(id) && references?.SelectedReferenceMemberOwner(id) is { } selectedOwner)
             {
-                var selectedOwner = references.SelectedReferenceMemberOwner(id) ?? new TypeNode.Fqn(owner);
                 var ownerFrame = Lookup(selectedOwner) ?? references.SelectedOrdinaryOwnerFrame(selectedOwner) ?? empty;
                 declarations[id] = SelectedMapping(selectedOwner, ownerFrame, frame);
             }
@@ -113,10 +107,9 @@ static partial class NullableRepresentationMaterialization
             if (use.DeclarationIdentityFact.OrDefault() is string id && declarations.TryGetValue(id, out var selected))
                 return ownerType is TypeNode.Fqn descriptor && Lookup(descriptor) is { } frame
                     ? SelectedMapping(descriptor, frame, selected.MethodFrame) : selected;
-            if (use.DeclarationIdentityFact.OrDefault() is string referencedId && references != null
-                && references.TryDeclarationIdentity(referencedId, out _, out var referencedOwner, out _, out _))
+            if (use.DeclarationIdentityFact.OrDefault() is string referencedId
+                && references?.SelectedReferenceMemberOwner(referencedId) is { } target)
             {
-                var target = references.SelectedReferenceMemberOwner(referencedId) ?? new TypeNode.Fqn(referencedOwner);
                 var targetFrame = Lookup(target) ?? references.SelectedOrdinaryOwnerFrame(target);
                 return SelectedMapping(target, targetFrame, references.NullableMethodFrame(referencedId));
             }
