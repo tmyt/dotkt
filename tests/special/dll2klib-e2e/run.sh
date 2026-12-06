@@ -217,7 +217,8 @@ printf '%s\n%s\n' "$PROBE_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
 if catalog_remove="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp" 2>&1)"; then
 	die "dll2klib accepted Probe without its referenced Probe.Contracts assembly"
 fi
-grep -q "public-type catalog cannot resolve 'Probe.Contracts.IExternalDefaultSlot'" <<<"$catalog_remove" \
+# Either of these real supertype edges can be discovered first.
+grep -Eq "public-type catalog cannot resolve 'Probe\.Contracts\.(IExternalDefaultSlot|IIndependentFace)' from assembly 'Probe\.Contracts'" <<<"$catalog_remove" \
 	|| die "incomplete reference-catalog rejection did not identify the unresolved public supertype"
 printf '%s\n%s\n%s\n' "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
 catalog_restore="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"

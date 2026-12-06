@@ -440,6 +440,13 @@ trails omitted arguments.
 
 ### Synthesized Kotlin surface
 
+Public CLR interface edges are kept independently of their short names. The
+projection can omit a redundant non-generic compatibility face of the core
+collection protocol when it also exposes the corresponding generic face.
+Both faces must resolve to the actual core-library type definitions. CLR
+interface slots and explicit implementations are still read from the full
+metadata graph.
+
 Some CLR protocols have direct Kotlin language equivalents and are projected
 as additional metadata-only declarations:
 
