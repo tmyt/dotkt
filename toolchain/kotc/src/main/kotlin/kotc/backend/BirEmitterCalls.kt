@@ -1761,13 +1761,13 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		// method on the file class — reading/writing the raw field would SKIP it (a silent cross-module miscompile).
 		// (body==null = external declaration.)
 		(callee.correspondingPropertySymbol?.owner)?.let { p ->
-			val externalPropertyOwner = clrExternalOwner(p)
+			val externalPropertyOwner = clrExternalOwnerType(p)
 			if (declaringClass == null) externalPropertyOwner?.let { fileClass ->
 				val companionReceiver = companionReceiverCallType(p, call)
 				val setter = callee === p.setter
 				// Operand types belong to the caller; only the selected accessor defines its signature.
 				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null) =
-					BirCallStatic(ownerType = TypeNode.Fqn(fileClass), method = p.name.asString(),
+					BirCallStatic(ownerType = fileClass, method = p.name.asString(),
 						prop = if (setter) "set" else "get", sig = overloadSignature(callee), typeArgs = typeArguments(call),
 						ret = result, args = operands.map { expr(it) }, companionReceiver = companion)
 				// A projected companion extension has no runtime receiver. Keep its Kotlin source identity in BIR;
@@ -1784,8 +1784,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					} else positional
 					if (isClrField(p)) {
 						return if (setter)
-							BirStaticFieldSet(TypeNode.Fqn(fileClass), p.name.asString(), expr(values.first()), companionReceiver = companionReceiver)
-						else BirStaticFieldGet(TypeNode.Fqn(fileClass), p.name.asString(), companionReceiver = companionReceiver)
+							BirStaticFieldSet(fileClass, p.name.asString(), expr(values.first()), companionReceiver = companionReceiver)
+						else BirStaticFieldGet(fileClass, p.name.asString(), companionReceiver = companionReceiver)
 					}
 					val ret = if (setter) TypeNode.Fqn("kotlin.Unit") else birType(callee.returnType)
 					return accessor(values, ret, companionReceiver)
@@ -1801,11 +1801,11 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					if (setter) {
 						return if (methodSurface || !hasDefaultSetter(p))
 							accessor(regularArgs(call), TypeNode.Fqn("kotlin.Unit"))
-						else kotc.bir.BirStaticFieldSet(ownerType = TypeNode.Fqn(fileClass), name = p.name.asString(), value = expr(regularArgs(call).first()))
+						else kotc.bir.BirStaticFieldSet(ownerType = fileClass, name = p.name.asString(), value = expr(regularArgs(call).first()))
 					}
 					return if (methodSurface || !hasDefaultGetter(p))
 						accessor(emptyList(), birType(callee.returnType))
-					else kotc.bir.BirStaticFieldGet(ownerType = TypeNode.Fqn(fileClass), name = p.name.asString())
+					else kotc.bir.BirStaticFieldGet(ownerType = fileClass, name = p.name.asString())
 				}
 				val recv = extensionReceiver(call)
 				// A2 (#61 / step 3): a top-level extension property accessor is a static method receiving `__self`

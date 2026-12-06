@@ -4947,7 +4947,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 property.Name = names.String(companion.Name);
             }
-            property.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+            property.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             property.Flags |= 1;
             package.Property.Add(property);
         }
@@ -5048,7 +5048,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (!IsPublicOrProtected(method.Attributes)) continue;
             if (PluginSourceProperty(accessors.Getter, accessors.Setter, names) is { } sourceProperty)
             {
-                sourceProperty.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+                sourceProperty.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
                 package.Property.Add(sourceProperty);
                 if (sourceProperty.ReceiverType == null && sourceProperty.ContextParameter.Count == 0)
                     propertyNames.Add(KotlinPropertySourceName(property, accessors));
@@ -5104,7 +5104,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var setterIdentity = accessors.Setter.IsNil
                 ? null
                 : KotlinDeclarationIdentityCarrier(accessors.Setter)?.Id;
-            projected.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+            projected.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (getterIdentity is not null || setterIdentity is not null)
                 projected.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
                     names, getterIdentity ?? "", setterIdentity ?? ""));
@@ -5142,7 +5142,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 projected.Flags |= (1 << 11) | (1 << 13); // IS_CONST + HAS_CONSTANT
                 projected.CompileTimeValue = constant;
             }
-            projected.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+            projected.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (hasCustomAccessors)
                 ApplyAccessorFlags(projected, custom.Handles);
             else
@@ -5786,6 +5786,14 @@ internal sealed partial class AssemblyScanner : IDisposable
                 $"[KotlinDeclarationIdentity] signature parameter count does not match " +
                 $"'{_md.GetString(_md.GetMethodDefinition(methodHandle).Name)}'");
         return semanticParameters.Count;
+    }
+
+    private Annotation ClrExternalFacadeAnnotation(NameTable names, TypeDefinitionHandle owner)
+    {
+        var annotation = ClrExternalAnnotation(names, owner);
+        if (_md.IsAssembly && _attrs.IsDotKtAssembly)
+            AddStringAnnotationArgument(annotation, names, "kotlinAssembly", AssemblySimpleName(_md));
+        return annotation;
     }
 
     private Annotation ClrExternalAnnotation(NameTable names, TypeDefinitionHandle owner)

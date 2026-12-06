@@ -1618,7 +1618,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			ret = ret, args = args, declarationId = declarationIdForPhysicalAllocation(fn))
 	}
 	fun companionExtensionAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {
-		val owner = clrExternalOwner(prop) ?: fileClassOf(prop)
+		val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 		val targetAccessor = if (isSetter) setterFn!! else getterFn
 		// Deserialized properties can expose a synthetic backingField regardless of producer storage. Across a module
 		// boundary only dll2klib's explicit ClrField marker is authoritative; source IR retains the real field fact.
@@ -1626,14 +1626,14 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			else if (isSetter) writesAsStaticField(prop) else readsAsStaticField(prop)
 		if (storage) {
 			return if (isSetter)
-				BirStaticFieldSet(TypeNode.Fqn(owner), name, checkNotNull(valueArg), companionReceiver = companionReceiver)
+				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver)
 			else if (isLateinitProperty(prop))
-				BirLateinitGet(ownerType = TypeNode.Fqn(owner), static = true, name = name, companionReceiver = companionReceiver)
-			else BirStaticFieldGet(TypeNode.Fqn(owner), name, companionReceiver = companionReceiver)
+				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = companionReceiver)
+			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver)
 		}
 		val fn = targetAccessor
 		val args = listOfNotNull(valueArg)
-		return BirCallStatic(owner = BirField.Value(TypeNode.Fqn(owner)), method = name, prop = if (isSetter) "set" else "get",
+		return BirCallStatic(owner = BirField.Value(owner), method = name, prop = if (isSetter) "set" else "get",
 			sig = overloadSignature(fn), args = args, companionReceiver = companionReceiver, declarationId = declarationIdForPhysicalAllocation(fn))
 	}
 
@@ -1648,10 +1648,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			// A property loaded from another module has no `IrFile` parent, so `fileClassOf` would fall back to the
 			// file being emitted and name THIS module's facade. dll2klib carries the real physical file class on the
 			// projected declaration; prefer it, exactly as the extension-property path above does.
-			val owner = clrExternalOwner(prop) ?: fileClassOf(prop)
+			val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 			if (readsAsStaticField(prop))
-				BirStaticFieldGet(TypeNode.Fqn(owner), name)
-			else BirCallStatic(owner = BirField.Value(TypeNode.Fqn(owner)), method = name, prop = "get",
+				BirStaticFieldGet(owner, name)
+			else BirCallStatic(owner = BirField.Value(owner), method = name, prop = "get",
 				sig = overloadSignature(getterFn), args = emptyList(), declarationId = declarationIdForPhysicalAllocation(getterFn))
 		}
 		else -> accessorCall(false, null)
@@ -1672,10 +1672,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			staticProperty -> kotc.bir.BirExpressionStatement(expr = staticPropertyAccess(true, kotc.bir.BirLocal(name = "value")))
 			declClass != null && fieldBacked -> kotc.bir.BirExpressionStatement(expr = fieldAccess(true, kotc.bir.BirLocal(name = "value")))
 			declClass == null -> {
-				val owner = clrExternalOwner(prop) ?: fileClassOf(prop)
+				val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 				if (writesAsStaticField(prop))
-					kotc.bir.BirExpressionStatement(expr = kotc.bir.BirStaticFieldSet(ownerType = TypeNode.Fqn(owner), name = name, value = kotc.bir.BirLocal(name = "value")))
-				else BirExpressionStatement(BirCallStatic(owner = BirField.Value(TypeNode.Fqn(owner)), method = name, prop = "set",
+					kotc.bir.BirExpressionStatement(expr = kotc.bir.BirStaticFieldSet(ownerType = owner, name = name, value = kotc.bir.BirLocal(name = "value")))
+				else BirExpressionStatement(BirCallStatic(owner = BirField.Value(owner), method = name, prop = "set",
 					sig = overloadSignature(setterFn!!), args = listOf(BirLocal("value")), declarationId = declarationIdForPhysicalAllocation(setterFn!!)))
 			}
 			else -> kotc.bir.BirExpressionStatement(expr = accessorCall(true, kotc.bir.BirLocal(name = "value")))

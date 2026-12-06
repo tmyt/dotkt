@@ -33,7 +33,7 @@ static partial class UnsafeAccessorLowering
         if (owner.Args is not { Length: > 0 } && edge.Receiver is BirGraphNode receiver
             && BirNodeType.Of(receiver) is TypeNode.Fqn constructed && constructed.Name == owner.Name && constructed.Args is { Length: > 0 })
             owner = constructed;
-        context.Hosts.TryGetValue(owner.Name, out var host);
+        var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return node;
         BirFieldDeclaration target = null;
         if (host != null)
@@ -73,7 +73,7 @@ static partial class UnsafeAccessorLowering
             return node;
         }
         var actualType = owner.Args is { Length: > 0 } ? SubstituteOwnerSlots(fieldType, owner.Args) : fieldType;
-        var key = $"{caller.Name}|field|{owner.Name}|{edge.Name}|{isStatic}|{SourceTypeKey(fieldType)}";
+        var key = $"{caller.Name}|field|{owner.DeclarationAssembly}|{owner.Name}|{edge.Name}|{isStatic}|{SourceTypeKey(fieldType)}";
         var nullableReturn = target?.NullableGeneric.OrDefault() is { } nullable ? new TypeNode.ByRef(nullable) : null;
         var definition = EnsureSourceAccessor(caller, context, key, edge.Name, isStatic ? 4 : 3, owner,
             SourceOwnerParameters(host, ownerParameters, owner, context.References), null,
