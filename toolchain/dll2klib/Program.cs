@@ -946,6 +946,7 @@ internal sealed class InnerReferenceCatalog
 
 internal sealed record CompanionCatalogEntry(
     string AssemblyIdentity,
+    string? ClassifierAssembly,
     string MetadataName,
     string SemanticPackage,
     string[] SemanticClasses,
@@ -1004,6 +1005,7 @@ internal sealed class CompanionReferenceCatalog
                 var semanticPackage = SignatureDecoderSeeds.DefinitionKotlinPackage(md, owner);
                 definitions.Add(new CompanionCatalogEntry(
                     AssemblyIdentity(md),
+                    SignatureDecoderSeeds.ClassifierAssembly(md),
                     DefinitionName(md, handle),
                     semanticPackage,
                     SourceClasses(carrier, semanticPackage),
@@ -6593,7 +6595,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private int ClassName(TypeDefinitionHandle handle, NameTable names)
     {
         var (package, chain) = KotlinDefinitionPath(handle);
-        return names.Class(package, chain);
+        return names.Class(package, chain, SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private (string Package, IReadOnlyList<string> Chain) KotlinDefinitionPath(TypeDefinitionHandle handle)
@@ -6615,10 +6617,11 @@ internal sealed partial class AssemblyScanner : IDisposable
                         $"semantic companion owner '{semanticOwner}' is outside Kotlin package '{semanticPackage}'");
             return names.Class(
                 semanticPackage,
-                classPart.Split('.', StringSplitOptions.None).Append(sourceName));
+                classPart.Split('.', StringSplitOptions.None).Append(sourceName),
+                SignatureDecoderSeeds.ClassifierAssembly(_md));
         }
         var (package, chain) = KotlinDefinitionPath(handle);
-        return names.Class(package, chain.Append(sourceName));
+        return names.Class(package, chain.Append(sourceName), SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private IReadOnlyDictionary<TypeDefinitionHandle, int> SemanticCompanionTypeNames(NameTable names) =>
@@ -6639,7 +6642,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var chain = classPart.Split('.', StringSplitOptions.None);
         if (chain.Length == 0)
             throw new InvalidDataException($"semantic companion owner '{semanticName}' has no class name");
-        return names.Class(package, chain);
+        return names.Class(package, chain, SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private string KotlinFullName(TypeDefinitionHandle handle)
@@ -7110,6 +7113,12 @@ internal sealed record SignatureDecoderSeeds(
         MetadataAttributes> ReaderAttributes = new();
     internal static MetadataAttributes Attributes(MetadataReader reader) =>
         ReaderAttributes.GetValue(reader, value => new MetadataAttributes(value));
+
+    internal static string? ClassifierAssembly(MetadataReader reader) => !reader.IsAssembly ? null
+        // Neither CLR stdlib twin has a projected KLIB. Their shared, marked
+        // source authority is the compiler-supplied frontend stdlib KLIB.
+        : Attributes(reader).IsStandardLibrary ? "DotKt.Stdlib"
+        : reader.GetString(reader.GetAssemblyDefinition().Name);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader,
         Dictionary<string, EntityHandle>> PhysicalTypes = new();
     internal static EntityHandle PhysicalType(MetadataReader reader, string name) =>
@@ -7607,17 +7616,14 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     int DefinitionKotlinClassName(MetadataReader reader, TypeDefinitionHandle handle)
     {
         var (package, names) = DefinitionKotlinPath(reader, handle);
-        return _names.Class(package, names, ClassifierAssembly(reader));
+        return _names.Class(package, names, SignatureDecoderSeeds.ClassifierAssembly(reader));
     }
-
-    static string? ClassifierAssembly(MetadataReader reader) =>
-        reader.IsAssembly ? reader.GetString(reader.GetAssemblyDefinition().Name) : null;
 
     (string Package, IReadOnlyList<string> Names, string? Assembly) ReferenceKotlinPath(
         MetadataReader reader, TypeReferenceHandle handle)
     {
         var selected = _publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition, exactAssemblyIdentity: true);
-        var assembly = selected ? ClassifierAssembly(definition.Reader) : PublicTypeCatalog.ReferenceAssemblyName(reader, handle);
+        var assembly = selected ? SignatureDecoderSeeds.ClassifierAssembly(definition.Reader) : PublicTypeCatalog.ReferenceAssemblyName(reader, handle);
         if (selected && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
         {
             var (defPackage, defNames) = DefinitionKotlinPath(definition.Reader, definition.Handle);
@@ -8300,7 +8306,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     }
     private KType ExternalCompanion(CompanionCatalogEntry entry, bool platform)
     {
-        var className = _names.Class(entry.SemanticPackage, entry.SemanticClasses);
+        var className = _names.Class(entry.SemanticPackage, entry.SemanticClasses, entry.ClassifierAssembly);
         return platform ? Platform(className) : Named(className);
     }
     private KType FromDefinition(TypeDefinitionHandle handle, bool platform)

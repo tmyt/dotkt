@@ -71,7 +71,8 @@ object ClrStdlibFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtif
 		kotc.frontend.SelectedCallDeclarations.reset()
 		kotc.frontend.ClrCompanionExtensions.reset()
 		kotc.frontend.ClrProjectedMemberExtensionProperties.reset()
-		val modules = prepareClrSourceModules(configuration.clrFirClassifierIds()) {
+		val classifierIds = configuration.clrFirClassifierIds()
+		val modules = prepareClrSourceModules(classifierIds) {
 			prepareClrNativeSessions(
 				ktFiles,
 				configuration,
@@ -95,7 +96,7 @@ object ClrStdlibFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtif
 				kotc.frontend.SelectedCallDeclarations.capture(it.fir)
 				normalizeClrStaticReceivers(session, it.fir)
 				kotc.frontend.ClrContextFnTypes.capture(it.fir)
-				kotc.frontend.ClrCompanionExtensions.capture(session, it.fir)
+				kotc.frontend.ClrCompanionExtensions.capture(session, it.fir, classifierIds)
 				kotc.frontend.ClrProjectedMemberExtensionProperties.capture(session, it.fir)
 			}
 		}.toList()

@@ -48,7 +48,8 @@ bash "$src/../../run-ilverify.sh" app/bin/Debug/net10.0/{App,Library}.dll
 # Annotation resolution loads the dependency's type before the plugin
 # announces a generated namesake. Keep the common reference and both
 # platform references distinct at the FIR/BIR boundary.
-bash tools/kotc/bin/kotc -classpath "tools/kotlin-stdlib-clr-frontend.klib:app/obj/Debug/net10.0/klib/Library.klib" \
+DOTKT_DECLARATION_MODULE=IdentityClient bash tools/kotc/bin/kotc \
+    -classpath "tools/kotlin-stdlib-clr-frontend.klib:app/obj/Debug/net10.0/klib/Library.klib" \
     -Xplugin=fixture/probe.jar -P 'plugin:dotkt.fixture:answer=unused in identity fixture' \
     "-Xcommon-sources=$src/IdentityCommon.kt" -Xmulti-platform \
     "$src/IdentityCommon.kt" "$src/IdentityPlatform.kt" -d classifier-identity -P plugin:dotkt:bir-format=json
@@ -56,10 +57,14 @@ jq -e '.methods[] | select(.name == "importedBox") | .ret.kotlinAssembly == "Lib
     classifier-identity/IdentityCommon.bir.json >/dev/null
 jq -e '.methods[] | select(.name == "platformReadsImportedBox")
     | [.. | objects | select(.t? == "fqn" and (.name | startswith("pluginprobe.api.CompositeBox")))] as $types
-    | ($types | length) > 0 and all($types[]; .kotlinAssembly == "Library")' \
+    | ($types | length) > 0 and all($types[]; .kotlinAssembly == "Library" and (.name | contains("$dotkt$") | not))' \
     classifier-identity/IdentityPlatform.bir.json >/dev/null
 jq -e '.methods[] | select(.name == "localBox") | .ret.of
     | .name == "pluginprobe.api.CompositeBox" and .kotlinAssembly == null and .assembly == null' \
+    classifier-identity/IdentityPlatform.bir.json >/dev/null
+jq -e '.typeAliases[] | select(.name == "LocalGeneratedBox")
+    | all(.underlyingType.classifier, .expandedType.classifier;
+        .name == "CompositeBox" and .declaringAssembly == "IdentityClient")' \
     classifier-identity/IdentityPlatform.bir.json >/dev/null
 dotnet msbuild app/App.ktproj -getItem:UpToDateCheckInput | grep -F 'compiler plugin.jar' >/dev/null
 rsp=app/obj/Debug/net10.0/dotkt-plugins.rsp

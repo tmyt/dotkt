@@ -24,6 +24,8 @@ private fun withCompositeLocal() {
 fun main() {
     check(nullableDispatch(pluginprobe.api.TextRelay()) == "nullable receiver 7")
     check(FixtureNative.CompositeRef.InternalTypesKeepClrVisibility())
+    val match: MatchResult = Regex("source").find("source")!!
+    check(FixtureNative.CompositeRef.EchoMatch(match) === match)
     withCompositeLocal()
     var evaluations = 0
     check(compositeDiscard(++evaluations) === Unit && evaluations == 1)

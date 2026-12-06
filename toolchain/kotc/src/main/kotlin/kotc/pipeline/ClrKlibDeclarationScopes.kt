@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.library.metadata.KlibMetadataProtoBuf
 import org.jetbrains.kotlin.metadata.ProtoBuf
 import org.jetbrains.kotlin.metadata.SerializationPluginMetadataExtensions
 import org.jetbrains.kotlin.metadata.deserialization.NameResolverImpl
+import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.protobuf.ExtensionRegistryLite
 import org.jetbrains.kotlin.protobuf.GeneratedMessageLite
 import org.jetbrains.kotlin.protobuf.WireFormat
@@ -19,6 +20,8 @@ internal class ClrKlibDeclarationScopes(
 
 internal object ClrKlibScopeCodec {
     const val MANIFEST_KEY = "dotkt_clr_projection"
+    // dll2klib projects both marked CLR stdlib twins onto this one frontend authority.
+    const val STDLIB_AUTHORITY = "DotKt.Stdlib"
 
     // The wire field numbers are defined in dll2klib/KlibMetadata.proto.
     private val classifierAuthority = GeneratedMessageLite.newRepeatedGeneratedExtension<ProtoBuf.PackageFragment, List<Int>>(
@@ -37,6 +40,33 @@ internal object ClrKlibScopeCodec {
     }
 
     fun parse(bytes: ByteArray): ProtoBuf.PackageFragment = ProtoBuf.PackageFragment.parseFrom(bytes, registry)
+
+    // The stock serializer writes FIR lookup keys. Resolve each occurrence
+    // before it leaves that session, keeping separate rows for homonyms.
+    fun encode(
+        fragment: ProtoBuf.PackageFragment,
+        assembly: String,
+        selection: (ClassId) -> ClrFirClassifierIds.Identity?,
+    ): ProtoBuf.PackageFragment {
+        val result = fragment.toBuilder().setExtension(declaringAssembly, assembly)
+        val names = NameResolverImpl(fragment.strings, fragment.qualifiedNames)
+        val strings = fragment.strings.toBuilder()
+        val qualified = fragment.qualifiedNames.toBuilder()
+        val indexes = fragment.strings.stringList.withIndex().associate { it.value to it.index }.toMutableMap()
+        fun text(value: String): Int = indexes.getOrPut(value) {
+            strings.stringCount.also { strings.addString(value) }
+        }
+        for ((index, row) in fragment.qualifiedNames.qualifiedNameList.withIndex()) {
+            if (row.kind != ProtoBuf.QualifiedNameTable.QualifiedName.Kind.CLASS || names.isLocalClassName(index)) continue
+            val id = ClassId.fromString(names.getQualifiedClassName(index))
+            val selected = selection(id) ?: continue
+            if (id.shortClassName != selected.logical.shortClassName)
+                qualified.setQualifiedName(index, row.toBuilder().setShortName(text(selected.logical.shortClassName.asString())))
+            result.addExtension(classifierAuthority, index)
+            result.addExtension(classifierAuthority, text(selected.assembly))
+        }
+        return result.setStrings(strings).setQualifiedNames(qualified).build()
+    }
 
     fun scopes(fragment: ProtoBuf.PackageFragment, names: NameResolverImpl): ClrKlibDeclarationScopes {
         val assembly = fragment.getExtension(declaringAssembly)

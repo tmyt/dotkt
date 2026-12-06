@@ -212,7 +212,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 				kotc.frontend.ClrContextFnTypes.capture(it.fir)
 				// Capture the COMPANION-EXTENSION receiver types for the same reason: fir2ir drops a
 				// `companion fun C.foo()`'s receiver parameter outright. See [kotc.frontend.ClrCompanionExtensions].
-				kotc.frontend.ClrCompanionExtensions.capture(session, it.fir)
+				kotc.frontend.ClrCompanionExtensions.capture(session, it.fir, classifierIds)
 				// A projected method-generic member-extension property may become a raw accessor in fir2ir. Preserve
 				// the FIR-resolved property/accessor identity for that exact use before the association is erased.
 				kotc.frontend.ClrProjectedMemberExtensionProperties.capture(session, it.fir)

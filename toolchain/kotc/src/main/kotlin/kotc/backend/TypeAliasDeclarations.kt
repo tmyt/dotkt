@@ -20,8 +20,10 @@ import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.fir.pipeline.Fir2KlibMetadataSerializer
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirEnumEntry
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.fir.declarations.FirTypeAlias
@@ -48,7 +50,12 @@ internal object TypeAliasDeclarations {
         val symbol = session.symbolProvider.getClassLikeSymbolByClassId(id) ?: return@resolve null
         ids.identity(symbol)?.let { return@resolve it }
         frontend.configuration.get(declarationModuleKey)
-            ?.takeIf { symbol.fir.origin.fromSource }
+            ?.takeIf {
+                val declaration = symbol.fir
+                declaration.origin.fromSource ||
+                    (declaration.origin is FirDeclarationOrigin.Plugin &&
+                        frontend.frontendOutput.outputs.any { it.session.moduleData === declaration.moduleData })
+            }
             ?.let { kotc.pipeline.ClrFirClassifierIds.Identity(id, it) }
     }
 

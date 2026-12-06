@@ -85,6 +85,7 @@ object ClrMetadataConfigurationUpdater : ConfigurationUpdater<K2MetadataCompiler
 			configuration.addJvmClasspathRoots(cp.split(File.pathSeparatorChar).map(::File))
 		}
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
+		configuration.put(compilerStdlibKlibKey, arguments.stdlibCompilation)
 		if (!arguments.stdlibCompilation) {
 			// Build-owned scalar, independent of the caller's Kotlin module
 			// name and lossless for names with plugin-option separators.
