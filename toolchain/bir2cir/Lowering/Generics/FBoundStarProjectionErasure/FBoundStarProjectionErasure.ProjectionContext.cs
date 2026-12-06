@@ -436,7 +436,7 @@ static partial class FBoundStarProjectionErasure
             {
                 if (parent?.Args == null || isInterface && (parent.DeclarationAssembly == null
                     ? Preparation.SourceSupertypes.ContainsKey(parent.Name) || References.HasDotKtOwner(parent.Name)
-                    : References.ResolveForeignProjectionType(parent)?.IsInterface != true)) continue;
+                    : !References.UsesNativeInterfaceSlots(parent))) continue;
                 BirGraphNameFields.VisitTypeNodes(parent, node => {
                     if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } head) return;
                     var formal = head.DeclarationAssembly == null ? ConstraintParameters(head.Name, nativeNames: true)

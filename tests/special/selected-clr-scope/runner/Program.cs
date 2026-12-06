@@ -5,14 +5,15 @@ using System.Runtime.Loader;
 using (var pe = new PEReader(File.OpenRead(args[0])))
 {
     var metadata = pe.GetMetadataReader();
-    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "CallablesKt", "Factory", "Callback", "Mode", "Authored`2", "Payload"]);
+    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "CallablesKt", "Factory", "Callback", "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star"]);
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
         if (metadata.GetString(type.Namespace) != "ScopeCase")
             continue;
         var name = metadata.GetString(type.Name);
-        var assembly = name is "CallablesKt" or "Authored`2" or "Authored$star" or "Payload" ? "ScopeLibrary" : "ScopePublic";
+        var assembly = name is "CallablesKt" or "Authored`2" or "Authored$star" or "Payload" or "KotlinPeer`1" or "KotlinPeer$star"
+            ? "ScopeLibrary" : "ScopePublic";
         if (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
             metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) != assembly)
             throw new InvalidOperationException($"Wrong assembly scope for {name}");

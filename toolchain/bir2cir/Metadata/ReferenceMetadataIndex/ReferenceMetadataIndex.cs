@@ -1740,6 +1740,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         : source.KotlinAssembly != null && !TryResolveClrOwner(source.Name, out _, out _) ? null
         : ResolveForeignProjectionType(source.Name, arguments ?? source.Args);
 
+    internal bool UsesNativeInterfaceSlots(TypeNode.Fqn owner)
+    {
+        // Physical lowering puts both native and Kotlin references in Assembly.
+        // Classify the selected TypeDef, not its spelling or its CIR scope field.
+        return ResolveForeignProjectionType(owner) is { IsInterface: true } definition
+            && !_scopedKotlinTypeShapes.ContainsKey(
+                (definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition)));
+    }
+
     internal Type ResolveRefType(TypeNode.Fqn source) => source.DeclarationAssembly != null
         ? ResolveSelectedType(source) : ResolveRefType(source.Name, source.Args?.Length ?? 0);
 

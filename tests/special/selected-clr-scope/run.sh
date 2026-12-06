@@ -33,6 +33,10 @@ for codec in json msgpack; do
                 | length == 1 and all(.[]; .memberRef.assembly == "ScopePublic"
                     and .memberRef.declaringType.name == "ScopeCase.ISelectedDefault")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.NativeTag$projected")
+                | [.interfaces[] | select(.assembly == "ScopeLibrary" and .name == "ScopeCase.KotlinPeer`1") | .args]
+                == [[{"t": "tv", "scope": "type", "i": 0}]]' \
+                "$output/obj/Release/net10.0/cir/NativeTag.cir.json" >/dev/null
             # MemberRef carries the scope beside its declaring type, but a
             # standalone carrier operand must carry its own selected scope.
             jq -e '
