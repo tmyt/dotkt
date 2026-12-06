@@ -17,10 +17,12 @@ internal sealed class KotlinSourceMetadata
     readonly ILookup<string, SourceDeclarationAnnotations> _classAnnotations;
     readonly ILookup<string, SourceDeclarationAnnotations> _fieldAnnotations;
     readonly IReadOnlyDictionary<string, SourceDeclarationAnnotations> _callableAnnotations;
+    readonly string? _declaringAssembly;
     internal bool HasNativeBackingFields { get; }
 
     public KotlinSourceMetadata(MetadataReader reader, MetadataAttributes attributes)
     {
+        _declaringAssembly = SignatureDecoderSeeds.ClassifierAssembly(reader);
         attributes.ValidateCompilerCarriers();
         var annotations = (reader.IsAssembly
             ? attributes.CarrierPayloads(MetadataTokens.EntityHandle(0x20000001), SourceAnnotationsAttribute)
@@ -128,7 +130,9 @@ internal sealed class KotlinSourceMetadata
         var targets = fragment.Class.ToDictionary(klass => klass.FqName);
         foreach (var record in _classAnnotations[packageName])
         {
-            if (!targets.TryGetValue(Classifier(record.Classifier!, names), out var klass)) continue;
+            var owner = record.Classifier!;
+            if (!targets.TryGetValue(names.Class(owner.PackageName, owner.OwnerPath.Append(owner.Name), _declaringAssembly),
+                    out var klass)) continue;
             foreach (var site in record.Sites)
                 switch (site.Site)
                 {
@@ -154,7 +158,7 @@ internal sealed class KotlinSourceMetadata
         {
             var field = record.FieldProperty!;
             var properties = field.OwnerPath.Length == 0 ? fragment.Package.Property
-                : targets.GetValueOrDefault(names.Class(packageName, field.OwnerPath))?.Property;
+                : targets.GetValueOrDefault(names.Class(packageName, field.OwnerPath, _declaringAssembly))?.Property;
             // A field-backed declaration has no callable identity. Its Kotlin owner and receiverless property
             // name identify it independently of any receiver-bearing property with that name.
             var target = properties?.SingleOrDefault(property => property.ReceiverType == null &&

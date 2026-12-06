@@ -10,7 +10,8 @@ data class BirFileDeclaration(
     val refTypes: List<BirRefTypeDeclaration>,
     val typeAliases: List<SourceTypeAlias>,
     val sourceCallables: List<SourceCallable>? = null,
-    val declarationAnnotations: List<SourceDeclarationAnnotations>? = null
+    val declarationAnnotations: List<SourceDeclarationAnnotations>? = null,
+    val declarationAssembly: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -76,6 +77,10 @@ data class BirFileDeclaration(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        declarationAssembly?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationAssembly\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

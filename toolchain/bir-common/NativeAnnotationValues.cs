@@ -162,14 +162,14 @@ internal static class NativeAnnotationValues
             type += "Array";
             dimensions--;
         }
-        return new(false, new("kotlin", [], type), dimensions);
+        return new(false, new("kotlin", [], type, "DotKt.Stdlib"), dimensions);
     }
 
     internal static bool IsSimpleMetadataPath(SourceClassifier classifier) =>
         classifier.OwnerPath.Append(classifier.Name).Prepend(classifier.PackageName)
             .All(segment => segment.IndexOfAny(['[', ']', '+', ',', '&', '*', '\\']) < 0);
 
-    internal static SourceAnnotationValue.ClassValue? NominalClassToken(TypeName type, int dimensions)
+    internal static SourceAnnotationValue.ClassValue? NominalClassToken(TypeName type, int dimensions, string? assembly)
     {
         // The serialized CLR Type grammar owns namespace and nesting. No
         // reference-DLL lookup is needed to recover an unchanged classifier.
@@ -181,7 +181,7 @@ internal static class NativeAnnotationValues
             root = root.DeclaringType;
             enclosing.Push(root.Name);
         }
-        var classifier = new SourceClassifier(root.Namespace ?? "", enclosing.ToArray(), type.Name);
+        var classifier = new SourceClassifier(root.Namespace ?? "", enclosing.ToArray(), type.Name, assembly);
         return IsSimpleMetadataPath(classifier) &&
             classifier.OwnerPath.Append(classifier.Name).All(segment => !segment.Contains('`'))
             ? new(false, classifier, dimensions) : null;

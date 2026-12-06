@@ -139,6 +139,6 @@ internal sealed partial class AssemblyScanner
             definition = reader.GetTypeDefinition(parent);
             chain.Push(reader.GetString(definition.Name));
         }
-        return new(reader.GetString(definition.Namespace), chain.ToArray(), name);
+        return new(reader.GetString(definition.Namespace), chain.ToArray(), name, SignatureDecoderSeeds.ClassifierAssembly(reader));
     }
 }

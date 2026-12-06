@@ -1232,7 +1232,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// downstream collision.
 		val types = (typeDefs + liftedTypes).distinct()
 		return kotc.bir.BirFileDeclaration(className, statFields, methods, topPropRecords, types,
-			refTypeDeclarations(), typeAliases.toList())
+			refTypeDeclarations(), typeAliases.toList(), declarationAssembly = declarationModule)
 	}
 
 	/** Emit a flattened `inner class`: it captures the enclosing instance as a leading `__outer` ctor param/field. */

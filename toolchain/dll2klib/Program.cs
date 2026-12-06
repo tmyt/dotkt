@@ -4268,13 +4268,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         Google.Protobuf.Collections.RepeatedField<Annotation> annotations,
         NameTable names)
     {
-        if (annotations.Any(a =>
-            names.ClassName(a.Id) == "kotlin.internal.LowPriorityInOverloadResolution"))
-            return;
-        annotations.Add(new Annotation
-        {
-            Id = names.Class("kotlin.internal.LowPriorityInOverloadResolution"),
-        });
+        var id = names.Class("kotlin.internal.LowPriorityInOverloadResolution", SignatureDecoderSeeds.StdlibClassifierAssembly);
+        if (!annotations.Any(a => a.Id == id)) annotations.Add(new Annotation { Id = id });
     }
 
     private static void ApplySourceFunctionPriority(Function function, int kotlinFlags, NameTable names)
@@ -4458,12 +4453,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Dominates(Ranks(preferred), rank)))
                     continue;
                 var annotation = annotations(candidate);
-                if (!annotation.Any(a =>
-                    names.ClassName(a.Id) == "kotlin.internal.LowPriorityInOverloadResolution"))
-                    annotation.Add(new Annotation
-                    {
-                        Id = names.Class("kotlin.internal.LowPriorityInOverloadResolution"),
-                    });
+                AddLowPriorityAnnotation(annotation, names);
             }
         }
     }
@@ -7139,10 +7129,12 @@ internal sealed record SignatureDecoderSeeds(
     internal static MetadataAttributes Attributes(MetadataReader reader) =>
         ReaderAttributes.GetValue(reader, value => new MetadataAttributes(value));
 
+    internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
+
     internal static string? ClassifierAssembly(MetadataReader reader) => !reader.IsAssembly ? null
         // Neither CLR stdlib twin has a projected KLIB. Their shared, marked
         // source authority is the compiler-supplied frontend stdlib KLIB.
-        : Attributes(reader).IsStandardLibrary ? "DotKt.Stdlib"
+        : Attributes(reader).IsStandardLibrary ? StdlibClassifierAssembly
         : reader.GetString(reader.GetAssemblyDefinition().Name);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader,
         Dictionary<string, EntityHandle>> PhysicalTypes = new();

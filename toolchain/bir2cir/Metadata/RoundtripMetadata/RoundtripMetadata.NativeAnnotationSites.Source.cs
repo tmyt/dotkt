@@ -30,6 +30,13 @@ static partial class RoundtripMetadata
         IReadOnlySet<string> nativeImports = null,
         IReadOnlyDictionary<object, NullableRepresentationFrame> frames = null, ReferenceMetadataIndex references = null)
     {
+        var declarationAssembly = files.Select(file => file.DeclarationAssembly.OrDefault()).OfType<string>()
+            .Distinct(StringComparer.Ordinal).SingleOrDefault();
+        // Site owner paths are relative to their producer. An annotation
+        // classifier or operand is a reference, so its comparison key must
+        // include the authority of the selected declaration.
+        SourceClassifier LocalReference(SourceClassifier classifier) =>
+            classifier with { DeclaringAssembly = declarationAssembly };
         // Use the final emitted declarations, not a source-only annotation class
         // that might have no encodable constructor in this DLL view.
         var types = files.SelectMany(file => file.Types.OrEmpty())
@@ -39,7 +46,7 @@ static partial class RoundtripMetadata
         var bySource = owners.ToLookup(entry => NativeAnnotationValues.OwnerKey(entry.Value), entry => entry.Key);
         var enums = owners.Keys.OfType<BirEnumDefinition>()
             .Where(type => HasMarker(type.Attrs.OrEmpty(), AKBasicEnum))
-            .ToDictionary(type => type.Name.Value, type => NativeEnum(type, owners[type]), StringComparer.Ordinal);
+            .ToDictionary(type => type.Name.Value, type => NativeEnum(type, LocalReference(owners[type])), StringComparer.Ordinal);
         NativeAnnotationValues.EnumDefinition EnumFor(TypeNode type) =>
             type is TypeNode.Fqn { Assembly: null, Args: null or { Length: 0 } } nominal
             ? enums.GetValueOrDefault(nominal.Name) : null;
@@ -58,7 +65,7 @@ static partial class RoundtripMetadata
                 return nominal.Assembly == null && locals is [var local] &&
                     (owners.GetValueOrDefault(local) ?? LinkedClassifier(local)) is { } classifier &&
                     NativeAnnotationValues.IsSimpleMetadataPath(classifier)
-                    ? new(false, classifier, dimensions) : null;
+                    ? new(false, LocalReference(classifier), dimensions) : null;
             if ((nominal.Assembly == null || NativeAnnotationValues.IsPrimitiveAssembly(nominal.Assembly)) &&
                 NativeAnnotationValues.PrimitiveClassToken(nominal.Name, dimensions) is { } primitive)
                 return primitive;
@@ -66,8 +73,10 @@ static partial class RoundtripMetadata
                 return null;
             if (ReferenceMetadataReader.LinkedAnnotationClassifier(reference) is { } linked &&
                 NativeAnnotationValues.IsSimpleMetadataPath(linked))
-                return new(false, linked, dimensions);
-            return TypeName.TryParse(name, out var token) ? NativeAnnotationValues.NominalClassToken(token, dimensions) : null;
+                return new(false, linked with { DeclaringAssembly = reference.Assembly.GetName().Name }, dimensions);
+            return TypeName.TryParse(name, out var token)
+                ? NativeAnnotationValues.NominalClassToken(token, dimensions, reference.Assembly.GetName().Name)
+                : null;
         }
 
         SourceClassifier LinkedClassifier(IBirTypeDeclaration token)
@@ -95,7 +104,8 @@ static partial class RoundtripMetadata
                 && type.TypeParams.OrEmpty().Length == 0 && type.CapturedTypeParams.OrEmpty().Length == 0
                 && type.Ctors.OrEmpty().Length == 1
                 && type.Ctors.Value[0].Params.OrEmpty().All(parameter => Slot(parameter.Type.OrDefault()).Supported))
-            .ToDictionary(type => type.Name.Value, type => new NativeAnnotationDefinition(owners[type], type), StringComparer.Ordinal);
+            .ToDictionary(type => type.Name.Value,
+                type => new NativeAnnotationDefinition(LocalReference(owners[type]), type), StringComparer.Ordinal);
         SourceAnnotation[] Applications(BirAttribute[] attributes, HandleKind kind, out bool candidate) =>
             NativeApplications(attributes, annotations, kind, Slot, TypeToken, out candidate);
         SourceAnnotationSite Minimize(SourceAnnotationSite site, BirAttribute[] attributes, HandleKind kind,
@@ -109,6 +119,7 @@ static partial class RoundtripMetadata
 
         foreach (var file in files)
         {
+            file.DeclarationAssembly = default;
             var records = file.DeclarationAnnotations.OrEmpty().ToList();
             foreach (var type in file.Types.OrEmpty())
             {
