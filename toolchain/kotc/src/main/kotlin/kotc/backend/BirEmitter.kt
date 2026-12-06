@@ -670,6 +670,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal val liftedTypeArgParams = java.util.IdentityHashMap<IrClass, List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>>()
 	// Local accessors are projected at their call sites, including their lexical type dependencies.
 	internal val localDelegates = java.util.IdentityHashMap<IrSimpleFunction, IrLocalDelegatedProperty>()
+	// Unsubstituted captures are properties of the IR body, including when that body is projected at a default call site.
+	internal val functionCapturesWithThis = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
 	// The delegate type while projecting a generated accessor body. Lazy.getValue is
 	// @InlineOnly; unlike ordinary convention calls it has no runtime declaration.
 	internal var activeDelegateType: IrType? = null
@@ -1053,6 +1055,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		liftedMethods.clear(); liftedTypes.clear(); refTypes.clear(); refTypeByVariable.clear()
 		refTypeParameterIds.clear()
 		localFunctionOwnerByVariable.clear(); localFunctionIds.clear(); localDelegates.clear()
+		functionCapturesWithThis.clear()
 		propertyAssociations.clear(); propertyAssociationCounter = 0
 		indexLocalFunctionOwnership(file)
 		// Compile-time kotlin.clr intrinsics are consumed at their call sites and have no physical CLR method.
