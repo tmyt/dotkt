@@ -46,14 +46,23 @@ assert len(bridges) == 1
 assert not any(record.get("origin", {}).get("sourceDeclaration") == overload["declarationId"]
                for record in members.values())
 carrier = {"t": "fqn", "name": owner + "$star"}
-native = {"t": "fqn", "name": "System.IComparable`1", "args": [carrier], "assembly": "System.Runtime"}
+native_spec = {"t": "fqn", "name": "System.IComparable`1", "args": [carrier]}
+native = {**native_spec, "assembly": "System.Runtime"}
 obligations = [slot for slot in bridges[0]["clrInterfaceImpls"] if slot.get("owner") == native]
 assert len(obligations) == 1
+native_ref = {"kind": "method", "assembly": "System.Runtime", "declaringType": native_spec,
+              "name": "CompareTo", "genericArity": 0, "callingConvention": "instance",
+              "parameterTypes": [{"t": "tv", "scope": "type", "i": 0}],
+              "returnType": {"t": "fqn", "name": "System.Int32"}}
+assert obligations[0]["memberRef"] == native_ref
 # The carrier is local to the producer, but the inherited consumer slot must
-# refer to that exact external TypeDef in both the TypeSpec and the parameter.
+# use that producer-scoped TypeDef in both TypeSpecs and the closed parameter.
+# The MemberRef signature itself stays in the native declaring type's open frame.
 imported_carrier = {**carrier, "assembly": "RoundtripProducer"}
-imported_obligation = {**obligations[0], "owner": {**native, "args": [imported_carrier]},
-                       "params": [imported_carrier]}
+imported_spec = {**native_spec, "args": [imported_carrier]}
+imported_obligation = {**obligations[0], "owner": {**imported_spec, "assembly": "System.Runtime"},
+                       "params": [imported_carrier],
+                       "memberRef": {**native_ref, "declaringType": imported_spec}}
 implementation = next(item for item in consumer["types"] if item["name"] == "ImportedGenericDefaultCollision")
 forwarders = [method for method in implementation["methods"]
               if imported_obligation in method.get("clrInterfaceImpls", [])]

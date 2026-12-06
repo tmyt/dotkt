@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
+- Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
 - Imported CLR annotations accept Kotlin class literals in fixed and named `System.Type` operands, including typed marshalling metadata (#2198).
@@ -29,6 +31,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve read-only top-level `@ClrField` properties across DLLs (#2184).
 - Preserve context function types returned by suspend declarations across DLLs (#2219).
 - Close Kotlin slot types with their declared interface arguments when importing explicit CLR implementations (#2218).
+- Preserve the selected CLR interface MethodImpl when referenced assemblies contain interfaces with the same name (#2274).
 
 ## 0.9.37 (2026-12-02)
 

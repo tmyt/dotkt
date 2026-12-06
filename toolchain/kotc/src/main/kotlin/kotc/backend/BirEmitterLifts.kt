@@ -579,23 +579,33 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			liftedMethods.add(declaration)
 			return liftedDelegate(lname, TypeNode.Fn(false, retT, ps.map { birTypeDeleg(it.type) }), typeArgs)
 		}
-		// `::NetType` — a lifted factory `__ctorref(args) = new NetType(args)`, bound as a delegate. kotc emits a
-		// plain `new` carrying the .NET-FQN identity; bir2cir TransformNew reshapes it to `newClr` off the refs.
+		// A reference's use-site function type closes the constructor owner's type parameters.
+		// Keep that application distinct from the selected constructor's open declaration signature.
 		if (klass != null) {
 			val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
+			val result = ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
+			val function = birType(node.type) as? TypeNode.Fn
+			if (result == null || result.classifierOrNull?.owner !== klass || function == null
+				|| birType(result.makeNotNull()) !is TypeNode.Fqn
+				|| function.recv != null || function.params.size != ps.size || node.arguments.any { it != null })
+				return unsupported(node, "this external constructor reference",
+					"the caller's constructed owner or parameter frame could not be resolved")
 			val lname = freshLiftedMethodName("ctorref")
-			val retT = birType(ctor.returnType)
-			val freeTps = freeTypeParams(ps.map { it.type } + listOf(ctor.returnType))
+			val freeTps = freeTypeParams(listOf(node.type))
 			val typeArgs = liftedTypeArguments(freeTps)
+			val openSignature = inMemberDeclarationFrame(ctor) { ps.map { birType(it.type) } }
+			val identity = declarationIdForPhysicalAllocation(ctor)
+			val nativeKey = nativeConstructorKey(ctor)
 			val declaration = withLiftedMethodFrame(freeTps) {
-				val parameters = ps.map { BirParameter(it.name.asString(), birType(it.type)) }
+				val lifted = birType(node.type) as TypeNode.Fn
+				val parameters = ps.zip(lifted.params).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
 				val arguments = ps.map { BirLocal(it.name.asString()) }
-				val liftedRet = birType(ctor.returnType)
-				val newE = BirNew(type = importedTypeHead(klass)!!, argTypes = ps.map { birType(it.type) }, args = arguments)
-				liftedFunction(lname, freeTps, parameters, liftedRet, listOf(BirReturn(newE)))
+				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = lifted.params, args = arguments,
+					memberSignature = openSignature, constructorDeclarationId = identity, constructorNativeKey = nativeKey)
+				liftedFunction(lname, freeTps, parameters, lifted.ret, listOf(BirReturn(newE)))
 			}
 			liftedMethods.add(declaration)
-			return liftedDelegate(lname, TypeNode.Fn(false, retT, ps.map { birTypeDeleg(it.type) }), typeArgs)
+			return liftedDelegate(lname, function.copy(reflective = null), typeArgs)
 		}
 		return unsupported(node, "this constructor reference", "the constructor's class could not be resolved")
 	}

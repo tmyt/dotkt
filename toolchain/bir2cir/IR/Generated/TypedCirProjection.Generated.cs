@@ -227,7 +227,6 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             Mods = ProjectOptional(value.Mods, item => ProjectCirModifiers(item), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
-            InterfaceSlotRefs = ProjectOptional(value.InterfaceSlotRefs, item => item.Select(item0 => ProjectCirInterfaceSlotSet(item0)).ToArray(), allowNull: false),
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
@@ -263,7 +262,6 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             Mods = ProjectOptional(value.Mods, item => ProjectCirModifiers(item), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
-            InterfaceSlotRefs = ProjectOptional(value.InterfaceSlotRefs, item => item.Select(item0 => ProjectCirInterfaceSlotSet(item0)).ToArray(), allowNull: false),
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
@@ -299,7 +297,6 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             Mods = ProjectOptional(value.Mods, item => ProjectCirModifiers(item), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
-            InterfaceSlotRefs = ProjectOptional(value.InterfaceSlotRefs, item => item.Select(item0 => ProjectCirInterfaceSlotSet(item0)).ToArray(), allowNull: false),
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
@@ -484,16 +481,6 @@ sealed partial class TypedCirProjection
             Ret = Require(value.Ret),
             TypeParams = ProjectOptional(value.TypeParams, item => item.Select(item0 => ProjectCirTypeParameter(item0)).ToArray(), allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
-        };
-    }
-
-    internal CirInterfaceSlotSet ProjectCirInterfaceSlotSet(BirInterfaceSlotSet value)
-    {
-        return new CirInterfaceSlotSet
-        {
-            Owner = Require(value.Owner),
-            Assembly = Require(value.Assembly),
-            Slots = Require(value.Slots).Select(item0 => ProjectMemberReference(item0)).ToArray(),
         };
     }
 
