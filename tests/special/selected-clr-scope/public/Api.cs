@@ -1,8 +1,14 @@
 namespace ScopeCase;
 
 public interface IValue { int Read(); }
-public class Slot<T> { }
-public class Node : Slot<string> { }
+public class Slot<T>
+{
+    public virtual T ReadValue(T value) => value;
+}
+public class Node : Slot<string>
+{
+    public virtual string ReadText(string value) => "public:" + value;
+}
 public abstract class NodeSource { public abstract Node Current { get; } }
 public interface IBound { }
 public interface IConstrained { string Read<T>() where T : IBound; }

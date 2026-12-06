@@ -32,14 +32,15 @@ static partial class KotlinOverrideSlotBridge
             var arity = implementation.Arity.HasValue ? implementation.Arity.Value : -1;
             var parameters = implementation.TypeParams.OrDefault();
             if (arity < 0 || (parameters?.Length ?? 0) != arity || fact.Params.Value.Any(type => type == null)) return;
+            var selectedOwner = InheritedOwnerMatcher(implementationOwner, context.References);
             var identities = fact.Overrides.OrEmpty().Where(edge => edge.Owner.OrDefault() is TypeNode.Fqn owner
-                    && owner.Name == implementationOwner.Name && edge.Member.OrDefault() == implementation.Member.Value)
+                    && selectedOwner(owner) && edge.Member.OrDefault() == implementation.Member.Value)
                 .Select(edge => edge.DeclarationId.OrDefault()).Where(id => id != null).Distinct().ToArray();
-            var selectedId = identities.Length == 1 ? identities[0] : null;
-            foreach (var spec in reachable.Where(value => value.Name == implementationOwner.Name)
+            var selectedId = implementation.DeclarationId.OrDefault() ?? (identities.Length == 1 ? identities[0] : null);
+            foreach (var spec in reachable.Where(selectedOwner)
                          .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()))
             {
-                if (context.Index.Definitions.TryGetValue(spec.Name,out var parent) && parent.Kind == "interface")
+                if (spec.DeclarationAssembly == null && context.Index.Definitions.TryGetValue(spec.Name,out var parent) && parent.Kind == "interface")
                 {
                     var arguments = SupertypeGraph.EffectiveArgs(spec,parent.Arity);
                     if (arguments == null) continue;
@@ -82,7 +83,8 @@ static partial class KotlinOverrideSlotBridge
                 if (!found || selected.Return == null || selected.Parameters == null || selected.Parameters.Any(type => type == null)) continue;
                 var physicalParameters = selected.SignatureParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type,selectedArguments)).ToArray();
                 var physicalReturn = SupertypeGraph.SubstOwnerTvs(selected.PhysicalReturn,selectedArguments);
-                var owner = new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
+                var owner = spec.DeclarationAssembly != null ? spec
+                    : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
                 var selectedParameters = selected.TypeParams;
                 var header = FinalMethodHeader(selected.PhysicalMember,physicalParameters,physicalReturn,arity,selectedParameters);
                 Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(owner,selected.PhysicalMember,arity,
@@ -104,10 +106,11 @@ static partial class KotlinOverrideSlotBridge
             var arity = implementation.Arity.HasValue ? implementation.Arity.Value : -1;
             var parameters = implementation.TypeParams.OrDefault();
             if (accessor == null || arity < 0 || (parameters?.Length ?? 0) != arity || fact.Params.Value.Any(type => type == null)) return;
-            foreach (var spec in reachable.Where(value => value.Name == implementationOwner.Name)
+            var selectedOwner = InheritedOwnerMatcher(implementationOwner, context.References);
+            foreach (var spec in reachable.Where(selectedOwner)
                          .GroupBy(SupertypeGraph.TypeKey).Select(group => group.First()))
             {
-                if (context.Index.Definitions.TryGetValue(spec.Name,out var parent) && parent.Kind == "interface")
+                if (spec.DeclarationAssembly == null && context.Index.Definitions.TryGetValue(spec.Name,out var parent) && parent.Kind == "interface")
                 {
                     var arguments = SupertypeGraph.EffectiveArgs(spec,parent.Arity);
                     if (arguments == null) continue;

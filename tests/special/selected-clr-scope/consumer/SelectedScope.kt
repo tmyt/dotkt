@@ -19,6 +19,12 @@ class Inherited : Node(), IValue {
     override fun Read(): Int = 42
 }
 
+interface TextReader {
+    fun ReadText(value: String): String
+    fun ReadValue(value: String): String
+}
+class InheritedText : Node(), TextReader
+
 class GenericInherited : Slot<String>()
 
 class Source : NodeSource() {
@@ -61,6 +67,9 @@ fun main() {
     check(Factory.Field == 7)
     val child: IValue = Inherited()
     check(child.Read() == 42)
+    val inheritedText: TextReader = InheritedText()
+    check(inheritedText.ReadText("chosen") == "public:chosen")
+    check(inheritedText.ReadValue("constructed") == "constructed")
     val generic: Slot<String> = GenericInherited()
     check(star(generic) === generic)
     check(starTest(generic) && !starTest("other"))

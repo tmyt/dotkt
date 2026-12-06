@@ -19,6 +19,10 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '.types[] | select(.name == "scope.consumer.InheritedText")
+                | [.inheritedClassMethods[] | select(.member == "ReadText" or .member == "ReadValue")
+                    | .inheritedImplementation.owner.assembly] == ["ScopePublic", "ScopePublic"]' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             # MemberRef carries the scope beside its declaring type, but a
             # standalone carrier operand must carry its own selected scope.
             jq -e '
