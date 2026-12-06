@@ -76,6 +76,7 @@ sealed partial class ReferenceMetadataIndex
         TypeMetadataReadback();
         ScopedCarrierRelations();
         ScopedSelectedMethodSignature();
+        ScopedMethodImplRows();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
     }
 
