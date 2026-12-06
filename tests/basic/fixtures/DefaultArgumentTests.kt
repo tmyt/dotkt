@@ -517,6 +517,12 @@ fun defaultArgLocalFunction(block: () -> Int = {
     answer()
 }): Int = block()
 
+private fun <T> defaultArgLocalFrameValue(): Int = 41
+private fun <T, U> defaultArgLocalFrame(again: Boolean, block: () -> Int = {
+    fun answer(): Int = defaultArgLocalFrameValue<T>()
+    answer()
+}): Int = if (again) defaultArgLocalFrame<U, T>(false) else block()
+
 class DefaultArgumentTests {
     @TestAttribute
     fun defaultArguments() {
@@ -535,6 +541,7 @@ class DefaultArgumentTests {
         assertEquals("Hello, Kotlin!", defaultArgGreet("Kotlin"))                                  // Hello, Kotlin!
         assertEquals("Hello, Kotlin?", defaultArgGreet("Kotlin", punct = "?"))                     // Hello, Kotlin?
         assertEquals(17, defaultArgLocalFunction())
+        assertEquals(41, defaultArgLocalFrame<String, Int>(true))
     }
 
     @TestAttribute

@@ -71,6 +71,7 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.classifierOrNull
+import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.isUnit
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isBoxedArray
@@ -105,7 +106,10 @@ private fun BirEmitter.liftedDelegate(
  * A same-module default is rendered in its caller's type scope: collect dependencies after that substitution,
  * just as birType renders the body, so the declaration and its construction edge describe the same frame.
  */
-internal fun BirEmitter.freeTypeParams(types: List<IrType>): List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter> {
+internal fun BirEmitter.freeTypeParams(types: List<IrType>): List<IrTypeParameter> =
+	typeParameterDependencies(types, defaultTypeFrame)
+
+private fun typeParameterDependencies(types: List<IrType>, frame: DefaultTypeFrame): List<IrTypeParameter> {
 	val acc = LinkedHashSet<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>()
 	fun walk(type: IrType, frame: DefaultTypeFrame) {
 		fun walkClosed(t: IrType) {
@@ -120,7 +124,7 @@ internal fun BirEmitter.freeTypeParams(types: List<IrType>): List<org.jetbrains.
 		}
 		walkClosed(frame.values?.invoke(type) ?: type)
 	}
-	types.forEach { walk(it, defaultTypeFrame) }
+	types.forEach { walk(it, frame) }
 	return acc.toList()
 }
 
@@ -173,13 +177,49 @@ internal fun BirEmitter.localFunctionTypeArgs(
 	else typeArgSubst[parameter] ?: tvOf(parameter)
 }
 
-/** Type operands used in a body, including the arguments needed to construct nested lambdas.
+/** Type operands used in a body, including the arguments needed to construct nested lambdas
+ *  and call selected local declarations.
  *  Keep these in their authored IR frame until the caller applies [freeTypeParams]; a default's
  *  substitution can permute type variables and must apply only once. A local declaration's type
  *  alone is not an operand, but can be needed when constructing a lambda that captures that local. */
-internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> {
+internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> =
+	bodyTypeOperands(fn, LocalOperandScan().also { it.active.add(fn) })
+
+private class LocalOperandScan {
+	val active = newCycleGuard()
+	val lexicalOperands = java.util.IdentityHashMap<IrSimpleFunction, List<IrType>>()
+	var cutEdges = 0
+}
+
+private fun BirEmitter.bodyTypeOperands(
+	fn: org.jetbrains.kotlin.ir.declarations.IrFunction,
+	scan: LocalOperandScan,
+): List<IrType> {
 	val out = ArrayList<IrType>()
 	val scannedAccessors = newCycleGuard()
+	val scannedLocals = newCycleGuard()
+	fun collectLocalOperands(target: IrSimpleFunction?) {
+		if (target == null || target === fn || !isLocalDeclaration(target) || !scannedLocals.add(target)) return
+		scan.lexicalOperands[target]?.let { out.addAll(it); return }
+		if (!scan.active.add(target)) {
+			scan.cutEdges++
+			return
+		}
+		val cutEdges = scan.cutEdges
+		try {
+			// The selected declaration's own parameters are supplied by the explicit IR type
+			// arguments. Its lexical ones are extra arguments on the local call/reference edge.
+			val operands = localFunctionTypeOperands(target, capturedVars(target, includeThis = true), bodyTypeOperands(target, scan))
+			val authored = typeParameterDependencies(operands, DefaultTypeFrame())
+			val lexical = authored.filter { it.parent !== target }.map { it.symbol.defaultType }
+			out.addAll(lexical)
+			// A completed subgraph can be reused along multiple selected edges. Do not
+			// memoize a partial result that omitted an ancestor currently being visited.
+			if (cutEdges == scan.cutEdges) scan.lexicalOperands[target] = lexical
+		} finally {
+			scan.active.remove(target)
+		}
+	}
 	fn.body?.acceptVoid(object : IrVisitorVoid() {
 		override fun visitElement(element: org.jetbrains.kotlin.ir.IrElement) {
 			if (element is IrFunctionExpression) {
@@ -197,14 +237,27 @@ internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declaration
 				is IrTypeOperatorCall -> out.add(element.typeOperand)
 				is IrClassReference -> out.add(element.classType)
 				// The adapter can use a type argument absent from the containing lambda's signature and captures.
-				is IrFunctionReference -> out.add(element.type)
+				is IrFunctionReference -> {
+					out.add(element.type)
+					val target = element.symbol.owner as? IrSimpleFunction
+					if (target != null && isLocalDeclaration(target)) {
+						out.addAll(element.typeArguments.filterNotNull())
+						collectLocalOperands(target)
+					}
+				}
 				is IrFunctionAccessExpression -> {
 					out.addAll(element.typeArguments.filterNotNull())
 					if (element is IrConstructorCall) element.constructedOwnerFrame()?.let(out::add)
 					if (element is IrCall) {
 						val accessor = element.symbol.owner
-						if (accessor in localDelegates && scannedAccessors.add(accessor))
-							accessor.body?.acceptVoid(this)
+						if (accessor in localDelegates) {
+							if (scannedAccessors.add(accessor)) {
+								if (scan.active.add(accessor)) {
+									try { accessor.body?.acceptVoid(this) }
+									finally { scan.active.remove(accessor) }
+								} else scan.cutEdges++
+							}
+						} else collectLocalOperands(accessor)
 					}
 				}
 				else -> {}
@@ -214,6 +267,10 @@ internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declaration
 	})
 	return out
 }
+
+private fun BirEmitter.localFunctionTypeOperands(
+	fn: IrSimpleFunction, captures: List<IrValueDeclaration>, body: List<IrType>,
+): List<IrType> = captures.map { it.type } + localFunctionOwnParams(fn).map { it.type } + fn.returnType + body
 
 /**
  * A `suspend` lambda literal -> the `newSuspendLambda` BIR node (the dormant bir2cir SuspendLambdaLowering consumer).
@@ -2128,8 +2185,7 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 	// a capturing closure class, which scans `bodyTypeOperands` for exactly the same reason. The call site (callStatic)
 	// passes the enclosing type params as type arguments. Missing a body-only operand here would also leave a `tv` this
 	// lift cannot name in its own frame (see `_syntheticTypeArgs` below).
-	val freeTps = freeTypeParams(
-		captures.map { it.type } + ownValueParams.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
+	val freeTps = freeTypeParams(localFunctionTypeOperands(fn, captures, bodyTypeOperands(fn)))
 	localFns[fn] = BirEmitter.LocalFunctionFact(localId, captures, freeTps)
 	// Preserve the declaration-to-enclosing-frame relation before giving the declaration an independent dense frame.
 	// These values are not declaration identities: nested functions can both legitimately own `method#0`.
