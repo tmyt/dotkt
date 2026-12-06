@@ -111,8 +111,8 @@ static partial class GenericStaticOwnerBinding
             carrier.SemanticOwner = owner.SemanticOwner;
             carrier.NestedIn = owner.NestedIn;
         }
-        // A use in an unmoved method or sibling file follows the same completed
-        // placement. It need not be one of the edges that requested the move.
+        // A delegate edge in an unmoved method or sibling file follows the completed
+        // placement. Ordinary static calls to authored members use ApplyAll instead.
         foreach (var root in roots) FinishPlacement(root, placements);
         // Check the actual relocated bodies. An open callee owner on a
         // retargeted edge is gone now; real enclosing-frame uses still fail.
@@ -167,6 +167,8 @@ static partial class GenericStaticOwnerBinding
         var helpers = new List<LiftedStaticHelper>();
         void Walk(BirGraphValue node)
         {
+            // Saved executables get independent declarations when materialized; their
+            // target edges and ownership facts do not describe this live placement.
             if (node is IBirExecutablePayload) return;
             RetargetSemanticOwner(node, semanticOwner, physicalOwner);
             if (node is BirNewDelegate && SelectedLocalStaticCallable.Id(node) is { } id

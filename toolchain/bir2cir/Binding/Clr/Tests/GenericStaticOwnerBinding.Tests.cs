@@ -12,11 +12,16 @@ static partial class GenericStaticOwnerBinding
             CalleeOwner = new TypeNode.Fqn("Generic", new TypeNode[] { outerVariable }), DeclarationId = "helper-id" };
         var repeated = create with { Method = "other-spelling" };
         var siblingUse = create with { Method = "sibling-spelling" };
+        var nestedUse = create with { DeclarationId = "nested-id" };
+        var unselectedUse = create with { DeclarationId = "unselected-id" };
         var foreign = create with { Method = "lifted", CalleeOwner = semanticOwner with { KotlinAssembly = "Producer" } };
+        var producerRelative = create with { Method = "lifted", CalleeOwner = semanticOwner with { ProducerRelative = true } };
         var linked = create with { Method = "lifted", CalleeOwner = semanticOwner,
             MemberRef = new BirMemberReference { Assembly = "Producer" } };
         var sourceUse = create with { DeclarationId = "source-id" };
         var foreignBefore = foreign.DeepClone();
+        var producerRelativeBefore = producerRelative.DeepClone();
+        var unselectedBefore = unselectedUse.DeepClone();
         var linkedBefore = linked.DeepClone();
         var field = new BirFieldDeclaration {
             Name = "callback", Type = new TypeNode.Fqn("kotlin.Any"), Static = true, KotlinStatic = true,
@@ -62,9 +67,13 @@ static partial class GenericStaticOwnerBinding
             if (!ContainsOwnerTypeVariable(lexicalUse))
                 throw new InvalidOperationException("Generic static capture check ignored a live owner-frame use or capture bound");
         var source = new BirFunctionDeclaration { Name = "source", Static = true, KotlinStatic = true, DeclarationId = "source-id",
-            Body = new IBirStatement[] { Expr(read), Expr(raise), Expr(access), Expr(construction), Expr(repeated), Expr(foreign), Expr(linked), Expr(sourceUse) } };
+            Body = new IBirStatement[] { Expr(read), Expr(raise), Expr(access), Expr(construction), Expr(repeated), Expr(foreign),
+                Expr(producerRelative), Expr(linked), Expr(sourceUse) } };
         var helper = new BirFunctionDeclaration { Name = "lifted", Static = true, Generated = true, SemanticOwner = "Generic", DeclarationId = "helper-id",
-            TypeParams = new[] { new BirTypeParameter { Name = "M" } }, Ret = new TypeNode.Tv("method", 0) };
+            TypeParams = new[] { new BirTypeParameter { Name = "M" } }, Ret = new TypeNode.Tv("method", 0), Body = new[] { Expr(nestedUse) } };
+        var nested = new BirFunctionDeclaration { Name = "nested-lifted", Static = true, Generated = true, SemanticOwner = "Generic",
+            DeclarationId = "nested-id" };
+        var unselected = helper with { DeclarationId = "unselected-id", Body = default };
         var property = new BirPropertyDeclaration { Name = "Property", KotlinStatic = true };
         var @event = new BirClrEventBacking { Name = "Changed", Static = true };
         var owner = new BirClassDefinition { Kind = "class", Name = "Generic", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
@@ -74,8 +83,9 @@ static partial class GenericStaticOwnerBinding
         var implementation = new BirClassDefinition { Kind = "class", Name = "Implementation", Generated = true,
             SemanticOwner = "Generic", StaticSemanticOwner = "Generic" };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, privateNested, protectedNested } };
-        var siblingCaller = new BirFunctionDeclaration { Name = "siblingCaller", Body = new IBirStatement[] { Expr(siblingUse) } };
-        var sibling = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { implementation }, Methods = new[] { helper, siblingCaller } };
+        var siblingCaller = new BirFunctionDeclaration { Name = "siblingCaller", Body = new IBirStatement[] { Expr(siblingUse), Expr(unselectedUse) } };
+        var sibling = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { implementation },
+            Methods = new[] { helper, nested, unselected, siblingCaller } };
         var roots = new[] { root, sibling };
         Materialize(roots);
         var carrier = root.Types.Value.Single(type => type.StaticCarrier.HasValue);
@@ -85,16 +95,19 @@ static partial class GenericStaticOwnerBinding
             || TypeParameterFrame.Count(carrier) != 0 || carrier.Fields.Value.Length != 2
             || !ReferenceEquals(carrier.Fields.Value[0], field) || field.Vis.OrDefault() != "private"
             || carrier.Fields.Value[1].Name.OrDefault() != CarrierInitMarker
-            || carrier.Methods.Value.Length != 2 || !ReferenceEquals(carrier.Methods.Value[0], source) || !ReferenceEquals(carrier.Methods.Value[1], helper)
+            || !carrier.Methods.Value.SequenceEqual(new[] { source, helper, nested }, ReferenceEqualityComparer.Instance)
             || !ReferenceEquals(carrier.Properties.Value.Single(), property) || !ReferenceEquals(carrier.ClrEvents.Value.Single(), @event)
             || source.DeclarationId.OrDefault() != "source-id" || helper.DeclarationId.OrDefault() != "helper-id"
             || source.KotlinStatic.IsPresent || helper.KotlinStatic.IsPresent || field.KotlinStatic.IsPresent || property.KotlinStatic.IsPresent
-            || sibling.Methods.Value is not [var survivingCaller] || !ReferenceEquals(survivingCaller, siblingCaller) || helper.SemanticOwner.IsPresent
+            || !sibling.Methods.Value.SequenceEqual(new[] { unselected, siblingCaller }, ReferenceEqualityComparer.Instance)
+            || helper.SemanticOwner.IsPresent || nested.SemanticOwner.IsPresent || unselected.SemanticOwner.OrDefault() != "Generic"
             || create.CalleeOwner.Value != new TypeNode.Fqn(carrierName) || create.DeclarationId.OrDefault() != "helper-id" || create.Method.Value != "lifted"
             || repeated.CalleeOwner.Value != create.CalleeOwner.Value || repeated.Method.Value != create.Method.Value
             || siblingUse.CalleeOwner.Value != create.CalleeOwner.Value || siblingUse.Method.Value != create.Method.Value
             || sourceUse.CalleeOwner.Value != create.CalleeOwner.Value || sourceUse.Method.Value != "source"
-            || !foreign.StructurallyEquals(foreignBefore) || !linked.StructurallyEquals(linkedBefore)
+            || nestedUse.CalleeOwner.Value != create.CalleeOwner.Value || nestedUse.Method.Value != "nested-lifted"
+            || !unselectedUse.StructurallyEquals(unselectedBefore) || !foreign.StructurallyEquals(foreignBefore)
+            || !producerRelative.StructurallyEquals(producerRelativeBefore) || !linked.StructurallyEquals(linkedBefore)
             || owner.Methods.Value.Length != 0 || owner.Properties.Value.Length != 0 || owner.ClrEvents.Value.Length != 0
             || owner.Fields.Value.Single().Name.OrDefault() != OwnerInitTrigger
             || owner.Fields.Value.Single().Init.Value is not BirStaticFieldGet { OwnerType.Value: TypeNode.Fqn { Name: var sentinelOwner } } || sentinelOwner != carrierName
