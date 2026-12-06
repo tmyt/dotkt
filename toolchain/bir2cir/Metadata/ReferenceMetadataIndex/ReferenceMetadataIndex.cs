@@ -2771,12 +2771,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Single(method => method.MetadataToken == declaration.MetadataToken);
     }
 
-    // Late overrides forward a physical value slot. Reuse the selected
-    // MethodDef's own signature rather than its unscoped search projection.
+    // Late overrides forward a physical value slot. Read the selected
+    // MethodDef's types, but project a semantic reference twin to its CLR
+    // representation before attaching link scopes.
     (TypeNode[] Parameters, TypeNode Return) PhysicalOverrideValueSignature(MemberBinding declaration) =>
         SelectedReferenceMethod(declaration) is { } method
-            ? (method.GetParameters().Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, this)).ToArray(),
-                SelectedDeclarationTypeNode(method.ReturnType, this))
+            ? (method.GetParameters().Select(parameter => ClrDeclarationMatching.RefTypeOf(this, null, parameter.ParameterType, scoped: true)).ToArray(),
+                ClrDeclarationMatching.RefTypeOf(this, null, method.ReturnType, scoped: true))
             : (declaration.ParamTypeNodes, declaration.ReturnTypeNode);
 
     internal TypeNode.Fqn SelectedReferenceMemberOwner(string id) =>
