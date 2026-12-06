@@ -252,8 +252,10 @@ static partial class FBoundStarProjectionErasure
                 type => type is TypeNode.Fqn { Args: { Length: > 0 } } application
                     && state.Projection.TryExistentialCarrier(application, out var carrier)
                     ? carrier : state.Projection.Rewrite(type),
-                type => type is TypeNode.Fqn named && (state.Definition(named.Name) is { } definition
-                    ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
+                type => type is TypeNode.Fqn named && (named.DeclarationAssembly != null
+                    ? state.References.PhysicalTypeForProof(named)?.IsInterface == true
+                    : state.Definition(named.Name) is { } definition
+                        ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
                 state.Projection.RequiresOpaqueVariantAlias, names, state.ComponentPredicate);
         node = TypedGenericArrayStorageLowering.LowerOperation(node, state.References, names);
         if (node is BirNewArray or BirNewArrayInit or BirNewArraySized or BirSpreadConcat &&
@@ -370,7 +372,7 @@ static partial class FBoundStarProjectionErasure
                 var native = IsNativeArrayOwner(head, state.References, state.LocalClrAliases);
                 for (int i = 0; i < head.Args.Length; i++)
                 {
-                    var sign = native ? state.References.PhysicalOwnerTypeParameterVariance(head.Name, head.Args.Length, i) switch {
+                    var sign = native ? state.References.PhysicalOwnerTypeParameterVariance(head, head.Args.Length, i) switch {
                         "out" => direction, "in" => -direction, _ => 0
                     } : nested ? 0 : direction;
                     if (Uses(head.Args[i], sign, nested || native, sourceFrame)) return true;
