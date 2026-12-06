@@ -29,6 +29,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve the selected owner of an inherited implementation when another DLL contains a same-named type (#2304).
 - Preserve the selected callable when inline and default payloads move generated helpers across DLLs (#2288).
 - Preserve generic type arguments used only inside a nested lambda (#2312).
+- Preserve the lexical generic arguments of local functions reached by a lambda (#2314).
 - Keep lifted callable IDs distinct when independently built DLLs contain the same source file and lambda names (#2289).
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
