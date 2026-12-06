@@ -153,9 +153,27 @@ static partial class ReifiedNullabilityWitnessLowering
         var demand = NullableWitnessDemand.Collect([file], null);
         SourceCheck(demand.Indices(caller.DeclarationId.Value).SequenceEqual(new[] { 1 })
             && others.All(method => demand.Indices(method.DeclarationId.Value).Length == 0), "generated delegate demand follows exact local uses only");
+
+        BirCallStatic Direct(string name, string id) => new() {
+            Method = name, DeclarationId = id, Owner = new TypeNode.Fqn("WitnessProbe"),
+            TypeArgs = new TypeNode[] { new TypeNode.Fqn("kotlin.String") }, Args = Array.Empty<IBirExpression>(),
+            Ret = new TypeNode.Fqn("kotlin.Boolean"),
+        };
+        var unrelatedDirect = Direct("generated", sameName.DeclarationId.Value);
+        var directCaller = SourceMethod("direct", "witness:direct", Array.Empty<BirTypeParameter>(), SourceReturn(unrelatedDirect));
+        file.Methods = file.Methods.Value.Append(directCaller).ToArray();
+        var survivingFile = (BirFileDeclaration)file.DeepClone();
+        survivingFile.Methods.Value[^1].Body = new[] { SourceReturn(Direct("renamed-direct", target.DeclarationId.Value)) };
+        var rejected = false;
+        try { SourceRun(survivingFile); }
+        catch (InvalidOperationException error) when (error.Message.Contains("'witness:generated' survives outside its delegate construction", StringComparison.Ordinal)) { rejected = true; }
+        SourceCheck(rejected, "a renamed direct call cannot survive retirement of its selected declaration");
+
         Apply(file, demand, null, null, null);
-        SourceCheck(file.Methods.Value.Length == 6 && ReferenceEquals(file.Methods.Value[0], sameName)
-            && ReferenceEquals(file.Methods.Value[1], caller), "only the selected generated declaration was retired");
+        SourceCheck(file.Methods.Value.Length == 7 && ReferenceEquals(file.Methods.Value[0], sameName)
+            && ReferenceEquals(file.Methods.Value[1], caller)
+            && ReferenceEquals(((BirReturn)directCaller.Body.Value[0]).Value.Value, unrelatedDirect),
+            "only the selected generated declaration was retired; same-spelling direct calls remain bound");
         SourceCheck(others.Zip(new[] { sibling, external, foreign, linked }).All(pair =>
             pair.First.Params.Value.Length == 0 && ReferenceEquals(((BirReturn)pair.First.Body.Value[0]).Value.Value, pair.Second)),
             "unrelated and already selected foreign delegates are not replaced");
@@ -181,6 +199,31 @@ static partial class ReifiedNullabilityWitnessLowering
         SourceCheck(reflectedDemand.Reflected?.Indices("reflect").SequenceEqual(new[] { 1 }) == true
             && reflectedDemand.Reflected.Indices("reflect-external").Length == 0,
             "reflected witness demand follows the same local declaration edge");
+
+        reflectedTarget.TypeParams = new[] { SourceParameter("U"), SourceParameter("V") };
+        reflectedTarget.Body = new IBirStatement[] {
+            new BirExpressionStatement { Expr = SourceTest(new TypeNode.Tv("method", 0)) },
+            SourceReturn(new BirReflectedType { Operand = new TypeNode.Tv("method", 1) }),
+        };
+        var concrete = construction with { FuncType = reflectType,
+            TypeArgs = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.String") } };
+        var concreteUse = Other("reflect-concrete", concrete);
+        var concreteFile = SourceFile(reflectedTarget, concreteUse);
+        TypeNode Kotlin(string name) => new TypeNode.Fqn("kotlin." + name);
+        BirFunctionDeclaration Helper(string name, params TypeNode[] parameters) => SourceMethod(name, "witness:" + name, []) with {
+            Params = parameters.Select(type => new BirParameter { Type = type }).ToArray(), Ret = reflectedTarget.Ret,
+        };
+        var helperFile = SourceFile(
+            Helper("reflectedWitnessType", Kotlin("Any"), Kotlin("Boolean")),
+            Helper("reflectedType", Kotlin("String"), new TypeNode.Nullable(Kotlin("reflect.KClassifier")),
+                Kotlin("Boolean"), new TypeNode.Array(Kotlin("reflect.KTypeProjection"))));
+        helperFile.FileClass = "DotKt.Runtime.CompilerServices.ReflectedTypeRuntimeKt";
+        Apply(concreteFile, NullableWitnessDemand.Collect([concreteFile], null), null, null, null,
+            new SourceHelperBinder([helperFile], null));
+        var reflectiveClosure = (BirNewClosure)((BirReturn)concreteUse.Body.Value[0]).Value.Value;
+        SourceCheck(reflectiveClosure.Captures.Value is [BirNew { Args.Value: [_, _, _, BirConstant { Value.Value: BirLiteral.NullLiteral }] },
+            BirNew { Args.Value: [_, _, _, BirCallStatic { DeclarationId.Value: "witness:reflectedType" }] }],
+            "only the reflected selected slot captures a concrete type shape");
     }
 
     static void SourceCaptureWitnessSelfTest()
