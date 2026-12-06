@@ -142,7 +142,7 @@ private inline fun <T> BirEmitter.withLiftedMethodFrame(
 	block: () -> T,
 ): T {
 	val saved = parameters.associateWith { typeArgSubst[it] }
-	val origins = parameters.map { tvOf(it).let { token -> token.scope to token.i } }
+	val origins = parameters.map { it.parent to it.index }
 	require(origins.distinct().size == origins.size) {
 		"lifted method generic frame contains duplicate lexical type-parameter identities"
 	}
@@ -257,7 +257,31 @@ private fun BirEmitter.bodyTypeOperands(
 									finally { scan.active.remove(accessor) }
 								} else scan.cutEdges++
 							}
-						} else collectLocalOperands(accessor)
+						} else if (isLocalDeclaration(accessor)) {
+							collectLocalOperands(accessor)
+							// The call has no child for an omitted argument. Its selected
+							// local declaration supplies that expression at the call site.
+							accessor.parameters.forEachIndexed { index, parameter ->
+								if (!isValueParameter(parameter) || element.arguments.getOrNull(index) != null)
+									return@forEachIndexed
+								val default = parameter.defaultValue?.expression ?: return@forEachIndexed
+								if (!scan.active.add(default)) {
+									scan.cutEdges++
+									return@forEachIndexed
+								}
+								try {
+									val first = out.size
+									default.acceptVoid(this)
+									if (out.size != first) {
+										val substitution = callSiteSubstitutor(element, accessor, allowCapturedArguments = true)
+										if (substitution != null)
+											for (i in first until out.size) out[i] = substitution.substitute(out[i])
+									}
+								} finally {
+									scan.active.remove(default)
+								}
+							}
+						}
 					}
 				}
 				else -> {}

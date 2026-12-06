@@ -520,7 +520,8 @@ fun defaultArgLocalFunction(block: () -> Int = {
 private fun <T> defaultArgLocalFrameValue(): Int = 41
 private fun <T, U> defaultArgLocalFrame(again: Boolean, block: () -> Int = {
     fun answer(): Int = defaultArgLocalFrameValue<T>()
-    answer()
+    fun withDefault(value: Int = answer()): Int = value
+    withDefault()
 }): Int = if (again) defaultArgLocalFrame<U, T>(false) else block()
 
 class DefaultArgumentTests {

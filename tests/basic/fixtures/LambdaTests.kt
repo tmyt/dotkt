@@ -55,6 +55,15 @@ private fun <T> localCallableFrames(): Pair<() -> Int, () -> (() -> Int)> {
     return ({ local() }) to ({ ::selected })
 }
 
+private fun <A, B> localCallablePairResult(): Int = 42
+private fun <T> localCallableNestedFrames(): () -> Int {
+    fun <U> middle(): () -> Int {
+        fun leaf(): Int = localCallablePairResult<T, U>()
+        return { leaf() }
+    }
+    return middle<Long>()
+}
+
 // ---- il-genhof : generic fn iterating List<T> applying a (T)->Unit lambda (TypeBuilderInstantiation.GetMethod) ----
 fun <T> genericHigherOrderEach(xs: List<T>, f: (T) -> Unit) { for (x in xs) f(x) }
 
@@ -213,6 +222,7 @@ class LambdaTests {
         val (direct, reference) = localCallableFrames<String>()
         assertEquals(41, direct())
         assertEquals(43, reference()())
+        assertEquals(42, localCallableNestedFrames<String>()())
     }
 
     @TestAttribute
