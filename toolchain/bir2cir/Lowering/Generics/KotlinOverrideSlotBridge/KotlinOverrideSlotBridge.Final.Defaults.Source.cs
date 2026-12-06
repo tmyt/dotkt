@@ -93,7 +93,7 @@ static partial class KotlinOverrideSlotBridge
                 var header = FinalMethodHeader(selected.PhysicalMember,physicalParameters,physicalReturn,arity,selectedParameters);
                 Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(owner,selected.PhysicalMember,arity,
                     physicalParameters,physicalReturn,selectedParameters,false) },[],[],false);
-                foreach (var slot in refs.ReferencedMethodImpls(spec.Name,selected.DeclarationId))
+                foreach (var slot in refs.ReferencedMethodImpls(spec,selected.DeclarationId))
                     Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(slot.DeclarationOwner,
                         slot.DeclarationMember,slot.MethodArity,slot.Parameters,slot.Return,
                         slot.TypeParams,false) },[],selectedArguments,true);
@@ -153,8 +153,8 @@ static partial class KotlinOverrideSlotBridge
                         "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,new[] { exactDescriptor },[],[],false);
                     continue;
                 }
-                var referenced = refs.ReferencedPropertyMethodImpls(spec.Name,implementation.Member.Value,accessor,
-                    fact.Params.Value.Length,arity,fact.Params.Value,spec.Args ?? []);
+                var referenced = refs.ReferencedPropertyMethodImpls(spec,implementation.Member.Value,accessor,
+                    fact.Params.Value.Length,arity,fact.Params.Value,spec.Args ?? [],implementation.DeclarationId.OrDefault());
                 if (referenced.Count != 0)
                 {
                     foreach (var selected in referenced)
@@ -168,7 +168,7 @@ static partial class KotlinOverrideSlotBridge
                             FinalMethodHeader(selected.SourceMember,fact.Params.Value,fact.Ret.Value,arity,parameters),
                             "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,
                             new[] { SourceImplDescriptor(descriptorOwner,selected.DeclarationMember,selected.MethodArity,
-                                slotParameters,slotReturn,selected.TypeParams,false) },[],[],true);
+                                slotParameters,slotReturn,SubstituteParameters(selected.TypeParams,arguments),false) },[],[],true);
                     }
                     continue;
                 }
@@ -238,7 +238,7 @@ static partial class KotlinOverrideSlotBridge
             if (SupertypeGraph.SubstOwnerTvs(originalOwner,descriptorArguments) is not TypeNode.Fqn owner) continue;
             var slotTypeParameters=SubstituteParameters(descriptor.TypeParams.OrDefault(),descriptorArguments);
             var property=accessor is "get" or "set";
-            var key=(property ? "dim-property:" : "dim-method:")+owner.Name+":"+name+":"+accessor+"#"
+            var key=(property ? "dim-property:" : "dim-method:")+SupertypeGraph.TypeKey(owner)+":"+name+":"+accessor+"#"
                 +MethodTypeParameterShapeKey(slotTypeParameters,[])+":"+descriptor.Arity.Value+"("
                 +string.Join(",",slotParameters.Select(SupertypeGraph.TypeKey))+")->"+SupertypeGraph.TypeKey(slotReturn);
             if (!bridges.TryGetValue(key,out var bridge))

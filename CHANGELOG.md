@@ -9,6 +9,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).
 - Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).
+- Validate nullable CLR override positions on their actual inherited slots, regardless of interface order (#2279).
+- Keep CLR MethodImpl bodies, interface slots, and method constraints scoped to their declaring modules (#2306).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
 - Imported CLR annotations accept Kotlin class literals in fixed and named `System.Type` operands, including typed marshalling metadata (#2198).
 - Preserve the selected CLR type when another referenced assembly defines an inaccessible namesake (#2243).
@@ -23,6 +25,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Read inherited CLR signatures from the selected module even when another DLL has the same type name and method token (#2303).
 - Preserve the selected owner of an inherited implementation when another DLL contains a same-named type (#2304).
 - Preserve the selected callable when inline and default payloads move generated helpers across DLLs (#2288).
+- Keep lifted callable IDs distinct when independently built DLLs contain the same source file and lambda names (#2289).
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
 - CLR-alias helper moves preserve the selected declaration when another helper has the same name (#2286).

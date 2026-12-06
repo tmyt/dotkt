@@ -226,6 +226,47 @@ static partial class KotlinOverrideSlotBridge
                     slot.Signature ?? slot.Parameters, slot.Return, slot.NativeInterfaceMethod))
                 inheritedDefault = false;
             if (slot.IsInterface && definition.Kind == "class" && !reimplements && !inheritedDefault) return;
+            bool HasSlotName(OverrideMethod method)
+            {
+                if ((method.ExplicitClrName ?? method.Name) == slot.DescriptorMember) return true;
+                return method.Property(out var property, out var accessor) && property != null && accessor != null
+                    && KotlinPropertyAccessors.PhysicalName(property, accessor) == slot.DescriptorMember;
+            }
+            if (slot.IsInterface && reimplements && slot.Referenced && !BaseHas(slot.DescriptorSpec)
+                && slot.NativeInterfaceMethod is { } declaredSlot
+                && selectedBody is { IsDefault: false, MetadataToken: not 0 } && definition.Base is { } firstBase
+                && context.Physical(selectedBody.Owner) is TypeNode.Fqn selectedDeclaring
+                && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn application)
+            {
+                TypeNode ParameterKey(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(
+                    SignatureValueTypes.Of(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type))), refs);
+                var slotParameters = slot.Parameters.Select(ParameterKey).ToArray();
+                var slotKey = slot.SelectedReferenceOverride?.Row?.NativeMethodKey.OrDefault();
+                bool OwnsCandidate(OverrideOwner candidate, TypeNode[] arguments) => candidate.Methods.Any(method => {
+                    if (method.Static || method.Arity != implementation.Arity) return false;
+                    if (slotKey != null && method.Overrides.Any(edge => edge.Row?.NativeMethodKey.OrDefault() == slotKey))
+                        return true;
+                    if (!HasSlotName(method)) return false;
+                    var parameters = method.Parameters;
+                    return parameters.Length == slotParameters.Length && parameters.Zip(slotParameters).All(pair =>
+                        pair.First.Type == null || Equals(ParameterKey(SupertypeGraph.SubstOwnerTvs(pair.First.Type, arguments)), pair.Second));
+                });
+                if (!OwnsCandidate(owner, ownArguments))
+                foreach (var (baseSpec, _) in SupertypeGraph.ReachableFromClass(firstBase, defs, refs).Where(edge => !edge.isInterface))
+                {
+                    if (baseSpec.DeclarationAssembly == null && defs.TryGetValue(baseSpec.Name, out var localBase))
+                    {
+                        if (OwnsCandidate(context.Views.Owner(localBase), baseSpec.Args ?? [])) break;
+                        continue;
+                    }
+                    // An exact inherited native body needs no forwarding call
+                    // and no conversion through Kotlin's representation.
+                    if (context.Physical(baseSpec) is TypeNode.Fqn native
+                        && refs.UsesInheritedNativeBodyForNewInterface(native, selectedDeclaring, selectedBody.MetadataToken,
+                            application, declaredSlot)) return;
+                    break;
+                }
+            }
             var typeParameters = SubstituteParameters(slot.TypeParameters, slot.SemanticSpec.Args ?? []);
             var nativeMethodFrame = slot.NativeInterfaceMethod != null
                 && slot.SelectedReferenceOverride?.Row?.NativeMethodKey.HasValue == true
@@ -248,12 +289,8 @@ static partial class KotlinOverrideSlotBridge
             var needsSignature = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
             if (!needsSignature && selectedBody is { IsDefault: false, MetadataToken: not 0 } && reimplements
                 && slot.Referenced && definition.Base is {} parent && !defs.ContainsKey(parent.Name)
-                && !owner.Methods.Any(m => {
-                    m.Property(out var property, out var accessor);
-                    return !m.Static && m.Arity == implementation.Arity && m.Parameters.Length == slot.Parameters.Length
-                        && ((m.ExplicitClrName ?? m.Name) == slot.DescriptorMember || property != null && accessor != null
-                            && KotlinPropertyAccessors.PhysicalName(property, accessor) == slot.DescriptorMember);
-                })
+                && !owner.Methods.Any(method => !method.Static && method.Arity == implementation.Arity
+                    && method.Parameters.Length == slot.Parameters.Length && HasSlotName(method))
                 && context.Physical(parent) is TypeNode.Fqn nativeBase && context.Physical(selectedBody.Owner) is TypeNode.Fqn bodyOwner
                 && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn face
                 && refs.InheritsNativeInterfaceBody(nativeBase, bodyOwner, selectedBody.MetadataToken, face, slot.DescriptorMember, implementation.Arity,
