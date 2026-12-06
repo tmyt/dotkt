@@ -86,11 +86,19 @@ internal static class MetadataProjectionProbe
 
         var md = new MetadataBuilder();
         md.AddModule(0, md.GetOrAddString("SignatureUse"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
-        TypeReferenceHandle Reference(AssemblyName identity, byte[] token)
+        TypeReferenceHandle Reference(AssemblyName identity, byte[] token, string ns = "System", string name = "Object")
         {
             var assembly = md.AddAssemblyReference(md.GetOrAddString(identity.Name!), new Version(1, 0, 0, 0),
                 default, md.GetOrAddBlob(token), 0, default);
-            return md.AddTypeReference(assembly, md.GetOrAddString("System"), md.GetOrAddString("Object"));
+            return md.AddTypeReference(assembly, md.GetOrAddString(ns), md.GetOrAddString(name));
+        }
+        TypeSpecificationHandle Constructed(byte[] key)
+        {
+            var head = Reference(coreName, key, "System.Collections.Generic", "IEnumerable`1");
+            var signature = new BlobBuilder();
+            new BlobEncoder(signature).TypeSpecificationSignature().GenericInstantiation(head, 1, isValueType: false)
+                .AddArgument().Int32();
+            return md.AddTypeSpecification(md.GetOrAddBlob(signature));
         }
         var token = coreName.GetPublicKeyToken()!;
         var good = Reference(coreName, token);
@@ -98,14 +106,18 @@ internal static class MetadataProjectionProbe
         byte[] differentKey = [.. token];
         differentKey[0] ^= 0xff;
         var bad = Reference(coreName, differentKey);
+        var goodConstruction = Constructed(token);
+        var badConstruction = Constructed(differentKey);
         var blob = new BlobBuilder();
         new MetadataRootBuilder(md).Serialize(blob, 0, 0);
         using var metadata = MetadataReaderProvider.FromMetadataImage(blob.ToImmutableArray());
         var reader = metadata.GetMetadataReader();
-        bool Resolve(TypeReferenceHandle reference) => resolve.Invoke(catalog, [reader, (EntityHandle)reference, null, null, true]) is true;
+        bool Resolve(EntityHandle reference) => resolve.Invoke(catalog, [reader, reference, null, null, true]) is true;
         Check(Resolve(good), "signature identity rejected a compile-set version substitution");
         Check(Resolve(forwarded), "signature identity rejected a signed forwarding assembly");
         Check(!Resolve(bad), "signature identity accepted a different signing key");
+        Check(Resolve(goodConstruction) && !Resolve(badConstruction),
+            "a constructed type lost the exact assembly identity of its generic definition");
         Console.WriteLine("Exact signature reference identity allows version substitution, not key substitution: PASS");
     }
 

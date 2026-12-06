@@ -708,3 +708,14 @@ public unsafe abstract class PointerBase
 {
     public abstract void* Echo(void* value);
 }
+
+public interface IIndependentFace<T>
+{
+    T ReadValue();
+}
+
+public sealed class BothIndependentFaces : Contracts.IIndependentFace, IIndependentFace<int>
+{
+    int Contracts.IIndependentFace.ReadLegacy() => 20;
+    int IIndependentFace<int>.ReadValue() => 22;
+}

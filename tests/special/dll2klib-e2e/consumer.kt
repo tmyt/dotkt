@@ -3,6 +3,9 @@ package consumer
 import Probe.Widget
 import Probe.WidgetExtensions
 import Probe.IAdder
+import Probe.BothIndependentFaces
+import Probe.IIndependentFace
+import Probe.Contracts.IIndependentFace as LegacyIndependentFace
 import Probe.Bump
 import Probe.IVisibleControl
 import Probe.VisibilityProbe
@@ -159,5 +162,9 @@ fun consume(): Int {
 }
 
 fun main() {
+    val both = BothIndependentFaces()
+    val legacy: LegacyIndependentFace = both
+    val generic: IIndependentFace<Int> = both
+    check(legacy.ReadLegacy() + generic.ReadValue() == 42)
     println(consume())
 }
