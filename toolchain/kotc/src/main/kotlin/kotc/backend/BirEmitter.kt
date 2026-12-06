@@ -747,6 +747,14 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		return fileClass
 	}
 
+	private fun isKotlinStaticLexicalDeclaration(declaration: IrDeclaration?): Boolean = when (declaration) {
+		is IrSimpleFunction -> isKotlinStaticFunction(declaration) ||
+			declaration.correspondingPropertySymbol?.owner?.let(::isKotlinStaticProperty) == true
+		is IrProperty -> isKotlinStaticProperty(declaration)
+		is IrField -> declaration.correspondingPropertySymbol?.owner?.let(::isKotlinStaticProperty) == true
+		else -> false
+	}
+
 	/**
 	 * A lifted local/anonymous type declared inside a Kotlin-static class member has the class as its semantic owner,
 	 * but it cannot capture that class's type parameters. Carry that negative capture fact explicitly: bir2cir will
@@ -757,24 +765,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		var parent: Any? = k.parent
 		while (parent != null) {
 			when (parent) {
-				is IrSimpleFunction -> {
-					val property = parent.correspondingPropertySymbol?.owner
-					if (isKotlinStaticFunction(parent) ||
-						property?.let(::isKotlinStaticProperty) == true)
-						return semanticOwnerName(parent)
-					parent = parent.parent
-				}
-				is IrProperty -> {
-					if (isKotlinStaticProperty(parent)) return semanticOwnerName(parent)
-					parent = parent.parent
-				}
-				is IrField -> {
-					val property = parent.correspondingPropertySymbol?.owner
-					if (property?.let(::isKotlinStaticProperty) == true) return semanticOwnerName(property)
-					parent = parent.parent
-				}
 				is IrClass, is IrFile -> return null
-				is IrDeclaration -> parent = parent.parent
+				is IrDeclaration -> {
+					if (isKotlinStaticLexicalDeclaration(parent)) return semanticOwnerName(parent)
+					parent = parent.parent
+				}
 				else -> return null
 			}
 		}
@@ -799,6 +794,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun semanticUseSiteOwnerSpec(): TypeNode {
 		val semanticName = activeSemanticOwner ?: fileClass
 		val declaration = activeSemanticOwnerDeclaration
+		// A receiverless Kotlin static member names a nominal owner, not an
+		// application of that owner's generic frame. Its method arguments still
+		// ride the selected lift's typeArgs, independently of that owner.
+		if (isKotlinStaticLexicalDeclaration(declaration)) return TypeNode.Fqn(semanticName)
 		var parent: Any? = if (declaration is IrClass) declaration else declaration?.parent
 		while (parent != null) {
 			when (parent) {
