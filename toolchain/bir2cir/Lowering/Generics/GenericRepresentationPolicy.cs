@@ -108,6 +108,10 @@ sealed partial class GenericRepresentationPolicy
         || !_localOwners.Contains(bound.Name)
             && _references?.ResolveNetType(bound) != null;
 
+    internal bool UsesNativeSupertypeSlots(TypeNode.Fqn application) => application.Assembly != null
+        ? _references?.ResolveForeignProjectionType(application) != null
+        : !OwnsValueSlots(application.Name) && HasNativeConstraint(application);
+
     internal TypeNode StorageConstraint(TypeNode.Fqn bound) => OwnsValueSlots(bound.Name)
         ? bound.Args is { Length: > 0 }
             ? new TypeNode.Fqn(bound.Name, bound.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray()) : bound
