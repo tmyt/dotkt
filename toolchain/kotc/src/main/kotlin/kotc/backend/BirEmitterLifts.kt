@@ -91,10 +91,6 @@ import java.io.File
 // therefore cannot collide with arbitrary source declarations; the counter only has to separate helpers from peers.
 private fun BirEmitter.freshLiftedMethodName(kind: String): String = "dotkt:$kind:${lambdaCounter++}"
 
-// Author a declaration/use binding at the same time as the lifted Kotlin body. The file-local allocation token
-// is unique within this projection; downstream must carry this ID, never reconstruct it from a physical name.
-private fun BirEmitter.liftedDeclarationIdentity(token: String): String = "dotkt-lifted-v1:$fileClass:$token"
-
 private fun BirEmitter.liftedFunction(
 	name: String, typeParameters: List<IrTypeParameter>, params: List<BirParameter>,
 	ret: TypeNode, body: List<BirStatement>, semanticOwner: String? = null,

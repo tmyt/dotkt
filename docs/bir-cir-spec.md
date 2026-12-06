@@ -1047,7 +1047,9 @@ globally from the package and signature alone. The SDK and command-line
 driver supply the output's identity as the source domain. The stdlib's
 frontend KLIB, reference assembly and runtime assembly share one domain.
 An imported callable retains its producer's ID; default expressions,
-inline payloads and their contained IDs are not rebased to the caller.
+inline payloads and their external uses are not rebased to the caller.
+Newly lifted callables use the emitter's same logical module domain plus
+their file-local allocation identity, independently of their CLR name.
 A direct `kotc` invocation that supplies BIR for an independently linkable
 assembly sets the process environment variable `DOTKT_DECLARATION_MODULE`
 to its target name.

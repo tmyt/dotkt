@@ -168,6 +168,18 @@ class DeclarationIdentityTest {
     }
 
     @Test
+    fun liftedDeclarationIdentityIsRelativeToItsProducingModule() {
+        fun id(module: String?, facade: String = "identitytest.SharedKt", token: String = "dotkt:lambda:0") =
+            BirEmitter(declarationModule = module).apply { fileClass = facade }.liftedDeclarationIdentity(token)
+
+        assertEquals(id("LibraryA"), id("LibraryA"))
+        assertNotEquals(id("LibraryA"), id("LibraryB"))
+        assertNotEquals(id(null), id("stdlib"))
+        assertNotEquals(id("LibraryA"), id("LibraryA", token = "dotkt:lambda:1"))
+        assertNotEquals(id("a|b", "F"), id("a", "b|F"))
+    }
+
+    @Test
     fun ownerAndOrderedSignatureStillDistinguishDeclarations() {
         val first = owner("First")
         val second = owner("Second")

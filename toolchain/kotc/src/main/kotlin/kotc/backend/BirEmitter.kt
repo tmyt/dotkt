@@ -237,8 +237,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			val module = declarationModule?.takeIf { fn.getPackageFragment() in sourceFragments }
 			val declaration = buildString {
 				append("dotkt-declaration-v1|")
-				if (module == null) append("stdlib|")
-				else append("module:").append(module.length).append(':').append(module).append('|')
+				appendDeclarationModule(module)
 				append(owner).append('|').append(fn.name.asString())
 				// fir2ir removes a companion extension's receiver parameter. Its frontend-captured receiver fact is
 				// therefore part of the declaration identity just as an ordinary extension-receiver parameter is.
@@ -256,6 +255,20 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			}
 			val digest = MessageDigest.getInstance("SHA-256").digest(declaration.toByteArray(Charsets.UTF_8))
 			return "dotkt-declaration-v1:" + digest.joinToString("") { "%02x".format(it) }
+	}
+
+	private fun StringBuilder.appendDeclarationModule(module: String?) {
+		if (module == null) append("stdlib|")
+		else append("module:").append(module.length).append(':').append(module).append('|')
+	}
+
+	// Newly lifted declarations belong to this emitter, including when their
+	// bodies originate in an inline/default expansion. Imported uses keep the
+	// ID already attached by their producer.
+	internal fun liftedDeclarationIdentity(token: String): String = buildString {
+		append("dotkt-lifted-v1|")
+		appendDeclarationModule(declarationModule)
+		append(fileClass.length).append(':').append(fileClass).append('|').append(token)
 	}
 
 	/** Explicit source-authored CLR MethodDef name. This is only a Kotlin annotation fact; bir2cir decides whether the
