@@ -143,8 +143,9 @@ static partial class ReifiedNullabilityWitnessLowering
                     }
                 }
             }
-            if (node is BirNewDelegate { Method.HasValue: true } target && targets.TryGetValue(target.Method.Value, out var generated))
-                return MaterializeSourceDelegate(target, generated, Capture(frames.Reflected?.Targets.GetValueOrDefault(target.Method.Value)), Walk);
+            if (node is BirNewDelegate target && SelectedLocalStaticCallable.Id(target) is { } targetId
+                && targets.TryGetValue(targetId, out var generated))
+                return MaterializeSourceDelegate(target, generated, Capture(frames.Reflected?.Targets.GetValueOrDefault(targetId)), Walk);
 
             // Pending witnesses already belong to this caller frame. Never analyze or prepare their generated
             // expressions again; repeat admission is rejected by PrepareSourceWitnesses below.
@@ -206,18 +207,8 @@ static partial class ReifiedNullabilityWitnessLowering
         Owner(file);
         foreach (var type in file.Types.OrEmpty()) Owner((BirGraphValue)type);
         file.Visit(node => {
-            var name = node switch {
-                BirCallStatic call => call.Method.OrDefault(), BirCallInstance call => call.Method.OrDefault(),
-                BirConstrainedCall call => call.Method.OrDefault(), BirNewDelegate call => call.Method.OrDefault(),
-                BirNewClosure call => call.Method.OrDefault(), BirObjectMethod call => call.Method.OrDefault(),
-                BirNewBoundDelegate call => call.Method.OrDefault(), BirGenericStatic call => call.Method.OrDefault(),
-                BirGenericInstance call => call.Method.OrDefault(), BirNativeInstance call => call.Method.OrDefault(),
-                BirNativeStatic call => call.Method.OrDefault(), BirBoundClrDelegate call => call.Method.OrDefault(),
-                BirClrStaticDelegate call => call.Method.OrDefault(),
-                _ => null,
-            };
-            if (name != null && targets.ContainsKey(name))
-                throw new InvalidOperationException($"bir2cir: nullable-sensitive generated method '{name}' survives outside its delegate construction");
+            if (SelectedLocalStaticCallable.Id(node) is { } id && targets.ContainsKey(id))
+                throw new InvalidOperationException($"bir2cir: nullable-sensitive generated declaration '{id}' survives outside its delegate construction");
             if (node is BirTypeParameter parameter) parameter.Reified = default;
         });
     }
@@ -225,17 +216,15 @@ static partial class ReifiedNullabilityWitnessLowering
     static Dictionary<string, SourceGeneratedTarget> SourceGeneratedTargets(BirFileDeclaration file,
         IReadOnlyDictionary<string, int[]> demands)
     {
-        var referenced = new HashSet<string>(StringComparer.Ordinal);
-        file.Visit(node => { if (node is BirNewDelegate { Method.HasValue: true } target) referenced.Add(target.Method.Value); });
         var result = new Dictionary<string, SourceGeneratedTarget>(StringComparer.Ordinal);
         var ordinal = 0;
         void Owner(BirGraphValue owner, string name)
         {
             foreach (var method in NullableWitnessDemand.TypedMethods(owner))
-                if (method.Generated.OrDefault() && method.Name.HasValue && referenced.Contains(method.Name.Value)
-                    && demands.TryGetValue(method.Name.Value, out var indices) && indices.Length != 0
-                    && !result.TryAdd(method.Name.Value, new(method, $"dotkt${Sanitize(name)}$NullableWitnessClosure{ordinal++}", name, indices)))
-                    throw new InvalidOperationException($"bir2cir: ambiguous nullable-sensitive generated delegate target '{method.Name.Value}'");
+                if (method.Generated.OrDefault() && method.Static.OrDefault() && method.DeclarationId.OrDefault() is { } id
+                    && demands.TryGetValue(id, out var indices) && indices.Length != 0
+                    && !result.TryAdd(id, new(method, $"dotkt${Sanitize(name)}$NullableWitnessClosure{ordinal++}", name, indices)))
+                    throw new InvalidOperationException($"bir2cir: duplicate nullable-sensitive generated delegate declaration '{id}'");
         }
         Owner(file, file.FileClass.OrDefault() ?? "file");
         foreach (var type in file.Types.OrEmpty()) Owner((BirGraphValue)type, type.Name.OrDefault() ?? file.FileClass.OrDefault() ?? "file");

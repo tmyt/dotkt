@@ -29,14 +29,14 @@ static partial class MemberCallSubstitution
             var frame = refs.NullableTypeFrames.TryGetValue(ownerName, out var recorded)
                 ? recorded : new NullableRepresentationFrame(arity, Array.Empty<int>());
             var receiver = AliasHelperHoist.ReceiverType(ownerName, frame, representations);
-            signature.Add(RemapHoistedTypeVars(receiver, arity));
+            signature.Add(AliasHelperHoist.RebindRule3Type(receiver, arity));
             var binding = representations.BindingAlias(ownerName);
             opaqueReceiver = GenericRepresentationPolicy.IsMutableListStorage(binding)
                 && receiver is TypeNode.Fqn named
                 && AliasVarianceRepresentation.RequiresErasure(named, refs, binding: binding, sourceFrame: frame);
         }
         foreach (var parameter in declarationSignature ?? Array.Empty<TypeNode>())
-            signature.Add(RemapHoistedTypeVars(parameter, arity));
+            signature.Add(AliasHelperHoist.RebindRule3Type(parameter, arity));
 
         var local = sourceIdentity != null && selectedLocalIds?.Contains(sourceIdentity) == true;
         // The generated declaration ID addresses a live local helper only. An external helper has
@@ -52,9 +52,9 @@ static partial class MemberCallSubstitution
             member = selected.Name;
             var linkage = new List<TypeNode>();
             if (hasInstance) linkage.Add(signature[0]);
-            linkage.AddRange(selected.Parameters.Select(parameter => RemapHoistedTypeVars(parameter, arity)));
+            linkage.AddRange(selected.Parameters.Select(parameter => AliasHelperHoist.RebindRule3Type(parameter, arity)));
             calleeParameters = linkage.ToArray();
-            calleeReturn = RemapHoistedTypeVars(selected.Return, arity);
+            calleeReturn = AliasHelperHoist.RebindRule3Type(selected.Return, arity);
         }
 
         // Keep a concrete caller result, never borrow a callee's open variable.

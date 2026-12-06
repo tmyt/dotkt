@@ -700,25 +700,6 @@ static partial class MemberCallSubstitution
         _ => t,
     };
 
-    static TypeNode RemapHoistedTypeVars(TypeNode type, int classArity) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv => new TypeNode.Tv("method", tv.I),
-        TypeNode.Tv { Scope: "method" } tv => new TypeNode.Tv("method", classArity + tv.I),
-        TypeNode.Fqn f => f with { Args = f.Args?.Select(a => RemapHoistedTypeVars(a, classArity)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(RemapHoistedTypeVars(n.Of, classArity)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(RemapHoistedTypeVars(o.Of, classArity)),
-        TypeNode.Array a => new TypeNode.Array(RemapHoistedTypeVars(a.Elem, classArity)),
-        TypeNode.ByRef b => new TypeNode.ByRef(RemapHoistedTypeVars(b.Of, classArity)),
-        TypeNode.Mod m => new TypeNode.Mod(m.Req, RemapHoistedTypeVars(m.M, classArity), RemapHoistedTypeVars(m.Of, classArity)),
-        TypeNode.Fn fn => new TypeNode.Fn(
-            fn.Suspend,
-            RemapHoistedTypeVars(fn.Ret, classArity),
-            fn.Params.Select(p => RemapHoistedTypeVars(p, classArity)).ToArray(),
-            fn.Recv == null ? null : RemapHoistedTypeVars(fn.Recv, classArity),
-            fn.Clr),
-        _ => type,
-    };
-
     // The actual late value-representation call retains the same dynRet-before-ret choice.
     static JsonNode RetToken(JsonObject node)
     {
