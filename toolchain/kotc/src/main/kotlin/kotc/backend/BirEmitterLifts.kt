@@ -71,7 +71,6 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.classifierOrNull
-import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.isUnit
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isBoxedArray
@@ -174,22 +173,11 @@ internal fun BirEmitter.localFunctionTypeArgs(
 	else typeArgSubst[parameter] ?: tvOf(parameter)
 }
 
-/** Type operands USED in a function body (e.g. `x is R` / `x as R` / `R::class` / `check<R>(x)`).
- *  These are lexical type dependencies even when the body's parameters, return type and captured values do not
- *  mention R. Preserve them on a lifted declaration; bir2cir chooses their physical generic representation.
- *
- *  NOT included: the declared type of a body-LOCAL. Making the lift generic over it is not enough on its own — the
- *  lift's body would still name every `tv` in the ENCLOSING frame, which strict ilemit resolution correctly rejects.
- *  A local whose type is an enclosing variable therefore needs the whole body re-expressed in the lift's own frame (the
- *  treatment bir2cir's ClosureSynthesis.RebindSyntheticTypeVariables gives a lifted closure class). Adding the type
- *  here alone converts bir2cir's loud refusal into invalid IL, so the refusal stands until that lands. */
-internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> =
-	bodyTypeOperands(fn, newCycleGuard())
-
-private fun BirEmitter.bodyTypeOperands(
-	fn: org.jetbrains.kotlin.ir.declarations.IrFunction,
-	activeAccessors: MutableSet<IrElement>,
-): List<IrType> {
+/** Type operands used in a body, including the arguments needed to construct nested lambdas.
+ *  Keep these in their authored IR frame until the caller applies [freeTypeParams]; a default's
+ *  substitution can permute type variables and must apply only once. A local declaration's type
+ *  alone is not an operand, but can be needed when constructing a lambda that captures that local. */
+internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> {
 	val out = ArrayList<IrType>()
 	val scannedAccessors = newCycleGuard()
 	fn.body?.acceptVoid(object : IrVisitorVoid() {
@@ -197,9 +185,10 @@ private fun BirEmitter.bodyTypeOperands(
 			if (element is IrFunctionExpression) {
 				// The lambda owns its body, but its construction here must supply its free type arguments.
 				val nested = element.function
-				val types = nested.parameters.map { it.type } + nested.returnType +
-					capturedVars(nested, includeThis = true).map { it.type } + bodyTypeOperands(nested, activeAccessors)
-				freeTypeParams(types).filter { it.parent !== nested }.mapTo(out) { it.symbol.defaultType }
+				nested.parameters.mapTo(out) { it.type }
+				out.add(nested.returnType)
+				capturedVars(nested, includeThis = true).mapTo(out) { it.type }
+				nested.body?.acceptVoid(this)
 				return
 			}
 			// Named functions have separate declaration and call-site operand frames.
@@ -214,10 +203,8 @@ private fun BirEmitter.bodyTypeOperands(
 					if (element is IrConstructorCall) element.constructedOwnerFrame()?.let(out::add)
 					if (element is IrCall) {
 						val accessor = element.symbol.owner
-						if (accessor in localDelegates && scannedAccessors.add(accessor) && activeAccessors.add(accessor)) {
-							try { accessor.body?.acceptVoid(this) }
-							finally { activeAccessors.remove(accessor) }
-						}
+						if (accessor in localDelegates && scannedAccessors.add(accessor))
+							accessor.body?.acceptVoid(this)
 					}
 				}
 				else -> {}
@@ -1745,7 +1732,9 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 
 /** Free value references in a lambda / local-fun body (referenced but not declared inside) = its captured vars. */
 internal fun BirEmitter.capturedVars(fn: IrSimpleFunction, includeThis: Boolean = false): List<IrValueDeclaration> =
-	captureScan(fn.body, fn.parameters, includeThis, newCycleGuard())
+	if (includeThis) functionCapturesWithThis.getOrPut(fn) {
+		captureScan(fn.body, fn.parameters, includeThis = true, guard = newCycleGuard())
+	} else captureScan(fn.body, fn.parameters, includeThis = false, guard = newCycleGuard())
 
 /**
  * A LOCAL declaration — a `fun` kotc lifts to a file-class static, or a class/object it lifts to a top-level

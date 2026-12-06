@@ -21,6 +21,14 @@ private inline fun <reified T> nullableClassifierRejectsNull(): Boolean = try {
 private inline fun <reified T> nullableClassifierDelegate(): (Any?) -> Boolean = { it is T }
 private inline fun <reified T, reified U> nestedClassifierDelegate(): (Any?) -> (() -> Pair<Boolean, Boolean>) =
     { value -> { (value is T) to (value is U) } }
+private inline fun <reified T, reified U> nestedClassifierPermuted(seed: Any?): (Any?) -> (() -> (() -> Boolean)) =
+    { value ->
+        val outer = seed is U
+        { { outer && value is T } }
+    }
+private fun <T> nestedDefaultResult(): Int = 37
+private fun <T, U> nestedDefaultSwap(again: Boolean, action: () -> (() -> Int) = { { nestedDefaultResult<T>() } }): Int =
+    if (again) nestedDefaultSwap<U, T>(false) else action()()
 private inline fun <reified T> nullableClassifierEffectMatches(noinline next: () -> Any?): Boolean = next() is T
 private inline fun <reified T> nullableClassifierEffectSafeCast(noinline next: () -> Any?): T? = next() as? T
 private inline fun <reified T> nullableClassifierEffectCast(noinline next: () -> Any?): T = next() as T
@@ -89,6 +97,10 @@ class ReifiedNullableClassifierTests {
         ClassicAssert.AreEqual(true to false, nested(null)())
         ClassicAssert.AreEqual(false to true, nested("text")())
         ClassicAssert.AreEqual(false to false, nested(42L)())
+        val permuted = nestedClassifierPermuted<Int?, String>("seed")
+        ClassicAssert.IsTrue(permuted(null)()())
+        ClassicAssert.IsFalse(permuted("wrong")()())
+        ClassicAssert.AreEqual(37, nestedDefaultSwap<Int, String>(true))
     }
 
     @TestAttribute
