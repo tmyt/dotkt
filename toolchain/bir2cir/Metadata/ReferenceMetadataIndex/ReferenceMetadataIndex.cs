@@ -237,6 +237,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal Type CallerDefinition(TypeNode.Fqn type)
     {
+        // Canonical synthetic operands belong to the runtime image when
+        // present. The ordinary compile-reference twin alias must not give
+        // the scoped and unscoped spellings different physical TypeDefs.
+        if (ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(type.Name)
+            && PhysicalTypeNamed(type.Name, type.Args?.Length ?? 0) is { } synthetic
+            && (type.DeclarationAssembly == null || type.DeclarationAssembly == synthetic.Assembly.GetName().Name))
+            return synthetic;
         if (type.DeclarationAssembly != null) return ResolveSelectedType(type);
         var canonical = (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(new TypeNode.Fqn(type.Name));
         // These are the existing physical primitive tokens, not guessed source
@@ -2771,14 +2778,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Single(method => method.MetadataToken == declaration.MetadataToken);
     }
 
-    // Late overrides forward a physical value slot. Read the selected
-    // MethodDef's types, but project a semantic reference twin to its CLR
-    // representation before attaching link scopes.
-    (TypeNode[] Parameters, TypeNode Return) PhysicalOverrideValueSignature(MemberBinding declaration) =>
-        SelectedReferenceMethod(declaration) is { } method
-            ? (method.GetParameters().Select(parameter => ClrDeclarationMatching.RefTypeOf(this, null, parameter.ParameterType, scoped: true)).ToArray(),
-                ClrDeclarationMatching.RefTypeOf(this, null, method.ReturnType, scoped: true))
-            : (declaration.ParamTypeNodes, declaration.ReturnTypeNode);
+    // Native signatures are already physical. Read the selected MethodDef's
+    // signature, including non-nominal slots reflection cannot spell by name.
+    // Only the semantic reference twin needs Kotlin-to-CLR representation.
+    (TypeNode[] Parameters, TypeNode Return) PhysicalOverrideValueSignature(MemberBinding declaration)
+    {
+        if (SelectedReferenceMethod(declaration) is not { } method)
+            return (declaration.ParamTypeNodes, declaration.ReturnTypeNode);
+        var assembly = method.Module.Assembly.GetName().Name;
+        if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly)
+        {
+            var signature = LinkMethodSignature(method, required: true);
+            return (signature.Parameters.Select(SignatureValueTypes.Of).ToArray(), SignatureValueTypes.Of(signature.Return));
+        }
+        return (method.GetParameters().Select(parameter => ClrDeclarationMatching.RefTypeOf(this, null, parameter.ParameterType, scoped: true)).ToArray(),
+            ClrDeclarationMatching.RefTypeOf(this, null, method.ReturnType, scoped: true));
+    }
 
     internal TypeNode.Fqn SelectedReferenceMemberOwner(string id) =>
         id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference is { } source
@@ -3903,7 +3918,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal bool TrySelectedOverrideDeclarationByShape(string ownerFqn, string sourceMember, string accessorKind,
         int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, string selectedShape,
         bool selectedSuspend, out ReferencedMethodDeclaration declaration, bool semanticConstraints,
-        string selectedDeclarationId, int? methodToken = null)
+        string selectedDeclarationId, int? methodToken = null, bool physicalValueSignature = false)
     {
         declaration = null;
         if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
@@ -3929,8 +3944,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .ToList();
         if (matches.Count != 1) return false;
         var match = matches[0];
-        var physical = semanticConstraints ? (Parameters: match.ParamTypeNodes, Return: match.ReturnTypeNode)
-            : PhysicalOverrideValueSignature(match);
+        // Constraint comparison and value-slot transport are separate roles.
+        // The early suspend bridge still consumes the source projection.
+        var physical = physicalValueSignature ? PhysicalOverrideValueSignature(match)
+            : (Parameters: match.ParamTypeNodes, Return: match.ReturnTypeNode);
         declaration = new ReferencedMethodDeclaration(
             match.Name,
             match.ParamTypeNodes.Select((type, index) =>
@@ -3943,7 +3960,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             CloneReferencedTypeParameters(match.MethodTypeParams), match.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
             match.IsVirtual, physical.Parameters, physical.Return, match.NullableFrame,
             PhysicalDeclarationSignature(match).Parameters, match.DeclarationId)
-        { MetadataToken = match.MetadataToken, KotlinParameters = match.KotlinParameterTypes, ParameterNullableFlags = match.ParameterNullableFlags,
+        { MetadataToken = match.MetadataToken, IsFinal = match.IsFinal,
+            KotlinParameters = match.KotlinParameterTypes, ParameterNullableFlags = match.ParameterNullableFlags,
             QueryParameterBound = index => QueryParameterBound(match, ownerFqn, index) };
         return true;
     }
@@ -4778,6 +4796,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (shapeMatches.Length == 1)
             {
                 var member = shapeMatches[0];
+                // The selected callable may be a nonvirtual facade over the
+                // physical slot. It can be called, but cannot own a MethodImpl.
+                if (physicalOverride && (!member.IsVirtual || member.IsFinal)) return SlotLookup.Refused;
                 var physical = physicalOverride ? PhysicalOverrideValueSignature(member) : default;
                 // A nullable companion frame is already materialized in this MethodDef. Re-erasing its semantic
                 // carrier would replace the companion by object and lose substitution stability again.
@@ -6369,6 +6390,8 @@ sealed record ReferencedMethodDeclaration(string PhysicalMember, TypeNode[] Para
     string DeclarationId)
 {
     public int MetadataToken { get; init; }
+    public bool IsFinal { get; init; }
+    public bool IsOverridable => IsVirtual && !IsFinal;
     public TypeNode[] KotlinParameters { get; init; }
     public byte[][] ParameterNullableFlags { get; init; }
     public Func<int, TypeNode> QueryParameterBound { get; init; }
