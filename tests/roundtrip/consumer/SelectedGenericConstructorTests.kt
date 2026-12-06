@@ -13,6 +13,18 @@ private class DerivedSelectionOuter(seed: String) : SelectionReferenceOuter<Stri
 private fun <T, U> importedInnerFactory(owner: SelectionReferenceOuter<T>):
     (U) -> SelectionReferenceOuter<T>.GenericChild<U> = owner::GenericChild
 
+private fun <T> deferredInnerFactory(owner: SelectionReferenceOuter<String>): () -> Any = {
+    val make: (T) -> SelectionReferenceOuter<String>.GenericChild<T> = owner::GenericChild
+    make
+}
+
+private fun <T> checkBoundInnerOverloads(owner: SelectionOuter<T>, input: T) {
+    val byValue: (T) -> SelectionOuter<T>.Child = owner::Child
+    val byMarker: (Int) -> SelectionOuter<T>.Child = owner::Child
+    check(byValue(input).chosen == 1)
+    check(byMarker(17).chosen == 2)
+}
+
 class SelectedGenericConstructorTests {
     @TestAttribute
     fun localDeclarationsRemainDistinctAfterInstantiation() {
@@ -78,5 +90,11 @@ class SelectedGenericConstructorTests {
 
         val generic = importedInnerFactory<String, Int>(SelectionReferenceOuter("generic"))
         check(generic(23).read() == ("generic" to 23))
+        checkBoundInnerOverloads(SelectionOuter(29), 31)
+
+        @Suppress("UNCHECKED_CAST")
+        val deferred = deferredInnerFactory<Int>(SelectionReferenceOuter("deferred"))() as
+            (Int) -> SelectionReferenceOuter<String>.GenericChild<Int>
+        check(deferred(37).read() == ("deferred" to 37))
     }
 }

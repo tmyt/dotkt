@@ -200,6 +200,8 @@ internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declaration
 			when (element) {
 				is IrTypeOperatorCall -> out.add(element.typeOperand)
 				is IrClassReference -> out.add(element.classType)
+				// The adapter can use a type argument absent from the containing lambda's signature and captures.
+				is IrFunctionReference -> out.add(element.type)
 				is IrFunctionAccessExpression -> {
 					out.addAll(element.typeArguments.filterNotNull())
 					if (element is IrConstructorCall) element.constructedOwnerFrame()?.let(out::add)
@@ -518,7 +520,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 /**
  * A callable reference `::foo` -> a delegate bound to a compiler-owned adapter for the referenced function. Handled:
  * a top-level/static function reference (no receiver — a lifted static forwarder), a
- * constructor reference (`::Ctor`/`::NetType` -> a lifted static factory), a bound-instance reference
+ * constructor reference (`::Ctor`/`::NetType` -> a lifted static factory; imported `outer::Inner` captures the outer), a bound-instance reference
  * (`obj::method` -> a receiver-capturing closure), an UNBOUND member reference (`Class::method` -> a lifted static
  * `__mref(self, args)`), a .NET method reference (bound/unbound), and — G8 — an UNBOUND top-level
  * EXTENSION-function reference (`String::isNotBlank`, `Type::extFn`): a lifted static forwarder whose BODY is the
