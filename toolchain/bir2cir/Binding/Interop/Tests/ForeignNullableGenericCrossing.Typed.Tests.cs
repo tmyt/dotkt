@@ -141,6 +141,16 @@ static partial class ForeignNullableGenericCrossing
             var missingInterfaceBody = Class("MissingInterfaceBody", typeof(object), true, type => type.AddInterfaceImplementation(narrow));
             var fillsInheritedInterface = Class("FillsInheritedInterface", missingInterfaceBody, false, type =>
                 Define(type, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, true));
+            void GenericRead(TypeBuilder owner, bool body, GenericParameterAttributes constraint) =>
+                Define(owner, "Read", virtualSlot | MethodAttributes.NewSlot, crossing, body)
+                    .DefineGenericParameters("T")[0].SetGenericParameterAttributes(constraint);
+            var genericFace = module.DefineType("IGeneric", face);
+            GenericRead(genericFace, body: false, GenericParameterAttributes.None);
+            var unbounded = genericFace.CreateType();
+            var genericBody = Class("GenericBody", typeof(object), false, type =>
+                GenericRead(type, body: true, GenericParameterAttributes.None));
+            var constrainedBody = Class("ConstrainedBody", typeof(object), false, type =>
+                GenericRead(type, body: true, GenericParameterAttributes.ReferenceTypeConstraint));
             var abstractInterface = module.DefineType("IReabstracting", face);
             abstractInterface.AddInterfaceImplementation(narrow);
             abstractInterface.DefineMethodOverride(Define(abstractInterface, "HiddenRead", MethodAttributes.Private |
@@ -177,6 +187,10 @@ static partial class ForeignNullableGenericCrossing
             Check("Explicit", provided, []);
             Check("Implicit", implicitProvided, []);
             Check("Concrete", filled, []);
+            Check("IntroducedNativeSlot", filled, [narrow]);
+            Check("IntroducedSiblingSlot", implicitProvided, [sameShape]);
+            Check("IntroducedGenericSlot", genericBody, [unbounded]);
+            Reject(unbounded.FullName, constrainedBody, unbounded);
             Check("Default", null, [inheritedDefault]);
             Check("SharedClassSlot", renamedBody, []);
             Check("FillsInherited", fillsInheritedInterface, []);
@@ -213,6 +227,7 @@ static partial class ForeignNullableGenericCrossing
             // Check both occupied slots: the finalized per-body link is the only evidence of reimplementation.
             RejectBody(implicitProvided, implicitProvided);
             RejectBody(inheritedDefault, null, inheritedDefault);
+            RejectBody(narrow, filled, narrow);
         }
         finally { directory.Delete(recursive: true); }
     }

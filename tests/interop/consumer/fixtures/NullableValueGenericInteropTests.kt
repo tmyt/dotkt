@@ -21,6 +21,7 @@ import NvGen.INotObliged
 import NvGen.NotObligedBase
 import NvGen.ImageSibling
 import NvGen.NetFillsIt
+import NvGen.NativeInterfaceCalls
 import NvGen.OverloadBase
 import NvGen.ValueImageBase
 import System.Collections.Generic.List as NetList
@@ -49,6 +50,12 @@ class KotlinOverloadSibling : OverloadBase() {
 // an EXPLICIT implementation — whose CLR member name is qualified with the interface, so it is not the interface's
 // member name and the abstract declaration looked undischarged.
 class KotlinBelowNetImplementation : NetFillsIt()
+
+// An inherited public virtual MethodDef can also fill a CLR interface
+// first added by Kotlin. Only the CLR caller ever supplies the argument.
+class KotlinAddsForeignSlot : OverloadBase(), INotObliged
+open class KotlinBeforeAddingForeignSlot : OverloadBase()
+class KotlinAddsForeignSlotThroughLocalBase : KotlinBeforeAddingForeignSlot(), INotObliged
 
 // And where the crossing slot's ERASED IMAGE is a signature a sibling states outright, the override belongs to the
 // sibling. `Take(List<int?>)` images to `Take(List<object>)`, which `ImageSibling` also really declares.
@@ -127,6 +134,8 @@ class NullableValueGenericInteropTests {
     @TestAttribute
     fun aDischargedSlotAndAnImageSiblingAreNotThisTypesObligation() {
         assertEquals("filled", KotlinBelowNetImplementation().Describe())   // filled
+        assertEquals("net-list", NativeInterfaceCalls.Take(KotlinAddsForeignSlot()))
+        assertEquals("net-list", NativeInterfaceCalls.Take(KotlinAddsForeignSlotThroughLocalBase()))
         val o: ImageSibling = KotlinImageSiblingOverride()
         assertEquals("kt-o", o.Take(NetList<Any?>()))   // kt-o   through the List<object> slot the sibling declares
     }

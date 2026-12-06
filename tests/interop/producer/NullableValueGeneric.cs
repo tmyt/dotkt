@@ -59,6 +59,11 @@ namespace NvGen
     // would have to be named.
     public interface INotObliged { string Take(List<int?> xs); }
 
+    public static class NativeInterfaceCalls
+    {
+        public static string Take(INotObliged target) => target.Take(new List<int?> { null, 42 });
+    }
+
     public abstract class NotObligedBase { public abstract string Take(List<int?> xs); }
 
     // A CONCRETE virtual overload set, one member of which crosses. Overriding the OTHER member is an ordinary
