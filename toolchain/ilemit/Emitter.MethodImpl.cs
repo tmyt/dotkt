@@ -32,7 +32,7 @@ sealed partial class Emitter
                         // Exactly the reference attached to this implementing MethodDef, with its open signature
                         // and its declaring interface application. No search through the implemented interfaces.
                         var reference = impl.MemberRef.Value;
-                        if (reference.Kind != MemberRefNode.Kinds.Method || reference.Name != impl.Member
+                        if (reference.Kind != MemberRefNode.Kinds.Method || !StringComparer.Ordinal.Equals(reference.Name, impl.Member)
                             || reference.GenericArity != impl.Arity || reference.DeclaringType is not TypeNode.Fqn referencedOwner
                             || !SlotParamMatches(closed, InterfaceOwnerType(referencedOwner with { Assembly = reference.Assembly }, out _)))
                             throw new InvalidOperationException($"ilemit: interface MethodImpl disagrees with its selected reference: {reference.Describe()}");
@@ -53,6 +53,7 @@ sealed partial class Emitter
                     {
                         if (EmittedMemberOwner(owner) is not { IsInterface: true } local)
                             throw new InvalidOperationException($"ilemit: external interface MethodImpl '{owner.Name}.{impl.Member}' has no selected reference");
+                        // member-lookup-residual: resolve the stated slot on the local type under construction (#395).
                         var candidates = local.Def.DeclaredMethods.Where(slot =>
                             !slot.Static && !slot.ClrInterfaceSlotBridge.OrDefault() && slot.Name == impl.Member
                             && DeclaredMethodArity(slot) == impl.Arity
