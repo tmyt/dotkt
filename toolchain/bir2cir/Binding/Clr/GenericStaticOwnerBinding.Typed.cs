@@ -10,6 +10,7 @@ static partial class GenericStaticOwnerBinding
     {
         var original = roots.SelectMany(root => root.Types.OrEmpty()).ToArray();
         var staticScopes = new List<(IBirTypeDeclaration Owner, BirClassDefinition Carrier)>();
+        var placements = new Dictionary<string, (TypeNode.Fqn Owner, OptionalField<string> Method)>(StringComparer.Ordinal);
         var names = original.Select(type => type.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         var nested = original.Where(type => type.SemanticOwner.HasValue && !type.Generated.OrDefault()
             && type is not BirClassDefinition { KotlinCompanion.HasValue: true } && !type.CompanionCarrier.HasValue
@@ -68,14 +69,15 @@ static partial class GenericStaticOwnerBinding
                 }
                 var helpers = CollectLiftedHelpers(fields.Cast<BirGraphValue>().Concat(methods), name, carrierName, methods, generated);
                 var physicalMethods = methods.Concat(helpers.Select(helper => helper.Method)).ToArray();
+                var carrierType = new TypeNode.Fqn(carrierName);
+                foreach (var method in physicalMethods)
+                    if (method.DeclarationId.OrDefault() is { } id && !placements.TryAdd(id, (carrierType, method.Name)))
+                        throw new InvalidOperationException($"duplicate generic-static placement for declaration '{id}'");
                 foreach (var (_, helper, container) in helpers)
                 {
                     helper.SemanticOwner = default;
                     container.Methods = Remove(container.Methods, new[] { helper });
                 }
-                foreach (var member in fields.Cast<BirGraphValue>().Concat(physicalMethods))
-                    if (ContainsOwnerTypeVariable(member))
-                        throw new InvalidOperationException($"static member on generic owner '{name}' captures an enclosing type parameter");
                 var properties = owner.Properties.OrEmpty().Where(property => property.KotlinStatic.OrDefault()).ToArray();
                 var physicalFields = fields.ToList();
                 if (initializes) physicalFields.Add(StaticIntField(CarrierInitMarker, "internal", new BirConstant {
@@ -109,7 +111,15 @@ static partial class GenericStaticOwnerBinding
             carrier.SemanticOwner = owner.SemanticOwner;
             carrier.NestedIn = owner.NestedIn;
         }
-        foreach (var root in roots) StripMarkers(root);
+        // A use in an unmoved method or sibling file follows the same completed
+        // placement. It need not be one of the edges that requested the move.
+        foreach (var root in roots) FinishPlacement(root, placements);
+        // Check the actual relocated bodies. An open callee owner on a
+        // retargeted edge is gone now; real enclosing-frame uses still fail.
+        foreach (var (owner, carrier) in staticScopes)
+            foreach (var member in carrier.Fields.OrEmpty().Cast<BirGraphValue>().Concat(carrier.Methods.OrEmpty()))
+                if (ContainsOwnerTypeVariable(member))
+                    throw new InvalidOperationException($"static member on generic owner '{owner.Name.Value}' captures an enclosing type parameter");
     }
 
     public static void ApplyEventOwnersAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
@@ -153,35 +163,21 @@ static partial class GenericStaticOwnerBinding
         IReadOnlyDictionary<string, LiftedStaticHelper> generated)
     {
         var physicalNames = movedMethods.Select(method => method.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
-        var selectedMethods = movedMethods.Where(method => method.DeclarationId.HasValue)
-            .ToDictionary(method => method.DeclarationId.Value, StringComparer.Ordinal);
         var visited = new HashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
         var helpers = new List<LiftedStaticHelper>();
         void Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
             RetargetSemanticOwner(node, semanticOwner, physicalOwner);
-            if (node is BirNewDelegate value && SelectedLocalStaticCallable.Id(value) is { } id)
+            if (node is BirNewDelegate && SelectedLocalStaticCallable.Id(node) is { } id
+                && generated.TryGetValue(id, out var helper) && helper.SourceOwner == semanticOwner && visited.Add(helper.Method))
             {
-                if (generated.TryGetValue(id, out var helper) && helper.SourceOwner == semanticOwner)
-                {
-                    var name = helper.Method.Name.OrDefault()
-                        ?? throw new InvalidOperationException($"generated static declaration '{id}' has no physical name");
-                    if (visited.Add(helper.Method))
-                    {
-                        if (!physicalNames.Add(name))
-                            throw new InvalidOperationException($"generated static helper '{semanticOwner}.{name}' collides with a different declaration");
-                        helpers.Add(helper);
-                        Walk(helper.Method);
-                    }
-                    value.CalleeOwner = new TypeNode.Fqn(physicalOwner);
-                    value.Method = name;
-                }
-                else if (selectedMethods.TryGetValue(id, out var selected))
-                {
-                    value.CalleeOwner = new TypeNode.Fqn(physicalOwner);
-                    value.Method = selected.Name;
-                }
+                var name = helper.Method.Name.OrDefault()
+                    ?? throw new InvalidOperationException($"generated static declaration '{id}' has no physical name");
+                if (!physicalNames.Add(name))
+                    throw new InvalidOperationException($"generated static helper '{semanticOwner}.{name}' collides with a different declaration");
+                helpers.Add(helper);
+                Walk(helper.Method);
             }
             node.VisitChildren(Walk);
         }
@@ -200,15 +196,21 @@ static partial class GenericStaticOwnerBinding
         }
     }
 
-    static void StripMarkers(BirGraphValue node)
+    static void FinishPlacement(BirGraphValue node,
+        IReadOnlyDictionary<string, (TypeNode.Fqn Owner, OptionalField<string> Method)> placements)
     {
+        if (node is IBirExecutablePayload) return;
         switch (node) {
+            case BirNewDelegate target when SelectedLocalStaticCallable.Id(target) is { } id && placements.TryGetValue(id, out var placed):
+                target.CalleeOwner = placed.Owner;
+                target.Method = placed.Method;
+                break;
             case BirFieldDeclaration field: field.KotlinStatic = default; break;
             case BirFunctionDeclaration method: method.KotlinStatic = default; break;
             case BirPropertyDeclaration property: property.KotlinStatic = default; break;
             case BirClassDefinition type: type.StaticSemanticOwner = default; break;
         }
-        node.VisitChildren(StripMarkers);
+        node.VisitChildren(child => FinishPlacement(child, placements));
     }
 
     static bool ContainsOwnerTypeVariable(BirGraphValue node)

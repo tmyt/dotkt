@@ -7,10 +7,14 @@ static partial class GenericStaticOwnerBinding
     internal static void SelfTestPlacement()
     {
         var semanticOwner = new TypeNode.Fqn("Generic");
-        var create = new BirNewDelegate { Method = "renamed", CalleeOwner = semanticOwner, DeclarationId = "helper-id" };
+        var outerVariable = new TypeNode.Tv("type", 0);
+        var create = new BirNewDelegate { Method = "renamed",
+            CalleeOwner = new TypeNode.Fqn("Generic", new TypeNode[] { outerVariable }), DeclarationId = "helper-id" };
         var repeated = create with { Method = "other-spelling" };
+        var siblingUse = create with { Method = "sibling-spelling" };
         var foreign = create with { Method = "lifted", CalleeOwner = semanticOwner with { KotlinAssembly = "Producer" } };
-        var linked = create with { Method = "lifted", MemberRef = new BirMemberReference { Assembly = "Producer" } };
+        var linked = create with { Method = "lifted", CalleeOwner = semanticOwner,
+            MemberRef = new BirMemberReference { Assembly = "Producer" } };
         var sourceUse = create with { DeclarationId = "source-id" };
         var foreignBefore = foreign.DeepClone();
         var linkedBefore = linked.DeepClone();
@@ -29,7 +33,6 @@ static partial class GenericStaticOwnerBinding
         if (ContainsOwnerTypeVariable(access) || !ContainsOwnerTypeVariable(new BirFunctionDeclaration {
             TypeParams = new[] { new BirTypeParameter { Name = "M", Constraints = new TypeNode[] { new TypeNode.Tv("type", 0) } } },
         })) throw new InvalidOperationException("Generic static capture check confused a declaration descriptor with lexical bounds");
-        var outerVariable = new TypeNode.Tv("type", 0);
         var text = new TypeNode.Fqn("kotlin.String");
         var construction = new BirNew {
             Type = new TypeNode.Fqn("Target", new TypeNode[] { text }), ArgTypes = new TypeNode[] { text },
@@ -71,7 +74,8 @@ static partial class GenericStaticOwnerBinding
         var implementation = new BirClassDefinition { Kind = "class", Name = "Implementation", Generated = true,
             SemanticOwner = "Generic", StaticSemanticOwner = "Generic" };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner, privateNested, protectedNested } };
-        var sibling = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { implementation }, Methods = new[] { helper } };
+        var siblingCaller = new BirFunctionDeclaration { Name = "siblingCaller", Body = new IBirStatement[] { Expr(siblingUse) } };
+        var sibling = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { implementation }, Methods = new[] { helper, siblingCaller } };
         var roots = new[] { root, sibling };
         Materialize(roots);
         var carrier = root.Types.Value.Single(type => type.StaticCarrier.HasValue);
@@ -85,9 +89,10 @@ static partial class GenericStaticOwnerBinding
             || !ReferenceEquals(carrier.Properties.Value.Single(), property) || !ReferenceEquals(carrier.ClrEvents.Value.Single(), @event)
             || source.DeclarationId.OrDefault() != "source-id" || helper.DeclarationId.OrDefault() != "helper-id"
             || source.KotlinStatic.IsPresent || helper.KotlinStatic.IsPresent || field.KotlinStatic.IsPresent || property.KotlinStatic.IsPresent
-            || sibling.Methods.Value.Length != 0 || helper.SemanticOwner.IsPresent
+            || sibling.Methods.Value is not [var survivingCaller] || !ReferenceEquals(survivingCaller, siblingCaller) || helper.SemanticOwner.IsPresent
             || create.CalleeOwner.Value != new TypeNode.Fqn(carrierName) || create.DeclarationId.OrDefault() != "helper-id" || create.Method.Value != "lifted"
             || repeated.CalleeOwner.Value != create.CalleeOwner.Value || repeated.Method.Value != create.Method.Value
+            || siblingUse.CalleeOwner.Value != create.CalleeOwner.Value || siblingUse.Method.Value != create.Method.Value
             || sourceUse.CalleeOwner.Value != create.CalleeOwner.Value || sourceUse.Method.Value != "source"
             || !foreign.StructurallyEquals(foreignBefore) || !linked.StructurallyEquals(linkedBefore)
             || owner.Methods.Value.Length != 0 || owner.Properties.Value.Length != 0 || owner.ClrEvents.Value.Length != 0
@@ -101,6 +106,20 @@ static partial class GenericStaticOwnerBinding
         if (read.Type.Value != new TypeNode.Fqn(carrierName) || raise.Type.Value != new TypeNode.Fqn(carrierName)
             || !ReferenceEquals(raise.Args.Value.Single(), argument) || !ReferenceEquals(((BirExpressionStatement)source.Body.Value[0]).Expr.Value, read))
             throw new InvalidOperationException("Generic static event binding changed expression identity or arguments");
+
+        BirFunctionDeclaration CollisionHelper(string id) => new() {
+            Name = "same-name", Generated = true, Static = true, SemanticOwner = "Generic", DeclarationId = id,
+        };
+        var collisionOwner = new BirClassDefinition { Name = "Generic", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+            Methods = new[] { new BirFunctionDeclaration { Name = "use", Static = true, KotlinStatic = true, Body = new IBirStatement[] {
+                Expr(new BirNewDelegate { Method = "same-name", CalleeOwner = semanticOwner, DeclarationId = "one" }),
+                Expr(new BirNewDelegate { Method = "same-name", CalleeOwner = semanticOwner, DeclarationId = "two" }),
+            } } } };
+        var collision = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { collisionOwner },
+            Methods = new[] { CollisionHelper("one"), CollisionHelper("two") } };
+        try { Materialize([collision]); }
+        catch (InvalidOperationException error) when (error.Message.Contains("same-name' collides with a different declaration", StringComparison.Ordinal)) { return; }
+        throw new InvalidOperationException("Generic static placement accepted two different selected declarations with one physical name");
 
         static BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
     }
