@@ -188,6 +188,20 @@ static partial class ClrMemberResolution
                 && readMethod.ResolvedMemberReturn.Value == readMethod.MemberRef.Value.ReturnType.Value
                 && readMethod.ResolvedMemberReturn.Value == readValue.ResolvedMemberReturn.Value,
                 "native result stamp aliased the selected value TypeDef or changed the caller view");
+
+            var open = ResolveOwnerType(valueOwner, refs: eventRefs);
+            var declaration = open.GetMethod(nameof(NativeStorageValueOwner.Read));
+            var selectedReference = ClrMemberReferences.MemberRefOf(eventRefs, localTypes, declaration,
+                MemberRefNode.Kinds.Method, open, Array.Empty<TypeNode>());
+            var constrained = new BirConstrainedCall { Ret = text };
+            WriteSourceReferencedCall(localTypes, eventRefs, constrained, new ReferencedCallPlan(
+                Signature: selectedReference.ParameterTypes, Reference: selectedReference, Declaration: declaration,
+                IdentityBound: true, StampReturn: true));
+            Need(constrained.ResolvedMemberReturn.Value == constrained.MemberRef.Value.ReturnType.Value
+                && constrained.ResolvedMemberReturn.Value == readMethod.ResolvedMemberReturn.Value
+                && constrained.Ret.Value == text,
+                "referenced constrained result stamp reinterpreted the selected declaration type");
+
             var storage = Type("NativeStorageValueDerived`2", text, Type("System.Action`1", integer)) with { Assembly = eventScope };
             var writeValue = SelectNativePropertyStorage(localTypes, eventRefs, storage, "Value", true, false, false);
             Need(writeValue.Reference.ParameterTypes is [TypeNode.Tv { Scope: "type", I: 0 }]
