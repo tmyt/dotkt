@@ -700,60 +700,6 @@ static partial class MemberCallSubstitution
         _ => t,
     };
 
-    // Value-representation slot synthesis still consumes this late DOM renderer.
-    // Selection and frame transfer are the same scalar plan as owning call substitution.
-    internal static JsonNode Rule3HelperCall(JsonObject node, ReferenceMetadataIndex refs, TypeNode.Fqn ownerFqn, string member, JsonArray args, bool instance,
-        IReadOnlySet<string> selectedLocalIds = null)
-    {
-        var hargs = new JsonArray();
-        if (instance && node["recv"] != null) hargs.Add(node["recv"].DeepClone());
-        foreach (var a in args) hargs.Add(a?.DeepClone());
-        var knownReturn = TypeJson.Read(RetToken(node));
-        var projectedReturn = knownReturn;
-        if (instance && ForeignStarProjectionBinding.IsForeignStarType(ownerFqn, refs))
-            projectedReturn ??= NodeType.Of(node);
-        var plan = PlanRule3Helper(refs, ownerFqn, member, Str(node[DeclarationIdentityBinding.Key]),
-            instance, node["recv"] != null, args.Count,
-            (node["sig"] as JsonArray)?.Select(TypeJson.Read).ToArray(),
-            (node["typeArgs"] as JsonArray)?.Select(TypeJson.Read).ToArray(), knownReturn, projectedReturn,
-            selectedLocalIds ?? _localDeclarationIds, _representations);
-        var call = new JsonObject
-        {
-            ["k"] = "callStatic",
-            ["owner"] = TypeJson.Write(plan.Owner),
-            ["method"] = plan.Method,
-            ["args"] = hargs,
-        };
-        if (plan.MemberRef != null) call["memberRef"] = PhysicalMemberReferenceCodec.ToDom(plan.MemberRef);
-        if (plan.DeclarationId != null) call[DeclarationIdentityBinding.Key] = plan.DeclarationId;
-        if (plan.TypeArgs != null) call["typeArgs"] = new JsonArray(plan.TypeArgs.Select(TypeJson.Write).ToArray());
-        if (plan.Signature != null) call["sig"] = new JsonArray(plan.Signature.Select(TypeJson.Write).ToArray());
-        if (plan.CalleeParams != null) call["calleeParams"] = new JsonArray(plan.CalleeParams.Select(TypeJson.Write).ToArray());
-        if (plan.CalleeReturn != null) call["calleeRet"] = TypeJson.Write(plan.CalleeReturn);
-        if (plan.Return != null) call["ret"] = TypeJson.Write(plan.Return);
-        if (plan.ProjectedHelperReceiver.HasValue) call["projectedHelperReceiver"] = plan.ProjectedHelperReceiver.Value;
-        return call;
-    }
-
-    static TypeNode RemapHoistedTypeVars(TypeNode type, int classArity) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv => new TypeNode.Tv("method", tv.I),
-        TypeNode.Tv { Scope: "method" } tv => new TypeNode.Tv("method", classArity + tv.I),
-        TypeNode.Fqn f => f with { Args = f.Args?.Select(a => RemapHoistedTypeVars(a, classArity)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(RemapHoistedTypeVars(n.Of, classArity)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(RemapHoistedTypeVars(o.Of, classArity)),
-        TypeNode.Array a => new TypeNode.Array(RemapHoistedTypeVars(a.Elem, classArity)),
-        TypeNode.ByRef b => new TypeNode.ByRef(RemapHoistedTypeVars(b.Of, classArity)),
-        TypeNode.Mod m => new TypeNode.Mod(m.Req, RemapHoistedTypeVars(m.M, classArity), RemapHoistedTypeVars(m.Of, classArity)),
-        TypeNode.Fn fn => new TypeNode.Fn(
-            fn.Suspend,
-            RemapHoistedTypeVars(fn.Ret, classArity),
-            fn.Params.Select(p => RemapHoistedTypeVars(p, classArity)).ToArray(),
-            fn.Recv == null ? null : RemapHoistedTypeVars(fn.Recv, classArity),
-            fn.Clr),
-        _ => type,
-    };
-
     // The actual late value-representation call retains the same dynRet-before-ret choice.
     static JsonNode RetToken(JsonObject node)
     {

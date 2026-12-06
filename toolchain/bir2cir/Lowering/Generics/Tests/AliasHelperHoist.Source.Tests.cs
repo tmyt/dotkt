@@ -1,6 +1,9 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 
 static partial class AliasHelperHoist
 {
@@ -24,7 +27,9 @@ static partial class AliasHelperHoist
         var ownerVariable = new TypeNode.Tv("type", 0);
         var methodVariable = new TypeNode.Tv("method", 0);
         var callback = new TypeNode.Fn(false, methodVariable, new TypeNode[] { new TypeNode.Tv("type", 1) });
-        var construction = new BirNew { Type = new TypeNode.Fqn("Target", new TypeNode[] { ownerVariable }),
+        var construction = new BirNew { Type = new TypeNode.Fqn("probe.Outer.Target", [ownerVariable]) {
+                KotlinAssembly = "KotlinProducer", Classifier = new("probe", ["Outer"], "Target"),
+            },
             ArgTypes = new TypeNode[] { ownerVariable }, MemberSignature = new TypeNode[] { ownerVariable },
             Args = new IBirExpression[] { new BirThis() } };
         var suspend = new BirNewSuspendLambda { Arity = 0, CapValues = new IBirExpression[] { new BirThis() },
@@ -45,7 +50,10 @@ static partial class AliasHelperHoist
             "function signature frame was not moved");
         var hoistedNew = (BirNew)((BirExpressionStatement)helper.Body.Value[0]).Expr.Value;
         var hoistedSuspend = (BirNewSuspendLambda)((BirExpressionStatement)helper.Body.Value[1]).Expr.Value;
-        Require(hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
+        Require(hoistedNew.Type.Value is TypeNode.Fqn { KotlinAssembly: "KotlinProducer",
+                Classifier: { PackageName: "probe", OwnerPath: ["Outer"], Name: "Target" },
+                Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
+            && hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
             && hoistedNew.MemberSignature.Value[0] == ownerVariable
             && hoistedNew.Args.Value[0] is BirLocal { Name.Value: "__self" }
             && hoistedSuspend.CapValues.Value[0] is BirLocal { Name.Value: "__self" }
@@ -53,22 +61,51 @@ static partial class AliasHelperHoist
             && construction.Args.Value[0] is BirThis && source.Ret.Value == new TypeNode.Tv("type", 1),
             "source identity, foreign descriptor or suspend receiver boundary changed");
 
-        var target = new BirFunctionDeclaration { Name = "lifted", SemanticOwner = "kotlin.Array", Static = true,
+        var nativeArray = new TypeNode.Array(new TypeNode.Fqn("Target", [ownerVariable]) { Assembly = "NativeProducer" },
+            Rank: 2, SzArray: false);
+        const string liftId = "dotkt-lifted-v1:Facade:lifted";
+        var target = new BirFunctionDeclaration { Name = "lifted", DeclarationId = liftId, Generated = true,
+            SemanticOwner = "kotlin.Array", Static = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "R" } },
-            Params = new[] { new BirParameter { Name = "value", Type = ownerVariable } }, Ret = methodVariable,
+            Params = new[] { new BirParameter { Name = "value", Type = nativeArray } }, Ret = methodVariable,
             Body = Array.Empty<IBirStatement>() };
-        var edge = new BirNewDelegate { Method = "lifted", CalleeOwner = new TypeNode.Fqn("kotlin.Array"),
+        var lexicalOwner = new TypeNode.Fqn("kotlin.Array");
+        var foreignOwner = lexicalOwner with { KotlinAssembly = "ForeignProducer" };
+        var edge = new BirNewDelegate { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner,
             TypeArgs = new TypeNode[] { methodVariable, ownerVariable } };
+        var namesake = edge with { Method = target.Name, DeclarationId = "different-lift",
+            TypeArgs = new TypeNode[] { ownerVariable, methodVariable } };
+        var foreign = namesake with { DeclarationId = liftId, CalleeOwner = foreignOwner };
+        target.Body = new IBirStatement[] { new BirExpressionStatement { Expr = foreign } };
+        var nativeOwner = lexicalOwner with { Assembly = "NativeProducer" };
+        var producerOwner = lexicalOwner with { ProducerRelative = true };
+        var native = foreign with { CalleeOwner = nativeOwner };
+        var producer = foreign with { CalleeOwner = producerOwner };
+        var exact = foreign with { CalleeOwner = lexicalOwner,
+            MemberRef = new BirMemberReference { Assembly = "LinkedProducer", Name = target.Name } };
+        var staticUse = new BirCallStatic { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner };
+        var boundUse = new BirNewBoundDelegate { Method = "liftedSourceName", DeclarationId = liftId, CalleeOwner = lexicalOwner };
         var plain = new BirClassDefinition { Name = "Kept", Kind = "class", Methods = new[] { source } };
         var alias = new BirClassDefinition { Name = "kotlin.Array", Kind = "class" };
         var rehomeRoot = new BirFileDeclaration { FileClass = "Facade", Types = new IBirTypeDeclaration[] { alias, plain },
-            Methods = new[] { target, new BirFunctionDeclaration { Body = new IBirStatement[] { new BirExpressionStatement { Expr = edge } } } } };
+            Methods = new[] { target, new BirFunctionDeclaration { Body = new IBirStatement[] {
+                new BirExpressionStatement { Expr = edge }, new BirExpressionStatement { Expr = namesake },
+                new BirExpressionStatement { Expr = native }, new BirExpressionStatement { Expr = producer },
+                new BirExpressionStatement { Expr = exact },
+                new BirExpressionStatement { Expr = staticUse },
+                new BirExpressionStatement { Expr = boundUse },
+            } } } };
         var transitions = new AliasDeclarationTransitions();
         Apply(rehomeRoot, ReferenceMetadataIndex.Build(Array.Empty<string>()), policy, transitions, _ => { });
         Require(ReferenceEquals(rehomeRoot.Types.Value[0], plain) && ReferenceEquals(plain.Methods.Value[0], source)
             && ReferenceEquals(rehomeRoot.Methods.Value[0], target) && target.SemanticOwner.Value == "Facade"
-            && target.Params.Value[0].Type.Value == new TypeNode.Tv("method", 1)
-            && target.Ret.Value == methodVariable && edge.CalleeOwner.Value == new TypeNode.Fqn("Facade"),
+            && target.Params.Value[0].Type.Value is TypeNode.Array { Rank: 2, SzArray: false,
+                Elem: TypeNode.Fqn { Assembly: "NativeProducer", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } }
+            && target.Ret.Value == methodVariable && edge.CalleeOwner.Value == new TypeNode.Fqn("Facade")
+            && namesake.CalleeOwner.Value == lexicalOwner && foreign.CalleeOwner.Value == foreignOwner
+            && native.CalleeOwner.Value == nativeOwner && producer.CalleeOwner.Value == producerOwner
+            && exact.CalleeOwner.Value == lexicalOwner && exact.MemberRef.Value.Assembly.Value == "LinkedProducer"
+            && staticUse.CalleeOwner.Value == edge.CalleeOwner.Value && boundUse.CalleeOwner.Value == edge.CalleeOwner.Value,
             "kept records or authored generated-helper frame association changed");
         transitions.ValidateSourceContinuations(new[] { rehomeRoot });
         var retained = rehomeRoot.Types.Value;
@@ -78,10 +115,95 @@ static partial class AliasHelperHoist
         Require(refused, "an unreported replacement was accepted");
         rehomeRoot.Types = retained;
         transitions.Release();
+        Rule3DescriptorFrameSelfTest();
+        OrdinaryReferencedHelperSelfTest();
         AliasHandoffSelfTest();
         MaterializedAppendSelfTest();
         OwnedVisibilitySelfTest();
         Console.WriteLine("[alias helper receiver] self-test OK (owning identities, exact disposition, binding roles, permutation, scope transfer)");
+    }
+
+    static void Rule3DescriptorFrameSelfTest()
+    {
+        var typeVariable = new TypeNode.Tv("type", 0);
+        var shape = new TypeNode.Fn(false, new TypeNode.Tv("method", 0),
+            [new TypeNode.Array(new TypeNode.Projection("out", typeVariable), Rank: 2, SzArray: false)], Ctx: [typeVariable]) {
+            Reflective = true,
+        };
+        var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        var owner = new TypeNode.Fqn("System.Collections.Generic.List");
+        var plan = MemberCallSubstitution.PlanRule3Helper(refs, owner, "Shape", null,
+            false, false, 1, [shape], [], null, null, null, new GenericRepresentationPolicy(new Dictionary<string, string>()));
+        if (plan.Signature is not [TypeNode.Fn { Reflective: true, Ret: TypeNode.Tv { Scope: "method", I: 1 },
+            Params: [TypeNode.Array { Rank: 2, SzArray: false, Elem: TypeNode.Projection { Of: TypeNode.Tv { Scope: "method", I: 0 } } }],
+            Ctx: [TypeNode.Tv { Scope: "method", I: 0 }] }])
+            throw new InvalidOperationException("Rule-3 call descriptor lost type facts during the class-to-method frame transfer");
+    }
+
+    static void OrdinaryReferencedHelperSelfTest()
+    {
+        using var directory = new TempDirectoryForAliasTest();
+        var core = typeof(object).Assembly;
+        const string assemblyName = "OrdinaryAliasHelpers", ownerName = "Probe.Alias", sourceId = "alias-body";
+        var assembly = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), core);
+        assembly.SetCustomAttribute(new(typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)]),
+            [ReferenceMetadataReader.DotKtAssemblyMarkerKey, ReferenceMetadataReader.DotKtAssemblyMarkerValue]));
+        var module = assembly.DefineDynamicModule(assemblyName);
+        var carrier = module.DefineType(DeclarationIdentityCodec.AttributeName,
+            TypeAttributes.Public | TypeAttributes.Sealed, typeof(Attribute));
+        carrier.SetCustomAttribute(new(typeof(CompilerGeneratedAttribute).GetConstructor([]), []));
+        var ctor = carrier.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, [typeof(string), typeof(byte[])]);
+        var ctorBody = ctor.GetILGenerator();
+        ctorBody.Emit(OpCodes.Ldarg_0);
+        ctorBody.Emit(OpCodes.Call, typeof(Attribute).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, []));
+        ctorBody.Emit(OpCodes.Ret);
+        carrier.CreateType();
+
+        var source = module.DefineType(ownerName, TypeAttributes.Public);
+        Method(source, "Read", MethodAttributes.Public, [typeof(string)], sourceId);
+        source.CreateType();
+        var helpers = module.DefineType(ReferenceMetadataIndex.HelperTypeName(ownerName), TypeAttributes.Public);
+        Method(helpers, "Read", MethodAttributes.Public | MethodAttributes.Static, [typeof(object), typeof(string)], null);
+        Method(helpers, "SelectedRead", MethodAttributes.Public | MethodAttributes.Static, [typeof(object), typeof(string)], DeclarationIdentity(sourceId));
+        helpers.CreateType();
+        var path = Path.Combine(directory.Path, assemblyName + ".dll");
+        assembly.Save(path);
+        using var refs = ReferenceMetadataIndex.Build([core.Location, path]);
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var nullableText = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
+        var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(ownerName), "Read", sourceId,
+            true, true, 1, [nullableText], [], integer, integer, null,
+            new GenericRepresentationPolicy(new Dictionary<string, string> { [ownerName] = "System.Object" }));
+        if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not { Assembly: assemblyName, Name: "SelectedRead" })
+            throw new InvalidOperationException("Ordinary alias helper did not retain the selected MethodDef rather than its same-shape namesake");
+        var call = MemberCallSubstitution.RenderRule3HelperCall(plan,
+            [new BirLocal { Name = "receiver" }, new BirLocal { Name = "argument" }], refs);
+        if (call.DeclarationId.HasValue || !call.DotktDeclarationIdentityBound.OrDefault()
+            || call.Method.OrDefault() != "SelectedRead"
+            || call.Owner.OrDefault() is not TypeNode.Fqn { Assembly: assemblyName })
+            throw new InvalidOperationException("External alias helper was left as an unbound frontend declaration");
+        ClrMemberResolution.ResolveReferencedStaticCalls(call, refs, null, null, null, _ => null, _ => { });
+        if (call.MemberRef.OrDefault()?.Name.OrDefault() != "SelectedRead")
+            throw new InvalidOperationException($"Referenced-call binding replaced the selected alias helper with '{call.MemberRef.OrDefault()?.Name.OrDefault()}'");
+        if (call.Sig.OrEmpty() is not [_, TypeNode.Nullable { Of: TypeNode.Fqn { Name: "kotlin.String" } }]
+            || call.MemberRef.Value.ParameterTypes.OrEmpty() is not [_, TypeNode.Fqn { Name: "System.String" }])
+            throw new InvalidOperationException("An alias helper's CLR reference replaced its nullable Kotlin argument slot");
+
+        void Method(TypeBuilder owner, string name, MethodAttributes flags, Type[] parameters, string id)
+        {
+            var method = owner.DefineMethod(name, flags, typeof(int), parameters);
+            if (id != null) method.SetCustomAttribute(new(ctor, [BirCarrier.MessagePackV1, DeclarationIdentityCodec.Encode(new(id))]));
+            var body = method.GetILGenerator();
+            body.Emit(OpCodes.Ldc_I4_0);
+            body.Emit(OpCodes.Ret);
+        }
+    }
+
+    sealed class TempDirectoryForAliasTest : IDisposable
+    {
+        readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("dotkt-ordinary-alias-helper-");
+        public string Path => directory.FullName;
+        public void Dispose() => directory.Delete(recursive: true);
     }
 
     static void MaterializedAppendSelfTest()

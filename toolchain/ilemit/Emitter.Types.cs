@@ -77,7 +77,7 @@ sealed partial class Emitter
         DotKt.Bir.TypeNode.Nullable n => MapNullable(n),
         DotKt.Bir.TypeNode.Fn fn => FuncType(fn),
         DotKt.Bir.TypeNode.Tv tv => ResolveTv(tv),
-        DotKt.Bir.TypeNode.Fqn { KotlinAssembly: not null } f =>
+        DotKt.Bir.TypeNode.Fqn f when f.KotlinAssembly != null || f.ProducerRelative != null =>
             throw new InvalidOperationException($"Kotlin declaration '{f.Name}' reached CIR without a physical owner"),
         DotKt.Bir.TypeNode.Fqn { Assembly: not null } f => f.Args is { Length: > 0 }
             ? ConstructedType(ResolveScopedType(f), f.Args.Select(a => RequireGenericArgument(MapType(a), a)).ToArray())

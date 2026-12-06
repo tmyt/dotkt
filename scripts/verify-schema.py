@@ -108,10 +108,6 @@ REQUIRED_NODE_FIELDS = {
 # nothing resolves members before bir2cir runs — and every value is a complete reference.
 WELL_KNOWN_TABLE = "wellKnownRefs"
 
-# Every slot of every external interface a type declares, named on the type. CIR-only, like every resolved
-# identity: nothing resolves a member before bir2cir runs.
-INTERFACE_SLOTS = "interfaceSlotRefs"
-
 WELL_KNOWN_ROLES = frozenset({
     "String.ConcatArray", "Type.FromHandle", "Object.GetType", "Object.ToString", "Object.GetHashCode",
     "Object.Equals", "Enum.GetValues", "Enum.Parse",
@@ -137,8 +133,7 @@ BIR2CIR_INTERNAL_TYPE_FACTS = ("erasedInnerConstraints",)
 def in_member_ref(path):
     """True when `path` points inside ANY member-reference carrier (derived, never a literal key name)."""
     return (any(("/" + key) in path for key in MEMBER_REF_KEYS)
-            or "/" + WELL_KNOWN_TABLE + "/" in path
-            or ("/" + INTERFACE_SLOTS + "[" in path and "/slots[" in path))
+            or "/" + WELL_KNOWN_TABLE + "/" in path)
 
 # HASTHIS, plus whether the signature is vararg — a vararg member is a DIFFERENT member from its fixed-arity
 # neighbour, so the convention states it rather than the producer refusing to describe it.
@@ -543,6 +538,8 @@ class V:
                 self.err(f, path, f"type {t!r} missing required field {r!r}")
         if t == "fqn" and "assembly" in o and (not isinstance(o["assembly"], str) or not o["assembly"]):
             self.err(f, path, "fqn.assembly must be a non-empty reference scope")
+        if "producerRelative" in o:
+            self.err(f, path, "producer-relative scopes are allowed only inside opaque executable carriers")
         # These trees are retained Kotlin metadata, not CLR linking slots.
         source_suspend_type = bool({"suspendFnType", "retSuspendFnType"}.intersection(path.split("/")))
         if "kotlinAssembly" in o:
@@ -832,7 +829,11 @@ class V:
                     external_attribute = (key == "memberRef" and o.get("attrExternal") is True
                                           and isinstance(o.get("attr"), dict) and o["attr"].get("name") == name
                                           and bool(o.get("attrAssembly")) and o["attrAssembly"] == ref.get("assembly"))
-                    if name in local and not external_attribute:
+                    # A MethodImpl carries the same explicitly scoped owner in its directive and reference.
+                    external_interface_slot = (key == "memberRef" and path.rsplit("/", 1)[-1].startswith("clrInterfaceImpls[")
+                                               and isinstance(o.get("owner"), dict) and o["owner"].get("name") == name
+                                               and bool(o["owner"].get("assembly")) and o["owner"]["assembly"] == ref.get("assembly"))
+                    if name in local and not (external_attribute or external_interface_slot):
                         self.err(f, path + "/" + key,
                                  f"{key} names `{name}`, which this compilation emits — a reference scoped to "
                                  f"`{ref.get('assembly')}` would call another assembly's copy of it")
@@ -936,56 +937,6 @@ class V:
             # that dropped a required field cannot escape validation by no longer looking like one. And
             # `declaringType` — which no other document shape has — catches a resolved identity smuggled in
             # under a key nobody registered, i.e. a second member-identity vocabulary growing beside this one.
-            if INTERFACE_SLOTS in o:
-                slots = o[INTERFACE_SLOTS]
-                if not f.endswith(".cir.json"):
-                    self.err(f, path, f"{INTERFACE_SLOTS} is a CIR fact: nothing resolves a member before bir2cir runs")
-                elif not isinstance(slots, list):
-                    self.err(f, path, f"{INTERFACE_SLOTS} must be an array of owner-scoped slot sets")
-                else:
-                    owner_keys = set()
-                    for i, slot_set in enumerate(slots):
-                        where = f"{path}/{INTERFACE_SLOTS}[{i}]"
-                        if not isinstance(slot_set, dict):
-                            self.err(f, where, "an interface slot set must be an object")
-                            continue
-                        unknown = set(slot_set) - {"owner", "assembly", "slots"}
-                        if unknown:
-                            self.err(f, where, f"interface slot set has unknown keys: {sorted(unknown)}")
-                        owner = slot_set.get("owner")
-                        assembly = slot_set.get("assembly")
-                        refs = slot_set.get("slots")
-                        if not isinstance(owner, dict) or owner.get("t") != "fqn":
-                            self.err(f, where + "/owner", "interface slot set owner must be an fqn type")
-                        else:
-                            self.type_node(f, where + "/owner", owner)
-                            owner_key = json.dumps(owner, sort_keys=True, separators=(",", ":"))
-                            if owner_key in owner_keys:
-                                self.err(f, where + "/owner", "interface slot set owner is duplicated")
-                            owner_keys.add(owner_key)
-                        if not isinstance(assembly, str) or not assembly:
-                            self.err(f, where + "/assembly", "interface slot set assembly must be a non-empty string")
-                        if not isinstance(refs, list):
-                            self.err(f, where + "/slots", "interface slot set slots must be an array")
-                            continue
-                        for j, ref in enumerate(refs):
-                            ref_where = f"{where}/slots[{j}]"
-                            if not isinstance(ref, dict):
-                                self.err(f, ref_where, "an interface slot must be a resolved memberRef")
-                            elif ref.get("kind") != "method":
-                                self.err(f, ref_where, "an interface slot must name a method")
-                            else:
-                                if isinstance(assembly, str) and ref.get("assembly") != assembly:
-                                    self.err(f, ref_where, "interface slot assembly must match its owner-scoped set")
-                                declaring = ref.get("declaringType")
-                                if isinstance(owner, dict) and isinstance(declaring, dict):
-                                    owner_name = re.sub(r"`\d+", "", owner.get("name", ""))
-                                    declaring_name = re.sub(r"`\d+", "", declaring.get("name", ""))
-                                    if (owner_name != declaring_name
-                                            or owner.get("args") != declaring.get("args")):
-                                        self.err(f, ref_where,
-                                                 "interface slot declaringType must match its constructed owner")
-                                self.member_ref(f, ref_where, ref)
             if WELL_KNOWN_TABLE in o:
                 table = o[WELL_KNOWN_TABLE]
                 if not f.endswith(".cir.json"):
@@ -1009,8 +960,7 @@ class V:
                 # The fixed-member table is keyed by ROLE, not by carrier: its whole point is that one container
                 # says every member an expansion needs, so its keys are what the emitter asks for rather than
                 # names the contract froze. Its VALUES are still full references and are checked as such.
-                in_table = ("/" + WELL_KNOWN_TABLE + "/" in path + "/"
-                            or ("/" + INTERFACE_SLOTS + "[" in path and "/slots[" in path))
+                in_table = "/" + WELL_KNOWN_TABLE + "/" in path + "/"
                 if in_table:
                     self.member_ref(f, path, o)
                 elif carrier not in MEMBER_REF_KEYS:

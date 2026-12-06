@@ -299,13 +299,6 @@ internal fun BirEmitter.isStableValue(e: IrExpression): Boolean =
 		!isRefCell(o) && (o is IrValueParameter || (o as? IrVariable)?.isVar == false)
 	} == true
 
-/**
- * The compiler-authored leading parameter of a Kotlin inner constructor is the selected inner class's immediate
- * enclosing owner. The value supplied for that slot may have a derived static type, but that value type is not the
- * constructor declaration type. The constructed inner type already carries Kotlin's selected semantic application as
- * [own..., enclosing...]; derive the immediate outer application from that same fact bir2cir uses to close the inner
- * owner, rather than independently re-walking the receiver's supertype graph.
- */
 private fun BirEmitter.innerConstructorOuterSlot(
 	node: IrConstructorCall,
 	innerClass: IrClass?,
@@ -315,21 +308,26 @@ private fun BirEmitter.innerConstructorOuterSlot(
 		invariantBroken(node, message)
 		return null
 	}
-	val outerClass = innerClass.parent as? IrClass
-		?: return broken("an inner constructor's class has no enclosing class")
 	if (dispatchReceiver(node) == null)
 		return broken("an inner constructor call has no enclosing-instance receiver")
-	val innerApplication = ownerSpec(innerClass, node.type)
+	return constructedInnerOuterSlot(innerClass, node.type)
+		?: broken("an inner constructor result does not carry its complete own and enclosing type application")
+}
+
+/**
+ * The leading inner-constructor parameter is the selected immediate enclosing owner, not the receiver's static type.
+ * Derive that application from the constructed inner type's [own..., enclosing...] arguments in both calls and references.
+ */
+internal fun BirEmitter.constructedInnerOuterSlot(innerClass: IrClass, result: IrType): TypeNode? {
+	val outerClass = innerClass.parent as? IrClass ?: return null
+	val innerApplication = ownerSpec(innerClass, result)
 	val arguments = (innerApplication as? TypeNode.Fqn)?.args.orEmpty()
 	val ownCount = innerClass.typeParameters.size
 	val outerCount = innerEnclosingTypeParams(innerClass).size
-	if (arguments.size != ownCount + outerCount)
-		return broken(
-			"an inner constructor result does not carry its complete own and enclosing type application")
+	if (arguments.size != ownCount + outerCount) return null
 	val outerArguments = arguments.drop(ownCount)
-	val outerName = clrName(outerClass) ?: typeName(outerClass)
-	return if (outerArguments.isEmpty()) TypeNode.Fqn(outerName)
-	else TypeNode.Fqn(outerName, outerArguments)
+	val head = importedTypeHead(outerClass) ?: TypeNode.Fqn(typeName(outerClass))
+	return head.copy(args = outerArguments.takeIf { it.isNotEmpty() })
 }
 
 // Casts are pure type assertions: checking their shared input once before a chain preserves exception order and

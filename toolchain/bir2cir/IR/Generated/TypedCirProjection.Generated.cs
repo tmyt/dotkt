@@ -227,7 +227,6 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             Mods = ProjectOptional(value.Mods, item => ProjectCirModifiers(item), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
-            InterfaceSlotRefs = ProjectOptional(value.InterfaceSlotRefs, item => item.Select(item0 => ProjectCirInterfaceSlotSet(item0)).ToArray(), allowNull: false),
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
@@ -263,7 +262,6 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             Mods = ProjectOptional(value.Mods, item => ProjectCirModifiers(item), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
-            InterfaceSlotRefs = ProjectOptional(value.InterfaceSlotRefs, item => item.Select(item0 => ProjectCirInterfaceSlotSet(item0)).ToArray(), allowNull: false),
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
@@ -299,7 +297,6 @@ sealed partial class TypedCirProjection
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             Mods = ProjectOptional(value.Mods, item => ProjectCirModifiers(item), allowNull: false),
             Pos = ProjectOptional(value.Pos, item => ProjectCirSourcePosition(item), allowNull: false),
-            InterfaceSlotRefs = ProjectOptional(value.InterfaceSlotRefs, item => item.Select(item0 => ProjectCirInterfaceSlotSet(item0)).ToArray(), allowNull: false),
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
@@ -342,7 +339,7 @@ sealed partial class TypedCirProjection
 
     internal CirMethod ProjectCirMethod(BirFunctionDeclaration value)
     {
-        if (value._ownerConstraintDispatchBounds.IsPresent || value._ownerConstraintOverrideBounds.IsPresent || value._physicalDeclarationSignature.IsPresent || value._preparedDelegateReturnArgument.IsPresent || value._syntheticTypeArgs.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSourceName.IsPresent || value.DeclarationId.IsPresent || value.DeclarationSemanticSignature.IsPresent || value.DeclarationSignatureAllocation.IsPresent || value.DeclarationSourceName.IsPresent || value.DotktValueReturn.IsPresent || value.EventProperty.IsPresent || value.ExistentialInnerConstructorFactory.IsPresent || value.ExistentialSourceMember.IsPresent || value.ExplicitClrName.IsPresent || value.ExtensionCoreDeclarationId.IsPresent || value.FakeOverride.IsPresent || value.InheritedImplementation.IsPresent || value.KotlinPropertyAccessorCarrier.IsPresent || value.KotlinSourceMember.IsPresent || value.KotlinStatic.IsPresent || value.Lateinit.IsPresent || value.LexicalOwnerTypeParamCount.IsPresent || value.MethodTypeParameterBoundsPre.IsPresent || value.NullableErasureOwnershipKnown.IsPresent || value.NullableGenericRet.IsPresent || value.NullableGenericSuspendRet.IsPresent || value.NullableRepresentationFrame.IsPresent || value.NullableWitnessIndices.IsPresent || value.Overrides.IsPresent || value.PendingOverrideMember.IsPresent || value.PendingOverrideOwner.IsPresent || value.PendingOverrideReturn.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyAssociation.IsPresent || value.PropertyName.IsPresent || value.ReflectedWitnessIndices.IsPresent || value.RetKotlinType.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripDeclarationIdentity.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMemberOrigin.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripMethodBounds.IsPresent || value.RoundtripPropertyPlacement.IsPresent || value.RoundtripReturnSlot.IsPresent || value.RoundtripSuspend.IsPresent || value.SemanticOwner.IsPresent || value.SemanticReifiedIndices.IsPresent || value.SignatureOverrideDeclarations.IsPresent || value.SourceName.IsPresent || value.SuspendResult.IsPresent || value.SuspendSourceParams.IsPresent || value.SuspendSourceRet.IsPresent || value.SuspendTaskOnlyBridge.IsPresent || value.SuspendTaskResult.IsPresent || value.UnsafeSignatureTargetDeclarationId.IsPresent || value.UnsafeTargetDeclarationId.IsPresent)
+        if (value._ownerConstraintDispatchBounds.IsPresent || value._ownerConstraintOverrideBounds.IsPresent || value._physicalDeclarationSignature.IsPresent || value._preparedDelegateReturnArgument.IsPresent || value._syntheticTypeArgs.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSourceName.IsPresent || value.DeclarationId.IsPresent || value.DeclarationSemanticSignature.IsPresent || value.DeclarationSignatureAllocation.IsPresent || value.DeclarationSourceName.IsPresent || value.DotktValueReturn.IsPresent || value.EventProperty.IsPresent || value.ExistentialInnerConstructorFactory.IsPresent || value.ExistentialSourceMember.IsPresent || value.ExplicitClrName.IsPresent || value.ExtensionCoreDeclarationId.IsPresent || value.FakeOverride.IsPresent || value.InheritedImplementation.IsPresent || value.KotlinPropertyAccessorCarrier.IsPresent || value.KotlinSourceMember.IsPresent || value.KotlinStatic.IsPresent || value.Lateinit.IsPresent || value.LexicalOwnerTypeParamCount.IsPresent || value.MethodTypeParameterBoundsPre.IsPresent || value.NullableErasureOwnershipKnown.IsPresent || value.NullableGenericRet.IsPresent || value.NullableGenericSuspendRet.IsPresent || value.NullableRepresentationFrame.IsPresent || value.NullableWitnessIndices.IsPresent || value.Overrides.IsPresent || value.PayloadLift.IsPresent || value.PendingOverrideMember.IsPresent || value.PendingOverrideOwner.IsPresent || value.PendingOverrideReturn.IsPresent || value.PropertyAccessor.IsPresent || value.PropertyAssociation.IsPresent || value.PropertyName.IsPresent || value.ReflectedWitnessIndices.IsPresent || value.RetKotlinType.IsPresent || value.RetSuspendFnTypePre.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripDeclarationIdentity.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMemberOrigin.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripMethodBounds.IsPresent || value.RoundtripPropertyPlacement.IsPresent || value.RoundtripReturnSlot.IsPresent || value.RoundtripSuspend.IsPresent || value.SemanticOwner.IsPresent || value.SemanticReifiedIndices.IsPresent || value.SignatureOverrideDeclarations.IsPresent || value.SourceName.IsPresent || value.SuspendResult.IsPresent || value.SuspendSourceParams.IsPresent || value.SuspendSourceRet.IsPresent || value.SuspendTaskOnlyBridge.IsPresent || value.SuspendTaskResult.IsPresent || value.UnsafeSignatureTargetDeclarationId.IsPresent || value.UnsafeTargetDeclarationId.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFunctionDeclaration");
         return new CirMethod
         {
@@ -484,16 +481,6 @@ sealed partial class TypedCirProjection
             Ret = Require(value.Ret),
             TypeParams = ProjectOptional(value.TypeParams, item => item.Select(item0 => ProjectCirTypeParameter(item0)).ToArray(), allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
-        };
-    }
-
-    internal CirInterfaceSlotSet ProjectCirInterfaceSlotSet(BirInterfaceSlotSet value)
-    {
-        return new CirInterfaceSlotSet
-        {
-            Owner = Require(value.Owner),
-            Assembly = Require(value.Assembly),
-            Slots = Require(value.Slots).Select(item0 => ProjectMemberReference(item0)).ToArray(),
         };
     }
 

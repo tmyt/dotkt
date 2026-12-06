@@ -19,28 +19,36 @@ internal sealed class RawSignatureTypeProvider<TContext> : ISignatureTypeProvide
     // Owned by an open CLR declaration. The signature shape never contains metadata row
     // numbers; its ordered nominal leaves retain their scopes across inline publication.
     public static string ConstructorKey(MetadataReader reader, MethodDefinitionHandle handle) =>
-        DeclarationKey(reader, handle, includeMethod: false);
+        DeclarationKey(reader, handle, owner: null);
 
     public static string MethodKey(MetadataReader reader, MethodDefinitionHandle handle) =>
-        DeclarationKey(reader, handle, includeMethod: true);
+        MethodKey(reader, handle, NominalLeaf(reader, reader.GetMethodDefinition(handle).GetDeclaringType()));
 
-    static string DeclarationKey(MetadataReader reader, MethodDefinitionHandle handle, bool includeMethod)
+    public static string MethodKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name) owner) =>
+        DeclarationKey(reader, handle, owner);
+
+    static string DeclarationKey(MetadataReader reader, EntityHandle handle, (string Scope, string Name)? owner)
     {
         var leaves = new List<string>();
+        if (owner is { } declaring)
+        {
+            leaves.Add(declaring.Scope); leaves.Add(declaring.Name);
+        }
         var provider = new RawSignatureTypeProvider<TContext>((md, type) =>
         {
             var (scope, name) = NominalLeaf(md, type);
             leaves.Add(scope); leaves.Add(name);
             return "_";
         });
-        var method = reader.GetMethodDefinition(handle);
-        if (includeMethod)
+        var signature = handle.Kind switch
         {
-            var owner = NominalLeaf(reader, method.GetDeclaringType());
-            leaves.Add(owner.Scope); leaves.Add(owner.Name);
-        }
-        var signature = method.DecodeSignature(provider, default(TContext)!);
-        var shape = SignatureKey(signature, includeMethod);
+            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)handle)
+                .DecodeSignature(provider, default(TContext)!),
+            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)handle)
+                .DecodeMethodSignature(provider, default(TContext)!),
+            _ => throw new ArgumentException("Expected a method reference or definition.", nameof(handle)),
+        };
+        var shape = SignatureKey(signature, includeReturn: owner != null);
         return leaves.Count == 0 ? shape : shape + "|" + JsonSerializer.Serialize(leaves);
     }
 

@@ -133,6 +133,24 @@ static partial class SuspendColdLowering
                 && frame._suspendDeclarationTypeArgs.Value[0] == methodVariable,
                 "SM frame rebind changed a donor declaration instead of construction-only fields");
 
+            var calleeVariable = new TypeNode.Tv("method", 0);
+            var declaring = new TypeNode.Fqn("Referenced.Owner`1", new TypeNode[] { methodVariable });
+            var reference = new BirMemberReference {
+                Kind = "method", Assembly = "Producer", DeclaringType = declaring, Name = "Read",
+                GenericArity = 1, CallingConvention = "static",
+                ParameterTypes = new TypeNode[] { calleeVariable }, ReturnType = calleeVariable,
+            };
+            var linked = new BirCallStatic {
+                Owner = declaring with { Assembly = "Producer" }, Method = "Read", MemberRef = reference,
+                TypeArgs = new TypeNode[] { methodVariable }, Ret = methodVariable,
+            };
+            RebindMethodTypeVariablesToSm(linked, 2);
+            var stored = new TypeNode.Tv("type", 3);
+            Check(linked.TypeArgs.Value.Single() == stored && linked.Ret.Value == stored
+                && reference.DeclaringType.Value == declaring with { Args = new TypeNode[] { stored } }
+                && reference.ParameterTypes.Value.Single() == calleeVariable && reference.ReturnType.Value == calleeVariable,
+                "SM frame rebind changed an exact MemberRef's declaration signature or lost its caller instantiation");
+
             var parameter = new BirLambdaParameter { Name = "native", Type = AnyTn };
             var use = Local("native");
             var native = new BirCallStatic { Owner = new TypeNode.Fqn("Native"), Method = "Write",

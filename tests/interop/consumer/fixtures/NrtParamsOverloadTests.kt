@@ -13,6 +13,19 @@ private class NrtParamsDerived : VirtualApi() {
 }
 
 class NrtParamsOverloadTests {
+    private fun <T> genericConstructor(): (T) -> GenericCtorProbe<T> = ::GenericCtorProbe
+
+    @TestAttribute
+    fun importedConstructorReferencesKeepApplicationAndSelectedOverload() {
+        val empty: () -> GenericCtorProbe<String> = ::GenericCtorProbe
+        val typed: (String) -> GenericCtorProbe<String> = ::GenericCtorProbe
+        val fixed: (Int) -> GenericCtorProbe<String> = ::GenericCtorProbe
+        assertEquals("empty", empty().Which)
+        assertEquals("typed:text", typed("text").Which)
+        assertEquals("fixed:7", fixed(7).Which)
+        assertEquals("typed:8", genericConstructor<Int>()(8).Which)
+    }
+
     @TestAttribute
     fun nrtOnlySpecificityDoesNotInvertFixedAndParamsOverloads() {
         assertEquals("fixed:x", Api.Pick("x"))

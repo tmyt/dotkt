@@ -14,7 +14,7 @@ static partial class KotlinPropertyAccessors
             if (node is not BirFieldGet { DataClassCopyDefault: { HasValue: true, Value: true },
                     OwnerType: { HasValue: true, Value: TypeNode.Fqn owner },
                     Name.HasValue: true, Recv.HasValue: true } field
-                || !refs.TryKotlinPropertyAccessorBinding(owner.Name, field.Name.Value, "get", 0, 0,
+                || !refs.TryKotlinPropertyAccessorBinding(owner, field.Name.Value, "get", 0, 0,
                     Array.Empty<TypeNode>(), owner.Args ?? Array.Empty<TypeNode>(), out var getter))
                 return node;
             return new BirCallInstance {

@@ -4,6 +4,9 @@ import kotlin.clr.ClrField
 
 // Use a distinct file facade while keeping the same Kotlin declaration names.
 
+internal data class CopyValue(val value: String)
+internal data class FieldCopyValue(val value: String)
+
 internal class Twin {
     fun value(): Int = 22
 }

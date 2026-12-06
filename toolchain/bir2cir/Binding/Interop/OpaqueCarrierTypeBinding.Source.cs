@@ -37,20 +37,35 @@ static partial class OpaqueCarrierTypeBinding
             }
             finally { active.Remove(name); }
         }
-        foreach (var declaration in declarations.Values)
-            if (declaration.NestedIn != null) _ = Physical(declaration.Name);
-        return physical.Where(pair => declarations[pair.Key].NestedIn != null)
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var declaration in declarations.Values) _ = Physical(declaration.Name);
+        return physical;
     }
 
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        SourceDeclarationSignatures semanticSignatures = null)
+        SourceDeclarationSignatures semanticSignatures = null, IReadOnlySet<string> externalCanonicalTypes = null,
+        IReadOnlyDictionary<string, string> sourceAliases = null,
+        IReadOnlyList<CompanionRepresentationLowering.Association> localCompanions = null)
     {
         var facades = roots.Where(root => root.FileClass.HasValue).Select(root => root.FileClass.Value)
             .ToHashSet(StringComparer.Ordinal);
-        var physical = PlanPhysicalNames(roots.SelectMany(root => root.Types.OrEmpty())
+        var declarations = roots.SelectMany(root => root.Types.OrEmpty())
             .Where(type => type.Name.HasValue)
-            .Select(type => new PhysicalDeclaration(type.Name.Value, type.NestedIn.OrDefault(), type.TypeParams.OrEmpty().Length)), facades);
+            .Select(type => new PhysicalDeclaration(type.Name.Value, type.NestedIn.OrDefault(), type.TypeParams.OrEmpty().Length)).ToArray();
+        var placement = PlanPhysicalNames(declarations, facades);
+        var nested = declarations.Where(declaration => declaration.NestedIn != null).Select(declaration => declaration.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var physical = placement.Where(pair => nested.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        // An alias or a compiler template redirected to a canonical runtime TypeDef is not owned by this producer.
+        var payloadTypes = placement.Where(pair => !refs.TryResolveClrOwner(pair.Key, out _, out _)
+                && sourceAliases?.ContainsKey(pair.Key) != true
+                && externalCanonicalTypes?.Contains(pair.Key) != true)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        // Opaque bodies still name the source companion even after its emitted
+        // declaration moved. Use the association that performed that move.
+        foreach (var companion in localCompanions ?? Array.Empty<CompanionRepresentationLowering.Association>())
+            if (payloadTypes.TryGetValue(companion.PhysicalName, out var carrier))
+                payloadTypes.Add(companion.SemanticName, carrier);
         TypeNode Source(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
             classifier => BindSourceClassifier(classifier, physical, refs));
         TypeNode Local(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
@@ -61,17 +76,17 @@ static partial class OpaqueCarrierTypeBinding
             if (node is IBirExecutablePayload) return;
             if (node is BirFunctionDeclaration method)
             {
-                if (physical.Count > 0 && method.InlineBir.HasValue && method.InlineBir.Value.Length > 0)
+                if (payloadTypes.Count > 0 && method.InlineBir.HasValue && method.InlineBir.Value.Length > 0)
                 {
                     var payload = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, method.InlineBir.Value);
-                    BindExecutablePayload(payload, physical);
+                    BindExecutablePayload(payload, payloadTypes);
                     method.InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload);
                 }
                 if (physical.Count > 0) method.SuspendResult = Map(method.SuspendResult, Local);
             }
             if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
                 DefaultBirCarrier.Rewrite(attribute, expression => {
-                    if (physical.Count > 0) BindExecutablePayload((BirGraphValue)expression, physical);
+                    if (payloadTypes.Count > 0) BindExecutablePayload((BirGraphValue)expression, payloadTypes);
                     MaterializedBirPayload.HideSourceSpans((BirGraphValue)expression);
                     return expression;
                 });

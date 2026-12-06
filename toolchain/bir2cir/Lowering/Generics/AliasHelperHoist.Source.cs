@@ -104,10 +104,7 @@ static partial class AliasHelperHoist
         TypeNode receiver)
     {
         var ownerArity = ownerParameters?.Length ?? 0;
-        TypeNode Rebind(TypeNode type) => RewriteType(type, variable => variable.Scope switch {
-            "type" => new TypeNode.Tv("method", variable.I),
-            "method" => new TypeNode.Tv("method", ownerArity + variable.I), _ => variable,
-        });
+        TypeNode Rebind(TypeNode type) => RebindRule3Type(type, ownerArity);
         var method = (BirFunctionDeclaration)source.DeepClone();
         RewriteLexicalTypes(method, Rebind);
         var parameters = ownerParameters?.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
@@ -177,7 +174,9 @@ static partial class AliasHelperHoist
         {
             if (!method.Name.HasValue || !method.SemanticOwner.HasValue || !aliases.Contains(method.SemanticOwner.Value)) continue;
             var owner = method.SemanticOwner.Value;
-            var frame = GeneratedMethodFrame(root, owner, method.Name.Value, method.TypeParams.OrEmpty().Length);
+            var identity = method.DeclarationId.OrDefault()
+                ?? throw new InvalidOperationException($"generated alias helper '{owner}.{method.Name.Value}' has no source declaration identity");
+            var frame = GeneratedMethodFrame(root, method, identity);
             RewriteLexicalTypes(method, type => RemapTypeVariables(type, frame));
             method.SemanticOwner = root.FileClass;
             VisitLive(method, node => {
@@ -189,28 +188,30 @@ static partial class AliasHelperHoist
             VisitLive(root, node => {
                 switch (node)
                 {
-                    case BirNewDelegate edge when edge.Method.OrDefault() == method.Name.Value
-                        && edge.CalleeOwner.OrDefault() is TypeNode.Fqn target && target.Name == owner:
+                    case BirNewDelegate edge when SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity):
                         edge.CalleeOwner = new TypeNode.Fqn(root.FileClass.Value); break;
-                    case BirCallStatic edge when edge.Method.OrDefault() == method.Name.Value
-                        && edge.CalleeOwner.OrDefault() is TypeNode.Fqn target && target.Name == owner:
+                    case BirCallStatic edge when SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity):
                         edge.CalleeOwner = new TypeNode.Fqn(root.FileClass.Value); break;
-                    case BirNewBoundDelegate edge when edge.Method.OrDefault() == method.Name.Value
-                        && edge.CalleeOwner.OrDefault() is TypeNode.Fqn target && target.Name == owner:
+                    case BirNewBoundDelegate edge when SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity):
                         edge.CalleeOwner = new TypeNode.Fqn(root.FileClass.Value); break;
                 }
             });
         }
     }
 
+    static bool SelectsLocalLift(BirGraphValue edge, OptionalField<TypeNode> calleeOwner,
+        OptionalField<BirMemberReference> linkedTarget, string identity) =>
+        !linkedTarget.HasValue && edge.DeclarationIdentityFact.OrDefault() == identity
+        && calleeOwner.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true };
+
     static Dictionary<(string Scope, int Index), int> GeneratedMethodFrame(BirFileDeclaration root,
-        string owner, string name, int arity)
+        BirFunctionDeclaration method, string identity)
     {
+        var arity = method.TypeParams.OrEmpty().Length;
         if (arity == 0) return new();
         Dictionary<(string Scope, int Index), int> result = null;
         VisitLive(root, node => {
-            if (node is not BirNewDelegate edge || edge.Method.OrDefault() != name
-                || edge.CalleeOwner.OrDefault() is not TypeNode.Fqn target || target.Name != owner
+            if (node is not BirNewDelegate edge || !SelectsLocalLift(edge, edge.CalleeOwner, edge.MemberRef, identity)
                 || !edge.TypeArgs.HasValue || edge.TypeArgs.Value.Length != arity) return;
             var candidate = new Dictionary<(string Scope, int Index), int>();
             for (var index = 0; index < arity; index++)
@@ -219,12 +220,12 @@ static partial class AliasHelperHoist
                 candidate[(variable.Scope, variable.I)] = index;
             }
             if (candidate.Count != arity) throw new InvalidOperationException(
-                $"generated alias helper '{owner}.{name}' does not carry a one-to-one lexical generic frame");
+                $"generated alias helper '{identity}' does not carry a one-to-one lexical generic frame");
             if (result != null && !result.OrderBy(pair => pair.Key).SequenceEqual(candidate.OrderBy(pair => pair.Key)))
-                throw new InvalidOperationException($"generated alias helper '{owner}.{name}' carries inconsistent lexical generic frames");
+                throw new InvalidOperationException($"generated alias helper '{identity}' carries inconsistent lexical generic frames");
             result = candidate;
         });
-        return result ?? throw new InvalidOperationException($"generated alias helper '{owner}.{name}' has no newDelegate edge defining its generic frame");
+        return result ?? throw new InvalidOperationException($"generated alias helper '{identity}' has no newDelegate edge defining its generic frame");
     }
 
     static void VisitLive(BirGraphValue root, Action<BirGraphValue> visit)

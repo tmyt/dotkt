@@ -523,8 +523,8 @@ sealed class Pipeline
         // hide them. Later declaration/body walks do not descend into these bytes;
         // the explicit opaque-carrier binder still owns classifier binding.
         InlineBirStash.Reset();
-        foreach (var source in captured) InlineBirStash.Stash(source);
-        var appLocalFileClassMethods = InlineSplice.CollectAppLocalMethodNames(captured);
+        InlineBirStash.Stash(captured);
+        var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         var inlineDispatchHierarchy = InlineSplice.CollectDispatchHierarchy(captured);
         // Precondition helpers and non-literal repeat lower before expansion, so
         // discarded closures remain ingredients rather than orphan TypeDefs.
@@ -535,7 +535,7 @@ sealed class Pipeline
             PreconditionLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             RepeatInlineLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
-            InlineSplice.Apply(source, refs, appLocalFileClassMethods, inlineDispatchHierarchy,
+            InlineSplice.Apply(source, refs, appLocalStaticMethodIds, inlineDispatchHierarchy,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
         }
         ValueTypeOracle isValueFqn = type => refs.IsValueType(type) || sourceIndex.ValueTypes.Contains(type.Name);
@@ -953,7 +953,13 @@ sealed class Pipeline
                 (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }));
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, suspendTransitions.MoveMethods);
-        OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures);
+        var externalCanonicalTypes = (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())
+            .Where(type => type.Generated.OrDefault()).Select(type => type.Name.OrDefault())
+            .Where(name => !string.IsNullOrEmpty(name) && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
+                && refs.PhysicalTypeNamed(name) != null) : Enumerable.Empty<string>())
+            .ToHashSet(StringComparer.Ordinal);
+        OpaqueCarrierTypeBinding.ApplyAll(captured, refs, signatures, externalCanonicalTypes, sourceIndex.CollisionAliases,
+            companionRepresentations.Associations);
         // Intrinsic reconstruction may have pruned a refused class completely.
         // Consume its existing synthesis verdict, never classify its fields again.
         ClosureSynthesis.AssertSurvivingCapturesLegal(captured);
@@ -1030,12 +1036,7 @@ sealed class Pipeline
         var declarationCollisionSources = new List<BirFileDeclaration>();
         var physicalPreparation = new PhysicalAbiPreparation(
             AnySlotRebind.CollectLocalTypes(captured).Keys.ToHashSet(StringComparer.Ordinal),
-            (appBuild ? captured.SelectMany(file => file.Types.OrEmpty())
-                .Where(type => type.Generated.OrDefault()).Select(type => type.Name.OrDefault())
-                .Where(name => !string.IsNullOrEmpty(name)
-                    && ManagedReferenceCatalog.IsCanonicalRuntimeSyntheticType(name)
-                    && refs.PhysicalTypeNamed(name) != null) : Enumerable.Empty<string>())
-                .ToHashSet(StringComparer.Ordinal),
+            externalCanonicalTypes,
             ExternalGenericConstraintValidation.Prepare(captured, refs, isValueFqn, enums.Basic),
             MemberCallSubstitution.CollectLocalPropertyAccessors(captured),
             new SourceModuleIndex(captured, refs.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));

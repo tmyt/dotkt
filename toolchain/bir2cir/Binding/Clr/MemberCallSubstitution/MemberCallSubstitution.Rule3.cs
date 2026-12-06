@@ -1,3 +1,4 @@
+using System.Reflection;
 using DotKt.Bir;
 
 static partial class MemberCallSubstitution
@@ -7,7 +8,7 @@ static partial class MemberCallSubstitution
     internal sealed record Rule3HelperPlan(TypeNode.Fqn Owner, string Method,
         string DeclarationId, TypeNode[] TypeArgs, TypeNode[] Signature,
         TypeNode[] CalleeParams, TypeNode CalleeReturn, TypeNode Return,
-        int? ProjectedHelperReceiver, MemberRefNode MemberRef);
+        int? ProjectedHelperReceiver, MemberRefNode MemberRef, MethodInfo PhysicalHelper);
 
     internal static Rule3HelperPlan PlanRule3Helper(ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, string member, string sourceIdentity, bool instance,
@@ -28,16 +29,18 @@ static partial class MemberCallSubstitution
             var frame = refs.NullableTypeFrames.TryGetValue(ownerName, out var recorded)
                 ? recorded : new NullableRepresentationFrame(arity, Array.Empty<int>());
             var receiver = AliasHelperHoist.ReceiverType(ownerName, frame, representations);
-            signature.Add(RemapHoistedTypeVars(receiver, arity));
+            signature.Add(AliasHelperHoist.RebindRule3Type(receiver, arity));
             var binding = representations.BindingAlias(ownerName);
             opaqueReceiver = GenericRepresentationPolicy.IsMutableListStorage(binding)
                 && receiver is TypeNode.Fqn named
                 && AliasVarianceRepresentation.RequiresErasure(named, refs, binding: binding, sourceFrame: frame);
         }
         foreach (var parameter in declarationSignature ?? Array.Empty<TypeNode>())
-            signature.Add(RemapHoistedTypeVars(parameter, arity));
+            signature.Add(AliasHelperHoist.RebindRule3Type(parameter, arity));
 
         var local = sourceIdentity != null && selectedLocalIds?.Contains(sourceIdentity) == true;
+        // The generated declaration ID addresses a live local helper only. An external helper has
+        // an exact physical operand below, not a second frontend declaration to be bound later.
         var identity = local ? AliasHelperHoist.DeclarationIdentity(sourceIdentity) : null;
         TypeNode[] calleeParameters = null;
         TypeNode calleeReturn = null;
@@ -49,9 +52,9 @@ static partial class MemberCallSubstitution
             member = selected.Name;
             var linkage = new List<TypeNode>();
             if (hasInstance) linkage.Add(signature[0]);
-            linkage.AddRange(selected.Parameters.Select(parameter => RemapHoistedTypeVars(parameter, arity)));
+            linkage.AddRange(selected.Parameters.Select(parameter => AliasHelperHoist.RebindRule3Type(parameter, arity)));
             calleeParameters = linkage.ToArray();
-            calleeReturn = RemapHoistedTypeVars(selected.Return, arity);
+            calleeReturn = AliasHelperHoist.RebindRule3Type(selected.Return, arity);
         }
 
         // Keep a concrete caller result, never borrow a callee's open variable.
@@ -65,17 +68,20 @@ static partial class MemberCallSubstitution
         var helper = new TypeNode.Fqn(ReferenceMetadataIndex.HelperTypeName(ownerName));
         var needsRuntimeTarget = projected && !opaqueReceiver;
         MemberRefNode reference = null;
-        if (needsRuntimeTarget && sourceIdentity != null && !local)
+        MethodInfo physicalHelper = null;
+        if (sourceIdentity != null && !local)
         {
-            var selected = refs.SelectedPhysicalAliasHelper(sourceIdentity, helper);
-            reference = ClrMemberReferences.MemberRefOf(refs, null, selected, MemberRefNode.Kinds.Method,
-                selected.DeclaringType, null, exactSignature: true);
+            physicalHelper = refs.SelectedPhysicalAliasHelper(sourceIdentity, helper);
+            reference = ClrMemberReferences.MemberRefOf(refs, null, physicalHelper, MemberRefNode.Kinds.Method,
+                physicalHelper.DeclaringType, null, exactSignature: true);
+            helper = ((TypeNode.Fqn)reference.DeclaringType) with { Assembly = reference.Assembly };
+            member = reference.Name;
         }
         return new Rule3HelperPlan(helper, member,
             identity, typeArguments.Length == 0 ? null : typeArguments,
             signature.Count >= suppliedArgumentCount + (hasInstance ? 1 : 0) ? signature.ToArray() : null,
             // The callee already accepts an ordinary value; only a native
             // constructed receiver needs runtime slot inference.
-            calleeParameters, calleeReturn, result, needsRuntimeTarget ? 0 : null, reference);
+            calleeParameters, calleeReturn, result, needsRuntimeTarget ? 0 : null, reference, physicalHelper);
     }
 }
