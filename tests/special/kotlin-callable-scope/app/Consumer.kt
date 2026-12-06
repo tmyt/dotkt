@@ -1,3 +1,5 @@
+import callableScope.CopyValue
+import callableScope.FieldCopyValue
 import callableScope.FrameTwin
 import callableScope.NestedFrameTwin
 import callableScope.PlainFrame
@@ -27,6 +29,8 @@ private fun runSuspended(invoke: suspend () -> Int): Int {
 }
 
 fun main() {
+    check(CopyValue(42).copy().value == 42)
+    check(FieldCopyValue(43).copy().value == 43)
     check(fromA { it + 1 } == 23)
     check(fromB { it + 1 } == 45)
     check(representationA() == 63)
