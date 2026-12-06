@@ -16,6 +16,10 @@ class GenericInstantiationHolder<T>(val list: MutableList<T>) {
     fun nestedConstant(): () -> (() -> Int) = { { 47 } }
     fun nestedValue(): () -> (() -> T) = { { list.first() } }
     fun <U> nestedFrames(): () -> (() -> Pair<T?, U?>) = { { Pair<T?, U?>(null, null) } }
+    fun nestedLocal(): () -> (() -> Int) = {
+        fun value(): () -> Int = { 48 }
+        value()
+    }
 }
 fun <T> genericInstantiationMkHolder(x: T): GenericInstantiationHolder<T> = GenericInstantiationHolder(mutableListOf(x))          // ctor inline arg
 fun <T> genericInstantiationSizeOf(x: T): Int = ArrayList(mutableListOf(x)).size              // nested newobj inline arg
@@ -30,6 +34,7 @@ class GenericInstantiationTests {
         assertEquals(47, holder.nestedConstant()()())
         assertEquals("x", holder.nestedValue()()())
         assertEquals(null to null, holder.nestedFrames<Int>()()())
+        assertEquals(48, holder.nestedLocal()()())
     }
 
     @TestAttribute
