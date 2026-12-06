@@ -124,6 +124,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // ambiguous (Outer`1+Leaf`1 and Outer+Leaf`2). Current-format ClrExternal tokens carry the exact TypeDef identity;
     // keep a separate physical index so those facts never fall back through the ambiguous semantic spelling.
     readonly Dictionary<string, List<MemberBinding>> _membersByPhysicalOwner = new(StringComparer.Ordinal);
+    readonly HashSet<(DeclaringReference Declaration, int MethodDef)> _logicalSuspendResults = new();
     // Exact ECMA MethodImpl declarations keyed by their compiler-authored body. The frontend says which inherited
     // Kotlin default implementation was selected; this index contributes only the referenced DLL's physical slot
     // allocation for a trusted accessor bridge. No hierarchy/default-body inference is performed here.
@@ -1026,6 +1027,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var s in asm.DotKt.RestrictsSuspensionTypes) _restrictsSuspension.Add(s);
             foreach (var m in asm.DotKt.MemberBindings)
             {
+                if (m is { Suspend: true, SuspendReturnType: not null, DeclaringReference: { } declaration })
+                    _logicalSuspendResults.Add((declaration, m.MetadataToken));
                 if (m.DeclarationId is string declarationId)
                 {
                     if (!_declarationById.TryAdd(declarationId, m))
@@ -1360,12 +1363,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         owner != null && TryMembersByBirOwner(owner, out var list)
         && list.Any(m => m.Suspend && string.Equals(m.Name, name, StringComparison.Ordinal));
 
-    // Exact MethodDef identity, not a same-name overload: only a trusted logical-result carrier identifies
-    // the compiler-generated Task wrapper as suspend ABI rather than an ordinary CLR generic result.
+    // The token is local to its declaring module. Only the scanned MethodDef's trusted
+    // logical result identifies its Task wrapper as Kotlin suspend ABI.
     internal bool HasLogicalSuspendResult(MethodInfo method) =>
-        method.DeclaringType?.FullName is string owner && TryMembersByBirOwner(owner, out var members)
-        && members.Any(member => member.MetadataToken == method.MetadataToken
-            && member.Suspend && member.SuspendReturnType != null);
+        method.DeclaringType is { } owner && _logicalSuspendResults.Contains((DeclaringReference.Of(owner), method.MetadataToken));
 
     // #78 Defect A (cross-assembly axis) — the exact-owner HasSuspendMember above misses a suspend member declared on a
     // SUPERTYPE of the call site's referenced static-receiver (e.g. a local subclass extending a referenced coroutine
@@ -5359,33 +5360,39 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Exact referenced declaration lookup for inherited-member owner binding.  The signature is
     // structural (including type-vs-method Tv scope/index), not a name/arity guess, so overloads
     // remain distinct.  Multiple identical candidates are treated as ambiguous and refused.
-    public bool DeclaresExactInstanceMember(string ownerToken, string memberName, int methodArity,
+    public bool DeclaresExactInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
         IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, bool sourceNames = false)
+        => ExactReferenceInstanceMethod(ownerToken, memberName, methodArity, signature, signature.Count,
+            ownerTypeArguments, sourceNames) != null;
+
+    MemberBinding ExactReferenceInstanceMethod(TypeNode.Fqn ownerToken, string memberName, int methodArity,
+        IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments, bool sourceNames = false)
     {
-        if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
-            || !TryMembersByBirOwner(ownerToken, out var list)) return false;
+        if (ownerToken == null || memberName == null || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
+            || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return null;
         // Protocol recognition precedes physical declaration binding; an accessor is not a source method slot.
         var candidates = list.Where(m => !m.IsStatic && (!sourceNames || m.AccessorKind == null)
             && (sourceNames ? m.DeclarationSourceName ?? m.SourceMethodName ?? m.Name : m.Name) == memberName
-            && m.MethodArity == methodArity
-            && m.ParamTypeNodes is { Length: var length } && length == signature.Count).ToList();
+            && m.MethodArity == methodArity && m.ParamCount == paramCount).ToArray();
+        if (signature == null) return candidates.Length == 1 ? candidates[0] : null;
+        candidates = candidates.Where(m => m.ParamTypeNodes is { Length: var length } && length == signature.Count).ToArray();
         var matches = candidates.Where(m => m.ParamTypeNodes
             .Select((p, i) => p == signature[i]).All(x => x)).ToList();
         if (matches.Count == 0)
             matches = candidates.Where(m => m.ParamTypeNodes
                 .Select((p, i) => SupertypeGraph.SubstOwnerTvs(p, ownerTypeArguments) == signature[i]).All(x => x))
                 .ToList();
-        return matches.Count == 1;
+        return matches.Count == 1 ? matches[0] : null;
     }
 
     // Property twin of DeclaresExactInstanceMember. Source property identity and accessor role select the
     // declaration; the CLR accessor spelling is a later bir2cir output and never participates in lookup.
-    public bool DeclaresExactInstancePropertyAccessor(string ownerToken, string propertyName, string accessorKind,
+    public bool DeclaresExactInstancePropertyAccessor(TypeNode.Fqn ownerToken, string propertyName, string accessorKind,
         int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments)
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || IsAliasedOwner(ownerToken)
-            || !TryMembersByBirOwner(ownerToken, out var list)) return false;
+            || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
+            || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return false;
         return list.Count(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity
             && m.ParamTypeNodes is { } ps && ps.Length == signature.Count
@@ -5395,28 +5402,19 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Whether the exact referenced declaration is virtual. When BIR omitted a declaration signature (common for
     // nullary property accessors), accept only a unique name/method-arity/parameter-count match. This is a CLR
     // dispatch fact consumed by bir2cir; ilemit must not rediscover it from reflection while emitting.
-    public bool DeclaresVirtualInstanceMember(string ownerToken, string memberName, int methodArity,
-        IReadOnlyList<TypeNode> signature, int paramCount)
-    {
-        if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
-            || !TryMembersByBirOwner(ownerToken, out var list)) return false;
-        var candidates = list.Where(m => !m.IsStatic && m.Name == memberName
-            && m.MethodArity == methodArity && m.ParamCount == paramCount);
-        if (signature != null)
-            candidates = candidates.Where(m => m.ParamTypeNodes is { } ps && ps.Length == signature.Count
-                && ps.Select((p, i) => p == signature[i]).All(x => x));
-        var matches = candidates.ToList();
-        return matches.Count == 1 && matches[0].IsVirtual;
-    }
+    public bool DeclaresVirtualInstanceMember(TypeNode.Fqn ownerToken, string memberName, int methodArity,
+        IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments)
+        => ExactReferenceInstanceMethod(ownerToken, memberName, methodArity, signature, paramCount,
+            ownerTypeArguments)?.IsVirtual == true;
 
     // Property twin of DeclaresVirtualInstanceMember. With no call signature, require the complete
     // property/role/generic-arity/parameter-count shape to identify one declaration on this exact owner.
-    public bool DeclaresVirtualInstancePropertyAccessor(string ownerToken, string propertyName, string accessorKind,
+    public bool DeclaresVirtualInstancePropertyAccessor(TypeNode.Fqn ownerToken, string propertyName, string accessorKind,
         int methodArity, IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments)
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || IsAliasedOwner(ownerToken)
-            || !TryMembersByBirOwner(ownerToken, out var list)) return false;
+            || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
+            || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return false;
         var candidates = list.Where(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity && m.ParamCount == paramCount);
         if (signature != null)
@@ -5431,7 +5429,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryReferenceTypeShape(TypeNode.Fqn owner, out int typeParamCount, out string kind,
         out TypeNode.Fqn baseType, out TypeNode.Fqn[] interfaces)
     {
-        if (owner != null && !IsAliasedOwner(owner.Name)
+        if (owner != null && (owner.Assembly != null || !IsAliasedOwner(owner.Name))
             && TryReferenceTypeShapeValue(owner, out var shape))
         {
             typeParamCount = shape.TypeParamCount;
@@ -5522,6 +5520,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (owner.DeclarationAssembly == null) return TryMembersByBirOwner(owner.Name, out members);
         members = _membersByPhysicalOwner.GetValueOrDefault(owner.Name)?.Where(member => MemberIsOn(member, owner)).ToList();
+        return members is { Count: > 0 };
+    }
+
+    bool TryMembersOnExactInheritedOwner(TypeNode.Fqn owner, out List<MemberBinding> members)
+    {
+        // A unique signature does not resolve an ambiguous owner TypeDef. The universe also collapses
+        // a scoped facade to the defining PE before we obtain that definition's own methods.
+        var definition = CallerDefinition(owner);
+        members = definition == null ? null : _membersByPhysicalOwner.GetValueOrDefault(ExactPhysicalMetadataName(definition))
+            ?.Where(member => member.DeclaringReference != null && ResolveDeclarationOwner(member) == definition).ToList();
         return members is { Count: > 0 };
     }
 
