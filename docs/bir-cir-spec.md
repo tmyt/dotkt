@@ -582,14 +582,15 @@ calls are forbidden in final CIR.
 
 When an accessor explicitly implements an external CLR property, bir2cir records the exact external accessor as one
 scalar member reference. An external base-class virtual carries the `requiresClrOverride:true` MethodImpl instruction
-and its exact operand in the declaration's `clrOverrideRef`; the external declaration operands required by interface
-MethodImpl descriptors are named in the owner-scoped `interfaceSlotRefs` table. A class accessor can itself be the
-MethodImpl body.
+and its exact operand in the declaration's `clrOverrideRef`. Each external interface or base MethodImpl descriptor
+carries its own `memberRef` on the implementing MethodDef. The reference names one open declaration and carries
+its constructed declaring owner, including assembly scopes and generic argument positions. A class accessor can
+itself be the MethodImpl body.
 A default accessor declared on an interface requires the CLR explicit-interface shape instead: bir2cir emits a
 private forwarding body with `clrInterfaceSlotBridge:true`, and ilemit maps that CIR instruction directly to a
 `Private|Virtual|Final|NewSlot` MethodDef plus the stated MethodImpl. Neither path derives a slot from an accessor name.
-When otherwise-identical generic slots differ by constraints, the MethodImpl descriptor also carries the exact
-`typeParams` declarations; ilemit compares that resolved vector opaquely and does not reinterpret Kotlin bounds.
+For a local declaration descriptor, the exact `typeParams` disambiguate CLR slots that differ in their constraints.
+An external descriptor already names the selected MethodDef; the emitter does not choose a slot again.
 
 A declaration's `interfaces` array is likewise the COMPLETE physical interface set of the emitted TypeDef: ilemit
 emits one InterfaceImpl row per entry, in the stated order, and adds no interface of its own to a declared type.

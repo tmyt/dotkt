@@ -70,14 +70,13 @@ public static class DeclarationSelfTest
             SuspendFnType = owner, Mods = modifiers, Vis = "public", Recv = owner, Pos = position };
         var entry = new CirEnumEntry { Name = "Entry", Ordinal = 0, Underlying = "System.Int32",
             PhysicalValue = "-19", Attrs = attributes };
-        var slots = new CirInterfaceSlotSet { Owner = owner, Assembly = "Physical", Slots = [reference] };
         var @event = new CirEvent { K = "clrEventDecl", Name = "Changed", DelegateType = new TypeNode.Fqn("Physical.Handler") };
         var type = new CirTypeDeclaration { Name = "Nested", Kind = CirTypeKind.Class, Vis = "internal",
             Generated = false, Abstract = false, Final = false, SpecialName = false, BeforeFieldInit = false,
             NestedIn = "Parent", Base = owner, Interfaces = new TypeNode[] { owner }, TypeParams = new[] { generic },
             CapturedTypeParams = new[] { generic }, Fields = new[] { field }, Ctors = new[] { ctor },
             Methods = new[] { method }, Properties = new[] { property }, Attrs = attributes, Mods = modifiers,
-            Pos = position, InterfaceSlotRefs = new[] { slots }, ClrEvents = new[] { @event }, Underlying = integer,
+            Pos = position, ClrEvents = new[] { @event }, Underlying = integer,
             Entries = new[] { entry }, Params = new[] { parameter }, Ret = integer, RetAttrs = attributes,
             ImplementationOnly = true };
         var file = new CirFileDeclaration { FileClass = "Facade", Methods = [method],
@@ -99,7 +98,7 @@ public static class DeclarationSelfTest
                 throw new Exception("CIR MessagePack declaration kind changed");
         }
         // Record schema coverage uses actual serialized values, not reflection over the declarations alone.
-        object[] records = [import, modifiers, file, type, generic, parameter, method, ctor, field, property, entry, descriptor, slots, @event, position];
+        object[] records = [import, modifiers, file, type, generic, parameter, method, ctor, field, property, entry, descriptor, @event, position];
         foreach (var (name, fields) in DeclarationWireContract.Properties)
         {
             var record = records.Single(value => value.GetType().Name == name);
