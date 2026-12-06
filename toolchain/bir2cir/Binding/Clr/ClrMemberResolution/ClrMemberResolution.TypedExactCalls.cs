@@ -53,7 +53,7 @@ static partial class ClrMemberResolution
 
     // A separate type operand (e.g. castclass) needs the same scope as the
     // MemberRef, whose declaring type stores the head and arguments separately.
-    static TypeNode.Fqn ExactDeclaringOwner(MemberRefNode reference) =>
+    internal static TypeNode.Fqn ExactDeclaringOwner(MemberRefNode reference) =>
         ((TypeNode.Fqn)BirGraphValue.CopyType(reference.DeclaringType)) with { Assembly = reference.Assembly };
 
     static IBirExpression[] ExactArguments(ExactDispatchPlan plan, IReadOnlyList<IBirExpression> arguments, OperandBinding operands)

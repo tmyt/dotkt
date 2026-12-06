@@ -56,7 +56,10 @@ internal sealed partial class AssemblyScanner
                 var sourceType = SubstituteTypeParameters(declaredEdge, arguments,
                     nativeEdge ? (source, index) => argumentDecoders[index].IsValueType(arguments[index]) &&
                         !rawShapes[source].Nullable : null);
-                var physicalType = (TypeNode.Fqn)NativeSignatureReader.Type(reader, edge, physicalArguments);
+                // This TypeSpec is the selected CLR slot owner. Preserve the scope of
+                // every nominal operand, including types inside its argument vector.
+                var physicalType = (TypeNode.Fqn)NativeSignatureReader.Type(reader, edge, physicalArguments,
+                    (scope, name) => new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name });
                 var targetDefinition = target.Reader.GetTypeDefinition(target.Handle);
                 var targetDecoder = DecoderFor(target.Reader, names, signatures, target.DefinitionPath);
                 var targetFrame = new GenericContext(target.Handle, default, targetDefinition.GetGenericParameters()

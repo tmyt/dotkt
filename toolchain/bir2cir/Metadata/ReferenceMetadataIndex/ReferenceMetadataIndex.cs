@@ -1754,7 +1754,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal Type ResolveForeignProjectionType(TypeNode.Fqn source, IReadOnlyList<TypeNode> arguments = null)
     {
-        if (source.Assembly != null) return ResolveSelectedType(source);
+        if (source.Assembly != null)
+        {
+            // A scoped CLR spelling does not make a Kotlin-owned TypeDef a
+            // foreign construction. Its arguments remain in the Kotlin
+            // representation frame, including on generated dispatch faces.
+            var selected = DescribeSelectedType(source);
+            return selected.KotlinAbi ? null : selected.Definition;
+        }
         arguments ??= source.Args;
         if (source.KotlinAssembly != null)
             return DescribeSelectedType(source).ClrAlias is { } alias
