@@ -32,6 +32,17 @@ for order in friend-first public-first; do
 done
 cmp "$output/"{friend-first,public-first}/Client.bir.json
 cmp "$output/"{friend-first,public-first}/Ordinary.bir.json
+DOTKT_DECLARATION_MODULE=ScopeClient "$KOTC" "$fixture/Common.kt" "$fixture/Platform.kt" \
+    -classpath "$base:$public:$friend" "-Xcommon-sources=$fixture/Common.kt" \
+    -Xmulti-platform -Xexpect-actual-classes -d "$output/mpp" -P plugin:dotkt:bir-format=json
+jq -e '.methods[] | select(.name == "dependencyAuthoredValue")
+    | [.. | objects | select(.t? == "fqn" and .name? == "ScopeCase.Authored`2")] as $types
+    | ($types | length) > 0 and all($types[]; .kotlinAssembly == "ScopeLibrary")' \
+    "$output/mpp/Common.bir.json" >/dev/null
+jq -e '.methods[] | select(.name == "localAuthoredValue")
+    | [.. | objects | select(.t? == "fqn" and .name? == "ScopeCase.Authored")] as $types
+    | ($types | length) > 0 and all($types[]; .kotlinAssembly == null and .assembly == null)' \
+    "$output/mpp/Platform.bir.json" >/dev/null
 if DOTKT_DECLARATION_MODULE=Unrelated "$KOTC" "$fixture/Client.kt" -classpath "$base:$friend:$public" \
     -d "$output/not-friend" -P plugin:dotkt:bir-format=json >"$output/not-friend.log" 2>&1; then
     die "friend alias unexpectedly accessible without a friend path"

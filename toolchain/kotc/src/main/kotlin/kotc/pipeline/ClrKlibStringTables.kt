@@ -234,12 +234,20 @@ private class ClrKlibSymbolProvider(
 
     private fun referenceId(logical: ClassId, assembly: String): ClassId {
         val index = classifierIndex(logical.packageFqName)
-        val entries = index[logical].orEmpty()
-        // A recorded reference never selects a namesake from another assembly.
-        // Unavailable exact types are left unresolved, not redirected.
-        if (entries.none { it.part.scopes?.assembly == assembly } || namespaceCollision(logical, index))
-            return classifierIds.scoped(logical, assembly, index::containsKey)
-        return logical
+        // The ordinary source winner may retain its logical FIR ClassId, which
+        // Kotlin and compiler plugins also use as a semantic name. A metadata
+        // edge may use that key only if it denotes the very same declaration.
+        // Reserve the entire containing classifier tree for the source winner;
+        // do not mix nested declarations from different assembly owners.
+        val root = generateSequence(logical) { it.outerClassId }.last()
+        val canonical = if (classifierIds.hasSourceRoot(root)) null else sourceEntry(root, index)?.part
+        if (canonical?.scopes?.assembly == assembly && index[logical].orEmpty().any {
+            it.part.library === canonical.library && it.part.scopes?.assembly == assembly
+        }) {
+            classifierIds.useCanonicalRoot(root)
+            return logical
+        }
+        return classifierIds.scoped(logical, assembly, index::containsKey)
     }
 
     private fun declarationId(logical: ClassId, entry: ClassifierEntry): ClassId =
@@ -266,14 +274,12 @@ private class ClrKlibSymbolProvider(
         // their private IDs and do not go through the import visibility policy.
         if (classifierIds.identity(classId) == null) {
             val index = classifierIndex(classId.packageFqName)
-            if (namespaceCollision(classId, index)) {
+            if (index[classId]?.any { it.part.scopes != null } == true || namespaceCollision(classId, index)) {
                 val entry = sourceEntry(classId, index) ?: return null
-                return super.getClassLikeSymbolByClassId(declarationId(classId, entry))
-            }
-            val entry = index[classId]?.singleOrNull()
-            val assembly = entry?.part?.scopes?.assembly
-            if (entry != null && entry.klass == null && assembly != null) {
-                return super.getClassLikeSymbolByClassId(classId)?.also { classifierIds.bind(it, classId, assembly) }
+                val symbol = super.getClassLikeSymbolByClassId(declarationId(classId, entry))
+                if (entry.klass == null && symbol != null)
+                    entry.part.scopes?.assembly?.let { classifierIds.bind(symbol, classId, it) }
+                return symbol
             }
         }
         return super.getClassLikeSymbolByClassId(classId)

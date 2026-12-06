@@ -1,4 +1,5 @@
 @file:OptIn(org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi::class,
+    org.jetbrains.kotlin.fir.extensions.ExperimentalTopLevelDeclarationsGenerationApi::class,
     org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI::class)
 
 package probe
@@ -10,10 +11,13 @@ import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.compiler.plugin.*
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
+import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.extensions.*
+import org.jetbrains.kotlin.fir.extensions.predicate.LookupPredicate
 import org.jetbrains.kotlin.fir.plugin.createMemberFunction
+import org.jetbrains.kotlin.fir.plugin.createTopLevelClass
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
 import org.jetbrains.kotlin.ir.builders.*
@@ -30,6 +34,8 @@ private const val PLUGIN = "dotkt.fixture"
 private val answer = CompilerConfigurationKey<List<String>>("fixture answer parts")
 private val functionName = Name.identifier("generatedAnswer")
 private val owner = ClassId.topLevel(FqName("fixture.Receiver"))
+private val generatedBox = ClassId.topLevel(FqName("pluginprobe.api.CompositeBox"))
+private val generateBox = LookupPredicate.create { annotated(FqName("pluginprobe.api.GenerateBox")) }
 private object Key : GeneratedDeclarationKey()
 
 class Options : CommandLineProcessor {
@@ -41,6 +47,14 @@ class Options : CommandLineProcessor {
 }
 
 private class Declarations(session: FirSession) : FirDeclarationGenerationExtension(session) {
+    override fun FirDeclarationPredicateRegistrar.registerPredicates() = register(generateBox)
+
+    override fun getTopLevelClassIds(): Set<ClassId> =
+        if (session.predicateBasedProvider.getSymbolsByPredicate(generateBox).isNotEmpty()) setOf(generatedBox) else emptySet()
+
+    override fun generateTopLevelClassLikeDeclaration(classId: ClassId) =
+        if (classId == generatedBox) createTopLevelClass(classId, Key, ClassKind.INTERFACE).symbol else null
+
     override fun getCallableNamesForClass(classSymbol: FirClassSymbol<*>, context: MemberGenerationContext) =
         if (classSymbol.classId == owner) setOf(functionName) else emptySet()
 

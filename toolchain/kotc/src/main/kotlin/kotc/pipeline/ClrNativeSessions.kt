@@ -35,6 +35,7 @@ internal fun prepareClrNativeSessions(
     isCommonSource: (KtFile) -> Boolean,
     fileBelongsToModule: (KtFile, String) -> Boolean,
 ) = configuration.clrFirClassifierIds().let { classifierIds ->
+    classifierIds.reserveSourceClassifiers(files)
     val tables = ClrKlibStringTables(resolvedLibraries, classifierIds)
     val fragmentTables = ClrFragmentStringTables(classifierIds)
     val factory = object : FirNativeSessionFactory() {
