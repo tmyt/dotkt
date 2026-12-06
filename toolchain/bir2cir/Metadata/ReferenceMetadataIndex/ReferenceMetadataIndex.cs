@@ -1,5 +1,7 @@
 using static ReferenceMetadataReader;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Collections.Immutable;
@@ -1405,6 +1407,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal bool HasRestrictsSuspension(TypeNode.Fqn receiver)
     {
+        // Local carriers are generated after the reference lookup's local type inventory was captured.
+        if (receiver.DeclarationAssembly == null
+            && _localCarrierBindings?.Values.Contains(receiver.Name, StringComparer.Ordinal) == true) return false;
         if (CallerDefinition(receiver) is not { } definition) return false;
         // An existential is an ABI view of the annotated declaration, not a new source receiver.
         var scope = definition.Assembly.GetName().Name;
@@ -1417,7 +1422,29 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Both TypeDefs matter: the selected receiver and the Kotlin annotation in the compile stdlib.
         var marker = ResolveRefTypeIn("kotlin.coroutines.RestrictsSuspension", CompileStdlibName);
         return _restrictedSuspensionReceivers[definition] = marker != null
-            && definition.GetCustomAttributesData().Any(attribute => attribute.AttributeType == marker);
+            && HasExactTypeAttribute(definition, marker);
+    }
+
+    bool HasExactTypeAttribute(Type definition, Type marker)
+    {
+        var metadata = _universe.ModuleMetadata(definition.Module);
+        var row = metadata.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(definition.MetadataToken));
+        foreach (var handle in row.GetCustomAttributes())
+        {
+            var ctor = metadata.GetCustomAttribute(handle).Constructor;
+            EntityHandle owner = ctor.Kind switch {
+                HandleKind.MethodDefinition => metadata.GetMethodDefinition((MethodDefinitionHandle)ctor).GetDeclaringType(),
+                HandleKind.MemberReference => metadata.GetMemberReference((MemberReferenceHandle)ctor).Parent,
+                _ => default,
+            };
+            if (owner.Kind == HandleKind.TypeDefinition && !owner.IsNil
+                && definition.Module == marker.Module && MetadataTokens.GetToken(owner) == marker.MetadataToken) return true;
+            if (owner.Kind != HandleKind.TypeReference) continue;
+            // Reading the raw nominal leaf does not load optional attribute dependencies.
+            var (scope, name) = NativeSignatureReader.NominalLeaf(metadata, owner);
+            if (name == marker.FullName && ScopedDefinition(definition, metadata, scope, name) == marker) return true;
+        }
+        return false;
     }
 
     public int Count => _assemblies.Count;
