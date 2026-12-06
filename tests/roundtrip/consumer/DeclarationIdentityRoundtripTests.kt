@@ -17,8 +17,22 @@ import roundtrip.identity.RoundtripNullableGenericIdentity
 import roundtrip.identity.RoundtripCompanionExtensionIdentity
 import roundtrip.identity.erasedCompanionCallable
 import roundtrip.identity.erasedSuspendCompanionCallable
+import roundtrip.identity.FacadeIdentityKt
+import roundtrip.identity.crossFileFacadeIdentity
+import roundtrip.identity.facadeIdentityDefault
+import roundtrip.identity.facadeIdentityInline
+import roundtrip.identity.facadeIdentitySeed
 
 class DeclarationIdentityRoundtripTests {
+    @TestAttribute
+    fun classifierAndFileFacadeRetainSeparateIdentities() {
+        assertEquals("scope", FacadeIdentityKt("scope").stored()())
+        assertEquals(19, facadeIdentitySeed)
+        assertEquals(20, crossFileFacadeIdentity())
+        assertEquals(20, facadeIdentityDefault())
+        assertEquals(24, facadeIdentityInline { it + 5 })
+    }
+
     @TestAttribute
     fun dllToKlibCallsKeepProducerDeclarationIdentity() {
         val readOnly: Map<Int, Int> = mapOf(1 to 1)
