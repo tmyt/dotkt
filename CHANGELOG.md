@@ -12,6 +12,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).
 - Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).
+- Keep Kotlin suspend result metadata on its declaring method when a referenced DLL has a same-named CLR type (#2280).
 - Validate nullable CLR override positions on their actual inherited slots, regardless of interface order (#2279).
 - Keep CLR MethodImpl bodies, interface slots, and method constraints scoped to their declaring modules (#2306).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
