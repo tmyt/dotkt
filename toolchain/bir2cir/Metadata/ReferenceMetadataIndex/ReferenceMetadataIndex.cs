@@ -5461,7 +5461,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // scopes. In particular an inherited interface need not come from
         // the assembly of the type whose interface list contains it.
         TypeNode.Fqn Edge(Type type) => type == null ? null
-            : ClrDeclarationMatching.PhysicalTypeOf(this, null, type, null, typeArg: true, scoped: true) as TypeNode.Fqn;
+            : ClrDeclarationMatching.PhysicalTypeOf(this, null, type, null, scoped: true) as TypeNode.Fqn;
         if (owner.KotlinAssembly is { } origin)
         {
             if (!_scopedKotlinTypeShapes.TryGetValue((origin, owner.Name), out shape)) return false;

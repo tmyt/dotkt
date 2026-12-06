@@ -1147,7 +1147,7 @@ static class ReferenceMetadataReader
         }
     }
 
-    static bool OwnsKotlinAbi(Type type) =>
+    internal static bool OwnsKotlinAbi(Type type) =>
         TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
             || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation != null
             || facts.Companion is not null || facts.Statics is not null);

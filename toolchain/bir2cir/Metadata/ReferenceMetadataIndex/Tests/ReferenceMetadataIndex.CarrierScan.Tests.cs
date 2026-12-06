@@ -77,6 +77,7 @@ sealed partial class ReferenceMetadataIndex
         MemberMetadataReadback();
         ScopedLogicalSuspendResult();
         TypeMetadataReadback();
+        ReflectedPhysicalTypeIdentity();
         ScopedCarrierRelations();
         ScopedVarianceFacts();
         ScopedSelectedMethodSignature();
@@ -390,6 +391,34 @@ sealed partial class ReferenceMetadataIndex
         }
     }
 
+    static void ReflectedPhysicalTypeIdentity()
+    {
+        var fixture = Directory.CreateTempSubdirectory("dotkt-physical-type-identity-");
+        try
+        {
+            var native = Path.Combine(fixture.FullName, "MarkedNative.dll");
+            var authored = Path.Combine(fixture.FullName, "SelectedKotlin.dll");
+            File.WriteAllBytes(native, CarrierScanImage("MarkedNative", BirCarrier.MessagePackV1,
+                SlotMetadataCodec.Encode(new(Exact: new TypeNode.Fqn("kotlin.String")), SlotMetadataTarget.Return),
+                marked: true, generated: true, genericSubject: true));
+            File.WriteAllBytes(authored, CarrierScanImage("SelectedKotlin", BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), genericSubject: true));
+            using var index = Build([typeof(object).Assembly.Location, native, authored]);
+            const string peer = "CarrierScanSubject`1";
+            var stringType = index.ResolveRefType("System.String");
+            var markedNative = index.ResolveRefTypeIn(peer, "MarkedNative").MakeGenericType(stringType);
+            var kotlinPeer = index.ResolveRefTypeIn(peer, "SelectedKotlin").MakeGenericType(stringType);
+            var nativeList = index.ResolveRefType("System.Collections.Generic.List`1").MakeGenericType(kotlinPeer);
+            var lowerNative = ClrDeclarationMatching.RefTypeOf(index, null, markedNative, scoped: true);
+            var lowerList = ClrDeclarationMatching.RefTypeOf(index, null, nativeList, scoped: true);
+            if (lowerNative is not TypeNode.Fqn { Name: peer, Assembly: "MarkedNative" }
+                || lowerList is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin" }] })
+                throw new InvalidOperationException("Reflection reinterpreted a selected TypeDef using another assembly's Kotlin declaration");
+        }
+        finally { fixture.Delete(recursive: true); }
+    }
+
     static void MemberMetadataReadback()
     {
         const string declaration = "probe-read";
@@ -529,7 +558,7 @@ sealed partial class ReferenceMetadataIndex
 
     static byte[] CarrierScanImage(string name, string codec, byte[] payload, bool marked, bool generated,
         bool? truncateOrdinal = null, bool foreignMarker = false, bool foreignFacade = false,
-        MemberScanOptions member = null, TypeScanOptions typeMetadata = null)
+        MemberScanOptions member = null, TypeScanOptions typeMetadata = null, bool genericSubject = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -589,9 +618,9 @@ sealed partial class ReferenceMetadataIndex
         var suspendProbe = member?.SuspendProbe == true;
         var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract |
             (contractInterface ? TypeAttributes.Interface : suspendProbe ? 0 : TypeAttributes.Sealed),
-            default, Text(contractInterface || suspendProbe ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
+            default, Text(contractInterface || suspendProbe || genericSubject ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
-        if (suspendProbe)
+        if (suspendProbe || genericSubject)
             metadata.AddGenericParameter(subject, GenericParameterAttributes.None, Text("T"), 0);
         if (contractInterface)
         {

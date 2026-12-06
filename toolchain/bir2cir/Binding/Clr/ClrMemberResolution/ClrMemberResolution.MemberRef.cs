@@ -50,12 +50,12 @@ static partial class ClrMemberResolution
             throw new InvalidOperationException("Exact dispatch requires a non-generic MethodDef with matching staticness");
         var reference = ClrMemberReferences.MemberRefOf(refs, bindingLocalTypes, method, MemberRefNode.Kinds.Method, method.DeclaringType, declaringOwner.Args);
         var parameters = method.GetParameters().Select(parameter => ClrDeclarationMatching.PhysicalTypeOf(refs, bindingLocalTypes, parameter.ParameterType,
-            declaringOwner.Args, typeArg: false, scoped: true)).ToArray();
+            declaringOwner.Args, scoped: true)).ToArray();
         // This result is already closed in the caller's owner frame. Both
         // renderers stamp ret AND sty to prevent a second substitution; the
         // MemberRef retains the selected MethodDef's open signature.
         var result = ClrDeclarationMatching.PhysicalTypeOf(refs, bindingLocalTypes, method.ReturnType, declaringOwner.Args,
-            typeArg: false, scoped: true);
+            scoped: true);
         var visibility = method.IsPrivate ? "private" : method.IsAssembly ? "internal"
             : method.IsFamily || method.IsFamilyOrAssembly || method.IsFamilyAndAssembly ? "protected" : null;
         return new(method.Name, reference, parameters, result, visibility, visibility == null ? null
