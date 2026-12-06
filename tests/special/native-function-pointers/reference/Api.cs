@@ -8,6 +8,7 @@ public sealed class Capture<T> where T : allows ref struct { }
 public interface ISlot<T> { void Ping(); void Put(T value); }
 public unsafe interface IPointers : ISlot<delegate* managed<int, void>[]> { }
 public unsafe interface IUnmanagedPointers : ISlot<delegate* unmanaged[Cdecl]<int, void>[]> { }
+public unsafe interface ICdeclSlot { delegate* unmanaged[Cdecl]<int, int> Echo(delegate* unmanaged[Cdecl]<int, int> value); }
 public interface IArrayControl : ISlot<int[]> { }
 public interface IContextSlot : kotlin.coroutines.CoroutineContext { void Ping(); }
 
@@ -47,6 +48,7 @@ public static unsafe class Api
     public static delegate* unmanaged[Cdecl]<int, int> GetCdecl() => &NativeTwice;
     public static delegate* unmanaged[Cdecl]<int, int> EchoCdecl(delegate* unmanaged[Cdecl]<int, int> p) => p;
     public static int CallCdecl(delegate* unmanaged[Cdecl]<int, int> p, int value) => p(value);
+    public static int CallCdeclSlot(ICdeclSlot slot) => slot.Echo(&NativeTwice)(21);
     public static delegate* managed<int, int>[] GetArray() => [&Twice];
     public static delegate* managed<int, int>[] EchoArray(delegate* managed<int, int>[] p) => p;
     public static delegate* managed<int, int> ArrayElement(delegate* managed<int, int>[] array, delegate* managed<int, int> value)
