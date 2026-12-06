@@ -8,6 +8,23 @@ fun <T> checkImportedGenericSelection(input: T) {
     check(SelectedConstructor<T>(marker = 61).chosen == 2)
 }
 
+private class DerivedSelectionOuter(seed: String) : SelectionReferenceOuter<String>(seed)
+
+private fun <T, U> importedInnerFactory(owner: SelectionReferenceOuter<T>):
+    (U) -> SelectionReferenceOuter<T>.GenericChild<U> = owner::GenericChild
+
+private fun <T> deferredInnerFactory(owner: SelectionReferenceOuter<String>): () -> Any = {
+    val make: (T) -> SelectionReferenceOuter<String>.GenericChild<T> = owner::GenericChild
+    make
+}
+
+private fun <T> checkBoundInnerOverloads(owner: SelectionOuter<T>, input: T) {
+    val byValue: (T) -> SelectionOuter<T>.Child = owner::Child
+    val byMarker: (Int) -> SelectionOuter<T>.Child = owner::Child
+    check(byValue(input).chosen == 1)
+    check(byMarker(17).chosen == 2)
+}
+
 class SelectedGenericConstructorTests {
     @TestAttribute
     fun localDeclarationsRemainDistinctAfterInstantiation() {
@@ -56,5 +73,28 @@ class SelectedGenericConstructorTests {
         checkImportedGenericSelection(73)
         checkImportedGenericSelection("method")
         checkImportedGenericSelection<Int?>(null)
+        checkImportedInnerConstructorReferences()
+    }
+
+    private fun checkImportedInnerConstructorReferences() {
+        var accesses = 0
+        fun getOuter(): DerivedSelectionOuter {
+            accesses++
+            return DerivedSelectionOuter("captured")
+        }
+        val make: (Int) -> SelectionReferenceOuter<String>.Child = getOuter()::Child
+        check(accesses == 1)
+        check(make(17).read() == ("captured" to 17))
+        check(make(19).read() == ("captured" to 19))
+        check(accesses == 1)
+
+        val generic = importedInnerFactory<String, Int>(SelectionReferenceOuter("generic"))
+        check(generic(23).read() == ("generic" to 23))
+        checkBoundInnerOverloads(SelectionOuter(29), 31)
+
+        @Suppress("UNCHECKED_CAST")
+        val deferred = deferredInnerFactory<Int>(SelectionReferenceOuter("deferred"))() as
+            (Int) -> SelectionReferenceOuter<String>.GenericChild<Int>
+        check(deferred(37).read() == ("deferred" to 37))
     }
 }
