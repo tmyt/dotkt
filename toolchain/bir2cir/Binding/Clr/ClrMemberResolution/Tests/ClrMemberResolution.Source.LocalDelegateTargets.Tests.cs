@@ -99,7 +99,8 @@ static partial class ClrMemberResolution
             var externalReference = new BirMemberReference { Assembly = "Producer" };
             var foreign = direct with { CalleeOwner = new TypeNode.Fqn("Functions") { KotlinAssembly = "Producer" },
                 DeclarationId = "foreign-lift", Sig = new TypeNode[] { text } };
-            var relative = bound with { OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }) { ProducerRelative = true },
+            var relative = bound with { CalleeOwner = receiver.Sty.Value,
+                OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }) { ProducerRelative = true },
                 Sig = new TypeNode[] { text } };
             var linked = foreign with { CalleeOwner = new TypeNode.Fqn("Functions"), MemberRef = externalReference };
             var scopedStatic = byIdentity with { Owner = new TypeNode.Fqn("Functions") { Assembly = "Producer" },
