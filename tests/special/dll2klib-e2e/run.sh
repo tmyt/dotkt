@@ -40,6 +40,16 @@ dotnet run --project "$ROOT/tests/special/dll2klib-e2e/signature-identity/Probe.
 	-- "$OUT/tools/dll2klib.dll" "$OUT/conversion-shapes"
 dotnet build "$ROOT/tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj" \
 	-c Release -o "$OUT/tools/metadata-inspector" -v:q --nologo
+dotnet build "$ROOT/tests/special/dll2klib-e2e/enumeration-namesakes/EnumerationNamesakes.csproj" \
+	-c Release -o "$OUT/enumeration-namesakes" -v:q --nologo
+printf '%s\n' "$OUT/enumeration-namesakes/EnumerationNamesakes.dll" "$DOTNET_REFPACK_DIR/System.Runtime.dll" \
+	> "$OUT/enumeration-namesakes/references.rsp"
+dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/enumeration-namesakes/klib" @"$OUT/enumeration-namesakes/references.rsp"
+namesake_klib="$OUT/enumeration-namesakes/klib/EnumerationNamesakes.klib"
+metadata_inspector="$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll"
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" System.Collections.Generic.IEnumerable Read
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" Probe.FakeEnumeratorSource GetEnumerator
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" Probe.StructuralSource GetEnumerator,iterator
 dotnet build "$ROOT/tests/special/dll2klib-e2e/pointer-inspector/PointerInspector.csproj" \
 	-c Release -o "$OUT/tools/pointer-inspector" -v:q --nologo
 dotnet build "$ROOT/tests/special/dll2klib-e2e/reference/Probe.csproj" -c Release -v:q --nologo

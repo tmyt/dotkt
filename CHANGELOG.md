@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Project Kotlin iteration from the actual CLR protocol, not from same-named library interfaces (#2349).
 - Preserve the selected CLR result type and the declaring type's generic arguments for native storage and method calls (#2348).
 - Keep selected CLR generic signatures unchanged when a referenced Kotlin assembly declares a namesake (#2337).
 - Keep projected CLR interface arguments independent of same-named Kotlin types in other assemblies (#2333).

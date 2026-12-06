@@ -2254,8 +2254,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         ResolvedTypeDefinition? rawEnumerable = null;
         var interfaceKeys = ProjectedPublicInterfaces(
                 def, names, signatures, typeContext, includePublicAncestors: true,
-                publicDefinition: (type, resolved) => {
-                    if (IsNamed(type, "System.Collections.IEnumerable", names)) rawEnumerable = resolved;
+                publicEdge: (type, reader, entity, path) => {
+                    if (IsNamed(type, "System.Collections.IEnumerable", names) &&
+                        _publicTypeCatalog.TryResolveDefinition(reader, entity, out var resolved, path,
+                            exactAssemblyIdentity: true) &&
+                        IsCoreCollectionInterface(resolved, "System.Collections", "IEnumerable"))
+                        rawEnumerable = resolved;
                 })
             .Select(TypeKey)
             .ToHashSet(StringComparer.Ordinal);
@@ -2786,7 +2790,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         SignatureDecoder signatures,
         GenericContext context,
         bool includePublicAncestors = false, IReadOnlyDictionary<string, string>? aliasTargets = null,
-        Action<KType, ResolvedTypeDefinition>? publicDefinition = null)
+        Action<KType, MetadataReader, EntityHandle, string>? publicEdge = null)
     {
         var projected = new Dictionary<string, KType>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -2826,12 +2830,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     or "IEnumerator`1" or "IEqualityComparer`1" or "IList`1") => name[..^2],
                 _ => null,
             };
-            if (contract is null || selected.DefinitionPath is not { } path ||
-                _publicTypeCatalog.ResolveScopedDefinition(AssemblySimpleName(reader), "System.Object") is not { } core ||
-                core.DefinitionPath != path)
+            if (contract is null || selected.DefinitionPath is not { } path || !IsCoreLibraryDefinition(selected))
                 return;
-            var root = core.Reader.GetTypeDefinition(core.Handle);
-            if (!root.BaseType.IsNil || (root.Attributes & TypeAttributes.Interface) != 0) return;
             if (generic) (genericCollectionFaces ??= []).Add((path, contract));
             else if (projectedKey is not null)
                 (legacyCollectionFaces ??= new(StringComparer.Ordinal)).Add(projectedKey, (path, contract));
@@ -2874,7 +2874,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 MetadataTokens.GetRowNumber(resolved.Handle) + ":" + typeKey;
             if (!visited.Add(visitKey)) return;
 
-            if (surface.IsPublic) publicDefinition?.Invoke(type, resolved);
+            if (surface.IsPublic) publicEdge?.Invoke(type, reader, entity, definitionPath ?? _definitionPath);
             var inheritedDefinition = resolved.Reader.GetTypeDefinition(resolved.Handle);
             var typeParameters = inheritedDefinition.GetGenericParameters()
                 .ToDictionary(handle => handle, handle => resolved.Reader.GetGenericParameter(handle).Index);
@@ -4005,22 +4005,24 @@ internal sealed partial class AssemblyScanner : IDisposable
             });
         if (!TryEnumerableElement(
                 self,
+                new(_md, handle, _definitionPath),
                 names,
                 signatures,
-                new HashSet<string>(StringComparer.Ordinal),
-                out var element) &&
+                [],
+                out var element, scanExternal: false) &&
             (rawEnumerable == null || !IsInOwnerCoreLibrary(handle, rawEnumerable) ||
              !(TryInheritedEnumerableElement() || TryEnumerableElement(signatures.NamedType("System.Collections.IEnumerable"),
-                names, signatures, new HashSet<string>(StringComparer.Ordinal), out element, rawEnumerable))))
+                rawEnumerable, names, signatures, [], out element, scanExternal: true))))
             return;
 
         bool TryInheritedEnumerableElement()
         {
-            if (def.BaseType.IsNil || !_publicTypeCatalog.TryResolveDefinition(_md, def.BaseType, out var parent, _definitionPath))
+            if (def.BaseType.IsNil || !_publicTypeCatalog.TryResolveDefinition(_md, def.BaseType, out var parent,
+                    _definitionPath, exactAssemblyIdentity: true))
                 return false;
             var context = new GenericContext(handle, default, def.GetGenericParameters().ToDictionary(h => h, h => _md.GetGenericParameter(h).Index));
             var baseType = signatures.DecodeEntity(def.BaseType, context, platform: false);
-            return TryEnumerableElement(baseType, names, signatures, new HashSet<string>(StringComparer.Ordinal), out element, parent);
+            return TryEnumerableElement(baseType, parent, names, signatures, [], out element, scanExternal: true);
         }
 
         var iterator = signatures.NamedType("kotlin.collections.Iterator");
@@ -4045,33 +4047,48 @@ internal sealed partial class AssemblyScanner : IDisposable
         });
     }
 
+    private bool IsCoreLibraryDefinition(ResolvedTypeDefinition selected)
+    {
+        if (selected.DefinitionPath is not { } path ||
+            _publicTypeCatalog.ResolveScopedDefinition(AssemblySimpleName(selected.Reader), "System.Object") is not { } core ||
+            core.DefinitionPath != path)
+            return false;
+        var root = core.Reader.GetTypeDefinition(core.Handle);
+        return root.BaseType.IsNil && (root.Attributes & TypeAttributes.Interface) == 0;
+    }
+
+    private bool IsCoreCollectionInterface(ResolvedTypeDefinition selected, string ns, string name)
+    {
+        var row = selected.Reader.GetTypeDefinition(selected.Handle);
+        return (row.Attributes & TypeAttributes.Interface) != 0 &&
+            selected.Reader.GetString(row.Namespace) == ns &&
+            selected.Reader.GetString(row.Name) == name &&
+            IsCoreLibraryDefinition(selected);
+    }
+
     private bool TryEnumerableElement(
         KType enumerableType,
+        ResolvedTypeDefinition protocol,
         NameTable names,
         SignatureDecoder signatures,
-        HashSet<string> visited,
+        HashSet<(MetadataReader, TypeDefinitionHandle)> visited,
         out KType elementType,
-        ResolvedTypeDefinition? protocol = null)
+        bool scanExternal)
     {
         elementType = null!;
-        if (!enumerableType.HasClassName ||
-            names.ClassName(enumerableType.ClassName) is not string identity)
-            return false;
-        // A referenced interface definition belongs to another input KLIB and is intentionally not embedded here.
-        // Its constructed protocol identity still carries the element exactly, so consume that declared fact at the
-        // assembly boundary rather than guessing from a collection-family name.
-        if (identity == "System.Collections.Generic.IEnumerable" &&
-            enumerableType.Argument.Count == 1 &&
-            enumerableType.Argument[0].Type is { } protocolElement)
+        // These exact core protocols carry the element directly. A
+        // namesake must satisfy the ordinary structural protocol instead.
+        if (enumerableType.Argument.Count == 1 &&
+            enumerableType.Argument[0].Type is { } protocolElement &&
+            IsCoreCollectionInterface(protocol, "System.Collections.Generic", "IEnumerable`1"))
         {
             elementType = protocolElement.Clone();
             return true;
         }
-        var reader = protocol?.Reader ?? _md;
-        if ((protocol?.Handle ?? LocalDefinition(enumerableType, names)) is not TypeDefinitionHandle handle ||
-            !visited.Add(identity))
+        var (reader, handle, path) = protocol;
+        if ((!scanExternal && path != _definitionPath) || !visited.Add((reader, handle)))
             return false;
-        if (protocol != null) signatures = DecoderFor(reader, names, signatures, protocol.DefinitionPath);
+        if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
         var definition = reader.GetTypeDefinition(handle);
         var ids = definition.GetGenericParameters()
             .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index);
@@ -4090,25 +4107,23 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (signature.ParameterTypes.Length != 0) continue;
             var concreteEnumerator = SubstituteTypeParameters(
                 signature.ReturnType, enumerableType.Argument);
-            ResolvedTypeDefinition? external = null;
-            if (protocol != null && !_publicTypeCatalog.TryResolveMethodReturnDefinition(
-                    reader, methodHandle, out external, protocol.DefinitionPath)) continue;
-            if (TryEnumeratorElement(
-                    concreteEnumerator, names, signatures, out elementType, external))
+            if (_publicTypeCatalog.TryResolveMethodReturnDefinition(reader, methodHandle, out var resolved,
+                    path, exactAssemblyIdentity: true) &&
+                TryEnumeratorElement(concreteEnumerator, resolved, names, signatures, out elementType, scanExternal))
                 return true;
         }
 
         IEnumerable<EntityHandle> supers = definition.GetInterfaceImplementations()
             .Select(h => reader.GetInterfaceImplementation(h).Interface);
         if (!definition.BaseType.IsNil)
-            supers = protocol == null ? supers.Append(definition.BaseType) : supers.Prepend(definition.BaseType);
+            supers = scanExternal ? supers.Prepend(definition.BaseType) : supers.Append(definition.BaseType);
         foreach (var superHandle in supers)
         {
             var super = signatures.DecodeEntity(superHandle, context, platform: false);
             super = SubstituteTypeParameters(super, enumerableType.Argument);
-            ResolvedTypeDefinition? resolved = null;
-            if (protocol != null && !_publicTypeCatalog.TryResolveDefinition(reader, superHandle, out resolved, protocol.DefinitionPath)) continue;
-            if (TryEnumerableElement(super, names, signatures, visited, out elementType, resolved))
+            if (_publicTypeCatalog.TryResolveDefinition(reader, superHandle, out var resolved, path,
+                    exactAssemblyIdentity: true) &&
+                TryEnumerableElement(super, resolved, names, signatures, visited, out elementType, scanExternal))
                 return true;
         }
         return false;
@@ -4116,24 +4131,23 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private bool TryEnumeratorElement(
         KType enumeratorType,
+        ResolvedTypeDefinition protocol,
         NameTable names,
         SignatureDecoder signatures,
         out KType elementType,
-        ResolvedTypeDefinition? protocol)
+        bool scanExternal)
     {
         elementType = null!;
-        if (enumeratorType.HasClassName &&
-            names.ClassName(enumeratorType.ClassName) == "System.Collections.Generic.IEnumerator" &&
-            enumeratorType.Argument.Count == 1 &&
-            enumeratorType.Argument[0].Type is { } protocolElement)
+        if (enumeratorType.Argument.Count == 1 &&
+            enumeratorType.Argument[0].Type is { } protocolElement &&
+            IsCoreCollectionInterface(protocol, "System.Collections.Generic", "IEnumerator`1"))
         {
             elementType = protocolElement.Clone();
             return true;
         }
-        var reader = protocol?.Reader ?? _md;
-        if ((protocol?.Handle ?? LocalDefinition(enumeratorType, names)) is not TypeDefinitionHandle handle)
-            return false;
-        if (protocol != null) signatures = DecoderFor(reader, names, signatures, protocol.DefinitionPath);
+        var (reader, handle, path) = protocol;
+        if (!scanExternal && path != _definitionPath) return false;
+        if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
         var definition = reader.GetTypeDefinition(handle);
         var ids = definition.GetGenericParameters()
             .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index);

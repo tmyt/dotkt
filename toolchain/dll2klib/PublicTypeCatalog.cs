@@ -219,11 +219,12 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         MetadataReader reader,
         MethodDefinitionHandle method,
         out ResolvedTypeDefinition resolved,
-        string? definitionPath = null)
+        string? definitionPath = null,
+        bool exactAssemblyIdentity = false)
     {
         // Resolve the signature's scoped nominal identity, before Kotlin naming or substitution.
         var value = reader.GetMethodDefinition(method)
-            .DecodeSignature(new DefinitionProvider(this, definitionPath), genericContext: null)
+            .DecodeSignature(new DefinitionProvider(this, definitionPath, exactAssemblyIdentity), genericContext: null)
             .ReturnType;
         resolved = value!;
         return value is not null;
