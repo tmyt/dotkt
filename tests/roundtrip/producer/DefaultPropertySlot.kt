@@ -50,6 +50,8 @@ interface ReferencedGenericRenamedDefaultMethodSlot<T> : Comparable<ReferencedGe
     fun compareTo(other: ReferencedCompareMarker<T>): Int = 364
 }
 
+interface ReferencedIndirectGenericDefaultMethodSlot<T> : ReferencedGenericRenamedDefaultMethodSlot<T>
+
 // The two declarations share source name, method arity and nullable-generic first parameter. A downstream override's
 // frontend edge identifies the exact sibling by the complete signature; the reference reader must preserve that edge
 // instead of refusing the overload set and leaving both CLR slots unimplemented.
