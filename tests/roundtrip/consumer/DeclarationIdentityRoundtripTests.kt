@@ -158,6 +158,7 @@ class DeclarationIdentityRoundtripTests {
 
     @TestAttribute
     fun dllDefaultsRetainTheProducersFilePrivateIdentities() {
+        check(PrivateFileIdentityKt(41).userValue == 41)
         val leftBefore = leftFilePrivateReads()
         val rightBefore = rightFilePrivateReads()
         check(leftFilePrivateDefault() == 31)

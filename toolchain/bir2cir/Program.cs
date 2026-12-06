@@ -384,6 +384,7 @@ sealed class Pipeline
             var suspend = SuspendShapeAnalyzer.Analyze(source);
             inputsWithSources.Add((path, source, suspend));
         }
+        FileFacadePlacement.Apply(inputsWithSources.Select(input => input.Source).ToArray());
 
         IEnumerable<DotKt.Bir.Lowering.BirFileDeclaration> TakeSources()
         {

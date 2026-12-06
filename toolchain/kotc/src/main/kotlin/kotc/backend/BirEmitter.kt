@@ -581,13 +581,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val pkg = f.packageFqName.asString()
 		val nominal = if (pkg.isEmpty()) base else "$pkg.$base"
 		if (nominal !in sourceClassifierNames) return nominal
-		// A file facade is a synthetic Kotlin source owner, not the classifier
-		// sharing its descriptive stem. Real facade stems cannot contain '$',
-		// so this allocation is independent of file order and preserves merging
-		// of common/actual fragments with the same nominal facade.
-		var distinctOwner = "$nominal\$dotkt\$file"
-		while (distinctOwner in sourceClassifierNames) distinctOwner += '$'
-		return distinctOwner
+		// Tag this file-owner identity rather than name a CLR type. Shared
+		// nominal facades keep their group; bir2cir chooses the emitted name.
+		return "<file-facade>:$nominal"
 	}
 	// Local functions remain lexical BIR declarations. Calls/references carry this explicit declaration id; bir2cir
 	// consumes the relation when it selects a CLR MethodDef owner. No file-class placement is encoded here.
