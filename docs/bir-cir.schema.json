@@ -762,7 +762,8 @@
         "entryPoint": { "type": "boolean", "description": "The selected Kotlin entry declaration in this source file." },
         "eventProperty": { "type": "boolean" }, "fakeOverride": { "type": "boolean" },
         "inheritedImplementation": { "x-dotkt-representation-role": "InheritedImplementation", "$ref": "#/$defs/birInheritedImplementation" },
-        "_syntheticTypeArgs": { "x-dotkt-frame-role": "SyntheticApplication", "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-kotlin-name": "syntheticTypeArgs" }
+        "_syntheticTypeArgs": { "x-dotkt-frame-role": "SyntheticApplication", "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-kotlin-name": "syntheticTypeArgs" },
+        "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." }
       },
       "required": ["params", "ret", "body"], "additionalProperties": false
     },
@@ -3016,6 +3017,7 @@
       "properties": {
         "name":       { "type": "string" },
         "generated":  { "type": "boolean", "description": "Compiler-generated method declaration (materialized lambda/local-function/callable-reference target or a lowerer synthetic). ilemit maps this CIR fact 1:1 to [CompilerGenerated]; dll2klib excludes the method from the restored Kotlin API." },
+        "payloadLift": { "type": "boolean", "$comment": "BIR-only Kotlin executable-body ownership fact; not a CLR visibility or placement flag." },
         "ret":        { "$ref": "#/$defs/type" },
         "retCtxFnType": { "type": "integer", "minimum": 1, "$comment": "The RETURN-position twin of a parameter's `ctxFnType`: how many of the returned function type's LEADING physical arguments are Kotlin CONTEXT parameters. fir2ir erases the fact, so kotc recovers it from FIR; bir2cir records it in the return's slot metadata if absent from the selected type node. Absent when the return is not a context function type." },
         "retNullableFlags": { "type": "array", "items": { "type": "integer", "enum": [0, 1, 2] }, "$comment": "#48: bir2cir-derived flattened NullableAttribute bytes for the RETURN's reference-nullable positions (the retired scalar `retNullable` flag's replacement); RoundtripMetadata folds it into the method's `retAttrs` as a NullableAttribute entry, which ilemit stamps on the return parameter. Absent when the return carries no nullable-reference position." },

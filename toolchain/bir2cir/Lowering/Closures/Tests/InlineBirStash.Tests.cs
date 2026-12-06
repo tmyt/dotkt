@@ -21,7 +21,7 @@ static class InlineBirStashTests
         };
         BirExpressionStatement Run(IBirExpression target) => new() { Expr = OptionalField<IBirExpression>.Of(target) };
         BirFunctionDeclaration Generated(string name, params IBirStatement[] body) => new() {
-            Name = name, DeclarationId = name, Static = true, Generated = true, Params = Array.Empty<BirParameter>(), Ret = integer,
+            Name = name, DeclarationId = name, Static = true, Generated = true, PayloadLift = true, Params = Array.Empty<BirParameter>(), Ret = integer,
             Body = body,
         };
         var sourceOwner = new TypeNode.Fqn("kotlin.Member");
@@ -29,8 +29,8 @@ static class InlineBirStashTests
         first.SignatureOverrideDeclarations = new[] { "captured-slot" };
         var second = Generated("second", Run(Delegate("first")));
         var third = Generated("third", Point());
-        var user = Generated("user", Point()); user.Generated = false;
-        var visible = Generated("visible", Point()); visible.Vis = "public";
+        var user = Generated("user", Point()); user.Generated = false; user.PayloadLift = default;
+        var assemblyHelper = Generated("assembly", Point()); assemblyHelper.PayloadLift = default;
         var foreignOwner = new TypeNode.Fqn(facade) { KotlinAssembly = "ForeignProducer" };
         var defaultBody = new BirValueBlock { Stmts = new IBirStatement[] { Point() },
             Result = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) } };
@@ -42,7 +42,7 @@ static class InlineBirStashTests
             TypeParams = Array.Empty<BirTypeParameter>(), Params = new[] { parameter }, Ret = integer,
             Body = new IBirStatement[] { Point(), Run(Delegate("first", "third", sourceOwner)), Run(Delegate("first")),
                 Run(Delegate("user")), Run(Delegate("third", owner: foreignOwner)), Run(Delegate("unrelated", "third")),
-                Run(Delegate("first", owner: foreignOwner)), Run(Invoke("visible", new TypeNode.Fqn(facade))) },
+                Run(Delegate("first", owner: foreignOwner)), Run(Invoke("assembly", new TypeNode.Fqn(facade))) },
         };
         var overload = new BirFunctionDeclaration {
             Name = "pick", DeclarationId = "pick-string", Static = true, Mods = new BirModifiers { Inline = true },
@@ -58,7 +58,7 @@ static class InlineBirStashTests
             Params = Array.Empty<BirParameter>(), Ret = integer, Body = Array.Empty<IBirStatement>() };
         var carrier = new BirClassDefinition { Name = "Box$Static", Kind = "class", StaticCarrier = new BirStaticCarrier { Owner = "Box" },
             Methods = new[] { extension } };
-        var root = new BirFileDeclaration { FileClass = facade, Methods = new[] { method, overload, first, second, third, user, visible },
+        var root = new BirFileDeclaration { FileClass = facade, Methods = new[] { method, overload, first, second, third, user, assemblyHelper },
             Types = new IBirTypeDeclaration[] { carrier, new BirClassDefinition { Name = "kotlin.Member", Kind = "class", Methods = new[] { dispatch } } } };
         var sourceMethods = root.Methods.Value;
         var sourceBody = method.Body.Value;
@@ -120,7 +120,7 @@ static class InlineBirStashTests
         var moved = imported.Lifted.Value[0];
         var secondMoved = imported.Lifted.Value[1];
         var innerCall = (BirCallStatic)((BirExpressionStatement)moved.Body.Value[1]).Expr.Value;
-        var visibleCall = (BirCallStatic)((BirExpressionStatement)block.Stmts.Value[7]).Expr.Value;
+        var assemblyCall = (BirCallStatic)((BirExpressionStatement)block.Stmts.Value[7]).Expr.Value;
         var destination = new TypeNode.Fqn("Consumer");
         if (actual.Method.Value != moved.Name.Value || actual.DeclarationId.Value != moved.DeclarationId.Value
             || actual.DeclarationId.Value == "first" || actual.CalleeOwner.Value is not TypeNode.Fqn { Name: "Consumer", DeclarationAssembly: null }
@@ -129,7 +129,7 @@ static class InlineBirStashTests
             || Use(6).CalleeOwner.Value != foreignOwner || Use(6).DeclarationId.Value != "first" || Use(6).Method.Value != "first"
             || innerCall.Method.Value != secondMoved.Name.Value || innerCall.DeclarationId.Value != secondMoved.DeclarationId.Value
             || innerCall.Owner.Value != destination || innerCall.OwnerType.Value != destination || innerCall.CalleeOwner.Value != destination
-            || visibleCall.DeclarationId.Value != "visible" || visibleCall.Method.Value != "old-spelling")
+            || assemblyCall.DeclarationId.Value != "assembly" || assemblyCall.Method.Value != "old-spelling")
             throw new InvalidOperationException("Inline carrier changed a foreign or unrelated lift identity");
 
         var defaultCarrier = new BirDefaultCarrier {

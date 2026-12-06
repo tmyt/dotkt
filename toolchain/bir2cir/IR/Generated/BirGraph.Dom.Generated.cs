@@ -1985,6 +1985,7 @@ internal static class BirGraphDom
                 case "fakeOverride": break;
                 case "inheritedImplementation": break;
                 case "_syntheticTypeArgs": break;
+                case "payloadLift": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
                 case "localMethodDefinitionSlot": break;
@@ -2089,6 +2090,7 @@ internal static class BirGraphDom
             FakeOverride = Field<bool>(fields, "fakeOverride", value => value!.GetValue<bool>()),
             InheritedImplementation = Field<BirInheritedImplementation>(fields, "inheritedImplementation", value => ReadBirInheritedImplementation(value!)),
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
+            PayloadLift = Field<bool>(fields, "payloadLift", value => value!.GetValue<bool>()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),

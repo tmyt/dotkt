@@ -27,6 +27,7 @@ static partial class LexicalDeclarationIds
                 throw new InvalidOperationException("invalid lifted declaration identity in executable payload");
             method.Name = placement[id];
             method.SemanticOwner = default;
+            method.PayloadLift = default;
         }
         Freshen(placement, new TypeNode.Fqn(destination), new[] { body }.Concat(methods).ToArray());
     }

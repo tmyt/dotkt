@@ -36,12 +36,9 @@ sealed class InlineBirIndex
         var fileClass = root.FileClass.OrDefault();
         var generated = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
         foreach (var method in root.Methods.OrEmpty())
-            // A visible generated method remains an assembly declaration. Only a
-            // private implementation is eligible to move with an executable payload.
-            if (method.Generated.OrDefault() && method.Static.OrDefault() && method.Vis.OrDefault() is null or "private"
-                && method.DeclarationId.OrDefault() is string id
-                && !generated.TryAdd(id, method))
-                throw new InvalidOperationException($"duplicate lifted declaration identity '{id}'");
+            if (method.PayloadLift.OrDefault() && (method.DeclarationId.OrDefault() is not string id
+                || !generated.TryAdd(id, method)))
+                throw new InvalidOperationException("missing or duplicate executable payload lift identity");
         if (fileClass != null)
             foreach (var method in root.Methods.OrEmpty()) StashMethod(fileClass, method, fileClass, generated);
         foreach (var type in root.Types.OrEmpty())
@@ -53,6 +50,9 @@ sealed class InlineBirIndex
             var lookupOwner = type.StaticCarrier.OrDefault()?.Owner.OrDefault() ?? owner;
             foreach (var method in type.Methods.OrEmpty()) StashMethod(owner, method, fileClass, generated, lookupOwner);
         }
+        // Inline publication consumes the source-only eligibility fact. A copied payload
+        // carries the selected declarations explicitly, so its membership no longer uses it.
+        foreach (var method in generated.Values) method.PayloadLift = default;
     }
 
     void StashMethod(string owner, BirFunctionDeclaration method, string fileClass,
@@ -103,7 +103,7 @@ sealed class InlineBirIndex
         LexicalDeclarationIds.WalkBody(root, node => {
             if (LexicalDeclarationIds.LocalLiftTarget(node) is not string id
                 || !generated.TryGetValue(id, out var declaration) || !seen.Add(id)) return;
-            into.Add((BirFunctionDeclaration)declaration.DeepClone());
+            into.Add((BirFunctionDeclaration)declaration.DeepClone() with { PayloadLift = default });
             CollectLifted(declaration, generated, seen, into);
         });
     }

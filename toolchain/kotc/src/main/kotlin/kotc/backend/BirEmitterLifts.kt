@@ -99,7 +99,7 @@ private fun BirEmitter.liftedFunction(
 	name: String, typeParameters: List<IrTypeParameter>, params: List<BirParameter>,
 	ret: TypeNode, body: List<BirStatement>, semanticOwner: String? = null,
 ): BirFunctionDeclaration = BirFunctionDeclaration(name = name, declarationId = liftedDeclarationIdentity(name),
-	generated = true, isStatic = true, isOverride = false, isVirtual = false,
+	generated = true, payloadLift = true, isStatic = true, isOverride = false, isVirtual = false,
 	typeParams = typeParameterDeclarations(typeParameters).takeIf { typeParameters.isNotEmpty() },
 	params = params, ret = ret, body = body, semanticOwner = semanticOwner)
 
