@@ -17,6 +17,7 @@ sealed partial class ReferenceMetadataIndex
     internal static void CarrierScanSelfTest()
     {
         ScopedMethodImplRows();
+        ScopedNativeDefaultAccessorRows();
         var semantic = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String"));
         var content = SlotMetadataCodec.Encode(new(Exact: semantic), SlotMetadataTarget.Return);
         void Scan(string codec, byte[] bytes, bool marked, bool generated, bool reject)

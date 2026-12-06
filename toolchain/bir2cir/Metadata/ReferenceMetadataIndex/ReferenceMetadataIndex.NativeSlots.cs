@@ -63,32 +63,44 @@ sealed partial class ReferenceMetadataIndex
     // Match the declaration of a real MethodImpl row, before examining its body.
     // A MemberRef signature belongs to its referenced owner's open frame, not
     // the provider's frame or the closed application in the caller.
-    internal MetadataMethodSlot? DeclaredNativeSlotBody(MetadataInterfaceOwner provider, MetadataMethodSlot target)
+    MetadataInterfaceOwner NativeMethodImplOwner(MetadataInterfaceOwner provider,
+        NativeImplementationDeclaration row)
     {
         var definition = provider.Definition;
         var module = _universe.ModuleMetadata(definition.Module);
-        Type Nominal(string scope, string name) => ScopedDefinition(definition, module, scope, name);
+        var owner = row.ScopedOwner(provider.Signature.Arguments.ToArray(),
+            (scope, name) => ScopedDefinition(definition, module, scope, name), _universe.CoreType);
+        if (owner.Origins[0].Definition is not { } parent) return null;
+        return new(parent, parent == definition && owner.Arguments.Length == 0 ? provider.Signature : owner);
+    }
+
+    MethodSignature<NativeSignatureReader.ScopedType>? NativeMethodImplMemberRefSignature(Type provider,
+        NativeImplementationDeclaration row)
+    {
+        if (row.DeclarationMethodDef != 0) return null;
+        var module = _universe.ModuleMetadata(provider.Module);
+        return row.ScopedSignature((scope, name) => ScopedDefinition(provider, module, scope, name), _universe.CoreType);
+    }
+
+    bool MatchesMethodImplDeclaration(Type provider, NativeImplementationDeclaration row, MethodInfo method,
+        MethodSignature<NativeSignatureReader.ScopedType>? signature) => row.DeclarationMethodDef != 0
+        ? method.Module == provider.Module && method.MetadataToken == row.DeclarationMethodDef
+        : SameMetadataSlotSignature(signature!.Value, ScopedMethodSignature(method));
+
+    internal MetadataMethodSlot? DeclaredNativeSlotBody(MetadataInterfaceOwner provider, MetadataMethodSlot target)
+    {
+        var definition = provider.Definition;
         foreach (var row in DeclaredMethodImpls(definition))
         {
             if (row.Member != target.Method.Name || row.BodyMethodDef == 0) continue;
-            var owner = row.ScopedOwner(provider.Signature.Arguments.ToArray(), Nominal, _universe.CoreType);
-            if (owner.Origins[0].Definition is not { } parent) continue;
-            if (parent == definition && owner.Arguments.Length == 0) owner = provider.Signature;
-            var declared = new MetadataInterfaceOwner(parent, owner);
-            if (row.DeclarationMethodDef != 0)
+            if (NativeMethodImplOwner(provider, row) is not { } declared) continue;
+            var signature = NativeMethodImplMemberRefSignature(definition, row);
+            if (declared.Definition.IsInterface || row.DeclarationMethodDef != 0)
             {
-                if (!declared.Equals(target.Owner) || target.Method.Module != definition.Module
-                    || target.Method.MetadataToken != row.DeclarationMethodDef) continue;
+                if (!declared.Equals(target.Owner) || !MatchesMethodImplDeclaration(definition, row, target.Method, signature))
+                    continue;
             }
-            else
-            {
-                var signature = row.ScopedSignature(Nominal, _universe.CoreType);
-                if (parent.IsInterface)
-                {
-                    if (!declared.Equals(target.Owner) || !SameMetadataSlotSignature(signature, ScopedMethodSignature(target.Method))) continue;
-                }
-                else if (ResolveClassMethodImplDeclaration(declared, row.Member, signature) != target) continue;
-            }
+            else if (ResolveClassMethodImplDeclaration(declared, row.Member, signature!.Value) != target) continue;
             var method = definition.GetMethods(DeclaredInstanceSlots).Single(m => m.MetadataToken == row.BodyMethodDef);
             return new(provider, method);
         }

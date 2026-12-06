@@ -3866,35 +3866,48 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         callOwner = null;
         declaration = null;
-        if (HasDotKtOwner(provider.Name) || ResolveNetType(provider) is not { IsInterface: true } type)
+        if (ResolveNetType(provider) is not { IsInterface: true } type || DescribeTypeDef(type).KotlinAbi)
             return false;
+        var providerOwner = MetadataInterfaceRoot(type, provider.Args ?? []);
         foreach (var slot in DeclaredMethodImpls(type))
         {
-            if (!slot.ConcreteDefaultBody || slot.Owner is not { } openOwner) continue;
-            var owner = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(openOwner, provider.Args ?? []);
-            if (slot.Signature.GenericParameterCount != 0 || ResolveNetType(owner)
-                is not { IsInterface: true } declaring) continue;
-            var tokens = declaring.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Where(method => method.Name == slot.Member && !method.IsGenericMethod)
-                .Where(method => {
-                    var raw = _nativeSignatures.ExactMethod(method);
-                    return DeclarationIdentityBinding.PhysicalTypeSignature(raw.Return)
-                            == DeclarationIdentityBinding.PhysicalTypeSignature(slot.Signature.ReturnType)
-                        && raw.Parameters.Select(DeclarationIdentityBinding.PhysicalTypeSignature)
-                            .SequenceEqual(slot.Signature.ParameterTypes.Select(DeclarationIdentityBinding.PhysicalTypeSignature));
-                }).Select(method => method.MetadataToken).ToArray();
-            if (tokens.Length != 1
-                || !TrySelectedOverrideDeclarationByShape(owner.Name, property, role, 0, parameters, owner.Args ?? [],
-                    KotlinOverrideSlotBridge.MethodTypeParameterShapeKey([], []), false, out var candidate,
-                    semanticConstraints: true, selectedDeclarationId: null, methodToken: tokens[0])) continue;
-            if (role == "get"
-                    ? !SourceDeclarationDescribesCall(SupertypeGraph.SubstOwnerTvs(candidate.PhysicalReturn, owner.Args ?? []), result)
-                    : candidate.ReturnsValue) continue;
+            if (!slot.ConcreteDefaultBody || NativeMethodImplOwner(providerOwner, slot) is not { } declaring
+                || !declaring.Definition.IsInterface) continue;
+            var signature = NativeMethodImplMemberRefSignature(type, slot);
+            var method = declaring.Definition.GetMethods(DeclaredInstanceSlots).SingleOrDefault(method =>
+                method.IsPublic && !method.IsGenericMethod && method.Name == slot.Member
+                && MatchesMethodImplDeclaration(type, slot, method, signature));
+            if (method == null) continue;
+            var origin = DeclaringReference.Of(method.DeclaringType);
+            if (!_membersByPhysicalOwner.TryGetValue(origin.MetadataName, out var members)
+                || members.SingleOrDefault(member => member.DeclaringReference == origin
+                    && member.MetadataToken == method.MetadataToken && !member.IsPropertyBridge
+                    && member.SourcePropertyName == property && member.AccessorKind == role
+                    && !member.Suspend && member.ParamTypeNodes != null && member.ReturnTypeNode != null) is not { } match)
+                continue;
+
+            var owner = declaring.Owner;
+            var arguments = owner.Args ?? [];
+            TypeNode Project(Type value) => SupertypeGraph.SubstOwnerTvs(SelectedDeclarationTypeNode(value, this), arguments);
+            var physicalParameters = method.GetParameters();
+            if (physicalParameters.Length != parameters.Length || !physicalParameters.Select((p, i) =>
+                MatchesAccessorUse(Project(p.ParameterType), parameters[i])).All(matches => matches)) continue;
+            var candidate = DescribeSelectedMethod(match, owner.Name) with {
+                IsFinal = match.IsFinal, KotlinParameters = match.KotlinParameterTypes,
+            };
+            if (role == "get" ? !MatchesAccessorUse(Project(method.ReturnType), result) : candidate.ReturnsValue) continue;
             if (callOwner != null) return false;
             callOwner = owner;
             declaration = candidate;
         }
         return callOwner != null;
+
+        bool MatchesAccessorUse(TypeNode expected, TypeNode actual) =>
+            DeclarationDescribesCallCore(expected, actual, false, SameScope)
+            || DeclarationDescribesCallCore(actual, expected, false, SameScope);
+        bool SameScope(TypeNode.Fqn left, TypeNode.Fqn right) =>
+            left.DeclarationAssembly == null && right.DeclarationAssembly == null
+            || CallerDefinition(left) is { } definition && definition == CallerDefinition(right);
     }
 
     // Resolve the exact DIRECT referenced declaration named by a frontend override edge. Covariant return selection
