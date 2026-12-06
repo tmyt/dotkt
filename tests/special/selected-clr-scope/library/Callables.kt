@@ -1,6 +1,7 @@
 package ScopeCase
 
 private interface NativeParcel<T> { fun mark(value: T): Int }
+interface KotlinPeer<A>
 
 class Payload(val value: Int)
 

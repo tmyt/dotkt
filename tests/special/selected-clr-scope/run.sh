@@ -8,6 +8,7 @@ mkdir -p "$OUT"
 dotnet build "$ROOT/tests/special/selected-clr-scope/public/Public.csproj" -c Release -o "$OUT/public" -v:q
 dotnet build "$ROOT/tests/special/selected-clr-scope/shadow/Shadow.csproj" -c Release -o "$OUT/shadow" -v:q
 dotnet build "$ROOT/tests/special/selected-clr-scope/library/ScopeLibrary.ktproj" -c Release -o "$OUT/library" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/shadow-kotlin/ScopeTagShadow.ktproj" -c Release -o "$OUT/shadow-kotlin" -v:q
 dotnet build "$ROOT/tests/special/selected-clr-scope/runner/Runner.csproj" -c Release -o "$OUT/runner" -v:q
 project="$ROOT/tests/special/selected-clr-scope/consumer/Consumer.ktproj"
 for codec in json msgpack; do
@@ -37,6 +38,16 @@ for codec in json msgpack; do
                 | length == 1 and all(.[]; .memberRef.assembly == "ScopePublic"
                     and .memberRef.declaringType.name == "ScopeCase.ISelectedDefault")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.NativeTag$projected")
+                | [.interfaces[] | select(.assembly == "ScopeLibrary" and .name == "ScopeCase.KotlinPeer`1") | .args]
+                == [[{"t": "tv", "scope": "type", "i": 0}]]' \
+                "$output/obj/Release/net10.0/cir/NativeTag.cir.json" >/dev/null
+            jq -e '.methods[] | select(.name == "keepNativeSource")
+                | any(.typeParams[].constraints[]?; .name == "ScopeCase.ISource`1" and .assembly == "ScopePublic")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.methods[] | select(.name == "listOfWitnessProjected")
+                | any(.typeParams[]; .name == "$native$0")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             # MemberRef carries the scope beside its declaring type, but a
             # standalone carrier operand must carry its own selected scope.
             jq -e '
@@ -52,6 +63,7 @@ for codec in json msgpack; do
         # Run with the same dependencies in both cases: CopyLocal above only changes the compilation's runtime refs.
         runtime="$output/bin/Release/net10.0"
         dotnet "$OUT/runner/Runner.dll" "$runtime/Consumer.dll" "$runtime/DotKt.Stdlib.dll" \
-            "$OUT/public/ScopePublic.dll" "$OUT/shadow/ScopeShadow.dll" "$OUT/library/ScopeLibrary.dll"
+            "$OUT/public/ScopePublic.dll" "$OUT/shadow/ScopeShadow.dll" "$OUT/library/ScopeLibrary.dll" \
+            "$OUT/shadow-kotlin/ScopeTagShadow.dll"
     done
 done

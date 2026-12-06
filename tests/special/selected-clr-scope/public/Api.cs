@@ -1,6 +1,8 @@
 namespace ScopeCase;
 
 public interface IValue { int Read(); }
+public interface ISource<out T> { T Produce(); }
+public class Witness<T> { }
 public interface ISelectedDefault
 {
     int ReadDefault() => 51;
@@ -9,6 +11,8 @@ public interface ISelectedDefault
 public class Slot<T>
 {
     public virtual T ReadValue(T value) => value;
+    public string ReadTag() => "public slot";
+    public string Tag => "public property";
 }
 public interface NativeParcel<T> { T ReadParcel(); }
 sealed class Parcel : NativeParcel<string>

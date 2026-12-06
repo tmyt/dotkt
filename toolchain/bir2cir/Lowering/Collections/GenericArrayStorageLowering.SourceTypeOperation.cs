@@ -61,7 +61,7 @@ static partial class GenericArrayStorageLowering
             TypeNode.Nullable value => new TypeNode.Nullable(PhysicalBound(value.Of)),
             TypeNode.Oblivious value => new TypeNode.Oblivious(PhysicalBound(value.Of)),
             TypeNode.Array value => new TypeNode.Array(PhysicalBound(value.Elem), value.Rank, value.SzArray),
-            TypeNode.Fqn value => new TypeNode.Fqn(value.Name, value.Args?.Select(PhysicalBound).ToArray()),
+            TypeNode.Fqn value => value with { Args = value.Args?.Select(PhysicalBound).ToArray() },
             _ => source,
         };
         TypeNode Bound(TypeNode.Tv variable)

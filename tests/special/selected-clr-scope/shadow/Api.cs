@@ -1,5 +1,7 @@
 namespace ScopeCase;
 
+internal interface ISource<T> { T Produce(); }
+internal interface Witness<T> { }
 internal interface IValue { int Read(); }
 internal interface ISelectedDefault
 {
@@ -9,6 +11,8 @@ internal interface ISelectedDefault
 internal class Slot<T>
 {
     public virtual int ReadValue(int value) => value - 42;
+    public string ReadTag() => "shadow slot";
+    public string Tag => "shadow property";
 }
 internal class Node : Slot<string>
 {
