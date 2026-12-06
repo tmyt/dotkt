@@ -378,7 +378,7 @@ private fun BirEmitter.sourceInheritedDefaultMethod(fn: IrSimpleFunction): BirIn
 		.map { birValueParameterType(it) }
 	val implementation = BirInheritedImplementation(implementationOwner, target.name.asString(), "method",
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = declarationIdForPhysicalAllocation(target))
+		declarationId = declarationIdForPhysicalAllocation(target), nativeMethodKey = nativeDeclarationKey(target, "methodKey"))
 	return BirInheritedDefaultMethod(fn.name.asString(), parameterTypes, birType(fn.returnType), implementation,
 		overrides = overrideDeclarations(fn))
 }

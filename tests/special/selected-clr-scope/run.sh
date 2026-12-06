@@ -21,7 +21,7 @@ for codec in json msgpack; do
         if [[ "$codec" == json ]]; then
             jq -e '.types[] | select(.name == "scope.consumer.InheritedText")
                 | [.inheritedClassMethods[] | select(.member == "ReadText" or .member == "ReadValue")
-                    | .inheritedImplementation.owner.assembly] == ["ScopePublic", "ScopePublic"]' \
+                    | .inheritedImplementation.owner | .assembly == "ScopePublic" and .args == null] == [true, true]' \
                 "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
             # MemberRef carries the scope beside its declaring type, but a
             # standalone carrier operand must carry its own selected scope.

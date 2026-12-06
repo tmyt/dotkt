@@ -1,6 +1,11 @@
 namespace ScopeCase;
 
 internal interface IValue { int Read(); }
+internal interface ISelectedDefault
+{
+    int ReadDefault() => -51;
+    int Value => -52;
+}
 internal class Slot<T>
 {
     public virtual int ReadValue(int value) => value - 42;

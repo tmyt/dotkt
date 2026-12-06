@@ -5,6 +5,7 @@ import ScopeCase.Authored
 import ScopeCase.IValue
 import ScopeCase.IBound
 import ScopeCase.IConstrained
+import ScopeCase.ISelectedDefault
 import ScopeCase.Node
 import ScopeCase.NodeSource
 import ScopeCase.Slot
@@ -24,6 +25,11 @@ interface TextReader {
     fun ReadValue(value: String): String
 }
 class InheritedText : Node(), TextReader
+
+class DefaultWithCollision : ISelectedDefault {
+    @kotlin.clr.ClrName("ReadDefault") fun ordinaryMethod(): Int = -1
+    fun get_Value(): Int = -2
+}
 
 class GenericInherited : Slot<String>()
 
@@ -70,6 +76,8 @@ fun main() {
     val inheritedText: TextReader = InheritedText()
     check(inheritedText.ReadText("chosen") == "public:chosen")
     check(inheritedText.ReadValue("constructed") == "constructed")
+    val default = DefaultWithCollision()
+    check(Factory.VerifyDefault(default) && default.ordinaryMethod() == -1 && default.get_Value() == -2)
     val generic: Slot<String> = GenericInherited()
     check(star(generic) === generic)
     check(starTest(generic) && !starTest("other"))

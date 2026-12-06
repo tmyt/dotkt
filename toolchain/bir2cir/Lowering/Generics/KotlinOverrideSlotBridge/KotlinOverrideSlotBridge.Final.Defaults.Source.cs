@@ -74,7 +74,11 @@ static partial class KotlinOverrideSlotBridge
                 var selectedArguments = spec.Args ?? [];
                 var semanticArguments = refs.NullableTypeFrames.GetValueOrDefault(spec.Name)?.OrdinaryArguments(selectedArguments) ?? selectedArguments;
                 ReferencedMethodDeclaration selected;
-                var found = selectedId != null && refs.HasDotKtOwner(spec.Name)
+                var found = spec.Assembly != null && implementation.NativeMethodKey.OrDefault() is { } key
+                    ? refs.TrySelectedInheritedNativeDeclaration(spec,implementation.Member.Value,key,out selected)
+                    : selectedId != null && spec.DeclarationAssembly != null
+                    ? refs.TrySelectedInheritedKotlinDeclaration(spec,selectedId,out selected)
+                    : selectedId != null && refs.HasDotKtOwner(spec.Name)
                     ? refs.TrySelectedSourceOverrideDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,out selected,
                         selectedDeclarationId:selectedId)
@@ -85,7 +89,7 @@ static partial class KotlinOverrideSlotBridge
                 var physicalReturn = SupertypeGraph.SubstOwnerTvs(selected.PhysicalReturn,selectedArguments);
                 var owner = spec.DeclarationAssembly != null ? spec
                     : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name,spec.Args?.Length ?? 0),spec.Args);
-                var selectedParameters = selected.TypeParams;
+                var selectedParameters = SubstituteParameters(selected.TypeParams,selectedArguments);
                 var header = FinalMethodHeader(selected.PhysicalMember,physicalParameters,physicalReturn,arity,selectedParameters);
                 Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(owner,selected.PhysicalMember,arity,
                     physicalParameters,physicalReturn,selectedParameters,false) },[],[],false);
@@ -131,6 +135,24 @@ static partial class KotlinOverrideSlotBridge
                     continue;
                 }
                 var refs = context.References;
+                if (spec.Assembly != null)
+                {
+                    // The selected native property association belongs to
+                    // this TypeDef; another DLL's getter cannot fill its slot.
+                    var native = refs.ResolveSelectedType(spec);
+                    if (arity != 0 || refs.SelectNativePropertyOverride(native,spec,implementation.Member.Value,accessor,fact.Params.Value)
+                        is not { IsPublic: true, IsAbstract: false } method) continue;
+                    var arguments = spec.Args ?? [];
+                    var exact = ClrMemberReferences.MemberRefOf(refs,context.LocalNames,method,MemberRefNode.Kinds.Method,
+                        native,arguments,exactSignature:true);
+                    var slotParameters = exact.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(type,arguments)).ToArray();
+                    var slotReturn = SupertypeGraph.SubstOwnerTvs(exact.ReturnType,arguments);
+                    var exactDescriptor = SourceImplDescriptor(spec,method.Name,arity,slotParameters,slotReturn,null,false);
+                    exactDescriptor.MemberRef = BirMemberReference.FromPhysical(exact);
+                    Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,spec,FinalMethodHeader(method.Name,slotParameters,slotReturn,arity),
+                        "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,new[] { exactDescriptor },[],[],false);
+                    continue;
+                }
                 var referenced = refs.ReferencedPropertyMethodImpls(spec.Name,implementation.Member.Value,accessor,
                     fact.Params.Value.Length,arity,fact.Params.Value,spec.Args ?? []);
                 if (referenced.Count != 0)
@@ -201,7 +223,7 @@ static partial class KotlinOverrideSlotBridge
         var result=SupertypeGraph.SubstOwnerTvs(source.Ret.Value,sourceArguments);
         var parameters=SubstituteParameters(source.TypeParams.OrDefault(),sourceArguments);
         var member=source.ExplicitClrName.OrDefault() ?? source.Name.OrDefault();
-        if (context.Index.Declarations.TryGetValue(callOwner.Name,out var target)
+        if (callOwner.DeclarationAssembly == null && context.Index.Declarations.TryGetValue(callOwner.Name,out var target)
             && !target.Methods.OrEmpty().Any(method=>ReferenceEquals(method,source.Source)))
             throw new InvalidOperationException($"bir2cir: inherited-default call target {callOwner.Name}.{member} is absent from its declaring type");
         foreach (var descriptor in descriptors)
@@ -243,6 +265,7 @@ static partial class KotlinOverrideSlotBridge
             }
             var projected=SourceImplDescriptor(owner,descriptor.Member.Value,descriptor.Arity.Value,
                 slotParameters,slotReturn,slotTypeParameters,false);
+            if (descriptor.MemberRef.HasValue) projected.MemberRef=(BirMemberReference)descriptor.MemberRef.Value.DeepClone();
             projected.LocalOverrideTargets=descriptor.LocalOverrideTargets;
             context.Attach(declaration,bridge,projected,true);
         }
