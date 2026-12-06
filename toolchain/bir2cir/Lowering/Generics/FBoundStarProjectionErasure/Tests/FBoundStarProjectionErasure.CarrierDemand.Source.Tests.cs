@@ -101,7 +101,8 @@ static partial class FBoundStarProjectionErasure
         var arrayValues = GenericRepresentationPolicy.CreateSource(new[] { arrays }, refs.Aliases, refs);
         PrepareCurrentDeclarations(new[] { arrays }, arrayValues, out var arrayPreparation);
         var context = CarrierTypeContext.ForSource(arrayPreparation, refs);
-        Require(context.Variance("CapturedFace", 2, 0) == null && context.Variance("CapturedFace", 2, 1) == "out"
+        var capturedOwner = new TypeNode.Fqn("CapturedFace");
+        Require(context.Variance(capturedOwner, 2, 0) == null && context.Variance(capturedOwner, 2, 1) == "out"
             && HasKotlinVariantParameter(Use("Face", text), new[] { "out" })
             && !HasKotlinVariantParameter(Use("Face", text), new[] { "out", "in" }),
             "captured physical positions or exact Kotlin variance arity changed");

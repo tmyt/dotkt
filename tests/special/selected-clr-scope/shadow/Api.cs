@@ -1,5 +1,6 @@
 namespace ScopeCase;
 
+internal interface ISource<T> { T Produce(); }
 internal interface IValue { int Read(); }
 internal interface ISelectedDefault
 {

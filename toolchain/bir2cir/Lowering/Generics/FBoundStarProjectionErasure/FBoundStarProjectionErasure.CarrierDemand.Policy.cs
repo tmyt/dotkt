@@ -49,7 +49,7 @@ static partial class FBoundStarProjectionErasure
     {
         internal ReferenceMetadataIndex References => references;
         internal ConstructionDeclaration Definition(string name) => definition(name);
-        internal string Variance(string name, int arity, int index) => new ClrTypeVariance.Analysis(variance, references).Get(name, arity, index);
+        internal string Variance(TypeNode.Fqn owner, int arity, int index) => new ClrTypeVariance.Analysis(variance, references).Get(owner, arity, index);
         internal static CarrierTypeContext ForSource(CurrentDeclarationPreparation preparation, ReferenceMetadataIndex refs) => new(
             name => preparation.Bindings.SourceDefinitions.TryGetValue(name, out var binding)
                 && binding.Source is IBirTypeDeclaration type ? new(type.Kind.OrDefault(), type.Base.OrDefault() as TypeNode.Fqn,
@@ -71,21 +71,14 @@ static partial class FBoundStarProjectionErasure
         {
             if (SupertypeGraph.TypeKey(sourceArguments[index]) == SupertypeGraph.TypeKey(target.Args[index]))
                 continue;
-            if (!TryClrVariance(target.Name, target.Args.Length, index, context, out var variance)
-                || variance is not ("in" or "out")
+            var variance = context.Variance(target, target.Args.Length, index);
+            if (variance is not ("in" or "out")
                 || !(variance == "out"
                     ? IsClrAssignable(sourceArguments[index], target.Args[index], context, physicalTypes)
                     : IsClrAssignable(target.Args[index], sourceArguments[index], context, physicalTypes)))
                 return false;
         }
         return true;
-    }
-
-    static bool TryClrVariance(string ownerName, int ownerArity, int index,
-        CarrierTypeContext context, out string variance)
-    {
-        variance = context.Variance(ownerName, ownerArity, index);
-        return variance != null;
     }
 
     static bool IsClrAssignable(TypeNode source, TypeNode target,

@@ -370,7 +370,7 @@ static partial class FBoundStarProjectionErasure
                 var native = IsNativeArrayOwner(head, state.References, state.LocalClrAliases);
                 for (int i = 0; i < head.Args.Length; i++)
                 {
-                    var sign = native ? state.References.PhysicalOwnerTypeParameterVariance(head.Name, head.Args.Length, i) switch {
+                    var sign = native ? state.References.PhysicalOwnerTypeParameterVariance(head, head.Args.Length, i) switch {
                         "out" => direction, "in" => -direction, _ => 0
                     } : nested ? 0 : direction;
                     if (Uses(head.Args[i], sign, nested || native, sourceFrame)) return true;

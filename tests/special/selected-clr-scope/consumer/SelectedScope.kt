@@ -6,6 +6,7 @@ import ScopeCase.IValue
 import ScopeCase.IBound
 import ScopeCase.IConstrained
 import ScopeCase.ISelectedDefault
+import ScopeCase.ISource
 import ScopeCase.Node
 import ScopeCase.NodeSource
 import ScopeCase.Slot
@@ -32,6 +33,8 @@ class DefaultWithCollision : ISelectedDefault {
 }
 
 class GenericInherited : Slot<String>()
+
+interface VarianceRelay<out T> : ISource<T>
 
 class Source : NodeSource() {
     override val Current: Node get() = Node()

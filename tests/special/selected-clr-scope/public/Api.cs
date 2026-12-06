@@ -1,6 +1,7 @@
 namespace ScopeCase;
 
 public interface IValue { int Read(); }
+public interface ISource<out T> { T Produce(); }
 public interface ISelectedDefault
 {
     int ReadDefault() => 51;
