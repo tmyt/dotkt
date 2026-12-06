@@ -6,6 +6,31 @@ using DotKt.Cir;
 
 sealed partial class ReferenceMetadataIndex
 {
+    static void SelectedReflectedDeclaringOwnerSelfTest()
+    {
+        var core = typeof(object).Assembly;
+        var collection = typeof(System.Collections.ObjectModel.Collection<>);
+        var keyed = typeof(System.Collections.ObjectModel.KeyedCollection<,>);
+        var facade = System.Reflection.Assembly.Load("System.Runtime");
+        using var index = Build([core.Location, collection.Assembly.Location, keyed.Assembly.Location, facade.Location]);
+        var methodOwner = index.ResolveRefTypeIn(collection.FullName, collection.Assembly.GetName().Name);
+        var receiver = index.ResolveRefTypeIn(keyed.FullName, keyed.Assembly.GetName().Name);
+        var fieldOwner = index.ResolveRefTypeIn("System.DateTime", core.GetName().Name);
+        // The source alias table may contain a spelling also present in a
+        // foreign TypeDef. It must not affect already selected metadata rows.
+        index._ownerAlias.Add("System.Collections.ObjectModel.Collection", "System.Collections.Generic.List");
+        index._ownerAlias.Add(fieldOwner.FullName, "System.Object");
+        // KeyedCollection<TKey,TItem> uses its second slot for Collection<TItem>.
+        var method = ClrMemberReferences.MemberRefOf(index, null, methodOwner.GetMethod("get_Item"),
+            MemberRefNode.Kinds.Method, receiver, [new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32")],
+            exactSignature: true);
+        var field = ClrMemberReferences.FieldRefOf(index, null, fieldOwner.GetField("MinValue"), fieldOwner, null);
+        if (method.Assembly != collection.Assembly.GetName().Name || method.DeclaringType is not TypeNode.Fqn {
+                Name: "System.Collections.ObjectModel.Collection`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }
+            || field.Assembly != core.GetName().Name || field.DeclaringType is not TypeNode.Fqn { Name: "System.DateTime" })
+            throw new InvalidOperationException("Selected reflected members lost their declaring TypeDefs to a source alias");
+    }
+
     static void NativePropertyAssociationSelfTest()
     {
         var index = Build(Array.Empty<string>());

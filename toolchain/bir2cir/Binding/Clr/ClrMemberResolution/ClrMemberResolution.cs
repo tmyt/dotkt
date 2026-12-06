@@ -115,14 +115,6 @@ static partial class ClrMemberResolution
                 m.GetParameters().Length == argNodes.Count && IsPublicOrProtected(m))); } catch { }
         return withInterfaces;
     }
-    internal static string DeclaringTypeIdentity(ReferenceMetadataIndex bindingReferences, MethodBase member)
-    {
-        var declaring = member?.DeclaringType
-            ?? throw new InvalidOperationException($"bir2cir: resolved member '{member}' has no declaring type");
-        declaring = ClrDeclarationMatching.SafeDef(ClrDeclarationMatching.AliasResolve(bindingReferences, declaring));
-        return declaring.FullName ?? declaring.Name;
-    }
-
     // dispatch (clrInstance): mirrors ilemit EmitInstanceCall (Bodies.cs). All facts are MLC-readable off the resolved
     // MethodInfo + the owner value-type-ness. constraintType is redundant (== the owner `type` slot), so NOT carried.
     // INVARIANT: IsVirtual/IsFinal are read off the REF.dll member while ilemit links the RT member (same-source builds

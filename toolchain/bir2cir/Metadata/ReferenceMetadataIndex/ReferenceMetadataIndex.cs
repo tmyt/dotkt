@@ -2407,9 +2407,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// The shipped form of a declaring type, or null when this type has none.
     /// </summary>
     /// <remarks>
-    /// The declaring type must be the ALIAS-RESOLVED one, the same the reference names. An @ClrTypeAlias'd builtin
-    /// resolves to its BCL twin and is therefore its own shipped form; looking the raw Kotlin carrier up in the
-    /// runtime stdlib instead would read a different type's members into a reference scoped to the BCL.
+    /// The declaring type is the selected member's TypeDef. A source alias
+    /// targeting a BCL slot must select that slot before asking for its reference.
     ///
     /// Which assemblies HAVE a separate shipped form is the catalog's knowledge, asked rather than restated: a
     /// second twin pair, or a rename, then needs no edit here and cannot disagree with the mapping the reference's
@@ -5692,6 +5691,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         CarrierScanSelfTest();
         SelectedSourceConstraintShapeSelfTest();
         NativePropertyAssociationSelfTest();
+        SelectedReflectedDeclaringOwnerSelfTest();
         SelfTestPhysicalTypeNameSnapshots();
         SelfTestRichEnumSelection();
         ClrMemberResolution.NativeSignatureLifetimeSelfTest();
