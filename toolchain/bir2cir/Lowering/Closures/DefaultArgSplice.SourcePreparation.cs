@@ -75,6 +75,10 @@ static partial class DefaultArgSplice
                 var helper = hoist[index];
                 Walk(helper, fileContext);
                 if (!file.Methods.HasValue) throw new InvalidOperationException("Default preparation has no methods for carried helpers");
+                // Preparation precedes inline publication. A newly relocated
+                // default lift may be selected by a body that crosses another
+                // DLL boundary, so it is eligible in this source module too.
+                helper.PayloadLift = true;
                 file.Methods = file.Methods.Value.Append(helper).ToArray();
             }
             var closureFrames = PreparedClosureDefaultFrames.Stage(file, materialized, refs);

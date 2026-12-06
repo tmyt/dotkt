@@ -44,4 +44,9 @@ class NestedDelegateHost {
         val increment: (Int) -> Int = { it + 1 }
         return block(increment(value))
     }
+
+    inline fun capture(block: (Int) -> Int): (Int) -> (() -> Int) {
+        block(1)
+        return { captured -> { captured } }
+    }
 }

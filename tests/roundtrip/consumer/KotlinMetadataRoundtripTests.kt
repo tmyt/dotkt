@@ -398,6 +398,8 @@ class KotlinApiShapeRoundtripTests {
         check(applyViaNullableResult<String?>(null) { it.firstOrNull() } == null)
         ClassicAssert.AreEqual(10, applyViaTransitivelyNestedDelegate(3) { it + 1 })
         ClassicAssert.AreEqual(5, NestedDelegateHost().apply(3) { it + 1 })
+        val nestedCapture = NestedDelegateHost().capture { it + 1 }(9)
+        ClassicAssert.AreEqual(9, nestedCapture())
         ClassicAssert.AreEqual(42, nestedDelegateNonLocalReturn())
     }
 

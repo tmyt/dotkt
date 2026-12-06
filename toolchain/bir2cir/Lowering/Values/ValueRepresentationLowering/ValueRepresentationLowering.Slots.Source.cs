@@ -55,12 +55,12 @@ sealed partial class ValueRepresentationLowering
                 TypeNode.Fqn inheritedOwner = null;
                 foreach (var (baseType, _) in SupertypeGraph.Reachable(cls, definitions, refs).Where(edge => !edge.isInterface))
                 {
-                    if (bridges.TryGetValue((baseType.Name, source.Slot), out var local))
+                    if (baseType.DeclarationAssembly == null && bridges.TryGetValue((baseType.Name, source.Slot), out var local))
                     {
                         inheritedName = local.Name.OrDefault(); inheritedAbstract = local.Abstract.OrDefault();
                         inheritedOwner = baseType;
                     }
-                    else if (refs?.ValueSlotBridge(baseType.Name, slotOwner, slotMember) is { } external)
+                    else if (refs?.ValueSlotBridge(baseType, slotOwner, slotMember) is { } external)
                     {
                         inheritedName = external.Name; inheritedAbstract = external.IsAbstract;
                         inheritedOwner = baseType;
