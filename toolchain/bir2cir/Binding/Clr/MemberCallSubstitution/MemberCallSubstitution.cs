@@ -142,7 +142,7 @@ static partial class MemberCallSubstitution
             }
             if (alias != null) continue;
             if (declaredTypes.Contains(candidate.Name)
-                || references?.DeclaresExactInstanceMember(candidate.Name, "iterator", 0,
+                || references?.DeclaresExactInstanceMember(candidate, "iterator", 0,
                     Array.Empty<TypeNode>(), candidate.Args, sourceNames: true) == true)
                 return IteratorProtocol.Declared;
         }

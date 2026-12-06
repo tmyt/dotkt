@@ -38010,6 +38010,7 @@ internal sealed record BirPInvoke : BirGraphValue
 internal sealed record BirMethodImpl : BirGraphValue
 {
     internal IReadOnlyList<string>? LocalOverrideTargets { get; set; }
+    internal System.Reflection.MethodInfo? SelectedNativeInterface { get; set; }
     public OptionalField<TypeNode> Owner { get; set; }
     public OptionalField<string> Member { get; set; }
     public OptionalField<int> Arity { get; set; }

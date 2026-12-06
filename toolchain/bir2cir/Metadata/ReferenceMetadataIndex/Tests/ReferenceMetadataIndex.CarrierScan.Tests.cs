@@ -75,11 +75,65 @@ sealed partial class ReferenceMetadataIndex
         }
         AssemblyAndFacadeMarkerIdentity(semantic);
         MemberMetadataReadback();
+        ScopedLogicalSuspendResult();
         TypeMetadataReadback();
         ScopedCarrierRelations();
+        ScopedVarianceFacts();
         ScopedSelectedMethodSignature();
         ScopedInheritedNativeMethodDef();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
+    }
+
+    static void ScopedVarianceFacts()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-scoped-variance-");
+        const string owner = "VarianceScope.Source`1";
+        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true)
+        {
+            var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
+            var definition = assembly.DefineDynamicModule(name).DefineType(owner,
+                TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0));
+            definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
+            definition.CreateType();
+            var path = Path.Combine(directory.FullName, name + ".dll");
+            assembly.Save(path);
+            return path;
+        }
+
+        try
+        {
+            var first = Emit("VarianceCovariant", GenericParameterAttributes.Covariant);
+            var second = Emit("VarianceInvariant", GenericParameterAttributes.None);
+            using var index = Build([typeof(object).Assembly.Location, first, second]);
+            var variable = new TypeNode.Tv("type", 0);
+            var unscoped = new TypeNode.Fqn(owner, [variable]);
+            var covariant = unscoped with { Assembly = "VarianceCovariant" };
+            var invariant = unscoped with { Assembly = "VarianceInvariant" };
+            var declarations = new Dictionary<string, ClrVarianceFacts.Declaration> {
+                [owner] = new("interface", 0, ["out"], [new(variable, -1)]),
+                ["Relay"] = new("interface", 0, ["out"], [new(covariant, 1)]),
+            };
+            foreach (var reverse in new[] { false, true })
+            {
+                var analysis = new ClrTypeVariance.Analysis(declarations, index);
+                var selected = new[] { (covariant, "out"), (invariant, (string)null) };
+                foreach (var (scope, expected) in reverse ? selected.Reverse() : selected)
+                    if (analysis.Get(scope, 1, 0) != expected)
+                        throw new InvalidOperationException("Scoped variance facts shared an assembly-independent cache entry");
+                if (analysis.Get(unscoped, 1, 0) != null || analysis.Get(new TypeNode.Fqn("Relay"), 1, 0) != "out")
+                    throw new InvalidOperationException("Scoped variance inherited a local namesake's invalidation");
+            }
+            var classPath = Emit("VarianceClass", GenericParameterAttributes.None, isInterface: false);
+            var @class = unscoped with { Assembly = "VarianceClass" };
+            foreach (var order in new[] { new[] { first, classPath }, new[] { classPath, first } })
+            {
+                using var kinds = Build([typeof(object).Assembly.Location, .. order]);
+                if (!kinds.IsClassType(@class) || kinds.IsInterfaceType(@class)
+                    || !kinds.IsInterfaceType(covariant) || kinds.IsClassType(covariant))
+                    throw new InvalidOperationException("Scoped kind facts shared an assembly-independent name entry");
+            }
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     static void ScopedInheritedNativeMethodDef()
@@ -235,9 +289,43 @@ sealed partial class ReferenceMetadataIndex
     }
 
     sealed record MemberScanOptions(bool Private = false, bool Generic = false, bool Duplicate = false,
-        bool WrongTarget = false, int NativePropertyRows = 0);
+        bool WrongTarget = false, int NativePropertyRows = 0, bool SuspendProbe = false);
     sealed record TypeScanOptions(bool Duplicate = false, bool WrongTarget = false, bool ContractInterface = false,
         GenericParameterAttributes Variance = GenericParameterAttributes.None, bool WrongInvoker = false);
+
+    static void ScopedLogicalSuspendResult()
+    {
+        const string kotlin = "SuspendResultKotlin", native = "SuspendResultNative";
+        const string subject = "CarrierScanSubject`1";
+        var directory = Directory.CreateTempSubdirectory("dotkt-suspend-result-scope-");
+        try
+        {
+            var payload = MemberMetadataCodec.Encode(new(MemberFlags.Suspend,
+                SuspendResult: new MemberSuspendResult.Literal(new TypeNode.Fqn("kotlin.Int"))), MemberMetadataTarget.Method);
+            var producer = Path.Combine(directory.FullName, kotlin + ".dll");
+            var namesake = Path.Combine(directory.FullName, native + ".dll");
+            File.WriteAllBytes(producer, CarrierScanImage(kotlin, BirCarrier.MessagePackV1, payload,
+                marked: true, generated: true, member: new(SuspendProbe: true)));
+            File.WriteAllBytes(namesake, CarrierScanImage(native, BirCarrier.MessagePackV1, payload,
+                marked: false, generated: true, member: new(SuspendProbe: true)));
+            foreach (var files in new[] { new[] { producer, namesake }, new[] { namesake, producer } })
+            {
+                using var index = Build([typeof(object).Assembly.Location, .. files]);
+                Type Owner(string scope) => index.ResolveSelectedType(new TypeNode.Fqn(subject) { Assembly = scope });
+                var producerOwner = Owner(kotlin);
+                var namesakeOwner = Owner(native);
+                var source = producerOwner.GetMethod("Read");
+                var foreign = namesakeOwner.GetMethod("Read");
+                var openOwner = producerOwner.MakeGenericType(namesakeOwner.GetGenericArguments());
+                if (source.MetadataToken != foreign.MetadataToken || source.Module.ModuleVersionId == foreign.Module.ModuleVersionId
+                    || !index.HasLogicalSuspendResult(source) || index.HasLogicalSuspendResult(foreign)
+                    || !index.HasLogicalSuspendResult(openOwner.GetMethod("Read"))
+                    || index.HasLogicalSuspendResult(producerOwner.GetMethod("Plain")))
+                    throw new InvalidOperationException("Logical suspend result escaped its declaring MethodDef");
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
 
     static void TypeMetadataReadback()
     {
@@ -498,10 +586,13 @@ sealed partial class ReferenceMetadataIndex
         metadata.AddParameter(ParameterAttributes.None, Text("content"), 2);
         if (generated) metadata.AddCustomAttribute(carrier, generatedCtor, generatedBody);
         var contractInterface = typeMetadata?.ContractInterface == true;
+        var suspendProbe = member?.SuspendProbe == true;
         var subject = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Abstract |
-            (contractInterface ? TypeAttributes.Interface : TypeAttributes.Sealed),
-            default, Text(contractInterface ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
+            (contractInterface ? TypeAttributes.Interface : suspendProbe ? 0 : TypeAttributes.Sealed),
+            default, Text(contractInterface || suspendProbe ? "CarrierScanSubject`1" : "CarrierScanSubject"), contractInterface ? default : objectType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(2));
+        if (suspendProbe)
+            metadata.AddGenericParameter(subject, GenericParameterAttributes.None, Text("T"), 0);
         if (contractInterface)
         {
             metadata.AddGenericParameter(subject, typeMetadata!.Variance, Text("T"), 0);
@@ -522,15 +613,19 @@ sealed partial class ReferenceMetadataIndex
         metadata.AddConstant(field, "literal");
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
-                | MethodAttributes.Static, MethodImplAttributes.IL,
+                | (suspendProbe ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
             Text("Read"), contractInterface
                 ? typeMetadata!.WrongInvoker ? Signature(0, 2, 0x1c, 0x1c, 0x10, 0x08) : Signature(0, 2, 0x1c, 0x1c, 0x10, 0x13, 0)
-                : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), Body(encoder => {
+                : suspendProbe ? Signature(0x20, 0, 0x1c)
+                : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), suspendProbe ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));
         if (member?.Generic == true)
             metadata.AddGenericParameter(read, GenericParameterAttributes.None, Text("T"), 0);
         var result = metadata.AddParameter(ParameterAttributes.None, default, 0);
+        if (suspendProbe)
+            metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,
+                MethodImplAttributes.IL, Text("Plain"), Signature(0x20, 0, 0x1c), -1, MetadataTokens.ParameterHandle(4));
         if (contractInterface)
         {
             var slot = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot,

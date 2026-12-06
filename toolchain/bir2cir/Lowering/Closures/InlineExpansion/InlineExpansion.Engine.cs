@@ -15,8 +15,8 @@ sealed partial class InlineExpansion
         {
             var helper = Pass.PendingHelpers[0];
             Pass.PendingHelpers.RemoveAt(0);
+            if (helper.DeclarationId.HasValue) Pass.AppLocalMethodIds.Add(helper.DeclarationId.Value);
             Expand(helper, InlineFrame.Empty with { MethodParameters = helper.TypeParams.OrDefault() });
-            if (helper.Name.HasValue) Pass.AppLocalMethods.Add(helper.Name.Value);
             if (!Pass.File.Methods.HasValue)
                 throw new InvalidOperationException("bir2cir: InlineSplice re-hoisted a carried delegate target but the file root has no `methods` array");
             Pass.File.Methods = Pass.File.Methods.Value.Append(helper).ToArray();

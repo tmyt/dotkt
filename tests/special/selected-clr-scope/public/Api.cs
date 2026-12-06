@@ -1,8 +1,23 @@
 namespace ScopeCase;
 
 public interface IValue { int Read(); }
-public class Slot<T> { }
-public class Node : Slot<string> { }
+public interface ISource<out T> { T Produce(); }
+public class Witness<T> { }
+public interface ISelectedDefault
+{
+    int ReadDefault() => 51;
+    int Value => 52;
+}
+public class Slot<T>
+{
+    public virtual T ReadValue(T value) => value;
+    public string ReadTag() => "public slot";
+    public string Tag => "public property";
+}
+public class Node : Slot<string>
+{
+    public virtual string ReadText(string value) => "public:" + value;
+}
 public abstract class NodeSource { public abstract Node Current { get; } }
 public interface IBound { }
 public interface IConstrained { string Read<T>() where T : IBound; }
@@ -16,6 +31,7 @@ public static class Factory
     public static int Field = 42;
     public static Node Make() => new();
     public static int Invoke(Callback callback) => callback(41);
+    public static bool VerifyDefault(ISelectedDefault value) => value.ReadDefault() == 51 && value.Value == 52;
     public static bool Verify(NodeSource source, Transform transform, IConstrained constrained)
     {
         var node = source.Current;

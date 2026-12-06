@@ -438,10 +438,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// map cross-captured an OUTER function's same-named param: let<T,R:=Unit> spliced inside mapNotNullTo<T,R>
 	// rewrote the OUTER `R` to kotlin.Unit) -> the call's substituted type-argument BIR (see birType).
 	internal val typeArgSubst = HashMap<IrTypeParameter, TypeNode>()
-	// A synthetic declaration can contain FIR-copied type-parameter symbols that retain the same positional lexical
-	// identity but are not reference-equal to the enclosing declaration's symbol. Active only while a lifted method is
-	// rendered; the positional key closes those copies into that method's fresh dense generic frame.
-	internal val liftedTypeArgSubst = HashMap<Pair<String, Int>, TypeNode>()
+	// FIR can copy a type-parameter symbol without changing the declaration that owns its slot.
+	internal val liftedTypeArgSubst = HashMap<Pair<org.jetbrains.kotlin.ir.declarations.IrDeclarationParent, Int>, TypeNode>()
 
 	// Lambda lifting: non-capturing lambdas become named static methods appended to the file class;
 	// capturing lambdas become synthesized closure classes appended to the file's types.
@@ -670,6 +668,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal val liftedTypeArgParams = java.util.IdentityHashMap<IrClass, List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>>()
 	// Local accessors are projected at their call sites, including their lexical type dependencies.
 	internal val localDelegates = java.util.IdentityHashMap<IrSimpleFunction, IrLocalDelegatedProperty>()
+	// Unsubstituted captures are properties of the IR body, including when that body is projected at a default call site.
+	internal val functionCapturesWithThis = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
 	// The delegate type while projecting a generated accessor body. Lazy.getValue is
 	// @InlineOnly; unlike ordinary convention calls it has no runtime declaration.
 	internal var activeDelegateType: IrType? = null
@@ -745,6 +745,14 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		return fileClass
 	}
 
+	private fun isKotlinStaticLexicalDeclaration(declaration: IrDeclaration?): Boolean = when (declaration) {
+		is IrSimpleFunction -> isKotlinStaticFunction(declaration) ||
+			declaration.correspondingPropertySymbol?.owner?.let(::isKotlinStaticProperty) == true
+		is IrProperty -> isKotlinStaticProperty(declaration)
+		is IrField -> declaration.correspondingPropertySymbol?.owner?.let(::isKotlinStaticProperty) == true
+		else -> false
+	}
+
 	/**
 	 * A lifted local/anonymous type declared inside a Kotlin-static class member has the class as its semantic owner,
 	 * but it cannot capture that class's type parameters. Carry that negative capture fact explicitly: bir2cir will
@@ -755,24 +763,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		var parent: Any? = k.parent
 		while (parent != null) {
 			when (parent) {
-				is IrSimpleFunction -> {
-					val property = parent.correspondingPropertySymbol?.owner
-					if (isKotlinStaticFunction(parent) ||
-						property?.let(::isKotlinStaticProperty) == true)
-						return semanticOwnerName(parent)
-					parent = parent.parent
-				}
-				is IrProperty -> {
-					if (isKotlinStaticProperty(parent)) return semanticOwnerName(parent)
-					parent = parent.parent
-				}
-				is IrField -> {
-					val property = parent.correspondingPropertySymbol?.owner
-					if (property?.let(::isKotlinStaticProperty) == true) return semanticOwnerName(property)
-					parent = parent.parent
-				}
 				is IrClass, is IrFile -> return null
-				is IrDeclaration -> parent = parent.parent
+				is IrDeclaration -> {
+					if (isKotlinStaticLexicalDeclaration(parent)) return semanticOwnerName(parent)
+					parent = parent.parent
+				}
 				else -> return null
 			}
 		}
@@ -797,6 +792,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun semanticUseSiteOwnerSpec(): TypeNode {
 		val semanticName = activeSemanticOwner ?: fileClass
 		val declaration = activeSemanticOwnerDeclaration
+		// A receiverless Kotlin static member names a nominal owner, not an
+		// application of that owner's generic frame. Its method arguments still
+		// ride the selected lift's typeArgs, independently of that owner.
+		if (isKotlinStaticLexicalDeclaration(declaration)) return TypeNode.Fqn(semanticName)
 		var parent: Any? = if (declaration is IrClass) declaration else declaration?.parent
 		while (parent != null) {
 			when (parent) {
@@ -1054,6 +1053,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		liftedMethods.clear(); liftedTypes.clear(); refTypes.clear(); refTypeByVariable.clear()
 		refTypeParameterIds.clear()
 		localFunctionOwnerByVariable.clear(); localFunctionIds.clear(); localDelegates.clear()
+		functionCapturesWithThis.clear()
 		propertyAssociations.clear(); propertyAssociationCounter = 0
 		indexLocalFunctionOwnership(file)
 		// Compile-time kotlin.clr intrinsics are consumed at their call sites and have no physical CLR method.

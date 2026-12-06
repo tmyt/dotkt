@@ -827,7 +827,7 @@ static partial class TypedPhysicalValueCoercion
             var leaf = ComponentLeaf(element);
             if (leaf is TypeNode.Tv || leaf is TypeNode.Fqn application &&
                 (index.IsExistentialOwner(application) || !index.IsValue(application) &&
-                    index.References.PhysicalTypeForProof(application.Name, application.Args?.Length ?? 0)?.IsSealed != true))
+                    index.References.PhysicalTypeForProof(application)?.IsSealed != true))
             {
                 var plain = index.PlainLocalClass(element);
                 IBirExpression ReadAt(IBirExpression vector, IBirExpression position) => plain

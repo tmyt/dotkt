@@ -1,8 +1,23 @@
 namespace ScopeCase;
 
+internal interface ISource<T> { T Produce(); }
+internal interface Witness<T> { }
 internal interface IValue { int Read(); }
-internal class Slot<T> { }
-internal class Node : Slot<string> { }
+internal interface ISelectedDefault
+{
+    int ReadDefault() => -51;
+    int Value => -52;
+}
+internal class Slot<T>
+{
+    public virtual int ReadValue(int value) => value - 42;
+    public string ReadTag() => "shadow slot";
+    public string Tag => "shadow property";
+}
+internal class Node : Slot<string>
+{
+    public virtual int ReadText(int value) => value - 42;
+}
 internal abstract class NodeSource { public abstract Node Current { get; } }
 internal interface IBound { }
 internal delegate int Callback(int value);
