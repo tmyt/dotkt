@@ -20,10 +20,20 @@ static partial class ClrMemberResolution
     // Selection is separate from owning rendering. No renderer searches again
     // or substitutes the caller's return for the foreign declaration's slot.
     sealed record NativeStorageSelection(TypeNode Owner, string Member, string Accessor,
-        MemberRefNode Reference, string Dispatch, TypeNode DeclaredReturn, TypeNode WrittenSlot);
+        MemberRefNode Reference, string Dispatch, bool Write)
+    {
+        public TypeNode DeclaredReturn => SignatureValueTypes.Of(Reference.ReturnType);
 
-    static TypeNode NativeDeclaredReturn(ReferenceMetadataIndex bindingReferences, Type type) => type == null || type == typeof(void)
-        ? new TypeNode.Fqn("void") : ClrDeclarationMatching.MemberSigOf(bindingReferences, type, scoped: true);
+        public TypeNode WrittenSlot => Write ? NativeStorageValueAtUse(
+            Reference.Kind == MemberRefNode.Kinds.Field ? Reference.ReturnType : Reference.ParameterTypes[^1],
+            Reference.DeclaringType) : null;
+    }
+
+    // The declaration stamp stays open; only the stored value at this use is
+    // closed, using the selected declarer's frame rather than the receiver's.
+    static TypeNode NativeStorageValueAtUse(TypeNode signature, TypeNode declaringType) =>
+        SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(signature),
+            (declaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
 
     static NativeStorageSelection SelectNativePropertyStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name,
         bool write, bool isStatic, bool superCall)
@@ -40,14 +50,10 @@ static partial class ClrMemberResolution
                 MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args);
             var target = NativeAccessorReceiver(open, accessor, ownerFqn, reference);
             return new(target, "accessor", reference.Name, reference,
-                isStatic ? null : Dispatch(accessor, open, superCall), NativeDeclaredReturn(bindingReferences, accessor.ReturnType),
-                write ? SubstOwnerParams(bindingReferences, accessor.GetParameters()[^1].ParameterType,
-                    (target as TypeNode.Fqn ?? ownerFqn).Args ?? Array.Empty<TypeNode>()) : null);
+                isStatic ? null : Dispatch(accessor, open, superCall), write);
         }
         if (FindFieldMember(open, name, flags) is { } field)
-            return new(ownerFqn, "field", null, ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, field, open, ownerFqn.Args), null,
-                NativeDeclaredReturn(bindingReferences, field.FieldType),
-                write ? SubstOwnerParams(bindingReferences, field.FieldType, ownerFqn.Args ?? Array.Empty<TypeNode>()) : null);
+            return new(ownerFqn, "field", null, ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, field, open, ownerFqn.Args), null, write);
         throw new InvalidOperationException($"bir2cir: no readable/writable property, accessor method, or field '{name}' on .NET type '{open}' (clrProp{(write ? "Set" : "Get")})");
     }
 
@@ -68,17 +74,14 @@ static partial class ClrMemberResolution
                 throw new InvalidOperationException(
                     $"bir2cir: '{ownerFqn.Name}.{name}' is neither a field nor a property accessor on the referenced owner — "
                     + "a cross-assembly property's storage is reachable only through its accessors");
-            return direct == null ? null : new(ownerFqn, null, null, ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, direct, open, ownerFqn.Args), null,
-                NativeDeclaredReturn(bindingReferences, direct.FieldType),
-                write ? SubstOwnerParams(bindingReferences, direct.FieldType, ownerFqn.Args ?? Array.Empty<TypeNode>()) : null);
+            return direct == null ? null : new(ownerFqn, null, null,
+                ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, direct, open, ownerFqn.Args), null, write);
         }
         var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor,
             MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args);
         var target = NativeAccessorReceiver(open, accessor, ownerFqn, reference);
         return new(target, "accessor", reference.Name, reference,
-            Dispatch(accessor, open, false), NativeDeclaredReturn(bindingReferences, accessor.ReturnType),
-            write ? SubstOwnerParams(bindingReferences, accessor.GetParameters()[^1].ParameterType,
-                (target as TypeNode.Fqn ?? ownerFqn).Args ?? Array.Empty<TypeNode>()) : null);
+            Dispatch(accessor, open, false), write);
     }
 
     static NativeStorageSelection SelectNativeEventStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name, bool isStatic, bool add)
@@ -93,11 +96,8 @@ static partial class ClrMemberResolution
         var accessor = FindEventAccessor(open, name, add, flags) ?? throw new InvalidOperationException(
             $"bir2cir: no event '{name}' on .NET type '{open}' (clrEvent{(add ? "Add" : "Remove")})");
         var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor, MemberRefNode.Kinds.EventAccessor, open, ownerFqn.Args);
-        var handler = FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(reference.ParameterTypes[0],
-            ((TypeNode.Fqn)reference.DeclaringType).Args ?? Array.Empty<TypeNode>(), Array.Empty<TypeNode>());
         return new(NativeAccessorReceiver(open, accessor, ownerFqn, reference), null, reference.Name, reference,
-            isStatic ? null : Dispatch(accessor, open, false), NativeDeclaredReturn(bindingReferences, accessor.ReturnType),
-            SignatureValueTypes.Of(handler));
+            isStatic ? null : Dispatch(accessor, open, false), Write: true);
     }
 
     // UnsafeAccessor binds a field on its declaring TypeDef, unlike ordinary inherited
@@ -237,26 +237,6 @@ static partial class ClrMemberResolution
         open.IsInterface && ClrDeclarationMatching.SafeDef(accessor.DeclaringType) != ClrDeclarationMatching.SafeDef(open)
             ? ExactDeclaringOwner(reference)
             : receiver;
-
-    // An MLC Type (a base interface instance `IReadOnlyCollection<T_open>`, its args naming the OWNER def's generic
-    // params) -> a lowered TypeNode with each owner-def generic PARAM replaced by the owner's actual TypeNode arg at that
-    // position (`T_open@i` -> ownerArgs[i]). @ClrTypeAlias'd base interfaces resolve to their BCL twin (AliasResolve).
-    static TypeNode SubstOwnerParams(ReferenceMetadataIndex bindingReferences, Type t, TypeNode[] ownerArgs)
-    {
-        t = ClrDeclarationMatching.AliasResolve(bindingReferences, t);
-        if (t.IsGenericParameter)
-            return t.GenericParameterPosition < ownerArgs.Length ? ownerArgs[t.GenericParameterPosition]
-                 : new TypeNode.Tv("type", t.GenericParameterPosition);
-        if (t.IsArray) return new TypeNode.Array(SubstOwnerParams(bindingReferences, t.GetElementType(), ownerArgs));
-        if (t.IsGenericType && !t.IsGenericTypeDefinition)
-        {
-            var def = t.GetGenericTypeDefinition();
-            var args = t.GetGenericArguments().Select(a => SubstOwnerParams(bindingReferences, a, ownerArgs)).ToArray();
-            if (def.FullName == "System.Nullable`1") return new TypeNode.Nullable(args[0]);
-            return new TypeNode.Fqn(ClrDeclarationMatching.StripArity(ClrDeclarationMatching.Dotted(def.FullName ?? def.Name)), args);
-        }
-        return new TypeNode.Fqn(ClrDeclarationMatching.StripArity(ClrDeclarationMatching.Dotted(t.FullName ?? t.Name)));
-    }
 
     // ---- events --------------------------------------------------------------------------------
 

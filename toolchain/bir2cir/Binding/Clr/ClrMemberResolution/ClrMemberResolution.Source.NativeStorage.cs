@@ -90,9 +90,8 @@ static partial class ClrMemberResolution
     static bool HasNativeSelectedField(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirMemberReference selected, bool write, IBirExpression value)
     {
         if (selected?.Kind.OrDefault() != MemberRefNode.Kinds.Field) return false;
-        if (write) MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, value, SupertypeGraph.SubstOwnerTvs(
-            SignatureValueTypes.Of(selected.ReturnType.OrDefault()),
-            (selected.DeclaringType.OrDefault() as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>()));
+        if (write) MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, value,
+            NativeStorageValueAtUse(selected.ReturnType.OrDefault(), selected.DeclaringType.OrDefault()));
         // Exact direct family storage is already authoritative. In particular,
         // do not overwrite its foreign-return presence or search a property.
         return true;
