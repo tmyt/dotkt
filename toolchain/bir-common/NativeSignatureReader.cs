@@ -47,9 +47,10 @@ public sealed class NativeSignatureReader
 
     // An InterfaceImpl/base edge owns its constructed declaration frame just
     // like a native member signature. Keep both readers on the same provider.
-    public static TypeNode Type(MetadataReader reader, EntityHandle handle, TypeNode[]? arguments = null)
+    public static TypeNode Type(MetadataReader reader, EntityHandle handle, TypeNode[]? arguments = null,
+        Func<string, string, TypeNode.Fqn>? nominal = null)
     {
-        var provider = new Provider<TypeNode>(NodeFactory.Instance, arguments);
+        var provider = new Provider<TypeNode>(nominal is null ? NodeFactory.Instance : new NodeFactory(nominal), arguments);
         return ReadType(reader, handle, provider);
     }
 
