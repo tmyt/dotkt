@@ -10,3 +10,5 @@ interface ReferencedCovariantDefaultPropertySlot : IReadOnlyNominalPropertySlot 
     override val value: PropertySlotDerivedValue
         get() = PropertySlotDerivedValue("referenced-covariant-property")
 }
+
+interface IndirectCovariantDefaultPropertySlot : ReferencedCovariantDefaultPropertySlot
