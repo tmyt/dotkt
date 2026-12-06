@@ -555,6 +555,10 @@ jq -e 'any(.. | objects | select(.name? == "checkProgressionIdentity" and has("b
     ([.. | objects | select(.k? == "for" and .step? == -1)] | length) == 1 and
     ([.. | objects | select(.method? == "downTo" and .memberRef.assembly? == "ExplicitSlotProbe")] | length) == 1)' \
     "$OUT/cir/consumer.cir.json" >/dev/null || die "the progression counter lost its selected stdlib/foreign boundary"
+jq -e 'any(.. | objects | select(.name? == "checkRangeMembershipIdentity" and has("body"));
+    ([.. | objects | select(.method? == "until" and .memberRef.assembly? == "ExplicitSlotProbe")] | length) == 1 and
+    any(.. | objects; .k? == "binOp" and .op? == "<"))' \
+    "$OUT/cir/consumer.cir.json" >/dev/null || die "range membership replaced the foreign factory or lost the stdlib expansion"
 grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"
 dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \

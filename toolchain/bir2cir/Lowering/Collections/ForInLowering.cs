@@ -11,13 +11,9 @@ static partial class ForInLowering
     internal const string IntProgressionFqn = "kotlin.ranges.IntProgression";
     static int _tmp;
 
-    public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, ReferenceMetadataIndex references) =>
-        Apply(root, stdlibBuild, id =>
-            references.SelectedReferenceMemberOwner(id) is { Name: "kotlin.ranges._RangesKt", KotlinAssembly: { } scope } &&
-            string.Equals(scope, references.CompileStdlibName, StringComparison.OrdinalIgnoreCase),
-            references.TrySelectStdlibType);
+    internal const string RangesFacade = "kotlin.ranges._RangesKt";
 
-    static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, Func<string, bool> selectsStdlibRanges,
+    public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, Func<string, bool> selectsStdlibRanges,
         Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
         Walk(root);

@@ -42,6 +42,7 @@ inline fun firstStructuralValue(source: StructuralSourceWithOtherFaces, transfor
     transform(source.iterator().next())
 
 infix fun Int.downTo(end: Int): IntProgression = IntProgression.fromClosedRange(this + 100, end + 100, -2)
+infix fun Long.until(end: Long): LongRange = (this + 100)..(end + 99)
 
 @PropertySlots.ModifiedConstructorAttribute(42)
 class ModifiedAnnotationSite

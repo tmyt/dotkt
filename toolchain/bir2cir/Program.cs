@@ -429,7 +429,7 @@ sealed class Pipeline
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
-        var sourceIndex = new SourceModuleIndex(captured, refs.Aliases);
+        var sourceIndex = new SourceModuleIndex(captured, refs.Aliases, captureDeclarationOwners: !appBuild);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
@@ -587,11 +587,17 @@ sealed class Pipeline
         // Classify source loops, realize range access, then consume membership
         // endpoints before materializing range values. Keep that semantic order
         // within the same owning graph; no intermediate DOM handoff is needed.
+        bool SelectsStdlibMember(string id, string owner) => appBuild
+            ? !sourceIndex.DeclarationIds.Contains(id) && refs.SelectsStdlibMember(id, owner)
+            : sourceIndex.SelectsLocalDeclaration(id, owner);
+        bool SelectsStdlibRanges(string id) => SelectsStdlibMember(id, ForInLowering.RangesFacade);
+        bool SelectsStdlibType(TypeNode.Fqn owner) => appBuild ? refs.TrySelectStdlibType(owner) != null
+            : owner.DeclarationAssembly == null && owner.ProducerRelative != true;
         foreach (var source in captured)
         {
-            ForInLowering.Apply(source, !appBuild, refs);
+            ForInLowering.Apply(source, !appBuild, SelectsStdlibRanges, refs.TrySelectStdlibType);
             RangeForLowering.Apply(source, !appBuild, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null));
-            RangeMembershipLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
+            RangeMembershipLowering.Apply(source, SelectsStdlibMember, SelectsStdlibType);
             RangeConstructionLowering.Apply(source, name => appBuild ? refs.SelectedStdlibKotlinType(name, null) : new TypeNode.Fqn(name));
         }
         var enumRuntimeLookup = false;
