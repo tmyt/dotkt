@@ -131,7 +131,8 @@ static partial class FBoundStarProjectionErasure
     {
         var refs = context.References;
         if (type is not TypeNode.Fqn named || refs.IsByRefLikeFqn(named)) return false;
-        if (context.Definition(named.Name) is { } local) return local.Kind is "struct" or "enum";
+        if (named.DeclarationAssembly == null && context.Definition(named.Name) is { } local)
+            return local.Kind is "struct" or "enum";
         var reflected = ResolveClosedReferenceType(named, refs, physicalTypes);
         return reflected is { IsValueType: true, IsByRefLike: false } && reflected.FullName != "System.Void";
     }
@@ -144,11 +145,12 @@ static partial class FBoundStarProjectionErasure
             : IsDefinitelyClrReferenceType(nullable.Of, context, physicalTypes),
         TypeNode.Oblivious oblivious => IsDefinitelyClrReferenceType(oblivious.Of, context, physicalTypes),
         TypeNode.Array or TypeNode.Fn => true,
-        TypeNode.Fqn f when context.Definition(f.Name) is { } local =>
+        TypeNode.Fqn f when f.DeclarationAssembly == null && context.Definition(f.Name) is { } local =>
             local.Kind is not ("struct" or "enum"),
         TypeNode.Fqn f => (physicalTypes
-                ? context.References.PhysicalTypeForProof(f.Name, f.Args?.Length ?? 0)
-                : context.References.ResolveNetType(context.References.Aliases.TryGetValue(f.Name, out var alias) ? alias : f.Name,
+                ? context.References.PhysicalTypeForProof(f)
+                : f.Assembly != null ? context.References.ResolveNetType(f)
+                : context.References.ResolveNetType(context.References.Aliases.GetValueOrDefault(f.Name, f.Name),
                     f.Args?.Length ?? 0)) is Type reflected
             && !reflected.IsValueType,
         _ => false,

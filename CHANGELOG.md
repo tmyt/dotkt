@@ -5,7 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-- Keep a scoped CLR generic constraint on its selected declaration when another reference defines a same-named type (#2327).
+- Keep physical CLR type proofs scoped to the selected declaration when another reference defines a same-named type (#2327).
 - Lower nested lambdas using the generic instance owner where their generated methods are declared (#2316).
 - Keep nested lambdas in a generic class's static companion block independent of the class's type arguments (#2315).
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).

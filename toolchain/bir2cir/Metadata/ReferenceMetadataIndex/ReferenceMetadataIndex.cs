@@ -2691,13 +2691,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Only for already-selected physical representation facts, never semantic call classification.
     // A nominal carrier is an actual physical TypeDef, not a source classifier needing a declaration map.
-    internal Type PhysicalTypeForProof(TypeNode.Fqn owner) => owner.DeclarationAssembly != null
-        ? PhysicalProofOwner(ResolveSelectedType(owner)) : PhysicalTypeForProof(owner.Name, owner.Args?.Length ?? 0);
-
-    internal Type PhysicalTypeForProof(string owner, int arity)
+    internal Type PhysicalTypeForProof(TypeNode.Fqn owner)
     {
-        if (owner == null || IsLocalEmittedType(owner)) return null;
-        var type = ResolveRefType(owner, arity) ?? PhysicalTypeNamed(owner, arity);
+        if (owner == null) return null;
+        if (owner.DeclarationAssembly != null) return PhysicalProofOwner(ResolveSelectedType(owner));
+        if (IsLocalEmittedType(owner.Name)) return null;
+        var arity = owner.Args?.Length ?? 0;
+        var type = ResolveRefType(owner.Name, arity) ?? PhysicalTypeNamed(owner.Name, arity);
         return type == null ? null : PhysicalProofOwner(type);
     }
 
