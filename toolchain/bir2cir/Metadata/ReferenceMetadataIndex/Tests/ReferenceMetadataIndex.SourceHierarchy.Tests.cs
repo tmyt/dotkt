@@ -120,5 +120,25 @@ sealed partial class ReferenceMetadataIndex
                 new TypeNode.Nullable(new TypeNode.Tv("type", 0)),
             }))
             throw new InvalidOperationException("Source carrier retained declaration order instead of application order");
+
+        const string inheritedOwner = "probe.InheritedSlots";
+        const string slotOwner = "probe.Slots`1";
+        var closed = new TypeNode.Fqn("System.String");
+        var methodVariable = new TypeNode.Tv("method", 0);
+        var nominal = new TypeNode.Fqn("probe.Box`2", [new TypeNode.Tv("type", 0), methodVariable]);
+        var parameter = TypeNode.Array.General(nominal with { Assembly = "ClrOwner" }, 2);
+        var result = TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner" }, 2);
+        index._referenceTypeShapesByPhysicalOwner[inheritedOwner] = index._referenceTypeShapes[new(inheritedOwner, 0)] =
+            new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []);
+        index._membersByPhysicalOwner[slotOwner] = index._membersByOwner["probe.Slots"] =
+            [new("probe.Slots", "Read", 1, null, false, false, MethodArity: 1, ParamTypeNodes: [parameter],
+                ReturnTypeNode: result, DeclarationPhysicalOwner: slotOwner) { SignatureParameters = [parameter] }];
+        if (!index.TryNullableGenericSlot(inheritedOwner, "Read", false, 1, 1, out var returned, out var parameters,
+                out var refusals, includeUnchanged: true)
+            || returned != TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2)
+            || parameters is not [var input]
+            || input != TypeNode.Array.General(nominal with { Assembly = "ClrOwner", Args = [closed, methodVariable] }, 2)
+            || refusals is not [false])
+            throw new InvalidOperationException("Inheritance substitution lost declaration scope, array shape or the method frame");
     }
 }
