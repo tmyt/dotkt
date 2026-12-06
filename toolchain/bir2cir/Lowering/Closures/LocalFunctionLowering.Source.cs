@@ -100,7 +100,10 @@ static partial class LocalFunctionLowering
             });
         }
 
-        foreach (var method in file.Methods.Value.ToArray()) CollectNode(method, facade);
+        // The file holds lifted methods until placement. Their local functions
+        // must be hoisted using the same declared lexical owner and frame.
+        foreach (var method in file.Methods.Value.ToArray())
+            CollectNode(method, method.SemanticOwner.OrDefault() ?? facade);
         foreach (var field in file.Fields.OrEmpty()) CollectNode(field, facade);
         foreach (var owner in types.Values.ToArray())
         {
