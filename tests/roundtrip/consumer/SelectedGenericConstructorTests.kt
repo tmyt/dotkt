@@ -8,6 +8,11 @@ fun <T> checkImportedGenericSelection(input: T) {
     check(SelectedConstructor<T>(marker = 61).chosen == 2)
 }
 
+private class DerivedSelectionOuter(seed: String) : SelectionReferenceOuter<String>(seed)
+
+private fun <T, U> importedInnerFactory(owner: SelectionReferenceOuter<T>):
+    (U) -> SelectionReferenceOuter<T>.GenericChild<U> = owner::GenericChild
+
 class SelectedGenericConstructorTests {
     @TestAttribute
     fun localDeclarationsRemainDistinctAfterInstantiation() {
@@ -56,5 +61,22 @@ class SelectedGenericConstructorTests {
         checkImportedGenericSelection(73)
         checkImportedGenericSelection("method")
         checkImportedGenericSelection<Int?>(null)
+        checkImportedInnerConstructorReferences()
+    }
+
+    private fun checkImportedInnerConstructorReferences() {
+        var accesses = 0
+        fun getOuter(): DerivedSelectionOuter {
+            accesses++
+            return DerivedSelectionOuter("captured")
+        }
+        val make: (Int) -> SelectionReferenceOuter<String>.Child = getOuter()::Child
+        check(accesses == 1)
+        check(make(17).read() == ("captured" to 17))
+        check(make(19).read() == ("captured" to 19))
+        check(accesses == 1)
+
+        val generic = importedInnerFactory<String, Int>(SelectionReferenceOuter("generic"))
+        check(generic(23).read() == ("generic" to 23))
     }
 }

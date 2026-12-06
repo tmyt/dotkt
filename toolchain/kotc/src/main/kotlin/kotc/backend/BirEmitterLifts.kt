@@ -585,17 +585,39 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
 			val result = ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
 			val function = birType(node.type) as? TypeNode.Fn
+			val outerIndex = if (klass.isInner) ctor.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver } else -1
+			val outer = node.arguments.getOrNull(outerIndex)
 			if (result == null || result.classifierOrNull?.owner !== klass || function == null
 				|| birType(result.makeNotNull()) !is TypeNode.Fqn
-				|| function.recv != null || function.params.size != ps.size || node.arguments.any { it != null })
+				|| function.recv != null || function.params.size != ps.size || (klass.isInner && outer == null)
+				|| node.arguments.withIndex().any { (index, value) -> value != null && index != outerIndex })
 				return unsupported(node, "this external constructor reference",
 					"the caller's constructed owner or parameter frame could not be resolved")
-			val lname = freshLiftedMethodName("ctorref")
-			val freeTps = freeTypeParams(listOf(node.type))
-			val typeArgs = liftedTypeArguments(freeTps)
-			val openSignature = inMemberDeclarationFrame(ctor) { ps.map { birType(it.type) } }
+			val openSignature = inMemberDeclarationFrame(ctor) {
+				listOfNotNull(ctor.parameters.getOrNull(outerIndex)?.let { birType(it.type) }) + ps.map { birType(it.type) }
+			}
 			val identity = declarationIdForPhysicalAllocation(ctor)
 			val nativeKey = nativeConstructorKey(ctor)
+			val freeTps = freeTypeParams(listOf(node.type))
+			val typeArgs = liftedTypeArguments(freeTps)
+			val delegateType = function.copy(reflective = null)
+			if (outer != null) {
+				val slot = constructedInnerOuterSlot(klass, result)
+					?: return unsupported(node, "this external inner constructor reference", "the enclosing type application is incomplete")
+				// Bind the selected outer value once, in the enclosing frame. The
+				// closure supplies it to the constructor but not to delegate Invoke.
+				val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
+				val capture = BirCaptureDescriptor("__ctorOuter", slot)
+				val read = BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = BirThis(), name = capture.name, sty = slot)
+				val args = listOf(read) + ps.map { BirLocal(it.name.asString()) }
+				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = listOf(slot) + function.params, args = args,
+					memberSignature = openSignature, constructorDeclarationId = identity, constructorNativeKey = nativeKey)
+				val invokeParams = ps.zip(function.params).map { (parameter, type) -> BirLambdaParameter(parameter.name.asString(), type) }
+				val declaration = BirClosureDefinition(cname, listOf(capture), invokeParams, function.ret, listOf(BirReturn(newE)),
+					typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
+				return BirNewClosure(TypeNode.Fqn(cname), listOf(expr(outer)), "invoke", delegateType, declaration, typeArgs = typeArgs)
+			}
+			val lname = freshLiftedMethodName("ctorref")
 			val declaration = withLiftedMethodFrame(freeTps) {
 				val lifted = birType(node.type) as TypeNode.Fn
 				val parameters = ps.zip(lifted.params).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
@@ -605,7 +627,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				liftedFunction(lname, freeTps, parameters, lifted.ret, listOf(BirReturn(newE)))
 			}
 			liftedMethods.add(declaration)
-			return liftedDelegate(lname, function.copy(reflective = null), typeArgs)
+			return liftedDelegate(lname, delegateType, typeArgs)
 		}
 		return unsupported(node, "this constructor reference", "the constructor's class could not be resolved")
 	}

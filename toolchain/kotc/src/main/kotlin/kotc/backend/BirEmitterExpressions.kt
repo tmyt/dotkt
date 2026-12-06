@@ -315,21 +315,22 @@ private fun BirEmitter.innerConstructorOuterSlot(
 		invariantBroken(node, message)
 		return null
 	}
-	val outerClass = innerClass.parent as? IrClass
-		?: return broken("an inner constructor's class has no enclosing class")
 	if (dispatchReceiver(node) == null)
 		return broken("an inner constructor call has no enclosing-instance receiver")
-	val innerApplication = ownerSpec(innerClass, node.type)
+	return constructedInnerOuterSlot(innerClass, node.type)
+		?: broken("an inner constructor result does not carry its complete own and enclosing type application")
+}
+
+internal fun BirEmitter.constructedInnerOuterSlot(innerClass: IrClass, result: IrType): TypeNode? {
+	val outerClass = innerClass.parent as? IrClass ?: return null
+	val innerApplication = ownerSpec(innerClass, result)
 	val arguments = (innerApplication as? TypeNode.Fqn)?.args.orEmpty()
 	val ownCount = innerClass.typeParameters.size
 	val outerCount = innerEnclosingTypeParams(innerClass).size
-	if (arguments.size != ownCount + outerCount)
-		return broken(
-			"an inner constructor result does not carry its complete own and enclosing type application")
+	if (arguments.size != ownCount + outerCount) return null
 	val outerArguments = arguments.drop(ownCount)
-	val outerName = clrName(outerClass) ?: typeName(outerClass)
-	return if (outerArguments.isEmpty()) TypeNode.Fqn(outerName)
-	else TypeNode.Fqn(outerName, outerArguments)
+	val head = importedTypeHead(outerClass) ?: TypeNode.Fqn(typeName(outerClass))
+	return head.copy(args = outerArguments.takeIf { it.isNotEmpty() })
 }
 
 // Casts are pure type assertions: checking their shared input once before a chain preserves exception order and
