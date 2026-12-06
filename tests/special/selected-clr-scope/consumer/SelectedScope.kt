@@ -19,6 +19,10 @@ import ScopeCase.readPayload
 import ScopeCase.scopeSelection
 import System.Runtime.CompilerServices.IteratorStateMachineAttribute
 
+private fun <T> captureWitness(input: Witness<T>): Any = input
+
+fun readCapturedWitness(input: Witness<*>): Any = captureWitness(input)
+
 class Inherited : Node(), IValue {
     override fun Read(): Int = 42
 }
@@ -82,6 +86,7 @@ fun main() {
     check(castNodes<Node>(nodes) === nodes && castNodes<Node>(arrayOf("other")) == null)
     val witness = Witness<String>()
     check(listOfWitness(witness)[0] === witness)
+    check(readCapturedWitness(witness) === witness)
     val construct = Factory::Make
     check(nodeTypeTest(construct()) && nodeTypeTest(Node()))
     check(Factory.Invoke { it + 1 } == 42)

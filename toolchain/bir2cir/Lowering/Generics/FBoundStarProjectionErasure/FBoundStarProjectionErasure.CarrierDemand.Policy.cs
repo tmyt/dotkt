@@ -151,7 +151,7 @@ static partial class FBoundStarProjectionErasure
         CarrierTypeContext context)
     {
         var refs = context.References;
-        if (SameDeclarationOwner(source, target, refs)) return source.Args ?? Array.Empty<TypeNode>();
+        if (SameDeclarationOwner(source, target, context)) return source.Args ?? Array.Empty<TypeNode>();
         var queue = new Queue<(TypeNode.Fqn Type, int Depth)>();
         queue.Enqueue((source, 0));
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -165,7 +165,7 @@ static partial class FBoundStarProjectionErasure
             var currentArguments = current.Args ?? Array.Empty<TypeNode>();
             var key = SupertypeGraph.TypeKey(current with { Classifier = null });
             if (!seen.Add(key)) continue;
-            if (SameDeclarationOwner(current, target, refs))
+            if (SameDeclarationOwner(current, target, context))
             {
                 matchDepth = depth;
                 matches.TryAdd(string.Join("\0", currentArguments.Select(SupertypeGraph.TypeKey)), currentArguments);

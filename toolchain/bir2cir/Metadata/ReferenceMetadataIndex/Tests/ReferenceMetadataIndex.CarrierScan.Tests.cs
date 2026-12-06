@@ -121,6 +121,13 @@ sealed partial class ReferenceMetadataIndex
             var invariant = unscoped with { Assembly = "VarianceInvariant" };
             var kotlin = unscoped with { KotlinAssembly = producer };
             var kotlinPhysical = unscoped with { Assembly = producer };
+            var surface = Emit("DotKt.Private.Stdlib", GenericParameterAttributes.None);
+            var runtime = Emit("DotKt.Stdlib", GenericParameterAttributes.Covariant);
+            using (var twins = Build([typeof(object).Assembly.Location, surface, runtime]))
+                if (twins.SourceOwnerParameters(unscoped with { Assembly = "DotKt.Stdlib" }).Rows.Single().Variance.OrDefault() != "out"
+                    || twins.SourceOwnerParameters(unscoped with { Assembly = "DotKt.Private.Stdlib" }).Rows.Single().Variance.OrDefault() != null)
+                    throw new InvalidOperationException("Selected CLR variance did not come from the named stdlib TypeDef");
+
             var declarations = new Dictionary<string, ClrVarianceFacts.Declaration> {
                 [owner] = new("interface", 0, ["out"], [new(variable, -1)]),
                 ["Relay"] = new("interface", 0, ["out"], [new(covariant, 1)]),
@@ -355,7 +362,7 @@ sealed partial class ReferenceMetadataIndex
         try
         {
             const string name = "CarrierScope.Box`1";
-            var files = new[] { "CarrierLeft", "CarrierRight" }.Select(assembly => {
+            var files = new[] { "CarrierLeft", "CarrierRight", "DotKt.Stdlib" }.Select(assembly => {
                 var path = Path.Combine(directory.FullName, assembly + ".dll");
                 File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1,
                     TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
@@ -367,7 +374,8 @@ sealed partial class ReferenceMetadataIndex
                 using var refs = Build([typeof(object).Assembly.Location, .. order]);
                 var left = new TypeNode.Fqn(name, [new TypeNode.Fqn("kotlin.String")]) { KotlinAssembly = "CarrierLeft" };
                 var right = left with { KotlinAssembly = "CarrierRight" };
-                FBoundStarProjectionErasure.ScopedCarrierNormalizationSelfTest(refs, left, right);
+                FBoundStarProjectionErasure.ScopedCarrierNormalizationSelfTest(refs, left, right,
+                    left with { KotlinAssembly = null, Assembly = "DotKt.Stdlib" });
             }
         }
         finally { directory.Delete(recursive: true); }

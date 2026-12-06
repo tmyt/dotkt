@@ -4,7 +4,8 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
-    internal static void ScopedCarrierNormalizationSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn left, TypeNode.Fqn right)
+    internal static void ScopedCarrierNormalizationSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn left,
+        TypeNode.Fqn right, TypeNode.Fqn stdlib)
     {
         if (!refs.TryReferenceExistentialCarrier(left, out var leftPhysical)
             || !refs.TryReferenceExistentialCarrier(right, out var rightPhysical)
@@ -31,6 +32,28 @@ static partial class FBoundStarProjectionErasure
         NormalizeInnerFactoryLocalsSource(method, new SourceRewriteState(context, (_, _) => null));
         if (matching.Type.Value != leftPhysical || namesake.Type.Value != left)
             throw new InvalidOperationException("Carrier cast normalization lost the selected assembly or used the operand's namesake");
+
+        var constrainedView = left with { Args = [new TypeNode.Star()] };
+        var constrainedReceiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Tv("method", 0) };
+        var constrained = new BirCallInstance { OwnerType = left, Recv = constrainedReceiver };
+        BindProjectedConstraintMemberSource(constrained, null, [new BirTypeParameter {
+            Constraints = new TypeNode[] { right with { Args = constrainedView.Args }, constrainedView },
+        }], new SourceRewriteState(context, (_, _) => null));
+        if (constrained.OwnerType.Value != constrainedView)
+            throw new InvalidOperationException("Projected constraint dispatch discarded the selected declaration scope");
+
+        var vocabulary = new TypeNode.Fqn("CarrierScope.Box", [new TypeNode.Fqn("kotlin.Any")]);
+        var child = new TypeNode.Fqn("Child");
+        var declarations = new Dictionary<string, IBirTypeDeclaration> {
+            [child.Name] = new BirClassDefinition { Name = child.Name, Kind = "class", Base = stdlib },
+        };
+        var withStdlib = CarrierTypeContext.ForSource(declarations, refs);
+        if (ProjectConstructedArguments(child, vocabulary, withStdlib) is not [TypeNode.Fqn { Name: "kotlin.String" }]
+            || ProjectConstructedArguments(left, vocabulary, withStdlib) != null)
+            throw new InvalidOperationException("Scope-free stdlib vocabulary did not select the stdlib TypeDef exclusively");
+        declarations[vocabulary.Name] = new BirClassDefinition { Name = vocabulary.Name, Kind = "class" };
+        if (ProjectConstructedArguments(child, vocabulary, withStdlib) != null)
+            throw new InvalidOperationException("A local type with the same spelling was mistaken for the stdlib TypeDef");
     }
 
     internal static void NormalizationSourceSelfTest()

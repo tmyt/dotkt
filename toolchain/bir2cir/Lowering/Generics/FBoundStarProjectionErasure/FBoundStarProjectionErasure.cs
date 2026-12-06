@@ -536,13 +536,17 @@ static partial class FBoundStarProjectionErasure
     // even though they intentionally do not own a public existential ABI; referenced edges come only from trusted
     // metadata. A unique nearest construction is required, matching local slot binding's ambiguity rule.
 
-    // Current-format referenced BIR can carry the exact CLR TypeDef spelling while reflection-derived inheritance
-    // edges use the semantic Kotlin spelling. They identify the same declaration after arity/nesting normalization.
-    // Keep two distinct exact CLR spellings distinct: flattened semantic names cannot disambiguate their ownership.
-    static bool SameDeclarationOwner(TypeNode.Fqn a, TypeNode.Fqn b, ReferenceMetadataIndex refs)
+    static bool SameDeclarationOwner(TypeNode.Fqn a, TypeNode.Fqn b, CarrierTypeContext context)
     {
-        if (a.DeclarationAssembly != null || b.DeclarationAssembly != null)
+        var refs = context.References;
+        if (a.DeclarationAssembly != null && b.DeclarationAssembly != null)
             return refs.SameNominalTypeDefinition(a, b);
+        if (a.DeclarationAssembly != null)
+            return context.Definition(b.Name) == null && refs.IsSelectedStdlibVocabulary(b, a);
+        if (b.DeclarationAssembly != null)
+            return context.Definition(a.Name) == null && refs.IsSelectedStdlibVocabulary(a, b);
+        // Only local spelling may be normalized without a reference TypeDef.
+        // Two exact CLR spellings can still denote two different declarations.
         var (left, right) = (a.Name, b.Name);
         if (string.Equals(left, right, StringComparison.Ordinal)) return true;
         var leftExact = left.Contains('`') || left.Contains('+');

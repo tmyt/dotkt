@@ -46,7 +46,7 @@ static partial class FBoundStarProjectionErasure
             if (type is not TypeNode.Fqn bound) return;
             var arguments = state.ProjectArguments(bound, selected);
             if (arguments == null || !arguments.Any(ContainsExistentialProjection)) return;
-            var view = new TypeNode.Fqn(selected.Name, arguments.ToArray());
+            var view = selected with { Args = arguments.ToArray() };
             matches.TryAdd(SupertypeGraph.TypeKey(view), view);
         }
         Visit(receiver);

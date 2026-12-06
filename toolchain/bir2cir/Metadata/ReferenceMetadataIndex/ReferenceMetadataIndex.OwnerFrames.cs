@@ -37,16 +37,20 @@ sealed partial class ReferenceMetadataIndex
     {
         if (owner.DeclarationAssembly == null)
             return new(OwnerTypeParametersInPhysicalFrame(owner.Name), OwnerRepresentationFrame(owner));
-        var definition = ResolveSelectedType(owner);
         var kotlin = owner.KotlinAssembly != null;
+        // A source TypeDef owns Kotlin's parameter facts. A CLR type token
+        // instead owns the actual emitted GenericParam rows, including for
+        // the stdlib whose source surface lives in a different assembly.
+        var definition = kotlin ? ResolveSelectedType(owner)
+            : ResolvePhysicalMemberOwner(owner, owner.Assembly)
+                ?? throw new InvalidOperationException($"Selected CLR type '{owner.Name}' has no definition in '{owner.Assembly}'");
         var key = (definition, kotlin);
         if (_selectedSourceOwnerParameters.TryGetValue(key, out var found)) return found;
         var metadata = kotlin ? ScopedOwnerMetadata(definition.Assembly.GetName().Name) : null;
         var exact = ReferenceMetadataReader.ExactPhysicalMetadataName(definition);
         var rows = kotlin
             ? metadata?.TypeParamDeclarationsByTypeDef.GetValueOrDefault(exact) ?? []
-            : definition.GetGenericArguments().Select(parameter => ReferenceMetadataReader.GenericParamDeclaration(parameter,
-                native: true, projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true))).ToArray();
+            : definition.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray();
         return _selectedSourceOwnerParameters[key] = new(Array.AsReadOnly(rows), metadata?.NullableFrames.GetValueOrDefault(exact));
     }
 
@@ -63,6 +67,13 @@ sealed partial class ReferenceMetadataIndex
         if (owner.Assembly != null) return null;
         return (constructor ? _kotlinConstructorOwnerFrames : _ownerNullableFrames).GetValueOrDefault(owner.Name);
     }
+
+    // The physical construction witness may come from a Kotlin producer.
+    // Read its source-to-physical coordinates through that exact TypeDef.
+    internal NullableRepresentationFrame CapturedWitnessOwnerFrame(TypeNode.Fqn owner) =>
+        owner.DeclarationAssembly is { } scope
+            ? ScopedOwnerMetadata(scope)?.NullableFrames.GetValueOrDefault(owner.Name)
+            : OwnerRepresentationFrame(owner);
 
     internal NullableRepresentationFrame ScopedApplicationFrame(TypeNode.Fqn owner, bool retainPhysicalOrder = false,
         bool constructor = false)
