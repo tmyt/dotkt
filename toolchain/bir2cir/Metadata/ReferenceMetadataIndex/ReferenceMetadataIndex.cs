@@ -2761,10 +2761,23 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (declarationIdentity == null || !_declarationById.TryGetValue(declarationIdentity, out var declaration))
             return null;
+        return SelectedReferenceMethod(declaration);
+    }
+
+    MethodInfo SelectedReferenceMethod(MemberBinding declaration)
+    {
         var owner = ResolveDeclarationOwner(declaration);
         return owner?.GetMethods(MemberProbeFlags)
             .Single(method => method.MetadataToken == declaration.MetadataToken);
     }
+
+    // Late overrides forward a physical value slot. Reuse the selected
+    // MethodDef's own signature rather than its unscoped search projection.
+    (TypeNode[] Parameters, TypeNode Return) PhysicalOverrideValueSignature(MemberBinding declaration) =>
+        SelectedReferenceMethod(declaration) is { } method
+            ? (method.GetParameters().Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, this)).ToArray(),
+                SelectedDeclarationTypeNode(method.ReturnType, this))
+            : (declaration.ParamTypeNodes, declaration.ReturnTypeNode);
 
     internal TypeNode.Fqn SelectedReferenceMemberOwner(string id) =>
         id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference is { } source
@@ -3915,6 +3928,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .ToList();
         if (matches.Count != 1) return false;
         var match = matches[0];
+        var physical = semanticConstraints ? (Parameters: match.ParamTypeNodes, Return: match.ReturnTypeNode)
+            : PhysicalOverrideValueSignature(match);
         declaration = new ReferencedMethodDeclaration(
             match.Name,
             match.ParamTypeNodes.Select((type, index) =>
@@ -3925,7 +3940,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ? match.SuspendReturnType
                 : match.NullableGenericRet ?? match.KotlinReturnType ?? match.ReturnTypeNode,
             CloneReferencedTypeParameters(match.MethodTypeParams), match.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
-            match.IsVirtual, match.ParamTypeNodes, match.ReturnTypeNode, match.NullableFrame,
+            match.IsVirtual, physical.Parameters, physical.Return, match.NullableFrame,
             PhysicalDeclarationSignature(match).Parameters, match.DeclarationId)
         { MetadataToken = match.MetadataToken, KotlinParameters = match.KotlinParameterTypes, ParameterNullableFlags = match.ParameterNullableFlags,
             QueryParameterBound = index => QueryParameterBound(match, ownerFqn, index) };
@@ -4762,6 +4777,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (shapeMatches.Length == 1)
             {
                 var member = shapeMatches[0];
+                var physical = physicalOverride ? PhysicalOverrideValueSignature(member) : default;
                 // A nullable companion frame is already materialized in this MethodDef. Re-erasing its semantic
                 // carrier would replace the companion by object and lose substitution stability again.
                 var explicitNullableFrame = member.NullableFrame != null
@@ -4771,7 +4787,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 // result carrier belongs to the source declaration, not to the Task-returning MethodImpl row.
                 // The exact unchecked-cast getter has an independent consumer projection. Reporting the closed
                 // Object slot as a nullable erasure would overwrite the instantiated Kotlin expression type.
-                declaredRet = physicalOverride ? new SlotFact(member.ReturnTypeNode, false)
+                declaredRet = physicalOverride ? new SlotFact(physical.Return, false)
                     : propertyName != null && !includeClosedPropertyReturn && IsUncheckedGenericObjectGetter(member)
                     ? default
                     : (includeUnchangedMethodReturn || includeClosedPropertyReturn)
@@ -4789,7 +4805,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                         : DeclaredSlot(member.NullableGenericRet, member.ReturnTypeNode);
                 declaredParams = new SlotFact[argCount];
                 for (var i = 0; i < argCount; i++)
-                    declaredParams[i] = physicalOverride || propertyName == null && IsExistentialValueParameter(member.ParamTypeNodes[i])
+                    declaredParams[i] = physicalOverride ? new SlotFact(physical.Parameters[i], false)
+                        : propertyName == null && IsExistentialValueParameter(member.ParamTypeNodes[i])
                         ? new SlotFact(member.ParamTypeNodes[i], false)
                         : explicitNullableFrame
                         ? FramedSlot(member.NullableGenericParams?[i], member.ParamTypeNodes[i], selectedPhysicalMember == null)

@@ -205,6 +205,7 @@ static partial class UnsafeAccessorLowering
     static BirTypeParameter[] SourceOwnerParameters(SourceHost host, BirTypeParameter[] semantic,
         TypeNode.Fqn owner, ReferenceMetadataIndex refs)
         => host != null ? (host.Type == null ? Array.Empty<BirTypeParameter>() : TypeParameterFrame.Declarations(host.Type).ToArray())
+            : owner.Assembly != null ? refs?.SelectedOwnerTypeParametersInPhysicalFrame(owner, scopedConstraints: true) ?? semantic
             : refs?.OwnerTypeParametersInPhysicalFrame(owner.Name)?.ToArray() ?? semantic;
     static BirTypeParameter[] SourceMethodParameters(BirFunctionDeclaration target, BirTypeParameter[] semantic)
         => target?.TypeParams.OrDefault() ?? semantic;
