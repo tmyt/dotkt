@@ -5138,7 +5138,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     BirTypeParameter[] MethodImplDeclarationConstraints(MethodImplBinding implementation)
     {
-        if (implementation.DeclarationKey == null) return null;
+        // A missing key means the recorded CLR signature was non-generic, not that its constraints are unknown.
+        if (implementation.DeclarationKey == null) return [];
         const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         var definition = ResolveSelectedType(implementation.DeclarationOwner);
         var method = definition.GetMethods(declared).SingleOrDefault(candidate => candidate.IsGenericMethod
