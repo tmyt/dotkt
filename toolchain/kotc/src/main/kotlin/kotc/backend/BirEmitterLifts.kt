@@ -87,26 +87,18 @@ import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import java.io.File
 
-// `:` is forbidden even inside a Kotlin escaped identifier, but is valid in a CLR method name. Generated helpers
-// therefore cannot collide with arbitrary source declarations; the counter only has to separate helpers from peers.
-private fun BirEmitter.freshLiftedMethodName(kind: String): String = "dotkt:$kind:${lambdaCounter++}"
-
-// Author a declaration/use binding at the same time as the lifted Kotlin body. The file-local allocation token
-// is unique within this projection; downstream must carry this ID, never reconstruct it from a physical name.
-private fun BirEmitter.liftedDeclarationIdentity(token: String): String = "dotkt-lifted-v1:$fileClass:$token"
-
 private fun BirEmitter.liftedFunction(
-	name: String, typeParameters: List<IrTypeParameter>, params: List<BirParameter>,
+	lift: BirEmitter.LiftedCallable, typeParameters: List<IrTypeParameter>, params: List<BirParameter>,
 	ret: TypeNode, body: List<BirStatement>, semanticOwner: String? = null,
-): BirFunctionDeclaration = BirFunctionDeclaration(name = name, declarationId = liftedDeclarationIdentity(name),
-	generated = true, isStatic = true, isOverride = false, isVirtual = false,
+): BirFunctionDeclaration = BirFunctionDeclaration(name = lift.name, declarationId = lift.declarationId,
+	generated = true, payloadLift = true, isStatic = true, isOverride = false, isVirtual = false,
 	typeParams = typeParameterDeclarations(typeParameters).takeIf { typeParameters.isNotEmpty() },
 	params = params, ret = ret, body = body, semanticOwner = semanticOwner)
 
 private fun BirEmitter.liftedDelegate(
-	name: String, functionType: TypeNode, typeArguments: List<TypeNode>?, owner: TypeNode = TypeNode.Fqn(fileClass),
-): BirNewDelegate = BirNewDelegate(name, functionType, typeArgs = typeArguments,
-	calleeOwner = owner, declarationId = liftedDeclarationIdentity(name))
+	lift: BirEmitter.LiftedCallable, functionType: TypeNode, typeArguments: List<TypeNode>?, owner: TypeNode = TypeNode.Fqn(fileClass),
+): BirNewDelegate = BirNewDelegate(lift.name, functionType, typeArgs = typeArguments,
+	calleeOwner = owner, declarationId = lift.declarationId)
 
 /**
  * Collect the lexical type parameters used by a lifted declaration's signatures, captures, and body operands.
@@ -200,6 +192,8 @@ internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declaration
 			when (element) {
 				is IrTypeOperatorCall -> out.add(element.typeOperand)
 				is IrClassReference -> out.add(element.classType)
+				// The adapter can use a type argument absent from the containing lambda's signature and captures.
+				is IrFunctionReference -> out.add(element.type)
 				is IrFunctionAccessExpression -> {
 					out.addAll(element.typeArguments.filterNotNull())
 					if (element is IrConstructorCall) element.constructedOwnerFrame()?.let(out::add)
@@ -354,7 +348,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 	// A lambda has no `this` of its own, so a referenced `<this>` is the enclosing instance -> capture it.
 	val captures = capturedVars(fn, includeThis = true)
 	if (captures.isEmpty()) {
-		val lname = freshLiftedMethodName("lambda")
+		val lift = allocateLiftedCallable("lambda")
 		val freeTps = freeTypeParams(fn.parameters.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
 		val typeArgs = liftedTypeArguments(freeTps)
 		val semanticOwner = activeSemanticOwner ?: fileClass
@@ -368,12 +362,11 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 			// The frontend may represent a non-capturing lambda as a file-level helper, but its declaration still belongs
 			// to the surrounding Kotlin type. Preserve that owner explicitly: bir2cir decides whether/how it nests the
 			// helper, and nested declarations created in this body retain the owner's generic frame and constraints.
-			liftedFunction(lname, freeTps, lambdaParameters(fn.parameters, recvName).map { BirParameter(it.name, it.type) },
+			liftedFunction(lift, freeTps, lambdaParameters(fn.parameters, recvName).map { BirParameter(it.name, it.type) },
 				birType(fn.returnType), body, semanticOwner)
 		}
 		liftedMethods.add(declaration)
-		return BirNewDelegate(method = lname, declarationId = liftedDeclarationIdentity(lname), funcType = ftype,
-			typeArgs = typeArgs, calleeOwner = semanticUseSiteOwnerSpec())
+		return liftedDelegate(lift, ftype, typeArgs, semanticUseSiteOwnerSpec())
 	}
 	// Capturing: build a closure class. Captures rewrite to `this.<field>` (by symbol identity, so the
 	// enclosing `this` — captured when the lambda reads a member — maps to a `__outer` field, not the
@@ -518,7 +511,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 /**
  * A callable reference `::foo` -> a delegate bound to a compiler-owned adapter for the referenced function. Handled:
  * a top-level/static function reference (no receiver — a lifted static forwarder), a
- * constructor reference (`::Ctor`/`::NetType` -> a lifted static factory), a bound-instance reference
+ * constructor reference (`::Ctor`/`::NetType` -> a lifted static factory; imported `outer::Inner` captures the outer), a bound-instance reference
  * (`obj::method` -> a receiver-capturing closure), an UNBOUND member reference (`Class::method` -> a lifted static
  * `__mref(self, args)`), a .NET method reference (bound/unbound), and — G8 — an UNBOUND top-level
  * EXTENSION-function reference (`String::isNotBlank`, `Type::extFn`): a lifted static forwarder whose BODY is the
@@ -564,7 +557,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				return BirNewClosure(TypeNode.Fqn(cname), capExprs, "invoke", TypeNode.Fn(false, retT, ps.map { birTypeDeleg(it.type) }),
 					synthClass, typeArgs = typeArgs)
 			}
-			val lname = freshLiftedMethodName("ctorref")
+			val lift = allocateLiftedCallable("ctorref")
 			val retT = birType(ctor.returnType)
 			val freeTps = freeTypeParams(ps.map { it.type } + listOf(ctor.returnType))
 			val typeArgs = liftedTypeArguments(freeTps)
@@ -574,10 +567,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val argTypes = ps.map { birType(it.type) }
 				val liftedRet = birType(ctor.returnType)
 				val newE = BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = argTypes, args = arguments)
-				liftedFunction(lname, freeTps, parameters, liftedRet, listOf(BirReturn(newE)))
+				liftedFunction(lift, freeTps, parameters, liftedRet, listOf(BirReturn(newE)))
 			}
 			liftedMethods.add(declaration)
-			return liftedDelegate(lname, TypeNode.Fn(false, retT, ps.map { birTypeDeleg(it.type) }), typeArgs)
+			return liftedDelegate(lift, TypeNode.Fn(false, retT, ps.map { birTypeDeleg(it.type) }), typeArgs)
 		}
 		// A reference's use-site function type closes the constructor owner's type parameters.
 		// Keep that application distinct from the selected constructor's open declaration signature.
@@ -585,27 +578,49 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
 			val result = ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
 			val function = birType(node.type) as? TypeNode.Fn
+			val outerIndex = if (klass.isInner) ctor.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver } else -1
+			val outer = node.arguments.getOrNull(outerIndex)
 			if (result == null || result.classifierOrNull?.owner !== klass || function == null
 				|| birType(result.makeNotNull()) !is TypeNode.Fqn
-				|| function.recv != null || function.params.size != ps.size || node.arguments.any { it != null })
+				|| function.recv != null || function.params.size != ps.size || (klass.isInner && outer == null)
+				|| node.arguments.withIndex().any { (index, value) -> value != null && index != outerIndex })
 				return unsupported(node, "this external constructor reference",
 					"the caller's constructed owner or parameter frame could not be resolved")
-			val lname = freshLiftedMethodName("ctorref")
-			val freeTps = freeTypeParams(listOf(node.type))
-			val typeArgs = liftedTypeArguments(freeTps)
-			val openSignature = inMemberDeclarationFrame(ctor) { ps.map { birType(it.type) } }
+			val openSignature = inMemberDeclarationFrame(ctor) {
+				listOfNotNull(ctor.parameters.getOrNull(outerIndex)?.let { birType(it.type) }) + ps.map { birType(it.type) }
+			}
 			val identity = declarationIdForPhysicalAllocation(ctor)
 			val nativeKey = nativeConstructorKey(ctor)
+			val freeTps = freeTypeParams(listOf(node.type))
+			val typeArgs = liftedTypeArguments(freeTps)
+			val delegateType = function.copy(reflective = null)
+			if (outer != null) {
+				val slot = constructedInnerOuterSlot(klass, result)
+					?: return unsupported(node, "this external inner constructor reference", "the enclosing type application is incomplete")
+				// Bind the selected outer value once, in the enclosing frame. The
+				// closure supplies it to the constructor but not to delegate Invoke.
+				val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
+				val capture = BirCaptureDescriptor("__ctorOuter", slot)
+				val read = BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = BirThis(), name = capture.name, sty = slot)
+				val args = listOf(read) + ps.map { BirLocal(it.name.asString()) }
+				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = listOf(slot) + function.params, args = args,
+					memberSignature = openSignature, constructorDeclarationId = identity, constructorNativeKey = nativeKey)
+				val invokeParams = ps.zip(function.params).map { (parameter, type) -> BirLambdaParameter(parameter.name.asString(), type) }
+				val declaration = BirClosureDefinition(cname, listOf(capture), invokeParams, function.ret, listOf(BirReturn(newE)),
+					typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
+				return BirNewClosure(TypeNode.Fqn(cname), listOf(expr(outer)), "invoke", delegateType, declaration, typeArgs = typeArgs)
+			}
+			val lift = allocateLiftedCallable("ctorref")
 			val declaration = withLiftedMethodFrame(freeTps) {
 				val lifted = birType(node.type) as TypeNode.Fn
 				val parameters = ps.zip(lifted.params).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
 				val arguments = ps.map { BirLocal(it.name.asString()) }
 				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = lifted.params, args = arguments,
 					memberSignature = openSignature, constructorDeclarationId = identity, constructorNativeKey = nativeKey)
-				liftedFunction(lname, freeTps, parameters, lifted.ret, listOf(BirReturn(newE)))
+				liftedFunction(lift, freeTps, parameters, lifted.ret, listOf(BirReturn(newE)))
 			}
 			liftedMethods.add(declaration)
-			return liftedDelegate(lname, function.copy(reflective = null), typeArgs)
+			return liftedDelegate(lift, delegateType, typeArgs)
 		}
 		return unsupported(node, "this constructor reference", "the constructor's class could not be resolved")
 	}
@@ -681,7 +696,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		if (regs.size != resolvedFuncType.params.size)
 			return unsupported(node, "this static function reference",
 				"its use-site function arity does not match the resolved declaration")
-		val lname = freshLiftedMethodName("mref")
+		val lift = allocateLiftedCallable("mref")
 		val anySlot = true.takeIf { isAnySlotMethod(fn) }
 		val freeTps = freeTypeParams(listOf(node.type))
 		val adapterTypeArgs = liftedTypeArguments(freeTps)
@@ -705,10 +720,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				args = arguments, anySlot = anySlot, declarationId = memberDeclarationIdentity)
 				.copy(externalMember = externalMember)
 			val body = if (fn.returnType.isUnit()) BirExpressionStatement(callE) else BirReturn(callE)
-			liftedFunction(lname, freeTps, parameters, liftedFuncType.ret, listOf(body), semanticOwner)
+			liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body), semanticOwner)
 		}
 		liftedMethods.add(declaration)
-		return liftedDelegate(lname, resolvedFuncType, adapterTypeArgs, adapterOwner)
+		return liftedDelegate(lift, resolvedFuncType, adapterTypeArgs, adapterOwner)
 	}
 	if (dispatchIdx < 0 && !hasExt) {
 		val targetName = fn.name.asString()
@@ -730,7 +745,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			if (valueParams.size != refFuncType.params.size)
 				return unsupported(node, "this top-level function reference",
 					"its use-site function arity does not match the resolved declaration")
-			val lname = freshLiftedMethodName("fnref")
+			val lift = allocateLiftedCallable("fnref")
 			val freeTps = freeTypeParams(listOf(node.type))
 			val adapterTypeArgs = liftedTypeArguments(freeTps)
 			val declaration = withLiftedMethodFrame(freeTps) {
@@ -745,10 +760,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 					typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret,
 					calleeOwner = calleeOwnerType(fn), companionReceiver = companionReceiver, declarationId = declarationIdentity)
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
-				liftedFunction(lname, freeTps, parameters, liftedFuncType.ret, listOf(body))
+				liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))
 			}
 			liftedMethods.add(declaration)
-			return liftedDelegate(lname, refFuncType, adapterTypeArgs)
+			return liftedDelegate(lift, refFuncType, adapterTypeArgs)
 		}
 		return BirNewDelegate(targetName, refFuncType, sig = overloadSignature(fn), calleeOwner = calleeOwnerType(fn),
 			companionReceiver = companionReceiver, declarationId = declarationIdentity)
@@ -787,7 +802,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		if (fnType.params.isEmpty())
 			return unsupported(node, "this extension-function reference",
 				"the reference's inferred type carries no receiver parameter")
-		val lname = freshLiftedMethodName("mref")
+		val lift = allocateLiftedCallable("mref")
 		// freeTypeParams over node.type's SUBSTITUTED args (not the declared fn params — same call-site-type trap):
 		// picks up only genuine ENCLOSING-context type vars (a `fun <E> …` scope), never the ext fn's OWN T (already
 		// substituted away in node.type). The lifted static must be generic over those enclosing vars.
@@ -810,10 +825,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val retVoid = retT == TypeNode.Fqn("kotlin.Unit") // the SUBSTITUTED return (fn's own T may resolve to Unit)
 			val callE = extensionReferenceCall(node, fn, retT, callArgs)
 			val body = if (retVoid) BirExpressionStatement(callE) else BirReturn(callE)
-			liftedFunction(lname, freeTps, parameters, retT, listOf(body))
+			liftedFunction(lift, freeTps, parameters, retT, listOf(body))
 		}
 		liftedMethods.add(declaration)
-		return liftedDelegate(lname, fnType, typeArgs)
+		return liftedDelegate(lift, fnType, typeArgs)
 	}
 	// `obj::method` captures its eagerly evaluated receiver in a compiler-owned closure. If this reference later
 	// enters an open nullable function slot, bir2cir can move the generated `invoke` slots with the delegate without
@@ -835,7 +850,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				?: return unsupported(node, "this companion function reference",
 					"its companion owner is not a class")
 			val adapterReceiver = companionValueType(companionOwner, ownerClass)
-			val lname = freshLiftedMethodName("fnref")
+			val lift = allocateLiftedCallable("fnref")
 			val freeTps = freeTypeParams(listOf(node.type))
 			val adapterTypeArgs = liftedTypeArguments(freeTps)
 			val declaration = withLiftedMethodFrame(freeTps) {
@@ -855,10 +870,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 					externalMember = externalMember)
 				val call = memberVisibilityStamped(fn, rawCall)
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
-				liftedFunction(lname, freeTps, parameters, liftedFuncType.ret, listOf(body))
+				liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))
 			}
 			liftedMethods.add(declaration)
-			val delegate = liftedDelegate(lname, resolvedFuncType, adapterTypeArgs)
+			val delegate = liftedDelegate(lift, resolvedFuncType, adapterTypeArgs)
 			// A direct `Companion::member` receiver is already the pure singleton-value fact. Keep the delegate at the
 			// expression root so a surrounding open function slot can align its physical signature.
 			if (boundRecv is IrGetObjectValue) return delegate
@@ -935,7 +950,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	if (dispatchIdx >= 0 && boundRecv == null && !hasExt && ownerClass != null && !isExternalNetType(ownerClass)) {
 		val effectiveIdentity = memberDeclarationIdentity
 		val ps = fn.parameters.filter { it.kind == IrParameterKind.Regular }
-		val lname = freshLiftedMethodName("mref")
+		val lift = allocateLiftedCallable("mref")
 		// The forwarder's generic vector belongs to the FIR-resolved callable-reference TYPE. The target declaration's
 		// receiver owns a different `T` even when the use site substituted it with an enclosing parameter.
 		val freeTps = freeTypeParams(listOf(node.type))
@@ -971,16 +986,16 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				anySlot = true.takeIf { isAnySlotMethod(fn) }, declarationId = effectiveIdentity, externalMember = externalMember)
 			val retT = liftedFnType.ret
 			val body = if (fn.returnType.isUnit()) BirExpressionStatement(callE) else BirReturn(callE)
-			liftedFunction(lname, freeTps, parameters, retT, listOf(body))
+			liftedFunction(lift, freeTps, parameters, retT, listOf(body))
 		}
 		liftedMethods.add(declaration)
-		return liftedDelegate(lname, resolvedFuncType, typeArgs)
+		return liftedDelegate(lift, resolvedFuncType, typeArgs)
 	}
 	// External unbound members do not enter the Kotlin-owner branch above. Their forwarder retains the
 	// frontend-selected constructed owner and signature, just like an ordinary projected instance call.
 	if (dispatchIdx >= 0 && boundRecv == null && !hasExt && ownerClass != null && clrName(ownerClass) != null) {
 		val regs = regularParams(fn)
-		val lname = freshLiftedMethodName("mref")
+		val lift = allocateLiftedCallable("mref")
 		val freeTps = freeTypeParams(listOf(node.type))
 		val typeArgs = liftedTypeArguments(freeTps)
 		val declaration = withLiftedMethodFrame(freeTps) {
@@ -1005,10 +1020,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				anySlot = true.takeIf { isAnySlotMethod(fn) }, clrFlagsOperation = flagsOperation, externalMember = externalMember,
 				declarationId = memberDeclarationIdentity.takeUnless { selfT.containsStarProjection() })
 			val body = if (fn.returnType.isUnit()) BirExpressionStatement(call) else BirReturn(call)
-			liftedFunction(lname, freeTps, parameters, liftedFuncType.ret, listOf(body))
+			liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))
 		}
 		liftedMethods.add(declaration)
-		return liftedDelegate(lname, resolvedFuncType, typeArgs)
+		return liftedDelegate(lift, resolvedFuncType, typeArgs)
 	}
 	return unsupported(node, "a method reference to a .NET method (`::${fn.name}`)",
 		"wrap the call in a lambda instead, e.g. `{ a -> x.${fn.name}(a) }`")
@@ -1307,7 +1322,7 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
 	// No captured receiver (`Type::member` fully unbound) -> a lifted static delegate; the leading receiver param(s) ride
 	// as the forwarder's own params (referenced by name in the body).
 	if (boundCaps.isEmpty()) {
-		val lname = freshLiftedMethodName("mref")
+		val lift = allocateLiftedCallable("mref")
 		val declaration = withLiftedMethodFrame(freeTps) {
 			val liftedFnType = (birType(node.type) as? TypeNode.Fn) ?: funcTypeOf(fn)
 			val liftedParams = invokeDecls.zip(liftedFnType.params).map { (parameter, type) ->
@@ -1316,10 +1331,10 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
 			val body = withFreshLambdaLocalFunctionIds(fn) {
 				sourceBodyStatements(fn.body)
 			}
-			liftedFunction(lname, freeTps, liftedParams, liftedFnType.ret, body)
+			liftedFunction(lift, freeTps, liftedParams, liftedFnType.ret, body)
 		}
 		liftedMethods.add(declaration)
-		return liftedDelegate(lname, fnType, typeArgs)
+		return liftedDelegate(lift, fnType, typeArgs)
 	}
 	// Bound receiver(s) -> a capture-class closure (mirrors `lambda()`'s capturing branch); the bound value(s) are the
 	// capture exprs, and the adapter body's receiver-param reads rewrite to the capture fields via `captureSubst`.

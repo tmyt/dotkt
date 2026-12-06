@@ -85,6 +85,15 @@ class SelectionOuter<T>(val seed: T) {
     }
 }
 
+open class SelectionReferenceOuter<T>(val seed: T) {
+    inner class Child(val marker: Int) {
+        fun read(): Pair<T, Int> = seed to marker
+    }
+    inner class GenericChild<U>(val value: U) {
+        fun read(): Pair<T, U> = seed to value
+    }
+}
+
 fun <T> checkGenericSelection(input: T) {
     check(SelectedConstructor<T>(value = input).chosen == 1)
     check(SelectedConstructor<T>(marker = 11).chosen == 2)

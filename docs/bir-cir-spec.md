@@ -268,13 +268,14 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
 - A decoded `[KotlinInline]` content is the current payload object
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
-  `lifted` is the transitive closure of raw, compiler-generated file-class method declarations reached by
-  `newDelegate` edges from `body`; every entry MUST carry `generated:true`, `static:true`, `params`, `ret`,
-  and `body`. `fileClass` is the declaration identity those carried delegate edges originally target.
+  `lifted` is the transitive closure of executable-body lifts (`payloadLift:true`) reached by selected,
+  producer-local delegate or static call edges from `body`. Every entry carries its declaration ID,
+  `generated:true`, `static:true`, `params`, `ret`, and `body`. A separately owned compiler-generated
+  assembly method is not an executable-body lift, regardless of visibility or spelling.
   At a cross-module splice, bir2cir re-hoists the complete `lifted` set into the consuming file class under
   fresh names and rewrites the delegate edges before normal lowering. Same-module splices use the original
-  declarations. The payload is closed structurally from `generated:true`; generated-name spelling is not an
-  ownership signal. Readers consume the current `v:1` shape directly; compiler artifacts with another shape are outside
+  declarations. Carried edges keep their selected ID, method name and owner in step when relocated.
+  Readers consume the current `v:1` shape directly; compiler artifacts with another shape are outside
   the supported input set, with no compatibility translation or dedicated rebuild guidance.
 
 ## 1. Type — the universal type representation (FULL structured, no exceptions)
@@ -1048,7 +1049,11 @@ globally from the package and signature alone. The SDK and command-line
 driver supply the output's identity as the source domain. The stdlib's
 frontend KLIB, reference assembly and runtime assembly share one domain.
 An imported callable retains its producer's ID; default expressions,
-inline payloads and their contained IDs are not rebased to the caller.
+inline payloads and their external uses are not rebased to the caller.
+Newly lifted callables use the emitter's same logical module domain plus
+their source file coordinate and a file-local allocation ordinal, hashed
+independently of their generated CLR name. The declaration and its delegate
+operand share the same allocated ID.
 A direct `kotc` invocation that supplies BIR for an independently linkable
 assembly sets the process environment variable `DOTKT_DECLARATION_MODULE`
 to its target name.
