@@ -105,8 +105,11 @@ sealed partial class InlineExpansion
 
     internal static bool IsUnit(TypeNode type) => type == null || type is TypeNode.Fqn { Name: "kotlin.Unit" or "void" };
     internal static BirConstant UnitConst() => new() { Type = new TypeNode.Fqn("kotlin.Unit"), Value = new BirLiteral.NullLiteral() };
-    internal bool IsAppLocalDelegate(BirNewDelegate target) => target.Method.HasValue
-        && (Pass.AppLocalMethods.Contains(target.Method.Value) || Pass.PendingHelpers.Any(method => method.Name.OrDefault() == target.Method.Value));
+    internal bool IsAppLocalDelegate(BirNewDelegate target) => target.DeclarationId.OrDefault() is string id
+        && !target.MemberRef.HasValue
+        && target.CalleeOwner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: not null }
+        && target.CalleeOwner.OrDefault() is not TypeNode.Fqn { ProducerRelative: true }
+        && (Pass.AppLocalMethodIds.Contains(id) || Pass.PendingHelpers.Any(method => method.DeclarationId.OrDefault() == id));
     internal static bool HasNode(BirGraphValue source, params string[] kinds)
     {
         if (source == null) return false;

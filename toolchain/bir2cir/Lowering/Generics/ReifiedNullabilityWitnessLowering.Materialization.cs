@@ -42,6 +42,9 @@ static partial class ReifiedNullabilityWitnessLowering
         };
         if (source.TypeParams.OrEmpty().Length != 0)
         {
+            // Nested constructions still name the generated method's frame. Give their payloads
+            // their own frames before moving those construction edges to the witness class.
+            source = (BirClosureDefinition)TypedExecutableFrames.Prebind(source);
             source = (BirClosureDefinition)TypedExecutableFrames.Rebind(source,
                 Enumerable.Range(0, source.TypeParams.Value.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray());
             source._syntheticFrameBound = true;

@@ -1892,7 +1892,8 @@ data class BirFunctionDeclaration(
     val eventProperty: Boolean? = null,
     val fakeOverride: Boolean? = null,
     val inheritedImplementation: BirInheritedImplementation? = null,
-    val syntheticTypeArgs: List<TypeNode>? = null
+    val syntheticTypeArgs: List<TypeNode>? = null,
+    val payloadLift: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -2056,6 +2057,10 @@ data class BirFunctionDeclaration(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        payloadLift?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"payloadLift\":")
+            output.append(value)
         }
         output.append('}')
     }

@@ -940,23 +940,34 @@ static class ReferenceMetadataReader
         if (!pe.HasMetadata) return;
         var reader = pe.GetMetadataReader();
         if (!new MetadataAttributes(reader).IsDotKtAssembly) return;
-        var provider = new MethodImplOwnerTypeProvider();
+        var assembly = reader.GetString(reader.GetAssemblyDefinition().Name);
+        var moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         foreach (var typeHandle in reader.TypeDefinitions)
         {
             var type = reader.GetTypeDefinition(typeHandle);
-            var bodyOwner = MetadataDefinitionName(reader, typeHandle);
             foreach (var implementationHandle in type.GetMethodImplementations())
             {
                 var implementation = reader.GetMethodImplementation(implementationHandle);
                 if (implementation.MethodBody.Kind != HandleKind.MethodDefinition) continue;
-                if (!TryMethodImplDeclaration(reader, provider, implementation.MethodDeclaration,
-                        out var declarationOwner, out var declarationMember))
+                if (!TryMethodImplMember(reader, implementation.MethodDeclaration, out var parent, out var declarationMember))
                     continue;
+                if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
+                        new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
+                    throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
+                var declarationSignature = implementation.MethodDeclaration.Kind == HandleKind.MethodDefinition
+                    ? reader.GetMethodDefinition((MethodDefinitionHandle)implementation.MethodDeclaration).Signature
+                    : reader.GetMemberReference((MemberReferenceHandle)implementation.MethodDeclaration).Signature;
+                // Only generic declarations need their constraint vector read
+                // back. The recorded reference, not the bridge body, states it.
+                var declarationKey = reader.GetBlobReader(declarationSignature).ReadSignatureHeader().IsGeneric
+                    ? RawSignatureTypeProvider<object>.MethodKey(reader, implementation.MethodDeclaration,
+                        NominalMetadataOwner(reader, parent))
+                    : null;
                 metadata.MethodImplBindings.Add(new MethodImplBinding(
-                    bodyOwner,
-                    MetadataTokens.GetToken(implementation.MethodBody),
+                    new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
                     declarationOwner,
-                    declarationMember));
+                    declarationMember,
+                    declarationKey));
             }
         }
     }
@@ -965,9 +976,16 @@ static class ReferenceMetadataReader
         EntityHandle declaration, EntityHandle body)
     {
         internal string Member => member;
+        internal int DeclarationMethodDef => declaration.Kind == HandleKind.MethodDefinition ? MetadataTokens.GetToken(declaration) : 0;
         internal int BodyMethodDef => body.Kind == HandleKind.MethodDefinition ? MetadataTokens.GetToken(body) : 0;
         internal (string Scope, string Name) NominalOwner => NominalMetadataOwner(reader, parent);
         internal TypeNode.Fqn Owner => NativeSignatureReader.Type(reader, parent) as TypeNode.Fqn;
+        internal NativeSignatureReader.ScopedType ScopedOwner(NativeSignatureReader.ScopedType[] arguments,
+            Func<string, string, Type> nominal, Func<string, Type> core) =>
+            NativeSignatureReader.TypeWithIdentity(reader, parent, arguments, nominal, core);
+        internal MethodSignature<NativeSignatureReader.ScopedType> ScopedSignature(
+            Func<string, string, Type> nominal, Func<string, Type> core) =>
+            NativeSignatureReader.DeclarationWithIdentity(reader, declaration, [], nominal, core);
         MethodSignature<TypeNode>? signature;
         internal MethodSignature<TypeNode> Signature => signature ??= NativeSignatureReader.Declaration(reader, declaration);
         internal bool ConcreteDefaultBody => body.Kind == HandleKind.MethodDefinition
@@ -1021,95 +1039,6 @@ static class ReferenceMetadataReader
                 return false;
         }
         return true;
-    }
-
-    static bool TryMethodImplDeclaration(MetadataReader reader, MethodImplOwnerTypeProvider provider,
-        EntityHandle declaration, out TypeNode.Fqn owner, out string member)
-    {
-        owner = null;
-        if (!TryMethodImplMember(reader, declaration, out var parent, out member)) return false;
-        TypeNode decoded = parent.Kind switch
-        {
-            HandleKind.TypeDefinition => provider.GetTypeFromDefinition(
-                reader, (TypeDefinitionHandle)parent, (byte)SignatureTypeKind.Class),
-            HandleKind.TypeReference => provider.GetTypeFromReference(
-                reader, (TypeReferenceHandle)parent, (byte)SignatureTypeKind.Class),
-            HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)parent)
-                .DecodeSignature(provider, default(MethodImplGenericContext)),
-            _ => null,
-        };
-        owner = decoded as TypeNode.Fqn;
-        return owner != null && !string.IsNullOrEmpty(member);
-    }
-
-    static string MetadataDefinitionName(MetadataReader reader, TypeDefinitionHandle handle)
-    {
-        var definition = reader.GetTypeDefinition(handle);
-        var simple = StripGenericArity(reader.GetString(definition.Name));
-        var parent = definition.GetDeclaringType();
-        if (!parent.IsNil) return MetadataDefinitionName(reader, parent) + "." + simple;
-        var ns = reader.GetString(definition.Namespace);
-        return string.IsNullOrEmpty(ns) ? simple : ns + "." + simple;
-    }
-
-    readonly record struct MethodImplGenericContext;
-
-    sealed class MethodImplOwnerTypeProvider : ISignatureTypeProvider<TypeNode, MethodImplGenericContext>
-    {
-        public TypeNode GetArrayType(TypeNode elementType, ArrayShape shape) => new TypeNode.Array(elementType);
-        public TypeNode GetByReferenceType(TypeNode elementType) => new TypeNode.ByRef(elementType);
-        public TypeNode GetFunctionPointerType(MethodSignature<TypeNode> signature) =>
-            new TypeNode.FnPtr(signature.Header.RawValue, signature.GenericParameterCount,
-                signature.RequiredParameterCount, signature.ReturnType, signature.ParameterTypes.ToArray());
-        public TypeNode GetGenericInstantiation(TypeNode genericType, ImmutableArray<TypeNode> typeArguments) =>
-            genericType is TypeNode.Fqn f ? new TypeNode.Fqn(f.Name, typeArguments.ToArray()) : genericType;
-        public TypeNode GetGenericMethodParameter(MethodImplGenericContext genericContext, int index) =>
-            new TypeNode.Tv("method", index);
-        public TypeNode GetGenericTypeParameter(MethodImplGenericContext genericContext, int index) =>
-            new TypeNode.Tv("type", index);
-        public TypeNode GetModifiedType(TypeNode modifier, TypeNode unmodifiedType, bool isRequired) => unmodifiedType;
-        public TypeNode GetPinnedType(TypeNode elementType) => elementType;
-        public TypeNode GetPointerType(TypeNode elementType) => new TypeNode.Ptr(elementType);
-        public TypeNode GetPrimitiveType(PrimitiveTypeCode typeCode) => new TypeNode.Fqn(typeCode switch
-        {
-            PrimitiveTypeCode.Boolean => "System.Boolean",
-            PrimitiveTypeCode.Byte => "System.Byte",
-            PrimitiveTypeCode.SByte => "System.SByte",
-            PrimitiveTypeCode.Int16 => "System.Int16",
-            PrimitiveTypeCode.UInt16 => "System.UInt16",
-            PrimitiveTypeCode.Int32 => "System.Int32",
-            PrimitiveTypeCode.UInt32 => "System.UInt32",
-            PrimitiveTypeCode.Int64 => "System.Int64",
-            PrimitiveTypeCode.UInt64 => "System.UInt64",
-            PrimitiveTypeCode.Single => "System.Single",
-            PrimitiveTypeCode.Double => "System.Double",
-            PrimitiveTypeCode.Char => "System.Char",
-            PrimitiveTypeCode.String => "System.String",
-            PrimitiveTypeCode.Object => "System.Object",
-            PrimitiveTypeCode.IntPtr => "System.IntPtr",
-            PrimitiveTypeCode.UIntPtr => "System.UIntPtr",
-            PrimitiveTypeCode.Void => "System.Void",
-            PrimitiveTypeCode.TypedReference => "System.TypedReference",
-            _ => throw new InvalidDataException($"unsupported primitive in MethodImpl owner: {typeCode}"),
-        });
-        public TypeNode GetSZArrayType(TypeNode elementType) => new TypeNode.Array(elementType);
-        public TypeNode GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) =>
-            new TypeNode.Fqn(MetadataDefinitionName(reader, handle));
-        public TypeNode GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) =>
-            new TypeNode.Fqn(MetadataReferenceName(reader, handle));
-        public TypeNode GetTypeFromSpecification(MetadataReader reader, MethodImplGenericContext genericContext,
-            TypeSpecificationHandle handle, byte rawTypeKind) =>
-            reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
-
-        static string MetadataReferenceName(MetadataReader reader, TypeReferenceHandle handle)
-        {
-            var reference = reader.GetTypeReference(handle);
-            var simple = StripGenericArity(reader.GetString(reference.Name));
-            if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
-                return MetadataReferenceName(reader, (TypeReferenceHandle)reference.ResolutionScope) + "." + simple;
-            var ns = reader.GetString(reference.Namespace);
-            return string.IsNullOrEmpty(ns) ? simple : ns + "." + simple;
-        }
     }
 
     sealed record AssemblyProvenance(bool DotKtEmitted);

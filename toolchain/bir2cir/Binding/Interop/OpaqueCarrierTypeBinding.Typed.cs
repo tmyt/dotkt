@@ -22,6 +22,13 @@ static partial class OpaqueCarrierTypeBinding
         });
         var parameters = payload is BirInlinePayload inline
             ? inline.Params.OrEmpty().ToHashSet(ReferenceEqualityComparer.Instance) : null;
+        var lifted = payload switch {
+            BirInlinePayload value => value.Lifted.OrEmpty(),
+            BirDefaultCarrier value => value.Lifted.OrEmpty(),
+            _ => Array.Empty<BirFunctionDeclaration>(),
+        };
+        var liftIds = lifted.Where(method => method.DeclarationId.HasValue).Select(method => method.DeclarationId.Value)
+            .ToHashSet(StringComparer.Ordinal);
         TypeNode.Fqn Bind(TypeNode.Fqn classifier) =>
             classifier.DeclarationAssembly == null && classifier.ProducerRelative == null && !carried.Contains(classifier.Name)
             && physicalBySemantic.TryGetValue(classifier.Name, out var physical)
@@ -40,6 +47,11 @@ static partial class OpaqueCarrierTypeBinding
 
         void Walk(BirGraphValue node)
         {
+            if (node is BirDefaultCarrier && !ReferenceEquals(node, payload))
+            {
+                BindExecutablePayload(node, physicalBySemantic, carried);
+                return;
+            }
             if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
             {
                 DefaultBirCarrier.Rewrite(attribute, expression => {
@@ -48,7 +60,13 @@ static partial class OpaqueCarrierTypeBinding
                 });
                 return;
             }
-            node.RewriteTypeFieldsInPlace(Rewrite);
+            // A selected declaration carried along with this body is relocated at the
+            // consumer. Its original semantic owner is not a reference to the producer.
+            if (LexicalDeclarationIds.LocalLiftTarget(node) is string id && liftIds.Contains(id))
+                node.RewriteOwnTypeFieldsInPlace((field, _, type) => type is TypeNode.Fqn local
+                    && (field == "calleeOwner" || node is BirCallStatic && field is ("owner" or "ownerType"))
+                    ? local with { Args = local.Args?.Select(Rewrite).ToArray() } : Rewrite(type));
+            else node.RewriteTypeFieldsInPlace(Rewrite);
             node.VisitChildren(child => {
                 // The root parameter Type is a source overload key. Neither the
                 // storage type nor an omitted argument's body uses that key.

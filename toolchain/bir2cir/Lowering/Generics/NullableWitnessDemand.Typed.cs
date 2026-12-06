@@ -91,16 +91,17 @@ sealed partial class NullableWitnessDemand
     {
         var referencedTargets = new HashSet<string>(StringComparer.Ordinal);
         file.Visit(node => {
-            if (node is BirNewDelegate { Method.HasValue: true } target) referencedTargets.Add(target.Method.Value);
+            if (node is BirNewDelegate target && SelectedLocalStaticCallable.Id(target) is { } id)
+                referencedTargets.Add(id);
         });
         var types = new Dictionary<string, (BirGraphValue Node, int Arity)>(StringComparer.Ordinal);
         var targets = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
         foreach (var owner in TypedOwners(file))
         {
             foreach (var method in TypedMethods(owner))
-                if (method.Generated.OrDefault() && method.Name.HasValue && referencedTargets.Contains(method.Name.Value)
-                    && !targets.TryAdd(method.Name.Value, method) && !ReferenceEquals(targets[method.Name.Value], method))
-                    throw new InvalidOperationException($"bir2cir: ambiguous generated delegate target '{method.Name.Value}'");
+                if (method.Generated.OrDefault() && method.Static.OrDefault() && method.DeclarationId.OrDefault() is { } id
+                    && referencedTargets.Contains(id) && !targets.TryAdd(id, method) && !ReferenceEquals(targets[id], method))
+                    throw new InvalidOperationException($"bir2cir: duplicate generated delegate declaration '{id}'");
             var fact = owner switch {
                 BirClassDefinition type => (type.Generated.OrDefault(), type.Name.OrDefault(), type.TypeParams.OrEmpty().Length),
                 BirInterfaceDefinition type => (type.Generated.OrDefault(), type.Name.OrDefault(), type.TypeParams.OrEmpty().Length),
@@ -126,13 +127,13 @@ sealed partial class NullableWitnessDemand
                         throw new InvalidOperationException($"bir2cir: generated type '{name}' demands generic position {index}, but its generic arity is {type.Arity}");
                     if (typeDemands[name].Add(index)) changed = true;
                 }
-            foreach (var (name, target) in targets)
+            foreach (var (id, target) in targets)
                 foreach (var index in AnalyzeTyped(target, new[] { frame }).Where(variable => variable.Scope == "method")
                     .Select(variable => variable.Index).Distinct())
                 {
                     if (index < 0 || index >= target.TypeParams.OrEmpty().Length)
-                        throw new InvalidOperationException($"bir2cir: generated delegate target '{name}' demands generic position {index}, but its generic arity is {target.TypeParams.OrEmpty().Length}");
-                    if (targetDemands[name].Add(index)) changed = true;
+                        throw new InvalidOperationException($"bir2cir: generated delegate target '{id}' demands generic position {index}, but its generic arity is {target.TypeParams.OrEmpty().Length}");
+                    if (targetDemands[id].Add(index)) changed = true;
                 }
         } while (changed);
         return new(Freeze(typeDemands), Freeze(targetDemands));
@@ -186,9 +187,10 @@ sealed partial class NullableWitnessDemand
                     lambda.VisitChildren(child => { if (!bodyChildren.Contains(child) && !parameters.Contains(child)) Walk(child); });
                     Frame(body, lambda.TypeArgs.OrEmpty(), lambda._suspendDeclarationTypeArgs.OrDefault(), "suspend lambda", lambda.TypeFrame.OrDefault() == "dense");
                     return;
-                case BirNewDelegate { Method.HasValue: true } target:
+                case BirNewDelegate target:
                     target.VisitChildren(Walk);
-                    Map(GeneratedDemand(target.Method.Value, true), target.TypeArgs.OrEmpty(), $"generated delegate '{target.Method.Value}'");
+                    if (SelectedLocalStaticCallable.Id(target) is { } id)
+                        Map(GeneratedDemand(id, true), target.TypeArgs.OrEmpty(), $"generated delegate '{id}'");
                     return;
                 case BirNew { Type.Value: TypeNode.Fqn constructed } construction:
                     construction.VisitChildren(Walk);

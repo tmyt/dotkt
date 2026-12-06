@@ -173,6 +173,14 @@ static partial class KotlinOverrideSlotBridge
         return result;
     }
 
+    static Func<TypeNode.Fqn, bool> InheritedOwnerMatcher(TypeNode.Fqn selected, ReferenceMetadataIndex refs)
+    {
+        if (selected.DeclarationAssembly == null) return reached => reached.Name == selected.Name;
+        var definition = refs?.CallerDefinition(selected);
+        return reached => definition != null && reached.DeclarationAssembly != null
+            && refs.CallerDefinition(reached) == definition;
+    }
+
     // The actual source and physical readers share this one selected-declaration algorithm.
     static List<SelectedInheritedSourceMethod> SelectInheritedMethods(OverrideOwner cls,
         IReadOnlyDictionary<string, Def> definitions, OverrideViews views, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
@@ -191,7 +199,8 @@ static partial class KotlinOverrideSlotBridge
             if (factParams.Any(type => type == null)) continue;
             var arity = fact.ImplementationArity;
             var accessor = fact.Header.PropertyAccessor.OrDefault();
-            foreach (var (spec, _) in bases.Where(edge => edge.spec.Name == implementationOwner.Name)
+            var selectedOwner = InheritedOwnerMatcher(implementationOwner, refs);
+            foreach (var (spec, _) in bases.Where(edge => selectedOwner(edge.spec))
                 .GroupBy(edge => SupertypeGraph.TypeKey(edge.spec)).Select(group => group.First()))
             {
                 var args = spec.Args ?? [];
