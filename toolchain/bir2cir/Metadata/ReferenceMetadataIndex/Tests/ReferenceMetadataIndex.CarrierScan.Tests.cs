@@ -419,11 +419,15 @@ sealed partial class ReferenceMetadataIndex
             if (lowerNative is not TypeNode.Fqn { Name: peer, Assembly: "MarkedNative" }
                 || lowerList is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: peer, Assembly: "SelectedKotlin" }] })
                 throw new InvalidOperationException("Reflection reinterpreted a selected TypeDef using another assembly's Kotlin declaration");
+            // The fixture publishes TypeDef provenance; supply the stdlib's binding
+            // separately so this check isolates where that existing alias is applied.
+            index._ownerAlias["kotlin.Boolean"] = "System.Boolean";
             var semanticBoolean = index.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
             var referenceDelegate = index.ResolveRefType("System.Func`1").MakeGenericType(semanticBoolean);
-            if (ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true) is not
-                TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }] })
-                throw new InvalidOperationException("A native head concealed a selected semantic reference-twin argument");
+            var loweredDelegate = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true);
+            var direct = ClrDeclarationMatching.RefTypeOf(index, null, semanticBoolean, scoped: true);
+            if (loweredDelegate.Args is not [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }])
+                throw new InvalidOperationException($"A native head concealed a selected semantic reference-twin argument: direct={direct}, argument={loweredDelegate.Args.Single()}");
         }
         finally { fixture.Delete(recursive: true); }
     }
