@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using static SelectedLocalStaticCallable;
 
 static partial class ClrMemberResolution
 {
@@ -21,8 +22,7 @@ static partial class ClrMemberResolution
                 || candidate.Arity != methodArguments.Length || candidate.Parameters == null
                 || candidate.Parameters.Length != wanted.Length || candidate.Parameters.Any(type => type == null)) continue;
             var selection = functionSignature ? candidate.FunctionParameters : candidate.Parameters;
-            var closed = selection.Select(type => SupertypeGraph.SubstOwnerTvs(type, ownerArguments))
-                .Select(type => SubstituteLocalDelegateMethodType(type, methodArguments)).ToArray();
+            var closed = selection.Select(type => PhysicalValueCoercion.Close(type, ownerArguments, methodArguments)).ToArray();
             // An exact identity (or the physical closure's unique invoke) is
             // already selected. Its current physical signature may have moved.
             if (identity != null || closure || LocalDelegateKeys(selection).SequenceEqual(LocalDelegateKeys(wanted))
@@ -58,25 +58,6 @@ static partial class ClrMemberResolution
                 method.TypeParams.OrEmpty().Length, parameters?.Select(parameter => parameter.Type.OrDefault()).ToArray(),
                 parameters?.Select(parameter => parameter.FunctionSignatureType.OrDefault() ?? parameter.Type.OrDefault()).ToArray());
         }).ToArray();
-
-    // The early and physical owners share this exact positional closure
-    // grammar rather than maintaining separate source/physical matchers.
-    static TypeNode SubstituteLocalDelegateMethodType(TypeNode type, TypeNode[] arguments) => type switch
-    {
-        TypeNode.Tv { Scope: "method" } variable when variable.I >= 0 && variable.I < arguments.Length => arguments[variable.I],
-        TypeNode.Nullable nullable => new TypeNode.Nullable(SubstituteLocalDelegateMethodType(nullable.Of, arguments)),
-        TypeNode.Oblivious oblivious => new TypeNode.Oblivious(SubstituteLocalDelegateMethodType(oblivious.Of, arguments)),
-        TypeNode.Fqn { Args: { } nested } named => new TypeNode.Fqn(named.Name,
-            nested.Select(argument => SubstituteLocalDelegateMethodType(argument, arguments)).ToArray()),
-        TypeNode.Array array => new TypeNode.Array(SubstituteLocalDelegateMethodType(array.Elem, arguments)),
-        TypeNode.ByRef reference => new TypeNode.ByRef(SubstituteLocalDelegateMethodType(reference.Of, arguments)),
-        TypeNode.Fn function => new TypeNode.Fn(function.Suspend,
-            SubstituteLocalDelegateMethodType(function.Ret, arguments),
-            function.Params.Select(parameter => SubstituteLocalDelegateMethodType(parameter, arguments)).ToArray(),
-            function.Recv == null ? null : SubstituteLocalDelegateMethodType(function.Recv, arguments), function.Clr,
-            function.Ctx?.Select(context => SubstituteLocalDelegateMethodType(context, arguments)).ToArray()),
-        _ => type,
-    };
 
     internal static void ResolveLocalDelegateTargetsSource(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex references)
@@ -119,16 +100,26 @@ static partial class ClrMemberResolution
     sealed record SourceLocalTargetView(TypeNode Owner, string Name, TypeNode[] Wanted, TypeNode[] MethodArguments,
         bool FunctionSignature, IBirExpression[] Arguments);
 
+    // The inventory groups current local MethodDefs by physical owner name.
+    // Establish that the use belongs to this module before consulting it.
     static SourceLocalTargetView SourceLocalTarget(BirGraphValue node) => node switch {
-        BirNewDelegate call => new(call.CalleeOwner.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
+        BirNewDelegate call when !call.MemberRef.HasValue && IsLocalOwner(call.CalleeOwner.OrDefault())
+            => new(call.CalleeOwner.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
             call.TypeArgs.OrEmpty(), false, null),
-        BirNewBoundDelegate call => new(call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
+        BirNewBoundDelegate call when !call.MemberRef.HasValue
+            && IsLocalOwner(call.CalleeOwner.OrDefault()) && IsLocalOwner(call.OwnerType.OrDefault())
+            => new(call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
             call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), false, null),
-        BirCallStatic call => new(call.CalleeOwner.OrDefault() ?? call.Owner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
+        BirCallStatic call when !call.MemberRef.HasValue && !call.ExternalMember.HasValue && !call.NativeMethodKey.HasValue
+            && IsLocalOwner(call.CalleeOwner.OrDefault()) && IsLocalOwner(call.Owner.OrDefault()) && IsLocalOwner(call.OwnerType.OrDefault())
+            => new(call.CalleeOwner.OrDefault() ?? call.Owner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
             call.FunctionCallSignature.OrDefault() ?? call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), call.FunctionCallSignature.HasValue, call.Args.OrDefault()),
-        BirCallInstance call => new(call.OwnerType.OrDefault(), call.Method.OrDefault(),
+        BirCallInstance call when !call.MemberRef.HasValue && !call.ExternalMember.HasValue && !call.NativeMethodKey.HasValue
+            && IsLocalOwner(call.OwnerType.OrDefault())
+            => new(call.OwnerType.OrDefault(), call.Method.OrDefault(),
             call.FunctionCallSignature.OrDefault() ?? call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), call.FunctionCallSignature.HasValue, call.Args.OrDefault()),
-        BirConstrainedCall call => new(call.Iface.OrDefault(), call.Method.OrDefault(),
+        BirConstrainedCall call when !call.MemberRef.HasValue && !call.NativeMethodKey.HasValue && IsLocalOwner(call.Iface.OrDefault())
+            => new(call.Iface.OrDefault(), call.Method.OrDefault(),
             call.FunctionCallSignature.OrDefault() ?? call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), call.FunctionCallSignature.HasValue, call.Args.OrDefault()),
         // Initial binding deliberately excludes newClosure; physical delegate
         // adaptation runs later, after Unit/void and native slots are final.

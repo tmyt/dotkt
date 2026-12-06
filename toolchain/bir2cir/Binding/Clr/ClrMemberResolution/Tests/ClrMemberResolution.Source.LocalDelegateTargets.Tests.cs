@@ -95,6 +95,28 @@ static partial class ClrMemberResolution
                 "target binding cloned declarations/operands or interpreted opaque metadata");
             var once = first.DeepClone(); ResolveLocalDelegateTargetsSource(new[] { first, second }, references);
             Need(first.StructurallyEquals(once), "initial local target binding is not stable on an already-open delegate signature");
+
+            var externalReference = new BirMemberReference { Assembly = "Producer" };
+            var foreign = direct with { CalleeOwner = new TypeNode.Fqn("Functions") { KotlinAssembly = "Producer" },
+                DeclarationId = "foreign-lift", Sig = new TypeNode[] { text } };
+            var relative = bound with { OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }) { ProducerRelative = true },
+                Sig = new TypeNode[] { text } };
+            var linked = foreign with { CalleeOwner = new TypeNode.Fqn("Functions"), MemberRef = externalReference };
+            var scopedStatic = byIdentity with { Owner = new TypeNode.Fqn("Functions") { Assembly = "Producer" },
+                CalleeOwner = new TypeNode.Fqn("Functions"), CalleeParams = default };
+            var nativeStatic = byIdentity with { NativeMethodKey = "native-method-key", CalleeParams = default };
+            var linkedInstance = new BirCallInstance { OwnerType = new TypeNode.Fqn("Functions"), Method = "choose",
+                DeclarationId = "int-overload", Sig = new TypeNode[] { erased }, MemberRef = externalReference };
+            var linkedConstrained = new BirConstrainedCall { Iface = new TypeNode.Fqn("Functions"), Method = "choose",
+                DeclarationId = "int-overload", Sig = new TypeNode[] { erased }, MemberRef = externalReference };
+            IBirExpression[] externalUses = [foreign, relative, linked, scopedStatic, nativeStatic, linkedInstance, linkedConstrained];
+            var externalCaller = Method("external", "external-id", unit);
+            externalCaller.Body = externalUses.Select(Evaluate).Cast<IBirStatement>().ToArray();
+            var externalRoot = new BirFileDeclaration { FileClass = "ExternalCaller", Methods = new[] { externalCaller } };
+            var beforeExternal = externalRoot.DeepClone();
+            ResolveLocalDelegateTargetsSource([first, second, externalRoot], references);
+            Need(externalRoot.StructurallyEquals(beforeExternal),
+                "a referenced or producer-relative target entered the local declaration inventory");
             Console.WriteLine("[source local delegate targets] IDs, exact frames, function identity, slots and clock: OK");
         }
     }
