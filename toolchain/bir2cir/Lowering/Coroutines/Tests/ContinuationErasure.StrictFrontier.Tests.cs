@@ -114,7 +114,7 @@ static partial class ContinuationErasure
             "physical erasure rebuilt source/proof catalogs, changed frozen signatures or widened native eligibility");
 
         var scalarAliases = new Dictionary<string, string> { ["kotlin.Any"] = "System.Object" };
-        var runtimeContext = new BirTypeLowering.PhysicalTypeContext(false, scalarAliases);
+        var runtimeContext = new BirTypeLowering.PhysicalTypeContext(null, aliases: scalarAliases);
         var shadow = (BirFileDeclaration)file.DeepClone();
         BirTypeLowering.Apply(shadow, runtimeContext);
         // A private collision projection must not register cloned occurrences

@@ -117,7 +117,7 @@ private val CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS = setOf(
 	"kotlin.clr.stackBuffer",
 )
 
-private val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
+internal val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
 	"kotlin.clr.ClrRef",
 	"kotlin.clr.ClrPointer",
 	"kotlin.clr.ClrFunctionPointer",

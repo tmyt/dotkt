@@ -19,9 +19,9 @@ static partial class BirTypeLowering
             ["kotlin.collections.List"] = "System.Collections.Generic.IReadOnlyList",
         };
         var markers = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>> { ["Marker"] = new[] { Named("First"), Named("Second") } };
-        var app = new PhysicalTypeContext(false, aliases, interfaceMarkers: markers);
-        var reference = new PhysicalTypeContext(true, aliases, interfaceMarkers: markers);
-        var shadow = new PhysicalTypeContext(false, new Dictionary<string, string>(aliases) {
+        var app = new PhysicalTypeContext(null, aliases: aliases, interfaceMarkers: markers);
+        var reference = new PhysicalTypeContext(null, true, aliases, interfaceMarkers: markers);
+        var shadow = new PhysicalTypeContext(null, aliases: new Dictionary<string, string>(aliases) {
             ["kotlin.collections.List"] = "System.Collections.Generic.IList",
         });
 

@@ -1739,7 +1739,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         throw new InvalidOperationException($"Selected type '{source.Name}' has no definition in '{source.DeclarationAssembly}'");
 
     Type FindSelectedType(TypeNode.Fqn source) => ResolveRefTypeIn(
-        source.KotlinAssembly != null ? SourceHierarchyName(source) : source.Name, source.DeclarationAssembly);
+        source.KotlinAssembly is { } scope ? KotlinMetadataName(ScopedOwnerMetadata(scope), source.Name) : source.Name,
+        source.DeclarationAssembly);
 
     internal readonly record struct SelectedTypeFacts(Type Definition, bool KotlinAbi, string ClrAlias);
     readonly Dictionary<Type, SelectedTypeFacts> _selectedTypeFacts = new();
@@ -1752,7 +1753,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             var kotlinAbi = _scopedKotlinTypeShapes.ContainsKey(
                 (definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition)));
-            facts = new(definition, kotlinAbi, kotlinAbi ? SelectedClrTypeAlias(definition) : null);
+            facts = new(definition, kotlinAbi, kotlinAbi ? SelectedKotlinType(definition).Alias : null);
             _selectedTypeFacts.Add(definition, facts);
         }
         return facts;
@@ -1815,7 +1816,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // Ordinary variant values may still use opaque storage and their declaration-owned classifier;
         // this path must not invent a closed native owner from that storage.
         if (BirTypeLowering.AliasHeadRequiresSourceIdentity(source, target)
-            && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source, target, arguments, Aliases)) return null;
+            && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source, target, arguments,
+                new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false))) return null;
         return ResolveNetType(target, arguments?.Count ?? 0);
     }
 
@@ -2932,6 +2934,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return kind == "struct" || kind == "enum";
     }
 
+    internal bool IsValueType(TypeNode.Fqn type, IReadOnlySet<string> localValueTypes) =>
+        (type is { DeclarationAssembly: null } && localValueTypes.Contains(type.Name)) || IsValueType(type);
+
     // The BYREF-LIKE oracle. True iff a concrete type FQN is a `ref struct` — a value the CLR refuses as the type of an
     // INSTANCE FIELD of a non-byref-like type, hence one that cannot be spilled into a coroutine state machine or
     // captured by a closure class. Read from the referenced metadata's `IsByRefLike` (see [IsByRefLikeType]), so a
@@ -3971,8 +3976,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Late bridge selection compares physical constraints, even while local declarations still use Kotlin
     // classifier names. Lower both sides into the same vocabulary; early semantic selection remains exact.
     internal TypeNode PhysicalConstraintType(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
-        BirTypeLowering.LowerPhysicalType(type, Aliases, IsValueType, PhysicalTypeNames,
-            typeArg: true, nullableFrames: NullableTypeFrames, selectedKotlinType: SelectedKotlinType));
+        BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(this), typeArg: true));
 
     // FULL-SIGNATURE @ClrIntrinsic lookup for the member-STRIP: is owner.name(paramKeys) a bound stub? Matches the
     // @ClrIntrinsic member whose canonicalized param types equal the emitted method's — so `StringBuilder.append(Char)`
@@ -5534,8 +5538,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : ClrDeclarationMatching.PhysicalTypeOf(this, null, type, null, scoped: true) as TypeNode.Fqn;
         if (owner.KotlinAssembly != null)
         {
-            var definition = ResolveSelectedType(owner);
-            if (!_scopedKotlinTypeShapes.TryGetValue(
+            shape = null;
+            if (FindSelectedType(owner) is not { } definition || !_scopedKotlinTypeShapes.TryGetValue(
                 (definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition)), out shape)) return false;
             shape = shape with {
                 Base = Edge(definition.BaseType),
@@ -5561,7 +5565,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // MemberCallSubstitution (which also selects/renames the target member).  Late inherited
     // binding across this boundary would leave a Kotlin name on a BCL owner.
     bool IsAliasedOwner(TypeNode.Fqn owner) => owner.Assembly == null &&
-        (owner.KotlinAssembly != null ? SelectedKotlinType(owner).Alias != null : IsAliasedOwner(owner.Name));
+        (owner.KotlinAssembly == null ? IsAliasedOwner(owner.Name)
+            : FindSelectedType(owner) is { } selected && SelectedKotlinType(selected).Alias != null);
 
     bool IsAliasedOwner(string ownerToken)
     {
@@ -6117,13 +6122,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 throw new InvalidOperationException("CLR alias lost its explicit source/physical argument correspondence");
             if (!sourceOwner.Args.SequenceEqual(new TypeNode[] { first, companion, second }))
                 throw new InvalidOperationException("CLR alias projection mutated the implementation helper frame");
-            var lowered = BirTypeLowering.LowerPhysicalType(sourceOwner, aliasIndex.Aliases,
-                _ => false, null, typeArg: false, nullableFrames: aliasIndex.NullableTypeFrames);
+            var unallocatedNames = new Dictionary<string, string>();
+            var runtimeTypes = new BirTypeLowering.PhysicalTypeContext(aliasIndex, isValue: _ => false,
+                physicalNames: unallocatedNames);
+            var referenceTypes = new BirTypeLowering.PhysicalTypeContext(aliasIndex, refBuild: true,
+                isValue: _ => false, physicalNames: unallocatedNames);
+            var lowered = BirTypeLowering.LowerPhysicalType(sourceOwner, runtimeTypes, typeArg: false);
             if (lowered is not TypeNode.Fqn { Name: "probe.Native", Args: { } loweredArguments }
                 || !loweredArguments.SequenceEqual(new TypeNode[] { first, second }))
                 throw new InvalidOperationException("CLR type projection disagrees with alias member owner projection");
-            var reference = BirTypeLowering.LowerPhysicalType(sourceOwner, aliasIndex.Aliases,
-                _ => false, null, typeArg: false, refBuild: true, nullableFrames: aliasIndex.NullableTypeFrames);
+            var reference = BirTypeLowering.LowerPhysicalType(sourceOwner, referenceTypes, typeArg: false);
             if (reference is not TypeNode.Fqn { Name: owner, Args: { } referenceArguments }
                 || !referenceArguments.SequenceEqual(sourceOwner.Args))
                 throw new InvalidOperationException("Reference type projection discarded the Kotlin implementation frame");
@@ -6131,21 +6139,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 sourceOwner, new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String")),
             });
             var annotationFlags = NullableFlags.Compute(annotationType, _ => false,
-                annotationArguments: type => BirTypeLowering.AnnotationArguments(type, aliasIndex.Aliases,
-                    _ => false, nullableFrames: aliasIndex.NullableTypeFrames));
+                annotationArguments: type => BirTypeLowering.AnnotationArguments(type, runtimeTypes));
             if (annotationFlags?.ToJsonString() != "[1,1,1,1,2]")
                 throw new InvalidOperationException("CLR alias companions shifted a following nullable annotation: " + annotationFlags);
             var referenceFlags = NullableFlags.Compute(annotationType, _ => false,
-                annotationArguments: type => BirTypeLowering.AnnotationArguments(type, aliasIndex.Aliases,
-                    _ => false, refBuild: true, nullableFrames: aliasIndex.NullableTypeFrames));
+                annotationArguments: type => BirTypeLowering.AnnotationArguments(type, referenceTypes));
             if (referenceFlags?.ToJsonString() != "[1,1,1,1,1,2]")
                 throw new InvalidOperationException("Reference annotations discarded their implementation frame");
             var nullableAlias = new TypeNode.Fqn(owner, new TypeNode[] {
                 new TypeNode.Nullable(new TypeNode.Fqn("kotlin.String")), companion, second,
             });
             var nullableAliasFlags = NullableFlags.Compute(nullableAlias, _ => false,
-                annotationArguments: type => BirTypeLowering.AnnotationArguments(type, aliasIndex.Aliases,
-                    _ => false, nullableFrames: aliasIndex.NullableTypeFrames));
+                annotationArguments: type => BirTypeLowering.AnnotationArguments(type, runtimeTypes));
             if (nullableAliasFlags?.ToJsonString() != "[1,2,1]")
                 throw new InvalidOperationException("Alias argument projection discarded a retained nullable wrapper");
             aliasIndex._ownerAlias[owner] = "System.IComparable";

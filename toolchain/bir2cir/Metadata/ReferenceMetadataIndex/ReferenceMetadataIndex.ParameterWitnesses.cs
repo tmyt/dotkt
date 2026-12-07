@@ -32,8 +32,9 @@ sealed partial class ReferenceMetadataIndex
         {
             var source = binding.KotlinParameterTypes?.ElementAtOrDefault(index);
             if (captureConstruction?.Invoke(source) is { } marker)
-                return (BirTypeLowering.LowerPhysicalType(types.Slot(marker), Aliases, IsValueType, PhysicalTypeNames,
-                    typeArg: false, selectedKotlinType: SelectedKotlinType), false);
+                return (BirTypeLowering.LowerPhysicalType(types.Slot(marker),
+                    new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false),
+                    typeArg: false), false);
             if (Core(type) is not TypeNode.Fqn actual || Core(source) is not TypeNode.Fqn logical) return (type, false);
             var carrierValue = TryExistentialPhysicalOwner(logical.Name, out var carrier)
                 && (actual.Name == carrier || actual.Name == RecordedPhysicalTypeName(carrier));
@@ -41,8 +42,9 @@ sealed partial class ReferenceMetadataIndex
             var opaqueAliasValue = actual.Name is "object" or "System.Object"
                 && AliasVarianceRepresentation.RequiresErasure(logical, this);
             if (!carrierValue && !opaqueAliasValue) return (type, false);
-            return (BirTypeLowering.LowerPhysicalType(types.Slot(source), Aliases, IsValueType, PhysicalTypeNames,
-                typeArg: false, nullableFrames: opaqueAliasValue ? frames : null, selectedKotlinType: SelectedKotlinType),
+            return (BirTypeLowering.LowerPhysicalType(types.Slot(source),
+                new BirTypeLowering.PhysicalTypeContext(this, nullableFrames: opaqueAliasValue ? frames : null, includeFrames: false),
+                typeArg: false),
                 opaqueAliasValue && !carrierValue);
         }).ToArray();
     }

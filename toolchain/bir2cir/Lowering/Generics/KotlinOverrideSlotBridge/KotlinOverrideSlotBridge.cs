@@ -114,8 +114,10 @@ static partial class KotlinOverrideSlotBridge
     static bool InheritedDefaultSignatureTypeMatches(TypeNode erasedDeclaration, TypeNode frontendFact,
         ReferenceMetadataIndex refs, ValueTypeOracle isValue, bool returnPosition) =>
         erasedDeclaration.Equals(frontendFact)
-        || BirTypeLowering.SamePhysicalSlotType(erasedDeclaration, frontendFact,
-            refs?.Aliases, isValue, refs?.PhysicalTypeNames, returnPosition, nullableFrames: refs?.NullableTypeFrames)
+        || BirTypeLowering.SamePhysicalSlotType(erasedDeclaration,
+            frontendFact,
+            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+            returnPosition: returnPosition)
         || ErasureAligned(erasedDeclaration, frontendFact);
 
 
@@ -150,8 +152,11 @@ static partial class KotlinOverrideSlotBridge
         bool returnPosition, bool referencedSlot = false, Func<TypeNode, bool> hasClassifier = null)
     {
         if (declared.Equals(slot)
-            || BirTypeLowering.SamePhysicalSlotType(slot, declared, refs?.Aliases, isValue,
-                refs?.PhysicalTypeNames, returnPosition, nullableFrames: refs?.NullableTypeFrames, slotOwners: refs)) return Fit.Same;
+            || BirTypeLowering.SamePhysicalSlotType(slot,
+                declared,
+                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                returnPosition: returnPosition,
+                compareSlotOwners: true)) return Fit.Same;
         // A plain CLR generic declaration's nullable annotation does not change its metadata signature: C# `T?`
         // on `I<T>.Put(T?)`, constructed as `I<int>`, is the BARE `int` slot. Its Kotlin projection is still the
         // truthful `Int?`, whose declaration lowers to `Nullable<int>`. This is a bridgeable outer seam just like
@@ -234,11 +239,11 @@ static partial class KotlinOverrideSlotBridge
         declared is TypeNode.Nullable nullable
         // A nullable reference annotation (including a function carrier) is not System.Nullable<T>.
         // Ask the shared representation rule before authoring its construction or extraction.
-        && BirTypeLowering.LowerPhysicalType(declared, refs?.Aliases, isValue,
-            refs?.PhysicalTypeNames, typeArg: false, nullableFrames: refs?.NullableTypeFrames,
-            selectedKotlinType: refs == null ? null : refs.SelectedKotlinType) is TypeNode.Nullable
-        && BirTypeLowering.SamePhysicalSlotType(slot, nullable.Of, refs?.Aliases, isValue,
-            refs?.PhysicalTypeNames, returnPosition, nullableFrames: refs?.NullableTypeFrames);
+        && BirTypeLowering.LowerPhysicalType(declared, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false) is TypeNode.Nullable
+        && BirTypeLowering.SamePhysicalSlotType(slot,
+            nullable.Of,
+            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+            returnPosition: returnPosition);
 
     static bool IsVoid(TypeNode type) =>
         type is TypeNode.Fqn { Name: "kotlin.Unit" or "void" or "System.Void", Args: null };
@@ -402,10 +407,9 @@ static partial class KotlinOverrideSlotBridge
         // A referenced graph is already in CLR vocabulary, while the selected owner may still carry Kotlin type
         // arguments. Compare both physical projections, retaining exact construction and excluding the base chain.
         TypeNode Physical(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(
-            BirTypeLowering.LowerPhysicalType(
-                type, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false, localTypeNames,
-                nullableFrames: refs.NullableTypeFrames,
-                selectedKotlinType: refs.SelectedKotlinType), refs);
+            BirTypeLowering.LowerPhysicalType(type,
+                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+                typeArg: false), refs);
         var physicalSlot = Physical(slotOwner);
         return SupertypeGraph.Reachable(new Def { Interfaces = cls.Interfaces }, defs, refs)
             .Any(edge => edge.isInterface && Equals(Physical(edge.spec), physicalSlot));

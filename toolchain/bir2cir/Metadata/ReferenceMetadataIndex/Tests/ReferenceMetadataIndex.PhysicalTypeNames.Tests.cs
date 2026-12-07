@@ -96,17 +96,27 @@ sealed partial class ReferenceMetadataIndex
         foreach (var order in new[] { sources, sources.Reverse().ToArray() })
         {
             using var producers = new ReferenceMetadataIndex(order.ToList(), ManagedReferenceCatalog.Create([], "bir2cir"));
-            TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, producers.Aliases,
-                _ => false, producers.PhysicalTypeNames, false, nullableFrames: producers.NullableTypeFrames,
-                selectedKotlinType: producers.SelectedKotlinType);
-            var annotations = BirTypeLowering.AnnotationArguments(aliased, producers.Aliases, _ => false,
-                producers.PhysicalTypeNames, selectedKotlinType: producers.SelectedKotlinType);
+            var projection = new BirTypeLowering.PhysicalTypeContext(producers, isValue: _ => false);
+            TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: false);
+            var annotations = BirTypeLowering.AnnotationArguments(aliased,
+                new BirTypeLowering.PhysicalTypeContext(producers, isValue: _ => false, includeFrames: false));
             if (Project(aliased) != new TypeNode.Fqn("System.Collections.Generic.List", [argument])
                 || Project(ordinary) != new TypeNode.Fqn(secondExact, application.Args) { Assembly = "second" }
                 || !ReferenceEquals(producers.OwnerRepresentationFrame(aliased), first.NullableFrames[firstExact])
                 || producers.OwnerRepresentationFrame(ordinary) != null
                 || annotations == null || !annotations.SequenceEqual(new[] { argument }))
                 throw new InvalidOperationException("An imported Kotlin classifier borrowed a namesake's representation");
+            // The producer exists, but its catalog has no such definition.
+            // Asking whether a shape is available is not the same as emitting it.
+            var absent = ordinary with { Name = firstExact };
+            if (producers.TryReferenceTypeShape(absent, out _, out _, out _, out _))
+                throw new InvalidOperationException("A shape query crossed into the wrong producer");
+            try
+            {
+                _ = Project(absent);
+                throw new Exception("Projection manufactured an unresolved selected CLR type");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("No definition for selected Kotlin classifier")) { }
         }
     }
 }

@@ -100,21 +100,35 @@ sealed partial class ReferenceMetadataIndex
 
     string SourceHierarchyName(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope
-            ? KotlinMetadataName(ScopedOwnerMetadata(scope), owner.Name)
+            ? KotlinMetadataName(ScopedOwnerMetadata(scope), owner.Name) ?? owner.Name
             : owner.Assembly == null ? SourceHierarchyName(owner.Name) : owner.Name;
 
     static string KotlinMetadataName(ReferenceDotKtMetadata metadata, string name) =>
-        metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(name) ?? name;
+        metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(name)
+        // A generated carrier can already carry the exact producer TypeDef.
+        ?? (metadata?.PhysicalTypeShapes.ContainsKey(name) == true ? name : null);
 
     internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner)
     {
-        var metadata = ScopedOwnerMetadata(owner.KotlinAssembly
-            ?? throw new ArgumentException("An imported Kotlin classifier must have a selected authority", nameof(owner)));
+        if (owner.KotlinAssembly is not { } scope)
+            throw new ArgumentException("An imported Kotlin classifier must have a selected authority", nameof(owner));
+        var metadata = ScopedOwnerMetadata(scope);
         var exact = KotlinMetadataName(metadata, owner.Name);
-        return new(exact,
+        if (exact == null)
+            throw new InvalidOperationException($"No definition for selected Kotlin classifier '{owner.Name}' in '{scope}'");
+        return RepresentationOf(metadata, exact);
+    }
+
+    internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(Type definition)
+    {
+        var exact = ReferenceMetadataReader.ExactPhysicalMetadataName(definition);
+        return RepresentationOf(ScopedOwnerMetadata(definition.Assembly.GetName().Name), exact);
+    }
+
+    static BirTypeLowering.SelectedKotlinRepresentation RepresentationOf(ReferenceDotKtMetadata metadata, string exact) =>
+        new(exact,
             metadata?.AliasesByTypeDef.GetValueOrDefault(exact),
             metadata?.NullableFrames.GetValueOrDefault(exact));
-    }
 
     NullableRepresentationFrame SourceHierarchyFrame(string name)
     {

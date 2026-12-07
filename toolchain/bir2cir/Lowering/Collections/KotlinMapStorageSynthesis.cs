@@ -45,10 +45,7 @@ static partial class KotlinMapStorageSynthesis
         var helper = refs.AuthoredKotlinHelper(owner, name, typeArgs.Length, sourceSignature);
         TypeNode NoWitness(TypeNode _) => throw new InvalidOperationException("Native map storage has no nullable witness");
         var closed = helper.NullableFrame?.Close(typeArgs, t => t, NoWitness, t => t, NoWitness) ?? typeArgs;
-        TypeNode Physical(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(BirTypeLowering.LowerPhysicalType(
-            projectReferencedValueType(type), refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames,
-            typeArg: false, nullableFrames: refs.NullableTypeFrames,
-            selectedKotlinType: refs.SelectedKotlinType));
+        TypeNode Physical(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(BirTypeLowering.LowerPhysicalType(projectReferencedValueType(type), new BirTypeLowering.PhysicalTypeContext(refs), typeArg: false));
         return new(helper.DeclarationId, closed, helper.ParamTypeNodes.Select(Physical).ToArray());
     }
 }

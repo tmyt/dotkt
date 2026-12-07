@@ -173,9 +173,9 @@ static partial class CovariantInterfaceReturnBridge
                 if (metadataBuild && !refs.HasDotKtOwner(semanticOwner.Name)) continue;
                 var sourceMember = edge.Member.Value;
                 var ownerArguments = semanticOwner.Args ?? Array.Empty<TypeNode>();
-                var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Slot(semanticOwner), refs.Aliases, isValue,
-                    refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames,
-                    selectedKotlinType: refs.SelectedKotlinType) as TypeNode.Fqn;
+                var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Slot(semanticOwner),
+                    new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                    typeArg: false) as TypeNode.Fqn;
                 if (projectedOwner == null || !refs.TryReferenceTypeShape(projectedOwner, out var ownerArity, out var kind, out _, out _)
                     || kind != "interface") continue;
                 var physicalArguments = projectedOwner.Args ?? Array.Empty<TypeNode>();
@@ -223,17 +223,17 @@ static partial class CovariantInterfaceReturnBridge
                     }
                     else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
                         descriptorMember = intrinsic;
-                    var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, refs.Aliases,
-                        isValue, refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames,
-                        selectedKotlinType: refs.SelectedKotlinType)).ToArray();
+                    var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false)).ToArray();
                     if (!ClrMemberResolution.TryResolveAliasedInterfaceSlotByShape(null, refs, descriptorOwner, descriptorMember, arity,
                             comparable, declarationParameters == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                                 declarationParameters, physicalArguments, refs.WitnessConstraintKey), out descriptorOwner, out descriptorMember,
                             out slotParameters, out slotReturn)) continue;
                     var referenceReturn = SupertypeGraph.SubstOwnerTvs(declaration.PhysicalReturn, physicalArguments);
-                    if (!BirTypeLowering.SamePhysicalSlotType(referenceReturn, slotReturn, refs.Aliases, isValue,
-                            refs.PhysicalTypeNames, returnPosition: true, nullableFrames: refs.NullableTypeFrames,
-                            slotOwners: refs)) continue;
+                    if (!BirTypeLowering.SamePhysicalSlotType(referenceReturn,
+                        slotReturn,
+                        new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                        returnPosition: true,
+                        compareSlotOwners: true)) continue;
                 }
                 if (slotParameters.Any(type => type == null) || slotReturn == null
                     || !ParametersPhysicallyEqual(SourceParameterTypes(implementation), slotParameters, ownArguments, refs, isValue)) continue;
@@ -242,13 +242,14 @@ static partial class CovariantInterfaceReturnBridge
                 var implementationReturn = SubstOwnerTvs(suspend
                     ? implementation.SuspendTaskResult.OrDefault() ?? implementationReturnOriginal
                     : implementationReturnOriginal, ownArguments);
-                if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn, implementationReturn,
-                        refs.Aliases, isValue, refs.PhysicalTypeNames, returnPosition: true,
-                        nullableFrames: refs.NullableTypeFrames, leftReturnsValue: returnsValue, slotOwners: refs)
+                if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn,
+                    implementationReturn,
+                    new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                    returnPosition: true,
+                    leftReturnsValue: returnsValue,
+                    compareSlotOwners: true)
                     || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
-                TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue,
-                    refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames,
-                    selectedKotlinType: refs.SelectedKotlinType);
+                TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false);
                 if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
                     && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,
                         descriptorOwner, descriptorMember, arity, slotParameters, slotReturn)

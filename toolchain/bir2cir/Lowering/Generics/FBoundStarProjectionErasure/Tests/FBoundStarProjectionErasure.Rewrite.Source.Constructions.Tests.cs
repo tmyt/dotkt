@@ -154,7 +154,7 @@ static partial class FBoundStarProjectionErasure
                 && ForeignStarProjectionBinding.UsedRuntimeFallback,
                 "projected construction lost selected declaration, fallback types or actual runtime operands");
             var token = (BirConstructorDefinition)invocation.Args.Value[0];
-            var prematureProjection = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(refBuild: true));
+            var prematureProjection = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true));
             var refusedUnbound = false;
             try { _ = prematureProjection.ProjectCirConstructorDefinition(token); }
             catch (InvalidOperationException error) when (error.Message.Contains("Unconsumed lowering fact", StringComparison.Ordinal))

@@ -10,33 +10,50 @@ static partial class BirTypeLowering
     // state or recollect a semantic catalog from the graph being rewritten.
     internal sealed class PhysicalTypeContext
     {
+        static readonly IReadOnlyDictionary<string, string> EmptyNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        static readonly IReadOnlySet<string> EmptyLocals = new HashSet<string>(StringComparer.Ordinal);
+        static readonly IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> EmptyMarkers =
+            new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);
+
         internal bool RefBuild { get; }
+        internal ReferenceMetadataIndex References { get; }
         internal IReadOnlyDictionary<string, string> Aliases { get; }
         internal ValueTypeOracle IsValue { get; }
-        internal IReadOnlyDictionary<string, string> PhysicalNames { get; }
-        internal Func<TypeNode.Fqn, SelectedKotlinRepresentation> SelectedKotlinType { get; }
+        readonly IReadOnlyDictionary<string, string> physicalNames;
+        internal IReadOnlyDictionary<string, string> PhysicalNames => physicalNames ?? References?.PhysicalTypeNames ?? EmptyNames;
         internal IReadOnlySet<string> LocalNames { get; }
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames { get; }
         internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers { get; }
         internal string File { get; }
 
-        internal PhysicalTypeContext(bool refBuild, IReadOnlyDictionary<string, string> aliases = null,
+        internal PhysicalTypeContext(ReferenceMetadataIndex references, bool refBuild = false,
+            IReadOnlyDictionary<string, string> aliases = null,
             ValueTypeOracle isValue = null, IReadOnlyDictionary<string, string> physicalNames = null,
             IReadOnlySet<string> localTypes = null,
             IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
             IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers = null, string file = null,
-            Func<TypeNode.Fqn, SelectedKotlinRepresentation> selectedKotlinType = null)
+            bool includeFrames = true)
         {
             RefBuild = refBuild;
-            Aliases = aliases ?? new Dictionary<string, string>(StringComparer.Ordinal);
-            IsValue = isValue ?? (_ => false);
-            PhysicalNames = physicalNames ?? new Dictionary<string, string>(StringComparer.Ordinal);
-            SelectedKotlinType = selectedKotlinType;
-            LocalNames = localTypes ?? new HashSet<string>(StringComparer.Ordinal);
-            NullableFrames = nullableFrames;
-            InterfaceMarkers = interfaceMarkers ?? new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);
+            References = references;
+            Aliases = aliases ?? references?.Aliases ?? EmptyNames;
+            IsValue = isValue ?? (references == null ? _ => false : references.IsValueType);
+            this.physicalNames = physicalNames;
+            LocalNames = localTypes ?? EmptyLocals;
+            NullableFrames = nullableFrames ?? (includeFrames ? references?.NullableTypeFrames : null);
+            InterfaceMarkers = interfaceMarkers ?? EmptyMarkers;
             File = string.IsNullOrEmpty(file) ? "<unknown>" : file;
         }
+
+        internal SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner) =>
+            (References ?? throw new InvalidOperationException(
+                $"The selected Kotlin classifier '{owner.Name}' requires a reference catalog")).SelectedKotlinType(owner);
+
+        internal string Alias(TypeNode.Fqn owner) => owner switch {
+            { Assembly: not null } => null,
+            { KotlinAssembly: not null } => SelectedKotlinType(owner).Alias,
+            _ => Aliases.GetValueOrDefault(owner.Name),
+        };
     }
 
     internal enum PhysicalSlotRole { Value, Return, Owner, Delegate, GenericArgument }

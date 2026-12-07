@@ -1022,9 +1022,12 @@ but no reader parses such a key back into a type and no owner name is scanned fo
 In BIR, a selected native declaration carries its reference scope in
 `fqn.assembly`. An imported Kotlin declaration carries `fqn.kotlinAssembly`
 from the selected declaration, including when its frontend KLIB supplies a
-Kotlin classifier name rather than a CLR metadata name. bir2cir uses the
-selected producer's declaration map to resolve a Kotlin name; it does not
-look up a namesake in the rest of the compile references. The Kotlin origin
+Kotlin classifier name rather than a CLR metadata name. bir2cir reads the
+metadata name, alias and parameter frame from that producer's selected
+definition. If the definition is absent, physical projection fails rather
+than consulting the unscoped indexes. Compiler vocabulary that does not name
+a declaration (for example, the unmanaged pointer form) remains unscoped.
+The Kotlin origin
 must survive substitution and inheritance projection but does not select an
 ABI or appear in a physical CIR slot.
 Retained `suspendFnType` and `retSuspendFnType` describe Kotlin source

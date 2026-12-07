@@ -36,8 +36,7 @@ static partial class KotlinOverrideSlotBridge
         {
             Index = CreateSourceSelection(roots); Views = new(Index.Declarations);
             References = references; IsValue = isValue; LocalNames = localNames; ReferenceBuild = referenceBuild;
-            if (referenceBuild) MetadataProjection = new(true, references.Aliases, isValue,
-                references.PhysicalTypeNames, localNames, references.NullableTypeFrames);
+            if (referenceBuild) MetadataProjection = new(references, refBuild: true, isValue: isValue, localTypes: localNames);
             Representations = representations; Covariant = covariant; this.carriers = carriers;
             HasClassifier = hasClassifier ?? throw new ArgumentNullException(nameof(hasClassifier));
             this.materialized = materialized;
@@ -57,13 +56,13 @@ static partial class KotlinOverrideSlotBridge
         internal NullableRepresentationTypes Mapping(Def definition, NullableRepresentationFrame method = null) => new(Views.Owner(definition).Frame,
             method, applications, IsValue, policy: Representations);
         internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
-            References.Aliases, IsValue, References.PhysicalTypeNames, typeArg: false, LocalNames,
-            nullableFrames: References.NullableTypeFrames,
-            selectedKotlinType: References.SelectedKotlinType);
+            new BirTypeLowering.PhysicalTypeContext(References, isValue: IsValue, localTypes: LocalNames),
+            typeArg: false);
         internal TypeNode[] Annotation(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
-            References.Aliases, IsValue, References.PhysicalTypeNames,
-            LocalNames ?? Index.Definitions.Keys.ToHashSet(StringComparer.Ordinal), ReferenceBuild, References.NullableTypeFrames,
-            selectedKotlinType: References.SelectedKotlinType);
+            new BirTypeLowering.PhysicalTypeContext(References,
+            refBuild: ReferenceBuild,
+            isValue: IsValue,
+            localTypes: LocalNames ?? Index.Definitions.Keys.ToHashSet(StringComparer.Ordinal)));
         internal bool Assignable(TypeNode source, TypeNode target, bool boxing = false) =>
             FBoundStarProjectionErasure.IsClrAssignable(source, target, Index.Declarations, References,
                 physicalTypes: true, allowBoxing: boxing);
@@ -479,8 +478,10 @@ static partial class KotlinOverrideSlotBridge
             foreach (var descriptor in (slot.IsInterface ? method.ClrInterfaceImpls : method.ClrBaseImpls).OrEmpty())
                 if (descriptor.Owner.OrDefault() is {} owner && descriptor.Member.OrDefault()==slot.DescriptorMember
                     && descriptor.Arity.HasValue && descriptor.Arity.Value==arity && descriptor.Params.HasValue && descriptor.Ret.HasValue
-                    && BirTypeLowering.SamePhysicalSlotType(owner,slot.DescriptorSpec,context.References.Aliases,
-                        context.IsValue,context.References.PhysicalTypeNames,false,nullableFrames:context.References.NullableTypeFrames)
+                    && BirTypeLowering.SamePhysicalSlotType(owner,
+                        slot.DescriptorSpec,
+                        new BirTypeLowering.PhysicalTypeContext(context.References, isValue: context.IsValue),
+                        returnPosition: false)
                     && SameSourceMethodTypeParameterShape(descriptor.TypeParams.OrDefault(),parameters,[],[])
                     && SamePhysicalSignature(descriptor.Params.Value,descriptor.Ret.Value,slot.Signature ?? slot.Parameters,slot.Return,
                         context.References,context.IsValue,context.HasClassifier)) return true;

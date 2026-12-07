@@ -121,8 +121,7 @@ static class ClrDeclarationMatching
     }
 
     internal static TypeNode CanonicalNativeFormalType(ReferenceMetadataIndex references, TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
-        BirTypeLowering.LowerPhysicalType(type, references.Aliases, references.IsValueType, references.PhysicalTypeNames,
-            typeArg: false, nullableFrames: references.NullableTypeFrames, selectedKotlinType: references.SelectedKotlinType));
+        BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(references), typeArg: false));
 
     internal static MethodInfo TryPickDeclared(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, List<MethodInfo> candidates, List<TypeNode> signature, Type declarationOwner,
         TypeNode[] parameterOwnerArguments = null)
@@ -222,8 +221,9 @@ static class ClrDeclarationMatching
             else if (NativeSignatureReader.ContainsPointer(ps[i].ParameterType)
                 && references.NativeMethodSignature((MethodBase)ps[i].Member) is { } native)
             {
-                var actual = BirTypeLowering.LowerPhysicalType(argNodes[i], references.Aliases,
-                    _ => false, references.PhysicalTypeNames, typeArg: false, selectedKotlinType: references.SelectedKotlinType);
+                var actual = BirTypeLowering.LowerPhysicalType(argNodes[i],
+                    new BirTypeLowering.PhysicalTypeContext(references, isValue: _ => false, includeFrames: false),
+                    typeArg: false);
                 var expected = ownerArgs is { Length: > 0 }
                     ? SupertypeGraph.SubstOwnerTvs(native.Parameters[i], ownerArgs) : native.Parameters[i];
                 m = BirTypeLowering.CanonicalPhysicalSlotType(actual) == BirTypeLowering.CanonicalPhysicalSlotType(expected)
@@ -434,10 +434,16 @@ static class ClrDeclarationMatching
     // The BCL-MLC type an @ClrTypeAlias def maps to, or null when the def is not aliased.
     static Type AliasDef(ReferenceMetadataIndex references, Type def)
     {
-        return references.Aliases.TryGetValue(AliasKey(def), out var bcl)
+        return SemanticReferenceTwin(def) && references.SelectedKotlinType(def).Alias is { } bcl
             ? RefDef(references, bcl, def.IsGenericType ? def.GetGenericArguments().Length : 0)
             : null;
     }
+
+    static bool SemanticReferenceTwin(Type definition) =>
+        definition.Assembly.GetName().Name is { } assembly
+        && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly
+        && ReferenceMetadataReader.IsDotKtEmittedAssembly(definition.Assembly)
+        && ReferenceMetadataReader.OwnsKotlinAbi(definition);
 
     /// <summary>
     /// The @ClrTypeAlias index key for a reflected type: dotted, with the arity backtick dropped from EVERY
@@ -685,15 +691,12 @@ static class ClrDeclarationMatching
             if (type.IsPointer) return new TypeNode.Ptr(Read(type.GetElementType()));
             if (type.IsArray) return ArrayOf(type, Read(type.GetElementType()));
             var def = SafeDef(type);
-            var assembly = def.Assembly.GetName().Name;
-            var semanticTwin = ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly
-                && ReferenceMetadataReader.IsDotKtEmittedAssembly(def.Assembly) && ReferenceMetadataReader.OwnsKotlinAbi(def);
             var arguments = type.IsGenericType && !type.IsGenericTypeDefinition
                 ? type.GetGenericArguments().Select(Read).ToArray() : null;
             // Use the origin of each selected TypeDef, not of its containing
             // application. A native generic head can contain a semantic
             // reference-twin argument; an ordinary shipped argument is physical.
-            if (!semanticTwin)
+            if (!SemanticReferenceTwin(def))
                 return new TypeNode.Fqn(PhysicalTypeName(def), arguments) {
                     Assembly = scoped ? LinkScope(references, def) : null,
                 };
@@ -701,7 +704,7 @@ static class ClrDeclarationMatching
             // acquire a CLR alias. Do not look up a replacement nominal name
             // from the unrelated definitions indexed for Kotlin-source use.
             var kotlinName = AliasKey(def);
-            var selected = references.SelectedKotlinType(new TypeNode.Fqn(PhysicalTypeName(def)) { KotlinAssembly = assembly });
+            var selected = references.SelectedKotlinType(def);
             var head = BirTypeLowering.PhysicalHead(kotlinName, selected.Alias, arguments,
                 localTypes: localTypes, selectedFrame: selected.Frame);
             return MetadataSpelling(references, head, def, kotlinName, scoped);

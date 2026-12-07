@@ -224,9 +224,7 @@ static class ClrMemberReferences
     // the owner; nested function nodes remain valid signature types and ilemit maps them through their carried clr.
     internal static TypeNode PhysicalOwnerArg(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, TypeNode arg, bool typeArg)
     {
-        var lowered = BirTypeLowering.LowerPhysicalType(arg, references.Aliases, references.IsValueType,
-            references.PhysicalTypeNames, typeArg, localTypes, nullableFrames: references.NullableTypeFrames,
-            selectedKotlinType: references.SelectedKotlinType);
+        var lowered = BirTypeLowering.LowerPhysicalType(arg, new BirTypeLowering.PhysicalTypeContext(references, localTypes: localTypes), typeArg: typeArg);
         return lowered is TypeNode.Fn fn
             ? BirTypeLowering.DelegateFqnOf(fn)
                 ?? throw new InvalidOperationException("bir2cir: a lowered owner function argument has no CLR delegate family")

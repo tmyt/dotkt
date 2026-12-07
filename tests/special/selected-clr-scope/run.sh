@@ -20,6 +20,17 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '[.methods[] | select(.name == "selectedClassifier" or .name == "keepPointer") | .ret]
+                | any(.[]; .name == "System.Object" and .assembly == null)
+                    and any(.[]; .t == "ptr" and .of.name == "System.Int32")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.SelectedMarker")
+                | any(.attrs[]; .attr.name == "kotlin.annotation.Target" and .attr.kotlinAssembly == "DotKt.Stdlib")' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.SelectedMarker")
+                | any(.attrs[]; .memberRef.declaringType.name == "kotlin.annotation.Target"
+                    and .memberRef.assembly == "DotKt.Stdlib")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             jq -e '.methods[] | select(.name == "readCapturedWitness")
                 | [.. | objects | select(.k? == "classRef" and .type.name? == "ScopeCase.Witness`1") | .type.assembly]
                 == ["ScopePublic"]' "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null

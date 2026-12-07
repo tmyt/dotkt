@@ -313,7 +313,7 @@ private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>
 	// values. Only the canonical compiler declaration can supply these tokens.
 	val scope = selectedClassifierIdentity(klass)?.assembly?.takeUnless {
 		it == kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY &&
-			(name in scalarVocabulary || klass.defaultType.isBoxedArray ||
+			(name in scalarVocabulary || name in CLR_COMPILE_TIME_INTRINSIC_CLASSES || klass.defaultType.isBoxedArray ||
 				klass.defaultType.isPrimitiveArray() || klass.defaultType.isUnsignedArray())
 	}
 	return TypeNode.Fqn(name, args, sourceClassifier(klass, name),

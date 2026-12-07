@@ -69,10 +69,7 @@ static partial class ReadOnlyCollectionStorageSynthesis
             "Physical collection storage carrier has no nullable representation witness");
         var arguments = helper.NullableFrame?.Close(new TypeNode[] { Element },
             type => type, NoNullableWitness, type => type, NoNullableWitness) ?? new TypeNode[] { Element };
-        TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(
-            projectReferencedValueType(type), refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames,
-            typeArg: false, nullableFrames: refs.NullableTypeFrames,
-            selectedKotlinType: refs.SelectedKotlinType);
+        TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(projectReferencedValueType(type), new BirTypeLowering.PhysicalTypeContext(refs), typeArg: false);
         return new(helper.DeclarationId, arguments, helper.ParamTypeNodes.Select(Physical).ToArray());
     }
 }
