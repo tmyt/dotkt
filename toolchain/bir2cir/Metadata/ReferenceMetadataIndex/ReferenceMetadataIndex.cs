@@ -3940,22 +3940,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // intermediate interface), and each such CLR MethodImpl must name that exact declaring interface.
     // Early declaration materialization compares Kotlin constraints; post-erasure slot bridges compare CLR
     // constraints. The caller states its phase so the two sides are always compared in the same representation.
-    internal bool TrySelectedSourceOverrideDeclaration(string ownerFqn, string sourceMember, int methodArity,
+    internal bool TrySelectedSourceOverrideDeclaration(TypeNode.Fqn owner, string sourceMember, int methodArity,
         IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, BirTypeParameter[] selectedTypeParams,
         TypeNode[] implementationOwnerTypeArguments, bool selectedSuspend, out ReferencedMethodDeclaration declaration,
         string accessorKind = null, string selectedDeclarationId = null)
-        => TrySelectedOverrideDeclarationByShape(ownerFqn, sourceMember, accessorKind, methodArity, signature,
+        => TrySelectedOverrideDeclarationByShape(owner, sourceMember, accessorKind, methodArity, signature,
             ownerTypeArguments, KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selectedTypeParams,
                 implementationOwnerTypeArguments), selectedSuspend, out declaration, semanticConstraints: true,
             selectedDeclarationId: selectedDeclarationId);
-
-    internal bool TrySelectedOverrideDeclarationByShape(string ownerFqn, string sourceMember, string accessorKind,
-        int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, string selectedShape,
-        bool selectedSuspend, out ReferencedMethodDeclaration declaration, bool semanticConstraints,
-        string selectedDeclarationId, int? methodToken = null, bool physicalValueSignature = false)
-        => TrySelectedOverrideDeclarationByShape(new TypeNode.Fqn(ownerFqn, ownerTypeArguments),
-            sourceMember, accessorKind, methodArity, signature, ownerTypeArguments, selectedShape, selectedSuspend,
-            out declaration, semanticConstraints, selectedDeclarationId, methodToken, physicalValueSignature);
 
     internal bool TrySelectedOverrideDeclarationByShape(TypeNode.Fqn owner, string sourceMember, string accessorKind,
         int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, string selectedShape,
@@ -3966,9 +3958,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         IEnumerable<MemberBinding> candidates;
         if (selectedDeclarationId != null)
         {
+            // The ID selects the declaration even for a source-only owner.
+            // An explicit metadata scope must agree; never look one up when absent.
             if (!_declarationById.TryGetValue(selectedDeclarationId, out var selected)
-                || CallerDefinition(owner) is not { } declaring
-                || ResolveDeclarationOwner(selected) != declaring) return false;
+                || owner.DeclarationAssembly != null
+                    && ResolveDeclarationOwner(selected) != CallerDefinition(owner)) return false;
             candidates = [selected];
         }
         else
@@ -4701,7 +4695,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         else
         {
-            if (!TrySelectedOverrideDeclarationByShape(owner.Name, member, "get", 0, indexes, owner.Args ?? [],
+            if (!TrySelectedOverrideDeclarationByShape(owner, member, "get", 0, indexes, owner.Args ?? [],
                 KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(null, owner.Args ?? []), false, out var selected,
                 false, null)) return null;
             token = selected.MetadataToken;
@@ -5976,13 +5970,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     NullableFrame: new NullableRepresentationFrame(1, Array.Empty<int>(),
                         storageIndices: new[] { 0 })),
             };
-            if (!index.TrySelectedOverrideDeclarationByShape("InheritedFrame", "echo", null, 1,
+            var inheritedOwner = new TypeNode.Fqn("InheritedFrame");
+            if (!index.TrySelectedOverrideDeclarationByShape(inheritedOwner, "echo", null, 1,
                     new TypeNode[] { source }, Array.Empty<TypeNode>(),
                     KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(Frame("T"), Array.Empty<TypeNode>()),
                     true, out var selected, semanticConstraints: true, selectedDeclarationId: null)
                 || selected.Parameters[0] != source
                 || selected.PhysicalParameters[0] != new TypeNode.Tv("method", 1)
-                || index.TrySelectedOverrideDeclarationByShape("InheritedFrame", "echo", null, 1,
+                || index.TrySelectedOverrideDeclarationByShape(inheritedOwner, "echo", null, 1,
                     new TypeNode[] { source }, Array.Empty<TypeNode>(),
                     KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(Frame("T"), Array.Empty<TypeNode>()),
                     true, out _, semanticConstraints: false, selectedDeclarationId: null))

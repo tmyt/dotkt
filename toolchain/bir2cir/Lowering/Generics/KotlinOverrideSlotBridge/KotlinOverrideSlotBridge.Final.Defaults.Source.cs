@@ -79,7 +79,7 @@ static partial class KotlinOverrideSlotBridge
                     : selectedId != null && spec.DeclarationAssembly != null
                     ? refs.TrySelectedInheritedKotlinDeclaration(spec,selectedId,out selected)
                     : selectedId != null && refs.HasDotKtOwner(spec.Name)
-                    ? refs.TrySelectedSourceOverrideDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,
+                    ? refs.TrySelectedSourceOverrideDeclaration(spec,implementation.Member.Value,arity,fact.Params.Value,
                         selectedArguments,SemanticMethodTypeParameters(implementation),semanticArguments,false,out selected,
                         selectedDeclarationId:selectedId)
                     : refs.TrySelectedSourceMethodDeclaration(spec.Name,implementation.Member.Value,arity,fact.Params.Value,fact.Ret.Value,

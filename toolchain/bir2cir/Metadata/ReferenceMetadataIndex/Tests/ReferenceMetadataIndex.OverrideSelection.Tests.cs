@@ -88,14 +88,15 @@ sealed partial class ReferenceMetadataIndex
         } };
         var declaringArgs = new TypeNode[] { bound };
         var implementationArgs = new TypeNode[] { new TypeNode.Fqn("Other"), bound };
-        if (!index.TrySelectedSourceOverrideDeclaration("ShapeOwner", "value", 1,
+        var selectedOwner = new TypeNode.Fqn(definition.FullName) { Assembly = definition.Assembly.GetName().Name };
+        if (!index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
                 Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
                 out var declaration, accessorKind: "get", selectedDeclarationId: "shape-selected")
             || declaration.PhysicalMember != "get_physical"
-            || index.TrySelectedSourceOverrideDeclaration("ShapeOwner", "value", 1,
+            || index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
                 Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
                 out _, accessorKind: "set", selectedDeclarationId: "shape-selected")
-            || index.TrySelectedSourceOverrideDeclaration("ShapeOwner", "value", 1,
+            || index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
                 Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
                 out _, accessorKind: "get", selectedDeclarationId: "not-selected"))
             throw new InvalidOperationException("Typed override selection lost accessor, exact identity, or separate owner constraint frames");

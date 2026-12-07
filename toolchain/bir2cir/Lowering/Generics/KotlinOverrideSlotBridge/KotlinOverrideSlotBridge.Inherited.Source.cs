@@ -251,7 +251,7 @@ static partial class KotlinOverrideSlotBridge
                         ? spec : new TypeNode.Fqn(refs.ExactReflectedOwner(spec.Name, args.Length), spec.Args);
                     if (suspendValues && fact.Header.Mods.OrDefault()?.Suspend.OrDefault() == true)
                     {
-                        if (!refs.TrySelectedOverrideDeclarationByShape(spec.Name, member, accessor, arity, factParams, args,
+                        if (!refs.TrySelectedOverrideDeclarationByShape(spec, member, accessor, arity, factParams, args,
                             MethodTypeParameterShapeKey(fact.ImplementationParameters, args, refs.PhysicalConstraintType),
                             true, out source, false, fact.DeclarationId)) continue;
                         logical = SupertypeGraph.SubstOwnerTvs(source.Return, args);
@@ -268,7 +268,7 @@ static partial class KotlinOverrideSlotBridge
                         var found = !defaults && fact.DeclarationId is { } identity
                             ? refs.TrySelectedInheritedKotlinDeclaration(spec, identity, out source)
                             : accessor != null
-                            ? refs.TrySelectedSourceOverrideDeclaration(spec.Name, member, selectedArity,
+                            ? refs.TrySelectedSourceOverrideDeclaration(spec, member, selectedArity,
                                 declarationParams, args, semanticParameters, selectedArgs, false, out source, accessor, fact.DeclarationId)
                             : !defaults && fact.NativeMethodKey is string key
                             ? refs.TrySelectedInheritedNativeDeclaration(spec, member, key, out source)

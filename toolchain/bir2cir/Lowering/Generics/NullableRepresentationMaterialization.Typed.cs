@@ -161,9 +161,12 @@ static partial class NullableRepresentationMaterialization
                         original.OwnerDependentSourceSlots is {} upperSlots)
                         original.OwnerDependentSourceSlots = upperSlots.ToDictionary(p => p.Key,
                             p => p.Value.Select(frame.SourcePosition).ToArray());
-                    if (methodFrame.RequiresMetadata && method.View.Function is { } function
-                        && function.FakeOverride.OrDefault() && !function.DeclarationId.HasValue)
+                    if (method.View.Function is { } function
+                        && function.FakeOverride.OrDefault() && !function.DeclarationId.HasValue
+                        && (methodFrame.RequiresMetadata || function.Mods.OrDefault()?.Suspend.OrDefault() == true))
                     {
+                        // Suspend lowering emits separate hot and cold MethodDefs
+                        // even when this inherited source slot needs no method witnesses.
                         function.DeclarationId = DeclarationIdentityBinding.InheritedProjectionId(view.Name,
                             function.Overrides.OrEmpty().Select(edge => edge.DeclarationId.OrDefault()).Where(id => id != null));
                         function.DeclarationSourceName = function.Name;

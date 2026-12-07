@@ -194,10 +194,14 @@ static partial class SuspendColdLowering
                         {
                             // This is a different MethodDef in the same selected
                             // declaration family, not a renamed Task entry.
-                            var id = ReferenceMetadataReader.KotlinDeclarationIdentityPayload(taskSlot)?.Id;
-                            var coldSlot = id == null ? null : _refs.SelectedReferenceMethod(id + "|cold");
-                            if (coldSlot?.DeclaringType != taskSlot.DeclaringType)
-                                throw new InvalidOperationException($"bir2cir: selected suspend slot '{taskSlot}' has no cold companion on its declaring interface");
+                            var id = ReferenceMetadataReader.KotlinDeclarationIdentityPayload(taskSlot)?.Id
+                                ?? throw new InvalidOperationException($"bir2cir: selected suspend slot '{taskSlot.DeclaringType?.FullName}::{taskSlot}' "
+                                    + $"(0x{taskSlot.MetadataToken:x8}) has no declaration identity");
+                            var coldSlot = ReferenceMetadataIndex.SelectDeclarationTwin(
+                                taskSlot.DeclaringType.GetMethods(System.Reflection.BindingFlags.DeclaredOnly |
+                                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
+                                    System.Reflection.BindingFlags.NonPublic),
+                                candidate => ReferenceMetadataReader.KotlinDeclarationIdentityPayload(candidate)?.Id, id + "|cold");
                             descriptor.SelectedNativeInterface = coldSlot;
                             descriptor.Member = coldSlot.Name;
                             descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.
