@@ -318,12 +318,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var sameAssembly = scope == owner.Assembly.FullName || !metadata.IsAssembly
             && scope == "module:" + metadata.GetString(metadata.GetModuleDefinition().Name);
-        var target = sameAssembly ? owner.Assembly.GetType(name) : ResolveRefTypeIn(name, new AssemblyName(scope).Name);
-        // The catalog's logical twin and the explicitly selected shipped image
-        // retain their existing roles; this is not a FullName-based fallback.
-        if (target == null && _universe.PhysicalStdlib is { } shipped && scope == shipped.FullName)
-            target = shipped.GetType(name);
-        return target;
+        if (sameAssembly) return owner.Assembly.GetType(name);
+        // A PE row names its physical defining image, not the Kotlin-facing
+        // compile catalogue's alias for that image.
+        if (_universe.PhysicalStdlib is { } shipped && scope == shipped.FullName)
+            return shipped.GetType(name);
+        return ResolveRefTypeIn(name, new AssemblyName(scope).Name);
     }
 
     internal sealed class MetadataInterfaceOwner(Type definition, NativeSignatureReader.ScopedType signature)
@@ -1450,17 +1450,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal bool UsesObjectValueSlots(string owner) => _ownerAlias.GetValueOrDefault(owner) == "System.Object"
         && _assemblies.Any(assembly => assembly.DotKt.ValueRepresentations.ContainsKey(owner));
-
-    // A compiler-authored nominal bridge is identified by its exact MethodImpl declaration,
-    // not its spelling or body. Protected bridges remain callable nonvirtually by descendants.
-    internal MethodInfo ValueSlotBridge(TypeNode.Fqn owner, string slotOwner, string slotMember)
-    {
-        if (!TryMethodImplMembers(owner, out var members)) return null;
-        var body = members.SingleOrDefault(member => MethodImplRows(member).Any(row =>
-            BareOwnerFqn(row.DeclarationOwner.Name) == slotOwner && row.DeclarationMember == slotMember));
-        return body == null ? null : SelectedReferenceMethod(body)
-            ?? throw new InvalidOperationException("Selected nominal-slot implementation has no MethodDef");
-    }
 
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => body.DeclaringReference is { } owner
         && _methodImplsByBody.TryGetValue(new MethodDefOrigin(owner.AssemblyName, owner.ModuleVersionId, body.MetadataToken),

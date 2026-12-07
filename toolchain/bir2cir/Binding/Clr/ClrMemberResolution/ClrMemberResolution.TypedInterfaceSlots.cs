@@ -71,7 +71,8 @@ static partial class ClrMemberResolution
     // A local declaration at another arity can hide the reference spelling,
     // but not the runtime interface that owns a resolved MethodImpl.
     static Type ExternalSlotOwner(TypeNode.Fqn face, ReferenceMetadataIndex refs) =>
-        ResolveOwnerType(face, refs) ?? refs.PhysicalTypeNamed(face.Name, face.Args?.Length ?? 0);
+        face.DeclarationAssembly is { } scope ? refs.ResolvePhysicalMemberOwner(face, scope)
+            : ResolveOwnerType(face, refs) ?? refs.PhysicalTypeNamed(face.Name, face.Args?.Length ?? 0);
 
     internal static MemberRefNode NativeInterfaceDeclarationReference(ReferenceMetadataIndex refs,
         IReadOnlySet<string> localTypes, MethodInfo selected, TypeNode.Fqn owner, bool metadataBuild)

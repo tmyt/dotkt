@@ -107,6 +107,21 @@ sealed partial class ReferenceMetadataIndex
         return null;
     }
 
+    // The trusted stdlib value-member annotation defines a physical slot in
+    // its own runtime image. This is the only name-based selection for it.
+    internal MetadataMethodSlot? PhysicalValueSlot(string name, string member)
+    {
+        var definition = _universe.PhysicalStdlib is { } shipped ? shipped.GetType(name, throwOnError: true)
+            : ResolveRefTypeIn(name, DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
+        if (definition == null) return null;
+        var method = definition.GetMethods(DeclaredInstanceSlots).Single(candidate => candidate.Name == member);
+        return new(OpenMetadataOwner(definition), method);
+    }
+
+    internal MetadataMethodSlot? DeclaredValueSlotBody(TypeNode.Fqn provider, MetadataMethodSlot slot) =>
+        ClrMemberResolution.ResolveOwnerType(provider, this) is { } definition
+            ? DeclaredNativeSlotBody(MetadataInterfaceRoot(definition, provider.Args ?? []), slot) : null;
+
     // A class MemberRef may name an inherited method on an intermediate
     // TypeSpec. Decode the signature in that parent's open frame, and apply
     // the selected construction to the actual declaring edge independently.

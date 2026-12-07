@@ -19,6 +19,7 @@ sealed partial class ValueRepresentationLowering
         var completed = new HashSet<string>(StringComparer.Ordinal);
         var active = new HashSet<string>(StringComparer.Ordinal);
         var bridges = new Dictionary<(string Owner, string Slot), BirFunctionDeclaration>();
+        var physicalSlots = new Dictionary<string, ReferenceMetadataIndex.MetadataMethodSlot?>(StringComparer.Ordinal);
         static bool Selects(IEnumerable<BirOverride> facts, string identity)
             => facts.Any(fact => fact.DeclarationId.OrDefault() == identity);
         void Apply(SupertypeGraph.Def cls)
@@ -48,11 +49,20 @@ sealed partial class ValueRepresentationLowering
                 var split = source.Slot.LastIndexOf('.');
                 var slotOwner = source.Slot[..split];
                 var slotMember = source.Slot[(split + 1)..];
+                if (!physicalSlots.TryGetValue(sourceId, out var selectedSlot))
+                {
+                    // A slot produced by this stdlib compilation is local.
+                    // Imported policies bind in the selected stdlib image.
+                    if (!locals.ContainsKey(sourceId) || !actual.ContainsKey(slotOwner))
+                        selectedSlot = refs?.PhysicalValueSlot(slotOwner, slotMember);
+                    physicalSlots.Add(sourceId, selectedSlot);
+                }
+                var slotType = selectedSlot?.Owner.Owner ?? new TypeNode.Fqn(slotOwner);
                 var own = owner.Methods.OrEmpty().Where(method => !method.Static.OrDefault()
                     && Selects(method.Overrides.OrEmpty(), sourceId)).ToArray();
                 if (own.Length > 1) throw new InvalidOperationException("Ambiguous selected nominal-slot implementation");
                 BirFunctionDeclaration inheritedLocal = null;
-                System.Reflection.MethodInfo inheritedReference = null;
+                ReferenceMetadataIndex.MetadataMethodSlot? inheritedReference = null;
                 var inheritedAbstract = false;
                 TypeNode.Fqn inheritedOwner = null;
                 foreach (var (baseType, _) in SupertypeGraph.Reachable(cls, definitions, refs).Where(edge => !edge.isInterface))
@@ -62,9 +72,9 @@ sealed partial class ValueRepresentationLowering
                         inheritedLocal = local; inheritedAbstract = local.Abstract.OrDefault();
                         inheritedOwner = baseType;
                     }
-                    else if (refs?.ValueSlotBridge(baseType, slotOwner, slotMember) is { } external)
+                    else if (selectedSlot is { } slot && refs.DeclaredValueSlotBody(baseType, slot) is { } external)
                     {
-                        inheritedReference = external; inheritedAbstract = external.IsAbstract;
+                        inheritedReference = external; inheritedAbstract = external.Method.IsAbstract;
                         inheritedOwner = baseType;
                     }
                     if (inheritedOwner != null) break;
@@ -90,9 +100,9 @@ sealed partial class ValueRepresentationLowering
                     if (target != null || inheritedOwner != null)
                     {
                         var localBody = target ?? inheritedLocal;
-                        var reference = localBody != null ? null : ClrMemberReferences.MemberRefOf(refs, localTypes,
-                            inheritedReference, MemberRefNode.Kinds.Method, inheritedReference.DeclaringType,
-                            inheritedOwner.Args, exactSignature: true);
+                        var reference = inheritedReference is { } body && localBody == null
+                            ? ClrMemberReferences.MemberRefOf(refs, localTypes, body.Method, MemberRefNode.Kinds.Method,
+                                body.Owner.Definition, body.Owner.Owner.Args, exactSignature: true) : null;
                         var call = new BirCallInstance {
                             OwnerType = target != null ? new TypeNode.Fqn(cls.Name, cls.Arity == 0 ? null
                                 : Enumerable.Range(0, cls.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())
@@ -112,6 +122,11 @@ sealed partial class ValueRepresentationLowering
                 }
                 var name = "dotkt$value$" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                     System.Text.Encoding.UTF8.GetBytes(source.Slot))).ToLowerInvariant()[..16];
+                var implementation = new BirMethodImpl {
+                    Owner = BirGraphValue.CopyType(slotType), Member = slotMember, Arity = 0,
+                    Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = TypeFact(declaration.Return),
+                    SelectedNativeInterface = selectedSlot?.Method,
+                };
                 var bridge = new BirFunctionDeclaration {
                     Name = name, Static = false, Override = inheritedOwner != null, Virtual = true,
                     DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(sourceId, "value-slot:" + cls.Name),
@@ -121,9 +136,7 @@ sealed partial class ValueRepresentationLowering
                     Ret = TypeFact(declaration.Return),
                     Body = abstractSlot || hasSelectedBody ? Array.Empty<IBirStatement>()
                         : new IBirStatement[] { new BirReturn { Value = Value(forwarded) } },
-                    Attrs = Array.Empty<BirAttribute>(), ClrInterfaceImpls = new[] { new BirMethodImpl {
-                        Owner = new TypeNode.Fqn(slotOwner), Member = slotMember, Arity = 0,
-                        Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = TypeFact(declaration.Return) } },
+                    Attrs = Array.Empty<BirAttribute>(), ClrInterfaceImpls = new[] { implementation },
                 };
                 if (hasSelectedBody)
                 {
@@ -138,8 +151,8 @@ sealed partial class ValueRepresentationLowering
                 owner.Methods = owner.Methods.OrEmpty().Append(bridge).ToArray();
                 appendedMethods?.Invoke(owner, new[] { bridge });
                 bridges[(cls.Name, source.Slot)] = bridge;
-                if (!owner.Interfaces.OrEmpty().Any(edge => edge is TypeNode.Fqn named && named.Name == slotOwner))
-                    owner.Interfaces = owner.Interfaces.OrEmpty().Append(new TypeNode.Fqn(slotOwner)).ToArray();
+                if (!owner.Interfaces.OrEmpty().Contains(slotType))
+                    owner.Interfaces = owner.Interfaces.OrEmpty().Append(BirGraphValue.CopyType(slotType)).ToArray();
             }
             var placeholders = owner.Methods.OrEmpty().Where(method => method.Abstract.OrDefault()
                 && SelectedAdapter(method.DeclarationId.OrDefault(), method.Overrides.OrEmpty().Select(marker => marker.DeclarationId.OrDefault())) != null
