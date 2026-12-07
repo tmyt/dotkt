@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Keep selected delegate targets and their physical signatures when another assembly defines a namesake (#2299).
 - Use the selected CLR cursor for structural iteration, even when the receiver exposes a different CLR enumeration interface (#2351).
 - Project Kotlin iteration from the actual CLR protocol, not from same-named library interfaces (#2349).
 - Preserve the selected CLR result type and the declaring type's generic arguments for native storage and method calls (#2348).

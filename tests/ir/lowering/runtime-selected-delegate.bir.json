@@ -1,0 +1,21 @@
+{
+  "fileClass": "DelegateOrderProbe",
+  "fields": [],
+  "methods": [{
+    "name": "Create", "static": true, "virtual": false, "vis": "public",
+    "declarationId": "lowering:runtime-selected-delegate:create",
+    "params": [],
+    "ret": {"t": "fn", "suspend": false, "clr": "System.Func", "ret": {"t": "fqn", "name": "kotlin.Unit"}, "params": []},
+    "body": [{
+      "k": "return",
+      "value": {
+        "k": "newDelegate", "method": "WriteLine",
+        "calleeOwner": {"t": "fqn", "name": "System.Console", "assembly": "System.Console"},
+        "sig": [],
+        "funcType": {"t": "fn", "suspend": false, "clr": "System.Func", "ret": {"t": "fqn", "name": "kotlin.Unit"}, "params": []}
+      }
+    }]
+  }],
+  "types": [],
+  "refTypes": []
+}
