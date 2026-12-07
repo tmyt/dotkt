@@ -39,7 +39,7 @@ tool_src    = $(shell find toolchain/$(1) toolchain/bir-common -name '*.cs' -o -
 # ==================================================================================================
 # Aggregate targets
 # ==================================================================================================
-.PHONY: all toolchain kotc $(TOOLS) stdlib stdlib-klib stdlib-ref stdlib-rt pack \
+.PHONY: all toolchain kotc $(TOOLS) stdlib stdlib-klib stdlib-ref stdlib-rt pack verify-prebuilt-feed \
         verify verify-core verify-tests verify-nunit verify-compile-fail verify-test-corpus verify-integration \
         verify-schema verify-sanity verify-lowering verify-msbuild verify-gate-selection verify-packaged-sdk \
         verify-target-universe verify-csharp14-extension-abi verify-stdlib-upstream verify-stdlib-source-array \
@@ -137,7 +137,13 @@ verify-tests: ## canonical compiler behavior gate (categorized NUnit suites + IL
 	+$(MAKE) verify-nunit
 	+$(MAKE) verify-compile-fail
 
-verify-nunit: pack ## categorized NUnit suites + ILVerify; emits the fresh corpus consumed by schema/sanity
+# Only CI requests a feed restored from the same workflow run. Never repack silently on stale/missing input.
+VERIFY_FEED := $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_FEED)),verify-prebuilt-feed,pack)
+verify-prebuilt-feed:
+	@test -s $(FEED)/source-commit.txt && test "$$(<$(FEED)/source-commit.txt)" = "$$(git rev-parse HEAD)" || \
+		{ echo "Expected a NuGet feed produced for the current checkout" >&2; exit 1; }
+
+verify-nunit: $(VERIFY_FEED) ## categorized NUnit suites + ILVerify; emits the fresh corpus consumed by schema/sanity
 	python3 tests/ilverify/test_harness.py
 	python3 tests/support/nunit/test_cohort.py
 	bash tests/run-nunit-tests.sh
@@ -187,7 +193,7 @@ verify-target-universe: ## host-vs-target metadata scope calibration
 verify-csharp14-extension-abi: ## released C# 14 static extension-member metadata oracle
 	bash tests/special/csharp14-static-extensions/run.sh
 
-verify-pinvoke: pack ## Kotlin DllImport -> MethodImport/runtime + dll2klib round-trip
+verify-pinvoke: $(VERIFY_FEED) ## Kotlin DllImport -> MethodImport/runtime + dll2klib round-trip
 	python3 tests/special/pinvoke/test-harness.py
 	bash tests/special/pinvoke/run.sh
 

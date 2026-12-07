@@ -21,12 +21,11 @@ static partial class ClrMemberResolution
                 || candidate.Arity != methodArguments.Length || candidate.Parameters == null
                 || candidate.Parameters.Length != wanted.Length || candidate.Parameters.Any(type => type == null)) continue;
             var selection = functionSignature ? candidate.FunctionParameters : candidate.Parameters;
-            var closed = selection.Select(type => SupertypeGraph.SubstOwnerTvs(type, ownerArguments))
-                .Select(type => SubstituteLocalDelegateMethodType(type, methodArguments)).ToArray();
             // An exact identity (or the physical closure's unique invoke) is
             // already selected. Its current physical signature may have moved.
             if (identity != null || closure || LocalDelegateKeys(selection).SequenceEqual(LocalDelegateKeys(wanted))
-                || LocalDelegateKeys(closed).SequenceEqual(LocalDelegateKeys(wanted)))
+                || LocalDelegateKeys(selection.Select(type => CloseDelegateArgumentSlot(type, ownerArguments, methodArguments)))
+                    .SequenceEqual(LocalDelegateKeys(wanted)))
                 matches.Add(new(candidate.Index, candidate.Parameters));
         }
         return matches.ToArray();
@@ -58,25 +57,6 @@ static partial class ClrMemberResolution
                 method.TypeParams.OrEmpty().Length, parameters?.Select(parameter => parameter.Type.OrDefault()).ToArray(),
                 parameters?.Select(parameter => parameter.FunctionSignatureType.OrDefault() ?? parameter.Type.OrDefault()).ToArray());
         }).ToArray();
-
-    // The early and physical owners share this exact positional closure
-    // grammar rather than maintaining separate source/physical matchers.
-    static TypeNode SubstituteLocalDelegateMethodType(TypeNode type, TypeNode[] arguments) => type switch
-    {
-        TypeNode.Tv { Scope: "method" } variable when variable.I >= 0 && variable.I < arguments.Length => arguments[variable.I],
-        TypeNode.Nullable nullable => new TypeNode.Nullable(SubstituteLocalDelegateMethodType(nullable.Of, arguments)),
-        TypeNode.Oblivious oblivious => new TypeNode.Oblivious(SubstituteLocalDelegateMethodType(oblivious.Of, arguments)),
-        TypeNode.Fqn { Args: { } nested } named => new TypeNode.Fqn(named.Name,
-            nested.Select(argument => SubstituteLocalDelegateMethodType(argument, arguments)).ToArray()),
-        TypeNode.Array array => new TypeNode.Array(SubstituteLocalDelegateMethodType(array.Elem, arguments)),
-        TypeNode.ByRef reference => new TypeNode.ByRef(SubstituteLocalDelegateMethodType(reference.Of, arguments)),
-        TypeNode.Fn function => new TypeNode.Fn(function.Suspend,
-            SubstituteLocalDelegateMethodType(function.Ret, arguments),
-            function.Params.Select(parameter => SubstituteLocalDelegateMethodType(parameter, arguments)).ToArray(),
-            function.Recv == null ? null : SubstituteLocalDelegateMethodType(function.Recv, arguments), function.Clr,
-            function.Ctx?.Select(context => SubstituteLocalDelegateMethodType(context, arguments)).ToArray()),
-        _ => type,
-    };
 
     internal static void ResolveLocalDelegateTargetsSource(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex references)

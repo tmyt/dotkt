@@ -67,36 +67,21 @@ static partial class ConstructedMemberReturnSubstitution
     static bool TryCloseResult(TypeNode type, TypeNode stamp, TypeNode[] args, out TypeNode closed)
     {
         closed = type;
-        if (type.Equals(stamp) || !ContainsOwnerTv(type)) return false;
-        closed = Subst(type, args);
+        if (type.Equals(stamp) || args.Length == 0 || type is TypeNode.Fqn { Args: null } || !HasOwnerArgument(type, args))
+            return false;
+        closed = TypedExecutableFrames.SubstituteType(type, [], 0, args, typeScope: true);
         return true;
     }
 
-    static TypeNode Subst(TypeNode type, TypeNode[] args) => type switch
+    static bool HasOwnerArgument(TypeNode type, TypeNode[] args)
     {
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn { Args: { } nested } f => f with { Args = nested.Select(t => Subst(t, args)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(Subst(n.Of, args)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(Subst(o.Of, args)),
-        TypeNode.Array a => new TypeNode.Array(Subst(a.Elem, args)),
-        TypeNode.ByRef b => new TypeNode.ByRef(Subst(b.Of, args)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, Subst(fn.Ret, args),
-            fn.Params.Select(p => Subst(p, args)).ToArray(), fn.Recv == null ? null : Subst(fn.Recv, args)),
-        _ => type,
-    };
-
-    static bool ContainsOwnerTv(TypeNode type) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } => true,
-        TypeNode.Fqn { Args: { } args } => args.Any(ContainsOwnerTv),
-        TypeNode.Nullable n => ContainsOwnerTv(n.Of),
-        TypeNode.Oblivious o => ContainsOwnerTv(o.Of),
-        TypeNode.Array a => ContainsOwnerTv(a.Elem),
-        TypeNode.ByRef b => ContainsOwnerTv(b.Of),
-        TypeNode.Fn fn => ContainsOwnerTv(fn.Ret) || fn.Params.Any(ContainsOwnerTv)
-            || (fn.Recv != null && ContainsOwnerTv(fn.Recv)),
-        _ => false,
-    };
+        var fromOwner = false;
+        BirGraphNameFields.VisitTypeNodes(type, node => {
+            if (node is TypeNode.Tv { Scope: "type" } tv && (uint)tv.I < (uint)args.Length && args[tv.I] != null)
+                fromOwner = true;
+        });
+        return fromOwner;
+    }
 
     static string Str(JsonNode n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 }

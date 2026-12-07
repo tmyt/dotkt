@@ -52,7 +52,7 @@ static partial class InheritedClassInterfaceBridge
             var arguments = EffectiveArgs(application, definition.Arity);
             if (arguments == null) continue;
             foreach (var parent in definition.Interfaces)
-                pending.Enqueue((TypeNode.Fqn)SubstOwnerTvs(parent, arguments));
+                pending.Enqueue((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(parent, arguments));
         }
     }
 
@@ -67,11 +67,11 @@ static partial class InheritedClassInterfaceBridge
             for (var index = 0; index < parameters.Length; index++)
             {
                 var parameter = method.Params.Value[index];
-                if (parameter.Type.OrDefault() is not { } type || SubstOwnerTvs(type, ownerArguments) != parameters[index]
-                    || signature != null && SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments) != signature[index])
+                if (parameter.Type.OrDefault() is not { } type || SupertypeGraph.SubstOwnerTvs(type, ownerArguments) != parameters[index]
+                    || signature != null && SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments) != signature[index])
                 { exact = false; break; }
             }
-            if (exact && method.Ret.OrDefault() is { } ret && SubstOwnerTvs(ret, ownerArguments) == result) yield return method;
+            if (exact && method.Ret.OrDefault() is { } ret && SupertypeGraph.SubstOwnerTvs(ret, ownerArguments) == result) yield return method;
         }
     }
 
@@ -86,10 +86,10 @@ static partial class InheritedClassInterfaceBridge
             foreach (var slot in iface.Methods)
             {
                 if (slot.Static.OrDefault() || !slot.Abstract.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue) continue;
-                var parameters = slot.Params.Value.Select(parameter => SubstOwnerTvs(parameter.Type.OrDefault(), arguments)).ToArray();
-                var result = SubstOwnerTvs(slot.Ret.OrDefault(), arguments);
+                var parameters = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter.Type.OrDefault(), arguments)).ToArray();
+                var result = SupertypeGraph.SubstOwnerTvs(slot.Ret.OrDefault(), arguments);
                 if (parameters.Any(type => type == null) || result == null) continue;
-                var signature = slot.Params.Value.Select(parameter => SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), arguments)).ToArray();
+                var signature = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), arguments)).ToArray();
                 var selected = ExactSourceMethods(owner.Methods, slot.Name.Value, slot.TypeParams.OrEmpty().Length,
                     parameters, result, owner.OwnArguments, signature)
                     .Where(method => !method.Static.OrDefault() && method.Vis.OrDefault() is null or "public").ToArray();
@@ -111,8 +111,8 @@ static partial class InheritedClassInterfaceBridge
             foreach (var slot in iface.Methods.ToArray())
             {
                 if (slot.Static.OrDefault() || !slot.Abstract.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue) continue;
-                var parameters = slot.Params.Value.Select(parameter => SubstOwnerTvs(parameter.Type.OrDefault(), arguments)).ToArray();
-                var result = SubstOwnerTvs(slot.Ret.OrDefault(), arguments);
+                var parameters = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter.Type.OrDefault(), arguments)).ToArray();
+                var result = SupertypeGraph.SubstOwnerTvs(slot.Ret.OrDefault(), arguments);
                 if (parameters.Any(type => type == null) || result == null) continue;
                 var own = ExactSourceMethods(owner.Methods, slot.Name.Value, slot.TypeParams.OrEmpty().Length,
                     parameters, result, owner.OwnArguments)
@@ -153,7 +153,7 @@ static partial class InheritedClassInterfaceBridge
         var target = selected[0].InheritedImplementation.Value;
         var selectedOwner = (target.Owner.OrDefault() as TypeNode.Fqn)?.Name;
         var selectedMember = target.Member.OrDefault();
-        var current = owner.Base == null ? null : (TypeNode.Fqn)SubstOwnerTvs(owner.Base, owner.OwnArguments);
+        var current = owner.Base == null ? null : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(owner.Base, owner.OwnArguments);
         var seen = new HashSet<TypeNode.Fqn>();
         while (current != null && seen.Add(current) && definitions.TryGetValue(current.Name, out var definition))
         {
@@ -170,7 +170,7 @@ static partial class InheritedClassInterfaceBridge
                 if (matches.Length != 1 || matches[0].Virtual.OrDefault() || matches[0].Override.OrDefault()) return null;
                 return new SourceMethodMatch(current, matches[0]);
             }
-            current = definition.Base == null ? null : (TypeNode.Fqn)SubstOwnerTvs(definition.Base, arguments);
+            current = definition.Base == null ? null : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(definition.Base, arguments);
         }
         return null;
     }
@@ -182,7 +182,7 @@ static partial class InheritedClassInterfaceBridge
             var source = slot.Params.Value[index];
             var parameter = new BirParameter { Name = source.Name.HasValue ? source.Name.Value : "p" + index,
                 Type = BirGraphValue.CopyType(type) };
-            if (source.NullableGeneric.HasValue) parameter.NullableGeneric = BirGraphValue.CopyType(SubstOwnerTvs(source.NullableGeneric.Value, ownerArguments));
+            if (source.NullableGeneric.HasValue) parameter.NullableGeneric = BirGraphValue.CopyType(SupertypeGraph.SubstOwnerTvs(source.NullableGeneric.Value, ownerArguments));
             return parameter;
         }).ToArray();
         var arity = slot.TypeParams.OrEmpty().Length;
@@ -208,17 +208,17 @@ static partial class InheritedClassInterfaceBridge
         {
             bridge.Mods = new BirModifiers { Suspend = true };
             bridge.SuspendRet = BirGraphValue.CopyType(result);
-            bridge.SuspendResult = BirGraphValue.CopyType(SubstOwnerTvs(slot.SuspendResult.OrDefault()
+            bridge.SuspendResult = BirGraphValue.CopyType(SupertypeGraph.SubstOwnerTvs(slot.SuspendResult.OrDefault()
                 ?? throw new InvalidOperationException("inherited suspend bridge has no logical slot result"), ownerArguments));
         }
-        if (slot.NullableGenericRet.HasValue) bridge.NullableGenericRet = BirGraphValue.CopyType(SubstOwnerTvs(slot.NullableGenericRet.Value, ownerArguments));
+        if (slot.NullableGenericRet.HasValue) bridge.NullableGenericRet = BirGraphValue.CopyType(SupertypeGraph.SubstOwnerTvs(slot.NullableGenericRet.Value, ownerArguments));
         if (slot.TypeParams.HasValue)
             bridge.TypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(slot.TypeParams.Value, ownerArguments);
         if (!suspend)
         {
             bridge.PhysicalSlotBridge = true;
             var descriptor = new BirMethodImpl { Owner = BirGraphValue.CopyType(application), Member = slot.Name, Arity = arity,
-                Params = slot.Params.Value.Select(parameter => SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments)).ToArray(),
+                Params = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments)).ToArray(),
                 Ret = BirGraphValue.CopyType(result) };
             if (arity != 0 && slot.DeclarationId.OrDefault() is string selected)
             {

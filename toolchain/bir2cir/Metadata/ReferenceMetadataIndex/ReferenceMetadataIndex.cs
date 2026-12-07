@@ -4981,29 +4981,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         foreach (var i in shape.Interfaces ?? Array.Empty<TypeNode.Fqn>()) yield return i;
     }
 
-    // A refusal survives the hop unchanged: which supertype declared the slot has no bearing on whether the reader
-    // may state it.
+    // Substitute only the supertype's owner frame. The selected nominal
+    // declarations, physical shapes, method frame, and refusal are unchanged.
     static SlotFact MapThroughSupertype(SlotFact f, TypeNode[] superArgs)
-        => new(MapThroughSupertype(f.Node, superArgs), f.Refused);
-
-    // Rewrite a declaration expressed in a SUPERTYPE's type-parameter space into the derived type's, using the
-    // supertype arguments the derived type declared (`List<E> : Iterable<E>` maps `Iterable`'s `!0` to `List`'s `!0`;
-    // `IntSlots : Slots<Int>` maps it to `Int`). Method-scope parameters belong to the member and are left alone.
-    static TypeNode MapThroughSupertype(TypeNode t, TypeNode[] superArgs) => t switch
-    {
-        null => null,
-        TypeNode.Tv { Scope: "type" } tv => superArgs != null && tv.I >= 0 && tv.I < superArgs.Length ? superArgs[tv.I] : t,
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name, args.Select(a => MapThroughSupertype(a, superArgs)).ToArray()),
-        TypeNode.Array a => new TypeNode.Array(MapThroughSupertype(a.Elem, superArgs)),
-        TypeNode.Nullable n => new TypeNode.Nullable(MapThroughSupertype(n.Of, superArgs)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(MapThroughSupertype(o.Of, superArgs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(MapThroughSupertype(b.Of, superArgs)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, MapThroughSupertype(fn.Ret, superArgs),
-            fn.Params.Select(p => MapThroughSupertype(p, superArgs)).ToArray(),
-            MapThroughSupertype(fn.Recv, superArgs), fn.Clr,
-            fn.Ctx?.Select(c => MapThroughSupertype(c, superArgs)).ToArray()),
-        _ => t,
-    };
+        => new(SupertypeGraph.SubstOwnerTvs(f.Node, superArgs ?? Array.Empty<TypeNode>()), f.Refused);
 
     // Two supertypes agree only if they agree on the REFUSAL too: one that may be stated and one that may not are
     // different answers, and taking either would be a guess.

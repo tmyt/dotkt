@@ -72,9 +72,9 @@ static partial class CovariantInterfaceReturnBridge
                 if (slot.Static.OrDefault() || slot.PhysicalSlotBridge.OrDefault() || !slot.Name.HasValue || !slot.Params.HasValue) continue;
                 var suspend = SourceSuspend(slot);
                 var arity = slot.TypeParams.OrEmpty().Length;
-                var slotParameters = SourceParameterTypes(slot).Select(type => type == null ? null : SubstOwnerTvs(type, arguments)).ToArray();
+                var slotParameters = SourceParameterTypes(slot).Select(type => type == null ? null : SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray();
                 var slotReturnOriginal = SourceReturn(slot);
-                var slotReturn = slotReturnOriginal == null ? null : SubstOwnerTvs(slotReturnOriginal, arguments);
+                var slotReturn = slotReturnOriginal == null ? null : SupertypeGraph.SubstOwnerTvs(slotReturnOriginal, arguments);
                 if (slotParameters.Any(type => type == null) || slotReturn == null) continue;
                 var valueReturn = IsUnit(slotReturn) && (!IsUnit(slotReturnOriginal) || slot.DotktValueReturn.OrDefault());
                 KotlinPropertyAccessors.TryIdentity(slot, out var property, out var accessor);
@@ -90,7 +90,7 @@ static partial class CovariantInterfaceReturnBridge
                 if (candidates.Length != 1) continue;
                 var implementation = candidates[0];
                 if (SourceReturn(implementation) is not { } implementationReturn) continue;
-                implementationReturn = SubstOwnerTvs(implementationReturn, owner.OwnArguments);
+                implementationReturn = SupertypeGraph.SubstOwnerTvs(implementationReturn, owner.OwnArguments);
                 if (implementationReturn == slotReturn || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
                 // The slot is a declaration signature, not the storage type of its arguments.
                 // Allocate any function discriminator in the declaration's open frame before closing it.
@@ -101,7 +101,7 @@ static partial class CovariantInterfaceReturnBridge
                     signature, slotReturn, valueReturn, refs, isValue);
                 if (!bridges.TryGetValue(key, out var bridge))
                 {
-                    var logicalResult = suspend ? SubstOwnerTvs(slot.SuspendResult.OrDefault()
+                    var logicalResult = suspend ? SupertypeGraph.SubstOwnerTvs(slot.SuspendResult.OrDefault()
                         ?? throw new InvalidOperationException($"suspend declaration '{slot.Name.OrDefault()}' has no preserved logical result"), arguments) : null;
                     bridge = BuildSourceBridge(owner, implementation, slotParameters, slotReturn, logicalResult,
                         $"dotkt$covar${SafeName(slot.Name.Value)}${ordinal++}", valueReturn, signature);
@@ -249,7 +249,7 @@ static partial class CovariantInterfaceReturnBridge
                     || !ParametersPhysicallyEqual(SourceParameterTypes(implementation), slotParameters, ownArguments, refs, isValue)) continue;
                 // Compare the two Task entries. The implementation may deliberately
                 // resume Kotlin callers with a different (unwrapped) representation.
-                var implementationReturn = SubstOwnerTvs(suspend
+                var implementationReturn = SupertypeGraph.SubstOwnerTvs(suspend
                     ? implementation.SuspendTaskResult.OrDefault() ?? implementationReturnOriginal
                     : implementationReturnOriginal, ownArguments);
                 if (implementationReturn == slotReturn || BirTypeLowering.SamePhysicalSlotType(slotReturn, implementationReturn,
@@ -366,7 +366,7 @@ static partial class CovariantInterfaceReturnBridge
             if (!definitions.TryGetValue(application.Name, out var declaration)) continue;
             var arguments = EffectiveArgs(application, declaration.Arity);
             if (arguments == null) continue;
-            foreach (var parent in declaration.Interfaces) queue.Enqueue((TypeNode.Fqn)SubstOwnerTvs(parent, arguments));
+            foreach (var parent in declaration.Interfaces) queue.Enqueue((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(parent, arguments));
         }
     }
 
