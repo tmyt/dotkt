@@ -141,11 +141,6 @@ def is_nominal_owner(owner):
             and isinstance(owner.get("name"), str))
 
 
-def is_local_owner(owner, emitted):
-    # A physical assembly scope identifies an external owner even if this unit emits a namesake.
-    return "assembly" not in owner and owner["name"] in emitted
-
-
 # #370: the CIR node kinds that EXIST only because a member of another assembly was resolved. bir2cir mints
 # them nowhere else (its own ResolvedOnlyKinds), and ilemit already refuses one that arrives without a
 # resolved owner — so for these, a reference is not merely expected, it is what the node is made of. Requiring
@@ -735,7 +730,12 @@ class V:
                 self.walk_external_base_method_impls(f, d, "", local)
 
     def walk_member_operands(self, f, o, path, local):
-        """Check the operation's own linkage owner, not names mentioned by its references."""
+        """Require a reference when the operand has no possible emitted owner.
+
+        A CIR file does not state the output assembly, so a qualified name in the emitted set
+        might name that output or a foreign namesake. ilemit checks the explicit output scope.
+        A present reference names the declaring member, even on a different type from the use site.
+        """
         if isinstance(o, dict):
             kind = o.get("k")
             owner = o.get("type") if kind == "new" else o.get("ownerType")
@@ -743,18 +743,10 @@ class V:
             if kind == "callStatic":
                 owner = o.get("owner") or o.get("calleeOwner")
                 reference_key = "memberRef"
-            if reference_key is not None and is_nominal_owner(owner):
-                reference = o.get(reference_key)
-                local_owner = is_local_owner(owner, local)
-                if not local_owner and not isinstance(reference, dict):
-                    self.err(f, path,
-                             f"{kind} targeting external owner {owner['name']!r} must carry a resolved {reference_key}")
-                elif (kind in ("callStatic", "new", "staticField", "staticFieldSet")
-                      and local_owner and isinstance(reference, dict)):
-                    # For direct operands this is the selected owner, unlike an instance
-                    # receiver that may use a declaration on a referenced base.
-                    self.err(f, path + "/" + reference_key,
-                             f"{kind} with local declaration owner {owner['name']!r} cannot carry an external {reference_key}")
+            if (reference_key is not None and is_nominal_owner(owner)
+                    and owner["name"] not in local and not isinstance(o.get(reference_key), dict)):
+                self.err(f, path,
+                         f"{kind} targeting external owner {owner['name']!r} must carry a resolved {reference_key}")
             for key, val in o.items():
                 self.walk_member_operands(f, val, path + "/" + key, local)
         elif isinstance(o, list):
@@ -767,7 +759,7 @@ class V:
             if isinstance(descriptors, list):
                 for i, descriptor in enumerate(descriptors):
                     owner = descriptor.get("owner") if isinstance(descriptor, dict) else None
-                    if (is_nominal_owner(owner) and not is_local_owner(owner, local)
+                    if (is_nominal_owner(owner) and owner["name"] not in local
                             and not isinstance(descriptor.get("memberRef"), dict)):
                         self.err(
                             f, path + f"/clrBaseImpls[{i}]",
@@ -782,15 +774,14 @@ class V:
     def walk_external_base_ctor_refs(self, f, o, path, local):
         """Every direct constructor delegation to a non-local base carries its selected constructor.
 
-        The scoped lowered base plus the whole compilation's declared-type set is the durable discriminator;
-        it does not duplicate the constructor identity and cannot disappear together with baseCtorRef in the
-        pass that authors the reference.
+        If the lowered base is absent from the emitted types, this can be checked independently of baseCtorRef.
+        A namesake needs the actual output assembly to resolve.
         """
         if isinstance(o, dict):
             base = o.get("base")
             ctors = o.get("ctors")
             if (isinstance(o.get("kind"), str) and is_nominal_owner(base)
-                    and not is_local_owner(base, local) and isinstance(ctors, list)):
+                    and base["name"] not in local and isinstance(ctors, list)):
                 for i, ctor in enumerate(ctors):
                     if (isinstance(ctor, dict) and not isinstance(ctor.get("thisArgs"), list)
                             and not isinstance(ctor.get("baseCtorRef"), dict)):
