@@ -1499,7 +1499,7 @@ sealed class Pipeline
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
                 throw new InvalidOperationException(
                     $"bir2cir: reserved synthetic CIR name '{CanonicalDelegateSynthesis.OutputName}' collides with an input file");
-            var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile();
+            var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile(_options.Release);
             if (fixedMemberTable != null) delegateDefinitions = delegateDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };

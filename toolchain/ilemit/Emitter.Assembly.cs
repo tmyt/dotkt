@@ -402,6 +402,8 @@ sealed partial class Emitter
             // none (the pass is skipped there), so there is nothing to strip.
             if (ti.TB != null)
                 StampMemberAttrs(ti.TB.SetCustomAttribute, ti.Def.Attrs);
+            if (ti.IsDelegate)
+                StampMemberAttrs(_declaredDelegateCtors[ti.TB].SetCustomAttribute, ti.TypeDeclaration.Ctors.Value.Single().Attrs);
             // Enum fields are allocated before local attribute type constructors. Stamp their CIR attributes
             // here with the other declaration metadata, after all constructor targets are available.
             if (ti.IsEnum && ti.Def is CirTypeDeclaration enumDeclaration)

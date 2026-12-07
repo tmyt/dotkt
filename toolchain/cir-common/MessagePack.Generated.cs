@@ -859,9 +859,6 @@ public static class CirMessagePack
         OptionalField<CirEvent[]> field_clrEvents = default!;
         OptionalField<TypeNode> field_underlying = default!;
         OptionalField<CirEnumEntry[]> field_entries = default!;
-        OptionalField<CirParameter[]> field_params = default!;
-        OptionalField<TypeNode> field_ret = default!;
-        OptionalField<AttributeApplication[]> field_retAttrs = default!;
         OptionalField<bool> field_implementationOnly = default!;
         for (var i = 0; i < count; i++)
         {
@@ -959,20 +956,8 @@ public static class CirMessagePack
                     Seen(ref seen, 4194304UL);
                     field_entries = OptionalField<CirEnumEntry[]>.Of(Read_value36(ref reader));
                     break;
-                case "params":
-                    Seen(ref seen, 8388608UL);
-                    field_params = OptionalField<CirParameter[]>.Of(Read_value19(ref reader));
-                    break;
-                case "ret":
-                    Seen(ref seen, 16777216UL);
-                    field_ret = OptionalField<TypeNode>.Of(Read_type(ref reader));
-                    break;
-                case "retAttrs":
-                    Seen(ref seen, 33554432UL);
-                    field_retAttrs = OptionalField<AttributeApplication[]>.Of(Read_value6(ref reader));
-                    break;
                 case "implementationOnly":
-                    Seen(ref seen, 67108864UL);
+                    Seen(ref seen, 8388608UL);
                     field_implementationOnly = OptionalField<bool>.Of(Read_value18(ref reader));
                     break;
                 default: throw new FormatException();
@@ -980,14 +965,14 @@ public static class CirMessagePack
         }
         if ((seen & 3UL) != 3UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirTypeDeclaration { Name = field_name, Kind = field_kind, Vis = field_vis, Generated = field_generated, Abstract = field_abstract, Final = field_final, SpecialName = field_specialName, BeforeFieldInit = field_beforeFieldInit, NestedIn = field_nestedIn, Base = field_base, Interfaces = field_interfaces, TypeParams = field_typeParams, CapturedTypeParams = field_capturedTypeParams, Fields = field_fields, Ctors = field_ctors, Methods = field_methods, Properties = field_properties, Attrs = field_attrs, Mods = field_mods, Pos = field_pos, ClrEvents = field_clrEvents, Underlying = field_underlying, Entries = field_entries, Params = field_params, Ret = field_ret, RetAttrs = field_retAttrs, ImplementationOnly = field_implementationOnly };
+        var value = new CirTypeDeclaration { Name = field_name, Kind = field_kind, Vis = field_vis, Generated = field_generated, Abstract = field_abstract, Final = field_final, SpecialName = field_specialName, BeforeFieldInit = field_beforeFieldInit, NestedIn = field_nestedIn, Base = field_base, Interfaces = field_interfaces, TypeParams = field_typeParams, CapturedTypeParams = field_capturedTypeParams, Fields = field_fields, Ctors = field_ctors, Methods = field_methods, Properties = field_properties, Attrs = field_attrs, Mods = field_mods, Pos = field_pos, ClrEvents = field_clrEvents, Underlying = field_underlying, Entries = field_entries, ImplementationOnly = field_implementationOnly };
         return value;
     }
 
     private static void Write_cirTypeDeclaration(ref MessagePackWriter writer, CirTypeDeclaration node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(2 + (node.Vis.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.Abstract.IsPresent ? 1 : 0) + (node.Final.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.BeforeFieldInit.IsPresent ? 1 : 0) + (node.NestedIn.IsPresent ? 1 : 0) + (node.Base.IsPresent ? 1 : 0) + (node.Interfaces.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.CapturedTypeParams.IsPresent ? 1 : 0) + (node.Fields.IsPresent ? 1 : 0) + (node.Ctors.IsPresent ? 1 : 0) + (node.Methods.IsPresent ? 1 : 0) + (node.Properties.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.ClrEvents.IsPresent ? 1 : 0) + (node.Underlying.IsPresent ? 1 : 0) + (node.Entries.IsPresent ? 1 : 0) + (node.Params.IsPresent ? 1 : 0) + (node.Ret.IsPresent ? 1 : 0) + (node.RetAttrs.IsPresent ? 1 : 0) + (node.ImplementationOnly.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(2 + (node.Vis.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.Abstract.IsPresent ? 1 : 0) + (node.Final.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.BeforeFieldInit.IsPresent ? 1 : 0) + (node.NestedIn.IsPresent ? 1 : 0) + (node.Base.IsPresent ? 1 : 0) + (node.Interfaces.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.CapturedTypeParams.IsPresent ? 1 : 0) + (node.Fields.IsPresent ? 1 : 0) + (node.Ctors.IsPresent ? 1 : 0) + (node.Methods.IsPresent ? 1 : 0) + (node.Properties.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.ClrEvents.IsPresent ? 1 : 0) + (node.Underlying.IsPresent ? 1 : 0) + (node.Entries.IsPresent ? 1 : 0) + (node.ImplementationOnly.IsPresent ? 1 : 0));
         writer.Write("name");
         Write_value1(ref writer, node.Name, depth + 1);
         writer.Write("kind");
@@ -1100,21 +1085,6 @@ public static class CirMessagePack
         {
             writer.Write("entries");
             Write_value36(ref writer, node.Entries.Value, depth + 1);
-        }
-        if (node.Params.IsPresent)
-        {
-            writer.Write("params");
-            Write_value19(ref writer, node.Params.Value, depth + 1);
-        }
-        if (node.Ret.IsPresent)
-        {
-            writer.Write("ret");
-            Write_type(ref writer, node.Ret.Value, depth + 1);
-        }
-        if (node.RetAttrs.IsPresent)
-        {
-            writer.Write("retAttrs");
-            Write_value6(ref writer, node.RetAttrs.Value, depth + 1);
         }
         if (node.ImplementationOnly.IsPresent)
         {

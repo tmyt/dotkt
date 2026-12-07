@@ -230,9 +230,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -265,9 +262,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -300,9 +294,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 

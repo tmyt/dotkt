@@ -34,12 +34,9 @@ sealed partial class PhysicalDelegateDeclarations
         {
             var name = FreshAdapterName(file.FileClass.OrDefault(), "VirtualTarget")
                 + (actuals.Count == 0 ? "" : "`" + actuals.Count);
-            declarations[signature] = definition = new CirTypeDeclaration {
-                Name = name, Kind = CirTypeKind.Delegate, Vis = "internal", Generated = true,
-                TypeParams = actuals.Select((_, i) => new CirTypeParameter { Name = "T" + i, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
-                Params = inputs.Select((p,i) => new CirParameter { Name = "p" + i, Type = p }).ToArray(), Ret = signature.Ret,
-                Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Methods = Array.Empty<CirMethod>(),
-            };
+            declarations[signature] = definition = Define(name, "internal",
+                actuals.Select((_, i) => new CirTypeParameter { Name = "T" + i, SpecialConstraints = new[] { "allowsRefStruct" } }).ToArray(),
+                inputs.Select((p, i) => new CirParameter { Name = "p" + i, Type = p }).ToArray(), signature.Ret);
         }
         return new(definition.Name, actuals.Count != 0 ? actuals.ToArray() : null);
     }
