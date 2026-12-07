@@ -21,16 +21,21 @@ sealed partial class ReferenceMetadataIndex
                 using var index = Build([typeof(object).Assembly.Location, .. order]);
                 var left = Verify(first, "First", "Second");
                 var right = Verify(second, "Second", "First");
-                if (left.MetadataToken != right.MetadataToken || left.DeclaringReference.ModuleVersionId == right.DeclaringReference.ModuleVersionId)
+                if (left.MetadataToken != right.MetadataToken || left.Module.ModuleVersionId == right.Module.ModuleVersionId)
                     throw new InvalidOperationException("MethodImpl test requires different modules with equal body tokens");
 
-                MemberBinding Verify(string scope, string member, string wrong)
+                MethodInfo Verify(string scope, string member, string wrong)
                 {
                     var owner = new TypeNode.Fqn(bodyOwner) { Assembly = scope };
                     var selected = index.ValueSlotBridge(owner, contract, member);
-                    if (selected?.DeclaringReference?.AssemblyName != scope || index.ValueSlotBridge(owner, contract, wrong) != null)
+                    if (selected?.Module.Assembly.GetName().Name != scope || index.ValueSlotBridge(owner, contract, wrong) != null)
                         throw new InvalidOperationException("MethodImpl lookup borrowed another module's body");
-                    var row = index.MethodImplRows(selected).Single();
+                    var reference = ClrMemberReferences.MemberRefOf(index, null, selected, "method", selected.DeclaringType,
+                        owner.Args, exactSignature: true);
+                    if (reference.Assembly != scope || reference.ReturnType is not TypeNode.Fqn { Name: "System.Int32" }
+                        || reference.ParameterTypes.Length != 0 || reference.GenericArity != 1)
+                        throw new InvalidOperationException("Value-slot operand did not retain the selected MethodImpl body");
+                    var row = index._methodImplsByBody[new(scope, selected.Module.ModuleVersionId, selected.MetadataToken)].Single();
                     if (row.DeclarationMember != member || row.DeclarationOwner.Name != contract + "`1"
                         || row.DeclarationOwner.Assembly != scope || row.DeclarationOwner.Args is not [TypeNode.Array array]
                         || array.Rank != 2 || array.SzArray || array.Elem is not TypeNode.Fqn { Name: "MethodImplScope.Argument" } element
@@ -76,6 +81,12 @@ sealed partial class ReferenceMetadataIndex
             var application = face.CreateType().MakeGenericType(argument.MakeArrayType(2));
             var provider = module.DefineType(bodyOwner, TypeAttributes.Public | TypeAttributes.Abstract);
             provider.AddInterfaceImplementation(application);
+            var overload = provider.DefineMethod("Bridge", MethodAttributes.Family | MethodAttributes.HideBySig,
+                typeof(string), Type.EmptyTypes);
+            overload.DefineGenericParameters("U")[0].SetGenericParameterAttributes(constraint);
+            var alternateBody = overload.GetILGenerator();
+            alternateBody.Emit(OpCodes.Ldnull);
+            alternateBody.Emit(OpCodes.Ret);
             var body = provider.DefineMethod("Bridge", MethodAttributes.Private | MethodAttributes.Virtual | MethodAttributes.NewSlot |
                 MethodAttributes.Final, typeof(int), Type.EmptyTypes);
             body.DefineGenericParameters("U")[0].SetGenericParameterAttributes(constraint);

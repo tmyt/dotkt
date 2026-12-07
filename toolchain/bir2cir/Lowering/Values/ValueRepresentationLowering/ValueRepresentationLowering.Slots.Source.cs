@@ -15,6 +15,7 @@ sealed partial class ValueRepresentationLowering
         var selection = KotlinOverrideSlotBridge.CreateSourceSelection(roots);
         var definitions = selection.Definitions;
         var actual = selection.Declarations;
+        var localTypes = definitions.Keys.ToHashSet(StringComparer.Ordinal);
         var completed = new HashSet<string>(StringComparer.Ordinal);
         var active = new HashSet<string>(StringComparer.Ordinal);
         var bridges = new Dictionary<(string Owner, string Slot), BirFunctionDeclaration>();
@@ -50,19 +51,20 @@ sealed partial class ValueRepresentationLowering
                 var own = owner.Methods.OrEmpty().Where(method => !method.Static.OrDefault()
                     && Selects(method.Overrides.OrEmpty(), sourceId)).ToArray();
                 if (own.Length > 1) throw new InvalidOperationException("Ambiguous selected nominal-slot implementation");
-                string inheritedName = null;
+                BirFunctionDeclaration inheritedLocal = null;
+                System.Reflection.MethodInfo inheritedReference = null;
                 var inheritedAbstract = false;
                 TypeNode.Fqn inheritedOwner = null;
                 foreach (var (baseType, _) in SupertypeGraph.Reachable(cls, definitions, refs).Where(edge => !edge.isInterface))
                 {
                     if (baseType.DeclarationAssembly == null && bridges.TryGetValue((baseType.Name, source.Slot), out var local))
                     {
-                        inheritedName = local.Name.OrDefault(); inheritedAbstract = local.Abstract.OrDefault();
+                        inheritedLocal = local; inheritedAbstract = local.Abstract.OrDefault();
                         inheritedOwner = baseType;
                     }
                     else if (refs?.ValueSlotBridge(baseType, slotOwner, slotMember) is { } external)
                     {
-                        inheritedName = external.Name; inheritedAbstract = external.IsAbstract;
+                        inheritedReference = external; inheritedAbstract = external.IsAbstract;
                         inheritedOwner = baseType;
                     }
                     if (inheritedOwner != null) break;
@@ -87,17 +89,23 @@ sealed partial class ValueRepresentationLowering
                 {
                     if (target != null || inheritedOwner != null)
                     {
+                        var localBody = target ?? inheritedLocal;
+                        var reference = localBody != null ? null : ClrMemberReferences.MemberRefOf(refs, localTypes,
+                            inheritedReference, MemberRefNode.Kinds.Method, inheritedReference.DeclaringType,
+                            inheritedOwner.Args, exactSignature: true);
                         var call = new BirCallInstance {
                             OwnerType = target != null ? new TypeNode.Fqn(cls.Name, cls.Arity == 0 ? null
                                 : Enumerable.Range(0, cls.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())
-                                : BirGraphValue.CopyType(inheritedOwner),
-                            Method = target != null ? target.ExplicitClrName.HasValue ? target.ExplicitClrName : target.Name
-                                : OptionalField<string>.Of(inheritedName),
+                                : reference != null ? ClrMemberResolution.ExactDeclaringOwner(reference) : BirGraphValue.CopyType(inheritedOwner),
+                            Method = localBody != null ? localBody.ExplicitClrName.HasValue ? localBody.ExplicitClrName : localBody.Name
+                                : OptionalField<string>.Of(reference.Name),
                             Recv = new BirThis(), Args = arguments, Sig = parameters.Select(BirGraphValue.CopyType).ToArray(),
                             Ret = TypeFact(declaration.Return), Virtual = target != null, ClrOwnerResolved = true,
                         };
                         if (target == null) call.Super = true;
-                        else if (target.DeclarationId.HasValue) call.DeclarationId = target.DeclarationId;
+                        if (reference != null) call.MemberRef = BirMemberReference.FromPhysical(reference);
+                        else call.DeclarationId = localBody.DeclarationId.OrDefault()
+                            ?? throw new InvalidOperationException("Selected local nominal-slot implementation has no declaration ID");
                         forwarded = call;
                     }
                     else forwarded = DefaultCallValue(source.Owner, declaration, new BirThis(), arguments);
@@ -106,6 +114,7 @@ sealed partial class ValueRepresentationLowering
                     System.Text.Encoding.UTF8.GetBytes(source.Slot))).ToLowerInvariant()[..16];
                 var bridge = new BirFunctionDeclaration {
                     Name = name, Static = false, Override = inheritedOwner != null, Virtual = true,
+                    DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(sourceId, "value-slot:" + cls.Name),
                     Abstract = abstractSlot, ObjectOverride = false, Vis = "protected", Generated = true,
                     Params = parameters.Select((parameter, index) => new BirParameter {
                         Name = "p" + index, Type = TypeFact(parameter) }).ToArray(),

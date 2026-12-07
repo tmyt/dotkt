@@ -1445,11 +1445,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // A compiler-authored nominal bridge is identified by its exact MethodImpl declaration,
     // not its spelling or body. Protected bridges remain callable nonvirtually by descendants.
-    internal MemberBinding ValueSlotBridge(TypeNode.Fqn owner, string slotOwner, string slotMember)
+    internal MethodInfo ValueSlotBridge(TypeNode.Fqn owner, string slotOwner, string slotMember)
     {
         if (!TryMethodImplMembers(owner, out var members)) return null;
-        return members.SingleOrDefault(member => MethodImplRows(member).Any(row =>
+        var body = members.SingleOrDefault(member => MethodImplRows(member).Any(row =>
             BareOwnerFqn(row.DeclarationOwner.Name) == slotOwner && row.DeclarationMember == slotMember));
+        return body == null ? null : SelectedReferenceMethod(body)
+            ?? throw new InvalidOperationException("Selected nominal-slot implementation has no MethodDef");
     }
 
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => body.DeclaringReference is { } owner
