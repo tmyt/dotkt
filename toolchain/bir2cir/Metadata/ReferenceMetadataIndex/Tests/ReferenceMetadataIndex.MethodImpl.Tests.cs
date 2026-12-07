@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using static ReferenceMetadataReader;
 
 sealed partial class ReferenceMetadataIndex
@@ -9,6 +10,8 @@ sealed partial class ReferenceMetadataIndex
     {
         const string bodyOwner = "MethodImplScope.Provider", contract = "MethodImplScope.Contract";
         const string genericOwner = "MethodImplScope.GenericProvider,Impl`2", genericContract = "MethodImplScope.GenericContract`1";
+        const string collisionOwner = "MethodImplScope.CollisionProvider", collisionContract = "MethodImplScope.IOverload`1";
+        const string simpleContract = "MethodImplScope.ISimple";
         const string bound = "MethodImplScope.IBound";
         const string first = "MethodImplScopeA", second = "MethodImplScopeB";
         var directory = Directory.CreateTempSubdirectory("dotkt-methodimpl-scope-");
@@ -23,6 +26,8 @@ sealed partial class ReferenceMetadataIndex
                 var right = Verify(second, "Second", "First");
                 if (left.MetadataToken != right.MetadataToken || left.Module.ModuleVersionId == right.Module.ModuleVersionId)
                     throw new InvalidOperationException("MethodImpl test requires different modules with equal body tokens");
+                VerifyClosedCollision(first);
+                VerifyClosedCollision(second);
 
                 MethodInfo Verify(string scope, string member, string wrong)
                 {
@@ -41,19 +46,60 @@ sealed partial class ReferenceMetadataIndex
                         || array.Rank != 2 || array.SzArray || array.Elem is not TypeNode.Fqn { Name: "MethodImplScope.Argument" } element
                         || element.Assembly != scope)
                         throw new InvalidOperationException("The exact MethodImpl declaration or its constructed owner was lost");
-                    var constraints = index.MethodImplDeclarationConstraints(row);
+                    var constraints = index.ReferencedMethodImplRows(selected, [selected]).Single().TypeParams;
                     if (constraints is not [var parameter] || !parameter.SpecialConstraints.HasValue
                         || !parameter.SpecialConstraints.Value.SequenceEqual(new[] { scope == first ? "class" : "new" }))
                         throw new InvalidOperationException("MethodImpl constraints came from a competing declaration");
                     // Start at the selected reflected body to test the PE/reflection join independently of type lookup.
                     var generic = index._membersByPhysicalOwner.Values.SelectMany(bodies => bodies).Single(body =>
                         body.DeclaringReference.AssemblyName == scope && body.Name == "GenericBridge");
-                    var genericRow = index.MethodImplRows(generic).Single();
-                    var genericConstraints = index.MethodImplDeclarationConstraints(genericRow).Single().Constraints.Value;
+                    var selectedGeneric = index.ReferencedMethodImplRows(generic, [generic]).Single();
+                    var genericConstraints = selectedGeneric.TypeParams.Single().Constraints.Value;
                     if (genericConstraints?.Length != 2 || !genericConstraints.Contains(new TypeNode.Tv("type", 1))
                         || !genericConstraints.Any(value => value is TypeNode.Fqn { Name: bound } nominal && nominal.Assembly == scope))
                         throw new InvalidOperationException("MethodImpl constraints lost their constructed declaring frame or nominal scope");
+                    var descriptor = KotlinOverrideSlotBridge.ImportedMethodImplDescriptor(selectedGeneric,
+                        selectedGeneric.DeclarationOwner, selectedGeneric.Parameters, selectedGeneric.Return, selectedGeneric.TypeParams);
+                    // Exercise the Kotlin-owned interface branch with the same
+                    // two real PE TypeDefs. Carrier admission is tested separately.
+                    index._dotKtOwners.Add(StripGenericArity(genericContract));
+                    Stamp(new BirFunctionDeclaration { Name = "genericForward", ClrInterfaceImpls = new[] { descriptor } });
+                    if (descriptor.MemberRef.Value.Assembly.Value != scope)
+                        throw new InvalidOperationException("MethodImpl constraint verification lost the selected declaration");
                     return selected;
+                }
+
+                void Stamp(BirFunctionDeclaration method)
+                {
+                    var consumer = new BirClassDefinition { Name = "Consumer", Kind = "class", Methods = new[] { method },
+                        Interfaces = method.ClrInterfaceImpls.Value.Select(descriptor => descriptor.Owner.Value).Distinct().ToArray() };
+                    ClrMemberResolution.ResolveInterfaceSlots(null,
+                        [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { consumer } }], index);
+                }
+
+                void VerifyClosedCollision(string scope)
+                {
+                    var source = index._membersByPhysicalOwner[collisionOwner].Single(body =>
+                        body.DeclaringReference.AssemblyName == scope && body.Name == "BridgeBoth");
+                    var rows = index.ReferencedMethodImplRows(source, [source]);
+                    if (rows.Count != 3 || index.MethodImplRows(source).Count(row => row.DeclarationToken >> 24 == 0x06) != 1)
+                        throw new InvalidOperationException("Expected both constructed MemberRefs and a same-module MethodDef");
+                    var bridge = new BirFunctionDeclaration { Name = "forward" };
+                    foreach (var selected in rows)
+                    {
+                        var descriptor = KotlinOverrideSlotBridge.ImportedMethodImplDescriptor(selected,
+                            selected.DeclarationOwner, selected.Parameters, selected.Return, selected.TypeParams);
+                        KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, isInterface: true);
+                    }
+                    Stamp(bridge);
+                    var targets = bridge.ClrInterfaceImpls.Value.Select(value => value.MemberRef.Value).ToArray();
+                    if (targets.Length != 3 || targets.Any(target => target.Assembly.Value != scope))
+                        throw new InvalidOperationException("Different selected MethodImpl declarations collapsed after application");
+                    var overloads = targets.Where(target => target.DeclaringType.Value is TypeNode.Fqn { Name: collisionContract }).ToArray();
+                    if (overloads.Length != 2 || !overloads.Any(target => target.ParameterTypes.Value is [TypeNode.Tv { Scope: "type", I: 0 }])
+                        || !overloads.Any(target => target.ParameterTypes.Value is [TypeNode.Fqn { Name: "System.String" }])
+                        || targets.Count(target => target.DeclaringType.Value is TypeNode.Fqn { Name: simpleContract }) != 1)
+                        throw new InvalidOperationException("A MethodImpl operand did not retain its recorded open declaration");
                 }
             }
         }
@@ -117,6 +163,25 @@ sealed partial class ReferenceMetadataIndex
             genericIl.Emit(OpCodes.Ret);
             genericProvider.DefineMethodOverride(genericBody, TypeBuilder.GetMethod(appliedFace, read));
             genericProvider.CreateType();
+
+            var overloads = module.DefineType(collisionContract, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            var variable = overloads.DefineGenericParameters("T").Single();
+            // After applying string, these distinct open declarations have exactly the same closed signature.
+            var variableSlot = overloads.DefineMethod("Put", slot, typeof(void), [variable]);
+            var stringSlot = overloads.DefineMethod("Put", slot, typeof(void), [typeof(string)]);
+            var closed = overloads.CreateType().MakeGenericType(typeof(string));
+            var simple = module.DefineType(simpleContract, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            var simpleSlot = simple.DefineMethod("Put", slot, typeof(void), [typeof(string)]);
+            var both = module.DefineType(collisionOwner, TypeAttributes.Public | TypeAttributes.Abstract);
+            both.AddInterfaceImplementation(closed);
+            both.AddInterfaceImplementation(simple.CreateType());
+            var bridge = both.DefineMethod("BridgeBoth", MethodAttributes.Private | MethodAttributes.Virtual |
+                MethodAttributes.NewSlot | MethodAttributes.Final, typeof(void), [typeof(string)]);
+            bridge.GetILGenerator().Emit(OpCodes.Ret);
+            both.DefineMethodOverride(bridge, TypeBuilder.GetMethod(closed, variableSlot));
+            both.DefineMethodOverride(bridge, TypeBuilder.GetMethod(closed, stringSlot));
+            both.DefineMethodOverride(bridge, simpleSlot);
+            both.CreateType();
             var path = Path.Combine(directory.FullName, scope + ".dll");
             assembly.Save(path);
             return path;

@@ -3,6 +3,7 @@ import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import roundtrip.defaultpropertyslot.ReferencedCompareMarker
 import roundtrip.defaultpropertyslot.ReferencedGenericRenamedDefaultMethodSlot
 import roundtrip.defaultpropertyslot.ReferencedIndirectGenericDefaultMethodSlot
+import roundtrip.defaultpropertyslot.ReferencedInitialized
 import GenericValueInterop.NativeTextComparisonBase
 
 private open class ImportedGenericDefaultCollisionBase<T> {
@@ -21,6 +22,10 @@ private interface NativeDefaultListSource<T> : Comparable<NativeDefaultListSourc
 }
 
 private class NativeDefaultListImplementation<T> : NativeTextComparisonBase(), NativeDefaultListSource<List<T>>
+
+private class ImportedInitialized : ReferencedInitialized {
+    override val value: String = "initialized"
+}
 
 class InheritedGenericDefaultCollisionTests {
     @TestAttribute
@@ -51,5 +56,9 @@ class InheritedGenericDefaultCollisionTests {
         val nativeView: Comparable<NativeDefaultListSource<List<String>>> = multiple
         assertEquals(366, nativeView.compareTo(multiple))
         assertEquals(77, multiple.CompareTo("native"))
+
+        val initialized: Lazy<String> = ImportedInitialized()
+        assertEquals(true, initialized.isInitialized())
+        assertEquals("initialized", initialized.value)
     }
 }

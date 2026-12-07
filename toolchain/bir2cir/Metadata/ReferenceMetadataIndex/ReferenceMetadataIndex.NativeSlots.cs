@@ -63,32 +63,44 @@ sealed partial class ReferenceMetadataIndex
     // Match the declaration of a real MethodImpl row, before examining its body.
     // A MemberRef signature belongs to its referenced owner's open frame, not
     // the provider's frame or the closed application in the caller.
-    internal MetadataMethodSlot? DeclaredNativeSlotBody(MetadataInterfaceOwner provider, MetadataMethodSlot target)
+    MetadataInterfaceOwner NativeMethodImplOwner(MetadataInterfaceOwner provider,
+        NativeImplementationDeclaration row)
     {
         var definition = provider.Definition;
         var module = _universe.ModuleMetadata(definition.Module);
-        Type Nominal(string scope, string name) => ScopedDefinition(definition, module, scope, name);
+        var owner = row.ScopedOwner(provider.Signature.Arguments.ToArray(),
+            (scope, name) => ScopedDefinition(definition, module, scope, name), _universe.CoreType);
+        if (owner.Origins[0].Definition is not { } parent) return null;
+        return new(parent, parent == definition && owner.Arguments.Length == 0 ? provider.Signature : owner);
+    }
+
+    MethodSignature<NativeSignatureReader.ScopedType>? NativeMethodImplMemberRefSignature(Type provider,
+        NativeImplementationDeclaration row)
+    {
+        if (row.DeclarationMethodDef != 0) return null;
+        var module = _universe.ModuleMetadata(provider.Module);
+        return row.ScopedSignature((scope, name) => ScopedDefinition(provider, module, scope, name), _universe.CoreType);
+    }
+
+    bool MatchesMethodImplDeclaration(Type provider, NativeImplementationDeclaration row, MethodInfo method,
+        MethodSignature<NativeSignatureReader.ScopedType>? signature) => row.DeclarationMethodDef != 0
+        ? method.Module == provider.Module && method.MetadataToken == row.DeclarationMethodDef
+        : SameMetadataSlotSignature(signature!.Value, ScopedMethodSignature(method));
+
+    internal MetadataMethodSlot? DeclaredNativeSlotBody(MetadataInterfaceOwner provider, MetadataMethodSlot target)
+    {
+        var definition = provider.Definition;
         foreach (var row in DeclaredMethodImpls(definition))
         {
             if (row.Member != target.Method.Name || row.BodyMethodDef == 0) continue;
-            var owner = row.ScopedOwner(provider.Signature.Arguments.ToArray(), Nominal, _universe.CoreType);
-            if (owner.Origins[0].Definition is not { } parent) continue;
-            if (parent == definition && owner.Arguments.Length == 0) owner = provider.Signature;
-            var declared = new MetadataInterfaceOwner(parent, owner);
-            if (row.DeclarationMethodDef != 0)
+            if (NativeMethodImplOwner(provider, row) is not { } declared) continue;
+            var signature = NativeMethodImplMemberRefSignature(definition, row);
+            if (declared.Definition.IsInterface || row.DeclarationMethodDef != 0)
             {
-                if (!declared.Equals(target.Owner) || target.Method.Module != definition.Module
-                    || target.Method.MetadataToken != row.DeclarationMethodDef) continue;
+                if (!declared.Equals(target.Owner) || !MatchesMethodImplDeclaration(definition, row, target.Method, signature))
+                    continue;
             }
-            else
-            {
-                var signature = row.ScopedSignature(Nominal, _universe.CoreType);
-                if (parent.IsInterface)
-                {
-                    if (!declared.Equals(target.Owner) || !SameMetadataSlotSignature(signature, ScopedMethodSignature(target.Method))) continue;
-                }
-                else if (ResolveClassMethodImplDeclaration(declared, row.Member, signature) != target) continue;
-            }
+            else if (ResolveClassMethodImplDeclaration(declared, row.Member, signature!.Value) != target) continue;
             var method = definition.GetMethods(DeclaredInstanceSlots).Single(m => m.MetadataToken == row.BodyMethodDef);
             return new(provider, method);
         }
@@ -138,17 +150,22 @@ sealed partial class ReferenceMetadataIndex
         owner.GetMember(name, MemberTypes.Method, DeclaredInstanceSlots).OfType<MethodInfo>()
             .Where(method => method.IsVirtual && (!publicOnly || method.IsPublic));
 
-    MetadataMethodSlot? ImplicitNativeInterfaceBody(MetadataInterfaceOwner provider, MetadataMethodSlot target, bool includeInheritedInterfaces)
+    MetadataMethodSlot? ImplicitNativeInterfaceBody(MetadataInterfaceOwner openProvider, MetadataInterfaceOwner provider,
+        MetadataMethodSlot target, IReadOnlyList<MetadataInterfaceOwner> declaredEdges, bool firstIntroduction)
     {
-        var frames = MetadataClassFrames(provider).ToArray();
-        foreach (var (open, closed) in includeInheritedInterfaces ? frames : frames.Take(1))
-        foreach (var edge in OpenDeclaredInterfaces(open, closed, target.Owner))
+        foreach (var edge in declaredEdges)
         {
             var signature = ScopedMethodSignature(target.Method, edge);
-            foreach (var parent in frames)
-                foreach (var method in NamedVirtualSlots(parent.Open.Definition, target.Method.Name, publicOnly: true))
-                    if (SameMetadataSlotSignature(ScopedMethodSignature(method, parent.Open), signature))
-                        return new(parent.Closed, method);
+            // Compare in the implementing class's open frame, but return
+            // the selected declaration in the caller's closed application.
+            for (var (open, closed) = (openProvider, provider); open != null && closed != null;
+                 (open, closed) = (MetadataBaseOwner(open), MetadataBaseOwner(closed)))
+            {
+                foreach (var method in NamedVirtualSlots(open.Definition, target.Method.Name, publicOnly: true))
+                    if (SameMetadataSlotSignature(ScopedMethodSignature(method, open), signature))
+                        return new(closed, method);
+                if (!firstIntroduction) break;
+            }
         }
         return null;
     }
@@ -207,11 +224,9 @@ sealed partial class ReferenceMetadataIndex
     {
         if (ClrMemberResolution.ResolveOwnerType(baseType, this) is not { IsInterface: false } root
             || ClrMemberResolution.ResolveOwnerType(body, this) is not { IsInterface: false } declaring
-            || ClrMemberResolution.ResolveOwnerType(face, this) != slot.DeclaringType) return false;
-        var target = new MetadataMethodSlot(MetadataInterfaceRoot(slot.DeclaringType, face.Args ?? []), slot);
+            || BindNativeInterfaceSlot(face, slot) is not { } target) return false;
         var inherited = NewlyIntroducedNativeInterfaceBody(MetadataInterfaceRoot(root, baseType.Args ?? []), target);
-        return inherited is { } selected && selected.Method.MetadataToken == token
-            && selected.Owner.Equals(MetadataInterfaceRoot(declaring, body.Args ?? []));
+        return IsSelectedNativeBody(inherited, declaring, body.Args ?? [], token);
     }
 
     MetadataMethodSlot? NativeReuseTarget(MetadataMethodSlot declaration)
@@ -253,31 +268,95 @@ sealed partial class ReferenceMetadataIndex
         MethodInfo selected, TypeNode.Fqn selectedOwner)
     {
         var definition = ResolveSelectedType(receiver);
-        var target = new MetadataMethodSlot(MetadataInterfaceRoot(slot.DeclaringType, face.Args ?? []), slot);
-        var expected = new MetadataMethodSlot(MetadataInterfaceRoot(selected.DeclaringType, selectedOwner.Args ?? []), selected);
-        return MappedNativeSlotBody(target, MetadataInterfaceRoot(definition, receiver.Args ?? []),
-            interfaceSlot: true) is { } mapped &&
-            mapped.Method.Module == expected.Method.Module && mapped.Method.MetadataToken == expected.Method.MetadataToken &&
-            mapped.Owner.Equals(expected.Owner);
+        if (BindNativeInterfaceSlot(face, slot) is not { } target) return false;
+        return IsSelectedNativeBody(InheritedNativeInterfaceMap(definition, receiver.Args ?? [], target, out _),
+            selected.DeclaringType, selectedOwner.Args ?? [], selected.MetadataToken);
     }
 
-    MetadataMethodSlot? MappedNativeSlotBody(MetadataMethodSlot target, MetadataInterfaceOwner nativeBase, bool interfaceSlot)
+    // The incoming face can be a descendant of the method's declaring
+    // interface. Recover that exact TypeSpec, never apply the descendant's
+    // argument vector directly to the ancestor's MethodDef.
+    internal MetadataMethodSlot? BindNativeInterfaceSlot(TypeNode.Fqn face, MethodInfo slot)
+    {
+        if (slot == null || !slot.DeclaringType.IsInterface
+            || CallerDefinition(face) is not { IsInterface: true } definition) return null;
+        var owner = MetadataInterfaceRoot(definition, face.Args ?? []);
+        if (definition == slot.DeclaringType) return new(owner, slot);
+        return MetadataInterfaceAncestors([owner]).Where(edge => edge.Definition == slot.DeclaringType)
+            .Distinct().Take(2).ToArray() is [var reached] ? new(reached, slot) : null;
+    }
+
+    MetadataMethodSlot? InheritedNativeInterfaceMap(Type definition, TypeNode[] arguments, MetadataMethodSlot target,
+        out bool explicitMap) =>
+        MappedNativeSlotBody(target, MetadataInterfaceRoot(definition, arguments), interfaceSlot: true, out explicitMap);
+
+    bool IsSelectedNativeBody(MetadataMethodSlot? mapped, Type declaring, TypeNode[] arguments, int token) =>
+        mapped is { } selected && selected.Method.Module == declaring.Module && selected.Method.MetadataToken == token
+        && selected.Owner.Equals(MetadataInterfaceRoot(declaring, arguments));
+
+    internal bool HasInheritedNativeInterfaceMap(TypeNode.Fqn receiver, MetadataMethodSlot target, bool explicitOnly = false) =>
+        ClrMemberResolution.ResolveOwnerType(receiver, this) is { IsInterface: false } definition
+        && InheritedNativeInterfaceMap(definition, receiver.Args ?? [], target, out var explicitMap) != null
+        && (!explicitOnly || explicitMap);
+
+    internal bool InheritsNativeInterfaceBody(TypeNode.Fqn receiver, TypeNode.Fqn body, int token,
+        MetadataMethodSlot target)
+    {
+        if (ClrMemberResolution.ResolveOwnerType(receiver, this) is not { IsInterface: false } definition
+            || ClrMemberResolution.ResolveOwnerType(body, this) is not { IsInterface: false } declaring) return false;
+        return IsSelectedNativeBody(InheritedNativeInterfaceMap(definition, receiver.Args ?? [], target, out _),
+            declaring, body.Args ?? [], token);
+    }
+
+    internal MetadataMethodSlot? NativeInterfaceBaseTarget(TypeNode.Fqn receiver, MetadataMethodSlot target)
+    {
+        if (ClrMemberResolution.ResolveOwnerType(receiver, this) is not { IsInterface: false } definition) return null;
+        var root = MetadataInterfaceRoot(definition, receiver.Args ?? []);
+        var frames = MetadataClassFrames(root).Select(frame => frame.Closed).ToArray();
+        var selected = MappedNativeSlotBody(target, root, interfaceSlot: true, out _)
+            ?? NativeDefaultSlotBody(target, MetadataInterfaceAncestors(frames));
+        return selected is { Method: { IsAbstract: false } method }
+            && (method.IsPublic || !method.DeclaringType.IsInterface && (method.IsFamily || method.IsFamilyOrAssembly))
+            ? selected : null;
+    }
+
+    MetadataMethodSlot? MappedNativeSlotBody(MetadataMethodSlot target, MetadataInterfaceOwner nativeBase,
+        bool interfaceSlot, out bool explicitMap)
     {
         MetadataMethodSlot? mapped = null;
+        var inheritedEdges = new HashSet<MetadataInterfaceOwner>();
+        var baseFrames = new List<MetadataInterfaceOwner>();
+        explicitMap = false;
         var declarations = new List<MetadataMethodSlot>();
         if (nativeBase != null)
         {
-            foreach (var (_, provider) in MetadataClassFrames(nativeBase).Reverse())
+            foreach (var (open, provider) in MetadataClassFrames(nativeBase).Reverse())
             {
                 if (!interfaceSlot && provider.Equals(target.Owner)) { mapped = target; declarations.Add(target); continue; }
                 if (!interfaceSlot && mapped is null) continue;
                 var explicitBody = DeclaredNativeSlotBody(provider, target)
                     ?? declarations.Select(declaration => DeclaredNativeSlotBody(provider, declaration)).FirstOrDefault(body => body != null);
-                if (interfaceSlot && explicitBody == null && (mapped == null || DirectInterfaceOwners(provider).Contains(target.Owner))
-                    && ImplicitNativeInterfaceBody(provider, target, includeInheritedInterfaces: mapped == null) is { } implicitBody)
+                if (interfaceSlot)
                 {
-                    mapped = implicitBody;
-                    continue;
+                    var firstIntroduction = inheritedEdges.Count == 0 && mapped is null;
+                    var declaredEdges = OpenDeclaredInterfaces(open, provider, target.Owner).ToArray();
+                    // A slot with no class MethodDef is either supplied by a
+                    // default body or still vacant. Only the vacant inherited
+                    // slot may acquire a new implicit body without an InterfaceImpl.
+                    var applicableEdges = declaredEdges.Length != 0 ? declaredEdges
+                        : mapped is null && inheritedEdges.Count != 0
+                            && NativeDefaultSlotBody(target, MetadataInterfaceAncestors(baseFrames)) is not { Method.IsAbstract: false }
+                            ? inheritedEdges.ToArray() : [];
+                    inheritedEdges.UnionWith(declaredEdges);
+                    baseFrames.Add(provider);
+                    if (explicitBody != null) explicitMap = true;
+                    if (explicitBody == null
+                        && ImplicitNativeInterfaceBody(open, provider, target, applicableEdges, firstIntroduction) is { } implicitBody)
+                    {
+                        mapped = implicitBody;
+                        explicitMap = false;
+                        continue;
+                    }
                 }
                 if (mapped is { } inherited)
                 {
@@ -296,16 +375,20 @@ sealed partial class ReferenceMetadataIndex
     {
         var interfaceSlot = target.Owner.Definition.IsInterface;
         if (!interfaceSlot) target = NativeClassSlotRoot(target);
-        if (MappedNativeSlotBody(target, nativeBase, interfaceSlot) is { } body) return !body.Method.IsAbstract;
+        if (MappedNativeSlotBody(target, nativeBase, interfaceSlot, out _) is { } body) return !body.Method.IsAbstract;
         if (!interfaceSlot) return !target.Method.IsAbstract;
         if (nativeBase != null && NewlyIntroducedNativeInterfaceBody(nativeBase, target) is not null) return true;
+        return NativeDefaultSlotBody(target, interfaces) is { Method.IsAbstract: false };
+    }
 
+    MetadataMethodSlot? NativeDefaultSlotBody(MetadataMethodSlot target, IEnumerable<MetadataInterfaceOwner> interfaces)
+    {
         // A more specific interface can implement or reabstract the selected
         // declaration. A default body on an unrelated slot is never a provider.
         var defaults = interfaces.Select(face => face.Equals(target.Owner) ? target : DeclaredNativeSlotBody(face, target))
             .OfType<MetadataMethodSlot>().ToArray();
         return defaults.Where(candidate => !defaults.Any(other => !candidate.Owner.Equals(other.Owner)
             && MetadataInterfaceAncestors([other.Owner]).Contains(candidate.Owner))).Take(2).ToArray()
-            is [var selected] && !selected.Method.IsAbstract;
+            is [var selected] ? selected : null;
     }
 }

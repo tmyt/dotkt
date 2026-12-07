@@ -96,11 +96,15 @@ static partial class RoundtripMetadata
             var decoded = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, bytes, 0, constructor: true);
             if (decoded != source) throw new InvalidOperationException("Text ID or explicit secondary constructor did not roundtrip");
         }
+        var physical = BuildIdentity(new BirRoundtripDeclarationIdentity { DeclarationId = "generated" },
+            runtimeMode: false, constructor: false, physicalArity: 0, physicalName: "generated");
+        if (IdentityPayload(IdentityAttribute(physical)) != new DeclarationIdentityMetadata("generated", PhysicalOnly: true))
+            throw new InvalidOperationException("A physical ID must survive the binary carrier without becoming a source declaration");
         foreach (var malformed in new byte[][] {
             [0x81, 0, 0xc4, 1, 0],                    // wrong bin length
             [0x82, 0, 0xa1, 0x61, 0, 0xa1, 0x62],   // duplicate identity
             [0x81, 0, 0xa1, 0x61, 0xc0],           // trailing value
-            [0x82, 0, 0xa1, 0x61, 9, 0xc3],         // unknown key
+            [0x82, 0, 0xa1, 0x61, 10, 0xc3],        // unknown key
         })
             MustReject(malformed, 0);
 

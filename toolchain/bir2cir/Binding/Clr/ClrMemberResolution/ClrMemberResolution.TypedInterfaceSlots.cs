@@ -79,7 +79,7 @@ static partial class ClrMemberResolution
         // The source slot resolver already stamps the application of the
         // *declaring* interface, not the derived interface used to reach it.
         var definition = selected.DeclaringType;
-        if (owner.DeclarationAssembly != null && definition != refs.ResolveSelectedType(owner))
+        if (owner.DeclarationAssembly != null && !refs.ScopeDenotes(owner, definition))
             throw new InvalidOperationException($"bir2cir: selected MethodImpl declaration does not belong to '{owner.Name}'");
         return metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, selected, owner)
             : ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes, selected, definition, owner.Args ?? []);
@@ -149,7 +149,8 @@ static partial class ClrMemberResolution
                     var shape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(descriptor.TypeParams.Value,
                         Array.Empty<TypeNode>(), refs.WitnessConstraintKey);
                     candidates = candidates.Where(candidate => {
-                        var declared = candidate.Method.GetGenericArguments().Select(gp => refs.HasDotKtOwner(iface.Name)
+                        var declared = candidate.Method.GetGenericArguments().Select(gp =>
+                            descriptor.SelectedNativeInterface == null && refs.HasDotKtOwner(iface.Name)
                             ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp) : refs.SelectedNativeTypeParameter(gp)).ToArray();
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
                             refs.WitnessConstraintKey) == shape;
