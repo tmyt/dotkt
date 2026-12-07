@@ -128,8 +128,10 @@ including during CI outages, without bypassing repository-required checks.
 A change-aware subset is not a replacement for the full CI gate.
 
 For the [verify workflow](../.github/workflows/verify.yml), confirm success of
-`prerequisites`, all four `verify-core` shards (`test-corpus`, `compile-fail`,
-`lowering`, `integration`), `packaged-sdk`, and the final `verify` aggregate.
+`prerequisites`, both `verify-nunit` shards, all `verify-core` lanes
+(`test-corpus`, `compile-fail`, `lowering`, `integration`, `target-universe`,
+`dll2klib-e2e`), `packaged-sdk`, and the final `verify` aggregate.
+The corpus lane validates the combined NUnit outputs and audits the complete ILVerify baseline.
 Inspect individual jobs: a skipped, cancelled, incomplete, or partial run is
 not a passing full gate. Check other repository-required checks too. Record
 the PR head SHA, run URL/ID, run head SHA, and job conclusions; they must refer

@@ -126,6 +126,25 @@ static partial class PropertyReferenceFunctionLowering
         Apply(inferred, snapshot);
         Require(!temporary.Type.IsPresent && nested.Args.Value[0] is BirNewClosure,
             "untyped enclosing storage stays transparent to a declared inner argument slot");
+
+        var callerVariable = new TypeNode.Tv("type", 0);
+        var wrapped = new TypeNode.Fqn("Wrap", [callerVariable]);
+        TypeNode.Fqn BoxOf(TypeNode argument) => new("Box", [new TypeNode.Projection("out", argument)]);
+        var required = new TypeNode.Fn(false, BoxOf(wrapped), []);
+        var propertyValue = new BirNew { Type = new TypeNode.Fqn("BoxProperty"),
+            PropertyFunction = new BirPropertyFunction { Iface = new TypeNode.Fqn("kotlin.reflect.KProperty0", [required.Ret]) } };
+        var construction = new BirNew { Type = new TypeNode.Fqn("Sink", [wrapped]),
+            MemberSignature = new TypeNode[] { required with { Ret = BoxOf(callerVariable) } },
+            ArgTypes = new TypeNode[] { required }, Args = new IBirExpression[] { propertyValue } };
+        var factory = new BirFunctionDeclaration { Name = "construct", Ret = text,
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = construction } } };
+        var constructorFile = new BirFileDeclaration { FileClass = "Constructed", Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Name = "Caller", Kind = "class", Methods = new[] { factory },
+                TypeParams = new[] { new BirTypeParameter { Name = "X" } } },
+        } };
+        Apply(constructorFile, snapshot);
+        Require(construction.Args.Value[0] is BirNewClosure argument && TypeNodeDataEquality.Equal(argument.FuncType.Value, required),
+            "property reference adapted to an already closed constructor slot");
         Console.WriteLine("[typed property function slots] self-test OK (module fields, declared slots, generic adapters, ordered ownership, invocation and transparent containers)");
 
         static void Require(bool condition, string site)

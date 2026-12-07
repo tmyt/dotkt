@@ -100,6 +100,16 @@ Opaque byte payloads use MessagePack binary, integral/floating-bit values retain
 their declared widths, and text uses the shared UTF-16-preserving string codec.
 Neither codec reconstructs semantics or changes the physical CIR contract.
 
+### File facade ownership
+
+BIR `fileClass` identifies the source file facade group. When the nominal
+facade name coincides with a Kotlin classifier, kotc uses the distinct
+`<file-facade>:<nominal-name>` owner in the root and its uses. Before capturing
+module scopes, bir2cir assigns that facade group an unused CLR name and
+rewrites its exact owner references, including uses in saved defaults. CLR
+owner slots in CIR contain the physical name. Executable carriers and projected properties
+retain the producing assembly when they refer to its facade across DLLs.
+
 ### Kotlin alias declarations
 
 BIR roots carry `typeAliases`, a list of this module's actualized Kotlin alias declarations. An alias-only
@@ -931,7 +941,9 @@ member would be two members to it. The rules, all validator-enforced:
 Same-emission-unit members are NOT memberRefs: they have no assembly identity yet (their MethodDefs are being
 built by this compilation) and stay on the internal linkage (`localCtorIndex`, `localMethodDefinitionSlot`, or
 the emitted type's own signature table). The presence of a `memberRef` is therefore itself the external-vs-emitted
-discriminator.
+discriminator. A `memberRef` still names the declaring member when the use-site owner is a local derived type or
+has the same metadata name. For a qualified owner without a `memberRef`, only ilemit has the output assembly
+identity needed to distinguish an explicit reference to an emitted type from a foreign namesake.
 
 A `methodDefinition` operand reads the open MethodDef selected by bir2cir as a MethodInfo. Its external
 `memberRef` carries the declaring type's own identity vector; for an emitted declaration, the operand and
