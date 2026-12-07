@@ -30218,97 +30218,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         }
     }
 
-    internal static BirRepeat ReadBirRepeat(ref MessagePackReader reader)
-    {
-        var count = ReadMap(ref reader);
-        ulong seen = 0;
-        OptionalField<string> field0 = default;
-        OptionalField<IBirExpression> field1 = default;
-        OptionalField<IBirStatement[]> field2 = default;
-        OptionalField<int> field3 = default;
-        for (var index = 0; index < count; index++)
-        {
-            switch (IrMessagePack.ReadString(ref reader))
-            {
-                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "repeatInline") throw new FormatException(); break;
-                case "var":
-                    Seen(ref seen, 1UL << 0);
-                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "count":
-                    Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
-                    break;
-                case "body":
-                    Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray<IBirStatement>(ref reader, (ref MessagePackReader reader) => ReadBirStatement(ref reader)));
-                    break;
-                case "loopId":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
-                    break;
-                default: throw new FormatException();
-            }
-        }
-        reader.Depth--;
-        return new BirRepeat
-        {
-            Var = field0,
-            Count = field1,
-            Body = field2,
-            LoopId = field3,
-        };
-    }
-
-    internal static void WriteBirRepeat(ref MessagePackWriter writer, BirRepeat value, int depth)
-    {
-        CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Var.IsPresent ? 1 : 0) + (value.Count.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0));
-        writer.Write("k");
-        writer.Write("repeatInline");
-        if (value.Var.IsPresent)
-        {
-            writer.Write("var");
-            if (value.Var.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.Var.Value);
-            }
-        }
-        if (value.Count.IsPresent)
-        {
-            writer.Write("count");
-            if (value.Count.IsNull) writer.WriteNil();
-            else
-            {
-                WriteBirExpression(ref writer, value.Count.Value, depth + 1);
-            }
-        }
-        if (value.Body.IsPresent)
-        {
-            writer.Write("body");
-            if (value.Body.IsNull) writer.WriteNil();
-            else
-            {
-                CheckDepth(depth + 1);
-                writer.WriteArrayHeader(value.Body.Value.Length);
-                foreach (var item0 in value.Body.Value)
-                {
-                    WriteBirStatement(ref writer, item0, depth + 1 + 1);
-                }
-            }
-        }
-        if (value.LoopId.IsPresent)
-        {
-            writer.Write("loopId");
-            if (value.LoopId.IsNull) writer.WriteNil();
-            else
-            {
-                writer.Write(value.LoopId.Value);
-            }
-        }
-    }
-
     internal static BirConstructorDefinition ReadBirConstructorDefinition(ref MessagePackReader reader)
     {
         var count = ReadMap(ref reader);
@@ -31371,7 +31280,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         "enumBits" => ReadBirEnumBits(ref reader),
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(ref reader),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(ref reader),
-        "repeatInline" => ReadBirRepeat(ref reader),
         "constructorDefinition" => ReadBirConstructorDefinition(ref reader),
         _ => throw new FormatException(),
     };
@@ -31496,7 +31404,6 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             case BirEnumBits node: WriteBirEnumBits(ref writer, node, depth); break;
             case BirBoundClrDelegate node: WriteBirBoundClrDelegate(ref writer, node, depth); break;
             case BirClrStaticDelegate node: WriteBirClrStaticDelegate(ref writer, node, depth); break;
-            case BirRepeat node: WriteBirRepeat(ref writer, node, depth); break;
             case BirConstructorDefinition node: WriteBirConstructorDefinition(ref writer, node, depth); break;
             default: throw new FormatException();
         }

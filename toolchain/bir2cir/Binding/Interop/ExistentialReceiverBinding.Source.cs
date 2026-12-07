@@ -90,17 +90,6 @@ static partial class ExistentialReceiverBinding
                     Expression(conditional.Then, replacement => conditional.Then = replacement, result);
                     Expression(conditional.Else, replacement => conditional.Else = replacement, result);
                     return node;
-                case BirRepeat repeat:
-                    Expression(repeat.Count, replacement => repeat.Count = replacement);
-                    LoopBody(repeat.Var, new TypeNode.Fqn("kotlin.Int"), repeat.Body);
-                    return node;
-            }
-            void LoopBody(OptionalField<string> variable, TypeNode element, OptionalField<IBirStatement[]> body)
-            {
-                if (!body.HasValue) return;
-                var scope = new Dictionary<string, TypeNode>(locals, StringComparer.Ordinal);
-                if (variable.HasValue) scope[variable.Value] = element;
-                Statements(body.Value, scope);
             }
             if (node is BirCallInstance or BirPropertyGet or BirPropertySet)
                 node = BindSourceCall(node, locals, index, refs, expected);
