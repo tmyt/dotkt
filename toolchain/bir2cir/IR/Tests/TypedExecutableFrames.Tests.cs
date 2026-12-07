@@ -21,6 +21,12 @@ static partial class TypedExecutableFrames
             || substituted.DeclarationId.Value != "selected"
             || ReferenceEquals(((TypeNode.Fqn)actual[1]).Args, application.Args))
             throw new InvalidOperationException("Executable substitution changed simultaneous application or foreign declaration frames");
+        var modifier = new TypeNode.Fqn("System.Runtime.CompilerServices.CallConvCdecl") { Assembly = "System.Runtime" };
+        var returnSlot = new TypeNode.Mod(false, modifier, method);
+        var pointer = new TypeNode.FnPtr(9, 0, 1, returnSlot, [new TypeNode.Ptr(owner)]);
+        if (SubstituteType(pointer, arguments, 2, [method], typeScope: true) !=
+            (pointer with { Ret = returnSlot with { Of = application }, Params = [new TypeNode.Ptr(method)] }))
+            throw new InvalidOperationException("Function pointer substitution lost signature facts or re-entered a caller frame");
         var construction = (BirNew)Substitute(new BirNew { Type = application, ArgTypes = new[] { method } }, arguments, 2);
         if (construction.ArgTypes.Value[0] != application)
             throw new InvalidOperationException("Constructor application was treated as a foreign formal signature");

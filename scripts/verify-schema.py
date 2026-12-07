@@ -135,6 +135,12 @@ def arity_of_name(full_name):
     """The generic arity encoded by a non-nested metadata FullName."""
     return sum(int(n) for n in re.findall(r"`(\d+)", full_name))
 
+
+def is_nominal_owner(owner):
+    return (isinstance(owner, dict) and owner.get("t") == "fqn"
+            and isinstance(owner.get("name"), str))
+
+
 # #370: the CIR node kinds that EXIST only because a member of another assembly was resolved. bir2cir mints
 # them nowhere else (its own ResolvedOnlyKinds), and ilemit already refuses one that arrives without a
 # resolved owner — so for these, a reference is not merely expected, it is what the node is made of. Requiring
@@ -698,18 +704,7 @@ class V:
                 self.err(f, path, "a ctor memberRef must return void")
 
     def check_whole_assembly_member_refs(self, files):
-        """Check member-reference rules that require the complete emitted-type set.
-
-        An unqualified call must not be rebound to an external namesake of a local type (#15, #370).
-
-        A reference carries an assembly, so naming a locally-emitted type points the call at some other
-        assembly's copy of it — the precedence bug #15 exists to prevent, and the shape a regression fixture in
-        this repo was written to catch. It stayed invisible while the mis-binding produced only a signature;
-        once it produces a named member, an emitter that resolves the reference exactly emits the wrong call.
-
-        This is a WHOLE-ASSEMBLY question, so it runs over the file set rather than per document: a type
-        declared in one file is local to a call in any other file of the same output directory.
-        """
+        """Check operand ownership across all documents in the current emission unit."""
         from collections import defaultdict
         by_dir = defaultdict(list)
         for f in files:
@@ -730,29 +725,33 @@ class V:
                     local.add(d["fileClass"])
                 self.collect_declared(d.get("types"), local)
             for f, d in docs:
-                self.walk_local_refs(f, d, "", local)
                 self.walk_external_base_ctor_refs(f, d, "", local)
-                self.walk_external_member_nodes(f, d, "", local)
+                self.walk_member_operands(f, d, "", local)
                 self.walk_external_base_method_impls(f, d, "", local)
 
-    def walk_external_member_nodes(self, f, o, path, local):
-        """Require identity from an owner fact that cannot disappear with memberRef."""
+    def walk_member_operands(self, f, o, path, local):
+        """Require a reference when the operand has no possible emitted owner.
+
+        A CIR file does not state the output assembly, so a qualified name in the emitted set
+        might name that output or a foreign namesake. ilemit checks the explicit output scope.
+        A present reference names the declaring member, even on a different type from the use site.
+        """
         if isinstance(o, dict):
             kind = o.get("k")
             owner = o.get("type") if kind == "new" else o.get("ownerType")
             reference_key = MEMBER_REF_CONDITIONAL_KEYS.get(kind)
-            if (reference_key is not None and isinstance(owner, dict)
-                    and owner.get("t") == "fqn" and isinstance(owner.get("name"), str)
+            if kind == "callStatic":
+                owner = o.get("owner") or o.get("calleeOwner")
+                reference_key = "memberRef"
+            if (reference_key is not None and is_nominal_owner(owner)
                     and owner["name"] not in local and not isinstance(o.get(reference_key), dict)):
-                self.err(
-                    f, path,
-                    f"{kind} targeting external owner {owner['name']!r} must carry a resolved {reference_key}"
-                )
+                self.err(f, path,
+                         f"{kind} targeting external owner {owner['name']!r} must carry a resolved {reference_key}")
             for key, val in o.items():
-                self.walk_external_member_nodes(f, val, path + "/" + key, local)
+                self.walk_member_operands(f, val, path + "/" + key, local)
         elif isinstance(o, list):
             for i, x in enumerate(o):
-                self.walk_external_member_nodes(f, x, path + f"[{i}]", local)
+                self.walk_member_operands(f, x, path + f"[{i}]", local)
 
     def walk_external_base_method_impls(self, f, o, path, local):
         if isinstance(o, dict):
@@ -760,8 +759,7 @@ class V:
             if isinstance(descriptors, list):
                 for i, descriptor in enumerate(descriptors):
                     owner = descriptor.get("owner") if isinstance(descriptor, dict) else None
-                    if (isinstance(owner, dict) and owner.get("t") == "fqn"
-                            and isinstance(owner.get("name"), str) and owner["name"] not in local
+                    if (is_nominal_owner(owner) and owner["name"] not in local
                             and not isinstance(descriptor.get("memberRef"), dict)):
                         self.err(
                             f, path + f"/clrBaseImpls[{i}]",
@@ -776,15 +774,13 @@ class V:
     def walk_external_base_ctor_refs(self, f, o, path, local):
         """Every direct constructor delegation to a non-local base carries its selected constructor.
 
-        The type's lowered base plus the whole compilation's declared-type set is the durable discriminator;
-        it does not duplicate the constructor identity and cannot disappear together with baseCtorRef in the
-        pass that authors the reference.
+        If the lowered base is absent from the emitted types, this can be checked independently of baseCtorRef.
+        A namesake needs the actual output assembly to resolve.
         """
         if isinstance(o, dict):
             base = o.get("base")
             ctors = o.get("ctors")
-            if (isinstance(o.get("kind"), str) and isinstance(base, dict)
-                    and base.get("t") == "fqn" and isinstance(base.get("name"), str)
+            if (isinstance(o.get("kind"), str) and is_nominal_owner(base)
                     and base["name"] not in local and isinstance(ctors, list)):
                 for i, ctor in enumerate(ctors):
                     if (isinstance(ctor, dict) and not isinstance(ctor.get("thisArgs"), list)
@@ -808,31 +804,6 @@ class V:
         elif isinstance(node, list):
             for x in node:
                 self.collect_declared(x, into)
-
-    def walk_local_refs(self, f, o, path, local):
-        if isinstance(o, dict):
-            for key in MEMBER_REF_KEYS & set(o):
-                ref = o[key]
-                if isinstance(ref, dict) and isinstance(ref.get("declaringType"), dict):
-                    name = ref["declaringType"].get("name")
-                    # An explicitly assembly-qualified attribute names its external constructor
-                    # even when this compilation also declares a type with the same name.
-                    external_attribute = (key == "memberRef" and o.get("attrExternal") is True
-                                          and isinstance(o.get("attr"), dict) and o["attr"].get("name") == name
-                                          and bool(o.get("attrAssembly")) and o["attrAssembly"] == ref.get("assembly"))
-                    # A MethodImpl carries the same explicitly scoped owner in its directive and reference.
-                    external_interface_slot = (key == "memberRef" and path.rsplit("/", 1)[-1].startswith("clrInterfaceImpls[")
-                                               and isinstance(o.get("owner"), dict) and o["owner"].get("name") == name
-                                               and bool(o["owner"].get("assembly")) and o["owner"]["assembly"] == ref.get("assembly"))
-                    if name in local and not (external_attribute or external_interface_slot):
-                        self.err(f, path + "/" + key,
-                                 f"{key} names `{name}`, which this compilation emits — a reference scoped to "
-                                 f"`{ref.get('assembly')}` would call another assembly's copy of it")
-            for key, val in o.items():
-                self.walk_local_refs(f, val, path + "/" + key, local)
-        elif isinstance(o, list):
-            for i, x in enumerate(o):
-                self.walk_local_refs(f, x, path + f"[{i}]", local)
 
     def plan_scope(self, f, o, path, bound):
         """§2.7 NESTING RULE: every `bindRef` resolves OUTWARD to an enclosing plan's binding.

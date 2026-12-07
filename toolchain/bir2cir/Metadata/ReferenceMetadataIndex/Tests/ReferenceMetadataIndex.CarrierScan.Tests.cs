@@ -82,11 +82,68 @@ sealed partial class ReferenceMetadataIndex
         TypeMetadataReadback();
         ReflectedPhysicalTypeIdentity();
         ScopedCarrierRelations();
+        RestrictedReceiverIdentity();
         ScopedExistentialCarrierNormalization();
         ScopedVarianceFacts();
         ScopedSelectedMethodSignature();
         ScopedInheritedNativeMethodDef();
         Console.WriteLine("[slot metadata reference scan] self-test OK (declared codec, complete failure boundary, cached provenance and foreign literal fields)");
+    }
+
+    static void RestrictedReceiverIdentity()
+    {
+        const string assembly = "DotKt.Private.Stdlib", source = "RestrictionProbe.Receiver", carrier = "RestrictionProbe.View";
+        var directory = Directory.CreateTempSubdirectory("dotkt-restricted-receiver-");
+        try
+        {
+            var md = new MetadataBuilder();
+            var il = new BlobBuilder();
+            StringHandle Text(string value) => md.GetOrAddString(value);
+            md.AddModule(0, Text(assembly + ".dll"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
+            md.AddAssembly(Text(assembly), new Version(1, 0), default, default, default, AssemblyHashAlgorithm.None);
+            var coreName = typeof(object).Assembly.GetName();
+            var core = md.AddAssemblyReference(Text(coreName.Name), coreName.Version, default,
+                md.GetOrAddBlob(coreName.GetPublicKeyToken()), default, default);
+            var absent = md.AddAssemblyReference(Text("OptionalNotice"), new Version(1, 0), default, default, default, default);
+            var objectType = md.AddTypeReference(core, Text("System"), Text("Object"));
+            var baseAttribute = md.AddTypeReference(core, Text("System"), Text("Attribute"));
+            var notice = md.AddTypeReference(absent, Text("OptionalNotice"), Text("NoticeAttribute"));
+            var signature = md.GetOrAddBlob(new byte[] { 0x20, 0, 1 });
+            var baseCtor = md.AddMemberReference(baseAttribute, Text(".ctor"), signature);
+            var noticeCtor = md.AddMemberReference(notice, Text(".ctor"), signature);
+            var attributeValue = md.GetOrAddBlob(new byte[] { 1, 0, 0, 0 });
+            TypeDefinitionHandle TypeRow(string ns, string name, TypeAttributes attrs, EntityHandle parent, int method) =>
+                md.AddTypeDefinition(attrs, Text(ns), Text(name), parent,
+                    MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(method));
+            TypeRow("", "<Module>", TypeAttributes.NotPublic, default, 1);
+            TypeRow("kotlin.coroutines", "RestrictsSuspension", TypeAttributes.Public | TypeAttributes.Sealed, baseAttribute, 1);
+            var instructions = new InstructionEncoder(new BlobBuilder());
+            instructions.OpCode(ILOpCode.Ldarg_0); instructions.Call(baseCtor); instructions.OpCode(ILOpCode.Ret);
+            var ctor = md.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
+                MethodImplAttributes.IL, Text(".ctor"), signature,
+                new MethodBodyStreamEncoder(il).AddMethodBody(instructions), MetadataTokens.ParameterHandle(1));
+            var restricted = TypeRow("RestrictionProbe", "Receiver", TypeAttributes.Public, objectType, 2);
+            var ordinary = TypeRow("RestrictionProbe", "Ordinary", TypeAttributes.Public, objectType, 2);
+            TypeRow("RestrictionProbe", "View", TypeAttributes.Public, objectType, 2);
+            md.AddCustomAttribute(ordinary, noticeCtor, attributeValue);
+            md.AddCustomAttribute(restricted, noticeCtor, attributeValue);
+            md.AddCustomAttribute(restricted, ctor, attributeValue);
+            var image = new BlobBuilder();
+            new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),
+                new MetadataRootBuilder(md), il, flags: CorFlags.ILOnly).Serialize(image);
+            var path = Path.Combine(directory.FullName, assembly + ".dll");
+            File.WriteAllBytes(path, image.ToArray());
+
+            using var index = Build([typeof(object).Assembly.Location, path]);
+            index._scopedExistentialDeclarations.Add((assembly, carrier), source);
+            index.SetLocalEmittedTypes(new HashSet<string> { source });
+            index.SetLocalCarrierBindings(new Dictionary<string, string> { [source] = carrier });
+            if (!index.HasRestrictsSuspension(new TypeNode.Fqn(carrier) { Assembly = assembly })
+                || index.HasRestrictsSuspension(new TypeNode.Fqn(carrier))
+                || index.HasRestrictsSuspension(new TypeNode.Fqn("RestrictionProbe.Ordinary") { Assembly = assembly }))
+                throw new InvalidOperationException("Suspension restriction escaped its selected receiver or required an unrelated attribute assembly");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     static void ScopedVarianceFacts()

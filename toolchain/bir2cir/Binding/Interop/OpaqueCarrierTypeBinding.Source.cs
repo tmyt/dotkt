@@ -61,6 +61,7 @@ static partial class OpaqueCarrierTypeBinding
                 && sourceAliases?.ContainsKey(pair.Key) != true
                 && externalCanonicalTypes?.Contains(pair.Key) != true)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var facade in facades) payloadTypes[facade] = facade;
         // Opaque bodies still name the source companion even after its emitted
         // declaration moved. Use the association that performed that move.
         foreach (var companion in localCompanions ?? Array.Empty<CompanionRepresentationLowering.Association>())
