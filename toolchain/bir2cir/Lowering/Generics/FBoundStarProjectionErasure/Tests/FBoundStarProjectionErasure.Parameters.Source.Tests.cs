@@ -84,9 +84,7 @@ static partial class FBoundStarProjectionErasure
             } } } };
         var aliasOwner = new BirClassDefinition { Name = "Alias", Kind = "class", Attrs = new[] { Alias() },
             Methods = new[] { Method("aliasOwner", Parameter("value", Box())) } };
-        var definitionParameter = Parameter("definition", new TypeNode.ByRef(Box()));
-        var definition = new BirInterfaceDefinition { Name = "SourceContract", Kind = "interface",
-            Params = new[] { definitionParameter } };
+        var definition = new BirInterfaceDefinition { Name = "SourceContract", Kind = "interface" };
         var file = new BirFileDeclaration { FileClass = "Parameters", Methods = new[] { top }, Types = new IBirTypeDeclaration[] {
             box, inner, owner, generatedOwner, aliasOwner, definition,
         } };
@@ -132,8 +130,6 @@ static partial class FBoundStarProjectionErasure
         // head in every parameter-owning role, including lambda declarations.
         Require(suspend.Type.Value is TypeNode.ByRef { Of: TypeNode.Fqn { Name: "Box", Args: [TypeNode.Fqn { Name: "System.String" }] } },
             "suspend lambda byref parameter lost its exact invariant pointee");
-        Require(definitionParameter.Type.Value is TypeNode.ByRef { Of: TypeNode.Fqn { Name: "Box", Args: [TypeNode.Fqn { Name: "System.String" }] } },
-            "type declaration byref parameter lost its exact invariant pointee");
         Require(owner.InheritedClassMethods.Value[0].Params.Value[0].Type.Value is TypeNode.ByRef {
                 Of: TypeNode.Fqn { Name: "Box", Args: [TypeNode.Fqn { Name: "System.String" }] } },
             "inherited class method byref parameter lost its exact invariant pointee");

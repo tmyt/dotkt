@@ -335,7 +335,8 @@ sealed class Pipeline
     {
         Directory.CreateDirectory(_options.OutDir);
 
-        using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences, metadataBuild: _options.RefBuild);
+        using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
+            metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         // Fail-loud: a ref.dll scan swallows load/type failures into Diagnostics (so ONE malformed type never aborts the
         // whole scan). Surface them here — a silent ref-scan miss otherwise surfaces as a distant EntryPointNotFound/NRE
         // with no "ref scan failed" signal. An empty Diagnostics stays silent (the happy path prints nothing).
@@ -374,6 +375,9 @@ sealed class Pipeline
         {
             var path = Path.GetFullPath(input);
             var source = DefaultBirCarrier.FreezeSourceDefaults(BirFileCodec.Read(path));
+            if (!appBuild)
+                foreach (var declaration in source.Types.OrEmpty())
+                    RoundtripMetadata.PublishTypeDefinitionIdentity(declaration, declaration.Name.Value, "stdlib-classifier");
             // Only authored classifiers enter the dependency KLIB. Capture this before
             // lowering adds internal CLR implementation types with the same accessibility.
             foreach (var type in source.Types.OrEmpty())
@@ -574,6 +578,7 @@ sealed class Pipeline
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
                 genericRepresentations.RegisterNativeStorageMaterialization);
         }
+        SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild);
         // Published inline bodies retain the selected protocol. Bind its
         // cursor only once the executing type/method owns its actual frame,
         // including captured generic slots moved into a SAM or closure owner.
@@ -1460,7 +1465,8 @@ sealed class Pipeline
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments);
         foreach (var root in physicalDocuments)
-            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance);
+            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
+                publishPhysicalFieldIdentities: _options.StdlibMode != BuildStdlibMode.App);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not
@@ -1491,14 +1497,14 @@ sealed class Pipeline
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
                 throw new InvalidOperationException(
                     $"bir2cir: reserved synthetic CIR name '{CanonicalDelegateSynthesis.OutputName}' collides with an input file");
-            var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile();
+            var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile(_options.Release);
             if (fixedMemberTable != null) delegateDefinitions = delegateDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
-            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs);
+            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release);
             if (fixedMemberTable != null) nativeViews = nativeViews with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };

@@ -28,8 +28,6 @@ static partial class ClrVarianceFacts
             foreach (var parameter in generic)
                 foreach (var constraint in parameter.Constraints.OrEmpty()) Add(constraint, -1);
         }
-        if (definition.Kind == CirTypeKind.Delegate)
-            Signature(definition.Params.OrEmpty(), definition.Ret.OrDefault(), definition.TypeParams.OrEmpty());
         foreach (var method in definition.Methods.OrEmpty())
             if (Participates(method.Static, method.Virtual, method.Abstract.OrDefault()))
                 Signature(method.Params, method.Ret, method.TypeParams.OrEmpty());
@@ -57,7 +55,6 @@ static partial class ClrVarianceFacts
 
         var methods = (definition["methods"] as JsonArray)?.OfType<JsonObject>()
             ?? Enumerable.Empty<JsonObject>();
-        if (kind == "delegate") methods = methods.Prepend(definition);
         foreach (var method in methods)
         {
             if (!Participates(method["static"]?.GetValue<bool>() == true,

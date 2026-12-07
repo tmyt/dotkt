@@ -207,7 +207,7 @@ static partial class ClrMemberResolution
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNew { Type = builder.Type,
                 Args = new IBirExpression[] { new BirLocal { Name = "capacity", Sty = integer } },
                 ArgTypes = new TypeNode[] { integer }, MemberSignature = new TypeNode[] { integer },
-                ConstructorDeclarationId = "missing-current-selected-constructor" }), "selects 0 runtime MethodDefs");
+                ConstructorDeclarationId = "missing-current-selected-constructor" }), "selects 0 runtime declarations");
         }
         Console.WriteLine("[source native calls] constructors, exact open declarations, dispatch roots, protected/array/delegate roles and owning operands: OK");
     }

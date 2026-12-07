@@ -84,7 +84,7 @@ static partial class BottomCollectionNativeViews
         root.VisitChildSlots(Walk);
     }
 
-    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs)
+    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool release)
     {
         var tv = new TypeNode.Tv("type", 0);
         MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
@@ -248,7 +248,11 @@ static partial class BottomCollectionNativeViews
                 Constraints = new TypeNode[] { Face("System.ValueType") } } } });
         }
         types.Add(new CirTypeDeclaration { Name = Runtime, Kind = CirTypeKind.Class, Vis = "public", Generated = true,
-            Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Methods = exports.ToArray() });
+            Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(),
+            Ctors = Array.Empty<CirConstructor>(), Methods = exports.Select(method => method with {
+                Attrs = new[] { RoundtripMetadata.PhysicalDeclarationIdentity(
+                    DeclarationIdentityBinding.PhysicalOnlyId(Runtime, "view-operation:" + method.Name), release) },
+            }).ToArray() });
         return new CirFileDeclaration { FileClass = "", Fields = [], Methods = [], Types = types.ToArray() };
     }
 }

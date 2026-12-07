@@ -237,9 +237,9 @@ static class ClrTypeVariance
               {"name":"StaticAbstractInput","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
                "methods":[{"static":true,"abstract":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"DelegateInput","kind":"delegate","typeParams":[{"name":"T","variance":"in"}],
-               "params":[{"type":{"t":"tv","scope":"type","i":0}}]},
+               "methods":[{"virtual":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"DelegateConflict","kind":"delegate","typeParams":[{"name":"T","variance":"out"}],
-               "params":[{"type":{"t":"tv","scope":"type","i":0}}]}
+               "methods":[{"virtual":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]}
             ]}
             """;
         foreach (var reverse in new[] { false, true })

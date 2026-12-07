@@ -2198,6 +2198,7 @@ data class BirFieldDeclaration(
     val name: String,
     val type: TypeNode,
     val isStatic: Boolean? = null,
+    val declarationId: String? = null,
     val init: BirField<BirExpression> = BirField.Absent,
     val vis: String? = null,
     val readOnly: Boolean? = null,
@@ -2234,6 +2235,10 @@ data class BirFieldDeclaration(
         isStatic?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"static\":")
             output.append(value)
+        }
+        declarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
         }
         when (val present = init) {
             BirField.Absent -> {}

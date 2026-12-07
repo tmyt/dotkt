@@ -33,6 +33,7 @@ static partial class RoundtripMetadata
         foreach (var field in type.Fields.OrEmpty())
         {
             field.RoundtripMetadataPending = default;
+            field.DeclarationId = default;
             field.KotlinType = default;
             field.NullableGeneric = default;
             field.Attrs = Add(field.Attrs, NullableAttribute(field.NullableFlags), prepend: true);

@@ -58,8 +58,17 @@ static partial class SharedSyntheticSynthesis
         }
 
         DropSyntheticTypeArgs(file);
-        if (!present.Contains(CharSeq) && ReferencesCharSequence(file))
-            file.Types = file.Types.Value.Append(BuildCharSequence()).ToArray();
+    }
+
+    internal static void MaterializeCharSequence(IReadOnlyList<BirFileDeclaration> files, bool publishSharedDefinitions)
+    {
+        // There is one canonical TypeDef per image regardless of how many source
+        // files use it. Do not leave the emitter to collapse duplicate templates.
+        var owner = files.FirstOrDefault(ReferencesCharSequence);
+        if (owner == null) return;
+        if (files.SelectMany(file => file.Types.OrEmpty()).Any(type => type.Name.OrDefault() == CharSeq))
+            throw new InvalidOperationException("bir2cir: the canonical CharSequence declaration is already present");
+        owner.Types = owner.Types.OrEmpty().Append(BuildCharSequence(publishSharedDefinitions)).ToArray();
     }
 
     readonly record struct TvKey(string Scope, int Index);
@@ -155,7 +164,7 @@ static partial class SharedSyntheticSynthesis
         };
     }
 
-    static BirInterfaceDefinition BuildCharSequence()
+    static BirInterfaceDefinition BuildCharSequence(bool publishSharedDefinitions)
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
         BirFunctionDeclaration Method(string name, TypeNode result, params BirParameter[] parameters) => new() {
@@ -166,7 +175,7 @@ static partial class SharedSyntheticSynthesis
         length.PropertyName = "length";
         length.PropertyAccessor = "get";
         length.PropertyAssociation = "charsequence-length";
-        return new BirInterfaceDefinition {
+        var definition = new BirInterfaceDefinition {
             Name = CharSeq, Kind = "interface", Generated = true, Base = OptionalField<TypeNode>.Null,
             Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
             Methods = new[] {
@@ -180,6 +189,17 @@ static partial class SharedSyntheticSynthesis
             } },
             KotlinType = new TypeNode.Fqn("kotlin.CharSequence"),
         };
+        if (publishSharedDefinitions)
+        {
+            // This compiler-owned interface is authored independently in both
+            // stdlib images. Publish the same definition roles without admitting
+            // these synthesized slots to the Kotlin declaration table.
+            RoundtripMetadata.PublishTypeDefinitionIdentity(definition, CharSeq, "canonical-interface");
+            foreach (var method in definition.Methods.Value)
+                RoundtripMetadata.PublishPhysicalMethodDefinition(method,
+                    DeclarationIdentityBinding.PhysicalOnlyId(CharSeq, "canonical-slot:" + method.Name.Value));
+        }
+        return definition;
     }
 
     static HashSet<string> CollectCellUses(BirFileDeclaration file)
