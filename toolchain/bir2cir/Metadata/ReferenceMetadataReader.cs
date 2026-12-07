@@ -1641,12 +1641,11 @@ static class ReferenceMetadataReader
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
-    internal static string ReadFieldDefinitionId(FieldInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
+    internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
-    internal static IEnumerable<int> ReadFieldDefinitionTokens(Module module, string identity) =>
+    internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).Identities
-            .Where(pair => MetadataTokens.EntityHandle(pair.Key).Kind == HandleKind.FieldDefinition && pair.Value.Id == identity)
-            .Select(pair => pair.Key);
+            .ToLookup(pair => (MetadataTokens.EntityHandle(pair.Key).Kind, pair.Value.Id), pair => pair.Key);
 
     static DeclarationIdentityMetadata DeclarationIdentityRecord(MemberInfo declaration) =>
         ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);

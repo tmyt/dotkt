@@ -76,24 +76,25 @@ static class ClrMemberReferences
         // The SHIPPED declaration when the member's assembly has a separate one; otherwise the member itself.
         // Both the name and signature belong to that MethodDef. The declaring head, its instantiation and
         // the physical assembly are already decided from the resolved member.
-        var shipped = references.PhysicalTwinOf(member, DeclaringDefOf(member)) ?? member;
+        var shipped = references.PhysicalTwinOf(member) ?? member;
         var ctor = member as ConstructorInfo;
         var method = shipped as MethodInfo ?? member as MethodInfo;
         if (ctor == null && member as MethodInfo == null)
             throw new InvalidOperationException($"bir2cir: cannot reference '{member}' — neither a method nor a constructor");
         var exact = references.LinkMethodSignature(shipped, required: exactSignature);
+        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, member, openOwner, ownerArgs, ownerArgumentsAreMethodSlots, selectedMetadataEdge);
         var node = new MemberRefNode(
             Kind: kind,
-            Assembly: PhysicalAssemblyOf(references, member),
-            DeclaringType: DeclaringTypeRef(references, localTypes, member, openOwner, ownerArgs, ownerArgumentsAreMethodSlots, selectedMetadataEdge),
+            Assembly: PhysicalAssemblyOf(references, shipped),
+            DeclaringType: declaration with { Name = ClrDeclarationMatching.PhysicalTypeName(DeclaringDefOf(shipped)) },
             Name: ctor != null ? MemberRefNode.CtorName : shipped.Name,
-            GenericArity: member.IsGenericMethod ? member.GetGenericArguments().Length : 0,
+            GenericArity: shipped.IsGenericMethod ? shipped.GetGenericArguments().Length : 0,
             ReturnType: ctor != null
                 ? MemberRefNode.Void
                 : exact?.Return ?? RefReturnOf(references, localTypes, method, scoped: true),
-            CallingConvention: ConventionOf(member),
+            CallingConvention: ConventionOf(shipped),
             ParameterTypes: exact?.Parameters ?? RefParamsOf(references, localTypes, shipped, scoped: true));
-        ValidateDeclaringArity(member, node.DeclaringType);
+        ValidateDeclaringArity(shipped, node.DeclaringType);
         node.Validate();
         if (node.ParameterTypes.Any(t => SignatureValueTypes.Of(t) is TypeNode.ByRef))
             references.RecordOutputOnlyArguments(node, shipped);
@@ -142,7 +143,7 @@ static class ClrMemberReferences
     internal static MemberRefNode FieldRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field, Type openOwner, TypeNode[] ownerArgs)
     {
         field = OpenFieldDeclarationOf(field);
-        var shipped = references.PhysicalTwinOf(field, DeclaringDefOf(field)) ?? field;
+        var shipped = references.PhysicalTwinOf(field) ?? field;
         var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, field, openOwner, ownerArgs);
         var node = new MemberRefNode(
             Kind: MemberRefNode.Kinds.Field,

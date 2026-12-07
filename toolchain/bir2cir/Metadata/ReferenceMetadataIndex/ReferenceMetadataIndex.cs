@@ -2352,8 +2352,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _universe.FirstType(name, arity) != null || PhysicalTypeNamed(name, arity) != null;
 
     /// <summary>
-    /// The SHIPPED declaration of a member resolved against a reference twin. When the shipped owner is available,
-    /// its MethodDef must be identified by the producer's declaration ID.
+    /// The shipped declaration of a member resolved against a reference twin.
+    /// When a shipped image is available, the producer ID identifies its exact row.
     /// </summary>
     /// <remarks>
     /// The reference twin declares the Kotlin surface and the runtime twin declares the physical shape; a member
@@ -2364,31 +2364,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// is a class there and `Nullable&lt;class&gt;` is not a type. Each of those was found by a build failing on it.
     ///
     /// So read the shipped declaration instead of reconstructing it. Authored declarations and generated
-    /// existential slots retain their trusted IDs in both twins: exactly one runtime MethodDef must carry the
-    /// selected ID, regardless of its name or signature. A BCL declaration has no separate owner and remains its
+    /// storage or slots retain their trusted IDs in both twins: exactly one row of the same kind must carry the
+    /// selected ID, regardless of its owner, name or signature. A BCL declaration has no separate owner and remains its
     /// own physical form.
     /// </remarks>
     readonly Dictionary<MemberInfo, MemberInfo> _shippedCache = new();
-
-    public MethodBase PhysicalTwinOf(MethodBase member, Type declaringDef)
-    {
-        if (_shippedCache.TryGetValue(member, out var cached)) return cached as MethodBase;
-        var found = FindShippedMethod(member, declaringDef);
-        _shippedCache[member] = found;
-        return found;
-    }
-
-    MethodBase FindShippedMethod(MethodBase member, Type declaringDef)
-    {
-        var owner = PhysicalOwnerOf(declaringDef);
-        if (owner == null) return null;
-        var identity = ReadMethodDefinitionId(member)
-            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped declaration identity");
-        var declarations = member is ConstructorInfo
-            ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>()
-            : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>();
-        return SelectDeclarationTwin(declarations, ReadMethodDefinitionId, identity);
-    }
+    ILookup<(HandleKind Kind, string Id), int> _shippedDefinitions;
 
     internal static T SelectDeclarationTwin<T>(IEnumerable<T> declarations, Func<T, string> identityOf,
         string identity)
@@ -2398,29 +2379,41 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             $"Physical declaration identity '{identity}' selects {matches.Length} runtime declarations");
     }
 
-    public FieldInfo PhysicalTwinOf(FieldInfo field, Type declaringDef)
+    public T PhysicalTwinOf<T>(T member) where T : MemberInfo
     {
-        if (_shippedCache.TryGetValue(field, out var cached)) return cached as FieldInfo;
+        if (_shippedCache.TryGetValue(member, out var cached)) return (T)cached;
+        var declaringDef = member.DeclaringType;
         var assembly = declaringDef.Assembly.GetName().Name;
         if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly || _universe.PhysicalStdlib is not { } image)
             return null; // The declaration binds directly, or the stdlib runtime image is itself under construction.
-        var identity = ReadFieldDefinitionId(field)
-            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{field}' has no shipped declaration identity");
+        var identity = ReadMemberDefinitionId(member)
+            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped declaration identity");
+        var kind = member is FieldInfo ? HandleKind.FieldDefinition : HandleKind.MethodDefinition;
         var module = image.ManifestModule;
-        var matches = ReadFieldDefinitionTokens(module, identity).ToArray();
+        _shippedDefinitions ??= IndexDefinitionTokens(module);
+        var matches = _shippedDefinitions[(kind, identity)].ToArray();
         if (matches.Length != 1)
-            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime FieldDefs");
-        // The shipped FieldDef has already been selected. Reflection needs a
+            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime declarations");
+        // The shipped declaration has already been selected. Reflection needs a
         // Type to expose it; read its actual TypeDef from that row, not the
         // reference image's owner name.
         var reader = _universe.ModuleMetadata(module);
-        var ownerHandle = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(matches[0])).GetDeclaringType();
+        var token = matches[0];
+        var handle = MetadataTokens.EntityHandle(token);
+        var ownerHandle = kind == HandleKind.FieldDefinition
+            ? reader.GetFieldDefinition((FieldDefinitionHandle)handle).GetDeclaringType()
+            : reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType();
         var owner = image.GetType(NativeSignatureReader.NominalLeaf(reader, ownerHandle).Name, throwOnError: true);
         if (owner.Module != module || owner.MetadataToken != MetadataTokens.GetToken(ownerHandle))
-            throw new InvalidOperationException($"Physical field '{identity}' did not resolve to its declaring TypeDef");
-        var found = owner.GetFields(MemberProbeFlags).Single(candidate => candidate.MetadataToken == matches[0]);
-        _shippedCache[field] = found;
-        return found;
+            throw new InvalidOperationException($"Physical declaration '{identity}' did not resolve to its declaring TypeDef");
+        IEnumerable<MemberInfo> declarations = member switch {
+            FieldInfo => owner.GetFields(MemberProbeFlags),
+            ConstructorInfo => owner.GetConstructors(MemberProbeFlags),
+            _ => owner.GetMethods(MemberProbeFlags),
+        };
+        var found = declarations.Single(candidate => candidate.MetadataToken == token);
+        _shippedCache[member] = found;
+        return (T)found;
     }
 
     const BindingFlags MemberProbeFlags =
@@ -2801,10 +2794,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     MethodBase ShippedMethod(MethodInfo selected)
     {
         var owner = selected.DeclaringType;
-        var physicalOwner = PhysicalProofOwner(owner);
-        if (physicalOwner == null) return null;
-        return physicalOwner == owner ? selected : PhysicalTwinOf(selected, owner)
-            ?? throw new InvalidOperationException($"Selected declaration '{selected}' has no shipped MethodDef");
+        var assembly = owner.Assembly.GetName().Name;
+        return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? selected : PhysicalTwinOf(selected);
     }
 
     Type PhysicalProofOwner(Type reference)
