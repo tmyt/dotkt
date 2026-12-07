@@ -5306,7 +5306,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     declaration.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(),
                     implementation.DeclarationOwner.Args);
                 result.Add(new ReferencedMethodImpl(
-                    source.Name,
+                    SelectedReferenceMethod(source),
                     implementation.DeclarationOwner,
                     declaration,
                     bridge.ParamTypeNodes,
@@ -6519,7 +6519,7 @@ readonly record struct MethodDefOrigin(string AssemblyName, Guid ModuleVersionId
 sealed record MethodImplBinding(MethodDefOrigin Body, TypeNode.Fqn DeclarationOwner,
     string DeclarationMember, int DeclarationToken);
 
-sealed record ReferencedMethodImpl(string SourceMember, TypeNode.Fqn DeclarationOwner, MethodInfo Declaration,
+sealed record ReferencedMethodImpl(MethodInfo SourceDeclaration, TypeNode.Fqn DeclarationOwner, MethodInfo Declaration,
     TypeNode[] Parameters, TypeNode Return, BirTypeParameter[] TypeParams)
 {
     public string DeclarationMember => Declaration.Name;
