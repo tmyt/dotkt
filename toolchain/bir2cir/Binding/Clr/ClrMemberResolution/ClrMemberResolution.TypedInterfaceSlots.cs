@@ -222,7 +222,6 @@ static partial class ClrMemberResolution
         IReadOnlyDictionary<(string Name, int Arity), IBirTypeDeclaration> definitions, ReferenceMetadataIndex refs,
         Func<IBirTypeDeclaration, TypeNode[], TypeNode> makeInheritedEdge)
     {
-        if (type.Base.OrDefault() is not TypeNode.Fqn baseType) return;
         var direct = type.Interfaces.OrEmpty();
         // Keep the selected TypeDef across imported edges: a nested arity or the
         // defining assembly can distinguish two otherwise identical owner spellings.
@@ -277,7 +276,8 @@ static partial class ClrMemberResolution
         var missing = pending.Where(x => !declared.Contains(Key(x.External, x.Spec, x.Selected))).ToArray();
         if (missing.Length == 0) return;
         var inherited = new HashSet<InterfaceCoverageKey>();
-        Include(baseType, inherited, required: missing.Select(x => Key(x.External, x.Spec, x.Selected)).ToHashSet());
+        if (type.Base.OrDefault() is TypeNode.Fqn baseType)
+            Include(baseType, inherited, required: missing.Select(x => Key(x.External, x.Spec, x.Selected)).ToHashSet());
         var added = missing.Where(x => !inherited.Contains(Key(x.External, x.Spec, x.Selected))).Select(x => (TypeNode)x.Spec).ToList();
         var mapped = missing.Where(x => inherited.Contains(Key(x.External, x.Spec, x.Selected))).Select(x => (TypeNode)x.Spec).ToArray();
         // A direct reintroduction lets CLR implicitly rebind sibling slots, even those

@@ -221,7 +221,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
 
     internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
-        => ReadMetadataOwner(root, args, openShape, CallerDefinition);
+        => ReadMetadataOwner(root, args, openShape, argument => LinkedSlotType(CallerDefinition(argument)));
 
     static MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
         Func<TypeNode.Fqn, Type> definition)
@@ -3875,7 +3875,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var providerOwner = ReadMetadataOwner(type, provider.Args ?? [], openShape: false, definition: argument => {
             var resolved = CallerDefinition(argument, out var ambiguous);
             ambiguousProvider |= ambiguous;
-            return resolved;
+            return LinkedSlotType(resolved);
         });
         if (ambiguousProvider) return false;
         foreach (var slot in DeclaredMethodImpls(type))
