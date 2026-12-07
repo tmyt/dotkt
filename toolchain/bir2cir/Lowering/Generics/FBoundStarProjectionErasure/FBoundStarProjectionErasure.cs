@@ -462,7 +462,8 @@ static partial class FBoundStarProjectionErasure
         while (argument is TypeNode.Oblivious oblivious) argument = oblivious.Of;
         if (ContainsExistentialProjection(argument)) argument = new TypeNode.Fqn("kotlin.Any");
         var physical = BirTypeLowering.LowerPhysicalType(argument, refs.Aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, typeArg: true, localTypeNames: localNames, nullableFrames: refs.NullableTypeFrames);
+            refs.PhysicalTypeNames, typeArg: true, localTypeNames: localNames, nullableFrames: refs.NullableTypeFrames,
+            selectedKotlinType: refs.SelectedKotlinType);
         return physical is TypeNode.Fn function
             ? BirTypeLowering.DelegateFqnOf(function)
                 ?? throw new InvalidOperationException("projected constructor fallback has no CLR delegate family")

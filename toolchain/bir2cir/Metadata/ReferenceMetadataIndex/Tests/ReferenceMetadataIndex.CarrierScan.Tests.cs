@@ -508,7 +508,7 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("Reflection reinterpreted a selected TypeDef using another assembly's Kotlin declaration");
             // The fixture publishes TypeDef provenance; supply the stdlib's binding
             // separately so this check isolates where that existing alias is applied.
-            index._ownerAlias["kotlin.Boolean"] = "System.Boolean";
+            index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = "System.Boolean";
             var semanticBoolean = index.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
             var referenceDelegate = index.ResolveRefType("System.Func`1").MakeGenericType(semanticBoolean);
             var loweredDelegate = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true);

@@ -15,9 +15,17 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
 {
     var metadata = pe.GetMetadataReader();
     var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "ISource`1", "CallablesKt", "Factory", "Callback", "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star", "ScopeSelector$selection`1"]);
+    var expectedRangeScopes = new HashSet<string>(["DotKt.Stdlib", "ScopePublic"]);
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
+        if (metadata.GetString(type.Namespace) == "kotlin.ranges" && metadata.GetString(type.Name) == "IntRange")
+        {
+            if (type.ResolutionScope.Kind != HandleKind.AssemblyReference || !expectedRangeScopes.Remove(
+                    metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name)))
+                throw new InvalidOperationException("The selected range has the wrong assembly scope");
+            continue;
+        }
         if (metadata.GetString(type.Namespace) != "ScopeCase")
             continue;
         var name = metadata.GetString(type.Name);
@@ -31,6 +39,8 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     }
     if (expected.Count != 0)
         throw new InvalidOperationException($"Missing TypeRefs: {string.Join(", ", expected)}");
+    if (expectedRangeScopes.Count != 0)
+        throw new InvalidOperationException("Both selected IntRange TypeRefs must be emitted");
 
     var relay = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
         .Single(type => metadata.GetString(type.Namespace) == "scope.consumer"

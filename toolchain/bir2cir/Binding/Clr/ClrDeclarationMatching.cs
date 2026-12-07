@@ -122,7 +122,7 @@ static class ClrDeclarationMatching
 
     internal static TypeNode CanonicalNativeFormalType(ReferenceMetadataIndex references, TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
         BirTypeLowering.LowerPhysicalType(type, references.Aliases, references.IsValueType, references.PhysicalTypeNames,
-            typeArg: false, nullableFrames: references.NullableTypeFrames));
+            typeArg: false, nullableFrames: references.NullableTypeFrames, selectedKotlinType: references.SelectedKotlinType));
 
     internal static MethodInfo TryPickDeclared(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, List<MethodInfo> candidates, List<TypeNode> signature, Type declarationOwner,
         TypeNode[] parameterOwnerArguments = null)
@@ -223,7 +223,7 @@ static class ClrDeclarationMatching
                 && references.NativeMethodSignature((MethodBase)ps[i].Member) is { } native)
             {
                 var actual = BirTypeLowering.LowerPhysicalType(argNodes[i], references.Aliases,
-                    _ => false, references.PhysicalTypeNames, typeArg: false);
+                    _ => false, references.PhysicalTypeNames, typeArg: false, selectedKotlinType: references.SelectedKotlinType);
                 var expected = ownerArgs is { Length: > 0 }
                     ? SupertypeGraph.SubstOwnerTvs(native.Parameters[i], ownerArgs) : native.Parameters[i];
                 m = BirTypeLowering.CanonicalPhysicalSlotType(actual) == BirTypeLowering.CanonicalPhysicalSlotType(expected)
@@ -701,9 +701,9 @@ static class ClrDeclarationMatching
             // acquire a CLR alias. Do not look up a replacement nominal name
             // from the unrelated definitions indexed for Kotlin-source use.
             var kotlinName = AliasKey(def);
-            var head = BirTypeLowering.PhysicalHead(kotlinName,
-                references.Aliases.GetValueOrDefault(kotlinName), arguments,
-                references.NullableTypeFrames, localTypes: localTypes);
+            var selected = references.SelectedKotlinType(new TypeNode.Fqn(PhysicalTypeName(def)) { KotlinAssembly = assembly });
+            var head = BirTypeLowering.PhysicalHead(kotlinName, selected.Alias, arguments,
+                localTypes: localTypes, selectedFrame: selected.Frame);
             return MetadataSpelling(references, head, def, kotlinName, scoped);
         }
     }

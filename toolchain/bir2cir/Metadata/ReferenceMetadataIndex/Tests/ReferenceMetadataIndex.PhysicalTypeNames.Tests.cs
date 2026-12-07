@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DotKt.Bir;
 using DotKt.Toolchain;
 
 sealed partial class ReferenceMetadataIndex
@@ -74,5 +75,38 @@ sealed partial class ReferenceMetadataIndex
         var expected = arg with { Assembly = contract };
         if (bound.ArgTypes.Single() != expected || bound.MemberRef?.ParameterTypes.Single() != expected)
             throw new InvalidOperationException("Kotlin classifier remapped a selected framework constructor parameter");
+
+        // Lookup a selected Kotlin type's name, alias and frame in the same producer.
+        // The other producer and the aggregate spelling indexes intentionally disagree.
+        const string semantic = "Published.Frame";
+        const string firstExact = "Physical.Outer`1+Frame`1";
+        const string secondExact = "Physical.Frame`2";
+        var first = new ReferenceDotKtMetadata();
+        first.PhysicalTypeBySemanticName[semantic] = firstExact;
+        first.NullableFrames[firstExact] = new(1, [0], physicalOrder: [1, 0]);
+        first.AliasesByTypeDef[firstExact] = "System.Collections.Generic.List";
+        first.Aliases[semantic] = "System.Collections.Generic.IList";
+        var second = new ReferenceDotKtMetadata();
+        second.PhysicalTypeBySemanticName[semantic] = secondExact;
+        var argument = new TypeNode.Fqn("System.String");
+        var application = new TypeNode.Fqn(semantic, [new TypeNode.Fqn("System.Object"), argument]);
+        var aliased = application with { KotlinAssembly = "first" };
+        var ordinary = application with { KotlinAssembly = "second" };
+        ReferenceAssembly[] sources = [new("first.dll", "first", "1", first), new("second.dll", "second", "1", second)];
+        foreach (var order in new[] { sources, sources.Reverse().ToArray() })
+        {
+            using var producers = new ReferenceMetadataIndex(order.ToList(), ManagedReferenceCatalog.Create([], "bir2cir"));
+            TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, producers.Aliases,
+                _ => false, producers.PhysicalTypeNames, false, nullableFrames: producers.NullableTypeFrames,
+                selectedKotlinType: producers.SelectedKotlinType);
+            var annotations = BirTypeLowering.AnnotationArguments(aliased, producers.Aliases, _ => false,
+                producers.PhysicalTypeNames, selectedKotlinType: producers.SelectedKotlinType);
+            if (Project(aliased) != new TypeNode.Fqn("System.Collections.Generic.List", [argument])
+                || Project(ordinary) != new TypeNode.Fqn(secondExact, application.Args) { Assembly = "second" }
+                || !ReferenceEquals(producers.OwnerRepresentationFrame(aliased), first.NullableFrames[firstExact])
+                || producers.OwnerRepresentationFrame(ordinary) != null
+                || annotations == null || !annotations.SequenceEqual(new[] { argument }))
+                throw new InvalidOperationException("An imported Kotlin classifier borrowed a namesake's representation");
+        }
     }
 }

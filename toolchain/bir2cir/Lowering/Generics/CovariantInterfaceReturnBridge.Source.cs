@@ -174,7 +174,8 @@ static partial class CovariantInterfaceReturnBridge
                 var sourceMember = edge.Member.Value;
                 var ownerArguments = semanticOwner.Args ?? Array.Empty<TypeNode>();
                 var projectedOwner = BirTypeLowering.LowerPhysicalType(mapping.Slot(semanticOwner), refs.Aliases, isValue,
-                    refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                    refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames,
+                    selectedKotlinType: refs.SelectedKotlinType) as TypeNode.Fqn;
                 if (projectedOwner == null || !refs.TryReferenceTypeShape(projectedOwner, out var ownerArity, out var kind, out _, out _)
                     || kind != "interface") continue;
                 var physicalArguments = projectedOwner.Args ?? Array.Empty<TypeNode>();
@@ -223,7 +224,8 @@ static partial class CovariantInterfaceReturnBridge
                     else if (refs.TryExactMemberIntrinsic(semanticOwner.Name, sourceMember, arity, parameters, ownerArguments, out var intrinsic))
                         descriptorMember = intrinsic;
                     var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, refs.Aliases,
-                        isValue, refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames)).ToArray();
+                        isValue, refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames,
+                        selectedKotlinType: refs.SelectedKotlinType)).ToArray();
                     if (!ClrMemberResolution.TryResolveAliasedInterfaceSlotByShape(null, refs, descriptorOwner, descriptorMember, arity,
                             comparable, declarationParameters == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                                 declarationParameters, physicalArguments, refs.WitnessConstraintKey), out descriptorOwner, out descriptorMember,
@@ -245,7 +247,8 @@ static partial class CovariantInterfaceReturnBridge
                         nullableFrames: refs.NullableTypeFrames, leftReturnsValue: returnsValue, slotOwners: refs)
                     || KotlinOverrideSlotBridge.IsErasureDivergence(slotReturn, implementationReturn)) continue;
                 TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue,
-                    refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames);
+                    refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames,
+                    selectedKotlinType: refs.SelectedKotlinType);
                 if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
                     && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,
                         descriptorOwner, descriptorMember, arity, slotParameters, slotReturn)

@@ -178,7 +178,8 @@ static partial class KotlinOverrideSlotBridge
         var applications = new InnerApplicationFrames(roots, references).Project(frames, retainPhysicalOrder: true);
         var localNames = definitions.Keys.ToHashSet(StringComparer.Ordinal);
         TypeNode[] AnnotationArguments(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type, references.Aliases, isValue,
-            references.PhysicalTypeNames, localNames, refBuild, references.NullableTypeFrames);
+            references.PhysicalTypeNames, localNames, refBuild, references.NullableTypeFrames,
+            selectedKotlinType: references.SelectedKotlinType);
         foreach (var definition in definitions.Values.Where(value => value.Kind is "class" or "interface").ToArray())
         {
             var owner = views.Owner(definition);
@@ -186,7 +187,8 @@ static partial class KotlinOverrideSlotBridge
             var ownArguments = ClassOwnArgs(definition);
             var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, isValue, policy: representations);
             TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, references.Aliases, isValue,
-                references.PhysicalTypeNames, typeArg: false, localTypeNames: null, nullableFrames: references.NullableTypeFrames);
+                references.PhysicalTypeNames, typeArg: false, localTypeNames: null, nullableFrames: references.NullableTypeFrames,
+                selectedKotlinType: references.SelectedKotlinType);
             SelectSlots(owner, definitions, views, owner.Methods.ToArray(), ownArguments, isValue, references,
                 Phase.DeclarationMoves, refBuild, null, mapping, representations, (_, _) => false, slot => {
                     OwnerConstrainedMethodLowering.RecordOverride(slot.Implementation.Source, slot.TypeParameters, slot.SemanticSpec.Args ?? Array.Empty<TypeNode>(),

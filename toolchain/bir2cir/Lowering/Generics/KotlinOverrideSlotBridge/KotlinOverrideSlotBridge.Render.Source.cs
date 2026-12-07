@@ -12,7 +12,8 @@ static partial class KotlinOverrideSlotBridge
             || original is not TypeNode.Fqn source || !LowersToObject(actual, refs)
             || !AliasVarianceRepresentation.RequiresErasure(source, refs)) return null;
         var bound = BirTypeLowering.LowerPhysicalType(source, refs.Aliases, isValue, refs.PhysicalTypeNames,
-            typeArg: false, nullableFrames: refs.NullableTypeFrames);
+            typeArg: false, nullableFrames: refs.NullableTypeFrames,
+            selectedKotlinType: refs.SelectedKotlinType);
         // The selected MethodDef states a scoped native return. The Kotlin
         // alias can supply the same TypeDef without a scope on its lowered
         // spelling. Compare the definitions, not those two spellings.

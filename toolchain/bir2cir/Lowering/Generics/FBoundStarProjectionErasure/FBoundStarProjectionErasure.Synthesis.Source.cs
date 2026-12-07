@@ -18,7 +18,8 @@ static partial class FBoundStarProjectionErasure
         string PhysicalKey(TypeNode type) => TypeNode.ToJson(BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(type, context.Aliases, context.References.IsValueType,
                 context.References.PhysicalTypeNames, typeArg: false, localTypeNames: locals,
-                nullableFrames: context.References.NullableTypeFrames)));
+                nullableFrames: context.References.NullableTypeFrames,
+                selectedKotlinType: context.References.SelectedKotlinType)));
         inherited = inherited.GroupBy(PhysicalKey, StringComparer.Ordinal)
             .Select(group => BirGraphValue.CopyType(group.First())).ToList();
         var methods = new List<BirFunctionDeclaration>();

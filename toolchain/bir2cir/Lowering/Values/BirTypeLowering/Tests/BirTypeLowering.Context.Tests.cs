@@ -69,7 +69,8 @@ static partial class BirTypeLowering
                 is TypeNode.Fqn { Name: "External.Inner", Assembly: "Library", KotlinAssembly: null }
             && LowerSlot(selected, reference, PhysicalSlotRole.Value)
                 is TypeNode.Fqn { Name: "External.Inner", Assembly: "Library", KotlinAssembly: null }
-            && LowerSlot(selectedAlias, actual, PhysicalSlotRole.Value) == actualList
+            && LowerSlot(selectedAlias, actual, PhysicalSlotRole.Value) == selectedAlias with {
+                Args = actualList.Args, Assembly = "Library", KotlinAssembly = null }
             && selected != selected with { KotlinAssembly = "AnotherLibrary" },
             "an imported declaration was renamed by an unscoped map, or its origin escaped into a substituted alias");
         Require(LowerSlot(new TypeNode.Nullable(integer), actual, PhysicalSlotRole.Value) == new TypeNode.Nullable(Named("System.Int32"))

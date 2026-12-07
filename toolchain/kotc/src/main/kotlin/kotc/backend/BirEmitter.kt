@@ -236,23 +236,38 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			// IDs here. An imported DotKt declaration carries the producer's ID;
 			// neither its caller's module nor its eventual CLR name can replace it.
 			val module = declarationModule?.takeIf { fn.getPackageFragment() in sourceFragments }
+			val authority = module ?: kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY
+			fun relativeType(type: TypeNode): TypeNode = when (type) {
+				is TypeNode.Fqn -> type.copy(args = type.args?.map(::relativeType),
+					kotlinAssembly = type.kotlinAssembly?.takeUnless { it == authority })
+				is TypeNode.Projection -> type.copy(of = relativeType(type.of))
+				is TypeNode.Fn -> type.copy(ret = relativeType(type.ret), params = type.params.map(::relativeType),
+					recv = type.recv?.let(::relativeType))
+				is TypeNode.Nullable -> type.copy(of = relativeType(type.of))
+				is TypeNode.Oblivious -> type.copy(of = relativeType(type.of))
+				is TypeNode.Array -> type.copy(elem = relativeType(type.elem))
+				is TypeNode.ByRef -> type.copy(of = relativeType(type.of))
+				is TypeNode.Tv, TypeNode.Star -> type
+			}
 			val declaration = buildString {
 				append("dotkt-declaration-v1|")
 				appendDeclarationModule(module)
 				append(owner).append('|').append(fn.name.asString())
 				// fir2ir removes a companion extension's receiver parameter. Its frontend-captured receiver fact is
 				// therefore part of the declaration identity just as an ordinary extension-receiver parameter is.
-				companionReceiver?.let { append("|companionReceiver:"); it.writeJson(this) }
-				append('|').append(typeParamsJson(fn.typeParameters))
+				// A declaration's own scope is implicit in the declaration key, regardless of whether
+				// its signature was read from source or the canonical KLIB. Foreign scopes remain distinct.
+				companionReceiver?.let { append("|companionReceiver:"); relativeType(it).writeJson(this) }
+				append('|').append(typeParamsJson(fn.typeParameters, ::relativeType))
 				for (parameter in fn.parameters) {
 					// FIR2IR can copy the ancestor's dispatch receiver onto an inherited abstract
 					// declaration; KLIB reconstructs it with the declaring class as receiver.
 					val type = if (parameter.kind == IrParameterKind.DispatchReceiver && ownsInheritedAbstractDeclaration(fn))
 						birType((fn.parent as IrClass).defaultType)
 					else birValueParameterType(parameter)
-					append('|').append(parameter.kind.name).append(':').append(type.toJson())
+					append('|').append(parameter.kind.name).append(':').append(relativeType(type).toJson())
 				}
-				append("|ret:").append(birType(fn.returnType).toJson())
+				append("|ret:").append(relativeType(birType(fn.returnType)).toJson())
 			}
 			val digest = MessageDigest.getInstance("SHA-256").digest(declaration.toByteArray(Charsets.UTF_8))
 			return "dotkt-declaration-v1:" + digest.joinToString("") { "%02x".format(it) }

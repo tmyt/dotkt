@@ -165,7 +165,8 @@ static partial class SuspendColdLowering
             return NullableFlags.ComputeValues(new TypeNode.Fqn(taskReturn.Name, new[] { result }),
                 _isValueFqn, NullableFlags.Convention.ClrSignature,
                 type => BirTypeLowering.AnnotationArguments(type, _refs.Aliases, _isValueFqn,
-                    _refs.PhysicalTypeNames, _localTypeFqns, nullableFrames: _refs.NullableTypeFrames));
+                    _refs.PhysicalTypeNames, _localTypeFqns, nullableFrames: _refs.NullableTypeFrames,
+                    selectedKotlinType: _refs.SelectedKotlinType));
         }
 
         IBirExpression BridgeColdCall(bool taskView = false)

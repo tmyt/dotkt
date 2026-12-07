@@ -2,6 +2,9 @@ using DotKt.Bir;
 
 static partial class BirTypeLowering
 {
+    internal readonly record struct SelectedKotlinRepresentation(string MetadataName, string Alias,
+        NullableRepresentationFrame Frame);
+
     // The immutable invocation header refers to the existing authoritative maps.
     // Neither the scalar engine nor the actual/shadow projections install ambient
     // state or recollect a semantic catalog from the graph being rewritten.
@@ -11,6 +14,7 @@ static partial class BirTypeLowering
         internal IReadOnlyDictionary<string, string> Aliases { get; }
         internal ValueTypeOracle IsValue { get; }
         internal IReadOnlyDictionary<string, string> PhysicalNames { get; }
+        internal Func<TypeNode.Fqn, SelectedKotlinRepresentation> SelectedKotlinType { get; }
         internal IReadOnlySet<string> LocalNames { get; }
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames { get; }
         internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers { get; }
@@ -20,12 +24,14 @@ static partial class BirTypeLowering
             ValueTypeOracle isValue = null, IReadOnlyDictionary<string, string> physicalNames = null,
             IReadOnlySet<string> localTypes = null,
             IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
-            IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers = null, string file = null)
+            IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers = null, string file = null,
+            Func<TypeNode.Fqn, SelectedKotlinRepresentation> selectedKotlinType = null)
         {
             RefBuild = refBuild;
             Aliases = aliases ?? new Dictionary<string, string>(StringComparer.Ordinal);
             IsValue = isValue ?? (_ => false);
             PhysicalNames = physicalNames ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            SelectedKotlinType = selectedKotlinType;
             LocalNames = localTypes ?? new HashSet<string>(StringComparer.Ordinal);
             NullableFrames = nullableFrames;
             InterfaceMarkers = interfaceMarkers ?? new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);

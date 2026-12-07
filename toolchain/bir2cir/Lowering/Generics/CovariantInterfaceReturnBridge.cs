@@ -20,7 +20,8 @@ static partial class CovariantInterfaceReturnBridge
     static string ReferencedPhysicalTypeKey(TypeNode type, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
         => TypeKey(ClrMemberResolution.SelectedPhysicalSlotKey(
             BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue, refs.PhysicalTypeNames,
-                typeArg: false, nullableFrames: refs.NullableTypeFrames), refs));
+                typeArg: false, nullableFrames: refs.NullableTypeFrames,
+                selectedKotlinType: refs.SelectedKotlinType), refs));
 
     static bool ParametersEqual(IReadOnlyList<TypeNode> implementation, IReadOnlyList<TypeNode> slots, TypeNode[] ownerArgs)
     {

@@ -225,7 +225,8 @@ static class ClrMemberReferences
     internal static TypeNode PhysicalOwnerArg(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, TypeNode arg, bool typeArg)
     {
         var lowered = BirTypeLowering.LowerPhysicalType(arg, references.Aliases, references.IsValueType,
-            references.PhysicalTypeNames, typeArg, localTypes, nullableFrames: references.NullableTypeFrames);
+            references.PhysicalTypeNames, typeArg, localTypes, nullableFrames: references.NullableTypeFrames,
+            selectedKotlinType: references.SelectedKotlinType);
         return lowered is TypeNode.Fn fn
             ? BirTypeLowering.DelegateFqnOf(fn)
                 ?? throw new InvalidOperationException("bir2cir: a lowered owner function argument has no CLR delegate family")

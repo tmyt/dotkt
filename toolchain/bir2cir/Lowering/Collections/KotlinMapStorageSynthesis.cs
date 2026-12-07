@@ -47,7 +47,8 @@ static partial class KotlinMapStorageSynthesis
         var closed = helper.NullableFrame?.Close(typeArgs, t => t, NoWitness, t => t, NoWitness) ?? typeArgs;
         TypeNode Physical(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(BirTypeLowering.LowerPhysicalType(
             projectReferencedValueType(type), refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames,
-            typeArg: false, nullableFrames: refs.NullableTypeFrames));
+            typeArg: false, nullableFrames: refs.NullableTypeFrames,
+            selectedKotlinType: refs.SelectedKotlinType));
         return new(helper.DeclarationId, closed, helper.ParamTypeNodes.Select(Physical).ToArray());
     }
 }

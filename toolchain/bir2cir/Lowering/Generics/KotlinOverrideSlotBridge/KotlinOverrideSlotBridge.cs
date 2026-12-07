@@ -235,7 +235,8 @@ static partial class KotlinOverrideSlotBridge
         // A nullable reference annotation (including a function carrier) is not System.Nullable<T>.
         // Ask the shared representation rule before authoring its construction or extraction.
         && BirTypeLowering.LowerPhysicalType(declared, refs?.Aliases, isValue,
-            refs?.PhysicalTypeNames, typeArg: false, nullableFrames: refs?.NullableTypeFrames) is TypeNode.Nullable
+            refs?.PhysicalTypeNames, typeArg: false, nullableFrames: refs?.NullableTypeFrames,
+            selectedKotlinType: refs == null ? null : refs.SelectedKotlinType) is TypeNode.Nullable
         && BirTypeLowering.SamePhysicalSlotType(slot, nullable.Of, refs?.Aliases, isValue,
             refs?.PhysicalTypeNames, returnPosition, nullableFrames: refs?.NullableTypeFrames);
 
@@ -403,7 +404,8 @@ static partial class KotlinOverrideSlotBridge
         TypeNode Physical(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(
             BirTypeLowering.LowerPhysicalType(
                 type, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false, localTypeNames,
-                nullableFrames: refs.NullableTypeFrames), refs);
+                nullableFrames: refs.NullableTypeFrames,
+                selectedKotlinType: refs.SelectedKotlinType), refs);
         var physicalSlot = Physical(slotOwner);
         return SupertypeGraph.Reachable(new Def { Interfaces = cls.Interfaces }, defs, refs)
             .Any(edge => edge.isInterface && Equals(Physical(edge.spec), physicalSlot));

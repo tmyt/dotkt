@@ -1735,8 +1735,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal Type ResolveSelectedType(TypeNode.Fqn source) =>
-        ResolveRefTypeIn(source.Name, source.DeclarationAssembly) ??
+        FindSelectedType(source) ??
         throw new InvalidOperationException($"Selected type '{source.Name}' has no definition in '{source.DeclarationAssembly}'");
+
+    Type FindSelectedType(TypeNode.Fqn source) => ResolveRefTypeIn(
+        source.KotlinAssembly != null ? SourceHierarchyName(source) : source.Name, source.DeclarationAssembly);
 
     internal readonly record struct SelectedTypeFacts(Type Definition, bool KotlinAbi, string ClrAlias);
     readonly Dictionary<Type, SelectedTypeFacts> _selectedTypeFacts = new();
@@ -2537,7 +2540,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (owner.DeclarationAssembly is { } scope)
         {
             carrier = null;
-            if (ResolveRefTypeIn(owner.Name, scope) is not { } selected) return false;
+            if (FindSelectedType(owner) is not { } selected) return false;
             scope = selected.Assembly.GetName().Name;
             if (!_scopedExistentialCarriers.TryGetValue((scope, ExactPhysicalMetadataName(selected)), out var physical))
                 return false;
@@ -2567,7 +2570,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (expected.Name == candidate.Name && string.Equals(left, right, StringComparison.OrdinalIgnoreCase)) return true;
         // Only scoped lookups on both sides may unify a forwarded declaration.
         // An unscoped name is not proof of the expected TypeDef.
-        return ResolveRefTypeIn(expected.Name, left) is { } definition && definition == ResolveRefTypeIn(candidate.Name, right);
+        return FindSelectedType(expected) is { } definition && definition == FindSelectedType(candidate);
     }
 
     internal bool TryReferenceExistentialDeclaration(TypeNode.Fqn carrier, out TypeNode.Fqn owner)
@@ -2575,7 +2578,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (carrier.DeclarationAssembly is { } scope)
         {
             if (!_scopedExistentialDeclarations.TryGetValue((scope, carrier.Name), out var name)
-                && ResolveRefTypeIn(carrier.Name, scope) is { } definition)
+                && FindSelectedType(carrier) is { } definition)
             {
                 scope = definition.Assembly.GetName().Name;
                 _scopedExistentialDeclarations.TryGetValue((scope, ExactPhysicalMetadataName(definition)), out name);
@@ -3969,7 +3972,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // classifier names. Lower both sides into the same vocabulary; early semantic selection remains exact.
     internal TypeNode PhysicalConstraintType(TypeNode type) => BirTypeLowering.CanonicalPhysicalSlotType(
         BirTypeLowering.LowerPhysicalType(type, Aliases, IsValueType, PhysicalTypeNames,
-            typeArg: true, nullableFrames: NullableTypeFrames));
+            typeArg: true, nullableFrames: NullableTypeFrames, selectedKotlinType: SelectedKotlinType));
 
     // FULL-SIGNATURE @ClrIntrinsic lookup for the member-STRIP: is owner.name(paramKeys) a bound stub? Matches the
     // @ClrIntrinsic member whose canonicalized param types equal the emitted method's — so `StringBuilder.append(Char)`
@@ -5445,7 +5448,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     MemberBinding ExactReferenceInstanceMethod(TypeNode.Fqn ownerToken, string memberName, int methodArity,
         IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments, bool sourceNames = false)
     {
-        if (ownerToken == null || memberName == null || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
+        if (ownerToken == null || memberName == null || IsAliasedOwner(ownerToken)
             || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return null;
         // Protocol recognition precedes physical declaration binding; an accessor is not a source method slot.
         var candidates = list.Where(m => !m.IsStatic && (!sourceNames || m.AccessorKind == null)
@@ -5468,7 +5471,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments)
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
+            || IsAliasedOwner(ownerToken)
             || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return false;
         return list.Count(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity
@@ -5490,7 +5493,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         int methodArity, IReadOnlyList<TypeNode> signature, int paramCount, TypeNode[] ownerTypeArguments)
     {
         if (ownerToken == null || propertyName == null || accessorKind is not ("get" or "set")
-            || ownerToken.Assembly == null && IsAliasedOwner(ownerToken.Name)
+            || IsAliasedOwner(ownerToken)
             || !TryMembersOnExactInheritedOwner(ownerToken, out var list)) return false;
         var candidates = list.Where(m => !m.IsStatic && !m.IsPropertyBridge && m.SourcePropertyName == propertyName
             && m.AccessorKind == accessorKind && m.MethodArity == methodArity && m.ParamCount == paramCount);
@@ -5506,7 +5509,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryReferenceTypeShape(TypeNode.Fqn owner, out int typeParamCount, out string kind,
         out TypeNode.Fqn baseType, out TypeNode.Fqn[] interfaces)
     {
-        if (owner != null && (owner.Assembly != null || !IsAliasedOwner(owner.Name))
+        if (owner != null && !IsAliasedOwner(owner)
             && TryReferenceTypeShapeValue(owner, out var shape))
         {
             typeParamCount = shape.TypeParamCount;
@@ -5529,10 +5532,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // the assembly of the type whose interface list contains it.
         TypeNode.Fqn Edge(Type type) => type == null ? null
             : ClrDeclarationMatching.PhysicalTypeOf(this, null, type, null, scoped: true) as TypeNode.Fqn;
-        if (owner.KotlinAssembly is { } origin)
+        if (owner.KotlinAssembly != null)
         {
-            if (!_scopedKotlinTypeShapes.TryGetValue((origin, owner.Name), out shape)) return false;
             var definition = ResolveSelectedType(owner);
+            if (!_scopedKotlinTypeShapes.TryGetValue(
+                (definition.Assembly.GetName().Name, ExactPhysicalMetadataName(definition)), out shape)) return false;
             shape = shape with {
                 Base = Edge(definition.BaseType),
                 Interfaces = definition.GetInterfaces().Select(Edge).OfType<TypeNode.Fqn>().ToArray(),
@@ -5556,6 +5560,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // @ClrTypeAlias owners are not CLR declaration owners: their calls must go through
     // MemberCallSubstitution (which also selects/renames the target member).  Late inherited
     // binding across this boundary would leave a Kotlin name on a BCL owner.
+    bool IsAliasedOwner(TypeNode.Fqn owner) => owner.Assembly == null &&
+        (owner.KotlinAssembly != null ? SelectedKotlinType(owner).Alias != null : IsAliasedOwner(owner.Name));
+
     bool IsAliasedOwner(string ownerToken)
     {
         var bare = BareOwnerFqn(ownerToken);
@@ -6243,6 +6250,7 @@ sealed class ReferenceDotKtMetadata
     // ownerFqn (the Kotlin FQN, e.g. "kotlin.String") -> the BCL alias it binds to ("System.String"), from a
     // class-level @ClrTypeAlias (the type-identity binding) or, for a not-yet-renamed bound class, a class-level @ClrIntrinsic.
     public readonly Dictionary<string, string> Aliases = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, string> AliasesByTypeDef = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> AliasKinds = new(StringComparer.Ordinal);
     public readonly Dictionary<ReferenceMetadataReader.OwnerTypeIdentity, string> TypeKinds = new();
     public readonly Dictionary<string, string> PhysicalTypeKinds = new(StringComparer.Ordinal);

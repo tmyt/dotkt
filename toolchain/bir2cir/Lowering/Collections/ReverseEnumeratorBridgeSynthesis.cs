@@ -169,7 +169,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
             }
             if (semantic == null) return overridesRaw ? (iterator, null) : null;
             return (iterator, BirTypeLowering.LowerPhysicalType(semantic.Args[0], refs.Aliases, refs.IsValueType,
-                refs.PhysicalTypeNames, typeArg: true, localTypeNames: defs.Keys.ToHashSet(StringComparer.Ordinal)));
+                refs.PhysicalTypeNames, typeArg: true, localTypeNames: defs.Keys.ToHashSet(StringComparer.Ordinal),
+                selectedKotlinType: refs.SelectedKotlinType));
         }
         if (Element(def, defs, refs, iterator.SemanticReturn, reservation != null) is not { } element)
             return overridesRaw ? (iterator, null) : null;
@@ -338,7 +339,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
         var localNames = defs.Keys.ToHashSet(StringComparer.Ordinal);
         TypeNode PhysicalElement(TypeNode type) => type == null ? null
             : BirTypeLowering.LowerPhysicalType(type, refs.Aliases, refs.IsValueType,
-                refs.PhysicalTypeNames, typeArg: true, localTypeNames: localNames);
+                refs.PhysicalTypeNames, typeArg: true, localTypeNames: localNames,
+                selectedKotlinType: refs.SelectedKotlinType);
         var iteratorElement = PhysicalElement(IteratorElement(iteratorReturn, defs, refs));
         TypeNode first = null, matching = null;
         foreach (var (spec, isInterface) in SupertypeGraph.Reachable(def, defs, refs))
@@ -349,7 +351,8 @@ static partial class ReverseEnumeratorBridgeSynthesis
             var aliasOwner = Bare(spec.Name);
             var declaration = refs.Aliases.ContainsKey(aliasOwner) ? new TypeNode.Fqn(aliasOwner, spec.Args) : spec;
             var physicalFace = BirTypeLowering.LowerPhysicalType(declaration, refs.Aliases, refs.IsValueType,
-                refs.PhysicalTypeNames, typeArg: false, localTypeNames: localNames) as TypeNode.Fqn;
+                refs.PhysicalTypeNames, typeArg: false, localTypeNames: localNames,
+                selectedKotlinType: refs.SelectedKotlinType) as TypeNode.Fqn;
             if (physicalFace?.Args is not { Length: 1 } args) continue;
             // Bare names: a face stated by this unit carries no arity, one reached through a reference assembly does.
             if (Array.IndexOf(EnumerableFaces, Bare(physicalFace.Name)) < 0) continue;

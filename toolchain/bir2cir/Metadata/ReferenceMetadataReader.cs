@@ -546,6 +546,7 @@ static class ReferenceMetadataReader
                     var classAlias = ClrAliasOf(type.GetCustomAttributesData());
                     if (classAlias != null)
                     {
+                        metadata.AliasesByTypeDef.Add(exactPhysicalOwner, classAlias);
                         metadata.Aliases[ownerFqn] = classAlias;
                         metadata.Aliases[DottedFqn(ownerFqn)] = classAlias;
                         metadata.AliasKinds[ownerFqn] = TypeKind(type);

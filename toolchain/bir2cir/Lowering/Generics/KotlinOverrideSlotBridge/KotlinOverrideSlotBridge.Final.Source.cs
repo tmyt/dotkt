@@ -58,10 +58,12 @@ static partial class KotlinOverrideSlotBridge
             method, applications, IsValue, policy: Representations);
         internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
             References.Aliases, IsValue, References.PhysicalTypeNames, typeArg: false, LocalNames,
-            nullableFrames: References.NullableTypeFrames);
+            nullableFrames: References.NullableTypeFrames,
+            selectedKotlinType: References.SelectedKotlinType);
         internal TypeNode[] Annotation(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
             References.Aliases, IsValue, References.PhysicalTypeNames,
-            LocalNames ?? Index.Definitions.Keys.ToHashSet(StringComparer.Ordinal), ReferenceBuild, References.NullableTypeFrames);
+            LocalNames ?? Index.Definitions.Keys.ToHashSet(StringComparer.Ordinal), ReferenceBuild, References.NullableTypeFrames,
+            selectedKotlinType: References.SelectedKotlinType);
         internal bool Assignable(TypeNode source, TypeNode target, bool boxing = false) =>
             FBoundStarProjectionErasure.IsClrAssignable(source, target, Index.Declarations, References,
                 physicalTypes: true, allowBoxing: boxing);

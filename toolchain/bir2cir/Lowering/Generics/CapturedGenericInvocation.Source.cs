@@ -459,7 +459,8 @@ static partial class CapturedGenericInvocation
                 ? source.Select((t, i) => {
                     var marker = captureConstruction?.Invoke(t);
                     return (BirTypeLowering.LowerPhysicalType(marker ?? t, refs.Aliases, refs.IsValueType,
-                        refs.PhysicalTypeNames, typeArg: false), marker == null && FBoundStarProjectionErasure.IsObjectish(declarationParameters[i]));
+                        refs.PhysicalTypeNames, typeArg: false,
+                        selectedKotlinType: refs.SelectedKotlinType), marker == null && FBoundStarProjectionErasure.IsObjectish(declarationParameters[i]));
                 }).ToArray()
                 : refs.CapturedParameterWitnesses(capture.Target, declarationParameters, captureConstruction);
             var frame = capture.Target != null && _methodWitnessFrames.TryGetValue(capture.Target, out var localFrame)

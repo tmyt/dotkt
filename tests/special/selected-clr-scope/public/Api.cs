@@ -35,6 +35,7 @@ public static class Factory
 {
     public static int Field = 42;
     public static Node Make() => new();
+    public static kotlin.ranges.IntRange MakeRangeNamesake() => new();
     public static NativeParcel<string> MakeParcel() => new Parcel();
     public static int Invoke(Callback callback) => callback(41);
     public static bool VerifyDefault(ISelectedDefault value) => value.ReadDefault() == 51 && value.Value == 52;

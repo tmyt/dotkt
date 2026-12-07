@@ -41,7 +41,7 @@ sealed partial class ReferenceMetadataIndex
         typeParamCount = 0;
         baseType = null;
         interfaces = Array.Empty<TypeNode.Fqn>();
-        if (owner == null || IsAliasedOwner(owner.Name)) return false;
+        if (owner == null || IsAliasedOwner(owner)) return false;
         var lookup = owner with { Name = SourceHierarchyName(owner) };
         if (!TryReferenceTypeShapeValue(lookup, out var physical)) return false;
         var ownerFrame = SourceHierarchyFrame(lookup);
@@ -100,8 +100,21 @@ sealed partial class ReferenceMetadataIndex
 
     string SourceHierarchyName(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope
-            ? ScopedOwnerMetadata(scope)?.PhysicalTypeBySemanticName.GetValueOrDefault(owner.Name) ?? owner.Name
+            ? KotlinMetadataName(ScopedOwnerMetadata(scope), owner.Name)
             : owner.Assembly == null ? SourceHierarchyName(owner.Name) : owner.Name;
+
+    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, string name) =>
+        metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(name) ?? name;
+
+    internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner)
+    {
+        var metadata = ScopedOwnerMetadata(owner.KotlinAssembly
+            ?? throw new ArgumentException("An imported Kotlin classifier must have a selected authority", nameof(owner)));
+        var exact = KotlinMetadataName(metadata, owner.Name);
+        return new(exact,
+            metadata?.AliasesByTypeDef.GetValueOrDefault(exact),
+            metadata?.NullableFrames.GetValueOrDefault(exact));
+    }
 
     NullableRepresentationFrame SourceHierarchyFrame(string name)
     {

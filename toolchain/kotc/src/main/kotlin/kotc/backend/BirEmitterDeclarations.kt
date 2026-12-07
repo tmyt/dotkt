@@ -2538,8 +2538,13 @@ internal fun BirEmitter.typeParameterDeclarations(
 internal fun BirEmitter.typeParamDeclarationsJson(tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>): String =
 	typeParameterDeclarations(tps).joinToString(",", "[", "]") { it.toJson() }
 
-internal fun BirEmitter.typeParamsJson(tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>): String =
-	if (tps.isEmpty()) "" else ""","typeParams":${typeParamDeclarationsJson(tps)}"""
+internal fun BirEmitter.typeParamsJson(
+	tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>,
+	mapBound: (TypeNode) -> TypeNode,
+): String = if (tps.isEmpty()) "" else typeParameterDeclarations(tps)
+	.joinToString(",", ""","typeParams":[""", "]") {
+		it.copy(constraints = it.constraints?.map(mapBound)).toJson()
+	}
 
 /** THE single projection predicate: a parameter that occupies a POSITIONAL slot in the emitted method. Kotlin has four
  *  `IrParameterKind`s and DotKt gives each exactly one physical form:

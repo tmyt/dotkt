@@ -949,7 +949,8 @@ sealed class Pipeline
         if (!referenceBuild)
             ComparableBridgeSynthesis.ApplyAll(captured,
                 type => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValueFqn,
-                    refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames),
+                    refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames,
+                    selectedKotlinType: refs.SelectedKotlinType),
                 (file, owner, method) => suspendTransitions.PublishMethods(file, owner, new[] { method }));
         PublishedApiTypeVisibilityLowering.ApplyAll(captured);
         TypeOwnershipLowering.ApplyAll(captured, suspendTransitions.MoveMethods);
@@ -1075,8 +1076,10 @@ sealed class Pipeline
             valueRepresentations.RecordSourceTypes(source);
             DeclNullableFlags.Apply(source, isValueFqn,
                 type => BirTypeLowering.AnnotationArguments(type, refs.Aliases, isValueFqn,
-                    refs.PhysicalTypeNames, physicalPreparation.EmittedLocalTypes, referenceBuild, refs.NullableTypeFrames),
-                type => refs.Aliases.ContainsKey(type.Name));
+                    refs.PhysicalTypeNames, physicalPreparation.EmittedLocalTypes, referenceBuild, refs.NullableTypeFrames,
+                    refs.SelectedKotlinType),
+                type => type.Assembly == null && (type.KotlinAssembly != null
+                    ? refs.SelectedKotlinType(type).Alias != null : refs.Aliases.ContainsKey(type.Name)));
             ReferenceNullableStrip.Apply(source, isValueFqn);
             if (substituteStdlibBuild) StdlibSubstituteTypeParams.Apply(source);
             StarProjectionBoundLowering.Apply(source, starProjectionBounds, refs);
@@ -1108,12 +1111,12 @@ sealed class Pipeline
             BirTypeLowering.Apply(collisionSource, new BirTypeLowering.PhysicalTypeContext(false,
                 physicalPreparation.Declarations.CollisionAliases, isValueFqn, refs.PhysicalTypeNames,
                 physicalPreparation.EmittedLocalTypes, refs.NullableTypeFrames,
-                valueRepresentations.InterfaceMarkers, outputName));
+                valueRepresentations.InterfaceMarkers, outputName, refs.SelectedKotlinType));
             FunctionSignatureIdentity.Complete(collisionSource);
             declarationCollisionSources.Add(collisionSource);
             BirTypeLowering.Apply(source, new BirTypeLowering.PhysicalTypeContext(referenceBuild,
                 refs.Aliases, isValueFqn, refs.PhysicalTypeNames, physicalPreparation.EmittedLocalTypes,
-                refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, outputName));
+                refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, outputName, refs.SelectedKotlinType));
         }
 
         // Allocate one module-wide signature/name plan from the isolated runtime
@@ -1158,7 +1161,8 @@ sealed class Pipeline
         if (!referenceBuild)
             CollectionBclSlotSynthesis.ApplyAll(captured, refs,
                 type => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValueFqn,
-                    refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames),
+                    refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames,
+                    selectedKotlinType: refs.SelectedKotlinType),
                 suspendTransitions.PublishMethods);
         foreach (var source in captured)
         {
@@ -1536,7 +1540,7 @@ sealed class Pipeline
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(
             _options.RefBuild, refs.Aliases, isValueFqn, refs.PhysicalTypeNames, emittedLocalTypes,
-            refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, file.OutputName)).ToArray();
+            refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, file.OutputName, refs.SelectedKotlinType)).ToArray();
         var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
             new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
         for (var index = 0; index < pendingOutput.Count; index++)

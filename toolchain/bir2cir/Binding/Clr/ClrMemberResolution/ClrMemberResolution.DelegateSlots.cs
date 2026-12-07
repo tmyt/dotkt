@@ -98,7 +98,8 @@ static partial class ClrMemberResolution
         while (shape is TypeNode.Nullable nullable) shape = nullable.Of;
         while (shape is TypeNode.Oblivious oblivious) shape = oblivious.Of;
         var physical = BirTypeLowering.LowerPhysicalType(shape, refs.Aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, typeArg: false, localTypes, nullableFrames: refs.NullableTypeFrames, refBuild: metadataBuild);
+            refs.PhysicalTypeNames, typeArg: false, localTypes, nullableFrames: refs.NullableTypeFrames, refBuild: metadataBuild,
+            selectedKotlinType: refs.SelectedKotlinType);
         if (physical is TypeNode.Fn fn) physical = BirTypeLowering.DelegateFqnOf(fn);
         if (physical is not TypeNode.Fqn named) return null;
         var open = ResolveOwnerType(named, refs);

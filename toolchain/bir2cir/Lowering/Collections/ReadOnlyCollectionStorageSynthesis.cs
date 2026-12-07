@@ -71,7 +71,8 @@ static partial class ReadOnlyCollectionStorageSynthesis
             type => type, NoNullableWitness, type => type, NoNullableWitness) ?? new TypeNode[] { Element };
         TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(
             projectReferencedValueType(type), refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames,
-            typeArg: false, nullableFrames: refs.NullableTypeFrames);
+            typeArg: false, nullableFrames: refs.NullableTypeFrames,
+            selectedKotlinType: refs.SelectedKotlinType);
         return new(helper.DeclarationId, arguments, helper.ParamTypeNodes.Select(Physical).ToArray());
     }
 }

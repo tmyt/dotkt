@@ -60,7 +60,7 @@ sealed partial class ReferenceMetadataIndex
         {
             var metadata = ScopedOwnerMetadata(scope);
             var frames = constructor ? metadata?.KotlinConstructorOwnerFrames : metadata?.NullableFrames;
-            return frames?.GetValueOrDefault(owner.Name);
+            return frames?.GetValueOrDefault(KotlinMetadataName(metadata, owner.Name));
         }
         // An already-physical CLR head does not acquire a Kotlin frame from a
         // namesake declaration. That head already has its physical arguments.
@@ -71,7 +71,7 @@ sealed partial class ReferenceMetadataIndex
     // The physical construction witness may come from a Kotlin producer.
     // Read its source-to-physical coordinates through that exact TypeDef.
     internal NullableRepresentationFrame CapturedWitnessOwnerFrame(TypeNode.Fqn owner) =>
-        owner.DeclarationAssembly is { } scope
+        owner.Assembly is { } scope
             ? ScopedOwnerMetadata(scope)?.NullableFrames.GetValueOrDefault(owner.Name)
             : OwnerRepresentationFrame(owner);
 
@@ -80,16 +80,17 @@ sealed partial class ReferenceMetadataIndex
     {
         if (owner.KotlinAssembly is not { } scope || ScopedOwnerMetadata(scope) is not { } metadata) return null;
         var declarations = constructor ? metadata.KotlinConstructorOwnerFrames : metadata.NullableFrames;
-        if (!declarations.TryGetValue(owner.Name, out var frame)) return null;
-        var key = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(owner.Name));
+        var exact = KotlinMetadataName(metadata, owner.Name);
+        if (!declarations.TryGetValue(exact, out var frame)) return null;
+        var key = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(exact));
         if (!metadata.InnerSemanticOwner.ContainsKey(key)) return frame;
         return new InnerApplicationFrames(Array.Empty<BirFileDeclaration>(), this)
-            .Project(declarations, retainPhysicalOrder, owner.Name, metadata)[owner.Name];
+            .Project(declarations, retainPhysicalOrder, exact, metadata)[exact];
     }
 
     internal NullableRepresentationFrame SelectedOrdinaryOwnerFrame(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope && ScopedOwnerMetadata(scope) is { } metadata
-            && metadata.PhysicalTypeShapes.TryGetValue(owner.Name, out var shape)
+            && metadata.PhysicalTypeShapes.TryGetValue(KotlinMetadataName(metadata, owner.Name), out var shape)
             ? new NullableRepresentationFrame(shape.TypeParamCount, Array.Empty<int>()) : null;
 
     internal TypeNode[] SelectedNullableGenericConstructorSlots(TypeNode.Fqn owner, string identity)

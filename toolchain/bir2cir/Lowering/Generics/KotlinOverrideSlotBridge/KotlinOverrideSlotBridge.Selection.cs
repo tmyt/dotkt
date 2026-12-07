@@ -132,7 +132,8 @@ static partial class KotlinOverrideSlotBridge
                 var descriptorOwner = spec;
                 var loweredDescriptorOwner = refs == null ? null : BirTypeLowering.LowerPhysicalType(
                     spec, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false, localTypeNames,
-                    nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                    nullableFrames: refs.NullableTypeFrames,
+                    selectedKotlinType: refs.SelectedKotlinType) as TypeNode.Fqn;
                 string aliasedPhysicalMember = null;
                 if (propertyName == null && refs != null)
                 {
@@ -165,7 +166,8 @@ static partial class KotlinOverrideSlotBridge
                 {
                     var comparableParams = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(
                         parameter, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false,
-                        localTypeNames, nullableFrames: refs.NullableTypeFrames)).ToArray();
+                        localTypeNames, nullableFrames: refs.NullableTypeFrames,
+                        selectedKotlinType: refs.SelectedKotlinType)).ToArray();
                     if (!ClrMemberResolution.TryResolveAliasedInterfaceSlotByShape(
                             null, refs, loweredDescriptorOwner, aliasedPhysicalMember, methodArity, comparableParams,
                             MethodTypeParameterShapeKey(slot.TypeParameters, supArgs, refs.WitnessConstraintKey),
@@ -334,7 +336,8 @@ static partial class KotlinOverrideSlotBridge
                         || !refs.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name))) continue;
                     var nativeDeclaration = BirTypeLowering.LowerPhysicalType(
                         (TypeNode.Fqn)sourceMapping.Slot(owner), refs.Aliases, isValue, refs.PhysicalTypeNames,
-                        typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                        typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames,
+                        selectedKotlinType: refs.SelectedKotlinType) as TypeNode.Fqn;
                     var reached = refs.ResolveNetType(spec);
                     if (nativeDeclaration == null || reached == null
                         || reached != refs.ResolveNetType(nativeDeclaration))
@@ -560,7 +563,8 @@ static partial class KotlinOverrideSlotBridge
                         var projectedOwner = (TypeNode.Fqn)(metadataProjection != null && nativeOwner?.IsInterface == true
                             ? BirTypeLowering.LowerSlot(descriptorOwner, metadataProjection, BirTypeLowering.PhysicalSlotRole.Owner)
                             : BirTypeLowering.LowerPhysicalType(descriptorOwner, refs.Aliases, isValue,
-                                refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames));
+                                refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames,
+                                selectedKotlinType: refs.SelectedKotlinType));
                         var currentPhysicalOwner = refs.ExactReflectedOwner(
                             selectedSpec.Name, projectedOwner.Args?.Length ?? 0);
                         if (physicalOwner != currentPhysicalOwner) continue;
@@ -594,7 +598,8 @@ static partial class KotlinOverrideSlotBridge
                         descriptorMember = markerBinding.Intrinsic;
                         selectionOwnerArgs = owner.Args?.Select(sourceMapping.Argument).Select(argument =>
                             BirTypeLowering.LowerPhysicalType(argument, refs.Aliases, isValue,
-                                refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames)).ToArray();
+                                refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames,
+                                selectedKotlinType: refs.SelectedKotlinType)).ToArray();
                     }
                     else if (refs.TryExactMemberIntrinsic(spec.Name, member, methodArity,
                             implementationSignature, spec.Args ?? Array.Empty<TypeNode>(), out var clrName))
@@ -622,7 +627,8 @@ static partial class KotlinOverrideSlotBridge
 
                     var loweredOwner = BirTypeLowering.LowerPhysicalType(
                         selectedDescriptorOwner, refs.Aliases, isValue, refs.PhysicalTypeNames,
-                        typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                        typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames,
+                        selectedKotlinType: refs.SelectedKotlinType) as TypeNode.Fqn;
                     // A scoped CLR name is not proof that the interface is native.
                     // For a Kotlin interface the selected declaration above already
                     // owns its semantic constraints and its emitted signature.
@@ -634,7 +640,8 @@ static partial class KotlinOverrideSlotBridge
                             && selectionOwnerArgs.Length == (loweredOwner.Args?.Length ?? 0);
                         var comparableParams = (usesSelectionFrame ? implementationSignature : slotParams).Select(parameter => BirTypeLowering.LowerPhysicalType(
                             parameter, refs.Aliases, isValue, refs.PhysicalTypeNames,
-                            typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames)).ToArray();
+                            typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames,
+                            selectedKotlinType: refs.SelectedKotlinType)).ToArray();
                         var metadataOwner = metadataProjection != null && loweredOwner.Args is { Length: > 0 }
                             && IsNativeSlotOwner(selectedDescriptorOwner.Name, defs, refs.HasDotKtOwner)
                             ? (TypeNode.Fqn)BirTypeLowering.LowerSlot(selectedDescriptorOwner, metadataProjection,

@@ -253,7 +253,8 @@ static partial class BirTypeLowering
     /// </remarks>
     internal static TypeNode PhysicalHead(string kotlinFqn, string bcl, TypeNode[] loweredArgs,
         IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
-        IReadOnlyDictionary<string, string> physicalNames = null, IReadOnlySet<string> localTypes = null)
+        IReadOnlyDictionary<string, string> physicalNames = null, IReadOnlySet<string> localTypes = null,
+        NullableRepresentationFrame selectedFrame = null)
     {
         // An object-valued binding has no CLR generic TypeDef. Its source arguments remain metadata facts,
         // not physical arguments of System.Object (including the native/singleton enum union).
@@ -266,7 +267,8 @@ static partial class BirTypeLowering
         if (bcl == null) return new TypeNode.Fqn(PhysicalName(kotlinFqn, physicalNames, localTypes), loweredArgs);
         // Companions belong to the Kotlin declaration/implementation frame, not the aliased CLR TypeDef.
         // The explicit correspondence also handles enclosing companions interleaved with ordinary parameters.
-        if (nullableFrames != null && nullableFrames.TryGetValue(kotlinFqn, out var frame))
+        var frame = selectedFrame ?? nullableFrames?.GetValueOrDefault(kotlinFqn);
+        if (frame != null)
         {
             if (loweredArgs.Length != frame.PhysicalArity)
                 throw new InvalidOperationException($"Alias '{kotlinFqn}' application has {loweredArgs.Length} physical arguments; its declaration frame requires {frame.PhysicalArity}");
@@ -313,11 +315,18 @@ static partial class BirTypeLowering
     internal static TypeNode[] AnnotationArguments(TypeNode.Fqn type,
         IReadOnlyDictionary<string, string> aliases, ValueTypeOracle isValue,
         IReadOnlyDictionary<string, string> physicalNames = null, IReadOnlySet<string> localTypes = null,
-        bool refBuild = false, IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null)
+        bool refBuild = false, IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
+        Func<TypeNode.Fqn, SelectedKotlinRepresentation> selectedKotlinType = null)
     {
         if (LowerPhysicalType(type, aliases, isValue, physicalNames, typeArg: false,
-                localTypes, refBuild, nullableFrames) is not TypeNode.Fqn { Args: not null })
+                localTypes, refBuild, nullableFrames, selectedKotlinType) is not TypeNode.Fqn { Args: not null })
             return null;
+        if (!refBuild && type.KotlinAssembly != null)
+        {
+            var selected = selectedKotlinType?.Invoke(type);
+            return selected?.Alias != null && selected.Value.Frame is { } sourceFrame
+                ? sourceFrame.OrdinaryArguments(type.Args) : type.Args;
+        }
         if (!refBuild && aliases.ContainsKey(type.Name)
             && nullableFrames != null && nullableFrames.TryGetValue(type.Name, out var frame))
             return frame.OrdinaryArguments(type.Args);
@@ -426,8 +435,9 @@ static partial class BirTypeLowering
                     // DotKt TypeDef by its exact CLR metadata identity. This matters for nested types under generic owners:
                     // `Outer.Nested` physically lives at `Outer`1+Nested` even when Nested itself declares no arguments.
                     var origin = f.KotlinAssembly;
+                    var selected = origin == null ? default : context.SelectedKotlinType?.Invoke(f) ?? new(f.Name, null, null);
                     if (!force && context.RefBuild)
-                        return new TypeNode.Fqn(origin != null ? f.Name : PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),
+                        return new TypeNode.Fqn(origin != null ? selected.MetadataName : PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),
                             f.Args?.Select(a => LowerType(a, context, force: false, typeArg: true)).ToArray()) {
                             Assembly = origin,
                         };
@@ -447,13 +457,13 @@ static partial class BirTypeLowering
                         // build, which has no ref.dll to read.
                         if (force && KotlinAllToClr.TryGetValue(f.Name, out var clr)) return new TypeNode.Fqn(clr);
                     }
-                    var alias = AliasBcl(f.Name, context);
-                    var head = PhysicalHead(f.Name, alias, loweredArgs, context.NullableFrames,
-                        origin == null ? context.PhysicalNames : null, context.LocalNames);
+                    var alias = origin == null ? AliasBcl(f.Name, context) : selected.Alias;
+                    var head = PhysicalHead(f.Name, alias, loweredArgs, origin == null ? context.NullableFrames : null,
+                        origin == null ? context.PhysicalNames : null, context.LocalNames, selected.Frame);
                     // A Kotlin declaration can have a different CLR representation.
                     // Its origin is the link scope only when we retain that declaration.
                     return origin != null && alias == null && head is TypeNode.Fqn nominal && nominal.Name == f.Name
-                        ? nominal with { Assembly = DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin) }
+                        ? nominal with { Name = selected.MetadataName, Assembly = DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin) }
                         : head;
                 }
             case TypeNode.Tv:
@@ -522,7 +532,7 @@ static partial class BirTypeLowering
                 ? VoidType
                 : LowerPhysicalType(
                     type, aliases, isValueFqn, physicalTypeNames, typeArg: false, localTypeNames,
-                    nullableFrames: nullableFrames);
+                    nullableFrames: nullableFrames, selectedKotlinType: slotOwners == null ? null : slotOwners.SelectedKotlinType);
         var a = LowerSlot(left, leftReturnsValue);
         var b = LowerSlot(right);
         if (a == b) return true;
@@ -607,9 +617,10 @@ static partial class BirTypeLowering
         IReadOnlyDictionary<string, string> aliases, ValueTypeOracle isValueFqn,
         IReadOnlyDictionary<string, string> physicalTypeNames, bool typeArg,
         IReadOnlySet<string> localTypeNames = null, bool refBuild = false,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
+        Func<TypeNode.Fqn, SelectedKotlinRepresentation> selectedKotlinType = null)
         => LowerType(type, new PhysicalTypeContext(refBuild, aliases, isValueFqn,
-            physicalTypeNames, localTypeNames, nullableFrames), force: false, typeArg);
+            physicalTypeNames, localTypeNames, nullableFrames, selectedKotlinType: selectedKotlinType), force: false, typeArg);
 
     // CIR admits both the primitive shorthand used by metadata readers (`int`, `bool`, ...) and the corresponding
     // BCL FQN produced by @ClrTypeAlias lowering. ilemit maps each pair to the same System.Type, so an earlier

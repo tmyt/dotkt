@@ -76,7 +76,8 @@ static partial class ClrMemberResolution
             name = NetInteropBinding.DefaultIndexerAccessor(open, propertyKind == "index-set") ?? name;
         TypeNode Physical(TypeNode type, bool typeArg) => BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(
-                type, refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames, typeArg, nullableFrames: refs.NullableTypeFrames));
+                type, refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames, typeArg, nullableFrames: refs.NullableTypeFrames,
+                selectedKotlinType: refs.SelectedKotlinType));
         var argNodes = NetInteropBinding.NormalizeSignature(callSignature, open)
             .Select(type => Physical(type, typeArg: false)).ToList();
         var ownerArgs = ownerFqn.Args?.Select(type => Physical(type, typeArg: true)).ToArray();
