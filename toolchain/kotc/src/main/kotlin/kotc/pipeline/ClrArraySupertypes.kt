@@ -6,6 +6,7 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.containingClassLookupTag
 import org.jetbrains.kotlin.fir.exceptionHandler
+import org.jetbrains.kotlin.fir.moduleData
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirRegularClass
 import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
@@ -22,6 +23,8 @@ import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.pipeline.runResolution
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.lookupSuperTypes
+import org.jetbrains.kotlin.fir.resolve.providers.firProvider
+import org.jetbrains.kotlin.fir.resolve.providers.impl.FirProviderImpl
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.resolve.transformers.FirGlobalResolveProcessor
@@ -74,25 +77,41 @@ private fun nativeArrayBaseRef() = buildResolvedTypeRef {
 internal fun FirSession.sourceArrayClasses(): List<FirRegularClass> {
     val arrayIds = listOf(StandardClassIds.Array) + StandardClassIds.elementTypeByPrimitiveArrayType.keys +
         StandardClassIds.elementTypeByUnsignedArrayType.keys
+    // This is a probe of the current source inventory, before FIR has resolved
+    // the annotations that declaration generators may depend on.
+    val providers = (listOf(this) + moduleData.allDependsOnDependencies.map { it.session })
+        .mapNotNull { it.firProvider as? FirProviderImpl }
     return arrayIds.mapNotNull { id ->
-        (symbolProvider.getClassLikeSymbolByClassId(id) as? FirRegularClassSymbol)?.fir
-            ?.takeIf { it.origin.fromSource }
+        providers.firstNotNullOfOrNull { it.getFirClassifierByFqName(id) } as? FirRegularClass
     }
 }
 
-internal fun FirSession.resolveWithClrArrayRelations(files: List<FirFile>): Pair<ScopeSession, List<FirFile>> {
-    val arrays = sourceArrayClasses()
-    if (arrays.isEmpty()) return runResolution(files)
-    val declarationScopes = ScopeSession()
-    val processors = createAllCompilerResolveProcessors(this, declarationScopes)
-    val boundary = FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE
-    processors.filter { checkNotNull(it.phase) < boundary }.forEach { it.processClrFiles(files) }
-    withSourceArrayBases(arrays) {
-        val bodyScopes = ScopeSession()
-        createAllCompilerResolveProcessors(this, bodyScopes).filter { checkNotNull(it.phase) >= boundary }
-            .forEach { it.processClrFiles(files) }
+internal class ClrFirModuleResolution(val session: FirSession, val files: List<FirFile>) {
+    private val declarationScopes = ScopeSession()
+    private val processors by lazy { createAllCompilerResolveProcessors(session, declarationScopes) }
+    private var next = 0
+
+    fun resolveCompilerAnnotations() {
+        while (next < processors.size && checkNotNull(processors[next].phase) <= FirResolvePhase.COMPILER_REQUIRED_ANNOTATIONS)
+            processors[next++].processClrFiles(files)
     }
-    return ScopeSession() to files
+
+    fun resolveWithClrArrayRelations(): Pair<ScopeSession, List<FirFile>> = with(session) {
+        val arrays = sourceArrayClasses()
+        if (arrays.isEmpty()) {
+            if (next == 0) return@with runResolution(files)
+            processors.drop(next).forEach { it.processClrFiles(files) }
+            return@with declarationScopes to files
+        }
+        val boundary = FirResolvePhase.IMPLICIT_TYPES_BODY_RESOLVE
+        processors.drop(next).filter { checkNotNull(it.phase) < boundary }.forEach { it.processClrFiles(files) }
+        withSourceArrayBases(arrays) {
+            val bodyScopes = ScopeSession()
+            createAllCompilerResolveProcessors(this, bodyScopes).filter { checkNotNull(it.phase) >= boundary }
+                .forEach { it.processClrFiles(files) }
+        }
+        ScopeSession() to files
+    }
 }
 
 internal fun FirSession.normalizeClrArrayReceivers(files: List<FirFile>, normalizeViews: () -> Unit) {

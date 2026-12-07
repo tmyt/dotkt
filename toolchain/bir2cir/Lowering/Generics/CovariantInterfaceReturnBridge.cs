@@ -26,7 +26,7 @@ static partial class CovariantInterfaceReturnBridge
     {
         if (implementation.Count != slots.Count) return false;
         for (var index = 0; index < implementation.Count; index++)
-            if (implementation[index] == null || SubstOwnerTvs(implementation[index], ownerArgs) != slots[index]) return false;
+            if (implementation[index] == null || SupertypeGraph.SubstOwnerTvs(implementation[index], ownerArgs) != slots[index]) return false;
         return true;
     }
 
@@ -37,7 +37,7 @@ static partial class CovariantInterfaceReturnBridge
         for (var index = 0; index < parameters.Count; index++)
         {
             if (parameters[index] == null) return false;
-            var implementation = SubstOwnerTvs(parameters[index], ownerArgs);
+            var implementation = SupertypeGraph.SubstOwnerTvs(parameters[index], ownerArgs);
             if (implementation != slots[index] && !BirTypeLowering.SamePhysicalSlotType(slots[index], implementation,
                     refs.Aliases, isValue, refs.PhysicalTypeNames, returnPosition: false, nullableFrames: refs.NullableTypeFrames)) return false;
         }
@@ -47,18 +47,6 @@ static partial class CovariantInterfaceReturnBridge
     static TypeNode[] EffectiveArgs(TypeNode.Fqn spec, int arity) => arity == 0 ? Array.Empty<TypeNode>()
         : spec.Args is { } args && args.Length == arity ? args : null;
 
-    static TypeNode SubstOwnerTvs(TypeNode type, TypeNode[] args) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn f when f.Args is not null => f with { Args = f.Args.Select(a => SubstOwnerTvs(a, args)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstOwnerTvs(n.Of, args)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstOwnerTvs(o.Of, args)),
-        TypeNode.Array a => new TypeNode.Array(SubstOwnerTvs(a.Elem, args)),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstOwnerTvs(b.Of, args)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, SubstOwnerTvs(fn.Ret, args),
-            fn.Params.Select(p => SubstOwnerTvs(p, args)).ToArray(), fn.Recv == null ? null : SubstOwnerTvs(fn.Recv, args)),
-        _ => type,
-    };
 
     static string TypeKey(TypeNode type) => TypeJson.Write(type).ToJsonString();
     static string SafeName(string name) => new(name.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());

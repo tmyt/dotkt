@@ -115,7 +115,8 @@ class PluginCallableSources internal constructor(private val frontend: MetadataF
             }
             fun projection(): TypeAliasDeclarations.Projection {
                 val (strings, classifiers) = extension.stringTable.buildProto()
-                return TypeAliasDeclarations.Projection(NameResolverImpl(strings, classifiers))
+                return TypeAliasDeclarations.Projection(NameResolverImpl(strings, classifiers),
+                    TypeAliasDeclarations.classifierIdentity(frontend, session))
             }
             return project(extension, serializer, ::projection)
         }

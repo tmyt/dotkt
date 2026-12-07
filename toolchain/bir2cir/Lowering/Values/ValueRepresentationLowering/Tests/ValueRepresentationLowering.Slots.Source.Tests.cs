@@ -14,7 +14,7 @@ sealed partial class ValueRepresentationLowering
             Params = args.Select((type, index) => new BirParameter { Name = "p" + index, Type = type }).ToArray(),
             Ret = name == "convert" ? new TypeNode.Fqn("kotlin.Int") : name == "matches"
                 ? new TypeNode.Fqn("kotlin.Boolean") : KotlinRuntimeTypeWitness.PredicateType };
-        (BirFileDeclaration Root, BirClassDefinition Alias, BirClassDefinition Child,
+        (BirFileDeclaration Root, BirClassDefinition Alias, BirClassDefinition Child, BirClassDefinition Descendant,
             BirClassDefinition Abstract, BirFunctionDeclaration Placeholder, BirPropertyDeclaration Property,
             ValueRepresentationLowering Values) Fixture(bool reference)
         {
@@ -28,6 +28,7 @@ sealed partial class ValueRepresentationLowering
                 Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Int"),
                 Overrides = new[] { new BirOverride { DeclarationId = "convert" } } };
             var child = new BirClassDefinition { Name = "Child", Kind = "class", Base = new TypeNode.Fqn("Union"), Methods = new[] { target } };
+            var descendant = new BirClassDefinition { Name = "Descendant", Kind = "class", Base = new TypeNode.Fqn("Child") };
             var placeholder = new BirFunctionDeclaration { Name = "abstractBody", DeclarationId = "abstract-convert", Abstract = true,
                 Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Int"), PropertyAssociation = "property-row",
                 Body = Array.Empty<IBirStatement>(), Overrides = new[] { new BirOverride { DeclarationId = "convert" } },
@@ -36,13 +37,13 @@ sealed partial class ValueRepresentationLowering
                 Type = OptionalField<TypeNode>.Null, Attrs = Array.Empty<BirAttribute>() };
             var abs = new BirClassDefinition { Name = "AbstractChild", Kind = "class", Base = new TypeNode.Fqn("Union"),
                 Methods = new[] { placeholder }, Properties = new[] { property } };
-            var root = new BirFileDeclaration { FileClass = "Helpers", Types = new IBirTypeDeclaration[] { alias, child, abs },
+            var root = new BirFileDeclaration { FileClass = "Helpers", Types = new IBirTypeDeclaration[] { alias, child, abs, descendant },
                 Methods = new[] { Helper("matches", new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.String")),
                     Helper("classifier", new TypeNode.Fqn("kotlin.String")),
                     Helper("component", new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType")),
                     Helper("convert", new TypeNode.Fqn("kotlin.Any")) } };
             var policy = new ValueRepresentationSourcePolicy(new[] { root }, null, reference);
-            return (root, alias, child, abs, placeholder, property,
+            return (root, alias, child, descendant, abs, placeholder, property,
                 CreateSource(new[] { root }, null, reference, policy, CaptureSource(new[] { root }), null));
         }
         void Require(bool condition, string message)
@@ -69,16 +70,21 @@ sealed partial class ValueRepresentationLowering
             });
             var bridge = fixture.Child.Methods.Value[1];
             Require(ReferenceEquals(fixture.Root.Types.Value, originalTypes) && ReferenceEquals(fixture.Child.Methods.Value[0], originalTarget)
-                && originalTarget.IndependentAliasSlot.Value && appends.Count == 2 && retired == 1,
+                && originalTarget.IndependentAliasSlot.Value && appends.Count == 3 && retired == 1,
                 "continuing records, append order or selected override fact changed");
             Require(bridge.Generated.Value && bridge.Virtual.Value && !bridge.Static.Value && bridge.Vis.Value == "protected"
-                && !bridge.Override.Value && !bridge.Abstract.Value && !bridge.DeclarationId.IsPresent
+                && !bridge.Override.Value && !bridge.Abstract.Value && bridge.DeclarationId.HasValue
                 && bridge.ClrInterfaceImpls.Value[0].Member.Value == "convert"
                 && bridge.ClrInterfaceImpls.Value[0].Owner.Value == new TypeNode.Fqn("Slots")
                 && bridge.Body.Value[0] is BirReturn { Value.Value: BirCallInstance call }
                 && call.Method.Value == "physicalBody" && call.DeclarationId.Value == "child-convert"
                 && call.Virtual.Value && call.ClrOwnerResolved.Value,
                 "exact nominal target, method flags or MethodImpl changed");
+            var descendantBridge = fixture.Descendant.Methods.Value.Single();
+            Require(descendantBridge.DeclarationId.Value != bridge.DeclarationId.Value
+                && descendantBridge.Body.Value.Single() is BirReturn { Value.Value: BirCallInstance inherited }
+                && inherited.Super.Value && inherited.DeclarationId.Value == bridge.DeclarationId.Value,
+                "descendant did not retain the selected local bridge identity");
             Require(fixture.Alias.Methods.Value.Length == 1 && !fixture.Alias.Interfaces.IsPresent
                 && fixture.Abstract.Methods.Value.Length == 1 && fixture.Abstract.Methods.Value[0].Abstract.Value
                 && fixture.Abstract.Properties.Value.Length == 0, "alias acquired a slot or placeholder/property survived");

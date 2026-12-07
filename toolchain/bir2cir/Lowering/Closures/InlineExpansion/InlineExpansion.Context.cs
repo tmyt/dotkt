@@ -11,7 +11,7 @@ sealed class InlinePassContext
     internal required IReadOnlyDictionary<string, InlineSplice.DispatchDef> Dispatch { get; init; }
     internal required CompanionExtensionBinding.LocalIndex CompanionExtensions { get; init; }
     internal required Func<int> NextSpliceIdentity { get; init; }
-    internal required HashSet<string> AppLocalMethods { get; init; }
+    internal required HashSet<string> AppLocalMethodIds { get; init; }
     internal bool RequireCompleteDefaults { get; init; }
     internal int NextLabelId { get; set; }
     internal int NextLabel() => NextLabelId++;

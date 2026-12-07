@@ -7,6 +7,23 @@ if (args[0] == "generate")
     var source = JsonNode.Parse(File.ReadAllText(args[1]))!;
     var root = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "methods.cir.json")))!;
     root["wellKnownRefs"] = source["wellKnownRefs"]!.DeepClone();
+    JsonObject ActionType(params JsonNode[] parameters) => new() {
+        ["t"] = "fn", ["suspend"] = false, ["clr"] = "System.Action", ["ret"] = Named("void"),
+        ["params"] = new JsonArray(parameters)
+    };
+    var delegateShapes = new[] {
+        ActionType(ActionType(Named("System.Int32")), Named("System.String")),
+        ActionType(ActionType(Named("System.Int32"), Named("System.String"))),
+    };
+    for (var i = 0; i < delegateShapes.Length; i++)
+        root["methods"]!.AsArray().Add(new JsonObject {
+            ["name"] = "DelegateShape", ["static"] = true, ["vis"] = "public", ["ret"] = Named("System.Int32"),
+            ["override"] = false, ["virtual"] = false,
+            ["params"] = new JsonArray(new JsonObject { ["name"] = "callback", ["type"] = delegateShapes[i] }),
+            ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
+                ["k"] = "const", ["type"] = Named("System.Int32"), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = i + 1 }
+            } })
+        });
     var overloads = root["methods"]!.AsArray().Where(m => m!["name"]!.GetValue<string>() == "Select").ToArray();
     var constructorRows = new JsonArray();
     var ownerGenericMethods = new JsonArray();
@@ -214,6 +231,9 @@ if (args[0] == "generate")
     return;
 }
 var emitted = Assembly.LoadFrom(Path.GetFullPath(args[1])).GetType("ModifiedMethods")!;
+if ((int)emitted.GetMethod("DelegateShape", [typeof(Action<Action<int>, string>)])!.Invoke(null, [null])! != 1
+    || (int)emitted.GetMethod("DelegateShape", [typeof(Action<Action<int, string>>)])!.Invoke(null, [null])! != 2)
+    throw new Exception("Nested delegate parameter vectors lost their distinct CLR MethodDefs");
 FunctionPointerSignatures.Verify(emitted.Assembly);
 var slotContract = emitted.Assembly.GetType("DeclarationSlots")!;
 var privateBody = slotContract.GetMethod("PrivateBody", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);

@@ -15,9 +15,11 @@ sealed partial class ValueRepresentationLowering
         var selection = KotlinOverrideSlotBridge.CreateSourceSelection(roots);
         var definitions = selection.Definitions;
         var actual = selection.Declarations;
+        var localTypes = definitions.Keys.ToHashSet(StringComparer.Ordinal);
         var completed = new HashSet<string>(StringComparer.Ordinal);
         var active = new HashSet<string>(StringComparer.Ordinal);
         var bridges = new Dictionary<(string Owner, string Slot), BirFunctionDeclaration>();
+        var physicalSlots = new Dictionary<string, ReferenceMetadataIndex.MetadataMethodSlot?>(StringComparer.Ordinal);
         static bool Selects(IEnumerable<BirOverride> facts, string identity)
             => facts.Any(fact => fact.DeclarationId.OrDefault() == identity);
         void Apply(SupertypeGraph.Def cls)
@@ -47,22 +49,34 @@ sealed partial class ValueRepresentationLowering
                 var split = source.Slot.LastIndexOf('.');
                 var slotOwner = source.Slot[..split];
                 var slotMember = source.Slot[(split + 1)..];
+                if (!physicalSlots.TryGetValue(sourceId, out var selectedSlot))
+                {
+                    // A slot produced by this stdlib compilation is local.
+                    // Imported policies bind in the selected stdlib image.
+                    if (!locals.ContainsKey(sourceId) || !actual.ContainsKey(slotOwner))
+                        selectedSlot = refs?.PhysicalValueSlot(slotOwner, slotMember);
+                    physicalSlots.Add(sourceId, selectedSlot);
+                }
+                var slotType = selectedSlot is { } slotDeclaration
+                    ? slotDeclaration.Owner.Owner with { Assembly = refs.LinkAssemblyName(slotDeclaration.Owner.Owner.Assembly) }
+                    : new TypeNode.Fqn(slotOwner);
                 var own = owner.Methods.OrEmpty().Where(method => !method.Static.OrDefault()
                     && Selects(method.Overrides.OrEmpty(), sourceId)).ToArray();
                 if (own.Length > 1) throw new InvalidOperationException("Ambiguous selected nominal-slot implementation");
-                string inheritedName = null;
+                BirFunctionDeclaration inheritedLocal = null;
+                ReferenceMetadataIndex.MetadataMethodSlot? inheritedReference = null;
                 var inheritedAbstract = false;
                 TypeNode.Fqn inheritedOwner = null;
                 foreach (var (baseType, _) in SupertypeGraph.Reachable(cls, definitions, refs).Where(edge => !edge.isInterface))
                 {
                     if (baseType.DeclarationAssembly == null && bridges.TryGetValue((baseType.Name, source.Slot), out var local))
                     {
-                        inheritedName = local.Name.OrDefault(); inheritedAbstract = local.Abstract.OrDefault();
+                        inheritedLocal = local; inheritedAbstract = local.Abstract.OrDefault();
                         inheritedOwner = baseType;
                     }
-                    else if (refs?.ValueSlotBridge(baseType, slotOwner, slotMember) is { } external)
+                    else if (selectedSlot is { } slot && refs.DeclaredValueSlotBody(baseType, slot) is { } external)
                     {
-                        inheritedName = external.Name; inheritedAbstract = external.IsAbstract;
+                        inheritedReference = external; inheritedAbstract = external.Method.IsAbstract;
                         inheritedOwner = baseType;
                     }
                     if (inheritedOwner != null) break;
@@ -72,6 +86,10 @@ sealed partial class ValueRepresentationLowering
                 var arguments = parameters.Select((parameter, index) => (IBirExpression)new BirLocal {
                     Name = "p" + index, Sty = TypeFact(parameter) }).ToArray();
                 var target = own.SingleOrDefault();
+                // An explicit inherited map can satisfy the slot without
+                // exposing its body for a cross-assembly nonvirtual call.
+                if (target == null && inheritedReference is { } mapped
+                    && !ClrMemberResolution.IsPublicOrProtected(mapped.Method)) continue;
                 var selectedBodies = target == null && (inheritedOwner == null || inheritedAbstract)
                     ? inheritedImplementations?.Where(selected => refs?.UsesObjectValueSlots(selected.Owner.Name) != true
                         && Selects(selected.Overrides, sourceId)).ToArray() : null;
@@ -87,34 +105,51 @@ sealed partial class ValueRepresentationLowering
                 {
                     if (target != null || inheritedOwner != null)
                     {
+                        var localBody = target ?? inheritedLocal;
+                        var reference = inheritedReference is { } body && localBody == null
+                            ? ClrMemberReferences.MemberRefOf(refs, localTypes, body.Method, MemberRefNode.Kinds.Method,
+                                body.Owner.Definition, body.Owner.Owner.Args, exactSignature: true) : null;
                         var call = new BirCallInstance {
                             OwnerType = target != null ? new TypeNode.Fqn(cls.Name, cls.Arity == 0 ? null
                                 : Enumerable.Range(0, cls.Arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())
-                                : BirGraphValue.CopyType(inheritedOwner),
-                            Method = target != null ? target.ExplicitClrName.HasValue ? target.ExplicitClrName : target.Name
-                                : OptionalField<string>.Of(inheritedName),
+                                : reference != null ? ClrMemberResolution.ExactDeclaringOwner(reference) : BirGraphValue.CopyType(inheritedOwner),
+                            Method = localBody != null ? localBody.ExplicitClrName.HasValue ? localBody.ExplicitClrName : localBody.Name
+                                : OptionalField<string>.Of(reference.Name),
                             Recv = new BirThis(), Args = arguments, Sig = parameters.Select(BirGraphValue.CopyType).ToArray(),
                             Ret = TypeFact(declaration.Return), Virtual = target != null, ClrOwnerResolved = true,
                         };
                         if (target == null) call.Super = true;
-                        else if (target.DeclarationId.HasValue) call.DeclarationId = target.DeclarationId;
+                        if (reference != null)
+                        {
+                            call.MemberRef = BirMemberReference.FromPhysical(reference);
+                            call.DotktDeclarationIdentityBound = true;
+                        }
+                        else call.DeclarationId = localBody.DeclarationId.OrDefault()
+                            ?? throw new InvalidOperationException("Selected local nominal-slot implementation has no declaration ID");
                         forwarded = call;
                     }
                     else forwarded = DefaultCallValue(source.Owner, declaration, new BirThis(), arguments);
                 }
                 var name = "dotkt$value$" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                     System.Text.Encoding.UTF8.GetBytes(source.Slot))).ToLowerInvariant()[..16];
+                var implementation = new BirMethodImpl {
+                    Owner = BirGraphValue.CopyType(slotType), Member = slotMember, Arity = 0,
+                    Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = TypeFact(declaration.Return),
+                    SelectedNativeInterface = selectedSlot?.Method,
+                };
                 var bridge = new BirFunctionDeclaration {
-                    Name = name, Static = false, Override = inheritedOwner != null, Virtual = true,
+                    Name = name, Static = false, Virtual = true,
+                    Override = inheritedLocal != null || inheritedReference is { } existing
+                        && existing.Method.IsVirtual && !existing.Method.IsFinal && existing.Method.Name == name
+                        && ClrMemberResolution.IsPublicOrProtected(existing.Method),
+                    DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(sourceId, "value-slot:" + cls.Name),
                     Abstract = abstractSlot, ObjectOverride = false, Vis = "protected", Generated = true,
                     Params = parameters.Select((parameter, index) => new BirParameter {
                         Name = "p" + index, Type = TypeFact(parameter) }).ToArray(),
                     Ret = TypeFact(declaration.Return),
                     Body = abstractSlot || hasSelectedBody ? Array.Empty<IBirStatement>()
                         : new IBirStatement[] { new BirReturn { Value = Value(forwarded) } },
-                    Attrs = Array.Empty<BirAttribute>(), ClrInterfaceImpls = new[] { new BirMethodImpl {
-                        Owner = new TypeNode.Fqn(slotOwner), Member = slotMember, Arity = 0,
-                        Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = TypeFact(declaration.Return) } },
+                    Attrs = Array.Empty<BirAttribute>(), ClrInterfaceImpls = new[] { implementation },
                 };
                 if (hasSelectedBody)
                 {
@@ -129,8 +164,10 @@ sealed partial class ValueRepresentationLowering
                 owner.Methods = owner.Methods.OrEmpty().Append(bridge).ToArray();
                 appendedMethods?.Invoke(owner, new[] { bridge });
                 bridges[(cls.Name, source.Slot)] = bridge;
-                if (!owner.Interfaces.OrEmpty().Any(edge => edge is TypeNode.Fqn named && named.Name == slotOwner))
-                    owner.Interfaces = owner.Interfaces.OrEmpty().Append(new TypeNode.Fqn(slotOwner)).ToArray();
+                // For linked slots the shared MethodImpl coverage adds the
+                // required direct or inherited edge, once and with its scope.
+                if (selectedSlot == null && !owner.Interfaces.OrEmpty().Contains(slotType))
+                    owner.Interfaces = owner.Interfaces.OrEmpty().Append(BirGraphValue.CopyType(slotType)).ToArray();
             }
             var placeholders = owner.Methods.OrEmpty().Where(method => method.Abstract.OrDefault()
                 && SelectedAdapter(method.DeclarationId.OrDefault(), method.Overrides.OrEmpty().Select(marker => marker.DeclarationId.OrDefault())) != null

@@ -65,6 +65,18 @@ static partial class SuspendColdLowering
             return method;
         }
 
+        void PublishInheritedSuspendEntries(BirFunctionDeclaration task, BirFunctionDeclaration cold)
+        {
+            if (_declarationId != null || !_m.FakeOverride.OrDefault()) return;
+            // Publish the physical pair without making the inherited projection
+            // a source declaration participating in local override binding.
+            var selected = _overrideMarkers.Where(marker => marker.DeclarationId.HasValue)
+                .Select(marker => marker.DeclarationId.Value);
+            var id = DeclarationIdentityBinding.InheritedProjectionId(_ownerClass, selected);
+            task.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
+            cold.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id + "|cold" };
+        }
+
         BirFunctionDeclaration ColdEntryStub(string reason) => ColdMethod(UnsupportedThrowBody(
             $"{(_ownerClass ?? _fileClass)}.{_name}: {reason} — this suspend fun is not supported by bir2cir's cold-lowering."));
 
@@ -190,7 +202,23 @@ static partial class SuspendColdLowering
                     {
                         if (descriptor.LocalOverrideTargets is { } targets)
                             descriptor.LocalOverrideTargets = targets.Select(id => id + "|cold").ToArray();
-                        descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
+                        if (descriptor.SelectedNativeInterface is { } taskSlot)
+                        {
+                            // This is a different MethodDef in the same selected
+                            // declaration family, not a renamed Task entry.
+                            var id = ReferenceMetadataReader.ReadMethodDefinitionId(taskSlot)
+                                ?? throw new InvalidOperationException($"bir2cir: selected suspend slot '{taskSlot.DeclaringType?.FullName}::{taskSlot}' "
+                                    + $"(0x{taskSlot.MetadataToken:x8}) has no declaration identity");
+                            var coldSlot = ReferenceMetadataIndex.SelectDeclarationTwin(
+                                taskSlot.DeclaringType.GetMethods(System.Reflection.BindingFlags.DeclaredOnly |
+                                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
+                                    System.Reflection.BindingFlags.NonPublic),
+                                ReferenceMetadataReader.ReadMethodDefinitionId, id + "|cold");
+                            descriptor.SelectedNativeInterface = coldSlot;
+                            descriptor.Member = coldSlot.Name;
+                            descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.
+                        }
+                        else descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
                         descriptor.Params = descriptor.Params.OrEmpty().Append(ContAny()).ToArray();
                         descriptor.Ret = AnyTn;
                     }

@@ -100,6 +100,16 @@ Opaque byte payloads use MessagePack binary, integral/floating-bit values retain
 their declared widths, and text uses the shared UTF-16-preserving string codec.
 Neither codec reconstructs semantics or changes the physical CIR contract.
 
+### File facade ownership
+
+BIR `fileClass` identifies the source file facade group. When the nominal
+facade name coincides with a Kotlin classifier, kotc uses the distinct
+`<file-facade>:<nominal-name>` owner in the root and its uses. Before capturing
+module scopes, bir2cir assigns that facade group an unused CLR name and
+rewrites its exact owner references, including uses in saved defaults. CLR
+owner slots in CIR contain the physical name. Executable carriers and projected properties
+retain the producing assembly when they refer to its facade across DLLs.
+
 ### Kotlin alias declarations
 
 BIR roots carry `typeAliases`, a list of this module's actualized Kotlin alias declarations. An alias-only
@@ -628,6 +638,8 @@ Class-inherited methods and property accessors likewise retain their class-frame
 allocatable physical `name`, and contain no executable body, declaration attributes, or source positions. They are
 not additional method declarations; only inherited methods whose override closure reaches an interface declaration
 need this fact.
+The implementation owner on these inherited facts retains its selected declaration assembly. The reached supertype
+edge supplies its constructed generic arguments; its name alone cannot replace the selected owner.
 Accessor entries additionally carry `propertyName`, `propertyAccessor`, and their shared `propertyAssociation`; the backend must consume that explicit
 role rather than recover it from the accessor's physical method name.
 Inherited parameter facts retain declaration roles such as extension receiver, context parameter and vararg.
@@ -734,6 +746,8 @@ Control flow: the structured `for*` family and the CFG `label`/`brIf`/`goto` whi
 Every executable CIR `break`, `continue`, `goto`, and `brIf` states a mandatory Boolean `leave` fact.
 Structured loops and their `break`/`continue` edges carry the same exact integer `loopId`; bir2cir consumes
 Kotlin lexical loop labels into this identity, and ilemit binds only its physical continue/break anchors.
+The fixed-step `for` uses an Int32 counter and exits if the next step would overflow that counter.
+Its `continue` edge runs the same guarded increment as a body that completes normally.
 `bir2cir` assigns each destination its exact try-body/catch/finally region path after all physical operand
 normalization; an edge leaving that path uses `leave:true`, and one staying in the same region uses `false`.
 `ilemit` consumes this fact mechanically, including expanding conditional leave into an inverted branch over
@@ -927,7 +941,9 @@ member would be two members to it. The rules, all validator-enforced:
 Same-emission-unit members are NOT memberRefs: they have no assembly identity yet (their MethodDefs are being
 built by this compilation) and stay on the internal linkage (`localCtorIndex`, `localMethodDefinitionSlot`, or
 the emitted type's own signature table). The presence of a `memberRef` is therefore itself the external-vs-emitted
-discriminator.
+discriminator. A `memberRef` still names the declaring member when the use-site owner is a local derived type or
+has the same metadata name. For a qualified owner without a `memberRef`, only ilemit has the output assembly
+identity needed to distinguish an explicit reference to an emitted type from a foreign namesake.
 
 A `methodDefinition` operand reads the open MethodDef selected by bir2cir as a MethodInfo. Its external
 `memberRef` carries the declaring type's own identity vector; for an emitted declaration, the operand and
@@ -1314,8 +1330,8 @@ the spot through `TypedCallEvalLowering.MaterialiseOwned`, sharing the call-eval
 every operand LEFT of the last suspension-bearing one is forced to a `var`, and so is that operand when the node is
 itself a suspend call — which is what lifts a nested suspension out of a suspending call's own argument list, where the
 state machine would otherwise write the outer resume label and let the inner suspension overwrite it. The last-position
-scan is loop-aware for `forEachInline`: its body is this frame's code and is flattened into this frame's CFG, so a
-suspension there is an operand boundary just like a directly nested call; genuine nested lambda frames stay opaque.
+scan follows the current frame's CFG, including the authored control flow of a suspending `for` body. Genuine nested
+lambda frames stay opaque.
 Operands to the RIGHT are left in their slots, because Kotlin evaluates them after the resume; forcing one would be the very reorder the
 plan prevents. So the plan's `force` input, when present, IS the ordering answer and the two general order rules above
 are skipped — they would only re-derive it, or contradict it.
@@ -1438,10 +1454,13 @@ signature-key canonicalization consume the resulting nodes rather than parsing w
 
 ## 5b. Reference declarations (dll2klib → kotc)
 
-CLR reference declarations are standard packed KLIB metadata. `dll2klib` projects one reference assembly to
-one KLIB; kotc resolves those declarations through the ordinary KLIB symbol provider. Physical CLR ownership
-that must survive frontend resolution is carried by the projected `kotlin.clr.ClrExternal` annotation and
-forwarded into BIR without reinterpretation.
+`dll2klib` projects one reference assembly to one packed metadata KLIB. The
+[declaration-scope extension](design-dll2klib.md#klib-representation) keeps
+already-bound type references distinct when assemblies export the same Kotlin
+spelling. `kotc` restores the scope at deserialization, independently of source
+name lookup and visibility. Physical CLR ownership on a projected declaration
+is carried by `kotlin.clr.ClrExternal` and forwarded into BIR without
+reinterpretation.
 
 The fixed `kotlin.clr` intrinsic vocabulary is declared in the CLR stdlib and loaded from its frontend KLIB.
 

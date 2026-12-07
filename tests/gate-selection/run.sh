@@ -104,20 +104,24 @@ canonical_commands="$(make_plan verify-core | test_commands)"
 selected_commands="$(make_plan "${full_targets[@]}" | test_commands)"
 [[ -n "$canonical_commands" && "$canonical_commands" == "$selected_commands" ]] ||
 	die "FULL test-command multiset differs from canonical Make composition"
-mapfile -t ci_targets < <(sed -nE 's/^[[:space:]]*target: (verify-[[:alnum:]-]+)$/\1/p' "$ROOT/.github/workflows/verify.yml")
+mapfile -t ci_targets < <(sed -nE '/(^[[:space:]]*target: verify-|^[[:space:]]*(- )?run: make verify-(nunit|schema|sanity)( |$))/{
+	s/^[[:space:]]*(target:|(- )?run: make) //
+	p
+}' "$ROOT/.github/workflows/verify.yml" | tr ' ' '\n')
 (( ${#ci_targets[@]} )) || die "no CI shard targets found"
 ci_commands="$(make_plan "${ci_targets[@]}" | test_commands)"
 [[ "$canonical_commands" == "$ci_commands" ]] || die "CI shard test-command multiset differs from canonical core"
 
 # Inspect real Make composition without running tool builds or tests. The standalone E2E target
-# belongs to integration, so both local canonical entry points and that CI shard must reach it once.
-# The other CI shards must not execute a second copy.
+# runs on its own CI shard. It and the source-array consumer must also remain
+# present exactly once in the unchanged local integration gate.
 for target in verify verify-core "${ci_targets[@]}" verify-packaged-sdk; do
 	plan="$(make_plan "$target")"
 	count="$(grep -Fxc 'bash tests/special/dll2klib-e2e/run.sh' <<<"$plan" || true)"
-	case "$target" in verify|verify-core|verify-integration) expected_count=1 ;; *) expected_count=0 ;; esac
+	case "$target" in verify|verify-core|verify-integration|verify-dll2klib) expected_count=1 ;; *) expected_count=0 ;; esac
 	[[ "$count" == "$expected_count" ]] || die "$target: expected $expected_count DLL-to-KLIB E2E invocation(s), got $count"
 	count="$(grep -Fxc 'bash tests/stdlib-source-array/run.sh' <<<"$plan" || true)"
+	case "$target" in verify|verify-core|verify-integration|verify-integration-projects) expected_count=1 ;; *) expected_count=0 ;; esac
 	[[ "$count" == "$expected_count" ]] || die "$target: expected $expected_count source-array invocation(s), got $count"
 done
 

@@ -240,6 +240,20 @@ class StdlibBuildTests(unittest.TestCase):
         self.assertFalse([c for c in self.calls() if ":" in c], self.calls())
         self.assertEqual(self.calls().count("pack"), 5)
 
+    def test_preparing_pack_inputs_leaves_the_packed_feed_untouched(self):
+        result = self.run_bash("bash scripts/pack-nuget.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.write("build/nuget-feed/DotKt.Toolchain.nupkg", "existing package bytes\n")
+        package = self.root / "build/nuget-feed/DotKt.Toolchain.nupkg"
+        timestamp = package.stat().st_mtime_ns
+        self.trace.unlink()
+
+        result = self.run_bash("bash scripts/pack-nuget.sh --prepare-only")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(package.read_text(), "existing package bytes\n")
+        self.assertEqual(package.stat().st_mtime_ns, timestamp)
+        self.assertFalse([c for c in self.calls() if c == "pack" or ":" in c], self.calls())
+
     def test_template_install_example_tracks_release_version(self):
         self.write("gradlew", '#!/bin/sh\nprintf "gradle\\n" >> "$TRACE"\n', executable=True)
         guide = self.root / "docs/user/getting-started.md"

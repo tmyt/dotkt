@@ -33,7 +33,8 @@ bridges = [method for method in owner["methods"] if method.get("clrInterfaceImpl
 assert len(bridges) == 1
 bridge = bridges[0]
 assert bridge["vis"] == "private" and bridge["virtual"]
-assert [p["type"] for p in bridge["params"]] == [{"t": "fqn", "name": "roundtrip.genericvalueinterop.Box$star"}]
+assert [p["type"] for p in bridge["params"]] == [
+    {"t": "fqn", "name": "roundtrip.genericvalueinterop.Box$star", "assembly": "RoundtripProducer"}]
 call, = [item for item in nodes(bridge["body"]) if item.get("k") == "callInstance"]
 # Source identity has already been consumed by binding. The final call must select this unique physical
 # declaration, not the separately named bridge or the inherited carrier-signature overload.

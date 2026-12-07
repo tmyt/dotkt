@@ -1,18 +1,36 @@
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 
+using (var pe = new PEReader(File.OpenRead(args[5])))
+{
+    var metadata = pe.GetMetadataReader();
+    if (!metadata.TypeDefinitions.Select(metadata.GetTypeDefinition).Any(type =>
+            metadata.GetString(type.Namespace) == "ScopeCase" && metadata.GetString(type.Name) == "ScopeSelector$selection`1"))
+        throw new InvalidOperationException("The alternate assembly must define the same constructed dispatch TypeDef");
+}
+
 using (var pe = new PEReader(File.OpenRead(args[0])))
 {
     var metadata = pe.GetMetadataReader();
-    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "CallablesKt", "Factory", "Callback", "Mode", "Authored`2", "Payload"]);
+    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "ISource`1", "CallablesKt", "Factory", "Callback",
+        "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star", "ScopeSelector$selection`1",
+        "SuspendReceiver", "ForeignSuspendReceiver", "RestrictedReceiver"]);
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
         if (metadata.GetString(type.Namespace) != "ScopeCase")
             continue;
         var name = metadata.GetString(type.Name);
-        var assembly = name is "CallablesKt" or "Authored`2" or "Authored$star" or "Payload" ? "ScopeLibrary" : "ScopePublic";
+        var assembly = name switch
+        {
+            "CallablesKt" or "Authored`2" or "Authored$star" or "Payload" or "SuspendReceiver"
+                or "KotlinPeer`1" or "KotlinPeer$star" or "ScopeSelector`1" or "ScopeSelector$star"
+                or "ScopeSelector$selection`1" => "ScopeLibrary",
+            "ForeignSuspendReceiver" => "ScopeShadow",
+            _ => "ScopePublic",
+        };
         if (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
             metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) != assembly)
             throw new InvalidOperationException($"Wrong assembly scope for {name}");
@@ -20,6 +38,13 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     }
     if (expected.Count != 0)
         throw new InvalidOperationException($"Missing TypeRefs: {string.Join(", ", expected)}");
+
+    var relay = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+        .Single(type => metadata.GetString(type.Namespace) == "scope.consumer"
+            && metadata.GetString(type.Name) == "VarianceRelay`1");
+    var parameter = metadata.GetGenericParameter(relay.GetGenericParameters().Single());
+    if ((parameter.Attributes & GenericParameterAttributes.VarianceMask) != GenericParameterAttributes.Covariant)
+        throw new InvalidOperationException("The selected CLR base interface must preserve covariance on VarianceRelay<T>");
 }
 
 var loader = AssemblyLoadContext.Default;

@@ -588,11 +588,12 @@ internal static partial class BirGraphJson
         OptionalField<SourceTypeAlias[]> field6 = default;
         OptionalField<SourceCallable[]> field7 = default;
         OptionalField<SourceDeclarationAnnotations[]> field8 = default;
-        OptionalField<bool> field9 = default;
-        OptionalField<BirAttribute[]> field10 = default;
+        OptionalField<string> field9 = default;
+        OptionalField<bool> field10 = default;
         OptionalField<BirAttribute[]> field11 = default;
-        OptionalField<PhysicalMemberTable> field12 = default;
-        OptionalField<BirDeclarationPosition> field13 = default;
+        OptionalField<BirAttribute[]> field12 = default;
+        OptionalField<PhysicalMemberTable> field13 = default;
+        OptionalField<BirDeclarationPosition> field14 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -636,25 +637,29 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDeclarationAnnotations[]>.Null : OptionalField<SourceDeclarationAnnotations[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => SourceMetadataJson.ReadDeclarationAnnotations(ref reader)));
                     break;
-                case "roundtripMetadataPending":
+                case "declarationAssembly":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "roundtripMetadataPending":
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "assemblyAttrs":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
-                    break;
-                case "attrs":
                     Seen(ref seen, 1UL << 11);
                     field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
                     break;
-                case "wellKnownRefs":
+                case "attrs":
                     Seen(ref seen, 1UL << 12);
-                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.Read(ref reader));
+                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader)));
+                    break;
+                case "wellKnownRefs":
+                    Seen(ref seen, 1UL << 13);
+                    field13 = reader.TokenType == JsonTokenType.Null ? OptionalField<PhysicalMemberTable>.Null : OptionalField<PhysicalMemberTable>.Of(PhysicalMemberTable.Read(ref reader));
                     break;
                 case "pos":
-                    Seen(ref seen, 1UL << 13);
-                    field13 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
+                    Seen(ref seen, 1UL << 14);
+                    field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -671,11 +676,12 @@ internal static partial class BirGraphJson
             TypeAliases = field6,
             SourceCallables = field7,
             DeclarationAnnotations = field8,
-            RoundtripMetadataPending = field9,
-            AssemblyAttrs = field10,
-            Attrs = field11,
-            WellKnownRefs = field12,
-            Pos = field13,
+            DeclarationAssembly = field9,
+            RoundtripMetadataPending = field10,
+            AssemblyAttrs = field11,
+            Attrs = field12,
+            WellKnownRefs = field13,
+            Pos = field14,
         };
     }
 
@@ -1937,6 +1943,7 @@ internal static partial class BirGraphJson
         OptionalField<string> field2 = default;
         OptionalField<int> field3 = default;
         OptionalField<bool> field4 = default;
+        OptionalField<string> field5 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -1964,6 +1971,10 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
+                case "iteratorProtocol":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -1975,6 +1986,7 @@ internal static partial class BirGraphJson
             PairedMember = field2,
             ReadonlyOperands = field3,
             ConversionTarget = field4,
+            IteratorProtocol = field5,
         };
     }
 
@@ -13065,99 +13077,6 @@ internal static partial class BirGraphJson
         };
     }
 
-    internal static BirForEach ReadBirForEach(ref Utf8JsonReader reader)
-    {
-        Require(reader, JsonTokenType.StartObject);
-        ulong seen = 0;
-        OptionalField<TypeNode> field0 = default;
-        OptionalField<IBirExpression> field1 = default;
-        OptionalField<string> field2 = default;
-        OptionalField<IBirStatement[]> field3 = default;
-        OptionalField<int> field4 = default;
-        OptionalField<BirMemberReference> field5 = default;
-        OptionalField<BirMemberReference> field6 = default;
-        OptionalField<BirMemberReference> field7 = default;
-        OptionalField<BirMemberReference> field8 = default;
-        OptionalField<BirMemberReference> field9 = default;
-        OptionalField<string> field10 = default;
-        OptionalField<bool> field11 = default;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            Require(reader, JsonTokenType.PropertyName);
-            var key = reader.GetString();
-            if (!reader.Read()) throw new FormatException();
-            switch (key)
-            {
-                case "k": Seen(ref seen, 1UL << 12); if (ReadString(ref reader) != "forEachInline") throw new FormatException(); break;
-                case "elem":
-                    Seen(ref seen, 1UL << 0);
-                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
-                    break;
-                case "src":
-                    Seen(ref seen, 1UL << 1);
-                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
-                    break;
-                case "var":
-                    Seen(ref seen, 1UL << 2);
-                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
-                    break;
-                case "body":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirStatement(ref reader)));
-                    break;
-                case "loopId":
-                    Seen(ref seen, 1UL << 4);
-                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
-                    break;
-                case "enumerableGetRef":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
-                    break;
-                case "enumerableGetErasedRef":
-                    Seen(ref seen, 1UL << 6);
-                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
-                    break;
-                case "currentRef":
-                    Seen(ref seen, 1UL << 7);
-                    field7 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
-                    break;
-                case "currentErasedRef":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
-                    break;
-                case "moveNextRef":
-                    Seen(ref seen, 1UL << 9);
-                    field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader));
-                    break;
-                case "label":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
-                    break;
-                case "erasedEnumeration":
-                    Seen(ref seen, 1UL << 11);
-                    field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
-                    break;
-                default: throw new FormatException($"Unknown lowering field {key}");
-            }
-        }
-        Require(reader, JsonTokenType.EndObject);
-        return new BirForEach
-        {
-            Elem = field0,
-            Src = field1,
-            Var = field2,
-            Body = field3,
-            LoopId = field4,
-            EnumerableGetRef = field5,
-            EnumerableGetErasedRef = field6,
-            CurrentRef = field7,
-            CurrentErasedRef = field8,
-            MoveNextRef = field9,
-            Label = field10,
-            ErasedEnumeration = field11,
-        };
-    }
-
     internal static BirBoundClrDelegate ReadBirBoundClrDelegate(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -13401,51 +13320,6 @@ internal static partial class BirGraphJson
             DotktDelegateSlot = field13,
             ResolvedMemberParams = field14,
             ResolvedMemberReturn = field15,
-        };
-    }
-
-    internal static BirRepeat ReadBirRepeat(ref Utf8JsonReader reader)
-    {
-        Require(reader, JsonTokenType.StartObject);
-        ulong seen = 0;
-        OptionalField<string> field0 = default;
-        OptionalField<IBirExpression> field1 = default;
-        OptionalField<IBirStatement[]> field2 = default;
-        OptionalField<int> field3 = default;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            Require(reader, JsonTokenType.PropertyName);
-            var key = reader.GetString();
-            if (!reader.Read()) throw new FormatException();
-            switch (key)
-            {
-                case "k": Seen(ref seen, 1UL << 4); if (ReadString(ref reader) != "repeatInline") throw new FormatException(); break;
-                case "var":
-                    Seen(ref seen, 1UL << 0);
-                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
-                    break;
-                case "count":
-                    Seen(ref seen, 1UL << 1);
-                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
-                    break;
-                case "body":
-                    Seen(ref seen, 1UL << 2);
-                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirStatement(ref reader)));
-                    break;
-                case "loopId":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
-                    break;
-                default: throw new FormatException($"Unknown lowering field {key}");
-            }
-        }
-        Require(reader, JsonTokenType.EndObject);
-        return new BirRepeat
-        {
-            Var = field0,
-            Count = field1,
-            Body = field2,
-            LoopId = field3,
         };
     }
 
@@ -14000,10 +13874,8 @@ internal static partial class BirGraphJson
         "clrPropSet" => ReadBirPropertySet(ref reader),
         "delegateInvoke" => ReadBirDelegateInvoke(ref reader),
         "enumBits" => ReadBirEnumBits(ref reader),
-        "forEachInline" => ReadBirForEach(ref reader),
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(ref reader),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(ref reader),
-        "repeatInline" => ReadBirRepeat(ref reader),
         "constructorDefinition" => ReadBirConstructorDefinition(ref reader),
         var kind => throw new FormatException($"malformed current node: unknown k={kind}"),
     };

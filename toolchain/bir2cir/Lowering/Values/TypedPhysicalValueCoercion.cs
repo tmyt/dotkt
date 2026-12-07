@@ -827,7 +827,7 @@ static partial class TypedPhysicalValueCoercion
             var leaf = ComponentLeaf(element);
             if (leaf is TypeNode.Tv || leaf is TypeNode.Fqn application &&
                 (index.IsExistentialOwner(application) || !index.IsValue(application) &&
-                    index.References.PhysicalTypeForProof(application.Name, application.Args?.Length ?? 0)?.IsSealed != true))
+                    index.References.PhysicalTypeForProof(application)?.IsSealed != true))
             {
                 var plain = index.PlainLocalClass(element);
                 IBirExpression ReadAt(IBirExpression vector, IBirExpression position) => plain
@@ -1216,9 +1216,6 @@ static partial class TypedPhysicalValueCoercion
                 RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), new TypeNode.Fqn("System.Int32"), scope), index); return;
             case BirForArray loop:
                 if (loop.Array.HasValue) loop.Array = Expr(loop.Array.Value);
-                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index); return;
-            case BirForEach loop:
-                if (loop.Src.HasValue) loop.Src = Expr(loop.Src.Value);
                 RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index); return;
             case BirForIn loop:
                 if (loop.Src.HasValue) loop.Src = Expr(loop.Src.Value);

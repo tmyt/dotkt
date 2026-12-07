@@ -63,7 +63,7 @@ static partial class ClrMemberResolution
             var desired = closure != null ? closure.FuncType.OrDefault() : direct.FuncType.OrDefault();
             if (desired is TypeNode.Fn { Suspend: false } target && declaration.Ret.HasValue)
             {
-                TypeNode Close(TypeNode type) => SubstituteLocalDelegateMethodType(SupertypeGraph.SubstOwnerTvs(type, ownerArgs), methodArgs);
+                TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, ownerArgs, methodArgs);
                 var natural = BirTypeLowering.PhysicalDelegate(Close(declaration.Ret.Value), chosen.Parameters.Select(Close).ToArray());
                 Reconcile(node, natural, target);
             }
@@ -90,5 +90,5 @@ static partial class ClrMemberResolution
 
     static TypeNode PhysicalReferencedDelegateSlot(TypeNode type, TypeNode[] ownerArguments, TypeNode[] methodArguments)
         => type is TypeNode.Mod modifier ? PhysicalReferencedDelegateSlot(modifier.Of, ownerArguments, methodArguments)
-            : SubstituteLocalDelegateMethodType(SupertypeGraph.SubstOwnerTvs(type, ownerArguments), methodArguments);
+            : CloseDelegateArgumentSlot(type, ownerArguments, methodArguments);
 }

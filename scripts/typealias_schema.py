@@ -35,11 +35,13 @@ def validate_source_declarations(kind, value, path, report):
             error(where, "expected a declaration boolean")
 
     def classifier(node, where):
-        if not shape(node, where, ("packageName", "ownerPath", "name")):
+        if not shape(node, where, ("packageName", "ownerPath", "name"), ("declaringAssembly",)):
             return
         text(node["packageName"], where + "/packageName")
         text(node["name"], where + "/name", True)
         sequence(node["ownerPath"], where + "/ownerPath", lambda child, p: text(child, p, True))
+        if "declaringAssembly" in node:
+            text(node["declaringAssembly"], where + "/declaringAssembly", True)
 
     def annotation(node, where):
         if not shape(node, where, ("classifier", "arguments")):

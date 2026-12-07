@@ -39,10 +39,11 @@ tool_src    = $(shell find toolchain/$(1) toolchain/bir-common -name '*.cs' -o -
 # ==================================================================================================
 # Aggregate targets
 # ==================================================================================================
-.PHONY: all toolchain kotc $(TOOLS) stdlib stdlib-klib stdlib-ref stdlib-rt pack \
+.PHONY: all toolchain kotc $(TOOLS) stdlib stdlib-klib stdlib-ref stdlib-rt pack verify-prebuilt-feed verify-prebuilt-tools \
         verify verify-core verify-tests verify-nunit verify-compile-fail verify-test-corpus verify-integration \
         verify-schema verify-sanity verify-lowering verify-msbuild verify-gate-selection verify-packaged-sdk \
         verify-target-universe verify-csharp14-extension-abi verify-stdlib-upstream verify-stdlib-source-array \
+        verify-integration-projects verify-dll2klib \
         dev dll2klib-e2e dll2klib-index-benchmark \
         clean clean-tools clean-stdlib clean-pack help
 
@@ -137,27 +138,48 @@ verify-tests: ## canonical compiler behavior gate (categorized NUnit suites + IL
 	+$(MAKE) verify-nunit
 	+$(MAKE) verify-compile-fail
 
-verify-nunit: pack ## categorized NUnit suites + ILVerify; emits the fresh corpus consumed by schema/sanity
+# Only CI requests a feed restored from the same workflow run. Never repack silently on stale/missing input.
+VERIFY_FEED := $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_FEED)),verify-prebuilt-feed,pack)
+VERIFY_TOOLS := $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,toolchain stdlib)
+verify-prebuilt-feed:
+	@test -s $(FEED)/source-commit.txt && test "$$(<$(FEED)/source-commit.txt)" = "$$(git rev-parse HEAD)" || \
+		{ echo "Expected a NuGet feed produced for the current checkout" >&2; exit 1; }
+
+verify-prebuilt-tools:
+	@test -s build/ci-tools-source-commit.txt && test "$$(<build/ci-tools-source-commit.txt)" = "$$(git rev-parse HEAD)" || \
+		{ echo "Expected verify tools produced for the current checkout" >&2; exit 1; }
+	@for path in $(KOTC) $(TOOL_DLLS) $(FE_KLIB) $(STDLIB_REF) $(STDLIB_RT); do \
+		test -s "$$path" || { echo "Missing Verify prerequisite: $$path" >&2; exit 1; }; done
+
+verify-nunit: $(VERIFY_FEED) $(filter verify-prebuilt-tools,$(VERIFY_TOOLS)) ## categorized NUnit suites; emits the fresh corpus consumed by schema/sanity
+ifneq ($(DOTKT_NUNIT_SHARD),roundtrip)
 	python3 tests/ilverify/test_harness.py
 	python3 tests/support/nunit/test_cohort.py
+endif
 	bash tests/run-nunit-tests.sh
 
-verify-compile-fail: toolchain stdlib ## isolated negative-compilation diagnostic lane
+verify-compile-fail: $(VERIFY_TOOLS) ## isolated negative-compilation diagnostic lane
 	bash tests/compile-fail/run.sh
 
 # CI shard: preserve the producer -> consumer ordering even if the outer make was invoked with -j.
 verify-test-corpus: verify-nunit ## NUnit/ILVerify followed by schema + sanity over its freshly-emitted BIR/CIR
 	$(MAKE) verify-schema verify-sanity
 
-verify-integration: toolchain stdlib ## independent MSBuild/target/ABI/policy gates
+verify-integration: ## independent MSBuild/target/ABI/policy gates
+	+$(MAKE) verify-integration-projects
+	+$(MAKE) verify-target-universe
+	+$(MAKE) verify-dll2klib
+
+verify-integration-projects: $(VERIFY_TOOLS) ## project build/incremental, ABI, P/Invoke and policy checks
 	+$(MAKE) verify-stdlib-upstream
 	+$(MAKE) verify-stdlib-source-array
 	+$(MAKE) verify-msbuild
-	+$(MAKE) verify-target-universe
 	+$(MAKE) verify-csharp14-extension-abi
 	+$(MAKE) verify-pinvoke
-	+$(MAKE) dll2klib-e2e
 	+$(MAKE) verify-gate-selection
+
+verify-dll2klib: $(VERIFY_TOOLS) ## native reference projections and execution
+	+$(MAKE) dll2klib-e2e
 
 verify-schema: ## BIR/CIR schema contract enforcer (types-are-nodes + canonical k over fresh BIR/CIR); run AFTER verify-nunit
 	python3 tests/ir/test-corpus.py
@@ -169,10 +191,10 @@ verify-sanity: ## offline IR-sanity gate (semantic invariants over fresh BIR/CIR
 	python3 tests/ir/test-sanity-harness.py
 	bash tests/ir/run-sanity.sh
 
-verify-lowering: bir2cir stdlib-ref ## lowering self-tests (synthetic BIR -> bir2cir -> CIR assertions, for rules the corpus no longer witnesses)
+verify-lowering: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,bir2cir stdlib-ref) ## synthetic BIR -> CIR assertions
 	bash tests/ir/run-lowering.sh
 
-verify-msbuild: build/msbuild-bin/DotKt.Build.dll ## stateful MSBuild integration (same obj/ across source mutation)
+verify-msbuild: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,build/msbuild-bin/DotKt.Build.dll) ## stateful MSBuild integration
 	bash tests/msbuild/run.sh
 
 verify-gate-selection: ## change-aware gate selector policy self-test
@@ -181,20 +203,20 @@ verify-gate-selection: ## change-aware gate selector policy self-test
 verify-packaged-sdk: ## packaged nupkg-resolution + cross-module async coroutine gate
 	bash tests/packaged-sdk/run.sh
 
-verify-target-universe: ## host-vs-target metadata scope calibration
+verify-target-universe: $(VERIFY_TOOLS) ## host-vs-target metadata scope calibration
 	bash tests/target-universe/run.sh
 
 verify-csharp14-extension-abi: ## released C# 14 static extension-member metadata oracle
 	bash tests/special/csharp14-static-extensions/run.sh
 
-verify-pinvoke: pack ## Kotlin DllImport -> MethodImport/runtime + dll2klib round-trip
+verify-pinvoke: $(VERIFY_FEED) ## Kotlin DllImport -> MethodImport/runtime + dll2klib round-trip
 	python3 tests/special/pinvoke/test-harness.py
 	bash tests/special/pinvoke/run.sh
 
 verify-stdlib-upstream: ## offline byte-for-byte common stdlib check against the selected Kotlin snapshot
 	bash tests/stdlib-common-upstream/run.sh
 
-verify-stdlib-source-array: toolchain stdlib ## source-owned stdlib array contracts and unchanged declaration metadata
+verify-stdlib-source-array: $(VERIFY_TOOLS) ## source-owned stdlib array contracts and unchanged declaration metadata
 	bash tests/stdlib-source-array/run.sh
 
 # ==================================================================================================

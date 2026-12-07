@@ -44,9 +44,9 @@ static partial class FBoundStarProjectionErasure
                 return;
             }
             if (type is not TypeNode.Fqn bound) return;
-            var arguments = SameDeclarationOwner(bound.Name, selected.Name) ? bound.Args : state.ProjectArguments(bound, selected.Name);
+            var arguments = state.ProjectArguments(bound, selected);
             if (arguments == null || !arguments.Any(ContainsExistentialProjection)) return;
-            var view = new TypeNode.Fqn(selected.Name, arguments.ToArray());
+            var view = selected with { Args = arguments.ToArray() };
             matches.TryAdd(SupertypeGraph.TypeKey(view), view);
         }
         Visit(receiver);
@@ -132,8 +132,7 @@ static partial class FBoundStarProjectionErasure
             if (arguments[index] is BirConditional or BirValueBlock
                 && StripSourceNullability(SourceCarrierExpressionType((BirGraphValue)arguments[index])) is TypeNode.Fqn semantic
                 && SubstituteDeclarationTypeArguments(signature[index], owner?.Args ?? Array.Empty<TypeNode>(), methodArguments) is TypeNode.Fqn physical
-                && state.Projection.TryExistentialCarrier(semantic.Name, out var carrier) && physical.Name == carrier
-                && IsExistentialPhysicalCarrier(physical, state.Owners, state.References))
+                && state.Projection.IsCarrierOf(semantic, physical))
                 arguments[index] = RetypeSourceCovariantResult(arguments[index], semantic, physical, state);
     }
 }

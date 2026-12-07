@@ -88,7 +88,6 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirEnumParse), "enumParse")]
 [JsonDerivedType(typeof(CirEnumValue), "enumValue")]
 [JsonDerivedType(typeof(CirEnumValues), "enumValues")]
-[JsonDerivedType(typeof(CirForEach), "forEachInline")]
 [JsonDerivedType(typeof(CirBoundClrDelegate), "newBoundClrDelegate")]
 [JsonDerivedType(typeof(CirBoundDelegate), "newBoundDelegate")]
 [JsonDerivedType(typeof(CirClosure), "newClosure")]
@@ -96,7 +95,6 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirDelegate), "newDelegate")]
 [JsonDerivedType(typeof(CirSam), "newSam")]
 [JsonDerivedType(typeof(CirObjectMethod), "objMethod")]
-[JsonDerivedType(typeof(CirRepeat), "repeatInline")]
 [JsonDerivedType(typeof(CirStackAllocate), "stackAlloc")]
 [JsonDerivedType(typeof(CirStackSpan), "stackAsSpan")]
 [JsonDerivedType(typeof(CirStackGet), "stackGet")]
@@ -2484,48 +2482,6 @@ public sealed partial record CirEnumValues : CirNode, ICirExpression
     };
 }
 
-public sealed partial record CirForEach : CirNode, ICirStatement, ICirExpression
-{
-    [JsonIgnore] public override string Tag => "forEachInline";
-    [JsonPropertyName("elem"), JsonRequired]
-    public required TypeNode Elem { get; init; }
-    [JsonPropertyName("src"), JsonRequired]
-    public required ICirExpression Src { get; init; }
-    [JsonPropertyName("var"), JsonRequired]
-    public required string Var { get; init; }
-    [JsonPropertyName("body"), JsonRequired]
-    public required ICirStatement[] Body { get; init; }
-    [JsonPropertyName("loopId"), JsonRequired]
-    public required int LoopId { get; init; }
-    [JsonPropertyName("enumerableGetRef"), JsonRequired]
-    public required MemberRefNode EnumerableGetRef { get; init; }
-    [JsonPropertyName("enumerableGetErasedRef"), JsonRequired]
-    public required MemberRefNode EnumerableGetErasedRef { get; init; }
-    [JsonPropertyName("currentRef"), JsonRequired]
-    public required MemberRefNode CurrentRef { get; init; }
-    [JsonPropertyName("currentErasedRef"), JsonRequired]
-    public required MemberRefNode CurrentErasedRef { get; init; }
-    [JsonPropertyName("moveNextRef"), JsonRequired]
-    public required MemberRefNode MoveNextRef { get; init; }
-    [JsonIgnore] public override IEnumerable<ICirNode> Children
-    {
-        get
-        {
-            yield return Src;
-            foreach (var item0 in Body)
-            {
-                yield return item0;
-            }
-            yield break;
-        }
-    }
-    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
-    {
-        Src = (ICirExpression)rewrite(Src),
-        Body = Body.Select(item0 => (ICirStatement)rewrite(item0)).ToArray(),
-    };
-}
-
 public sealed partial record CirBoundClrDelegate : CirNode, ICirExpression
 {
     [JsonIgnore] public override string Tag => "newBoundClrDelegate";
@@ -2763,36 +2719,6 @@ public sealed partial record CirObjectMethod : CirNode, ICirExpression
     {
         Recv = (ICirExpression)rewrite(Recv),
         Arg = Arg.HasValue ? OptionalField<ICirExpression>.Of((ICirExpression)rewrite(Arg.Value)) : Arg,
-    };
-}
-
-public sealed partial record CirRepeat : CirNode, ICirStatement, ICirExpression
-{
-    [JsonIgnore] public override string Tag => "repeatInline";
-    [JsonPropertyName("var"), JsonRequired]
-    public required string Var { get; init; }
-    [JsonPropertyName("count"), JsonRequired]
-    public required ICirExpression Count { get; init; }
-    [JsonPropertyName("body"), JsonRequired]
-    public required ICirStatement[] Body { get; init; }
-    [JsonPropertyName("loopId"), JsonRequired]
-    public required int LoopId { get; init; }
-    [JsonIgnore] public override IEnumerable<ICirNode> Children
-    {
-        get
-        {
-            yield return Count;
-            foreach (var item0 in Body)
-            {
-                yield return item0;
-            }
-            yield break;
-        }
-    }
-    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
-    {
-        Count = (ICirExpression)rewrite(Count),
-        Body = Body.Select(item0 => (ICirStatement)rewrite(item0)).ToArray(),
     };
 }
 

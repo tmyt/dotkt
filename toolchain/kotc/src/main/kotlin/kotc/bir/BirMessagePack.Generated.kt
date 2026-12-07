@@ -161,7 +161,7 @@ internal object BirMessagePack {
 
     private fun writeBirFileDeclaration(value: BirFileDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1) + (if (value.declarationAssembly == null) 0 else 1))
         packer.packString("fileClass")
         MessagePackText.write(packer, value.fileClass)
         packer.packString("fields")
@@ -215,6 +215,10 @@ internal object BirMessagePack {
             for (item0 in child) {
                 SourceMetadataMessagePack.write(item0, packer, depth + 1 + 1)
             }
+        }
+        value.declarationAssembly?.let { child ->
+            packer.packString("declarationAssembly")
+            MessagePackText.write(packer, child)
         }
     }
 
@@ -606,7 +610,7 @@ internal object BirMessagePack {
 
     private fun writeBirExternalMemberBinding(value: BirExternalMemberBinding, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.pairedMember == null) 0 else 1) + (if (value.readonlyOperands == null) 0 else 1) + (if (value.conversionTarget == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.pairedMember == null) 0 else 1) + (if (value.readonlyOperands == null) 0 else 1) + (if (value.conversionTarget == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
         packer.packString("owner")
         MessagePackText.write(packer, value.owner)
         packer.packString("member")
@@ -622,6 +626,10 @@ internal object BirMessagePack {
         value.conversionTarget?.let { child ->
             packer.packString("conversionTarget")
             packer.packBoolean(child)
+        }
+        value.iteratorProtocol?.let { child ->
+            packer.packString("iteratorProtocol")
+            MessagePackText.write(packer, child)
         }
     }
 

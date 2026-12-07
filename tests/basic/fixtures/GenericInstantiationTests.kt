@@ -12,7 +12,15 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
 // ---- il-geninlinearg : #122 nested generic passed inline as a ctor/newobj argument ------------------------------
-class GenericInstantiationHolder<T>(val list: MutableList<T>)
+class GenericInstantiationHolder<T>(val list: MutableList<T>) {
+    fun nestedConstant(): () -> (() -> Int) = { { 47 } }
+    fun nestedValue(): () -> (() -> T) = { { list.first() } }
+    fun <U> nestedFrames(): () -> (() -> Pair<T?, U?>) = { { Pair<T?, U?>(null, null) } }
+    fun nestedLocal(): () -> (() -> Int) = {
+        fun value(): () -> Int = { 48 }
+        value()
+    }
+}
 fun <T> genericInstantiationMkHolder(x: T): GenericInstantiationHolder<T> = GenericInstantiationHolder(mutableListOf(x))          // ctor inline arg
 fun <T> genericInstantiationSizeOf(x: T): Int = ArrayList(mutableListOf(x)).size              // nested newobj inline arg
 
@@ -22,6 +30,11 @@ class GenericInstantiationTests {
         assertEquals("[7]", genericInstantiationMkHolder(7).list.toString())     // value T       -> [7]
         assertEquals("[x]", genericInstantiationMkHolder("x").list.toString())   // reference T   -> [x]
         assertEquals(1, genericInstantiationSizeOf(7))                           // 1
+        val holder = genericInstantiationMkHolder("x")
+        assertEquals(47, holder.nestedConstant()()())
+        assertEquals("x", holder.nestedValue()()())
+        assertEquals(null to null, holder.nestedFrames<Int>()()())
+        assertEquals(48, holder.nestedLocal()()())
     }
 
     @TestAttribute

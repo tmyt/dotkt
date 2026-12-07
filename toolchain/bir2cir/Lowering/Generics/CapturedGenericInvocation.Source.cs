@@ -70,7 +70,7 @@ static partial class CapturedGenericInvocation
                         if (parameter.Name.HasValue && parameter.Type.HasValue) scope[parameter.Name.Value] = parameter.Type.Value;
                 }
                 if (!resultFrame && node is (BirFunctionDeclaration or BirConstructor or BirBlock or BirBranch or BirValueBlock or BirCatch or BirTry or BirFor or BirForArray or
-                    BirForRange or BirForEach or BirRepeat or BirWhile))
+                    BirForRange or BirWhile))
                     node.VisitSourceChildren((_, _, _) => {}, nested => {
                         if (nested.ReplaceStatements == null) return;
                         var statements = nested.Statements;
@@ -445,9 +445,8 @@ static partial class CapturedGenericInvocation
             var (id, type) = owner switch {
                 BirCatch c => (c.Var.OrDefault(), c.ExcType.OrDefault()),
                 BirForArray f => (f.Var.OrDefault(), f.Elem.OrDefault()),
-                BirForEach f => (f.Var.OrDefault(), f.Elem.OrDefault()),
                 BirFor f => (f.Var.OrDefault(), Int), BirForRange f => (f.Var.OrDefault(), Int),
-                BirRepeat r => (r.Var.OrDefault(), Int), _ => (null, null),
+                _ => (null, null),
             };
             if (id != null && type != null) inner[id] = type;
             return inner;
@@ -470,11 +469,13 @@ static partial class CapturedGenericInvocation
                 var index = entry.Argument.Value;
                 if (CaptureOwner(SignatureValueTypes.Of(witnesses[index].Construction)) is not { Args: { } parts } owner)
                     throw new InvalidOperationException("Captured argument has no declaration-owned construction witness");
-                var localOwner = definitions.GetValueOrDefault(owner.Name);
-                var head = new TypeNode.Fqn(localOwner != null ? owner.Name : PhysicalName(owner, refs));
+                var localOwner = owner.DeclarationAssembly == null ? definitions.GetValueOrDefault(owner.Name) : null;
+                var head = owner.DeclarationAssembly is { } scope
+                    ? new TypeNode.Fqn(owner.Name) { Assembly = refs.LinkAssemblyName(scope) }
+                    : new TypeNode.Fqn(localOwner != null ? owner.Name : PhysicalName(owner, refs));
                 var ownerFrame = localOwner != null
                     ? NullableRepresentationViews.TypeFacts((BirGraphValue)localOwner.Type)?.NullableFrame
-                    : refs.NullableTypeFrames.GetValueOrDefault(owner.Name);
+                    : refs.CapturedWitnessOwnerFrame(owner);
                 foreach (var position in entry.OwnerPositions.Value)
                 {
                     // Other occurrences of this method variable need not be invariant.
