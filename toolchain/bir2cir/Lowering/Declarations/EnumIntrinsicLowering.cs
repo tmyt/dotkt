@@ -4,10 +4,9 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// TOP-LEVEL REIFIED ENUM INTRINSICS (#73). kotc emits the FAITHFUL top-level call for `enumValues<T>()` /
-// `enumValueOf<T>(name)` — a plain
-// `callStatic owner:null method:"enumValues" typeArgs:[T] args:[…]` (the Kotlin fact; it names no CLR shape and
-// carries no `kotlin.*` FQN of the intrinsic). On the CLR every type arg is REIFIED, so these lower at the call
+// kotc emits ordinary selected Kotlin calls. The selected stdlib declaration
+// identifies which intrinsic to realize; the spelling at the use does not.
+// On the CLR every type arg is reified, so values/parse lower at the call
 // site exactly like `T.values()` / `T.valueOf(name)` — a Kotlin<->CLR equivalence, so it lives HERE:
 //
 //   enumValues<T>()                    -> rich enum: callStatic <T>.values(); otherwise an enumValues semantic node
@@ -23,8 +22,16 @@ using DotKt.Cir;
 // still available.
 static partial class EnumIntrinsicLowering
 {
-    static readonly HashSet<string> Names = new(System.StringComparer.Ordinal)
-    { "enumValues", "enumValueOf" };
+    internal enum Operation { None, Values, Parse, Entries }
+
+    internal static Operation SelectedOperation(BirCallStatic call, Func<string, SourceModuleIndex.Declaration?> select) =>
+        call.DeclarationId.OrDefault() is { } id ? select(id) switch {
+            ("kotlin.LibraryKt", "enumValues", 0, true) => Operation.Values,
+            ("kotlin.LibraryKt", "enumValueOf", 1, true) => Operation.Parse,
+            ("kotlin.enums.EnumEntriesKt", "enumEntries", 0, true) => Operation.Entries,
+            ("kotlin.enums.EnumEntriesClrKt", "enumEntriesIntrinsic", 0, true) => Operation.Entries,
+            _ => Operation.None,
+        } : Operation.None;
 
     // Collect the local RICH-enum type names (a `kind:"class"` decl carrying the faithful `enumRich:true` marker),
     // across ALL input files (a cross-file `enumValues<E>()` may name an enum declared in another input).

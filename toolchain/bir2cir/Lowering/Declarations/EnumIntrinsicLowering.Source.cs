@@ -4,8 +4,8 @@ using DotKt.Cir;
 
 static partial class EnumIntrinsicLowering
 {
-    internal static void Apply(BirFileDeclaration file, ISet<string> richEnums, ISet<string> localTopLevelFns,
-        bool appBuild, ReferenceMetadataIndex refs, IReadOnlyDictionary<string, NullableRepresentationFrame> methodFrames)
+    internal static void Apply(BirFileDeclaration file, ISet<string> richEnums, Func<string, SourceModuleIndex.Declaration?> select,
+        ReferenceMetadataIndex refs, IReadOnlyDictionary<string, NullableRepresentationFrame> methodFrames)
     {
         Walk(file);
         BirGraphValue Walk(BirGraphValue node)
@@ -30,15 +30,16 @@ static partial class EnumIntrinsicLowering
                 if (richEnums.Contains(semantic.Name)) return RichEnumCall(semantic, operation, argumentValue);
                 if (ReferencedRichEnumCall(semantic, operation, argumentValue, refs) is { } selected) return selected;
             }
-            if (node is not BirCallStatic call || call.Owner.HasValue || !call.Method.HasValue
-                || !Names.Contains(call.Method.Value) || !call.TypeArgs.HasValue) return node;
+            if (node is not BirCallStatic call || !call.TypeArgs.HasValue) return node;
+            var selectedOperation = SelectedOperation(call, select);
+            if (selectedOperation is not (Operation.Values or Operation.Parse)) return node;
             var identity = call.DeclarationId.OrDefault();
             var frame = identity == null ? null : methodFrames.GetValueOrDefault(identity) ?? refs.NullableMethodFrame(identity);
             var argument = SourceArgument(call.TypeArgs.Value, frame);
             if (argument == null) return node;
-            var valueOfCall = call.Method.Value == "enumValueOf";
+            var valueOfCall = selectedOperation == Operation.Parse;
             var arguments = call.Args.OrEmpty();
-            if (arguments.Length != (valueOfCall ? 1 : 0) || appBuild && localTopLevelFns.Contains(call.Method.Value)) return node;
+            if (arguments.Length != (valueOfCall ? 1 : 0)) return node;
             if (argument is TypeNode.Fqn rich)
             {
                 var operation = valueOfCall ? "valueOf" : "values";
