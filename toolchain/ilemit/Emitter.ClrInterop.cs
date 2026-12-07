@@ -133,11 +133,7 @@ sealed partial class Emitter
             var reference = e.MemberRef.Value;
             method = ResolveMemberRef(reference) as MethodInfo
                 ?? throw new InvalidOperationException("ilemit: methodDefinition does not name a method");
-            var arguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
-            if (arguments.Length != method.DeclaringType.GetGenericArguments().Length
-                || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
-                    || parameter.I != index).Any())
-                throw new InvalidOperationException("ilemit: methodDefinition must use its declaring type's own frame");
+            RequireDefinitionFrame(reference, method.DeclaringType, "methodDefinition");
         }
         var convert = RequiredRef<MethodInfo>(e.FromHandleRef, "method handle conversion");
         var inputs = convert.GetParameters();
@@ -200,14 +196,37 @@ sealed partial class Emitter
 
     Type EmitFieldInfo(CirFieldInfo e)
     {
-        var field = LinkField(e.Owner.OrDefault(), e.Name.OrDefault(), e.MemberRef, out var physical, "field token");
-        if (!SameEmittedType(physical, MapType(e.FieldType)) || field.DeclaringType.IsGenericTypeDefinition)
-            throw new InvalidOperationException("ilemit: field token does not match its physical field type");
-        EmitField(_il, OpCodes.Ldtoken, field);
+        FieldInfo field;
+        if (e.FieldType.HasValue)
+        {
+            field = LinkField(e.Owner.OrDefault(), e.Name.OrDefault(), e.MemberRef, out var physical, "field token");
+            if (!SameEmittedType(physical, MapType(e.FieldType.Value)) || field.DeclaringType.IsGenericTypeDefinition)
+                throw new InvalidOperationException("ilemit: field token does not match its physical field type");
+            EmitField(_il, OpCodes.Ldtoken, field);
+        }
+        else
+        {
+            if (e.FieldType.IsNull || e.Owner.IsPresent || e.Name.IsPresent || !e.MemberRef.HasValue)
+                throw new InvalidOperationException("ilemit: an open field token must name an external FieldDef");
+            field = ResolveMemberRef(e.MemberRef.Value) as FieldInfo
+                ?? throw new InvalidOperationException("ilemit: field token does not name a field");
+            RequireDefinitionFrame(e.MemberRef.Value, field.DeclaringType, "fieldInfo");
+            Sanction(field);
+            EmitOpenFieldToken(field);
+        }
         _il.Emit(OpCodes.Ldtoken, field.DeclaringType);
         var conversion = RequiredRef<MethodInfo>(e.FromHandleRef, "field handle conversion");
         EmitMethod(_il, OpCodes.Call, conversion);
         return conversion.ReturnType;
+    }
+
+    static void RequireDefinitionFrame(MemberRefNode reference, Type declaring, string operand)
+    {
+        var arguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
+        if (arguments.Length != declaring.GetGenericArguments().Length
+            || arguments.Where((arg, index) => arg is not TypeNode.Tv { Scope: "type" } parameter
+                || parameter.I != index).Any())
+            throw new InvalidOperationException($"ilemit: {operand} must use its declaring type's own frame");
     }
 
     Type EmitNativeClrEnumValue(CirEnumValue e)

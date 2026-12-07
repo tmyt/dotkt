@@ -555,12 +555,14 @@ static partial class MemberCallSubstitution
         var propertyName = hasIdentity ? OptionalField<string>.Of(sourceProperty) : default;
         var propertyAccessor = hasIdentity ? OptionalField<string>.Of(sourceKind) : default;
         var super = isStatic ? default : node.Super;
+        // This is now a CLR property binding request. The Kotlin declaration
+        // selected its mapping; its source ID does not name the CLR accessor.
         return writes
             ? new BirPropertySet { Type = CopyCallType(owner), Name = property, Static = isStatic, Recv = receiver,
-                PropertyName = propertyName, PropertyAccessor = propertyAccessor, DeclarationId = node.DeclarationId,
+                PropertyName = propertyName, PropertyAccessor = propertyAccessor,
                 Value = arguments.Length > 0 ? CopyCallExpression(extension != null ? arguments[^1] : arguments[0]) : default, Super = super }
             : new BirPropertyGet { Type = CopyCallType(owner), Name = property, Static = isStatic, Recv = receiver,
-                PropertyName = propertyName, PropertyAccessor = propertyAccessor, DeclarationId = node.DeclarationId,
+                PropertyName = propertyName, PropertyAccessor = propertyAccessor,
                 Ret = RetToken(node) is { } result ? OptionalField<TypeNode>.Of(result) : default, Sty = CopyCallType(node.Sty), Super = super };
     }
 

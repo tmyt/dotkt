@@ -114,11 +114,15 @@ static class ReferenceMetadataReader
     // CLR metadata arity punctuation, which is the only decoration normalized here.
     public static string BareOwnerFqn(string fqnName) => StripGenericArity(fqnName);
 
-    internal static TypeNode.Fqn ExactDeclaringView(Type type)
+    internal static TypeNode.Fqn ExactDeclaringView(Type type) => ExactDeclaringView(type, null);
+
+    internal static TypeNode.Fqn ExactDeclaringView(Type type, ReferenceMetadataIndex references)
     {
-        if (HierarchyView(type) is not TypeNode.Fqn view) return null;
+        var projected = references == null ? HierarchyView(type)
+            : DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, references: references);
+        if (projected is not TypeNode.Fqn view) return null;
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
-        return new TypeNode.Fqn(ExactPhysicalMetadataName(definition), view.Args);
+        return view with { Name = ExactPhysicalMetadataName(definition) };
     }
 
     // Total arity disambiguates a top-level hierarchy edge, not a nested one:

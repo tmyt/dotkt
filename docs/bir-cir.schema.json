@@ -2332,7 +2332,7 @@
     },
     "cirFieldInfo": {
       "type": "object", "x-dotkt-model": { "name": "CirFieldInfo", "domain": "cirExecutable", "roles": ["expression"] },
-      "description": "Read the FieldInfo of a selected field in a constructed TypeDef or of an exact external field.",
+      "description": "Read the FieldInfo of a selected field. Without fieldType, the external memberRef names the open FieldDef in its own declaring frame.",
       "properties": {
         "k": { "const": "fieldInfo" },
         "owner": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Structural" },
@@ -2341,8 +2341,8 @@
         "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
         "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
       },
-      "required": ["k", "fieldType", "fromHandleRef"],
-      "oneOf": [{ "required": ["owner", "name"] }, { "required": ["memberRef"] }],
+      "required": ["k", "fromHandleRef"],
+      "oneOf": [{ "required": ["owner", "name", "fieldType"] }, { "required": ["memberRef"] }],
       "additionalProperties": false
     },
     "cirGetTypeNode": {
