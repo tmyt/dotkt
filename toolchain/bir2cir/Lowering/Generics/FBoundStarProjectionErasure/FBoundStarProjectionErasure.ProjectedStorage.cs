@@ -156,6 +156,8 @@ static partial class FBoundStarProjectionErasure
                 owner => declarations[owner.Name].SingleOrDefault(row => TypeParameterFrame.Count(row.type) == (owner.Args?.Length ?? 0)).type);
             storage.Attrs = storage.Attrs.OrEmpty().Where(a =>
                 a.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeClassifierAttribute }).ToArray();
+            if (RoundtripMetadata.PublishesDefinitionIdentity(exact))
+                RoundtripMetadata.PublishTypeDefinitionIdentity(storage, plan.Exact, "stdlib-projected-storage");
             storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).ToArray();
             storage.Fields = storage.Fields.OrEmpty().Where(f => !f.Static.OrDefault()).ToArray();
             var count = fullFrame.Length;

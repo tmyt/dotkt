@@ -840,11 +840,11 @@ internal sealed class MetadataAttributes
         try
         {
             var payload = Decode(name, attribute.Value);
-            if (owner.Kind == HandleKind.FieldDefinition)
+            if (owner.Kind is HandleKind.FieldDefinition or HandleKind.TypeDefinition)
             {
-                var field = DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!, 0, constructor: false);
-                return field == new DeclarationIdentityMetadata(field.Id, PhysicalOnly: true) ? field
-                    : throw new InvalidDataException($"[{name}] on a field must carry only its physical identity");
+                var definition = DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!, 0, constructor: false);
+                return definition == new DeclarationIdentityMetadata(definition.Id, PhysicalOnly: true) ? definition
+                    : throw new InvalidDataException($"[{name}] on {owner.Kind} must carry only its physical identity");
             }
             var declaration = _md.GetMethodDefinition((MethodDefinitionHandle)owner);
             return DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!,

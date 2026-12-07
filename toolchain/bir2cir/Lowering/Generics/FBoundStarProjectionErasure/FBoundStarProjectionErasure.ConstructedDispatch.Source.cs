@@ -39,6 +39,8 @@ static partial class FBoundStarProjectionErasure
             RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.ConstructedDispatch),
             Interfaces = Array.Empty<TypeNode>(), Ctors = Array.Empty<BirConstructor>(), Fields = Array.Empty<BirFieldDeclaration>(),
             Properties = Array.Empty<BirPropertyDeclaration>() };
+        if (RoundtripMetadata.PublishesDefinitionIdentity(definition))
+            RoundtripMetadata.PublishTypeDefinitionIdentity(view, owner.Name, "stdlib-constructed-dispatch");
         context.AttachType(context.Root(owner), view);
         definition.Interfaces = definition.Interfaces.OrEmpty().Append(open).ToArray();
     }

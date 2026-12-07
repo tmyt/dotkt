@@ -2403,9 +2403,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var ownerHandle = kind == HandleKind.FieldDefinition
             ? reader.GetFieldDefinition((FieldDefinitionHandle)handle).GetDeclaringType()
             : reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType();
-        var owner = image.GetType(NativeSignatureReader.NominalLeaf(reader, ownerHandle).Name, throwOnError: true);
-        if (owner.Module != module || owner.MetadataToken != MetadataTokens.GetToken(ownerHandle))
-            throw new InvalidOperationException($"Physical declaration '{identity}' did not resolve to its declaring TypeDef");
+        var owner = ShippedTypeDefinition(image, reader, ownerHandle);
         IEnumerable<MemberInfo> declarations = member switch {
             FieldInfo => owner.GetFields(MemberProbeFlags),
             ConstructorInfo => owner.GetConstructors(MemberProbeFlags),
@@ -2418,6 +2416,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     const BindingFlags MemberProbeFlags =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    static Type ShippedTypeDefinition(Assembly image, MetadataReader reader, TypeDefinitionHandle definition)
+    {
+        var type = image.GetType(NativeSignatureReader.NominalLeaf(reader, definition).Name, throwOnError: true);
+        if (type.Module != image.ManifestModule || type.MetadataToken != MetadataTokens.GetToken(definition))
+            throw new InvalidOperationException("The shipped reference did not resolve to its selected TypeDef");
+        return type;
+    }
 
     /// <summary>
     /// The shipped form of a declaring type, or null when this type has none.
@@ -2439,7 +2445,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return null;
         var def = declaringDef.IsGenericType && !declaringDef.IsGenericTypeDefinition
             ? declaringDef.GetGenericTypeDefinition() : declaringDef;
-        try { return asm.GetType(def.FullName, throwOnError: false); } catch { return null; }
+        var identity = ReadMemberDefinitionId(def)
+            ?? throw new InvalidOperationException($"The selected reference type '{def}' has no shipped declaration identity");
+        var module = asm.ManifestModule;
+        _shippedDefinitions ??= IndexDefinitionTokens(module);
+        var matches = _shippedDefinitions[(HandleKind.TypeDefinition, identity)].ToArray();
+        // A source-only type can have no shipped TypeDef (for instance an alias).
+        // It supplies no physical proof; looking up its spelling is not a replacement.
+        if (matches.Length == 0) return null;
+        if (matches.Length != 1)
+            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime TypeDefs");
+        return ShippedTypeDefinition(asm, _universe.ModuleMetadata(module), (TypeDefinitionHandle)MetadataTokens.EntityHandle(matches[0]));
     }
 
     /// <summary>

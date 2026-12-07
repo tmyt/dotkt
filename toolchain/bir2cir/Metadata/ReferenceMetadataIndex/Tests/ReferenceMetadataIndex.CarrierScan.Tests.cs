@@ -540,19 +540,25 @@ sealed partial class ReferenceMetadataIndex
         try
         {
             const string identity = "selected-storage";
-            string Emit(string assembly, string ownerName, string methodName, params (string Name, byte Element, string Identity)[] fields)
+            string Emit(string assembly, string ownerName, string methodName,
+                (string Name, string Identity)[] additionalTypes, params (string Name, byte Element, string Identity)[] fields)
             {
                 var path = Path.Combine(directory.FullName, assembly + ".dll");
                 File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
                     marked: true, generated: true, subjectName: ownerName, fields: fields,
-                    physicalMethod: (methodName, "selected-callable")));
+                    physicalMethod: (methodName, "selected-callable"), physicalType: "selected-type", additionalTypes: additionalTypes));
                 return path;
             }
-            var reference = Emit("DotKt.Private.Stdlib", "CarrierScanSubject", "Read", ("Original", 0x08, identity));
+            var reference = Emit("DotKt.Private.Stdlib", "CarrierScanSubject", "Read",
+                [("ReferenceOnly", "reference-only")], ("Original", 0x08, identity));
             var runtime = Emit("DotKt.Stdlib", "ShippedSubject", "ReadImplementation",
+                [("CarrierScanSubject", "different-type"), ("ReferenceOnly", "runtime-namesake")],
                 ("Original", 0x0d, "namesake-storage"), ("Shipped", 0x0e, identity));
             using var index = Build([typeof(object).Assembly.Location, reference, runtime]);
             var owner = index.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
+            var referenceOnly = index.ResolveRefTypeIn("ReferenceOnly", "DotKt.Private.Stdlib");
+            if (index.PhysicalOwnerOf(owner) is not { FullName: "ShippedSubject" } || index.PhysicalOwnerOf(referenceOnly) != null)
+                throw new InvalidOperationException("Selected TypeDef proof used a runtime namesake instead of its identity");
             var selected = ClrMemberReferences.FieldRefOf(index, null, owner.GetField("Original"), owner, null);
             if (selected.Assembly != "DotKt.Stdlib" || selected.DeclaringType is not TypeNode.Fqn { Name: "ShippedSubject" }
                 || selected.Name != "Shipped"
@@ -715,7 +721,8 @@ sealed partial class ReferenceMetadataIndex
         MemberScanOptions member = null, TypeScanOptions typeMetadata = null, bool genericSubject = false,
         string subjectNamespace = null, string subjectName = "CarrierScanSubject",
         (string Name, byte Element, string Identity)[] fields = null,
-        (string Name, string Identity)? physicalMethod = null)
+        (string Name, string Identity)? physicalMethod = null, string physicalType = null,
+        (string Name, string Identity)[] additionalTypes = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -806,6 +813,8 @@ sealed partial class ReferenceMetadataIndex
                 blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(bytes.Length); blob.WriteBytes(bytes);
             });
         }
+        if (physicalType != null)
+            metadata.AddCustomAttribute(subject, carrierCtor, IdentityBody(physicalType));
         if (fields != null)
             foreach (var (fieldName, element, identity) in fields)
             {
@@ -924,6 +933,13 @@ sealed partial class ReferenceMetadataIndex
             }
             Entry("Second", 1, -3, truncate);
             Entry("First", 0, 40, false);
+        }
+        foreach (var (typeName, identity) in additionalTypes ?? [])
+        {
+            var definition = metadata.AddTypeDefinition(TypeAttributes.Public, default, Text(typeName), objectType,
+                MetadataTokens.FieldDefinitionHandle(metadata.GetRowCount(TableIndex.Field) + 1),
+                MetadataTokens.MethodDefinitionHandle(metadata.GetRowCount(TableIndex.MethodDef) + 1));
+            metadata.AddCustomAttribute(definition, carrierCtor, IdentityBody(identity));
         }
         var image = new BlobBuilder();
         new ManagedPEBuilder(new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll),

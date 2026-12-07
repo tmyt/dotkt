@@ -91,6 +91,12 @@ static partial class RoundtripMetadata
     static BirAttribute TypeMetadataAttribute(TypeMetadata facts) =>
         PlacementCarrier(TypeMetadataCodec.AttributeName, TypeMetadataCodec.Encode(facts));
 
+    internal static bool PublishesDefinitionIdentity(IBirTypeDeclaration type) => type.Attrs.OrEmpty()
+        .Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: AKDeclarationIdentity });
+
+    internal static void PublishTypeDefinitionIdentity(IBirTypeDeclaration type, string sourceDeclaration, string role)
+        => AppendHeader(type, IdentityAttribute(new(DeclarationIdentityBinding.PhysicalOnlyId(sourceDeclaration, role), PhysicalOnly: true)));
+
     static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode)
     {
         if (type.RoundtripTypeFacts is not { } value) return;
@@ -243,7 +249,7 @@ static partial class RoundtripMetadata
         if (type.Attrs.HasValue)
         {
             var kept = type.Attrs.Value.Where(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name is not string name
-                || !IsRuntimeStrippable(name)).ToArray();
+                || name == AKDeclarationIdentity || !IsRuntimeStrippable(name)).ToArray();
             type.Attrs = kept.Length == 0 ? default : OptionalField<BirAttribute[]>.Of(kept);
         }
         type.CompanionCarrier = default;

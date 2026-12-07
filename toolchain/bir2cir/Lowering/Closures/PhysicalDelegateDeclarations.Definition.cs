@@ -13,6 +13,7 @@ sealed partial class PhysicalDelegateDeclarations
             : default;
         return new CirTypeDeclaration {
             Name = name, Kind = CirTypeKind.Delegate, Vis = visibility, Generated = true, TypeParams = generics,
+            Attrs = Identity("delegate-type"),
             Ctors = new[] { new CirConstructor {
                 Vis = "public", Body = [], Attrs = Identity("delegate-constructor"), Params = [
                     new CirParameter { Type = new TypeNode.Fqn("System.Object") },

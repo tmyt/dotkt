@@ -700,10 +700,13 @@ MethodDef. `sourceDeclaration` is never recovered from the CLR name.
 This association survives body stripping; neither consumer derives it from an erased signature, capitalization,
 a method-name table, or a body.
 
-The generated existential slot also retains its own derived physical-only ID in
-`KotlinDeclarationIdentity` in both stdlib twins. After selecting the reference slot, bir2cir uses that ID
-to select the shipped MethodDef and writes its exact name and signature to the external CIR MemberRef.
-The physical-only ID does not introduce an additional Kotlin declaration.
+Generated existential slots and other declarations shared by the stdlib twins carry their producer's
+declaration ID in `KotlinDeclarationIdentity`. After selecting a reference declaration, bir2cir uses
+the ID and metadata row kind to select the exact shipped TypeDef, MethodDef, or FieldDef in the runtime
+image. For a member, its shipped row supplies the declaring type, name, and open signature; the selected
+use supplies the type arguments. Neither the reference name nor a compatible signature is a fallback.
+A reference-only Kotlin classifier that has no shipped TypeDef supplies no physical proof. A physical-only
+ID does not introduce an additional Kotlin declaration.
 
 A CLR Property signature has no method-generic parameter owner, so a method-generic extension accessor cannot be
 attached to a valid Property row when its receiver or context mentions `!!T`. bir2cir omits that unrepresentable row.
