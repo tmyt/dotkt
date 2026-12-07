@@ -578,6 +578,7 @@ sealed class Pipeline
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
                 genericRepresentations.RegisterNativeStorageMaterialization);
         }
+        SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild);
         // Published inline bodies retain the selected protocol. Bind its
         // cursor only once the executing type/method owns its actual frame,
         // including captured generic slots moved into a SAM or closure owner.

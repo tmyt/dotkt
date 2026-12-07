@@ -48,8 +48,13 @@ static partial class SharedSyntheticSynthesis
         };
         var storage = new List<CellStorage>();
         Apply(file, refs, storage);
+        var sibling = new BirFileDeclaration {
+            FileClass = "Sibling",
+            Methods = new[] { new BirFunctionDeclaration { Ret = new TypeNode.Fqn(CharSeq) } },
+        };
+        MaterializeCharSequence([file, sibling], publishSharedDefinitions: false);
         Require(ReferenceEquals(file.Methods.Value[0], method) && ReferenceEquals(file.Types.Value[0], original)
-            && file.Types.Value.Length == 3 && !file.RefTypes.IsPresent,
+            && file.Types.Value.Length == 3 && !file.RefTypes.IsPresent && sibling.Types.OrEmpty().Length == 0,
             "source declarations were replaced/reordered or registry/hint ownership survived");
         var cell = (BirClassDefinition)file.Types.Value[1];
         Require(cell.Name.Value == "ErasedCell" && cell.TypeParams.Value.Length == 2
@@ -80,6 +85,16 @@ static partial class SharedSyntheticSynthesis
             && charSequence.Methods.Value[0].PropertyAssociation.Value == "charsequence-length"
             && charSequence.Properties.Value[0].KotlinAccessors.Value.SequenceEqual(new[] { "get" }),
             "CharSequence builder changed the fixed declaration/association or absent-field contract");
+        var shared = BuildCharSequence(publishSharedDefinitions: true);
+        var sharedIds = shared.Methods.Value.Select(value => value.RoundtripDeclarationIdentity.Value.DeclarationId.Value).ToArray();
+        Require(RoundtripMetadata.PublishesDefinitionIdentity(shared)
+            && sharedIds.Distinct(StringComparer.Ordinal).Count() == shared.Methods.Value.Length
+            && sharedIds.SequenceEqual(BuildCharSequence(publishSharedDefinitions: true).Methods.Value
+                .Select(value => value.RoundtripDeclarationIdentity.Value.DeclarationId.Value))
+            && shared.Methods.Value.All(value => !value.DeclarationId.IsPresent)
+            && !RoundtripMetadata.PublishesDefinitionIdentity(charSequence)
+            && charSequence.Methods.Value.All(value => !value.RoundtripDeclarationIdentity.IsPresent),
+            "shared interface and slots need stable physical IDs, not source IDs or application template metadata");
 
         var transient = new BirInlineCapture { SharedCellType = obj,
             SharedCellTypeParams = new[] { new BirTypeParameter { Name = "T" } } };
