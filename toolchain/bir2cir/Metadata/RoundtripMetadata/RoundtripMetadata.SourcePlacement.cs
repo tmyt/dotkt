@@ -77,8 +77,16 @@ static partial class RoundtripMetadata
     internal static void PublishPhysicalDeclaration(BirFunctionDeclaration method, string id)
     {
         method.DeclarationId = id;
-        method.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
+        PublishPhysicalMethodDefinition(method, id);
     }
+
+    // A generated MethodDef can be shared across images without introducing
+    // another declaration for Kotlin binding or local name allocation.
+    internal static void PublishPhysicalMethodDefinition(BirFunctionDeclaration method, string id)
+        => method.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
+
+    internal static string[] SelectedOverrideIds(BirFunctionDeclaration method) => method.Overrides.OrEmpty()
+        .Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value).ToArray();
 
     internal static void AddSourceMethodIdentity(BirFunctionDeclaration method, string sourceName,
         string sourceDeclaration = null)

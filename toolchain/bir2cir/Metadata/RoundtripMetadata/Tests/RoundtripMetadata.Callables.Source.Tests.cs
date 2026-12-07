@@ -306,7 +306,16 @@ static partial class RoundtripMetadata
         original.NullableRepresentationFrame = frame;
         var constructor = new BirConstructor { DeclarationId = "ctor", DeclarationSourceName = "sourceCtor",
             DeclarationSignatureAllocation = true, Params = new[] { new BirParameter { Name = "p", Type = type } } };
-        var owner = new BirClassDefinition { Name = "Probe", Kind = "class", Methods = new[] { original }, Ctors = new[] { constructor } };
+        var inherited = new BirFunctionDeclaration { Name = "allocatedSlot", Abstract = true, FakeOverride = true,
+            Overrides = new[] { new BirOverride { DeclarationId = "selected-base" } },
+            Ret = new TypeNode.Fqn("System.Void"), Params = Array.Empty<BirParameter>() };
+        var owner = new BirClassDefinition { Name = "Probe", Kind = "class", Methods = new[] { inherited } };
+        BirTypeLowering.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } },
+            new BirTypeLowering.PhysicalTypeContext(false));
+        if (inherited.Overrides.IsPresent || inherited.FakeOverride.IsPresent)
+            throw new InvalidOperationException("Physical lowering did not consume the original selection evidence");
+        owner.Methods = new[] { original, inherited };
+        owner.Ctors = new[] { constructor };
         var nullIdentity = new BirFunctionDeclaration { Name = "nullIdentity", DeclarationId = OptionalField<string>.Null,
             DeclarationSourceName = OptionalField<string>.Null, DeclarationSignatureAllocation = OptionalField<bool>.Null,
             DeclarationSemanticSignature = OptionalField<SourceDeclarationSignature>.Null, SemanticReifiedIndices = OptionalField<int[]>.Null,
@@ -360,11 +369,17 @@ static partial class RoundtripMetadata
             || transported.Methods.Value[2].RoundtripDeclarationIdentity.IsPresent)
             throw new InvalidOperationException("Metadata custody transport changed explicit-null versus absent identity fields");
         var physicalExport = transported.Methods.Value[3];
+        var inheritedSlot = transported.Types.Value[0].Methods.Value[1];
+        var inheritedId = DeclarationIdentityBinding.InheritedProjectionId("Probe", new[] { "selected-base" });
         if (physicalExport.RoundtripDeclarationIdentity.Value.DeclarationId.OrDefault() != exportedId)
             throw new InvalidOperationException("Local allocation erased the producer's separately published physical declaration identity");
-        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { physicalExport } }, runtimeMode: false);
+        if (inheritedSlot.DeclarationId.IsPresent)
+            throw new InvalidOperationException("An inherited CLR slot acquired its own Kotlin declaration");
+        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { physicalExport, inheritedSlot } }, runtimeMode: false);
         if (IdentityPayload(physicalExport.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))
-            != new DeclarationIdentityMetadata(exportedId))
+            != new DeclarationIdentityMetadata(exportedId, PhysicalOnly: true)
+            || IdentityPayload(inheritedSlot.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))
+            != new DeclarationIdentityMetadata(inheritedId, PhysicalOnly: true))
             throw new InvalidOperationException("An exported physical ID acquired Kotlin source declaration metadata");
         var enumMethod = new BirFunctionDeclaration { Name = "enumMember", Static = true, DeclarationId = "enum-id",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, MethodTypeParameterBoundsPre = bounds };
