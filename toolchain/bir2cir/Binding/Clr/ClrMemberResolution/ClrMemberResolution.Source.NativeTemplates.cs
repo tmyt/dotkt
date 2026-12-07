@@ -10,7 +10,6 @@ static partial class ClrMemberResolution
         switch (node)
         {
             case BirSpreadConcat value: ResolveNativeSpread(bindingLocalTypes, bindingReferences, value); break;
-            case BirForEach value: ResolveNativeEnumeration(bindingLocalTypes, bindingReferences, value); break;
             case BirEventAccessorBody value: ResolveNativeEventBody(bindingLocalTypes, bindingReferences, value); break;
             case BirNullableNull value:
                 if (!value.CtorRef.IsPresent) value.CtorRef = NativeNullableReference(bindingLocalTypes, bindingReferences, value.Elem.OrDefault(), "nullableNull");
@@ -90,32 +89,6 @@ static partial class ClrMemberResolution
             .Where(method => method.Name == name && method.GetParameters().Length == signature.Count).ToList();
         return NativeReference(bindingLocalTypes, bindingReferences, ClrDeclarationMatching.TryPickUnique(bindingReferences, candidates, signature, arguments) ?? throw Missing(SpreadOwner, name),
             MemberRefNode.Kinds.Method, open, arguments);
-    }
-
-    static void ResolveNativeEnumeration(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirForEach node)
-    {
-        if (node.MoveNextRef.IsPresent) return;
-        var element = node.Elem.OrDefault() ?? throw new InvalidOperationException(
-            "bir2cir: forEachInline states no readable elem and so names no enumerator protocol");
-        // Both physical arms are required: the emitter chooses between exact
-        // named operands, never between competing reflection declarations.
-        node.EnumerableGetRef = NativeProtocolReference(bindingLocalTypes, bindingReferences, "System.Collections.Generic.IEnumerable", new[] { element }, "GetEnumerator");
-        node.CurrentRef = NativeProtocolReference(bindingLocalTypes, bindingReferences, "System.Collections.Generic.IEnumerator", new[] { element }, "get_Current");
-        node.EnumerableGetErasedRef = NativeProtocolReference(bindingLocalTypes, bindingReferences, "System.Collections.IEnumerable", Array.Empty<TypeNode>(), "GetEnumerator");
-        node.CurrentErasedRef = NativeProtocolReference(bindingLocalTypes, bindingReferences, "System.Collections.IEnumerator", Array.Empty<TypeNode>(), "get_Current");
-        node.MoveNextRef = NativeProtocolReference(bindingLocalTypes, bindingReferences, "System.Collections.IEnumerator", Array.Empty<TypeNode>(), "MoveNext");
-    }
-
-    static BirMemberReference NativeProtocolReference(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, string name, TypeNode[] arguments, string member)
-    {
-        var owner = new TypeNode.Fqn(name, arguments.Length == 0 ? null : arguments);
-        var open = ResolveOwnerType(owner, refs: bindingReferences) ?? throw new InvalidOperationException(
-            $"bir2cir: forEachInline walks '{name}', which does not resolve to a .NET type");
-        var candidates = open.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-            .Where(method => method.Name == member && method.GetParameters().Length == 0).ToList();
-        var selected = ClrDeclarationMatching.TryPickUnique(bindingReferences, candidates, new List<TypeNode>(), arguments) ?? throw new InvalidOperationException(
-            $"bir2cir: '{name}.{member}' does not resolve to one declaration for forEachInline");
-        return NativeReference(bindingLocalTypes, bindingReferences, selected, MemberRefNode.Kinds.Method, open, arguments);
     }
 
     static void ResolveNativeEventBody(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirEventAccessorBody node)

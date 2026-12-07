@@ -401,58 +401,6 @@ sealed partial class Emitter
             }
             case CirArrayLength e:
                 EmitExpr(e.Array); _il.Emit(OpCodes.Ldlen); _il.Emit(OpCodes.Conv_I4); return Bcl("System.Int32");
-            case CirForEach e:
-            {
-                // `xs.forEach { it -> body }` (inline) -> enumerate src, bind `it` to a loop local, splice body.
-                // Inlining (not a delegate) lets the body read/write enclosing locals without closure Ref cells.
-                var elem = MapType(e.Elem);
-                // BOTH enumerator surfaces arrive named by the pass that minted the node; neither is looked up here.
-                // Which of the two this method can SPEAK is the one thing the producer cannot state, and the reason is
-                // narrower than "elem is generic": it is whether `elem` MAPS, in this frame, to a builder of the module
-                // under construction. IEnumerable<builder>/IEnumerator<builder> is an instantiation Reflection.Emit
-                // cannot carry a usable member token for (runtime EntryPointNotFound in a non-inline method), so those
-                // take the non-generic IEnumerable/IEnumerator and Unbox_Any the object Current to elem; everything
-                // else keeps the typed enumerator (faster, no box).
-                //
-                // bir2cir cannot make that call, in either direction. A `tv` does not imply a builder — ResolveTv
-                // answers System.Object for a type-scope tv with no parameter in scope (the flat lifted anon-object),
-                // where the typed enumerator is both speakable and better. Conversely this emitter builds types bir2cir
-                // never sees — closures, per-arity delegate adapters, dotkt$ synthetics — so an "external, therefore
-                // typed" rule computed from CIR would name the arm that cannot be encoded. The mapped element type is
-                // the whole predicate, and it exists only here. Choosing between two members already named is not
-                // member selection, and no BCL type is named to make the choice.
-                bool viaNonGeneric = IsBuilderTypeArgument(elem);
-                var enumerableGet = RequiredRef<MethodInfo>(
-                    viaNonGeneric ? e.EnumerableGetErasedRef : e.EnumerableGetRef, "forEachInline");
-                EmitExpr(e.Src);
-                EmitMethod(_il, OpCodes.Callvirt, enumerableGet);
-                // The enumerator the walk holds is whatever the selected GetEnumerator returns — a mechanical read of
-                // the reference just emitted, so the local can never disagree with the member that filled it.
-                var en = _il.DeclareLocal(ReturnTypeOf(enumerableGet)); _il.Emit(OpCodes.Stloc, en);
-                var lv = _il.DeclareLocal(elem); _locals[e.Var] = lv;
-                var start = _il.DefineLabel(); var end = _il.DefineForwardLabel();
-                _loops.Add((e.LoopId, start, end));
-                _il.MarkLabel(start);
-                _il.Emit(OpCodes.Ldloc, en);
-                EmitMethod(_il, OpCodes.Callvirt, RequiredRef<MethodInfo>(e.MoveNextRef, "forEachInline"));
-                _il.Emit(OpCodes.Brfalse, end);
-                _il.Emit(OpCodes.Ldloc, en);
-                if (viaNonGeneric)
-                {
-                    EmitMethod(_il, OpCodes.Callvirt, RequiredRef<MethodInfo>(e.CurrentErasedRef, "forEachInline"));
-                    _il.Emit(OpCodes.Unbox_Any, elem);
-                }
-                else
-                {
-                    EmitMethod(_il, OpCodes.Callvirt, RequiredRef<MethodInfo>(e.CurrentRef, "forEachInline"));
-                }
-                _il.Emit(OpCodes.Stloc, lv);
-                foreach (var b in e.Body) EmitStmt(b);
-                _il.Emit(OpCodes.Br, start);
-                _il.MarkLabel(end);
-                _loops.RemoveAt(_loops.Count - 1);
-                return Bcl("System.Void");
-            }
             case CirIsInstance e:
             {
                 // `x is T` -> isinst T; (ref != null) as bool. A value-type / generic-param receiver MUST be boxed

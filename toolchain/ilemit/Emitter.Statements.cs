@@ -218,6 +218,12 @@ sealed partial class Emitter
                 }
                 foreach (var b in s.Body) EmitStmt(b);
                 _il.MarkLabel(cont);
+                if (CountedLoopStep.Guard(s.Step, s.Cmp) is { } guard)
+                {
+                    _il.Emit(OpCodes.Ldloc, local);
+                    _il.Emit(OpCodes.Ldc_I4, guard.LastSafe);
+                    _il.Emit(guard.Increasing ? OpCodes.Bgt : OpCodes.Blt, end);
+                }
                 _il.Emit(OpCodes.Ldloc, local);
                 _il.Emit(OpCodes.Ldc_I4, s.Step);
                 _il.Emit(OpCodes.Add); _il.Emit(OpCodes.Stloc, local);
@@ -285,10 +291,6 @@ sealed partial class Emitter
             }
             case CirBlock s:
                 foreach (var b in s.Body) EmitStmt(b);
-                break;
-            // Loop-expressions used in statement position (for-in over a collection) -> emit, no value.
-            case CirForEach s:
-                EmitExpr(s);
                 break;
             case CirBreak s: { var (_, brk) = TargetLoop(s.LoopId); _il.Emit(s.Leave ? OpCodes.Leave : OpCodes.Br, brk); break; }
             case CirContinue s: { var (cont, _) = TargetLoop(s.LoopId); _il.Emit(s.Leave ? OpCodes.Leave : OpCodes.Br, cont); break; }

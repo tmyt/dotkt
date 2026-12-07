@@ -90,7 +90,6 @@ sealed partial class TypedCirProjection
         BirEnumParse node => ProjectCirEnumParse(node),
         BirEnumValue node => ProjectCirEnumValue(node),
         BirEnumValues node => ProjectCirEnumValues(node),
-        BirForEach node => ProjectCirForEach(node),
         BirBoundClrDelegate node => ProjectCirBoundClrDelegate(node),
         BirNewBoundDelegate node => ProjectCirBoundDelegate(node),
         BirNewClosure node => ProjectCirClosure(node),
@@ -1580,25 +1579,6 @@ sealed partial class TypedCirProjection
         {
             Type = Require(value.Type),
             Values = ProjectOptional(value.Values, item => item.Select(item0 => ProjectCirPhysicalEnumValue(item0)).ToArray(), allowNull: false),
-        };
-    }
-
-    internal CirForEach ProjectCirForEach(BirForEach value)
-    {
-        if (value.ErasedEnumeration.IsPresent || value.Label.IsPresent)
-            throw new InvalidOperationException("Unconsumed lowering fact on BirForEach");
-        return new CirForEach
-        {
-            Elem = Require(value.Elem),
-            Src = ProjectExpression(Require(value.Src)),
-            Var = Require(value.Var),
-            Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
-            LoopId = Require(value.LoopId),
-            EnumerableGetRef = ProjectMemberReference(Require(value.EnumerableGetRef)),
-            EnumerableGetErasedRef = ProjectMemberReference(Require(value.EnumerableGetErasedRef)),
-            CurrentRef = ProjectMemberReference(Require(value.CurrentRef)),
-            CurrentErasedRef = ProjectMemberReference(Require(value.CurrentErasedRef)),
-            MoveNextRef = ProjectMemberReference(Require(value.MoveNextRef)),
         };
     }
 

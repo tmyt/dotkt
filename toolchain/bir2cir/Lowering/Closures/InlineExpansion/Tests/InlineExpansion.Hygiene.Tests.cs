@@ -154,7 +154,7 @@ sealed partial class InlineExpansion
         foreach (var makeBody in new Func<IBirStatement[], BirGraphValue>[] {
             body => new BirBlock { Body = body }, body => new BirForArray { Body = body },
             body => new BirForIn { Body = body }, body => new BirFor { Body = body },
-            body => new BirForRange { Body = body }, body => new BirForEach { Body = body },
+            body => new BirForRange { Body = body }, body => new BirWhile { Body = body },
         })
         {
             var destination = new BirVariable {

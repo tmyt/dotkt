@@ -159,8 +159,6 @@ static class TypedProtectedRegions
             id => value.LoopId = id, () => value.Label = default),
         BirForRange value => new(value.Body.OrEmpty(), value.Label.OrDefault(), value.LoopId.OrDefault(),
             id => value.LoopId = id, () => value.Label = default),
-        BirForEach value => new(value.Body.OrEmpty(), value.Label.OrDefault(), value.LoopId.OrDefault(),
-            id => value.LoopId = id, () => value.Label = default),
         BirWhile value => new(value.Body.OrEmpty(), value.Label.OrDefault(), value.LoopId.OrDefault(),
             id => value.LoopId = id, () => value.Label = default),
         _ => null,

@@ -5561,44 +5561,6 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirForEach ReadBirForEach(JsonNode source)
-    {
-        var fields = source.AsObject();
-        foreach (var field in fields)
-            switch (field.Key)
-            {
-                case "k": if (field.Value?.GetValue<string>() != "forEachInline") throw new FormatException(); break;
-                case "elem": break;
-                case "src": break;
-                case "var": break;
-                case "body": break;
-                case "loopId": break;
-                case "enumerableGetRef": break;
-                case "enumerableGetErasedRef": break;
-                case "currentRef": break;
-                case "currentErasedRef": break;
-                case "moveNextRef": break;
-                case "label": break;
-                case "erasedEnumeration": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirForEach at {source.GetPath()}");
-            }
-        return new BirForEach
-        {
-            Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Src = Field<IBirExpression>(fields, "src", value => ReadBirExpression(value!)),
-            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
-            EnumerableGetRef = Field<BirMemberReference>(fields, "enumerableGetRef", value => ReadBirMemberReference(value!)),
-            EnumerableGetErasedRef = Field<BirMemberReference>(fields, "enumerableGetErasedRef", value => ReadBirMemberReference(value!)),
-            CurrentRef = Field<BirMemberReference>(fields, "currentRef", value => ReadBirMemberReference(value!)),
-            CurrentErasedRef = Field<BirMemberReference>(fields, "currentErasedRef", value => ReadBirMemberReference(value!)),
-            MoveNextRef = Field<BirMemberReference>(fields, "moveNextRef", value => ReadBirMemberReference(value!)),
-            Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
-            ErasedEnumeration = Field<bool>(fields, "erasedEnumeration", value => value!.GetValue<bool>()),
-        };
-    }
-
     internal static BirBoundClrDelegate ReadBirBoundClrDelegate(JsonNode source)
     {
         var fields = source.AsObject();
@@ -6001,7 +5963,6 @@ internal static class BirGraphDom
         "clrPropSet" => ReadBirPropertySet(source),
         "delegateInvoke" => ReadBirDelegateInvoke(source),
         "enumBits" => ReadBirEnumBits(source),
-        "forEachInline" => ReadBirForEach(source),
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(source),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(source),
         "constructorDefinition" => ReadBirConstructorDefinition(source),

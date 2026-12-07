@@ -507,9 +507,6 @@ sealed partial class CirTypeReferences
             case CirEnumValues node:
                 Visit_cirEnumValuesNode(node);
                 break;
-            case CirForEach node:
-                Visit_cirForEachNode(node);
-                break;
             case CirBoundClrDelegate node:
                 Visit_cirBoundClrDelegateNode(node);
                 break;
@@ -1271,19 +1268,6 @@ sealed partial class CirTypeReferences
     void Visit_cirEnumValuesNode(CirEnumValues value)
     {
         VisitType(value.Type);
-    }
-
-    void Visit_cirForEachNode(CirForEach value)
-    {
-        VisitType(value.Elem);
-        Visit_cirExecutable((CirNode)value.Src);
-        foreach (var item0 in value.Body)
-            Visit_cirExecutable((CirNode)item0);
-        Visit_memberRef(value.EnumerableGetRef);
-        Visit_memberRef(value.EnumerableGetErasedRef);
-        Visit_memberRef(value.CurrentRef);
-        Visit_memberRef(value.CurrentErasedRef);
-        Visit_memberRef(value.MoveNextRef);
     }
 
     void Visit_cirBoundClrDelegateNode(CirBoundClrDelegate value)
