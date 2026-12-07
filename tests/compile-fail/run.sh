@@ -91,8 +91,8 @@ if [[ -n "$shared_ref" ]]; then
 	foreign_classpath="$(reference_classpath)"
 fi
 
-base_bir_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
-foreign_bir_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$shared_ref" "$STDLIB_REF_DLL")"
+base_bir_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
+foreign_bir_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$shared_ref" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
 base_emit_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL")"
 foreign_emit_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$shared_ref" "$STDLIB_RT_DLL")"
 base_runtime_refs="$STDLIB_RT_DLL"

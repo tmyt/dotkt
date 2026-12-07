@@ -136,7 +136,7 @@ static partial class ClrMemberResolution
                     .SelectMany(edge => edge.Definition.GetMethods(
                         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                     .Where(method => method.Name == member && IsPublicOrProtected(method) && method.GetGenericArguments().Length == arity
-                        && method.GetParameters().Length == parameters.Length)
+                        && method.GetParameters().Length == parameters.Length && (metadataBuild || refs.IsPhysicalSlotCandidate(method)))
                     .Select(method => {
                         var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, method, edge.Owner)
                             : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, selectedMetadataEdge: edge.Owner);

@@ -2390,12 +2390,31 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             $"Physical declaration identity '{identity}' selects {matches.Length} runtime declarations");
     }
 
+    bool UsesShippedImage(Type declaringDef)
+    {
+        var assembly = declaringDef.Assembly.GetName().Name;
+        return !_metadataBuild && !_runtimeStdlibBuild && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly;
+    }
+
+    // A source-only interface can be present in the reference graph without
+    // contributing a CLR slot. An exact moved member remains eligible even
+    // when its source owner did not ship; a missing row on a shipped owner is
+    // not proof of a source-only candidate.
+    internal bool IsPhysicalSlotCandidate(MethodInfo method)
+    {
+        var owner = method.DeclaringType;
+        if (!UsesShippedImage(owner) || PhysicalTwinOf(method, requireCounterpart: false) != null)
+            return true;
+        if (PhysicalOwnerOf(owner) == null)
+            return false;
+        throw new InvalidOperationException($"Reference method '{owner}.{method}' belongs to a shipped type but has no shipped MethodDef");
+    }
+
     public T PhysicalTwinOf<T>(T member, bool requireCounterpart = true) where T : MemberInfo
     {
         if (_shippedCache.TryGetValue(member, out var cached)) return (T)cached;
         var declaringDef = member.DeclaringType;
-        var assembly = declaringDef.Assembly.GetName().Name;
-        if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly || _metadataBuild || _runtimeStdlibBuild)
+        if (!UsesShippedImage(declaringDef))
             return null; // No separate image, or this is a producer building one of the stdlib images.
         var image = _universe.PhysicalStdlib
             ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' requires the shipped stdlib image");

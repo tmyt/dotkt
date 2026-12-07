@@ -365,7 +365,7 @@ expect_constraint_failure() {
 		|| die "invalid $name generic constraint diagnostic did not state $requirement"
 }
 
-compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
+compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
 
 expect_structural_failure() {
 	local invalid="$1" diagnostic="$2" structural_invalid="$OUT/$1.log"
@@ -535,7 +535,7 @@ grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/conversion-shapes.kt" -no-stdlib \
 	-classpath "$FE_KLIB$KLIB_CP_SEP$OUT/conversion-shapes/ConversionShapes.klib" -d "$OUT/conversion-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/conversion-cir" \
-	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
 	"$OUT/conversion-bir/conversion-shapes.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/conversion-il" ConversionShapesConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \

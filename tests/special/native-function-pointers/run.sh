@@ -16,7 +16,7 @@ need_dotnet_reference_sets
 dotnet build "$ROOT/tests/special/native-function-pointers/reference/NativePointers.csproj" -c Release -v:q --nologo
 reference="$ROOT/tests/special/native-function-pointers/reference/obj/Release/net10.0/ref/NativePointers.dll"
 implementation="$ROOT/tests/special/native-function-pointers/reference/bin/Release/net10.0/NativePointers.dll"
-printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$reference" > "$OUT/resolution.rsp"
+printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$reference" > "$OUT/resolution.rsp"
 dotnet run --project "$ROOT/tests/special/native-function-pointers/resolution/Resolution.csproj" -c Release -- \
     "$reference" "$OUT/resolution.rsp"
 printf '%s\n' "$reference" "$DOTNET_REFPACK_DIR/System.Runtime.dll" "$DOTNET_REFPACK_DIR/System.Collections.dll" "$STDLIB_RT_DLL" > "$OUT/references.rsp"
@@ -25,7 +25,7 @@ separator=:
 [[ "${OS:-}" != Windows_NT ]] || separator=';'
 "$KOTC" "$ROOT/tests/special/native-function-pointers/consumer.kt" -no-stdlib \
     -classpath "$FE_KLIB$separator$OUT/klib/NativePointers.klib$separator$OUT/klib/System.Runtime.klib$separator$OUT/klib/System.Collections.klib" -d "$OUT/bir"
-dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$reference")" \
+dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$reference")" \
     "$OUT/bir/consumer.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/il" NativePointerConsumer \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$reference")" \
@@ -48,7 +48,7 @@ dotnet "$DLL2KLIB_DLL" --out "$OUT/roundtrip-klib" @"$OUT/roundtrip.rsp"
     -classpath "$FE_KLIB$separator$OUT/roundtrip-klib/NativePointers.klib$separator$OUT/roundtrip-klib/System.Runtime.klib$separator$OUT/roundtrip-klib/System.Collections.klib$separator$OUT/roundtrip-klib/NativePointerConsumer.klib" \
     -d "$OUT/roundtrip-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/roundtrip-cir" \
-    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$reference" "$OUT/il/NativePointerConsumer.dll")" \
+    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$reference" "$OUT/il/NativePointerConsumer.dll")" \
     "$OUT/roundtrip-bir/roundtrip.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/roundtrip-il" NativePointerRoundtrip \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$reference" "$OUT/il/NativePointerConsumer.dll")" \

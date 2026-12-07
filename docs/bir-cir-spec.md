@@ -705,8 +705,11 @@ declaration ID in `KotlinDeclarationIdentity`. After selecting a reference decla
 the ID and metadata row kind to select the exact shipped TypeDef, MethodDef, or FieldDef in the runtime
 image. For a member, its shipped row supplies the declaring type, name, and open signature; the selected
 use supplies the type arguments. Neither the reference name nor a compatible signature is a fallback.
-A reference-only Kotlin classifier that has no shipped TypeDef supplies no physical proof. A physical-only
-ID does not introduce an additional Kotlin declaration.
+A reference-only Kotlin classifier that has no shipped TypeDef supplies no physical proof. Its methods
+do not contribute candidates to CLR slot selection unless the runtime image carries their exact IDs
+on relocated MethodDefs. An application binding against the reference stdlib must also supply the
+runtime image when linking those declarations; producing a stdlib image is a separate build mode.
+A physical-only ID does not introduce an additional Kotlin declaration.
 
 A CLR Property signature has no method-generic parameter owner, so a method-generic extension accessor cannot be
 attached to a valid Property row when its receiver or context mentions `!!T`. bir2cir omits that unrepresentable row.

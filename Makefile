@@ -169,7 +169,7 @@ verify-sanity: ## offline IR-sanity gate (semantic invariants over fresh BIR/CIR
 	python3 tests/ir/test-sanity-harness.py
 	bash tests/ir/run-sanity.sh
 
-verify-lowering: bir2cir stdlib-ref ## lowering self-tests (synthetic BIR -> bir2cir -> CIR assertions, for rules the corpus no longer witnesses)
+verify-lowering: bir2cir stdlib-rt ## lowering self-tests (synthetic BIR -> bir2cir -> CIR assertions, for rules the corpus no longer witnesses)
 	bash tests/ir/run-lowering.sh
 
 verify-msbuild: build/msbuild-bin/DotKt.Build.dll ## stateful MSBuild integration (same obj/ across source mutation)
