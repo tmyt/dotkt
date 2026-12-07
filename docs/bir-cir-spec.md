@@ -939,7 +939,8 @@ member would be two members to it. The rules, all validator-enforced:
 Same-emission-unit members are NOT memberRefs: they have no assembly identity yet (their MethodDefs are being
 built by this compilation) and stay on the internal linkage (`localCtorIndex`, `localMethodDefinitionSlot`, or
 the emitted type's own signature table). The presence of a `memberRef` is therefore itself the external-vs-emitted
-discriminator.
+discriminator. An assembly-scoped owner remains external even if this emission unit defines a type with the
+same metadata name. A verifier must not reclassify that reference by name against the local type set.
 
 A `methodDefinition` operand reads the open MethodDef selected by bir2cir as a MethodInfo. Its external
 `memberRef` carries the declaring type's own identity vector; for an emitted declaration, the operand and

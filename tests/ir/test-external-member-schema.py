@@ -79,4 +79,19 @@ relative = dict(class_ref, type=dict(owner, producerRelative=True))
 assert errors(relative, "bir"), "relative scope must remain inside executable carrier bytes"
 assert errors(relative, "cir"), "physical links must state an absolute owner"
 
+namesake = {"t": "fqn", "name": "demo.Probe"}
+scoped_namesake = dict(namesake, assembly="Foreign")
+field_reference = {"kind": "field", "assembly": "Foreign", "declaringType": namesake,
+                   "name": "value", "genericArity": 0, "returnType": {"t": "fqn", "name": "System.Int32"}}
+static_field = {"k": "staticField", "ownerType": scoped_namesake, "name": "value"}
+
+def operand_errors(node):
+    validator = schema.V()
+    validator.walk_member_operands("current.cir.json", node, "$", {namesake["name"]})
+    return validator.viol
+
+assert not operand_errors(dict(static_field, fieldRef=field_reference))
+assert operand_errors(static_field), "a local namesake cannot replace a missing foreign field reference"
+assert not operand_errors(dict(static_field, ownerType=namesake)), "an actual local field needs no MemberRef"
+
 print("external declaration schema: typed member payloads and class literal scopes enforce exact placement and shape")
