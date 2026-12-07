@@ -231,8 +231,8 @@ static partial class ForeignNullableGenericCrossing
                 .Select(impl => impl.MemberRef.OrDefault()).Prepend(method.ClrOverrideRef.OrDefault());
             if (exact.Any(reference => reference != null && ExplicitlyOverrides(reference, selected, refs))) return true;
             if (method.SelectedNativeOverrides is { } overrides && overrides.Any(edge =>
-                edge.Member == selected.Method.Name && MatchingOwner(edge.Owner, selected, refs)
-                && refs.MatchesNativeMethod(selected.Method, edge.Key))) return true;
+                refs.MatchesNativeMethod(selected.Method, edge.Member, edge.Key)
+                && MatchingOwner(edge.Owner, selected, refs))) return true;
         }
         return false;
     }

@@ -830,7 +830,8 @@ sealed partial class CirTypeReferences
     {
         if (value.Owner.HasValue)
             VisitType(value.Owner.Value);
-        VisitType(value.FieldType);
+        if (value.FieldType.HasValue)
+            VisitType(value.FieldType.Value);
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);

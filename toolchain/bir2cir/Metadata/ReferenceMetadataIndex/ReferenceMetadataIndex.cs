@@ -1208,8 +1208,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     readonly Dictionary<MethodInfo, string> _nativeMethodKeys = new();
 
-    internal bool MatchesNativeMethod(MethodInfo method, string key)
+    // The portable key records the owner and signature, not the metadata name.
+    internal bool MatchesNativeMethod(MethodInfo method, string name, string key)
     {
+        if (method.Name != name) return false;
         if (!_nativeMethodKeys.TryGetValue(method, out var actual))
         {
             var reader = _universe.ModuleMetadata(method.Module);
@@ -1873,7 +1875,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
         int methodArity, IReadOnlyList<TypeNode> callSignature,
         out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
-        out MethodInfo selectedDeclaration)
+        out MethodInfo selectedDeclaration, BirMemberReference selectedReference = null,
+        string declarationId = null, string nativeKey = null)
     {
         declaringView = null;
         declarationReturn = null;
@@ -1882,8 +1885,41 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceOwner?.Args is not { Length: > 0 } ownerArgs || sourceName == null
             || callSignature == null) return false;
 
+        if (selectedReference != null)
+        {
+            // The reference already selects the declaration and its owner
+            // application. Walking receiver interfaces would discard the
+            // distinction between e.g. IRead<string> and IRead<int>.
+            if (selectedReference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
+                || ResolvePhysicalMemberOwner(owner, selectedReference.Assembly.OrDefault()) is not { } definition)
+                return false;
+            var matches = definition.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(method => method.Name == selectedReference.Name.Value
+                    && method.GetGenericArguments().Length == selectedReference.GenericArity.Value
+                    && IsSelectedNativeSlotSignature(selectedReference, method)).ToArray();
+            if (matches.Length != 1) return false;
+            selectedDeclaration = matches[0];
+            declaringView = owner with { Assembly = selectedReference.Assembly.Value };
+            declarationReturn = SignatureValueTypes.Of(selectedReference.ReturnType.Value);
+            returnsVoid = selectedDeclaration.ReturnType.FullName == "System.Void";
+            return true;
+        }
+
         var sourceType = ResolveForeignProjectionType(sourceOwner, ownerArgs);
         if (sourceType == null) return false;
+        // Selection and receiver closure are independent. Only an unbound
+        // operation may use its source name/signature to choose a MethodDef.
+        var selectedId = nativeKey == null && declarationId != null
+            ? SelectedReferenceMethod(declarationId) : null;
+        var hasSelection = declarationId != null || nativeKey != null;
+        var isProperty = propertyAccess is "get" or "set";
+        bool MatchesSelection(MethodInfo method)
+        {
+            // For a property the metadata name comes from the selected accessor
+            // of the property row below, not a name synthesized from its spelling.
+            if (nativeKey != null) return MatchesNativeMethod(method, isProperty ? method.Name : sourceName, nativeKey);
+            return selectedId != null && method.Module == selectedId.Module && method.MetadataToken == selectedId.MetadataToken;
+        }
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
         var seenTypes = new HashSet<Type>();
         var frontier = new List<Type> { sourceType };
@@ -1897,7 +1933,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 if (current == null || !seenTypes.Add(current)) continue;
                 try
                 {
-                    var declared = propertyAccess is "get" or "set"
+                    var declared = hasSelection && nativeKey == null
+                        ? current.GetMethods(flags | BindingFlags.DeclaredOnly)
+                        : isProperty
                         ? current.GetProperties(flags | BindingFlags.DeclaredOnly)
                             .Where(property => property.Name == sourceName)
                             .Select(property => propertyAccess == "set"
@@ -1905,10 +1943,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                                 : property.GetGetMethod(nonPublic: false))
                             .Where(method => method != null)
                         : current.GetMethods(flags | BindingFlags.DeclaredOnly)
-                            .Where(method => method.Name == sourceName);
+                            .Where(method => nativeKey != null || method.Name == sourceName);
                     candidates.AddRange(declared.Where(method =>
                         method.GetGenericArguments().Length == methodArity
-                        && method.GetParameters().Length == callSignature.Count));
+                        && method.GetParameters().Length == callSignature.Count
+                        && (!hasSelection || MatchesSelection(method))));
                     if (current.BaseType != null) next.Add(current.BaseType);
                     next.AddRange(current.GetInterfaces());
                 }
@@ -1918,17 +1957,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     // star-member shape as unsupported instead of guessing a namesake.
                 }
             }
-            var exact = candidates.Where(m => m.GetParameters()
-                .Select(p => DeclarationTypeNode(p.ParameterType))
-                .SequenceEqual(callSignature)).ToList();
-            var compatible = exact.Count > 0 ? exact : candidates.Where(m => m.GetParameters()
-                .Select((p, i) => ForeignStarDeclarationDescribesCall(
-                    DeclarationTypeNode(p.ParameterType), callSignature[i], ownerArgs))
-                .All(x => x)).ToList();
-            if (compatible.Count > 1) return false;
-            if (compatible.Count == 1)
+            if (!hasSelection)
             {
-                selected = compatible[0];
+                var exact = candidates.Where(m => m.GetParameters()
+                    .Select(p => DeclarationTypeNode(p.ParameterType))
+                    .SequenceEqual(callSignature)).ToList();
+                candidates = exact.Count > 0 ? exact : candidates.Where(m => m.GetParameters()
+                    .Select((p, i) => ForeignStarDeclarationDescribesCall(
+                        DeclarationTypeNode(p.ParameterType), callSignature[i], ownerArgs))
+                    .All(x => x)).ToList();
+            }
+            if (candidates.Count > 1) return false;
+            if (candidates.Count == 1)
+            {
+                selected = candidates[0];
                 break;
             }
             frontier = next;
@@ -1937,7 +1979,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
         var declaring = selected.DeclaringType;
         if (declaring == null) return false;
-        declaringView = ExactDeclaringView(declaring);
+        declaringView = ExactDeclaringView(declaring, this);
         if (declaring.IsConstructedGenericType) declaring = declaring.GetGenericTypeDefinition();
         // Reflection over a constructed inherited owner substitutes its parameters in the DERIVED owner's frame
         // (`Derived<A,B> : Base<B>` exposes Base.Put(T) as Put(!1)).  The runtime receives the OPEN declaring type,
@@ -2056,19 +2098,32 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     };
 
     // Field-backed CLR properties projected by dll2klib use the same clrPropGet/clrPropSet node as real properties.
-    // Keep field dispatch exact as well: the runtime receives a metadata token, never a source-name lookup.
+    // A selected field and its reached declaring view are distinct facts.
     public bool TryForeignStarField(TypeNode.Fqn sourceOwner, string sourceName,
-        out TypeNode.Fqn openDeclaringType, out TypeNode declaringView, out int metadataToken, out TypeNode declarationType)
+        out MemberRefNode reference, out TypeNode declaringView, out TypeNode declarationType,
+        BirMemberReference selectedReference = null)
     {
-        openDeclaringType = null;
+        reference = null;
         declaringView = null;
-        metadataToken = 0;
         declarationType = null;
         if (sourceOwner?.Args is not { Length: > 0 } ownerArgs || sourceName == null) return false;
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        if (selectedReference != null)
+        {
+            if (selectedReference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
+                || ResolvePhysicalMemberOwner(owner, selectedReference.Assembly.OrDefault()) is not { } definition)
+                return false;
+            var fields = definition.GetFields(flags).Where(field => field.Name == selectedReference.Name.Value
+                && TypeNodeDataEquality.Equal(LinkFieldSignature(field, required: true), selectedReference.ReturnType.Value)).ToArray();
+            if (fields.Length != 1) return false;
+            reference = TypedCirProjection.ProjectMemberReference(selectedReference);
+            declaringView = owner with { Assembly = selectedReference.Assembly.Value };
+            declarationType = SignatureValueTypes.Of(selectedReference.ReturnType.Value);
+            return declarationType != null;
+        }
+
         var sourceType = ResolveForeignProjectionType(sourceOwner, ownerArgs);
         if (sourceType == null) return false;
-
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         var seen = new HashSet<Type>();
         var frontier = new List<Type> { sourceType };
         FieldInfo selected = null;
@@ -2081,7 +2136,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 if (current == null || !seen.Add(current)) continue;
                 try
                 {
-                    matches.AddRange(current.GetFields(flags).Where(f => f.Name == sourceName));
+                    matches.AddRange(current.GetFields(flags).Where(field => field.Name == sourceName));
                     if (current.BaseType != null) next.Add(current.BaseType);
                     next.AddRange(current.GetInterfaces());
                 }
@@ -2093,10 +2148,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (selected == null || selected.DeclaringType == null) return false;
         var declaring = selected.DeclaringType;
-        declaringView = ExactDeclaringView(declaring);
-        if (declaring.IsConstructedGenericType) declaring = declaring.GetGenericTypeDefinition();
-        openDeclaringType = ClrDefinitionType(declaring);
-        metadataToken = selected.MetadataToken;
+        declaringView = ExactDeclaringView(declaring, this);
+        var openDeclaring = ClrMemberReferences.OpenFieldDeclarationOf(selected).DeclaringType;
+        reference = ClrMemberReferences.FieldRefOf(this, null, selected, openDeclaring,
+            openDeclaring.GetGenericArguments().Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         declarationType = DeclarationTypeNode(selected.FieldType, nominalDelegates: true);
         return declarationType != null;
     }
@@ -3863,7 +3918,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         if (ClrMemberResolution.ResolveOwnerType(owner, this) is not { } open) return false;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var selected = open.GetMethods(flags).SingleOrDefault(m => m.Name == member && MatchesNativeMethod(m, key));
+        var selected = open.GetMethods(flags).SingleOrDefault(m => MatchesNativeMethod(m, member, key));
         if (selected == null) return false; // An inherited interface completion is not a MethodDef on the class.
         var declaring = DeclaringReference.Of(selected.DeclaringType);
         if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
@@ -4726,7 +4781,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (key == null) return null;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        return open.GetMethods(flags).Single(m => m.Name == member && m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, key));
+        return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, member, key));
     }
 
     internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
@@ -5333,7 +5388,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var key = MethodImplReferenceKey(_universe.ModuleMetadata(producer.Module),
                 (System.Reflection.Metadata.MemberReferenceHandle)declaration);
             method = declaring.GetMethods(declared).SingleOrDefault(candidate =>
-                candidate.Name == implementation.DeclarationMember && MatchesNativeMethod(candidate, key));
+                MatchesNativeMethod(candidate, implementation.DeclarationMember, key));
         }
         return method ?? throw new InvalidOperationException(
             $"No selected MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");
