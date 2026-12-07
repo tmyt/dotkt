@@ -736,6 +736,8 @@ Control flow: the structured `for*` family and the CFG `label`/`brIf`/`goto` whi
 Every executable CIR `break`, `continue`, `goto`, and `brIf` states a mandatory Boolean `leave` fact.
 Structured loops and their `break`/`continue` edges carry the same exact integer `loopId`; bir2cir consumes
 Kotlin lexical loop labels into this identity, and ilemit binds only its physical continue/break anchors.
+The fixed-step `for` uses an Int32 counter and exits if the next step would overflow that counter.
+Its `continue` edge runs the same guarded increment as a body that completes normally.
 `bir2cir` assigns each destination its exact try-body/catch/finally region path after all physical operand
 normalization; an edge leaving that path uses `leave:true`, and one staying in the same region uses `false`.
 `ilemit` consumes this fact mechanically, including expanding conditional leave into an inverted branch over
@@ -1316,8 +1318,8 @@ the spot through `TypedCallEvalLowering.MaterialiseOwned`, sharing the call-eval
 every operand LEFT of the last suspension-bearing one is forced to a `var`, and so is that operand when the node is
 itself a suspend call — which is what lifts a nested suspension out of a suspending call's own argument list, where the
 state machine would otherwise write the outer resume label and let the inner suspension overwrite it. The last-position
-scan is loop-aware for `forEachInline`: its body is this frame's code and is flattened into this frame's CFG, so a
-suspension there is an operand boundary just like a directly nested call; genuine nested lambda frames stay opaque.
+scan follows the current frame's CFG, including the authored control flow of a suspending `for` body. Genuine nested
+lambda frames stay opaque.
 Operands to the RIGHT are left in their slots, because Kotlin evaluates them after the resume; forcing one would be the very reorder the
 plan prevents. So the plan's `force` input, when present, IS the ordering answer and the two general order rules above
 are skipped — they would only re-derive it, or contradict it.

@@ -162,7 +162,7 @@ static partial class NullableGenericErasure
     static readonly HashSet<string> ArgumentElemKinds = new(StringComparer.Ordinal)
     {
         "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "forArray",
-        "forEachInline", "forIn", "spreadConcat",
+        "forIn", "spreadConcat",
     };
 
     // `Erase` at a DIRECT SLOT — a method return, a parameter, a field, a property, a local, a `ref` referent. The

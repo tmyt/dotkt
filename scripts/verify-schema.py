@@ -40,7 +40,6 @@ TYPE_TAGS = {"fqn", "tv", "star", "projection", "fn", "nullable", "oblivious", "
 # change. `declaringType` is the shape's discriminator (no other document shape has it), which is what
 # catches a parallel member-identity spelling invented under some other key.
 MEMBER_REF_KEYS = {"memberRef", "baseCtorRef", "clrOverrideRef", "ctorRef", "addRef", "addRangeRef", "toArrayRef",
-                    "enumerableGetRef", "enumerableGetErasedRef", "currentRef", "currentErasedRef", "moveNextRef",
                     "combineRef", "removeRef", "compareExchangeRef", "hasValueRef", "valueRef", "invokeRef", "delegateCtorRef",
                     "fieldRef", "attributeCtorRef", "fromHandleRef"}
 
@@ -55,11 +54,6 @@ MEMBER_REF_KIND_BY_CARRIER = {
     "addRef": {"method"},
     "addRangeRef": {"method"},
     "toArrayRef": {"method"},
-    "enumerableGetRef": {"method"},
-    "enumerableGetErasedRef": {"method"},
-    "currentRef": {"method", "propertyAccessor"},
-    "currentErasedRef": {"method", "propertyAccessor"},
-    "moveNextRef": {"method"},
     "combineRef": {"method"},
     "removeRef": {"method"},
     "compareExchangeRef": {"method"},
@@ -76,9 +70,6 @@ MEMBER_REF_KIND_BY_CARRIER = {
 COLLECTION_TEMPLATE_REFS = {
     # A spread argument accumulates into a list and hands over its array: four members, same rule.
     "spreadConcat": ("ctorRef", "addRef", "addRangeRef", "toArrayRef"),
-    # An inlined `for` walks the enumerator protocol; both arms are named because which one the emitter can
-    # speak is a Reflection.Emit fact, not a choice about which member is meant.
-    "forEachInline": ("enumerableGetRef", "enumerableGetErasedRef", "currentRef", "currentErasedRef", "moveNextRef"),
 }
 
 # Other operation-local roles whose consumer emits an external operand. These live on the operation rather than
@@ -330,7 +321,7 @@ KINDS = {
     "nullableWrap", "nullableValue", "nullableHasValue", "nullableNull",
     "localFun", "block", "valueBlock", "sourcePoint", "exprStmt", "return", "returnExpr", "throw", "throwExpr",
     "if", "cond2", "while", "label", "goto", "brIf", "break", "continue",
-    "for", "forRange", "forArray", "forEachInline", "forIn", "repeatInline", "callInline", "inlineLambda", "try",
+    "for", "forRange", "forArray", "forIn", "callInline", "inlineLambda", "try",
     # field-write family — the setField/setFieldExpr/staticFieldSet merge (§2.5) is "[finalize in impl]", so all
     # three remain LIVE kinds until that lands.
     "setFieldExpr", "staticFieldSet",
@@ -1184,7 +1175,7 @@ class V:
                 self.err(f, path, "leave must be a Boolean CIR-only physical control-transfer fact")
             if f.endswith(".cir.json") and o.get("k") in ("break", "continue", "goto", "brIf") and "leave" not in o:
                 self.err(f, path, "CIR control transfer must state its physical leave fact")
-            loop_kinds = ("for", "forArray", "forRange", "forEachInline", "repeatInline", "while", "dowhile", "break", "continue")
+            loop_kinds = ("for", "forArray", "forRange", "while", "dowhile", "break", "continue")
             if "loopId" in o and (f.endswith(".bir.json") or o.get("k") not in loop_kinds
                                   or not isinstance(o["loopId"], int) or isinstance(o["loopId"], bool)):
                 self.err(f, path, "loopId must be an integer CIR-only physical loop identity")
