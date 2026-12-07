@@ -96,21 +96,8 @@ static partial class UncheckedGenericCastReturnErasure
         return logicalReturn != null;
     }
 
-    static TypeNode Substitute(TypeNode type, TypeNode[] ownerArgs, TypeNode[] methodArgs) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when tv.I < ownerArgs.Length => ownerArgs[tv.I],
-        TypeNode.Tv { Scope: "method" } tv when tv.I < methodArgs.Length => methodArgs[tv.I],
-        TypeNode.Fqn { Args: { } args } f =>
-            f with { Args = args.Select(a => Substitute(a, ownerArgs, methodArgs)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(Substitute(n.Of, ownerArgs, methodArgs)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(Substitute(o.Of, ownerArgs, methodArgs)),
-        TypeNode.Array a => new TypeNode.Array(Substitute(a.Elem, ownerArgs, methodArgs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(Substitute(b.Of, ownerArgs, methodArgs)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, Substitute(fn.Ret, ownerArgs, methodArgs),
-            fn.Params.Select(p => Substitute(p, ownerArgs, methodArgs)).ToArray(),
-            fn.Recv == null ? null : Substitute(fn.Recv, ownerArgs, methodArgs)),
-        _ => type,
-    };
+    static TypeNode Substitute(TypeNode type, TypeNode[] ownerArgs, TypeNode[] methodArgs) =>
+        TypedExecutableFrames.SubstituteType(type, methodArgs, methodArgs.Length, ownerArgs, typeScope: true);
 
     static T ReturnedValue<T>(string statementKind, T value, Func<T, string> kind, Func<T, TypeNode> type,
         Func<T, T> castOperand, Func<T, T> blockResult) where T : class

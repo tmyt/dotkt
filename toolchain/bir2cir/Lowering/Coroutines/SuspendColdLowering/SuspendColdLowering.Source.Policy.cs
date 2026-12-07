@@ -6,7 +6,6 @@ static partial class SuspendColdLowering
 {
     internal static bool IsSourceOtherFrame(BirGraphValue node) =>
         node is BirNewClosure or BirNewDelegate or BirInlineLambda or BirNewSuspendLambda;
-    internal static bool IsSourceInlineLoop(BirGraphValue node) => node is BirForEach or BirRepeat;
 
     internal static bool TrySourceSuspension(BirGraphValue node, out string callee)
     {
@@ -25,24 +24,20 @@ static partial class SuspendColdLowering
         return selected.Item1;
     }
 
-    internal static bool HasOwnSuspensionSource(BirGraphValue node) => SourceSuspensionIn(node, false, false);
-    internal static bool HasLoopBorneSuspensionSource(BirGraphValue node) => SourceSuspensionIn(node, true, false);
-    internal static bool HasSuspensionSource(BirGraphValue node) => SourceSuspensionIn(node, true, true);
+    internal static bool HasOwnSuspensionSource(BirGraphValue node) => SourceSuspensionIn(node, false);
+    internal static bool HasSuspensionSource(BirGraphValue node) => SourceSuspensionIn(node, true);
     internal static bool HasOwnSuspensionSource(IEnumerable<IBirStatement> statements) =>
         statements.Any(statement => HasOwnSuspensionSource((BirGraphValue)statement));
-    internal static bool HasLoopBorneSuspensionSource(IEnumerable<IBirStatement> statements) =>
-        statements.Any(statement => HasLoopBorneSuspensionSource((BirGraphValue)statement));
     internal static bool HasSuspensionSource(IEnumerable<IBirStatement> statements) =>
         statements.Any(statement => HasSuspensionSource((BirGraphValue)statement));
 
-    static bool SourceSuspensionIn(BirGraphValue node, bool inlineForEach, bool otherFrames)
+    static bool SourceSuspensionIn(BirGraphValue node, bool otherFrames)
     {
         if (node == null || node is IBirExecutablePayload) return false;
-        if (!otherFrames && (IsSourceOtherFrame(node) || IsSourceInlineLoop(node)
-            && !(inlineForEach && node is BirForEach))) return false;
+        if (!otherFrames && IsSourceOtherFrame(node)) return false;
         if (TrySourceSuspension(node, out _)) return true;
         var found = false;
-        node.VisitChildren(child => { if (!found) found = SourceSuspensionIn(child, inlineForEach, otherFrames); });
+        node.VisitChildren(child => { if (!found) found = SourceSuspensionIn(child, otherFrames); });
         return found;
     }
 
@@ -84,12 +79,11 @@ static partial class SuspendColdLowering
         if (node is BirNewClosure or BirNewDelegate && !HasSuspensionSource(node)) return null;
         if (node is BirForRange range && HasOwnSuspensionSource(range.Body.OrEmpty()))
             return "suspension buried in an unsupported 'forRange' loop position";
-        if ((IsSourceOtherFrame(node) || IsSourceInlineLoop(node))
-            && !(node is BirForEach loop && HasOwnSuspensionSource(loop.Body.OrEmpty())))
+        if (IsSourceOtherFrame(node))
             return $"suspension buried in an unsupported '{((BirGraphNode)node).Tag}' lambda/closure position";
         if (node is BirTry attempt)
         {
-            var bodySuspends = HasLoopBorneSuspensionSource(attempt.Body.OrEmpty());
+            var bodySuspends = HasOwnSuspensionSource(attempt.Body.OrEmpty());
             if (SuspensionRefusalReasonSource(attempt.Body.OrEmpty(), inHandler,
                 bodySuspends ? tryDepth + 1 : tryDepth) is { } bodyReason) return bodyReason;
             foreach (var handler in attempt.Catches.OrEmpty())

@@ -281,14 +281,6 @@ static partial class NullableTvErasureCallRealign
                 array.Init = SourceUseEdge(array.Init, context, out _);
                 type = array.Elem.HasValue ? new TypeNode.Array(array.Elem.Value) : null; return node;
             }
-            case BirForEach loop:
-            {
-                loop.Src = SourceUseEdge(loop.Src, context, out _);
-                // The iteration owner selected erasure and element narrowing
-                // together. Do not rederive elem from the flowed source here.
-                if (loop.Var.HasValue && loop.Elem.HasValue) context.Env[loop.Var.Value] = loop.Elem.Value;
-                SourceUseStatements(loop.Body.OrEmpty(), context); return node;
-            }
             case BirForArray loop:
             {
                 loop.Array = SourceUseEdge(loop.Array, context, out var array);

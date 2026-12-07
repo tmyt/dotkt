@@ -118,6 +118,15 @@ static partial class ClrMemberResolution
             ResolveLocalDelegateTargetsSource([first, second, externalRoot], references);
             Need(externalRoot.StructurallyEquals(beforeExternal),
                 "a referenced or producer-relative target entered the local declaration inventory");
+
+            var pointer = new TypeNode.FnPtr(0, 0, 1, ownerVariable, [methodVariable]);
+            var pointerParameter = pointer with { Ret = methodVariable, Params = [integer] };
+            var candidates = new LocalDelegateCandidate[] { new(0, "take", "pointer", 1, [pointer], [pointer]) };
+            Need(SelectLocalDelegateTargets(candidates, "take", null, [pointerParameter],
+                [methodVariable], [integer], functionSignature: false, closure: false).Length == 1,
+                "the selected owner's caller-relative method variable was rebound to the callee method");
+            Need(TypeNodeDataEquality.Equal(PhysicalReferencedDelegateSlot(pointer, [methodVariable], [integer]), pointerParameter),
+                "a referenced delegate's selected open slot did not retain the caller frame");
             Console.WriteLine("[source local delegate targets] IDs, exact frames, function identity, slots and clock: OK");
         }
     }

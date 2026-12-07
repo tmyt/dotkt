@@ -67,7 +67,7 @@ static partial class CovariantInterfaceReturnBridge
             Ensure(parent);
             if (providers.TryGetValue(parent.Name, out var provider)) return provider with { Owner = application };
             return parent.Declaration.Base.OrDefault() is TypeNode.Fqn next
-                ? Parent((TypeNode.Fqn)SubstOwnerTvs(next, application.Args ?? []), out referencedBase) : null;
+                ? Parent((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(next, application.Args ?? []), out referencedBase) : null;
         }
 
         void Ensure(SourceDefinition owner)

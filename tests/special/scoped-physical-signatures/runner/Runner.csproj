@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="ScopeLeft" HintPath="$(ScopeProbeDirectory)/ScopeLeft.dll" Aliases="Left" />
+    <Reference Include="ScopeRight" HintPath="$(ScopeProbeDirectory)/ScopeRight.dll" Aliases="Right" />
+    <Reference Include="ScopeProbe" HintPath="$(ScopeProbeDirectory)/ScopeProbe.dll" />
+    <Reference Include="DotKt.Stdlib" HintPath="$(ScopeProbeDirectory)/DotKt.Stdlib.dll" />
+  </ItemGroup>
+</Project>

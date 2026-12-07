@@ -6,10 +6,14 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 - Keep selected delegate targets and their physical signatures when another assembly defines a namesake (#2299).
+- Use the selected receiver and the actual Kotlin annotation to determine a suspend lambda's state machine base (#2324).
+- Execute the selected Stdlib precondition and byte-array conversion bodies, preserving lazy messages and copy semantics (#2366).
+- Preserve the selected iterator and progression factory in Kotlin `for` loops (#2354).
 - Use the selected CLR cursor for structural iteration, even when the receiver exposes a different CLR enumeration interface (#2351).
 - Project Kotlin iteration from the actual CLR protocol, not from same-named library interfaces (#2349).
 - Preserve the selected CLR result type and the declaring type's generic arguments for native storage and method calls (#2348).
 - Keep selected CLR generic signatures unchanged when a referenced Kotlin assembly declares a namesake (#2337).
+- Preserve selected types and CLR signature shapes when closing generic slots and member results (#2270, #2277).
 - Keep projected CLR interface arguments independent of same-named Kotlin types in other assemblies (#2333).
 - Keep physical CLR type proofs scoped to the selected declaration when another reference defines a same-named type (#2327).
 - Lower nested lambdas using the generic instance owner where their generated methods are declared (#2316).
@@ -24,6 +28,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
 - Imported CLR annotations accept Kotlin class literals in fixed and named `System.Type` operands, including typed marshalling metadata (#2198).
 - Preserve the selected CLR type when another referenced assembly defines an inaccessible namesake (#2243).
+- Keep a Kotlin class distinct from its source file's generated facade when their names coincide (#2319).
 - Keep field references from binding to a same-named local type in place of the selected external owner (#2265).
 - Preserve context function types on `@ClrField` declarations across DLLs (#2214).
 - Preserve whitespace in CLR type names when calling companions across DLLs (#2237).

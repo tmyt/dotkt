@@ -486,13 +486,11 @@ This is the single most surprising deviation, so it gets the most detail.
 - Pitfall (verified, do NOT do this): marking a body-less external function `inline` *without* carrying the body lets
   the frontend accept a non-local return but leaves nothing to splice → `InvalidProgramException` at runtime (worse
   than the clean compile error). `inline` restoration and the carried body are a package deal.
-- **`repeat(n) { … }` honors a non-local `return`** (#75). For a literal-lambda `repeat`, kotc splices the lambda body
-  UN-CLOSURED into a `callInline` BIR node (carried in the caller's scope); `bir2cir`'s `InlineSplice` pass wraps that
-  body in the counted loop (`repeatInline`) with the body SPLICED, not delegate-invoked. `n` is evaluated once, the index
-  runs `0..n-1`, a non-local `return` inside `repeat { … return … }` returns from the enclosing function, and a
-  `return@repeat` acts as `continue`. (A non-literal action — e.g. `repeat(n, ::fn)` — still falls through to the
-  delegate loop `RepeatInlineLowering`, which does not honor a non-local return; but Kotlin only permits a non-literal
-  argument for a `noinline` param, and `repeat`'s action is not `noinline`, so this shape is a callable reference only.)
+- **`repeat(n) { … }` honors a non-local `return`** (#75). For a literal-lambda `repeat`, kotc records the lambda body
+  in a `callInline` BIR node; bir2cir splices the selected Kotlin implementation together with that body. `n` is
+  evaluated once, the index runs `0..n-1`, a non-local `return` inside `repeat { … return … }` returns from the enclosing function, and a
+  `return@repeat` acts as `continue`. A callable-reference action such as `repeat(n, ::fn)` invokes the selected
+  Kotlin stdlib declaration through the normal call path.
   - Protected-region exits, including `return@repeat`, are resolved by bir2cir after splicing. An exit runs
     exactly the finally cleanups it crosses; a loop wholly inside a try/catch/finally stays in that region.
     Cleanup may replace the pending transfer or exception with its own loop exit, including across a suspension.
@@ -1739,7 +1737,7 @@ runtime.
 | `suspend` (a `suspend fun`) | Suspend flag and logical result in `[KotlinMemberMetadata]` |
 | source function overload priority | The low-priority flag in `[KotlinMemberMetadata]` preserves `@kotlin.internal.LowPriorityInOverloadResolution`; DLL import restores the standard Kotlin function annotation, so source and imported calls use the same frontend priority rule. |
 | a `suspend (…) -> T` **function TYPE** (parameter / return / property / field) | The suspend-function role in `[KotlinSlotMetadata]` carries the structured pre-erasure `fn` node because the CLR slot itself erases to `object`. bir2cir records it, ilemit stamps it, dll2klib reads it, and kotc restores `kotlin.coroutines.SuspendFunctionN`. All four positions are covered by the roundtrip NUnit suite. |
-| top-level functions | The file-facade role in `[KotlinTypeMetadata]` on the `<File>Kt` facade restores its package-level functions. `[KotlinDeclarationIdentity]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Its optional `signatureAllocation: true` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
+| top-level functions | The file-facade role in `[KotlinTypeMetadata]` restores its package-level functions. The CLR facade is normally named `<File>Kt`. When that name belongs to a Kotlin classifier in the same assembly, the facade uses `<File>Kt_DotKtFile`, appending `_` until the name is free. This does not change Kotlin source names. `[KotlinDeclarationIdentity]` links each restored declaration to its exact physical MethodDef, including same-name overloads in different file facades and Kotlin signatures that share one erased CLR signature. Its optional `signatureAllocation: true` records the declaration-signature allocator's physical obligation independently of function-signature modifiers; reference and minimal runtime carriers retain it. |
 | a Kotlin `companion object` | `kotc` preserves its semantic declaration; `bir2cir` creates a singleton carrier with source owner/name/visibility in `KotlinTypeMetadata` and links it using the physical owner's `KotlinCompanionInstance` attribute. `dll2klib` validates the exact link and writes the standard KLIB `companion_object_name` and nested-class link; no CLR suffix/name heuristic is used. |
 | `inline` (with a lambda) | `[KotlinInline("bir-msgpack/1", bytes)]` (only for cross-module non-local return; see §3) |
 | a **context parameter** (`context(s: S) fun f()`) | The context-parameter role in `[KotlinSlotMetadata]` on the emitted positional parameter. The parameter is physically ordinary (§5i), so without it the consumer would restore a plain leading value parameter and `with(s) { f() }` would stop resolving. Covers functions and property accessors, top-level and member. |
@@ -2034,7 +2032,6 @@ continuation genuinely IS `Continuation<Any>`, a resume result genuinely IS `Res
 | `EmitSuspensionPoint` resume slot; `IsUnitTn(retTok) -> AnyTn` | LEGITIMATE-ABI | The cold entry's physical result slot is `Any?`. Successful Unit completion carries the Kotlin `Unit` singleton, not null; the object-valued slot preserves that value across direct completion and resumption. |
 | `EmitSuspendCoroutineCall` result slot | LEGITIMATE-ABI | `suspendCoroutineUninterceptedOrReturn`'s block yields `Any?` by contract (its value may be `COROUTINE_SUSPENDED`). |
 | `Continuation<Any>` / `Result<Any?>` / the cold `resumeWith` and `create` signatures | LEGITIMATE-ABI | The published cold-core ABI (§ the coroutine design). Substituting the Kotlin `T` there would be the bug. |
-| `SuspendColdLowering.Normalize` `forEachInline` element | LEGITIMATE-ABI | The lowering deliberately takes the NON-GENERIC `IEnumerable`/`IEnumerator` path, whose `get_Current` returns `object`, so with no `elem` the cast target genuinely IS `object`. |
 | `SuspendColdLowering.Normalize` catch `excType` | LEGITIMATE-ABI | A catch with no declared exception type catches everything; exceptions are reference types, so the widest reference type is the correct filter. |
 | `FaithfulHintRecognition` missing `argTypes` entry | LEGITIMATE | A CLASSIFIER's "not a bare primitive / not a collection" posture. It types no slot, so it cannot box anything. |
 | `FunGen`'s cold `create`/`resumeWith` param types (2 sites); `SuspendLambdaLowering.ReadNameTypes`; `FBoundStarProjectionErasure` bridge params | RETIRED | Surveyed **0 of 10980** stdlib parameter declarations lack `type`. The consumers now share mandatory-type checks and refuse a producer drop; synthetic suspend-lambda and star-bridge documents witness the boundary. |
@@ -2836,12 +2833,10 @@ Consequences:
   Its public instance members and inherited statics are available too: for example `xs.Length`, `xs.Clone()`
   and `CharArray.Clear(xs, 0, xs.size)`. As for other inherited members, they take precedence over same-named
   extensions; a user-defined `IntArray.Length` extension, if present, is shadowed by the native member.
-- **Escape hatch for signed-byte consumers:** `UByteArray.toByteArray()` and `ByteArray.toUByteArray()` reinterpret
-  between the two. On the CLR `System.Byte[]` and `System.SByte[]` share identical storage and are freely
-  interchangeable at runtime (ECMA reduced-type array compatibility), so these lower to a **reinterpret cast — a VIEW,
-  not a defensive copy** (a deliberate `discard-jvmisms` deviation: the JVM's `copyOf()` is defensively copying the same
-  8-bit storage; on the CLR the two arrays are already the same bytes). Mutations through one view are visible through
-  the other. The scalar `UByte.toByte()` / `Byte.toUByte()` remain bit-reinterprets of a single 8-bit value as before.
+- **Signed and unsigned byte arrays:** `UByteArray.toByteArray()` and `ByteArray.toUByteArray()` copy the underlying
+  bytes with the opposite signed interpretation. `asByteArray()` and `asUByteArray()` share storage instead, so
+  mutations through either view are visible to the other. Scalar `UByte.toByte()` and `Byte.toUByte()` reinterpret
+  a single 8-bit value.
 
 ## 9c-bis. Nullable carrier arguments and explicit representation frames
 
@@ -3331,7 +3326,7 @@ Current deliberate limits are:
 - A value-type `x?.suspendFoo()` across a suspension is no longer boxed: the conditional's slot is typed from its live branch, and a slot the backend cannot type is a compile-time refusal rather than a `kotlin.Any` box. §7b.
 - A `fun f(): Nothing` returns `object` on the CLR, and a call to one in a value position is emitted as `throw f()` — nothing is merged, so `val r: String = if (c) x else f()` carries no cast and no ill-typed join. §7c.
 - An auto-property's backing field is named `<Name>k__BackingField` (C# convention, `[CompilerGenerated]`), not `Name` — so reflection never sees a property and a field under one name. §5h.
-- `System.Byte` is UNSIGNED → maps to `UByte` (and `byte[]` → `UByteArray`, a native `System.Byte[]`); `kotlin.Byte` is signed = `System.SByte`. `UByteArray.toByteArray()` is a reinterpret VIEW, not a copy. §9b.
+- `System.Byte` is UNSIGNED → maps to `UByte` (and `byte[]` → `UByteArray`, a native `System.Byte[]`); `kotlin.Byte` is signed = `System.SByte`. `toByteArray()` copies; `asByteArray()` shares storage. §9b.
 - `import System.Text.StringBuilder` and `kotlin.text.StringBuilder` are two distinct typed views of one CLR type; mixing them is a type error (cast to cross). §8b.
 - A projected .NET class's statics remain direct static declarations (`Application.Start(...)`); no synthetic
   `.Companion` type or value is created. §8c.

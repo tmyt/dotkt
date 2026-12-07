@@ -2,16 +2,17 @@
 # Regression gate for #223. The caller has just completed one successful pack, so every baked artifact and
 # sidecar must be current. Prove both halves of the contract:
 #   1. the content fingerprint ignores metadata-only touches but changes for real content/path changes;
-#   2. a second unchanged standalone pack does not rebuild the frontend KLIB or either stdlib DLL;
+#   2. preparing unchanged standalone pack inputs does not rebuild the frontend KLIB or either stdlib DLL;
 #   3. Make's prerequisite path and standalone pack share the same stamp-aware builders.
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT_NAME=pack-idempotency
+export DOTKT_BUILD_CONFIGURATION="${DOTKT_BUILD_CONFIGURATION:-Release}"
 source "$ROOT/scripts/lib.sh"
 
 usage() {
 	cat <<EOF
 usage: $SCRIPT_NAME
-Checks content-fingerprint semantics and runs a second unchanged pack, which must reuse all baked stdlib artifacts.
+Checks content-fingerprint semantics and rechecks pack inputs without reassembling NuGet packages.
 EOF
 }
 while (( $# )); do
@@ -52,8 +53,8 @@ if _stamp_fresh "$artifact" "$fp_changed"; then
 	die "stale artifact content stamp was accepted"
 fi
 
-# Integration signal: the first pack (the caller) wrote fresh sidecars. A second pack may rebuild/re-copy the
-# tools and reassemble nupkgs, but must not invoke any of the three expensive baked-artifact builders.
+# Integration signal: the caller's pack wrote fresh sidecars. Preparing the same inputs again must not invoke
+# any of the three expensive baked-artifact builders. No assertion requires a second set of nupkgs.
 artifacts=("$FE_KLIB" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")
 declare -a stamp_times=()
 for a in "${artifacts[@]}"; do
@@ -79,47 +80,47 @@ mapfile -t shipped_klib_entries < <(unzip -Z1 "${toolchain_packages[0]}" | grep 
 [[ ${#shipped_klib_entries[@]} -eq 1 && "${shipped_klib_entries[0]}" == 'tools/kotlin-stdlib-clr-frontend.klib' ]] ||
 	die "DotKt.Toolchain must ship the frontend stdlib as one packed KLIB (found: ${shipped_klib_entries[*]:-none})"
 
-log="$work/second-pack.log"
-if ! bash "$ROOT/scripts/pack-nuget.sh" >"$log" 2>&1; then
+log="$work/prepare-pack.log"
+if ! bash "$ROOT/scripts/pack-nuget.sh" --prepare-only >"$log" 2>&1; then
 	tail -80 "$log" >&2
-	die "second unchanged pack failed"
+	die "preparing unchanged pack inputs failed"
 fi
 
 if grep -E 'building CLR frontend stdlib klib|building stdlib (REFERENCE|RUNTIME) dll' "$log" >&2; then
-	die "second unchanged pack rebuilt a fingerprinted stdlib artifact"
+	die "preparing unchanged pack inputs rebuilt a fingerprinted stdlib artifact"
 fi
 
 for i in "${!artifacts[@]}"; do
 	a="${artifacts[$i]}"
 	after="$(stat -c '%y' "$a.toolstamp")"
 	[[ "$after" == "${stamp_times[$i]}" ]] ||
-		die "second unchanged pack rewrote $a.toolstamp"
+		die "preparing unchanged pack inputs rewrote $a.toolstamp"
 done
 
 # Exercise Make's stale-target recipes without changing any content. Before #223's fresh-Make follow-up those
 # recipes invoked build-stdlib-*.sh directly (which deleted/no longer wrote the sidecars), then pack-nuget rebuilt
 # the same three artifacts again. The unified recipes call need_* instead: the metadata-only touch is accepted by
-# the content stamp, Make touches each target current, and the nested standalone pack also reuses it.
+# the content stamp both here and during the real pack above.
 touch "$ROOT/scripts/lib.sh"
 for i in "${!artifacts[@]}"; do
 	stamp_times[$i]="$(stat -c '%y' "${artifacts[$i]}.toolstamp")"
 done
 
-make_log="$work/make-pack.log"
-if ! make -C "$ROOT" pack >"$make_log" 2>&1; then
+make_log="$work/make-stdlib.log"
+if ! make -C "$ROOT" toolchain stdlib >"$make_log" 2>&1; then
 	tail -80 "$make_log" >&2
-	die "Make pack path failed after metadata-only dependency touch"
+	die "Make pack prerequisites failed after metadata-only dependency touch"
 fi
 
 if grep -E 'building CLR frontend stdlib klib|building stdlib (REFERENCE|RUNTIME) dll|^bash scripts/build-stdlib-(klib|ref|rt)\.sh' "$make_log" >&2; then
-	die "Make pack path rebuilt a content-stable stdlib artifact"
+	die "Make pack prerequisites rebuilt a content-stable stdlib artifact"
 fi
 
 for i in "${!artifacts[@]}"; do
 	a="${artifacts[$i]}"
 	after="$(stat -c '%y' "$a.toolstamp")"
 	[[ "$after" == "${stamp_times[$i]}" ]] ||
-		die "Make pack path rewrote $a.toolstamp after a metadata-only dependency touch"
+		die "Make pack prerequisites rewrote $a.toolstamp after a metadata-only dependency touch"
 done
 
 info "PASS: content changes invalidate stamps; standalone and Make pack paths reuse content-stable artifacts"

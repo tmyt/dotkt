@@ -22,11 +22,11 @@ static partial class ClrMemberResolution
                 || candidate.Arity != methodArguments.Length || candidate.Parameters == null
                 || candidate.Parameters.Length != wanted.Length || candidate.Parameters.Any(type => type == null)) continue;
             var selection = functionSignature ? candidate.FunctionParameters : candidate.Parameters;
-            var closed = selection.Select(type => PhysicalValueCoercion.Close(type, ownerArguments, methodArguments)).ToArray();
             // An exact identity (or the physical closure's unique invoke) is
             // already selected. Its current physical signature may have moved.
             if (identity != null || closure || LocalDelegateKeys(selection).SequenceEqual(LocalDelegateKeys(wanted))
-                || LocalDelegateKeys(closed).SequenceEqual(LocalDelegateKeys(wanted)))
+                || LocalDelegateKeys(selection.Select(type => CloseDelegateArgumentSlot(type, ownerArguments, methodArguments)))
+                    .SequenceEqual(LocalDelegateKeys(wanted)))
                 matches.Add(new(candidate.Index, candidate.Parameters));
         }
         return matches.ToArray();

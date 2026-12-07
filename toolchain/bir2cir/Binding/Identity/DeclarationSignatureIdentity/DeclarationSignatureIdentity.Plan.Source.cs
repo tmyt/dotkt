@@ -56,11 +56,11 @@ static partial class DeclarationSignatureIdentity
             || method.Identity?.EndsWith("|cold", StringComparison.Ordinal) == true
                 && sourceMethods.TryGetValue(method.Identity[..^5], out var source) && Authored(source);
         var result = new Dictionary<string, TypeNode[]>(StringComparer.Ordinal);
-        static string PhysicalParameters(TypeNode[] parameters) => string.Join(";",
-            parameters.Select(DeclarationIdentityBinding.PhysicalTypeSignature));
+        string PhysicalParameters(TypeNode[] parameters) => string.Join(";",
+            parameters.Select(parameter => DeclarationIdentityBinding.PhysicalTypeSignature(parameter, refs)));
         foreach (var group in methods.GroupBy(item => (item.Owner, item.Name,
                      Signature: DeclarationIdentityBinding.PhysicalSignature(item.Arity,
-                         item.Parameters.Select(parameter => parameter.Type), item.Return))))
+                         item.Parameters.Select(parameter => parameter.Type), item.Return, refs))))
         {
             var candidates = group.ToArray();
             if (candidates.Length < 2 || candidates.Any(item => !Eligible(item))) continue;
