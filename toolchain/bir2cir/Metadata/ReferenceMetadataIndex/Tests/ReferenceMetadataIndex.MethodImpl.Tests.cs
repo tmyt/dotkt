@@ -14,34 +14,66 @@ sealed partial class ReferenceMetadataIndex
         const string simpleContract = "MethodImplScope.ISimple";
         const string bound = "MethodImplScope.IBound";
         const string first = "MethodImplScopeA", second = "MethodImplScopeB";
+        const string shadow = "MethodImplScopeShadow";
+        const MethodAttributes slot = MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot;
         var directory = Directory.CreateTempSubdirectory("dotkt-methodimpl-scope-");
         try
         {
-            var a = Emit(first, "First");
-            var b = Emit(second, "Second");
+            var foreign = new PersistedAssemblyBuilder(new AssemblyName(shadow), typeof(object).Assembly);
+            var foreignFace = foreign.DefineDynamicModule(shadow).DefineType(contract + "`1",
+                TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+            foreignFace.DefineGenericParameters("T");
+            MethodBuilder ForeignSlot(string name)
+            {
+                var method = foreignFace.DefineMethod(name, slot, typeof(int), Type.EmptyTypes);
+                method.DefineGenericParameters("U");
+                return method;
+            }
+            var shadowFirst = ForeignSlot("First");
+            var shadowSecond = ForeignSlot("Second");
+            var foreignDefinition = foreignFace.CreateType();
+            var shadowPath = Path.Combine(directory.FullName, shadow + ".dll");
+            foreign.Save(shadowPath);
+            var a = Emit(first, "First", foreignDefinition, shadowFirst);
+            var b = Emit(second, "Second", foreignDefinition, shadowSecond);
             foreach (var order in new[] { new[] { a, b }, new[] { b, a } })
             {
-                using var index = Build([typeof(object).Assembly.Location, .. order]);
-                var left = Verify(first, "First", "Second");
-                var right = Verify(second, "Second", "First");
-                if (left.MetadataToken != right.MetadataToken || left.DeclaringReference.ModuleVersionId == right.DeclaringReference.ModuleVersionId)
+                using var index = Build([typeof(object).Assembly.Location, shadowPath, .. order]);
+                var left = Verify(first, "First");
+                var right = Verify(second, "Second");
+                if (left.MetadataToken != right.MetadataToken || left.Module.ModuleVersionId == right.Module.ModuleVersionId)
                     throw new InvalidOperationException("MethodImpl test requires different modules with equal body tokens");
                 VerifyClosedCollision(first);
                 VerifyClosedCollision(second);
 
-                MemberBinding Verify(string scope, string member, string wrong)
+                MethodInfo Verify(string scope, string member)
                 {
                     var owner = new TypeNode.Fqn(bodyOwner) { Assembly = scope };
-                    var selected = index.ValueSlotBridge(owner, contract, member);
-                    if (selected?.DeclaringReference?.AssemblyName != scope || index.ValueSlotBridge(owner, contract, wrong) != null)
+                    var argument = new TypeNode.Array(new TypeNode.Fqn("MethodImplScope.Argument") { Assembly = scope }, 2, false);
+                    MetadataMethodSlot Target(string assembly)
+                    {
+                        var face = index.ResolveRefTypeIn(contract + "`1", assembly);
+                        var declaration = face.GetMethods().Single(method => method.Name == member && method.ReturnType.FullName == "System.Int32");
+                        return new(index.MetadataInterfaceRoot(face, [argument]), declaration);
+                    }
+                    var selected = index.DeclaredValueSlotBody(owner, Target(scope))?.Method;
+                    var alternate = index.DeclaredValueSlotBody(owner, Target(shadow))?.Method;
+                    if (selected?.Name != "Bridge" || selected.Module.Assembly.GetName().Name != scope || alternate?.Name != "ShadowBridge")
                         throw new InvalidOperationException("MethodImpl lookup borrowed another module's body");
-                    var row = index.MethodImplRows(selected).Single();
+                    var reference = ClrMemberReferences.MemberRefOf(index, null, selected, "method", selected.DeclaringType,
+                        owner.Args, exactSignature: true);
+                    if (reference.Assembly != scope || reference.ReturnType is not TypeNode.Fqn { Name: "System.Int32" }
+                        || reference.ParameterTypes.Length != 0 || reference.GenericArity != 1)
+                        throw new InvalidOperationException("Value-slot operand did not retain the selected MethodImpl body");
+                    var row = index._methodImplsByBody[new(scope, selected.Module.ModuleVersionId, selected.MetadataToken)].Single();
                     if (row.DeclarationMember != member || row.DeclarationOwner.Name != contract + "`1"
                         || row.DeclarationOwner.Assembly != scope || row.DeclarationOwner.Args is not [TypeNode.Array array]
                         || array.Rank != 2 || array.SzArray || array.Elem is not TypeNode.Fqn { Name: "MethodImplScope.Argument" } element
                         || element.Assembly != scope)
                         throw new InvalidOperationException("The exact MethodImpl declaration or its constructed owner was lost");
-                    var constraints = index.ReferencedMethodImplRows(selected, [selected]).Single().TypeParams;
+                    var binding = index._membersByPhysicalOwner[bodyOwner].Single(candidate =>
+                        candidate.DeclaringReference == DeclaringReference.Of(selected.DeclaringType) && candidate.MetadataToken == selected.MetadataToken);
+                    var constraints = index.ReferencedMethodImplRows(binding, [binding]).Single().TypeParams;
                     if (constraints is not [var parameter] || !parameter.SpecialConstraints.HasValue
                         || !parameter.SpecialConstraints.Value.SequenceEqual(new[] { scope == first ? "class" : "new" }))
                         throw new InvalidOperationException("MethodImpl constraints came from a competing declaration");
@@ -100,7 +132,7 @@ sealed partial class ReferenceMetadataIndex
         }
         finally { directory.Delete(recursive: true); }
 
-        string Emit(string scope, string member)
+        string Emit(string scope, string member, Type foreign, MethodBuilder foreignMethod)
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(scope), typeof(object).Assembly);
             var module = assembly.DefineDynamicModule(scope);
@@ -110,7 +142,6 @@ sealed partial class ReferenceMetadataIndex
             var argument = module.DefineType("MethodImplScope.Argument", TypeAttributes.Public).CreateType();
             var face = module.DefineType(contract + "`1", TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
             face.DefineGenericParameters("T");
-            const MethodAttributes slot = MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot;
             var constraint = scope == first ? GenericParameterAttributes.ReferenceTypeConstraint
                 : GenericParameterAttributes.DefaultConstructorConstraint;
             var alternative = scope == first ? GenericParameterAttributes.DefaultConstructorConstraint
@@ -122,6 +153,12 @@ sealed partial class ReferenceMetadataIndex
             var application = face.CreateType().MakeGenericType(argument.MakeArrayType(2));
             var provider = module.DefineType(bodyOwner, TypeAttributes.Public | TypeAttributes.Abstract);
             provider.AddInterfaceImplementation(application);
+            var overload = provider.DefineMethod("Bridge", MethodAttributes.Family | MethodAttributes.HideBySig,
+                typeof(string), Type.EmptyTypes);
+            overload.DefineGenericParameters("U")[0].SetGenericParameterAttributes(constraint);
+            var alternateBody = overload.GetILGenerator();
+            alternateBody.Emit(OpCodes.Ldnull);
+            alternateBody.Emit(OpCodes.Ret);
             var body = provider.DefineMethod("Bridge", MethodAttributes.Private | MethodAttributes.Virtual | MethodAttributes.NewSlot |
                 MethodAttributes.Final, typeof(int), Type.EmptyTypes);
             body.DefineGenericParameters("U")[0].SetGenericParameterAttributes(constraint);
@@ -129,6 +166,15 @@ sealed partial class ReferenceMetadataIndex
             il.Emit(OpCodes.Ldc_I4_1);
             il.Emit(OpCodes.Ret);
             provider.DefineMethodOverride(body, TypeBuilder.GetMethod(application, method));
+            var shadowApplication = foreign.MakeGenericType(argument.MakeArrayType(2));
+            provider.AddInterfaceImplementation(shadowApplication);
+            var shadowBody = provider.DefineMethod("ShadowBridge", MethodAttributes.Private | MethodAttributes.Virtual
+                | MethodAttributes.NewSlot | MethodAttributes.Final, typeof(int), Type.EmptyTypes);
+            shadowBody.DefineGenericParameters("U");
+            var shadowIl = shadowBody.GetILGenerator();
+            shadowIl.Emit(OpCodes.Ldc_I4_2);
+            shadowIl.Emit(OpCodes.Ret);
+            provider.DefineMethodOverride(shadowBody, TypeBuilder.GetMethod(shadowApplication, foreignMethod));
             provider.CreateType();
 
             var marker = module.DefineType(bound, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract).CreateType();

@@ -25,7 +25,18 @@ sealed partial class ReferenceMetadataIndex
         var module = _universe.ModuleMetadata(method.Module);
         return NativeSignatureReader.DeclarationWithIdentity(module, MetadataTokens.EntityHandle(method.MetadataToken),
             owner?.Signature.Arguments.ToArray() ?? [],
-            (scope, name) => ScopedDefinition(method.DeclaringType, module, scope, name), _universe.CoreType);
+            (scope, name) => LinkedSlotType(ScopedDefinition(method.DeclaringType, module, scope, name)), _universe.CoreType);
+    }
+
+    Type LinkedSlotType(Type definition)
+    {
+        if (definition == null) return null;
+        var scope = definition.Assembly.GetName().Name;
+        if (LinkAssemblyName(scope) == scope) return definition;
+        // Project this selected reference declaration before comparing it to
+        // a physical MethodImpl signature. Native TypeDefs stay unchanged.
+        var physical = (TypeNode.Fqn)ClrDeclarationMatching.PhysicalTypeOf(this, null, definition, null, scoped: true);
+        return physical.DeclarationAssembly is { } linked ? ResolvePhysicalMemberOwner(physical, linked) : CallerDefinition(physical);
     }
 
     static bool SameMetadataSlotSignature(MethodSignature<NativeSignatureReader.ScopedType> left,
@@ -106,6 +117,21 @@ sealed partial class ReferenceMetadataIndex
         }
         return null;
     }
+
+    // The trusted stdlib value-member annotation defines a slot in the
+    // selected output ABI. This is the only name-based selection for it.
+    internal MetadataMethodSlot? PhysicalValueSlot(string name, string member)
+    {
+        var definition = !_metadataBuild && _universe.PhysicalStdlib is { } shipped ? shipped.GetType(name, throwOnError: true)
+            : ResolveRefTypeIn(name, DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(_metadataBuild));
+        if (definition == null) return null;
+        var method = definition.GetMethods(DeclaredInstanceSlots).Single(candidate => candidate.Name == member);
+        return new(OpenMetadataOwner(definition), method);
+    }
+
+    internal MetadataMethodSlot? DeclaredValueSlotBody(TypeNode.Fqn provider, MetadataMethodSlot slot) =>
+        LinkedSlotType(ClrMemberResolution.ResolveOwnerType(provider, this)) is { } definition
+            ? DeclaredNativeSlotBody(MetadataInterfaceRoot(definition, provider.Args ?? []), slot) : null;
 
     // A class MemberRef may name an inherited method on an intermediate
     // TypeSpec. Decode the signature in that parent's open frame, and apply
