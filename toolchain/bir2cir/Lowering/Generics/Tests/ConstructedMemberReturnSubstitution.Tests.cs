@@ -36,10 +36,11 @@ static partial class ConstructedMemberReturnSubstitution
             var call = new BirNativeInstance { Type = owner, Method = "Read", Ret = declaration, MemberRef = reference };
             var materialized = call.ToDom();
             ApplyCall(call);
-            if (call.Ret.Value != expected || !ReferenceEquals(call.Type.Value, owner) || !ReferenceEquals(call.MemberRef.Value, reference))
+            if (!TypeNodeDataEquality.Equal(call.Ret.Value, expected)
+                || !ReferenceEquals(call.Type.Value, owner) || !ReferenceEquals(call.MemberRef.Value, reference))
                 throw new InvalidOperationException($"Constructed return lost a selected signature fact: {TypeNode.ToJson(call.Ret.Value)}");
             ApplyCall(materialized);
-            if (TypeJson.Read(materialized["ret"]) != expected)
+            if (!TypeNodeDataEquality.Equal(TypeJson.Read(materialized["ret"]), expected))
                 throw new InvalidOperationException("Materialized return changed a selected signature fact");
         }
     }

@@ -21,12 +21,11 @@ static partial class ClrMemberResolution
                 || candidate.Arity != methodArguments.Length || candidate.Parameters == null
                 || candidate.Parameters.Length != wanted.Length || candidate.Parameters.Any(type => type == null)) continue;
             var selection = functionSignature ? candidate.FunctionParameters : candidate.Parameters;
-            var closed = selection.Select(type => SupertypeGraph.SubstOwnerTvs(type, ownerArguments))
-                .Select(type => SubstituteLocalDelegateMethodType(type, methodArguments)).ToArray();
             // An exact identity (or the physical closure's unique invoke) is
             // already selected. Its current physical signature may have moved.
             if (identity != null || closure || LocalDelegateKeys(selection).SequenceEqual(LocalDelegateKeys(wanted))
-                || LocalDelegateKeys(closed).SequenceEqual(LocalDelegateKeys(wanted)))
+                || LocalDelegateKeys(selection.Select(type => CloseDelegateArgumentSlot(type, ownerArguments, methodArguments)))
+                    .SequenceEqual(LocalDelegateKeys(wanted)))
                 matches.Add(new(candidate.Index, candidate.Parameters));
         }
         return matches.ToArray();
@@ -58,11 +57,6 @@ static partial class ClrMemberResolution
                 method.TypeParams.OrEmpty().Length, parameters?.Select(parameter => parameter.Type.OrDefault()).ToArray(),
                 parameters?.Select(parameter => parameter.FunctionSignatureType.OrDefault() ?? parameter.Type.OrDefault()).ToArray());
         }).ToArray();
-
-    // The early and physical owners share this exact positional closure
-    // grammar rather than maintaining separate source/physical matchers.
-    static TypeNode SubstituteLocalDelegateMethodType(TypeNode type, TypeNode[] arguments) =>
-        TypedExecutableFrames.SubstituteType(type, arguments, arguments.Length, null, typeScope: false);
 
     internal static void ResolveLocalDelegateTargetsSource(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex references)

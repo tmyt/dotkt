@@ -135,10 +135,13 @@ sealed partial class ReferenceMetadataIndex
                 ReturnTypeNode: result, DeclarationPhysicalOwner: slotOwner) { SignatureParameters = [parameter] }];
         if (!index.TryNullableGenericSlot(inheritedOwner, "Read", false, 1, 1, out var returned, out var parameters,
                 out var refusals, includeUnchanged: true)
-            || returned != TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2)
+            || !TypeNodeDataEquality.Equal(returned, TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2))
             || parameters is not [var input]
-            || input != TypeNode.Array.General(nominal with { Assembly = "ClrOwner", Args = [closed, methodVariable] }, 2)
+            || !TypeNodeDataEquality.Equal(input, TypeNode.Array.General(nominal with { Assembly = "ClrOwner", Args = [closed, methodVariable] }, 2))
             || refusals is not [false])
             throw new InvalidOperationException("Inheritance substitution lost declaration scope, array shape or the method frame");
+        var reflective = new TypeNode.Fn(false, new TypeNode.Tv("type", 0), [methodVariable]) { Reflective = true };
+        if (!TypeNodeDataEquality.Equal(SupertypeGraph.SubstOwnerTvs(reflective, [closed]), reflective with { Ret = closed }))
+            throw new InvalidOperationException("Owner substitution lost reflective function identity");
     }
 }
