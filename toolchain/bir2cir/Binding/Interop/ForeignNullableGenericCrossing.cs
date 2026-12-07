@@ -318,11 +318,14 @@ static partial class ForeignNullableGenericCrossing
         // The RETURN is read off the stamped FOREIGN declaration, never off the node's own `ret`: that one is the
         // caller's Kotlin view and has already been erased as a Kotlin slot, so it says `List<object>` for a member
         // declaring `List<int?>` and the crossing would be invisible.
-        if (declaration.DeclaredReturn is TypeNode ret
-            && NullableGenericErasure.ErasureWouldMove(ret)
-            && !(BottomCollectionNativeViews.TryNullableTarget(ret, out _)
-                && BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult)))
-            throw Refuse(file, declaration.Owner, declaration.Member, "return", ret);
+        if (declaration.DeclaredReturn is TypeNode ret)
+        {
+            var documentType = AsDocumentNullable(ret);
+            if (NullableGenericErasure.ErasureWouldMove(documentType)
+                && !(BottomCollectionNativeViews.TryNullableTarget(ret, out _)
+                    && BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult)))
+                throw Refuse(file, declaration.Owner, declaration.Member, "return", documentType);
+        }
     }
 
     // One declaration-parameter policy for the DOM member lane and owning

@@ -39,6 +39,15 @@ class TypeAliasSchemaTests(unittest.TestCase):
         self.alias["expandedType"]["typo"] = True
         self.assertTrue(self.errors())
 
+    def test_classifier_can_carry_a_resolved_assembly(self):
+        classifier = {"packageName": "sample", "ownerPath": [], "name": "Mark", "declaringAssembly": "Annotations"}
+        self.alias["annotations"] = [{"classifier": classifier, "arguments": []}]
+        self.assertEqual(self.errors(), [])
+        for invalid in ("", None, {"t": "fqn", "name": "Annotations"}):
+            with self.subTest(invalid=invalid):
+                classifier["declaringAssembly"] = invalid
+                self.assertTrue(any(path.endswith("/classifier/declaringAssembly") for path, _ in self.errors()))
+
     def test_current_text_payload_preserves_only_code_units(self):
         value = {"kind": "string", "unsigned": False, "value": {"encoding": "utf16", "units": [0, 0xd800, 0xdc00, 65535]}}
         self.alias["annotations"] = [{"classifier": {"packageName": "sample", "ownerPath": [], "name": "Mark"},

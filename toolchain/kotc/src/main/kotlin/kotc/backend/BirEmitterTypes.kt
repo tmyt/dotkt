@@ -311,10 +311,11 @@ private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>
 	return TypeNode.Fqn(name, args, sourceClassifier(klass, name))
 }
 
-private fun sourceClassifier(klass: IrClass, bindingName: String, imported: Boolean = false): TypeNode.SourceClassifier? {
+private fun BirEmitter.sourceClassifier(klass: IrClass, bindingName: String, imported: Boolean = false): TypeNode.SourceClassifier? {
 	// The IR ClassId owns the package/class boundary. Keep it separate from the spelling
 	// used by the backend to bind the class; synthetic owners do not denote this ClassId.
-	val id = klass.classId?.takeUnless { it.isLocal } ?: return null
+	val raw = klass.classId?.takeUnless { it.isLocal } ?: return null
+	val id = classifierIds?.logical(raw) ?: raw
 	val sourceName = id.asSingleFqName().asString()
 	val needsIdentity = if (sourceName == bindingName) id.isNestedClass else imported
 	if (!needsIdentity) return null
@@ -612,7 +613,8 @@ internal fun BirEmitter.clrExternalMember(
 	return if (owner.isEmpty() && member.isEmpty()) null else kotc.bir.BirExternalMemberBinding(
 		owner, member, argument("pairedMember")?.takeIf { it.isNotEmpty() },
 		(constant("readonlyOperands") as? Int)?.takeIf { it != 0 },
-		(constant("conversionTarget") as? Boolean)?.takeIf { it })
+		(constant("conversionTarget") as? Boolean)?.takeIf { it },
+		argument("iteratorProtocol")?.takeIf { it.isNotEmpty() })
 }
 
 /** The selected Kotlin declaration's constructed frame, not its fake override's receiver frame. */

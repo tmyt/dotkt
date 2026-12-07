@@ -1440,10 +1440,13 @@ signature-key canonicalization consume the resulting nodes rather than parsing w
 
 ## 5b. Reference declarations (dll2klib → kotc)
 
-CLR reference declarations are standard packed KLIB metadata. `dll2klib` projects one reference assembly to
-one KLIB; kotc resolves those declarations through the ordinary KLIB symbol provider. Physical CLR ownership
-that must survive frontend resolution is carried by the projected `kotlin.clr.ClrExternal` annotation and
-forwarded into BIR without reinterpretation.
+`dll2klib` projects one reference assembly to one packed metadata KLIB. The
+[declaration-scope extension](design-dll2klib.md#klib-representation) keeps
+already-bound type references distinct when assemblies export the same Kotlin
+spelling. `kotc` restores the scope at deserialization, independently of source
+name lookup and visibility. Physical CLR ownership on a projected declaration
+is carried by `kotlin.clr.ClrExternal` and forwarded into BIR without
+reinterpretation.
 
 The fixed `kotlin.clr` intrinsic vocabulary is declared in the CLR stdlib and loaded from its frontend KLIB.
 

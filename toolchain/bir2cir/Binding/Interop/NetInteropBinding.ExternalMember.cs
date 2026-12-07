@@ -85,6 +85,8 @@ static partial class NetInteropBinding
     static BirGraphValue LowerSelectedExternalMember(SourceCall call, ReferenceMetadataIndex refs)
     {
         var binding = call.ExternalMember.Value;
+        if (binding.IteratorProtocol.HasValue)
+            throw new InvalidOperationException("Selected CLR iterator protocol was not consumed before native member binding");
         var sourceOwner = call.Owner.OrDefault() as TypeNode.Fqn
             ?? throw new InvalidOperationException("Selected external member has no declaration owner frame");
         var owner = SupertypeGraph.SubstOwnerTvs(binding.Owner.Value.Type,

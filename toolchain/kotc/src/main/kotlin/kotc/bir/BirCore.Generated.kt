@@ -10,7 +10,8 @@ data class BirFileDeclaration(
     val refTypes: List<BirRefTypeDeclaration>,
     val typeAliases: List<SourceTypeAlias>,
     val sourceCallables: List<SourceCallable>? = null,
-    val declarationAnnotations: List<SourceDeclarationAnnotations>? = null
+    val declarationAnnotations: List<SourceDeclarationAnnotations>? = null,
+    val declarationAssembly: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -76,6 +77,10 @@ data class BirFileDeclaration(
                 item0.writeJson(output)
             }
             output.append(']')
+        }
+        declarationAssembly?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationAssembly\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }
@@ -596,7 +601,8 @@ data class BirExternalMemberBinding(
     val member: String,
     val pairedMember: String? = null,
     val readonlyOperands: Int? = null,
-    val conversionTarget: Boolean? = null
+    val conversionTarget: Boolean? = null,
+    val iteratorProtocol: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -616,6 +622,10 @@ data class BirExternalMemberBinding(
         conversionTarget?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"conversionTarget\":")
             output.append(value)
+        }
+        iteratorProtocol?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"iteratorProtocol\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }

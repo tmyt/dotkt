@@ -153,9 +153,8 @@ static partial class ExistentialReceiverBinding
             // When the base and subclass come from different compilations there need not be a
             // forwarding slot. The selected non-generic class is itself a valid receiver for
             // every instantiation of the Kotlin subclass; never guess a closed generic owner.
-            if (receiver == null || !refs.TryDeclarationIdentity(node.DeclarationIdentityFact.OrDefault(),
-                    out _, out var declaring, out _, out _)) return node;
-            var target = refs.SelectedReferenceMemberOwner(node.DeclarationIdentityFact.OrDefault()) ?? new TypeNode.Fqn(declaring);
+            if (receiver == null || refs.SelectedReferenceMemberOwner(node.DeclarationIdentityFact.OrDefault()) is not { } target)
+                return node;
             if (!refs.TryReferenceTypeShape(target, out var arity, out var shape, out _, out _)
                 || arity != 0 || shape != "class") return node;
             var semantic = (physicalReceiver.DeclarationAssembly == null

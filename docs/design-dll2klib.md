@@ -118,6 +118,17 @@ KLIB extension fields are represented as ordinary C# protobuf fields with the
 same wire numbers. Kotlin's registered extension parser reads this protobuf
 layout; String values additionally honor the manifest-selected codec below.
 
+The `dotkt_clr_projection=true` manifest property selects the DotKt declaration
+scope extension. Package fragments record their declaring assembly and map
+scoped qualified-name indexes to assembly names. The same Kotlin spelling from
+two declaring assemblies has separate indexes; the names themselves do not
+change. Signature projection records the scope from the selected CLR declaration
+or from the producer's Kotlin metadata, including types nested in signatures.
+The frontend preserves that selection when deserializing the reference. A lookup
+of a source spelling is separate: an inaccessible dependency declaration must
+not hide a visible one. Internal disambiguation IDs used inside FIR are never
+part of a BIR name or a public Kotlin signature.
+
 If a projected string table contains an unpaired UTF-16 surrogate, the manifest
 declares `dotkt_string_table_codec=utf16le-base64-indexed`. For this codec, each
 fragment reserves its final string-table row for a comma-separated list of

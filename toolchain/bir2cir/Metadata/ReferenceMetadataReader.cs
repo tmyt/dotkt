@@ -955,23 +955,18 @@ static class ReferenceMetadataReader
                 if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
                         new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
                     throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
-                var declarationSignature = implementation.MethodDeclaration.Kind == HandleKind.MethodDefinition
-                    ? reader.GetMethodDefinition((MethodDefinitionHandle)implementation.MethodDeclaration).Signature
-                    : reader.GetMemberReference((MemberReferenceHandle)implementation.MethodDeclaration).Signature;
-                // Only generic declarations need their constraint vector read
-                // back. The recorded reference, not the bridge body, states it.
-                var declarationKey = reader.GetBlobReader(declarationSignature).ReadSignatureHeader().IsGeneric
-                    ? RawSignatureTypeProvider<object>.MethodKey(reader, implementation.MethodDeclaration,
-                        NominalMetadataOwner(reader, parent))
-                    : null;
                 metadata.MethodImplBindings.Add(new MethodImplBinding(
                     new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
                     declarationOwner,
                     declarationMember,
-                    declarationKey));
+                    MetadataTokens.GetToken(implementation.MethodDeclaration)));
             }
         }
     }
+
+    internal static string MethodImplReferenceKey(MetadataReader reader, MemberReferenceHandle declaration) =>
+        RawSignatureTypeProvider<object>.MethodKey(reader, declaration,
+            NominalMetadataOwner(reader, reader.GetMemberReference(declaration).Parent));
 
     internal sealed class NativeImplementationDeclaration(MetadataReader reader, EntityHandle parent, string member,
         EntityHandle declaration, EntityHandle body)
@@ -1644,10 +1639,14 @@ static class ReferenceMetadataReader
         int[] NullableWitnessTypeParameterIndices, NullableRepresentationFrame NullableFrame, bool SignatureAllocated,
         int[] ReflectedWitnessIndices = null);
 
-    internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
+    internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    static DeclarationIdentityMetadata DeclarationIdentityRecord(MethodBase declaration) =>
+        ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);
+
+    static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
     {
-        if (!ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities
-                .TryGetValue(declaration.MetadataToken, out var identity)) return null;
+        if (DeclarationIdentityRecord(declaration) is not { PhysicalOnly: false } identity) return null;
         return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
             identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);

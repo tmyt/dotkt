@@ -16,8 +16,15 @@ static partial class SuspendColdLowering
             CheckSuspendAbi();
             if (_memberAbstract)
             {
-                methods.Add(ColdEntryAbstract());
-                if (WantsBridge) { methods.Add(BuildBridge()); methods.AddRange(TaskViews()); }
+                var cold = ColdEntryAbstract();
+                methods.Add(cold);
+                if (WantsBridge)
+                {
+                    var task = BuildBridge();
+                    PublishInheritedSuspendEntries(task, cold);
+                    methods.Add(task);
+                    methods.AddRange(TaskViews());
+                }
                 return Finish();
             }
             if (_stubReason is { } reason)

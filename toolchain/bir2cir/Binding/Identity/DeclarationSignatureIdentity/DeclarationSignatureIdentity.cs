@@ -31,7 +31,7 @@ static partial class DeclarationSignatureIdentity
     {
         if (id == null) return;
         if (!PhysicalSlots.TryGetValue(id, out var slots)) PhysicalSlots[id] = slots = new();
-        if (!slots.Any(slot => slot.IsInterface == isInterface && slot.Descriptor.StructurallyEquals(descriptor)))
+        if (!slots.Any(slot => slot.IsInterface == isInterface && KotlinOverrideSlotBridge.SameSourceImpl(slot.Descriptor, descriptor)))
             slots.Add(((BirMethodImpl)descriptor.DeepClone(), isInterface));
     }
 

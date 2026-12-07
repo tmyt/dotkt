@@ -203,7 +203,8 @@
         "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" } },
         "typeAliases": { "type": "array", "items": { "$ref": "#/$defs/birSourceTypeAlias" } },
         "sourceCallables": { "type": "array", "items": { "$ref": "#/$defs/birSourceCallable" } },
-        "declarationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/birSourceDeclarationAnnotations" } }
+        "declarationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/birSourceDeclarationAnnotations" } },
+        "declarationAssembly": { "type": "string", "description": "Assembly authority of declarations owned by this source module, used to compare selected classifiers with the native rows emitted for them." }
       },
       "required": ["fileClass", "fields", "methods", "properties", "types", "refTypes", "typeAliases"], "additionalProperties": false
     },
@@ -428,7 +429,8 @@
         "member": { "type": "string" },
         "pairedMember": { "type": "string", "description": "Second native operator selected for this comparison view; same declaring frame and operand signature." },
         "readonlyOperands": { "type": "integer", "minimum": 0, "maximum": 3, "description": "For a binary comparison view, bit i identifies a Kotlin value operand passed to both selected predicates by readonly managed reference." },
-        "conversionTarget": { "type": "boolean", "description": "The selected conversion view has a trailing source-level target selector. bir2cir evaluates it in argument order, then binds only the real source operand using the exact native method key." }
+        "conversionTarget": { "type": "boolean", "description": "The selected conversion view has a trailing source-level target selector. bir2cir evaluates it in argument order, then binds only the real source operand using the exact native method key." },
+        "iteratorProtocol": { "type": "string", "description": "Opaque compiler metadata for a CLR enumeration view: the selected factory and cursor declarations in the projected declaration's open frame. kotc forwards it and bir2cir consumes it." }
       },
       "required": ["owner", "member"], "additionalProperties": false
     },

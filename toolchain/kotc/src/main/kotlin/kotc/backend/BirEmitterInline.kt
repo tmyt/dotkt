@@ -237,9 +237,8 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	// top-level fun under the file's `fileClass` = `fileClassName`, which `fileClassOf` reproduces cross-file); the
 	// cross-module member's `typeName(enclosingClass)` = the projected class's Kotlin FQN = the ref.dll's reflected
 	// `ownerFqn`, so `InlineValueCandidates` keys match.
-	val owner = (callee.parent as? IrClass)?.let { typeName(it) }
-		?: clrExternalOwner(callee)
-		?: fileClassOf(callee)
+	val owner = (callee.parent as? IrClass)?.let { importedTypeHead(it) ?: TypeNode.Fqn(typeName(it)) }
+		?: TypeNode.Fqn(clrExternalOwner(callee) ?: fileClassOf(callee))
 	// pc = emitted param count (extension receiver counted as a leading `__self`, then contexts, then regulars — the
 	// [isValueParameter] sequence, so it matches the payload declaration's own `params.size`); ga = type-param arity. The
 	// `owner|name|pc|ga` key selects a candidate LIST; bir2cir picks the unique one whose `params[i].type` structurally
@@ -269,7 +268,7 @@ internal fun BirEmitter.emitOwnerfulInlineNode(call: IrCall): BirCallInline {
 	// carrier's own name); any other supplied arg -> a plan binding; an omitted default -> null.
 	val arguments = params.indices.map { i -> inlineArgument(call, callee, args.getOrNull(i), params[i], label) }
 	val retType = birType(callee.returnType)
-	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), TypeNode.Fqn(owner), pc, ga,
+	return BirCallInline(TypeNode.Fqn(callableIdentity(callee, name)), owner, pc, ga,
 		typeArgs, recvs, arguments, retType, parameterSignature(callee, includeExtensionReceiver = !companionExtension),
 		semanticOwner = activeSemanticOwner ?: fileClass, companionReceiver = companionReceiver)
 }
@@ -426,7 +425,9 @@ internal fun BirEmitter.inlineSpliceCall(call: IrCall, fileClass: String): BirCa
 }
 
 /** Preserve the Kotlin package prefix while replacing only the callable segment with trusted physical provenance. */
-internal fun callableIdentity(callee: IrSimpleFunction, name: String): String {
+internal fun BirEmitter.callableIdentity(callee: IrSimpleFunction, name: String): String {
+	val parent = callee.parent as? IrClass
+	classifierIds?.identity(parent?.classId)?.let { return "${it.logical.asSingleFqName()}.$name" }
 	val source = callee.fqNameWhenAvailable?.asString() ?: return name
 	val dot = source.lastIndexOf('.')
 	return if (dot < 0) name else source.substring(0, dot + 1) + name
