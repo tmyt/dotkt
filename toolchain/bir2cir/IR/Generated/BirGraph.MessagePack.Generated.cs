@@ -3893,6 +3893,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field2 = default;
         OptionalField<int> field3 = default;
         OptionalField<bool> field4 = default;
+        OptionalField<string> field5 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -3917,6 +3918,10 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 4);
                     field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
+                case "iteratorProtocol":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -3928,13 +3933,14 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             PairedMember = field2,
             ReadonlyOperands = field3,
             ConversionTarget = field4,
+            IteratorProtocol = field5,
         };
     }
 
     internal static void WriteBirExternalMemberBinding(ref MessagePackWriter writer, BirExternalMemberBinding value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.PairedMember.IsPresent ? 1 : 0) + (value.ReadonlyOperands.IsPresent ? 1 : 0) + (value.ConversionTarget.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Owner.IsPresent ? 1 : 0) + (value.Member.IsPresent ? 1 : 0) + (value.PairedMember.IsPresent ? 1 : 0) + (value.ReadonlyOperands.IsPresent ? 1 : 0) + (value.ConversionTarget.IsPresent ? 1 : 0) + (value.IteratorProtocol.IsPresent ? 1 : 0));
         if (value.Owner.IsPresent)
         {
             writer.Write("owner");
@@ -3978,6 +3984,15 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 writer.Write(value.ConversionTarget.Value);
+            }
+        }
+        if (value.IteratorProtocol.IsPresent)
+        {
+            writer.Write("iteratorProtocol");
+            if (value.IteratorProtocol.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.IteratorProtocol.Value);
             }
         }
     }

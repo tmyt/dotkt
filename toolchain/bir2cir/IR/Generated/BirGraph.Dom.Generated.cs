@@ -928,6 +928,7 @@ internal static class BirGraphDom
                 case "pairedMember": break;
                 case "readonlyOperands": break;
                 case "conversionTarget": break;
+                case "iteratorProtocol": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirExternalMemberBinding at {source.GetPath()}");
             }
         return new BirExternalMemberBinding
@@ -937,6 +938,7 @@ internal static class BirGraphDom
             PairedMember = Field<string>(fields, "pairedMember", value => value!.GetValue<string>()),
             ReadonlyOperands = Field<int>(fields, "readonlyOperands", value => value!.GetValue<int>()),
             ConversionTarget = Field<bool>(fields, "conversionTarget", value => value!.GetValue<bool>()),
+            IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
         };
     }
 
