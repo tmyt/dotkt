@@ -98,7 +98,13 @@ sealed partial class ReferenceMetadataIndex
                 out _, accessorKind: "set", selectedDeclarationId: "shape-selected")
             || index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
                 Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
-                out _, accessorKind: "get", selectedDeclarationId: "not-selected"))
+                out _, accessorKind: "get", selectedDeclarationId: "not-selected")
+            || !index.TrySelectedSourceOverrideDeclaration(new TypeNode.Fqn(ReferenceMetadataReader.DottedFqn(BareOwnerFqn(selectedOwner.Name))), "value", 1,
+                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
+                out _, accessorKind: "get", selectedDeclarationId: "shape-selected")
+            || index.TrySelectedSourceOverrideDeclaration(new TypeNode.Fqn("Intermediate"), "value", 1,
+                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
+                out _, accessorKind: "get", selectedDeclarationId: "shape-selected"))
             throw new InvalidOperationException("Typed override selection lost accessor, exact identity, or separate owner constraint frames");
 
         var selectedShape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selected, implementationArgs);

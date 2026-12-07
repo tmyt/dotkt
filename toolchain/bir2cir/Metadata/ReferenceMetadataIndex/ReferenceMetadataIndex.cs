@@ -3958,11 +3958,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         IEnumerable<MemberBinding> candidates;
         if (selectedDeclarationId != null)
         {
-            // The ID selects the declaration even for a source-only owner.
-            // An explicit metadata scope must agree; never look one up when absent.
+            // The ID selects the declaration. The reached edge supplies its type
+            // arguments only if it is that declaration's own owner, not an
+            // intermediate class or interface that inherits the selected slot.
+            // A source-only owner does not require a second TypeDef lookup.
             if (!_declarationById.TryGetValue(selectedDeclarationId, out var selected)
-                || owner.DeclarationAssembly != null
-                    && ResolveDeclarationOwner(selected) != CallerDefinition(owner)) return false;
+                || !SuppliesDeclaringFrame(selected)) return false;
             candidates = [selected];
         }
         else
@@ -4014,6 +4015,22 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             KotlinParameters = match.KotlinParameterTypes, ParameterNullableFlags = match.ParameterNullableFlags,
             QueryParameterBound = index => QueryParameterBound(match, owner.Name, index) };
         return true;
+
+        bool SuppliesDeclaringFrame(MemberBinding selected)
+        {
+            if (owner.DeclarationAssembly != null)
+                return ResolveDeclarationOwner(selected) is { } declaring && declaring == CallerDefinition(owner);
+            var metadataName = selected.DeclaringReference?.MetadataName ?? selected.DeclarationPhysicalOwner ?? selected.Owner;
+            if (HasExactOwnerPunctuation(owner.Name)) return metadataName == owner.Name;
+            // A relocated classifier's source spelling is recorded in the
+            // already selected producer's catalog, not the all-reference name index.
+            if (selected.DeclaringReference is { } origin
+                && ScopedOwnerMetadata(origin.AssemblyName)?.ExactPhysicalTypeByDottedName.TryGetValue(
+                    OwnerIdentity(owner.Name, owner.Args?.Length ?? 0), out var recorded) == true)
+                return recorded == metadataName;
+            return owner.Name == DottedFqn(BareOwnerFqn(selected.Owner))
+                || owner.Name == DottedFqn(BareOwnerFqn(metadataName));
+        }
     }
 
     // Late bridge selection compares physical constraints, even while local declarations still use Kotlin
