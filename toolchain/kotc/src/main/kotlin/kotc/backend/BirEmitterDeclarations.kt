@@ -41,6 +41,8 @@ import org.jetbrains.kotlin.ir.expressions.IrInstanceInitializerCall
 import org.jetbrains.kotlin.ir.expressions.IrSetField
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
 import org.jetbrains.kotlin.ir.expressions.IrStringConcatenation
+import org.jetbrains.kotlin.ir.expressions.IrSyntheticBody
+import org.jetbrains.kotlin.ir.expressions.IrSyntheticBodyKind
 import org.jetbrains.kotlin.ir.expressions.IrThrow
 import org.jetbrains.kotlin.ir.expressions.IrTry
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
@@ -973,9 +975,15 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val toStr = BirFunctionDeclaration(emptyList(), TypeNode.Fqn("kotlin.String"),
 		listOf(BirReturn(BirFieldGet(TypeNode.Fqn(name), BirThis(), "__name"))), name = "toString", isStatic = false,
 		isOverride = true, isVirtual = true, objectOverride = true, vis = "public")
+	fun enumApi(kind: IrSyntheticBodyKind, params: List<BirParameter>, ret: TypeNode, body: List<BirStatement>): BirFunctionDeclaration {
+		val declaration = ec.declarations.filterIsInstance<IrSimpleFunction>()
+			.single { (it.body as? IrSyntheticBody)?.kind == kind }
+		val sourceName = declaration.name.asString()
+		return BirFunctionDeclaration(params, ret, body, name = sourceName, generated = true, isStatic = true,
+			isOverride = false, isVirtual = false, vis = "public", declarationId = declarationId(declaration))
+	}
 	val valuesArr = kotc.bir.BirNewArray(elem = TypeNode.Fqn(name), elems = entries.map { sf(it) })
-	val valuesM = BirFunctionDeclaration(emptyList(), TypeNode.Array(TypeNode.Fqn(name)), listOf(BirReturn(valuesArr)),
-		name = "values", generated = true, isStatic = true, isOverride = false, isVirtual = false, vis = "public")
+	val valuesM = enumApi(IrSyntheticBodyKind.ENUM_VALUES, emptyList(), TypeNode.Array(TypeNode.Fqn(name)), listOf(BirReturn(valuesArr)))
 	val voBranches = entries.map { ent ->
 		BirConditionalBranch(BirObjectEquals(BirLocal("name"), BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString()))),
 			listOf(BirReturn(sf(ent))))
@@ -990,8 +998,8 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	} else {
 		BirIf(voBranches + BirElseBranch(listOf(BirExpressionStatement(voThrow))))
 	}
-	val valueOfM = BirFunctionDeclaration(listOf(BirParameter("name", TypeNode.Fqn("kotlin.String"))), TypeNode.Fqn(name), listOf(voBody),
-		name = "valueOf", generated = true, isStatic = true, isOverride = false, isVirtual = false, vis = "public")
+	val valueOfM = enumApi(IrSyntheticBodyKind.ENUM_VALUEOF, listOf(BirParameter("name", TypeNode.Fqn("kotlin.String"))),
+		TypeNode.Fqn(name), listOf(voBody))
 	// A `companion { }` property of an enum: static storage (initialized in the type initializer, after the entry
 	// singletons declared above, which is the order Kotlin specifies) plus its own static accessors and CLR property.
 	val staticProps = ec.declarations.filterIsInstance<IrProperty>().filter { isKotlinStaticProperty(it) }
@@ -1031,7 +1039,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val richEnumEntries = entries.map { ent ->
 		BirRichEnumEntry(ent.name.asString(), ent.name.asString())
 	}
-	val richEnum = BirRichEnumDeclaration(richEnumEntries, "__name", "__ordinal", "values", "valueOf")
+	val richEnum = BirRichEnumDeclaration(richEnumEntries, "__name", "__ordinal", checkNotNull(valuesM.name), checkNotNull(valueOfM.name))
 	val baseDef = BirClassDefinition(name, null, ifaces, fields.toList(), ctors, methods, enumRich = true,
 		isAbstract = baseAbstract, vis = sourceVisOf(ec), semanticOwner = semanticTypeOwner(ec), properties = allPropsList,
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },
