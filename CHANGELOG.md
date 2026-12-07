@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve selected CLR members and their declaring type arguments through field/property binding and star-projected calls (#2370).
 - Use the selected CLR cursor for structural iteration, even when the receiver exposes a different CLR enumeration interface (#2351).
 - Project Kotlin iteration from the actual CLR protocol, not from same-named library interfaces (#2349).
 - Preserve the selected CLR result type and the declaring type's generic arguments for native storage and method calls (#2348).

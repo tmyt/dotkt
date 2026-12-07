@@ -34,9 +34,19 @@ static class RuntimeMethodDefinitions
     internal static BirMethodDefinition SelectExternal(MemberRefNode reference, ReferenceMetadataIndex refs)
         => new() { MemberRef = OpenDefinition(reference), FromHandleRef = FromHandle(refs) };
 
-    internal static BirFieldInfo SelectExternalField(MemberRefNode reference, ReferenceMetadataIndex refs)
+    internal static BirConstructedMethodInfo SelectConstructedExternal(MemberRefNode reference,
+        TypeNode[] typeArguments, MethodInfo declaration, ReferenceMetadataIndex refs) => new() {
+            MemberRef = reference,
+            TypeArgs = typeArguments,
+            FromHandleRef = FromHandle(refs),
+            _resolvedMethodTypeParams = ClrMemberResolution.NativeResolvedMethodTypeParameters(declaration, typeArguments.Length),
+        };
+
+    internal static BirFieldInfo SelectExternalField(MemberRefNode reference, bool applied, ReferenceMetadataIndex refs)
         => new() {
-            MemberRef = OpenDefinition(reference),
+            MemberRef = applied ? reference : OpenDefinition(reference),
+            FieldType = applied ? SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(reference.ReturnType),
+                ((TypeNode.Fqn)reference.DeclaringType).Args ?? []) : default(OptionalField<TypeNode>),
             FromHandleRef = HandleConversion(refs, "System.Reflection.FieldInfo", "GetFieldFromHandle", "System.RuntimeFieldHandle"),
         };
 

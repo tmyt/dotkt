@@ -228,6 +228,18 @@ static partial class ClrMemberResolution
                 && writeValue.WrittenSlot == closed && closed is TypeNode.Fqn { Name: "System.Action`1", Args: [var argumentType] }
                 && argumentType == integer,
                 "inherited native write used the receiver frame instead of the selected declaring frame");
+            var callback = new BirNewDelegate { Method = "fresh",
+                FuncType = new TypeNode.Fn(false, MemberRefNode.Void, [integer], Clr: "System.Action") };
+            var boundWrite = new BirPropertySet {
+                Type = storage, Name = "Value", Value = callback, Recv = new BirLocal { Name = "storage", Sty = storage },
+            };
+            WriteNativeStorage(boundWrite, writeValue);
+            var setterReference = boundWrite.MemberRef.Value;
+            boundWrite.Name = "not-looked-up";
+            Apply(boundWrite, eventRefs, localTypes);
+            Need(ReferenceEquals(boundWrite.MemberRef.Value, setterReference)
+                && ReferenceEquals(boundWrite.Value.Value, callback) && callback.DotktDelegateSlot.Value == writeValue.WrittenSlot,
+                "consuming a selected setter lost its closed delegate slot");
             Console.WriteLine("[native storage binding] self-test OK (properties, fields, events, exact overrides, presence and owning operands)");
         }
     }

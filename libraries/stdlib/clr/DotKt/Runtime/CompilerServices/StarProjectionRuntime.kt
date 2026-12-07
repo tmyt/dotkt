@@ -449,12 +449,14 @@ internal fun starProjectionInvoke(
     arguments: Array<Any?>,
     definition: StarProjectionMethod,
 ): Any? {
-    val openGenericType = checkNotNull(definition.declaringType)
-    val closedOwner = starProjectionClosedView(receiver.starProjectionRuntimeType(), openGenericType, closedViewHint)
-        ?: throw ClassCastException("Value is not an instance of " + openGenericType.fullName)
-    // The reachable caller supplies the exact MethodDef. Only its enclosing
-    // view is dynamic; no names, numeric tokens, or argument types select it.
-    var method = closedOwner.closeMember(definition) as StarProjectionMethod
+    val owner = checkNotNull(definition.declaringType)
+    // An already constructed MethodInfo selects the CLR interface application
+    // as well as the MethodDef. Only an open definition needs runtime closure.
+    var method = if (owner.isGenericTypeDefinition) {
+        val closedOwner = starProjectionClosedView(receiver.starProjectionRuntimeType(), owner, closedViewHint)
+            ?: throw ClassCastException("Value is not an instance of " + owner.fullName)
+        closedOwner.closeMember(definition) as StarProjectionMethod
+    } else definition
     if (methodTypeArguments.size != 0) method = method.makeGenericMethod(methodTypeArguments)
     try {
         return method.invoke(receiver, arguments)
@@ -890,6 +892,7 @@ private fun starProjectionCloseField(
     closedViewHint: StarProjectionType?,
 ): StarProjectionField {
     val openOwner = definition.declaringType ?: throw IllegalStateException("Field has no declaring type")
+    if (!openOwner.isGenericTypeDefinition) return definition
     val closedOwner = starProjectionClosedView(receiver.starProjectionRuntimeType(), openOwner, closedViewHint)
         ?: throw ClassCastException("Value is not an instance of " + openOwner.fullName)
     return closedOwner.closeMember(definition) as StarProjectionField

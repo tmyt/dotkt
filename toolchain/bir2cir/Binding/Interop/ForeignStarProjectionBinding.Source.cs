@@ -184,10 +184,12 @@ static partial class ForeignStarProjectionBinding
 
     sealed record ForeignResult(TypeNode AdapterType, TypeNode.Fn Target, bool Adapt, TypeNode Projected);
     static ForeignResult PlanForeignResult(TypeNode declaration, TypeNode semantic, TypeNode.Fqn owner,
-        ReferenceMetadataIndex refs, IReadOnlyList<TypeNode> methodArguments = null,
+        ReferenceMetadataIndex refs, TypeNode[] selectedOwnerArguments, IReadOnlyList<TypeNode> methodArguments = null,
         bool field = false)
     {
-        var resultOwnerArguments = AliasVarianceRepresentation.ResultOwnerArguments(owner, refs);
+        // The open declaration's slots belong to its selected declaring application,
+        // not to the projected receiver or to the caller supplying the actuals.
+        var resultOwnerArguments = selectedOwnerArguments ?? AliasVarianceRepresentation.ResultOwnerArguments(owner, refs);
         var adapter = SubstituteProjectedOwnerSlots(semantic, owner.Args);
         var target = UnwrapFunction(adapter);
         var adapt = UnwrapFunction(declaration) is { } declaredFunction && (field || !declaredFunction.Suspend)
@@ -196,7 +198,7 @@ static partial class ForeignStarProjectionBinding
         // The native view's open argument selects a member, not a cast for a
         // Kotlin value. Keep a distinct caller value slot if supplied;
         // otherwise let the consumer impose its own physical type.
-        if (declaration is TypeNode.Tv { Scope: "type" } && projected is TypeNode.Tv &&
+        if (selectedOwnerArguments == null && declaration is TypeNode.Tv { Scope: "type" } && projected is TypeNode.Tv &&
             (semantic is TypeNode.Tv || IsObjectish(semantic)) && AliasVarianceRepresentation.RequiresErasure(owner, refs))
             projected = semantic == projected ? AnyN : semantic;
         return new(adapter, target, adapt, projected);
@@ -317,33 +319,39 @@ static partial class ForeignStarProjectionBinding
             throw new NotSupportedException($"bir2cir: foreign star call `{owner.Name}.{input.Name}` has an incomplete signature");
         var member = SelectForeignMember(owner, input.Name, input.Property, input.Kind,
             input.MethodArguments.Length, signature, refs, input.Reference, input.DeclarationId, input.NativeKey);
-        var hint = SourceClosedViewHint(receiver, owner, member.DeclaringView, refs);
+        var selectedOwnerArguments = input.Reference != null ? ((TypeNode.Fqn)member.DeclaringView).Args ?? [] : null;
+        var applied = input.Reference != null && !ContainsExistential(member.DeclaringView);
+        var hint = applied ? SourceConstant(TypeN, new BirLiteral.NullLiteral())
+            : SourceClosedViewHint(receiver, owner, member.DeclaringView, refs);
         if (member is ForeignField field)
         {
-            var fieldDefinition = RuntimeMethodDefinitions.SelectExternalField(field.Reference, refs);
+            var fieldDefinition = RuntimeMethodDefinitions.SelectExternalField(field.Reference, applied, refs);
             if (input.Kind == "clrPropSet")
                 return valueReceiver ? SourceValueReceiverFieldSet(receiver, fieldDefinition, hint, input.SetValue)
                     : SourceFieldSet(receiver, fieldDefinition, hint, input.SetValue);
             var call = SourceCall("starProjectionGetField", new[] { Any, FieldInfo, TypeN }, AnyN,
                 receiver, fieldDefinition, hint);
-            var fieldResult = PlanForeignResult(field.DeclarationReturn, input.Result, owner, refs, field: true);
+            var fieldResult = PlanForeignResult(field.DeclarationReturn, input.Result, owner, refs, selectedOwnerArguments, field: true);
             if (fieldResult.Adapt) return SourceDelegateResult(call, fieldResult.AdapterType, fieldResult.Target, synthesized);
             return IsObjectish(fieldResult.Projected) ? call : SourceCast(fieldResult.Projected, call);
         }
         var selected = (ForeignMethod)member;
         ValidateForeignMethod(owner, input.Name, signature, selected.DeclarationReturn, refs);
         var arguments = input.SetValue == null ? input.Arguments : input.Arguments.Append(input.SetValue).ToArray();
-        var definition = selected.Reference != null
-            ? RuntimeMethodDefinitions.SelectExternal(TypedCirProjection.ProjectMemberReference(selected.Reference), refs)
+        var methodArguments = input.MethodArguments.Select((type, i) =>
+            ClrMemberResolution.RequiresMaterialMethodArgument(selected.Method, i) ? _materialMethodArgument(type) : type).ToArray();
+        var reference = selected.Reference == null ? null : TypedCirProjection.ProjectMemberReference(selected.Reference);
+        IBirExpression definition = applied
+            ? RuntimeMethodDefinitions.SelectConstructedExternal(reference, methodArguments, selected.Method, refs)
+            : reference != null ? RuntimeMethodDefinitions.SelectExternal(reference, refs)
             : RuntimeMethodDefinitions.SelectExternal(selected.Method, refs);
         IBirExpression Invoke(string method, TypeNode result, IBirExpression runtimeReceiver, IBirExpression runtimeArguments) =>
             SourceCall(method, new TypeNode[] { Any, TypeN, new TypeNode.Array(Type), new TypeNode.Array(AnyN),
                 new TypeNode.Fqn("System.Reflection.MethodInfo") }, result,
                 runtimeReceiver, (IBirExpression)((BirGraphValue)hint).DeepClone(),
-                SourceArray(Type, input.MethodArguments.Select((type, i) => SourceClassRef(
-                    ClrMemberResolution.RequiresMaterialMethodArgument(selected.Method, i) ? _materialMethodArgument(type) : type))),
+                SourceArray(Type, applied ? [] : methodArguments.Select(SourceClassRef)),
                 runtimeArguments, definition);
-        var resultPlan = PlanForeignResult(selected.DeclarationReturn, input.Result, owner, refs, input.MethodArguments);
+        var resultPlan = PlanForeignResult(selected.DeclarationReturn, input.Result, owner, refs, selectedOwnerArguments, input.MethodArguments);
         var (adapterType, target, adapt, projected) = resultPlan;
         if (valueReceiver)
         {
@@ -354,7 +362,7 @@ static partial class ForeignStarProjectionBinding
         IBirExpression Fallback(IBirExpression recv, IEnumerable<IBirExpression> args) =>
             Invoke(selected.ReturnsVoid ? "starProjectionInvokeUnit" : "starProjectionInvoke",
                 selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : AnyN, recv, SourceArray(AnyN, args));
-        if (input.MethodArguments.Length == 0 && !adapt && selected.Method.DeclaringType?.IsClass == true
+        if (!applied && input.MethodArguments.Length == 0 && !adapt && selected.Method.DeclaringType?.IsClass == true
             && GenericRepresentationPolicy.IsMutableListStorage(refs.Aliases.GetValueOrDefault(owner.Name))
             && hint is BirClassReference { Type.Value: TypeNode.Fqn { Args.Length: > 0 } nativeClass }
             && !ContainsExistential(nativeClass))
@@ -365,7 +373,7 @@ static partial class ForeignStarProjectionBinding
                     var fallback = Fallback(recv, args);
                     return selected.ReturnsVoid || IsObjectish(projected) ? fallback : SourceCast(projected, fallback);
                 });
-        if (input.MethodArguments.Length == 0 && !adapt
+        if (!applied && input.MethodArguments.Length == 0 && !adapt
             && ExactMutableViewDispatch.TrySourceView(owner, refs, type => _projectValueType(type, false),
                 out var nativeView, out var family))
         {
