@@ -207,7 +207,7 @@ static partial class SuspendColdLowering
     }
 
     static bool SourceOperandFrame(BirGraphValue node) => node is BirFunctionDeclaration or BirConstructor
-        or BirClosureDefinition or BirInlineLambda || IsSourceOtherFrame(node) || IsSourceInlineLoop(node);
+        or BirClosureDefinition or BirInlineLambda || IsSourceOtherFrame(node);
 
     static BirGraphValue PlanSourceNode(BirGraphValue node, SourceExprTyper typer, ValueTypeOracle isValue,
         HashSet<string> materialized, Dictionary<string, LocalDecl> locals, string where,

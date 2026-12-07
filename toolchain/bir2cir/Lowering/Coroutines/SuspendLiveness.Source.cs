@@ -67,7 +67,6 @@ static partial class SuspendLiveness
         if (node == null || node is IBirExecutablePayload) return false;
         if (SuspendColdLowering.IsSourceOtherFrame(node))
             return wide && SourceCaptureGraphs(node).Any(capture => SourceHasSuspension(capture, true));
-        if (!wide && SuspendColdLowering.IsSourceInlineLoop(node)) return false;
         return SuspendColdLowering.TrySourceSuspension(node, out _)
             || SourceChildren(node).Any(child => SourceHasSuspension(child.Node, wide));
     }
@@ -274,9 +273,6 @@ static partial class SuspendLiveness
                 case BirWhile loop:
                     body = loop.Body.OrEmpty(); variable = null; label = loop.Label.OrDefault();
                     header = new[] { SourceNode(loop.Cond.OrDefault()) }; break;
-                case BirRepeat loop:
-                    body = loop.Body.OrEmpty(); variable = loop.Var.OrDefault(); label = null;
-                    header = new[] { SourceNode(loop.Count.OrDefault()) }; break;
                 default: return false;
             }
             var head = NewLabel(); var end = NewLabel();

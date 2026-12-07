@@ -321,7 +321,7 @@ KINDS = {
     "nullableWrap", "nullableValue", "nullableHasValue", "nullableNull",
     "localFun", "block", "valueBlock", "sourcePoint", "exprStmt", "return", "returnExpr", "throw", "throwExpr",
     "if", "cond2", "while", "label", "goto", "brIf", "break", "continue",
-    "for", "forRange", "forArray", "forIn", "repeatInline", "callInline", "inlineLambda", "try",
+    "for", "forRange", "forArray", "forIn", "callInline", "inlineLambda", "try",
     # field-write family — the setField/setFieldExpr/staticFieldSet merge (§2.5) is "[finalize in impl]", so all
     # three remain LIVE kinds until that lands.
     "setFieldExpr", "staticFieldSet",
@@ -1175,7 +1175,7 @@ class V:
                 self.err(f, path, "leave must be a Boolean CIR-only physical control-transfer fact")
             if f.endswith(".cir.json") and o.get("k") in ("break", "continue", "goto", "brIf") and "leave" not in o:
                 self.err(f, path, "CIR control transfer must state its physical leave fact")
-            loop_kinds = ("for", "forArray", "forRange", "repeatInline", "while", "dowhile", "break", "continue")
+            loop_kinds = ("for", "forArray", "forRange", "while", "dowhile", "break", "continue")
             if "loopId" in o and (f.endswith(".bir.json") or o.get("k") not in loop_kinds
                                   or not isinstance(o["loopId"], int) or isinstance(o["loopId"], bool)):
                 self.err(f, path, "loopId must be an integer CIR-only physical loop identity")
