@@ -180,11 +180,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var source = SelectedReferenceMethod(id)
             ?? throw new InvalidOperationException($"Alias helper source '{id}' has no selected reference declaration");
-        var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(source.DeclaringType.Assembly.GetName().Name);
-        var image = _universe.PhysicalStdlib;
-        if (image?.GetName().Name != assembly)
-            throw new InvalidOperationException($"Alias helper source '{id}' has no shipped stdlib image '{assembly}'");
-        var helper = ReadShippedMember(image, source, AliasHelperHoist.DeclarationIdentity(id));
+        var producer = source.Module.Assembly.GetName().Name;
+        var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(producer);
+        var module = assembly == producer ? source.Module : _universe.PhysicalStdlib?.ManifestModule;
+        if (module?.Assembly.GetName().Name != assembly)
+            throw new InvalidOperationException($"Alias helper source '{id}' has no physical module in '{assembly}'");
+        var helper = ReadPhysicalMember(module, source, AliasHelperHoist.DeclarationIdentity(id));
         return helper.IsStatic ? helper : throw new InvalidOperationException($"Alias helper source '{id}' has a non-static shipped definition");
     }
 
@@ -813,6 +814,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     NativeSignatureReader _nativeSignatures;
     readonly NativeSignatureReader _linkSignatures;
     readonly bool _metadataBuild;
+    readonly bool _runtimeStdlibBuild;
 
     internal string LinkAssemblyName(string definingName)
     {
@@ -888,13 +890,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static bool IsFoundationalValuePrimitive(string name) => ValueTypePrimitiveFqns.Contains(name);
 
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
-        NativeSignatureReader nativeSignatures = null, bool metadataBuild = false)
+        NativeSignatureReader nativeSignatures = null, bool metadataBuild = false, bool runtimeStdlibBuild = false)
     {
         _nativeSignatures = nativeSignatures ?? new NativeSignatureReader();
         _assemblies = assemblies;
         _assembliesByName = assemblies.ToDictionary(assembly => assembly.Name, StringComparer.OrdinalIgnoreCase);
         _compileRefs = compileRefs;
         _metadataBuild = metadataBuild;
+        _runtimeStdlibBuild = runtimeStdlibBuild;
         _universe = new ReferenceMetadataUniverse(compileRefs);
         _linkSignatures = new NativeSignatureReader(
             nominal: (scope, name) => ResolveRefTypeIn(name, scope) is { } declaration
@@ -2370,7 +2373,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// own physical form.
     /// </remarks>
     readonly Dictionary<MemberInfo, MemberInfo> _shippedCache = new();
-    ILookup<(HandleKind Kind, string Id), int> _shippedDefinitions;
+    readonly Dictionary<Module, ILookup<(HandleKind Kind, string Id), int>> _physicalDefinitions = new();
+
+    int[] PhysicalDefinitionTokens(Module module, HandleKind kind, string identity)
+    {
+        if (!_physicalDefinitions.TryGetValue(module, out var definitions))
+            _physicalDefinitions.Add(module, definitions = IndexDefinitionTokens(module));
+        return definitions[(kind, identity)].ToArray();
+    }
 
     internal static T SelectDeclarationTwin<T>(IEnumerable<T> declarations, Func<T, string> identityOf,
         string identity)
@@ -2380,27 +2390,30 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             $"Physical declaration identity '{identity}' selects {matches.Length} runtime declarations");
     }
 
-    public T PhysicalTwinOf<T>(T member) where T : MemberInfo
+    public T PhysicalTwinOf<T>(T member, bool requireCounterpart = true) where T : MemberInfo
     {
         if (_shippedCache.TryGetValue(member, out var cached)) return (T)cached;
         var declaringDef = member.DeclaringType;
         var assembly = declaringDef.Assembly.GetName().Name;
-        if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly || _universe.PhysicalStdlib is not { } image)
-            return null; // The declaration binds directly, or the stdlib runtime image is itself under construction.
+        if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly || _metadataBuild || _runtimeStdlibBuild)
+            return null; // No separate image, or this is a producer building one of the stdlib images.
+        var image = _universe.PhysicalStdlib
+            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' requires the shipped stdlib image");
         var identity = ReadMemberDefinitionId(member)
             ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped declaration identity");
-        return (T)(_shippedCache[member] = ReadShippedMember(image, member, identity));
+        var physical = ReadPhysicalMember(image.ManifestModule, member, identity, requireCounterpart);
+        if (physical != null) _shippedCache[member] = physical;
+        return physical;
     }
 
-    T ReadShippedMember<T>(Assembly image, T member, string identity) where T : MemberInfo
+    T ReadPhysicalMember<T>(Module module, T member, string identity, bool requireCounterpart = true) where T : MemberInfo
     {
         var kind = member is FieldInfo ? HandleKind.FieldDefinition : HandleKind.MethodDefinition;
-        var module = image.ManifestModule;
-        _shippedDefinitions ??= IndexDefinitionTokens(module);
-        var matches = _shippedDefinitions[(kind, identity)].ToArray();
+        var matches = PhysicalDefinitionTokens(module, kind, identity);
+        if (matches.Length == 0 && !requireCounterpart) return null;
         if (matches.Length != 1)
-            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime declarations");
-        // The shipped declaration has already been selected. Reflection needs a
+            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} declarations in '{module.Name}'");
+        // The physical declaration has already been selected. Reflection needs a
         // Type to expose it; read its actual TypeDef from that row, not the
         // reference image's owner name.
         var reader = _universe.ModuleMetadata(module);
@@ -2409,7 +2422,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var ownerHandle = kind == HandleKind.FieldDefinition
             ? reader.GetFieldDefinition((FieldDefinitionHandle)handle).GetDeclaringType()
             : reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType();
-        var owner = ShippedTypeDefinition(image, reader, ownerHandle);
+        var owner = PhysicalTypeDefinition(module, reader, ownerHandle);
         IEnumerable<MemberInfo> declarations = member switch {
             FieldInfo => owner.GetFields(MemberProbeFlags),
             ConstructorInfo => owner.GetConstructors(MemberProbeFlags),
@@ -2421,11 +2434,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     const BindingFlags MemberProbeFlags =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-    static Type ShippedTypeDefinition(Assembly image, MetadataReader reader, TypeDefinitionHandle definition)
+    static Type PhysicalTypeDefinition(Module module, MetadataReader reader, TypeDefinitionHandle definition)
     {
-        var type = image.GetType(NativeSignatureReader.NominalLeaf(reader, definition).Name, throwOnError: true);
-        if (type.Module != image.ManifestModule || type.MetadataToken != MetadataTokens.GetToken(definition))
-            throw new InvalidOperationException("The shipped reference did not resolve to its selected TypeDef");
+        var type = module.GetType(NativeSignatureReader.NominalLeaf(reader, definition).Name, throwOnError: true, ignoreCase: false);
+        if (type.Module != module || type.MetadataToken != MetadataTokens.GetToken(definition))
+            throw new InvalidOperationException("The physical reference did not resolve to its selected TypeDef");
         return type;
     }
 
@@ -2452,14 +2465,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var identity = ReadMemberDefinitionId(def)
             ?? throw new InvalidOperationException($"The selected reference type '{def}' has no shipped declaration identity");
         var module = asm.ManifestModule;
-        _shippedDefinitions ??= IndexDefinitionTokens(module);
-        var matches = _shippedDefinitions[(HandleKind.TypeDefinition, identity)].ToArray();
+        var matches = PhysicalDefinitionTokens(module, HandleKind.TypeDefinition, identity);
         // A source-only type can have no shipped TypeDef (for instance an alias).
         // It supplies no physical proof; looking up its spelling is not a replacement.
         if (matches.Length == 0) return null;
         if (matches.Length != 1)
             throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime TypeDefs");
-        return ShippedTypeDefinition(asm, _universe.ModuleMetadata(module), (TypeDefinitionHandle)MetadataTokens.EntityHandle(matches[0]));
+        return PhysicalTypeDefinition(module, _universe.ModuleMetadata(module), (TypeDefinitionHandle)MetadataTokens.EntityHandle(matches[0]));
     }
 
     /// <summary>
@@ -2485,6 +2497,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public void Dispose()
     {
         _shippedCache.Clear();
+        _physicalDefinitions.Clear();
         _literalFieldCache.Clear(); _volatileFieldCache.Clear(); _awaitPlanCache.Clear();
         _nativeSignatures = null;
         _universe.Dispose();
@@ -2815,7 +2828,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var owner = selected.DeclaringType;
         var assembly = owner.Assembly.GetName().Name;
-        return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? selected : PhysicalTwinOf(selected);
+        return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? selected : PhysicalTwinOf(selected, requireCounterpart: false);
     }
 
     Type PhysicalProofOwner(Type reference)
@@ -4112,8 +4125,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // name for it and never will. Read the declaration from the shipped twin, the assembly the call links against.
         // An already-physical owner is authoritative as written. A semantic dotted nested owner is projected through
         // the trusted DotKt type index to its exact `Outer`N+Inner`M` metadata identity — never guessed by trying
-        // separator/arity combinations. The same exact name is tried in both twins because a shipped-only helper can
-        // legitimately be absent from the reference surface.
+        // separator/arity combinations. A shipped-only helper can be the result of this initial lookup, but once
+        // a TypeDef is selected, a member miss must not substitute a same-named TypeDef.
         var physicalSpelling = ownerFqn.Contains('`') || ownerFqn.Contains('+');
         string exactOwner = null;
         var scoped = ownerToken.DeclarationAssembly != null;
@@ -4161,7 +4174,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // describes the Kotlin one — ArrayDeque implements MutableList<T> there and has no Add at all, though the
         // assembly that ships it does. When the reference surface knows the owner but not the member, ask the
         // shipped twin, which is the assembly the call links against.
-        if (candidates.Count == 0 && (scoped ? PhysicalOwnerOf(owner) : PhysicalTypeNamed(bareOwner, ownerArity)) is { } shipped
+        if (candidates.Count == 0 && PhysicalOwnerOf(owner) is { } shipped
             && shipped != owner)
         {
             owner = shipped;
@@ -5661,7 +5674,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         "dotkt$ClrH_" + System.Text.RegularExpressions.Regex.Replace(ownerFqn, "[^A-Za-z0-9]", "_");
 
 
-    public static ReferenceMetadataIndex Build(IReadOnlyList<string> refs, bool metadataBuild = false)
+    public static ReferenceMetadataIndex Build(IReadOnlyList<string> refs, bool metadataBuild = false, bool runtimeStdlibBuild = false)
     {
         MetadataDeclaredMembers.EnsureAvailable();
         // bir2cir is a ref-READER: a consumed cross-module DotKt library references the RUNTIME stdlib
@@ -5670,7 +5683,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var catalog = ManagedReferenceCatalog.Create(refs, "bir2cir", refStdlibAliasesRuntime: true);
         var assemblies = new List<ReferenceAssembly>();
         var nativeSignatures = new NativeSignatureReader();
-        if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild);
+        if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);
         using var mlc = catalog.CreateMetadataLoadContext();
         foreach (var entry in catalog.Entries)
         {
@@ -5684,7 +5697,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures))));
         }
 
-        return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild);
+        return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);
     }
 
     internal Type FunctionSignatureDiscriminator(ParameterInfo parameter)

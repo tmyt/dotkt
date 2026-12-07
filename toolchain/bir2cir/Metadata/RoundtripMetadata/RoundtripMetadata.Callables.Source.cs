@@ -202,7 +202,7 @@ static partial class RoundtripMetadata
 
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null,
-        PendingTypeVariance typeVariance = null)
+        PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false)
     {
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
@@ -244,7 +244,7 @@ static partial class RoundtripMetadata
         {
             foreach (var field in fields)
             {
-                if (field.DeclarationId.HasValue)
+                if (publishPhysicalFieldIdentities && field.DeclarationId.HasValue)
                     field.Attrs = Add(field.Attrs, IdentityAttribute(new(field.DeclarationId.Value, PhysicalOnly: true)));
                 field.DeclarationId = default;
                 if (!runtimeMode)

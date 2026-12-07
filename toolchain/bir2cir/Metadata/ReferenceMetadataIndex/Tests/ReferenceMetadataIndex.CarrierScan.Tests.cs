@@ -546,7 +546,8 @@ sealed partial class ReferenceMetadataIndex
                 var path = Path.Combine(directory.FullName, assembly + ".dll");
                 File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
                     marked: true, generated: true, subjectName: ownerName, fields: fields,
-                    physicalMethod: (methodName, "selected-callable"), physicalType: "selected-type", additionalTypes: additionalTypes));
+                    physicalMethod: (methodName, "selected-callable"), physicalType: "selected-type", additionalTypes: additionalTypes,
+                    modifiedArrayReturn: assembly == "DotKt.Stdlib"));
                 return path;
             }
             var reference = Emit("DotKt.Private.Stdlib", "CarrierScanSubject", "Read",
@@ -565,16 +566,37 @@ sealed partial class ReferenceMetadataIndex
                 || selected.ReturnType != new TypeNode.Fqn("System.String"))
                 throw new InvalidOperationException("Field reference did not use the selected shipped FieldDef's name and signature");
             var method = ClrMemberReferences.MemberRefOf(index, null, owner.GetMethod("Read"),
-                MemberRefNode.Kinds.Method, owner, null, exactSignature: true);
+                MemberRefNode.Kinds.Method, owner, null);
             if (method.Assembly != "DotKt.Stdlib" || method.DeclaringType is not TypeNode.Fqn { Name: "ShippedSubject" }
-                || method.Name != "ReadImplementation")
-                throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef and its owner");
+                || method.Name != "ReadImplementation"
+                || method.ReturnType is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
+                throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef, owner and exact signature");
             try
             {
                 ClrMemberReferences.FieldRefOf(index, null, owner.GetField("Literal"), owner, null);
                 throw new InvalidOperationException("A field without producer identity used the runtime twin's namesake");
             }
             catch (InvalidOperationException error) when (error.Message.Contains("has no shipped declaration identity", StringComparison.Ordinal)) { }
+
+            using var consumer = Build([typeof(object).Assembly.Location, reference]);
+            var selectedReference = consumer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read");
+            try
+            {
+                consumer.PhysicalTwinOf(selectedReference);
+                throw new InvalidOperationException("A consumer used a reference MethodDef when the runtime image was missing");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("requires the shipped stdlib image", StringComparison.Ordinal)) { }
+            using var producer = Build([typeof(object).Assembly.Location, reference], runtimeStdlibBuild: true);
+            if (producer.PhysicalTwinOf(producer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read")) != null)
+                throw new InvalidOperationException("The runtime build tried to bind against a shipped image");
+
+            var namesakePath = Path.Combine(directory.CreateSubdirectory("namesake").FullName, "DotKt.Stdlib.dll");
+            File.WriteAllBytes(namesakePath, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1, [],
+                marked: true, generated: true, subjectName: "ReferenceOnly", fields: [],
+                physicalMethod: ("ReadNamesake", "namesake-callable"), physicalType: "runtime-namesake"));
+            using var namesake = Build([typeof(object).Assembly.Location, reference, namesakePath]);
+            if (namesake.TryResolveStaticMemberSignature("ReferenceOnly", "ReadNamesake", 0, true, [], out _))
+                throw new InvalidOperationException("A member miss substituted an unrelated same-named TypeDef");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -722,7 +744,7 @@ sealed partial class ReferenceMetadataIndex
         string subjectNamespace = null, string subjectName = "CarrierScanSubject",
         (string Name, byte Element, string Identity)[] fields = null,
         (string Name, string Identity)? physicalMethod = null, string physicalType = null,
-        (string Name, string Identity)[] additionalTypes = null)
+        (string Name, string Identity)[] additionalTypes = null, bool modifiedArrayReturn = false)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -828,6 +850,7 @@ sealed partial class ReferenceMetadataIndex
             Text(physicalMethod?.Name ?? "Read"), contractInterface
                 ? typeMetadata!.WrongInvoker ? Signature(0, 2, 0x1c, 0x1c, 0x10, 0x08) : Signature(0, 2, 0x1c, 0x1c, 0x10, 0x13, 0)
                 : suspendProbe ? Signature(0x20, 0, 0x1c)
+                : modifiedArrayReturn ? Signature(0, 0, 0x1d, 0x20, checked((byte)((MetadataTokens.GetRowNumber(generatedType) << 2) | 1)), 0x0e)
                 : member?.Generic == true ? Signature(0x10, 1, 0, 0x1c) : Signature(0, 0, 0x1c), suspendProbe ? -1 : Body(encoder => {
                 encoder.OpCode(ILOpCode.Ldnull); encoder.OpCode(ILOpCode.Ret);
             }), MetadataTokens.ParameterHandle(3));

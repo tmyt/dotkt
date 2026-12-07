@@ -337,7 +337,8 @@ sealed class Pipeline
     {
         Directory.CreateDirectory(_options.OutDir);
 
-        using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences, metadataBuild: _options.RefBuild);
+        using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
+            metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         // Fail-loud: a ref.dll scan swallows load/type failures into Diagnostics (so ONE malformed type never aborts the
         // whole scan). Surface them here — a silent ref-scan miss otherwise surfaces as a distant EntryPointNotFound/NRE
         // with no "ref scan failed" signal. An empty Diagnostics stays silent (the happy path prints nothing).
@@ -1471,7 +1472,8 @@ sealed class Pipeline
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments);
         foreach (var root in physicalDocuments)
-            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance);
+            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
+                publishPhysicalFieldIdentities: _options.StdlibMode != BuildStdlibMode.App);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not

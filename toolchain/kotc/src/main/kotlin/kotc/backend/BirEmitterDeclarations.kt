@@ -918,8 +918,10 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val ctors = listOf(ctor) + enumCtors.filter { !it.isPrimary }.map(::secondaryCtor)
 	// instance fields: metadata + user props.
 	val fields = (listOf(
-		BirFieldDeclaration("__name", TypeNode.Fqn("kotlin.String"), initOnly = true),
-		BirFieldDeclaration("__ordinal", TypeNode.Fqn("kotlin.Int"), initOnly = true)) + userFields).toMutableList()
+		BirFieldDeclaration("__name", TypeNode.Fqn("kotlin.String"), initOnly = true,
+			declarationId = storageDeclarationId(ec, "enum-name")),
+		BirFieldDeclaration("__ordinal", TypeNode.Fqn("kotlin.Int"), initOnly = true,
+			declarationId = storageDeclarationId(ec, "enum-ordinal"))) + userFields).toMutableList()
 	// per-entry static singleton, init = new <Enum-or-entry-subclass>("NAME", ordinal, <entry ctor args>).
 	val subDefs = ArrayList<BirClassDefinition>()
 	val nameOrd = { i: Int, ent: IrEnumEntry -> listOf(BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString())),
