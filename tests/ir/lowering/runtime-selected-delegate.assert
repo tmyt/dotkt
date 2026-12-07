@@ -1,3 +1,4 @@
 # In runtime-stdlib builds an external delegate target may be bound only at the late linkage step.
-# Construct the Action over the exact void MethodDef; the Func<Unit> is a separately authored adapter.
-?any(.[] | .. | objects; ir_matches({"k":"newClosure","funcType":{"t":"fqn","name":"System.Func","args":[{"name":"kotlin.Unit"}]},"captures":[{"k":"newDelegate","funcType":{"t":"fn","clr":"System.Action","ret":{"name":"void"}},"memberRef":{"kind":"method","assembly":"System.Console","name":"WriteLine","parameterTypes":[],"returnType":{"name":"void"}}}]}))
+# The scoped target uses an Action over the selected void MethodDef, even beside a local namesake.
+?any(.[] | .. | objects; ir_matches({"k":"newDelegate","method":"WriteLine","funcType":{"t":"fn","clr":"System.Action","ret":{"name":"void"}},"memberRef":{"kind":"method","assembly":"System.Console","name":"WriteLine","parameterTypes":[],"returnType":{"name":"void"}}}))
+?any(.[] | .. | objects; ir_matches({"k":"newDelegate","method":"WriteLine","calleeOwner":{"name":"System.Console"},"funcType":{"t":"fn","clr":"System.Func","ret":{"name":"System.Int32"}}}) and (.memberRef? == null))
