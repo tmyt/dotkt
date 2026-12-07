@@ -95,9 +95,9 @@ static class ClrDeclarationMatching
         if (owner == null) throw new InvalidOperationException($"bir2cir: selected native method '{name}' has no resolved declaring owner");
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic |
             (instance ? BindingFlags.Instance : BindingFlags.Static);
-        MethodInfo Find(Type scope) => (applicationArity.HasValue ? scope : SafeDef(scope)).GetMethods(flags).SingleOrDefault(m => m.Name == name &&
+        MethodInfo Find(Type scope) => (applicationArity.HasValue ? scope : SafeDef(scope)).GetMethods(flags).SingleOrDefault(m =>
             ClrMemberResolution.IsPublicOrProtected(m) && (applicationArity is not int arity || m.GetGenericArguments().Length == arity) &&
-            refs.MatchesNativeMethod(m, key));
+            refs.MatchesNativeMethod(m, name, key));
         for (var scope = owner; scope != null; scope = scope.BaseType)
             if (Find(scope) is { } member) return member;
         return (instance ? SafeInterfaces(owner).Select(Find).Where(m => m != null).Distinct().SingleOrDefault() : null)

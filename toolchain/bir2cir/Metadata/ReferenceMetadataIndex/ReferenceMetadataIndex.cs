@@ -1207,8 +1207,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     readonly Dictionary<MethodInfo, string> _nativeMethodKeys = new();
 
-    internal bool MatchesNativeMethod(MethodInfo method, string key)
+    // The portable key records the owner and signature, not the metadata name.
+    internal bool MatchesNativeMethod(MethodInfo method, string name, string key)
     {
+        if (method.Name != name) return false;
         if (!_nativeMethodKeys.TryGetValue(method, out var actual))
         {
             var reader = _universe.ModuleMetadata(method.Module);
@@ -1873,9 +1875,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var selectedId = nativeKey == null && declarationId != null
             ? SelectedReferenceMethod(declarationId) : null;
         var hasSelection = declarationId != null || nativeKey != null;
+        var isProperty = propertyAccess is "get" or "set";
         bool MatchesSelection(MethodInfo method)
         {
-            if (nativeKey != null) return MatchesNativeMethod(method, nativeKey);
+            // For a property the metadata name comes from the selected accessor
+            // of the property row below, not a name synthesized from its spelling.
+            if (nativeKey != null) return MatchesNativeMethod(method, isProperty ? method.Name : sourceName, nativeKey);
             return selectedId != null && method.Module == selectedId.Module && method.MetadataToken == selectedId.MetadataToken;
         }
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
@@ -1891,9 +1896,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 if (current == null || !seenTypes.Add(current)) continue;
                 try
                 {
-                    var declared = hasSelection
+                    var declared = hasSelection && nativeKey == null
                         ? current.GetMethods(flags | BindingFlags.DeclaredOnly)
-                        : propertyAccess is "get" or "set"
+                        : isProperty
                         ? current.GetProperties(flags | BindingFlags.DeclaredOnly)
                             .Where(property => property.Name == sourceName)
                             .Select(property => propertyAccess == "set"
@@ -1901,7 +1906,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                                 : property.GetGetMethod(nonPublic: false))
                             .Where(method => method != null)
                         : current.GetMethods(flags | BindingFlags.DeclaredOnly)
-                            .Where(method => method.Name == sourceName);
+                            .Where(method => nativeKey != null || method.Name == sourceName);
                     candidates.AddRange(declared.Where(method =>
                         method.GetGenericArguments().Length == methodArity
                         && method.GetParameters().Length == callSignature.Count
@@ -3876,7 +3881,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         if (ClrMemberResolution.ResolveOwnerType(owner, this) is not { } open) return false;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var selected = open.GetMethods(flags).SingleOrDefault(m => m.Name == member && MatchesNativeMethod(m, key));
+        var selected = open.GetMethods(flags).SingleOrDefault(m => MatchesNativeMethod(m, member, key));
         if (selected == null) return false; // An inherited interface completion is not a MethodDef on the class.
         var declaring = DeclaringReference.Of(selected.DeclaringType);
         if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
@@ -4739,7 +4744,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (key == null) return null;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        return open.GetMethods(flags).Single(m => m.Name == member && m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, key));
+        return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, member, key));
     }
 
     internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
@@ -5365,7 +5370,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var key = MethodImplReferenceKey(_universe.ModuleMetadata(producer.Module),
                 (System.Reflection.Metadata.MemberReferenceHandle)declaration);
             method = declaring.GetMethods(declared).SingleOrDefault(candidate =>
-                candidate.Name == implementation.DeclarationMember && MatchesNativeMethod(candidate, key));
+                MatchesNativeMethod(candidate, implementation.DeclarationMember, key));
         }
         return method ?? throw new InvalidOperationException(
             $"No selected MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");

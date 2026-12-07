@@ -93,8 +93,8 @@ static class ProjectedNativeIterator
                 if (definition.GetGenericArguments().Length != ownerArgs.Length)
                     throw new InvalidOperationException($"Invalid declaring frame for the selected CLR iterator slot '{owner.Name}.{slot.Member}'");
                 var method = definition.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                    .SingleOrDefault(method => method.Name == slot.Member && !method.IsGenericMethod &&
-                        method.GetParameters().Length == 0 && refs.MatchesNativeMethod(method, slot.MethodKey))
+                    .SingleOrDefault(method => !method.IsGenericMethod &&
+                        method.GetParameters().Length == 0 && refs.MatchesNativeMethod(method, slot.Member, slot.MethodKey))
                     ?? throw new InvalidOperationException($"Missing selected CLR iterator declaration '{owner.Name}.{slot.Member}'");
                 var reference = ClrMemberReferences.MemberRefOf(refs, null, method, MemberRefNode.Kinds.Method,
                     definition, ownerArgs, exactSignature: true);
