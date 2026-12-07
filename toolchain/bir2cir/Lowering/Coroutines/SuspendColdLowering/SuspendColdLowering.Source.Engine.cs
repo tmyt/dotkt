@@ -324,7 +324,7 @@ static partial class SuspendColdLowering
 
         static bool EscapesExpression(BirGraphValue node)
         {
-            if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node) || IsSourceInlineLoop(node)) return false;
+            if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return false;
             if (node is BirReturn or BirReturnExpression or BirThrow or BirThrowExpression or BirGoto or BirBreak or BirContinue) return true;
             var found = false; node.VisitChildren(child => { if (!found) found = EscapesExpression(child); }); return found;
         }

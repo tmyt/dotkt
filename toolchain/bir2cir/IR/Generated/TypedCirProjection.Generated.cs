@@ -90,7 +90,6 @@ sealed partial class TypedCirProjection
         BirEnumParse node => ProjectCirEnumParse(node),
         BirEnumValue node => ProjectCirEnumValue(node),
         BirEnumValues node => ProjectCirEnumValues(node),
-        BirForEach node => ProjectCirForEach(node),
         BirBoundClrDelegate node => ProjectCirBoundClrDelegate(node),
         BirNewBoundDelegate node => ProjectCirBoundDelegate(node),
         BirNewClosure node => ProjectCirClosure(node),
@@ -98,7 +97,6 @@ sealed partial class TypedCirProjection
         BirNewDelegate node => ProjectCirDelegate(node),
         BirNewSam node => ProjectCirSam(node),
         BirObjectMethod node => ProjectCirObjectMethod(node),
-        BirRepeat node => ProjectCirRepeat(node),
         BirStackAllocation node => ProjectCirStackAllocate(node),
         BirStackAsSpan node => ProjectCirStackSpan(node),
         BirStackGet node => ProjectCirStackGet(node),
@@ -1584,25 +1582,6 @@ sealed partial class TypedCirProjection
         };
     }
 
-    internal CirForEach ProjectCirForEach(BirForEach value)
-    {
-        if (value.ErasedEnumeration.IsPresent || value.Label.IsPresent)
-            throw new InvalidOperationException("Unconsumed lowering fact on BirForEach");
-        return new CirForEach
-        {
-            Elem = Require(value.Elem),
-            Src = ProjectExpression(Require(value.Src)),
-            Var = Require(value.Var),
-            Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
-            LoopId = Require(value.LoopId),
-            EnumerableGetRef = ProjectMemberReference(Require(value.EnumerableGetRef)),
-            EnumerableGetErasedRef = ProjectMemberReference(Require(value.EnumerableGetErasedRef)),
-            CurrentRef = ProjectMemberReference(Require(value.CurrentRef)),
-            CurrentErasedRef = ProjectMemberReference(Require(value.CurrentErasedRef)),
-            MoveNextRef = ProjectMemberReference(Require(value.MoveNextRef)),
-        };
-    }
-
     internal CirBoundClrDelegate ProjectCirBoundClrDelegate(BirBoundClrDelegate value)
     {
         if (value._resolvedMethodTypeParams.IsPresent || value.DotktDelegateSlot.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
@@ -1720,17 +1699,6 @@ sealed partial class TypedCirProjection
             Method = Require(value.Method),
             Recv = ProjectExpression(Require(value.Recv)),
             Arg = ProjectOptional(value.Arg, item => ProjectExpression(item), allowNull: false),
-        };
-    }
-
-    internal CirRepeat ProjectCirRepeat(BirRepeat value)
-    {
-        return new CirRepeat
-        {
-            Var = Require(value.Var),
-            Count = ProjectExpression(Require(value.Count)),
-            Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
-            LoopId = Require(value.LoopId),
         };
     }
 
