@@ -7,7 +7,7 @@
 #      (fqn/tv/star/fn/nullable/oblivious/array/byRef), NEVER a bare string. This is enforced
 #      by an INVERSE allow-list — the finite set of keys that MAY carry a bare string is
 #      fixed (STR_OK / STRARR_OK); a bare string at ANY other key is a type-token leak.
-#   2. CANONICAL NODE KINDS (§2.5/§2.6): every {k:...} is in the frozen KINDS set and every
+#   2. CANONICAL NODE KINDS (§2.5/§2.6): every {k:...} belongs to its document phase and every
 #      type tag {t:...} is in TYPE_TAGS — both lowerCamel; an unknown/typo'd/retired spelling reds.
 #   3. WELL-FORMED TYPES (§1): each {t} carries its required fields with the right value shapes.
 #   4. mods keys ⊆ MOD_KEYS, vis ∈ VIS (§2.1), and `mods.suspend` — Kotlin vocabulary bir2cir consumes —
@@ -32,11 +32,15 @@ CIR_SCALAR_SHAPES = {shape["properties"]["a"]["const"]: shape for shape in _scal
 FLOAT_LITERAL_SHAPES = {shape["properties"]["encoding"]["const"]: shape
                         for shape in _definitions.values() if isinstance(shape, dict)
                         and shape.get("x-dotkt-model", {}).get("domain") == "birFloatingLiteral"}
+CIR_NODE_SHAPES = {kind: shape for shape in _definitions.values()
+                   if isinstance(shape, dict)
+                   and shape.get("x-dotkt-model", {}).get("domain") in {"cirExecutable", "cirDeclarations"}
+                   and (kind := shape.get("properties", {}).get("k", {}).get("const")) is not None}
 
 TYPE_TAGS = {"fqn", "tv", "star", "projection", "fn", "nullable", "oblivious", "array", "byRef", "ptr", "fnPtr", "mod"}
 
 # #370: the document keys that carry a scalar `memberRef` — ONE complete, already-resolved reference to a
-# member of another assembly. Frozen like KINDS/TYPE_TAGS, so a new carrier key is a deliberate vocabulary
+# member of another assembly. Frozen like the node/type tags, so a new carrier key is a deliberate vocabulary
 # change. `declaringType` is the shape's discriminator (no other document shape has it), which is what
 # catches a parallel member-identity spelling invented under some other key.
 MEMBER_REF_KEYS = {"memberRef", "baseCtorRef", "clrOverrideRef", "ctorRef", "addRef", "addRangeRef", "toArrayRef",
@@ -75,8 +79,8 @@ COLLECTION_TEMPLATE_REFS = {
 # Other operation-local roles whose consumer emits an external operand. These live on the operation rather than
 # on a child expression: a child can be a plain local/field value and therefore has no invocation role of its own.
 REQUIRED_OPERATION_REFS = {
-    "methodDefinition": ("fromHandleRef",),
-    "constructorDefinition": ("fromHandleRef",),
+    **{kind: ("fromHandleRef",) for kind, shape in CIR_NODE_SHAPES.items()
+       if "fromHandleRef" in shape.get("required", ())},
     "newArrayInit": ("invokeRef",),
     "clrStaticField": ("fieldRef",),
 }
@@ -306,11 +310,8 @@ MOD_KEYS = {
 }
 VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 
-# The frozen node-kind set (§2.5) — the union of every kind the current toolchain emits across
-# a full fresh build (stdlib + apps), post-m5 canonical spellings. An unknown k (a typo, or a
-# retired spelling such as bin/un/isinst/isinstRef/setFieldExpr/staticFieldSet) reds the gate.
-# Regenerate deliberately with:  scripts/verify-schema.py --dump-kinds <files...>
-KINDS = {
+# BIR vocabulary (§2.5). CIR tags instead come from the same phase-specific model used by the codecs.
+BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
     "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "delegateInvoke",
@@ -967,7 +968,8 @@ class V:
                 self.kinds_seen.add(k)
                 default_payload = (f.endswith(".bir.json") and "/defaultBir/body" in path
                                    and k in ("defaultCarrier", "defaultArgReceiver", "defaultArgParam"))
-                if k not in KINDS and not default_payload:
+                kinds = CIR_NODE_SHAPES if f.endswith(".cir.json") else BIR_KINDS
+                if k not in kinds and not default_payload:
                     self.err(f, path, f"unknown node kind k={k!r}")
                 for required in REQUIRED_NODE_FIELDS.get(k, ()):
                     if required not in o:

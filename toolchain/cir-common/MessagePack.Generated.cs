@@ -6351,7 +6351,7 @@ public static class CirMessagePack
         ulong seen = 0;
         OptionalField<TypeNode> field_owner = default!;
         OptionalField<string> field_name = default!;
-        TypeNode field_fieldType = default!;
+        OptionalField<TypeNode> field_fieldType = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
         MemberRefNode field_fromHandleRef = default!;
         for (var i = 0; i < count; i++)
@@ -6372,7 +6372,7 @@ public static class CirMessagePack
                     break;
                 case "fieldType":
                     Seen(ref seen, 8UL);
-                    field_fieldType = Read_type(ref reader);
+                    field_fieldType = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "memberRef":
                     Seen(ref seen, 16UL);
@@ -6385,7 +6385,7 @@ public static class CirMessagePack
                 default: throw new FormatException();
             }
         }
-        if ((seen & 41UL) != 41UL) throw new FormatException();
+        if ((seen & 33UL) != 33UL) throw new FormatException();
         reader.Depth--;
         var value = new CirFieldInfo { Owner = field_owner, Name = field_name, FieldType = field_fieldType, MemberRef = field_memberRef, FromHandleRef = field_fromHandleRef };
         return value;
@@ -6394,7 +6394,7 @@ public static class CirMessagePack
     private static void Write_cirFieldInfo(ref MessagePackWriter writer, CirFieldInfo node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(3 + (node.Owner.IsPresent ? 1 : 0) + (node.Name.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(2 + (node.Owner.IsPresent ? 1 : 0) + (node.Name.IsPresent ? 1 : 0) + (node.FieldType.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("fieldInfo");
         if (node.Owner.IsPresent)
@@ -6407,8 +6407,11 @@ public static class CirMessagePack
             writer.Write("name");
             Write_value1(ref writer, node.Name.Value, depth + 1);
         }
-        writer.Write("fieldType");
-        Write_type(ref writer, node.FieldType, depth + 1);
+        if (node.FieldType.IsPresent)
+        {
+            writer.Write("fieldType");
+            Write_type(ref writer, node.FieldType.Value, depth + 1);
+        }
         if (node.MemberRef.IsPresent)
         {
             writer.Write("memberRef");

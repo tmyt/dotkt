@@ -18,7 +18,7 @@ static partial class ExactMutableViewDispatch
         family = (KotlinTypeWitness.Flags(owner) & ~1) switch { 4 => 5, 8 => 6, 12 => 4, _ => -1 };
         view = null;
         if (family < 0 || owner.Args == null || AliasVarianceRepresentation.HasSourceVariance(owner, refs)) return false;
-        var args = refs.NullableTypeFrames.GetValueOrDefault(owner.Name)?.OrdinaryArguments(owner.Args) ?? owner.Args;
+        var args = refs.OwnerRepresentationFrame(owner)?.OrdinaryArguments(owner.Args) ?? owner.Args;
         if (args.Length != 1 || HasProjection(args[0])) return false;
         view = new TypeNode.Fqn(family switch {
             4 => "System.Collections.Generic.ISet`1",

@@ -1025,7 +1025,7 @@ sealed partial class TypedCirProjection
         {
             Owner = ProjectOptional(value.Owner, item => item, allowNull: false),
             Name = ProjectOptional(value.Name, item => item, allowNull: false),
-            FieldType = Require(value.FieldType),
+            FieldType = ProjectOptional(value.FieldType, item => item, allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
             FromHandleRef = Require(value.FromHandleRef),
         };

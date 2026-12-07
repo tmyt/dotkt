@@ -1332,8 +1332,8 @@ public sealed partial record CirFieldInfo : CirNode, ICirExpression
     public OptionalField<TypeNode> Owner { get; init; }
     [JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<string> Name { get; init; }
-    [JsonPropertyName("fieldType"), JsonRequired]
-    public required TypeNode FieldType { get; init; }
+    [JsonPropertyName("fieldType"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<TypeNode> FieldType { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
     [JsonPropertyName("fromHandleRef"), JsonRequired]

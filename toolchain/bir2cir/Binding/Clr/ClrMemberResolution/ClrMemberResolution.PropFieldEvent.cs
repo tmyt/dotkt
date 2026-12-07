@@ -24,15 +24,14 @@ static partial class ClrMemberResolution
     {
         public TypeNode DeclaredReturn => SignatureValueTypes.Of(Reference.ReturnType);
 
-        public TypeNode WrittenSlot => Write ? NativeStorageValueAtUse(
-            Reference.Kind == MemberRefNode.Kinds.Field ? Reference.ReturnType : Reference.ParameterTypes[^1],
-            Reference.DeclaringType) : null;
+        public TypeNode WrittenSlot => Write ? NativeStorageWrittenSlot(
+            Reference.Kind, Reference.ReturnType, Reference.ParameterTypes, Reference.DeclaringType) : null;
     }
 
     // The declaration stamp stays open; only the stored value at this use is
     // closed, using the selected declarer's frame rather than the receiver's.
-    static TypeNode NativeStorageValueAtUse(TypeNode signature, TypeNode declaringType) =>
-        SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(signature),
+    static TypeNode NativeStorageWrittenSlot(string kind, TypeNode result, IReadOnlyList<TypeNode> parameters, TypeNode declaringType) =>
+        SupertypeGraph.SubstOwnerTvs(SignatureValueTypes.Of(kind == MemberRefNode.Kinds.Field ? result : parameters[^1]),
             (declaringType as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>());
 
     static NativeStorageSelection SelectNativePropertyStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name,
