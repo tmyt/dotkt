@@ -91,13 +91,6 @@ static partial class SuspendLiveness
             ClosureType = new TypeNode.Fqn("Tests.Closure"), Captures = new IBirExpression[] { Read("deferredCapture"), Suspend("laterCapture") } }) });
         Check(closure.FirstSuspensionAcross("deferredCapture") == "laterCapture", "capture reads were not deferred past a sibling capture suspension");
 
-        var inline = new BirForEach { Var = "item", Elem = new TypeNode.Fqn("kotlin.Int"), Src = new BirNewArray { Elem = new TypeNode.Fqn("kotlin.Int"),
-                Elems = Array.Empty<IBirExpression>() }, Body = new IBirStatement[] { Eval(Suspend("inlineLoop")) } };
-        var inlineBody = Analyze(new IBirStatement[] { Declare("outside"), Eval(new BirCallStatic {
-            Owner = new TypeNode.Fqn("Tests.Ordinary"), Method = "consume", Ret = new TypeNode.Fqn("kotlin.Unit"),
-            Args = new IBirExpression[] { Read("outside"), inline } }) });
-        Check(SourceHasSuspension(inline, true) && !SourceHasSuspension(inline, false)
-            && inlineBody.FirstSuspensionAcross("outside") == "inlineLoop", "inline-loop own/wide suspension scopes diverged");
         var header = Declare("header"); header.Type = new TypeNode.Fqn("kotlin.Boolean"); header.Init = Boolean();
         // Analyze consumes the normalized body: a surviving structured loop is
         // suspension-free. Its header is needed after the preceding resume,
@@ -113,7 +106,7 @@ static partial class SuspendLiveness
         // Concrete typed vocabulary owns the frame partition. Neither inline
         // loops nor ordinary SAM construction are a separate callable frame.
         BirGraphNode[] otherFrames = { new BirNewClosure(), new BirNewDelegate(), new BirInlineLambda(), new BirNewSuspendLambda() };
-        BirGraphNode[] inlineLoops = { new BirForEach(), new BirRepeat() };
+        BirGraphNode[] inlineLoops = { new BirRepeat() };
         Check(otherFrames.All(SuspendColdLowering.IsSourceOtherFrame)
             && inlineLoops.All(SuspendColdLowering.IsSourceInlineLoop)
             && !inlineLoops.Any(SuspendColdLowering.IsSourceOtherFrame)
