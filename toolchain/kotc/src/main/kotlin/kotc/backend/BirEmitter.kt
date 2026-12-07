@@ -528,6 +528,18 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// The facade prefix is descriptive, not unique: several source files may share a facade.
 	// Synthetic declarations use module-wide ordinals to distinguish them within the compilation.
 	internal val synthScope: String get() = fileClass.replace(Regex("[^A-Za-z0-9]"), "_")
+	private val sourceClassifierNames: Set<String> by lazy {
+		buildSet {
+			fun addClassifiers(declarations: List<IrDeclaration>) {
+				for (declaration in declarations) {
+					if (declaration !is IrClass || declaration.name.isSpecial) continue
+					add(typeName(declaration))
+					addClassifiers(declaration.declarations)
+				}
+			}
+			sourceFragments.filterIsInstance<IrFile>().forEach { addClassifiers(it.declarations) }
+		}
+	}
 	/** The `<File>Kt` class name of a top-level declaration's DEFINING file (so cross-file top-level property
 	 *  access targets the owning file class, not whichever file is being emitted). */
 	internal fun fileClassOf(decl: org.jetbrains.kotlin.ir.declarations.IrDeclaration): String {
@@ -566,7 +578,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		stem = stem.replace(Regex("[^A-Za-z0-9]"), "_")
 		val base = stem.replaceFirstChar { it.uppercaseChar() } + "Kt"
 		val pkg = f.packageFqName.asString()
-		return if (pkg.isEmpty()) base else "$pkg.$base"
+		val nominal = if (pkg.isEmpty()) base else "$pkg.$base"
+		if (nominal !in sourceClassifierNames) return nominal
+		// Tag this file-owner identity rather than name a CLR type. Shared
+		// nominal facades keep their group; bir2cir chooses the emitted name.
+		return "<file-facade>:$nominal"
 	}
 	// Local functions remain lexical BIR declarations. Calls/references carry this explicit declaration id; bir2cir
 	// consumes the relation when it selects a CLR MethodDef owner. No file-class placement is encoded here.

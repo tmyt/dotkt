@@ -17,8 +17,34 @@ import roundtrip.identity.RoundtripNullableGenericIdentity
 import roundtrip.identity.RoundtripCompanionExtensionIdentity
 import roundtrip.identity.erasedCompanionCallable
 import roundtrip.identity.erasedSuspendCompanionCallable
+import roundtrip.identity.FacadeIdentityKt
+import roundtrip.identity.FacadeIdentityKt_DotKtFile_
+import roundtrip.identity.crossFileFacadeIdentity
+import roundtrip.identity.facadeIdentityDefault
+import roundtrip.identity.facadeIdentityInline
+import roundtrip.identity.facadeIdentitySeed
 
 class DeclarationIdentityRoundtripTests {
+    @TestAttribute
+    fun classifierAndFileFacadeRetainSeparateIdentities() {
+        assertEquals("scope", FacadeIdentityKt("scope").stored()())
+        assertEquals(99, FacadeIdentityKt_DotKtFile_.facadeIdentitySeed)
+        assertEquals(19, facadeIdentitySeed)
+        assertEquals(19, (::facadeIdentitySeed).get())
+        assertEquals(20, crossFileFacadeIdentity())
+        assertEquals(20, facadeIdentityDefault())
+        assertEquals(24, facadeIdentityInline { it + 5 })
+        try {
+            facadeIdentitySeed = 31
+            assertEquals(32, crossFileFacadeIdentity())
+            (::facadeIdentitySeed).set(47)
+            assertEquals(47, facadeIdentitySeed)
+            assertEquals(52, facadeIdentityInline { it + 5 })
+        } finally {
+            facadeIdentitySeed = 19
+        }
+    }
+
     @TestAttribute
     fun dllToKlibCallsKeepProducerDeclarationIdentity() {
         val readOnly: Map<Int, Int> = mapOf(1 to 1)
@@ -144,6 +170,7 @@ class DeclarationIdentityRoundtripTests {
 
     @TestAttribute
     fun dllDefaultsRetainTheProducersFilePrivateIdentities() {
+        check(PrivateFileIdentityKt(41).userValue == 41)
         val leftBefore = leftFilePrivateReads()
         val rightBefore = rightFilePrivateReads()
         check(leftFilePrivateDefault() == 31)
