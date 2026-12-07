@@ -305,8 +305,8 @@ static partial class KotlinOverrideSlotBridge
                     && method.Parameters.Length == slot.Parameters.Length && HasSlotName(method))
                 && context.Physical(parent) is TypeNode.Fqn nativeBase && context.Physical(selectedBody.Owner) is TypeNode.Fqn bodyOwner
                 && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn face
-                && SelectedPhysicalInterfaceSlot() is { } selectedSlot
-                && refs.InheritsNativeInterfaceBody(nativeBase, bodyOwner, selectedBody.MetadataToken, selectedSlot, face.Args ?? [])) return;
+                && refs.BindNativeInterfaceSlot(face, SelectedPhysicalInterfaceSlot()) is { } selectedSlot
+                && refs.InheritsNativeInterfaceBody(nativeBase, bodyOwner, selectedBody.MetadataToken, selectedSlot)) return;
             var needsProperty = slot.IsInterface && slot.PropertyAccessor != null && slot.DescriptorMember != implementation.Name
                 && (definition.Kind != "class" || reimplements || inheritedDefault);
             var needsInterface = slot.IsInterface && (selectedBody != null

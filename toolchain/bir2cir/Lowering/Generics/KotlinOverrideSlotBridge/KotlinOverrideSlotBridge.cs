@@ -415,13 +415,14 @@ static partial class KotlinOverrideSlotBridge
 
     internal static bool HasNativeBaseMapping(Def owner, IReadOnlyDictionary<string, Def> defs,
         ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> physical, TypeNode.Fqn slot,
-        System.Reflection.MethodInfo selected)
+        System.Reflection.MethodInfo selected, bool explicitOnly = false)
     {
-        if (selected == null || owner.Base == null || physical(slot) is not TypeNode.Fqn face) return false;
+        if (selected == null || owner.Base == null || physical(slot) is not TypeNode.Fqn face
+            || refs.BindNativeInterfaceSlot(face, selected) is not { } target) return false;
         return SupertypeGraph.ReachableFromClass(owner.Base, defs, refs).Any(edge => !edge.isInterface
             && (edge.spec.DeclarationAssembly != null || !defs.ContainsKey(edge.spec.Name))
             && physical(edge.spec) is TypeNode.Fqn nativeBase
-            && refs.HasInheritedNativeInterfaceMap(nativeBase, selected, face.Args ?? []));
+            && refs.HasInheritedNativeInterfaceMap(nativeBase, target, explicitOnly));
     }
 
     static string SafeName(string name) => new(name.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());

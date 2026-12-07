@@ -567,6 +567,19 @@ static partial class KotlinOverrideSlotBridge
                         if (physicalOwner != currentPhysicalOwner) continue;
                         descriptorOwner = projectedOwner with { Name = physicalOwner };
                         descriptorMember = externalAccessor;
+                        if (phase == Phase.PhysicalBridges && refs.TryResolveClrOwner(selectedSpec.Name, out _, out _)
+                            && refs.UsesNativeInterfaceSlots(descriptorOwner))
+                        {
+                            var comparable = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(
+                                parameter, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false,
+                                nullableFrames: refs.NullableTypeFrames)).ToArray();
+                            selectedInterfaceMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs,
+                                descriptorOwner, descriptorMember, methodArity, comparable, null, out descriptorOwner,
+                                out descriptorMember, out slotParams, out slotRet);
+                            if (selectedInterfaceMethod == null) continue;
+                            signatureParameters = null;
+                            slotReturnsValue = !IsVoid(slotRet);
+                        }
                     }
                 }
                 else if (accessorKind == null && nativeInterfaceSlot == null)

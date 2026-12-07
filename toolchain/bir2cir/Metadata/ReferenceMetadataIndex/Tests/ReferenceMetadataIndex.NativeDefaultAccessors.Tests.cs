@@ -11,6 +11,8 @@ sealed partial class ReferenceMetadataIndex
         const string frameRoot = "ScopedAccessor.IFrameRoot`1", frameProvider = "ScopedAccessor.IFrame`2";
         const string setterRoot = "ScopedAccessor.IWritable", setterProvider = "ScopedAccessor.IDefaultWrite";
         const string mapBase = "ScopedAccessor.BaseMap", mapDerived = "ScopedAccessor.DerivedMap";
+        const string reintroducedMap = "ScopedAccessor.ReintroducedMap";
+        const string defaultRead = "ScopedAccessor.IDefaultRead", defaultNamesake = "ScopedAccessor.DefaultNamesake";
         const string newFaceBase = "ScopedAccessor.NewFaceBase";
         const string genericMap = "ScopedAccessor.GenericMap`2";
         const string leftScope = "ScopedAccessorLeft", rightScope = "ScopedAccessorRight";
@@ -52,7 +54,20 @@ sealed partial class ReferenceMetadataIndex
             mapped.AddInterfaceImplementation(contract.Type);
             var explicitBody = DefaultAccessor(mapped, contract.Getters[0].Method, typeof(int), [left.Type]);
             var implicitBody = PublicAccessor(mapped, right.Type);
-            module.DefineType(mapDerived, TypeAttributes.Public | TypeAttributes.Abstract, mapped.CreateType()).CreateType();
+            var mappedBase = mapped.CreateType();
+            module.DefineType(mapDerived, TypeAttributes.Public | TypeAttributes.Abstract, mappedBase).CreateType();
+            var hidden = module.DefineType("ScopedAccessor.HiddenMap", TypeAttributes.Public | TypeAttributes.Abstract, mappedBase);
+            var hiddenBody = PublicAccessor(hidden, left.Type);
+            var redeclared = module.DefineType(reintroducedMap, TypeAttributes.Public | TypeAttributes.Abstract, hidden.CreateType());
+            redeclared.AddInterfaceImplementation(contract.Type);
+            redeclared.CreateType();
+            var dim = module.DefineType(defaultRead, face);
+            var dimSlot = PublicAccessor(dim, left.Type);
+            var defaultOnly = module.DefineType("ScopedAccessor.DefaultOnly", TypeAttributes.Public);
+            defaultOnly.AddInterfaceImplementation(dim.CreateType());
+            var shadow = module.DefineType(defaultNamesake, TypeAttributes.Public, defaultOnly.CreateType());
+            var shadowBody = PublicAccessor(shadow, left.Type);
+            shadow.CreateType();
             var unmapped = module.DefineType(newFaceBase, TypeAttributes.Public);
             var newFaceBody = PublicAccessor(unmapped, left.Type);
             unmapped.CreateType();
@@ -142,18 +157,36 @@ sealed partial class ReferenceMetadataIndex
                     var derived = Scoped(mapDerived, providerScope);
                     var unmappedOwner = Scoped(newFaceBase, providerScope);
                     var genericOwner = Scoped(genericMap, providerScope) with { Args = [rightArgument, leftArgument] };
+                    var redeclaredOwner = Scoped(reintroducedMap, providerScope);
+                    var shadowOwner = Scoped(defaultNamesake, providerScope);
+                    var defaultSlot = index.CallerDefinition(Scoped(defaultRead, providerScope)).GetMethods()
+                        .Single(method => method.MetadataToken == dimSlot.MetadataToken);
                     var closedSlot = index.CallerDefinition(Scoped(frameRoot, rootScope))
                         .GetMethods().Single(method => method.MetadataToken == contract.FrameGetter.MetadataToken);
-                    if (!index.HasInheritedNativeInterfaceMap(derived, leftSlot, [])
-                        || !index.HasInheritedNativeInterfaceMap(derived, rightSlot, [])
-                        || index.HasInheritedNativeInterfaceMap(derived, decoySlot, [])
-                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, explicitBody.MetadataToken, leftSlot, [])
-                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, rightSlot, [])
-                        || index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, leftSlot, [])
-                        || index.HasInheritedNativeInterfaceMap(unmappedOwner, leftSlot, [])
+                    MetadataMethodSlot Target(MethodInfo slot, params TypeNode[] args) =>
+                        new(index.MetadataInterfaceRoot(slot.DeclaringType, args), slot);
+                    var left = Target(leftSlot);
+                    var right = Target(rightSlot);
+                    var closed = Target(closedSlot, leftArgument);
+                    var defaultTarget = Target(defaultSlot);
+                    if (index.BindNativeInterfaceSlot(Scoped(frameProvider, providerScope) with { Args = [rightArgument, leftArgument] },
+                            closedSlot) != closed
+                        || !index.HasInheritedNativeInterfaceMap(derived, left, explicitOnly: true)
+                        || !index.HasInheritedNativeInterfaceMap(derived, right)
+                        || index.HasInheritedNativeInterfaceMap(derived, right, explicitOnly: true)
+                        || index.HasInheritedNativeInterfaceMap(derived, Target(decoySlot))
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, explicitBody.MetadataToken, left)
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, right)
+                        || index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, left)
+                        || index.HasInheritedNativeInterfaceMap(unmappedOwner, left)
                         || !index.InheritsNativeInterfaceBody(genericOwner, genericOwner, genericBody.MetadataToken,
-                            closedSlot, [leftArgument])
-                        || index.HasInheritedNativeInterfaceMap(genericOwner, closedSlot, [rightArgument])
+                            closed)
+                        || index.HasInheritedNativeInterfaceMap(genericOwner, Target(closedSlot, rightArgument))
+                        || !index.InheritsNativeInterfaceBody(redeclaredOwner, baseOwner, explicitBody.MetadataToken, left)
+                        || index.InheritsNativeInterfaceBody(redeclaredOwner, Scoped("ScopedAccessor.HiddenMap", providerScope),
+                            hiddenBody.MetadataToken, left)
+                        || index.HasInheritedNativeInterfaceMap(shadowOwner, defaultTarget)
+                        || index.InheritsNativeInterfaceBody(shadowOwner, shadowOwner, shadowBody.MetadataToken, defaultTarget)
                         || !index.UsesInheritedNativeBodyForNewInterface(unmappedOwner, unmappedOwner,
                             newFaceBody.MetadataToken, Scoped(root, rootScope), leftSlot))
                         throw new InvalidOperationException("Exact inherited interface map selected another slot or body");

@@ -3953,12 +3953,35 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, string selectedShape,
         bool selectedSuspend, out ReferencedMethodDeclaration declaration, bool semanticConstraints,
         string selectedDeclarationId, int? methodToken = null, bool physicalValueSignature = false)
+        => TrySelectedOverrideDeclarationByShape(new TypeNode.Fqn(ownerFqn, ownerTypeArguments),
+            sourceMember, accessorKind, methodArity, signature, ownerTypeArguments, selectedShape, selectedSuspend,
+            out declaration, semanticConstraints, selectedDeclarationId, methodToken, physicalValueSignature);
+
+    internal bool TrySelectedOverrideDeclarationByShape(TypeNode.Fqn owner, string sourceMember, string accessorKind,
+        int methodArity, IReadOnlyList<TypeNode> signature, TypeNode[] ownerTypeArguments, string selectedShape,
+        bool selectedSuspend, out ReferencedMethodDeclaration declaration, bool semanticConstraints,
+        string selectedDeclarationId, int? methodToken = null, bool physicalValueSignature = false)
     {
         declaration = null;
-        if (!TryMembersByBirOwner(ownerFqn, out var list)) return false;
-        var matches = list.Where(member => !member.IsStatic && !member.IsPropertyBridge
+        IEnumerable<MemberBinding> candidates;
+        if (selectedDeclarationId != null)
+        {
+            if (!_declarationById.TryGetValue(selectedDeclarationId, out var selected)
+                || (owner.DeclarationAssembly != null
+                    ? CallerDefinition(owner) is not { } declaring || ResolveDeclarationOwner(selected) != declaring
+                    : BareOwnerFqn(selected.Owner) != BareOwnerFqn(owner.Name)
+                        && selected.DeclaringReference?.MetadataName != owner.Name)) return false;
+            candidates = [selected];
+        }
+        else
+        {
+            if (!(owner.DeclarationAssembly != null
+                    ? TryMembersOnExactInheritedOwner(owner, out var members)
+                    : TryMembersByBirOwner(owner.Name, out members))) return false;
+            candidates = members;
+        }
+        var matches = candidates.Where(member => !member.IsStatic && !member.IsPropertyBridge
                 && (methodToken == null || member.MetadataToken == methodToken)
-                && (selectedDeclarationId == null || member.DeclarationId == selectedDeclarationId)
                 && (accessorKind == null
                     ? member.SourcePropertyName == null
                         && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceMember
@@ -3997,7 +4020,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             PhysicalDeclarationSignature(match).Parameters, match.DeclarationId)
         { MetadataToken = match.MetadataToken, PhysicalDeclaration = selectedMethod, IsFinal = match.IsFinal,
             KotlinParameters = match.KotlinParameterTypes, ParameterNullableFlags = match.ParameterNullableFlags,
-            QueryParameterBound = index => QueryParameterBound(match, ownerFqn, index) };
+            QueryParameterBound = index => QueryParameterBound(match, owner.Name, index) };
         return true;
     }
 
