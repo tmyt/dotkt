@@ -3967,10 +3967,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (selectedDeclarationId != null)
         {
             if (!_declarationById.TryGetValue(selectedDeclarationId, out var selected)
-                || (owner.DeclarationAssembly != null
-                    ? CallerDefinition(owner) is not { } declaring || ResolveDeclarationOwner(selected) != declaring
-                    : BareOwnerFqn(selected.Owner) != BareOwnerFqn(owner.Name)
-                        && selected.DeclaringReference?.MetadataName != owner.Name)) return false;
+                || CallerDefinition(owner) is not { } declaring
+                || ResolveDeclarationOwner(selected) != declaring) return false;
             candidates = [selected];
         }
         else

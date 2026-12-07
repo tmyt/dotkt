@@ -190,7 +190,19 @@ static partial class SuspendColdLowering
                     {
                         if (descriptor.LocalOverrideTargets is { } targets)
                             descriptor.LocalOverrideTargets = targets.Select(id => id + "|cold").ToArray();
-                        descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
+                        if (descriptor.SelectedNativeInterface is { } taskSlot)
+                        {
+                            // This is a different MethodDef in the same selected
+                            // declaration family, not a renamed Task entry.
+                            var id = ReferenceMetadataReader.KotlinDeclarationIdentityPayload(taskSlot)?.Id;
+                            var coldSlot = id == null ? null : _refs.SelectedReferenceMethod(id + "|cold");
+                            if (coldSlot?.DeclaringType != taskSlot.DeclaringType)
+                                throw new InvalidOperationException($"bir2cir: selected suspend slot '{taskSlot}' has no cold companion on its declaring interface");
+                            descriptor.SelectedNativeInterface = coldSlot;
+                            descriptor.Member = coldSlot.Name;
+                            descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.
+                        }
+                        else descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
                         descriptor.Params = descriptor.Params.OrEmpty().Append(ContAny()).ToArray();
                         descriptor.Ret = AnyTn;
                     }

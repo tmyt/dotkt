@@ -59,7 +59,10 @@ sealed partial class ReferenceMetadataIndex
 
     static void SelectedSourceConstraintShapeSelfTest()
     {
-        var index = Build(Array.Empty<string>());
+        var nested = typeof(List<>).GetNestedType("Enumerator");
+        using var index = Build([nested.Assembly.Location]);
+        var definition = index.ResolveRefTypeIn(nested.FullName, nested.Assembly.GetName().Name);
+        index._exactPhysicalTypeByDottedName[ReferenceMetadataReader.OwnerIdentity("ShapeOwner", 1)] = nested.FullName;
         var bound = new TypeNode.Fqn("Bound");
         var ownerVariable = new TypeNode.Tv("type", 0);
         var result = new TypeNode.Fqn("object");
@@ -67,11 +70,13 @@ sealed partial class ReferenceMetadataIndex
             Name = "T", Constraints = new TypeNode[] { ownerVariable },
         } };
         index._membersByOwner["ShapeOwner"] = new List<MemberBinding> {
-            new("ShapeOwner", "get_physical", 0, null, false, false, MethodArity: 1,
+            new(nested.FullName, "get_physical", 0, null, false, false, MethodArity: 1,
                 ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: result,
                 KotlinReturnType: new TypeNode.Tv("method", 0),
                 SourcePropertyName: "value", AccessorKind: "get", DeclarationId: "shape-selected",
-                MethodTypeParams: metadataParameters, SemanticMethodTypeParams: metadataParameters),
+                MethodTypeParams: metadataParameters, SemanticMethodTypeParams: metadataParameters) {
+                DeclaringReference = DeclaringReference.Of(definition),
+            },
         };
         var binding = index._membersByOwner["ShapeOwner"].Single();
         index._declarationById.Add(binding.DeclarationId, binding);
