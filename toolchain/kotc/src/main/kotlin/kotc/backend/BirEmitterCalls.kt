@@ -1345,16 +1345,13 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// `repeat(n) { i -> body }` is NOT special-cased (#75 — the dedicated inlineRepeat splicer is retired). It flows
 	// through the general inline gates like any other inline+lambda fn: a LITERAL lambda (AXIS ①) hits the owner-less
 	// `callInline` gate below (payload `kotlin.repeat` off the ref.dll — bir2cir wraps the counted loop), and a
-	// callable-ref / non-lambda action (`repeat(n, ::fn)` — not an IrFunctionExpression) falls through to the plain
-	// `callStatic kotlin.repeat`, which bir2cir's RepeatInlineLowering re-emits as a delegate counter loop.
+	// callable reference (`repeat(n, ::fn)`) uses the ordinary selected Kotlin call.
 
 	// Collection factories keep their ordinary Kotlin bodies. Array factories also arrive as ordinary
 	// Kotlin calls; only bir2cir interprets the selected declaration's ClrArrayFactory binding.
 
-	// Unsigned<->signed byte-array reinterpret (#76) — `UByteArray.toByteArray()` / `ByteArray.toUByteArray()` — is
-	// NOT lowered here: it is a CLR-representation fact ("UByteArray IS byte[]"), so kotc emits the FAITHFUL top-level
-	// extension call and bir2cir re-emits the reinterpret `cast` keyed on the resolved receiver identity
-	// (FaithfulHintRecognition, M9). The Kotlin<->CLR relation lives there, not in kotc.
+	// Signed/unsigned array conversions keep the selected Kotlin declaration, including
+	// the difference between copying (to*Array) and sharing storage (as*Array).
 
 	// `e!!` (not-null assertion). Kotlin `x!!` throws NullPointerException IMMEDIATELY when x is null,
 	// regardless of how the result is used (stored, discarded, or dereferenced). Both operand kinds bind
@@ -1362,8 +1359,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// on null; the non-null value is yielded otherwise. A value-type-nullable operand (`Int?` = `Nullable<T>`)
 	// tests via HasValue and unwraps .Value — a bare pass-through would leave a `Nullable<T>` STRUCT where the
 	// use site consumes the bare value (`n!! + 1` -> InvalidProgram; `n!!.toLong()` reads garbage). A
-	// reference-nullable operand tests via objEq-null (mirrors the requireNotNull/checkNotNull reference path
-	// in bir2cir's PreconditionLowering) — a bare pass-through would let a null surface only as a later
+	// reference-nullable operand tests via objEq-null — a bare pass-through would let a null surface only as a later
 	// NullReferenceException at a deref (wrong exception type + site) and NEVER throw for a stored/discarded
 	// `x!!`. `!!` throws kotlin.NullPointerException; the precondition helpers throw IllegalArgument/State.
 	if (name == "CHECK_NOT_NULL") {
@@ -2175,8 +2171,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			awaitResult = suspension.awaitResult)
 	}
 	// #199 DESIGN B — TWO-AXIS top-level call encoding. `owner:null` is LOAD-BEARING BIR vocabulary meaning "this is
-	// a top-level call": ~12 bir2cir recognizers key on it (@ClrIntrinsic/@ClrArrayFactory
-	// substitution, Precondition/Repeat/Enum/ForIn/CharSeq lowerings, …). So a same-module top-level call KEEPS
+	// a top-level call": bir2cir bindings such as @ClrIntrinsic/@ClrArrayFactory use that shape. A same-module top-level call KEEPS
 	// `owner:null` (the substitution/recognition axis — UNTOUCHED) and instead carries `calleeOwner`, the
 	// FIR-resolved callee file-class (the mandatory DISPATCH axis — the owner-null recognition machinery IGNORES it, while
 	// ilemit's dispatch consults it, mirroring `sty`). That disambiguates two same-simple-name top-level funcs in
@@ -2335,14 +2330,11 @@ internal fun BirEmitter.clrFlagsOperation(callee: org.jetbrains.kotlin.ir.declar
 }
 
 /** The mandatory file-owner dispatch identity on a top-level `callStatic` whose `owner` stays
- *  `null`. `owner:null` is the load-bearing "top-level call" axis ~12 bir2cir owner-null recognizers key on
- *  (@ClrIntrinsic/@ClrArrayFactory substitution, Precondition/Repeat/Enum/ForIn/CharSeq
- *  lowerings, …); calleeOwner is a SEPARATE axis those passes ignore (they carry it through DeepClone or
- *  legitimately drop it when replacing a recognized call). ONLY ilemit's callStatic dispatch consults it — mirroring
- *  `sty`, a frontend-resolved per-node fact consumed downstream without re-resolution. Same-module declarations use
- *  their real IrFile; reference-KLIB cross-module functions use their projected file class. Other cross-module calls
- *  may omit it only while still BIR owner:null: bir2cir must replace them with an explicit owner before the CIR sanity
- *  boundary. `decl` is the callee function (or, for a top-level
+ *  `null`. `owner:null` describes the top-level call shape used by bindings such as
+ *  @ClrIntrinsic/@ClrArrayFactory; calleeOwner preserves the frontend-selected file class independently of that shape.
+ *  Same-module declarations use their real IrFile; reference-KLIB cross-module functions use their projected file
+ *  class. When no file class is projected, bir2cir resolves the physical owner from the selected declaration.
+ *  `decl` is the callee function (or, for a top-level
  *  extension property accessor, the property itself — its file class holds the static accessor). */
 internal fun BirEmitter.calleeOwnerType(decl: org.jetbrains.kotlin.ir.declarations.IrDeclaration): TypeNode? {
 	val owner = (decl as? org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer)?.let { clrExternalOwner(it) }

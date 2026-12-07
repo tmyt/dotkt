@@ -439,8 +439,6 @@ sealed class Pipeline
         // Snapshot source collection-selection facts before helper producers
         // change expressions; consume them before their source lifetime ends.
         var collectionInputs = new SourceCollectionInputs(captured, refs);
-        var sourceTopLevelFns = captured.SelectMany(source => source.Methods.OrEmpty())
-            .Select(method => method.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         FaithfulHints.WithHelperBinding(collectionInputs.Helpers.Bind, () => {
             for (var index = 0; index < captured.Length; index++)
             {
@@ -454,7 +452,7 @@ sealed class Pipeline
                 // the body frozen for local splicing and DLL consumers.
                 captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
                     FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], sourceTopLevelFns,
+                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index],
                     selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
             }
         });
@@ -610,7 +608,7 @@ sealed class Pipeline
         {
             // This late recognition deliberately runs outside helper binding:
             // its calls retain the existing subsequent exact-resolution path.
-            FaithfulHintRecognition.Apply(source, inventory.LocalTopLevelFunctions, numericText,
+            FaithfulHintRecognition.Apply(source, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint);
             CharCodeInvokeLowering.Apply(source);
         }
