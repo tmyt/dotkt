@@ -6,18 +6,18 @@
 #   make verify-compile-fail: the isolated negative-compilation diagnostic lane.
 #   make verify-lowering    : synthetic BIR -> CIR lowering contract tests.
 #   make verify-integration : MSBuild, target-universe, C# ABI, P/Invoke, DLL-to-KLIB E2E, and policy gates.
-#   make verify-packaged-sdk : the ONLY gate that restores + consumes the 5 real .nupkgs from a feed
+#   make verify-packaged-sdk : the gate that exercises the shipped packages from an isolated feed
 #                            (exe / library / cross-module async coroutine / mpp / template scenarios). Two releases
 #                            shipped broken on packaging-only defects this gate catches — so it is a DISTINCT,
 #                            release-blocking job here, not folded into the big job (GitHub #160).
 #
 # Jobs:
-#   prerequisites (ubuntu)  — build toolchain + CLR stdlib once and upload the exact same-SHA outputs.
+#   prerequisites (ubuntu)  — build and pack once; upload the same-SHA tools and local NuGet feed.
 #   verify-core/* (ubuntu)  — four independent shards consuming those outputs in parallel.
 #   verify        (ubuntu)  — aggregate shard result; preserves the existing required-check name.
 #   packaged-sdk  (ubuntu)  — the packaged-nupkg release gate, on its own so a packaging break is
-#                             attributed and blocks independently of the functional gates. It starts at t=0,
-#                             builds independently, and still runs its pack-idempotency check itself.
+#                             attributed and blocks independently of the functional gates. It consumes
+#                             the shared feed with an isolated package cache.
 #
 # Green semantics: ILVerify requires its strict, reasoned expected-failure baseline
 # to match exactly; new failures and stale entries are red. Every packaged-SDK scenario must pass.
@@ -67,8 +67,22 @@ jobs:
       # than rebuilding a timestamp-bearing jar and invalidating the stdlib content fingerprints.
       # The archive preserves executable bits; extraction in consumers refreshes output mtimes because
       # their later checkout timestamps would otherwise make Make rebuild these same-SHA artifacts.
-      - name: Build toolchain + CLR stdlib
-        run: make toolchain stdlib
+      - name: Build and pack the SDK once
+        run: make pack
+
+      - name: Verify pack input idempotency
+        run: bash tests/packaged-sdk/verify-pack-idempotency.sh
+
+      - name: Record feed provenance
+        run: git rev-parse HEAD > build/nuget-feed/source-commit.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-nuget-feed
+          path: build/nuget-feed/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Archive prerequisites
         run: >-
@@ -145,7 +159,15 @@ jobs:
       - name: Restore same-SHA prerequisites
         run: tar --touch -xzf build/ci/ci-prerequisites.tar.gz
 
+      - uses: actions/download-artifact@v4
+        if: matrix.name == 'test-corpus' || matrix.name == 'integration'
+        with:
+          name: ci-nuget-feed
+          path: build/nuget-feed
+
       - name: make ${{ matrix.target }}
+        env:
+          DOTKT_VERIFY_PREBUILT_FEED: '1'
         run: make ${{ matrix.target }}
 
   # Keep the historical `verify` required-check name while exposing each shard's own failure.
@@ -167,6 +189,7 @@ jobs:
 
   # ---- the packaged-nupkg release gate (Linux), distinct + release-blocking (GitHub #160) ---------
   packaged-sdk:
+    needs: prerequisites
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -185,19 +208,16 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-
       - name: Install ilverify
         run: dotnet tool install -g dotnet-ilverify --version 10.0.15
 
-      # Packs the 5 nupkgs fresh from source and drives exe / library / cross-module async coroutine / mpp /
-      # template scenarios that resolve them from a local feed only (isolated globalPackagesFolder — no cache
-      # masking). Every scenario must pass.
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-nuget-feed
+          path: build/nuget-feed
+
+      # Keep isolated local-feed restore and every packaged scenario; only package production is shared.
       - name: make verify-packaged-sdk (packaged nupkg resolution)
+        env:
+          DOTKT_VERIFY_PREBUILT_FEED: '1'
         run: make verify-packaged-sdk

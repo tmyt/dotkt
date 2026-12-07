@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The PACKAGED-SDK gate: the ONLY gate that exercises the shipping nupkg-resolution path — a project that
+# The PACKAGED-SDK gate exercises the shipping nupkg-resolution path — a project that
 # resolves `DotKt.Sdk` / `DotKt.Sdk.Mpp` + the implicit `DotKt.Toolchain` / `DotKt.Stdlib` PackageReferences
 # from real .nupkgs in a NuGet feed. `tests/msbuild/run.sh` uses the IN-REPO dev entry (eng/KotlinClr.targets,
 # hard-coded tool paths) and never restores a nupkg, so packaging-only bugs slip past it — 0.9.5 shipped
 # broken twice for exactly this reason (#131 stale SDK version, #132 a Library's non-copy-local reference
-# never reaching bir2cir/ilemit). This suite packs the 5 nupkgs to a local feed and drives isolated
+# never reaching bir2cir/ilemit). This suite uses the 5 nupkgs from the local feed and drives isolated
 # scenarios through `dotnet build`/`dotnet run` from that feed only:
 #   toolchain-assembly-identity — directly opens the three CLR executables shipped inside DotKt.Toolchain and
 #              requires their assembly, file, and informational versions to match DotKt.Versions.props.
@@ -74,14 +74,14 @@ FEED="$ROOT/build/nuget-feed"
 
 python3 "$ROOT/tests/packaged-sdk/test_stdlib_build.py"
 
-# 1. Pack the 5 nupkgs from the current sources, rebuilding tools and copying the shipped targets.
-#    The fingerprint-aware helpers reuse content-valid stdlib artifacts and rebuild stale ones before packaging.
-info "packing 5 nupkgs (version $VER) -> $FEED"
-bash "$ROOT/scripts/pack-nuget.sh" >/dev/null || die "pack-nuget.sh failed"
-# #223: immediately repeat the standalone pack. Tool builds may refresh output mtimes, but a content-stable
-# toolchain must reuse the just-baked frontend KLIB and stdlib pair. The helper also proves that a real same-size
-# content change invalidates the new fingerprint, so idempotency does not weaken stale-artifact protection.
-bash "$ROOT/tests/packaged-sdk/verify-pack-idempotency.sh"
+# 1. CI already packed and checked these inputs. Local runs keep the standalone pack and idempotency check.
+if [[ "${DOTKT_VERIFY_PREBUILT_FEED:-0}" == 1 ]]; then
+	make -C "$ROOT" verify-prebuilt-feed
+else
+	info "packing 5 nupkgs (version $VER) -> $FEED"
+	bash "$ROOT/scripts/pack-nuget.sh" >/dev/null || die "pack-nuget.sh failed"
+	bash "$ROOT/tests/packaged-sdk/verify-pack-idempotency.sh"
+fi
 
 # 2. Scratch workspace: an isolated globalPackagesFolder + a local-only feed, so restore can ONLY see the
 #    freshly-packed nupkgs (no cache masking, no touching the user's ~/.nuget). Each template case gets its
