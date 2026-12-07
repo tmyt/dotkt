@@ -486,13 +486,11 @@ This is the single most surprising deviation, so it gets the most detail.
 - Pitfall (verified, do NOT do this): marking a body-less external function `inline` *without* carrying the body lets
   the frontend accept a non-local return but leaves nothing to splice → `InvalidProgramException` at runtime (worse
   than the clean compile error). `inline` restoration and the carried body are a package deal.
-- **`repeat(n) { … }` honors a non-local `return`** (#75). For a literal-lambda `repeat`, kotc splices the lambda body
-  UN-CLOSURED into a `callInline` BIR node (carried in the caller's scope); `bir2cir`'s `InlineSplice` pass wraps that
-  body in the counted loop (`repeatInline`) with the body SPLICED, not delegate-invoked. `n` is evaluated once, the index
-  runs `0..n-1`, a non-local `return` inside `repeat { … return … }` returns from the enclosing function, and a
-  `return@repeat` acts as `continue`. (A non-literal action — e.g. `repeat(n, ::fn)` — still falls through to the
-  delegate loop `RepeatInlineLowering`, which does not honor a non-local return; but Kotlin only permits a non-literal
-  argument for a `noinline` param, and `repeat`'s action is not `noinline`, so this shape is a callable reference only.)
+- **`repeat(n) { … }` honors a non-local `return`** (#75). For a literal-lambda `repeat`, kotc records the lambda body
+  in a `callInline` BIR node; bir2cir splices the selected Kotlin implementation together with that body. `n` is
+  evaluated once, the index runs `0..n-1`, a non-local `return` inside `repeat { … return … }` returns from the enclosing function, and a
+  `return@repeat` acts as `continue`. A callable-reference action such as `repeat(n, ::fn)` invokes the selected
+  Kotlin stdlib declaration through the normal call path.
   - Protected-region exits, including `return@repeat`, are resolved by bir2cir after splicing. An exit runs
     exactly the finally cleanups it crosses; a loop wholly inside a try/catch/finally stays in that region.
     Cleanup may replace the pending transfer or exception with its own loop exit, including across a suspension.
@@ -2835,12 +2833,10 @@ Consequences:
   Its public instance members and inherited statics are available too: for example `xs.Length`, `xs.Clone()`
   and `CharArray.Clear(xs, 0, xs.size)`. As for other inherited members, they take precedence over same-named
   extensions; a user-defined `IntArray.Length` extension, if present, is shadowed by the native member.
-- **Escape hatch for signed-byte consumers:** `UByteArray.toByteArray()` and `ByteArray.toUByteArray()` reinterpret
-  between the two. On the CLR `System.Byte[]` and `System.SByte[]` share identical storage and are freely
-  interchangeable at runtime (ECMA reduced-type array compatibility), so these lower to a **reinterpret cast — a VIEW,
-  not a defensive copy** (a deliberate `discard-jvmisms` deviation: the JVM's `copyOf()` is defensively copying the same
-  8-bit storage; on the CLR the two arrays are already the same bytes). Mutations through one view are visible through
-  the other. The scalar `UByte.toByte()` / `Byte.toUByte()` remain bit-reinterprets of a single 8-bit value as before.
+- **Signed and unsigned byte arrays:** `UByteArray.toByteArray()` and `ByteArray.toUByteArray()` copy the underlying
+  bytes with the opposite signed interpretation. `asByteArray()` and `asUByteArray()` share storage instead, so
+  mutations through either view are visible to the other. Scalar `UByte.toByte()` and `Byte.toUByte()` reinterpret
+  a single 8-bit value.
 
 ## 9c-bis. Nullable carrier arguments and explicit representation frames
 
@@ -3330,7 +3326,7 @@ Current deliberate limits are:
 - A value-type `x?.suspendFoo()` across a suspension is no longer boxed: the conditional's slot is typed from its live branch, and a slot the backend cannot type is a compile-time refusal rather than a `kotlin.Any` box. §7b.
 - A `fun f(): Nothing` returns `object` on the CLR, and a call to one in a value position is emitted as `throw f()` — nothing is merged, so `val r: String = if (c) x else f()` carries no cast and no ill-typed join. §7c.
 - An auto-property's backing field is named `<Name>k__BackingField` (C# convention, `[CompilerGenerated]`), not `Name` — so reflection never sees a property and a field under one name. §5h.
-- `System.Byte` is UNSIGNED → maps to `UByte` (and `byte[]` → `UByteArray`, a native `System.Byte[]`); `kotlin.Byte` is signed = `System.SByte`. `UByteArray.toByteArray()` is a reinterpret VIEW, not a copy. §9b.
+- `System.Byte` is UNSIGNED → maps to `UByte` (and `byte[]` → `UByteArray`, a native `System.Byte[]`); `kotlin.Byte` is signed = `System.SByte`. `toByteArray()` copies; `asByteArray()` shares storage. §9b.
 - `import System.Text.StringBuilder` and `kotlin.text.StringBuilder` are two distinct typed views of one CLR type; mixing them is a type error (cast to cross). §8b.
 - A projected .NET class's statics remain direct static declarations (`Application.Start(...)`); no synthetic
   `.Companion` type or value is created. §8c.

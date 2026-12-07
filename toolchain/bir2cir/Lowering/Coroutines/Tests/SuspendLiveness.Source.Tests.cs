@@ -103,16 +103,11 @@ static partial class SuspendLiveness
         Check(structured.FirstSuspensionAcross("header") == "structured" && !structured.LivesAcrossSuspension("perIteration"),
             "structured-loop headers/backedges or continuing-loop scope changed");
 
-        // Concrete typed vocabulary owns the frame partition. Neither inline
-        // loops nor ordinary SAM construction are a separate callable frame.
+        // Ordinary loops and SAM construction are not separate callable frames.
         BirGraphNode[] otherFrames = { new BirNewClosure(), new BirNewDelegate(), new BirInlineLambda(), new BirNewSuspendLambda() };
-        BirGraphNode[] inlineLoops = { new BirRepeat() };
         Check(otherFrames.All(SuspendColdLowering.IsSourceOtherFrame)
-            && inlineLoops.All(SuspendColdLowering.IsSourceInlineLoop)
-            && !inlineLoops.Any(SuspendColdLowering.IsSourceOtherFrame)
-            && !otherFrames.Any(SuspendColdLowering.IsSourceInlineLoop)
-            && !SuspendColdLowering.IsSourceOtherFrame(new BirNewSam())
-            && !SuspendColdLowering.IsSourceInlineLoop(new BirNewSam()), "shared concrete frame classifiers lost the existing partition");
+            && !SuspendColdLowering.IsSourceOtherFrame(new BirWhile())
+            && !SuspendColdLowering.IsSourceOtherFrame(new BirNewSam()), "shared concrete frame classifier lost the existing partition");
         Console.WriteLine("[typed suspend liveness] self-test OK (declaration facts, CFG/backedges, deferred operands, exceptional edges, capture/frame scopes)");
     }
 }

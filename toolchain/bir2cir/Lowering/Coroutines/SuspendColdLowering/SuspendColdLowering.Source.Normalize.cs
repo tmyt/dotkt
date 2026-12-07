@@ -10,7 +10,7 @@ static partial class SuspendColdLowering
 
     internal sealed partial class SourceFunGen
     {
-        static bool IsStructuredLoop(BirGraphValue node) => node is BirForArray or BirFor or BirForRange or BirRepeat or BirWhile;
+        static bool IsStructuredLoop(BirGraphValue node) => node is BirForArray or BirFor or BirForRange or BirWhile;
         static bool IsFlattenableLoop(BirGraphValue node) => node switch {
             BirForArray loop => HasOwnSuspensionSource(loop.Body.OrEmpty()),
             BirFor loop => HasOwnSuspensionSource(loop.Body.OrEmpty()),
@@ -283,7 +283,7 @@ static partial class SuspendColdLowering
                 if (node is BirVariable { Name.HasValue: true } variable) declared.Add(variable.Name.Value);
                 if (node is BirCatch { Var.HasValue: true } handler) declared.Add(handler.Var.Value);
                 var binder = node switch { BirForArray loop => loop.Var.OrDefault(),
-                    BirFor loop => loop.Var.OrDefault(), BirForRange loop => loop.Var.OrDefault(), BirRepeat loop => loop.Var.OrDefault(), _ => null };
+                    BirFor loop => loop.Var.OrDefault(), BirForRange loop => loop.Var.OrDefault(), _ => null };
                 if (binder != null) declared.Add(binder);
                 if (node is BirLocal { Name.HasValue: true } local) used.Add(local.Name.Value);
                 if (node is BirSetLocal { Name.HasValue: true } store) used.Add(store.Name.Value);

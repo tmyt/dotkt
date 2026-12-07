@@ -97,7 +97,6 @@ sealed partial class TypedCirProjection
         BirNewDelegate node => ProjectCirDelegate(node),
         BirNewSam node => ProjectCirSam(node),
         BirObjectMethod node => ProjectCirObjectMethod(node),
-        BirRepeat node => ProjectCirRepeat(node),
         BirStackAllocation node => ProjectCirStackAllocate(node),
         BirStackAsSpan node => ProjectCirStackSpan(node),
         BirStackGet node => ProjectCirStackGet(node),
@@ -1700,17 +1699,6 @@ sealed partial class TypedCirProjection
             Method = Require(value.Method),
             Recv = ProjectExpression(Require(value.Recv)),
             Arg = ProjectOptional(value.Arg, item => ProjectExpression(item), allowNull: false),
-        };
-    }
-
-    internal CirRepeat ProjectCirRepeat(BirRepeat value)
-    {
-        return new CirRepeat
-        {
-            Var = Require(value.Var),
-            Count = ProjectExpression(Require(value.Count)),
-            Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
-            LoopId = Require(value.LoopId),
         };
     }
 
