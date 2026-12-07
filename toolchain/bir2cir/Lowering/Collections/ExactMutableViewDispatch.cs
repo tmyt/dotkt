@@ -32,13 +32,9 @@ static partial class ExactMutableViewDispatch
     }
 
     internal static TypeNode.Fqn CloseDeclaring(TypeNode.Fqn declaring, TypeNode[] args) =>
-        new(declaring.Name, declaring.Args == null ? args : declaring.Args.Select(type => Close(type, args)).ToArray());
-
-    static TypeNode Close(TypeNode type, TypeNode[] args) => type switch {
-        TypeNode.Tv { Scope: "type" } variable => args[variable.I],
-        TypeNode.Fqn { Args: { } nested } named => new TypeNode.Fqn(named.Name, nested.Select(arg => Close(arg, args)).ToArray()),
-        _ => type,
-    };
+        declaring.Args == null ? declaring with { Args = args }
+            : (TypeNode.Fqn)TypedExecutableFrames.RewriteType(declaring,
+                variable => variable.Scope == "type" ? args[variable.I] : null);
 
     static bool IsInvariant(TypeNode.Fqn view, ReferenceMetadataIndex refs) =>
         view.Args is { Length: 1 } args && !HasProjection(args[0])
@@ -63,6 +59,13 @@ static partial class ExactMutableViewDispatch
         // SelfTestSource. Keep the independent projection/frame facts here.
         if (!HasProjection(new TypeNode.Array(new TypeNode.Star())))
             throw new InvalidOperationException("Exact mutable dispatch lost nested projection ownership");
+        var variable = new TypeNode.Tv("type", 0);
+        var element = new TypeNode.Fqn("Element") { Assembly = "ElementAssembly" };
+        var nested = new TypeNode.Fqn("Nested`1", [TypeNode.Array.General(variable, 2)]) { KotlinAssembly = "KotlinAssembly" };
+        var selected = new TypeNode.Fqn("Face`1", [nested]) { Assembly = "ContractAssembly" };
+        if (!TypeNodeDataEquality.Equal(CloseDeclaring(selected, [element]),
+            selected with { Args = [nested with { Args = [TypeNode.Array.General(element, 2)] }] }))
+            throw new InvalidOperationException("Exact mutable dispatch lost a selected owner or its nested argument shape");
         var closedResult = new TypeNode.Fqn("NestedValue", new TypeNode[] {
             new TypeNode.Tv("type", 0), new TypeNode.Tv("method", 1),
         });
