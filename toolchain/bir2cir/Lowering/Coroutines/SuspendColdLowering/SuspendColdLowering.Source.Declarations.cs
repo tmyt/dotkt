@@ -65,6 +65,18 @@ static partial class SuspendColdLowering
             return method;
         }
 
+        void PublishInheritedSuspendEntries(BirFunctionDeclaration task, BirFunctionDeclaration cold)
+        {
+            if (_declarationId != null || !_m.FakeOverride.OrDefault()) return;
+            // Publish the physical pair without making the inherited projection
+            // a source declaration participating in local override binding.
+            var selected = _overrideMarkers.Where(marker => marker.DeclarationId.HasValue)
+                .Select(marker => marker.DeclarationId.Value);
+            var id = DeclarationIdentityBinding.InheritedProjectionId(_ownerClass, selected);
+            task.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
+            cold.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id + "|cold" };
+        }
+
         BirFunctionDeclaration ColdEntryStub(string reason) => ColdMethod(UnsupportedThrowBody(
             $"{(_ownerClass ?? _fileClass)}.{_name}: {reason} — this suspend fun is not supported by bir2cir's cold-lowering."));
 

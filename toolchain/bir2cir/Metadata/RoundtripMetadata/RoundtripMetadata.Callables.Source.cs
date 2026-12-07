@@ -275,7 +275,7 @@ static partial class RoundtripMetadata
                 throw new InvalidOperationException("Nullable representation frame does not match emitted declaration arity");
         }
         var source = !runtimeMode && !constructor;
-        var name = !runtimeMode && constructor ? ".ctor" : identity.DeclarationSourceName.Value;
+        var name = !runtimeMode && constructor ? ".ctor" : identity.DeclarationSourceName.OrDefault();
         var signature = source ? identity.DeclarationSemanticSignature.OrDefault() : null;
         return new DeclarationIdentityMetadata(identity.DeclarationId.Value, name != physicalName ? name : null,
             identity.DeclarationSignatureAllocation.OrDefault(),
