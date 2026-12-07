@@ -23,24 +23,8 @@ static partial class PropertyReferenceFunctionLowering
     }
 
 
-    static TypeNode Substitute(TypeNode type, TypeNode[] ownerArgs, TypeNode[] methodArgs) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < ownerArgs.Length => ownerArgs[tv.I],
-        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < methodArgs.Length => methodArgs[tv.I],
-        TypeNode.Fqn f => f with { Args = f.Args?.Select(t => Substitute(t, ownerArgs, methodArgs)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(Substitute(n.Of, ownerArgs, methodArgs)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(Substitute(o.Of, ownerArgs, methodArgs)),
-        TypeNode.Array a => new TypeNode.Array(Substitute(a.Elem, ownerArgs, methodArgs), a.Rank, a.SzArray),
-        TypeNode.ByRef b => new TypeNode.ByRef(Substitute(b.Of, ownerArgs, methodArgs)),
-        TypeNode.Ptr p => new TypeNode.Ptr(Substitute(p.Of, ownerArgs, methodArgs)),
-        TypeNode.Mod m => new TypeNode.Mod(m.Req, Substitute(m.M, ownerArgs, methodArgs),
-            Substitute(m.Of, ownerArgs, methodArgs)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, Substitute(fn.Ret, ownerArgs, methodArgs),
-            fn.Params.Select(t => Substitute(t, ownerArgs, methodArgs)).ToArray(),
-            fn.Recv == null ? null : Substitute(fn.Recv, ownerArgs, methodArgs), fn.Clr,
-            fn.Ctx?.Select(t => Substitute(t, ownerArgs, methodArgs)).ToArray()),
-        _ => type,
-    };
+    static TypeNode Substitute(TypeNode type, TypeNode[] ownerArgs, TypeNode[] methodArgs) =>
+        TypedExecutableFrames.SubstituteType(type, methodArgs, methodArgs.Length, ownerArgs, typeScope: true);
 
 
     static TypeNode.Fn FunctionTarget(TypeNode type)

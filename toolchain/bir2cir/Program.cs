@@ -143,6 +143,7 @@ static class Bir2Cir
                 RoundtripMetadata.SourceSuspendResultSelfTest();
                 InheritedMemberOwnerBinding.SourceProjectionSelfTest();
                 InheritedMemberOwnerBinding.FinalSourceSelfTest();
+                ConstructedMemberReturnSubstitution.SourceSelfTest();
                 NullableTvErasureCallRealign.SelfTestInheritedSource();
                 UncheckedGenericCastReturnErasure.SelfTestInheritedSource();
                 ConstrainedTypeParameterReceiverBinding.SelfTestSourceDispatch();

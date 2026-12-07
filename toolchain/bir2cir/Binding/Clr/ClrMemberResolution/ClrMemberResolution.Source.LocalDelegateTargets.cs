@@ -61,22 +61,8 @@ static partial class ClrMemberResolution
 
     // The early and physical owners share this exact positional closure
     // grammar rather than maintaining separate source/physical matchers.
-    static TypeNode SubstituteLocalDelegateMethodType(TypeNode type, TypeNode[] arguments) => type switch
-    {
-        TypeNode.Tv { Scope: "method" } variable when variable.I >= 0 && variable.I < arguments.Length => arguments[variable.I],
-        TypeNode.Nullable nullable => new TypeNode.Nullable(SubstituteLocalDelegateMethodType(nullable.Of, arguments)),
-        TypeNode.Oblivious oblivious => new TypeNode.Oblivious(SubstituteLocalDelegateMethodType(oblivious.Of, arguments)),
-        TypeNode.Fqn { Args: { } nested } named => new TypeNode.Fqn(named.Name,
-            nested.Select(argument => SubstituteLocalDelegateMethodType(argument, arguments)).ToArray()),
-        TypeNode.Array array => new TypeNode.Array(SubstituteLocalDelegateMethodType(array.Elem, arguments)),
-        TypeNode.ByRef reference => new TypeNode.ByRef(SubstituteLocalDelegateMethodType(reference.Of, arguments)),
-        TypeNode.Fn function => new TypeNode.Fn(function.Suspend,
-            SubstituteLocalDelegateMethodType(function.Ret, arguments),
-            function.Params.Select(parameter => SubstituteLocalDelegateMethodType(parameter, arguments)).ToArray(),
-            function.Recv == null ? null : SubstituteLocalDelegateMethodType(function.Recv, arguments), function.Clr,
-            function.Ctx?.Select(context => SubstituteLocalDelegateMethodType(context, arguments)).ToArray()),
-        _ => type,
-    };
+    static TypeNode SubstituteLocalDelegateMethodType(TypeNode type, TypeNode[] arguments) =>
+        TypedExecutableFrames.SubstituteType(type, arguments, arguments.Length, null, typeScope: false);
 
     internal static void ResolveLocalDelegateTargetsSource(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex references)
