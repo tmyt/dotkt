@@ -142,15 +142,17 @@ static class ClrMemberReferences
     internal static MemberRefNode FieldRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field, Type openOwner, TypeNode[] ownerArgs)
     {
         field = OpenFieldDeclarationOf(field);
+        var shipped = references.PhysicalTwinOf(field, DeclaringDefOf(field)) ?? field;
+        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, field, openOwner, ownerArgs);
         var node = new MemberRefNode(
             Kind: MemberRefNode.Kinds.Field,
-            Assembly: PhysicalAssemblyOf(references, field),
-            DeclaringType: DeclaringTypeRef(references, localTypes, field, openOwner, ownerArgs),
-            Name: field.Name,
+            Assembly: PhysicalAssemblyOf(references, shipped),
+            DeclaringType: declaration with { Name = ClrDeclarationMatching.PhysicalTypeName(DeclaringDefOf(shipped)) },
+            Name: shipped.Name,
             GenericArity: 0,
             // A field's "return" is its declared type — the same crossing a parameter of that type would be.
-            ReturnType: ShippedFieldType(references, localTypes, field));
-        ValidateDeclaringArity(field, node.DeclaringType);
+            ReturnType: references.LinkFieldSignature(shipped, required: true));
+        ValidateDeclaringArity(shipped, node.DeclaringType);
         node.Validate();
         return node;
     }
@@ -168,14 +170,6 @@ static class ClrMemberReferences
             throw new InvalidOperationException(
                 $"bir2cir: declaring type '{f.Name}' of '{DescribeMember(member)}' has {expected} metadata "
                 + $"parameter(s), but its memberRef carries {actual} argument(s)");
-    }
-
-    static TypeNode ShippedFieldType(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field)
-    {
-        var shipped = references.PhysicalTwinOf(field, DeclaringDefOf(field)) ?? field;
-        return references.LinkFieldSignature(shipped, required: false) ?? Modified(references, localTypes,
-            ClrDeclarationMatching.RefTypeOf(references, localTypes, shipped.FieldType, scoped: true),
-            shipped.GetRequiredCustomModifiers(), shipped.GetOptionalCustomModifiers(), scoped: true);
     }
 
     // ---- the identity's three parts -----------------------------------------------------------------

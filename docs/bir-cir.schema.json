@@ -804,6 +804,7 @@
       } },
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
+        "declarationId": { "type": "string", "$comment": "Producer identity for exposed field storage. Used for exact declaration correspondence, not for Kotlin member projection." },
         "init": { "oneOf": [{ "$ref": "#/$defs/birExpressionNode" }, { "type": "null" }] }, "vis": { "type": "string" },
         "readOnly": { "type": "boolean" }, "initOnly": { "type": "boolean" }, "const": { "type": "boolean", "x-dotkt-kotlin-name": "isConst" },
         "kotlinStatic": { "type": "boolean" }, "outer": { "type": "boolean" }, "lateinit": { "type": "boolean", "x-dotkt-kotlin-name": "isLateinit" },

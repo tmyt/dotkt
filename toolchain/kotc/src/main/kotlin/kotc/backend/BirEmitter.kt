@@ -13,6 +13,7 @@ import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithName
 import org.jetbrains.kotlin.ir.declarations.IrDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrAnonymousInitializer
@@ -261,6 +262,19 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	private fun StringBuilder.appendDeclarationModule(module: String?) {
 		if (module == null) append("stdlib|")
 		else append("module:").append(module.length).append(':').append(module).append('|')
+	}
+
+	internal fun storageDeclarationId(declaration: IrDeclarationWithName, role: String): String {
+		val owner = when (val parent = declaration.parent) {
+			is IrClass -> typeName(parent)
+			is IrPackageFragment -> parent.packageFqName.asString()
+			else -> semanticOwnerName(declaration)
+		}
+		val declarationKey = buildString {
+			appendDeclarationModule(declarationModule)
+			for (part in listOf(role, owner, declaration.name.asString())) append(part.length).append(':').append(part)
+		}
+		return "dotkt-storage-v1:" + MessageDigest.getInstance("SHA-256").digest(declarationKey.toByteArray(Charsets.UTF_8)).toHexString()
 	}
 
 	// An authored file coordinate is distinct from the facade allocated for it.
@@ -1154,6 +1168,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 				val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
+				declarationId = if (!routed && !p.isDelegated && companionReceiver == null && v != "private") storageDeclarationId(p, "property") else null,
 				init = init?.let { BirField.Value(it) } ?: BirField.Null, isConst = true.takeIf { p.isConst },
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly,
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,

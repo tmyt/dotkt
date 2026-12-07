@@ -166,6 +166,7 @@ internal fun BirEmitter.sourceStaticPropertyFields(klass: IrClass): List<BirFiel
 			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 			val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
+				declarationId = if (!routed && v != "private") storageDeclarationId(p, "property") else null,
 				kotlinStatic = true.takeIf { isKotlinStaticProperty(p) }, init = init?.let { BirField.Value(it) } ?: BirField.Null,
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly, isConst = true.takeIf { p.isConst },
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
@@ -934,7 +935,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 			subDefs.add(sourceEnumEntrySubclass(sub, name, cc, enumSuperCall(cc)))
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
 				init = BirField.Value(BirNew(TypeNode.Fqn(sub), nameOrd(i, ent), argTypes = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")))),
-				attrs = attrs))
+				attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry")))
 		} else {
 			val site = (ent.initializerExpression as? IrExpressionBody)?.expression?.enumEntrySite()
 			if (site == null) {
@@ -956,7 +957,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 				constructorDeclarationId = declarationIdForPhysicalAllocation(selectedCtor))
 			val init = entryPlan.wrap(newEntry, TypeNode.Fqn(name))
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
-				init = BirField.Value(init), attrs = attrs))
+				init = BirField.Value(init), attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry")))
 		}
 	}
 	// methods: concrete user methods + abstract member decls + toString + values() + valueOf().
@@ -1102,6 +1103,7 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 			else bf.annotations + propertyBindingAnnotations(p))
 		val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
+			declarationId = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
@@ -1990,6 +1992,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	// as an enum entry. `IrGetObjectValue` loads it; member access then routes as normal instance access.
 	val instanceField = if (isObject && !klass.isCompanion)
 		listOf(BirFieldDeclaration("INSTANCE", TypeNode.Fqn(typeName(klass)), isStatic = true,
+			declarationId = storageDeclarationId(klass, "object-instance"),
 			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList()))))
 	else emptyList()
 	val fields = instStorageFields + staticPropFields + capFields + instanceField

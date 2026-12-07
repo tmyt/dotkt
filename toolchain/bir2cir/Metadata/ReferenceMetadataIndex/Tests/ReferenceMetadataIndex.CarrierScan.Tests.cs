@@ -81,6 +81,7 @@ sealed partial class ReferenceMetadataIndex
         ScopedLogicalSuspendResult();
         TypeMetadataReadback();
         ReflectedPhysicalTypeIdentity();
+        SelectedPhysicalFieldIdentity();
         ScopedCarrierRelations();
         ScopedExistentialCarrierNormalization();
         ScopedVarianceFacts();
@@ -533,6 +534,39 @@ sealed partial class ReferenceMetadataIndex
         finally { fixture.Delete(recursive: true); }
     }
 
+    static void SelectedPhysicalFieldIdentity()
+    {
+        var directory = Directory.CreateTempSubdirectory("dotkt-field-declaration-twins-");
+        try
+        {
+            const string identity = "selected-storage";
+            string Emit(string assembly, string ownerName, params (string Name, byte Element, string Identity)[] fields)
+            {
+                var path = Path.Combine(directory.FullName, assembly + ".dll");
+                File.WriteAllBytes(path, CarrierScanImage(assembly, BirCarrier.MessagePackV1, [],
+                    marked: true, generated: true, subjectName: ownerName, fields: fields));
+                return path;
+            }
+            var reference = Emit("DotKt.Private.Stdlib", "CarrierScanSubject", ("Original", 0x08, identity));
+            var runtime = Emit("DotKt.Stdlib", "ShippedSubject",
+                ("Original", 0x0d, "namesake-storage"), ("Shipped", 0x0e, identity));
+            using var index = Build([typeof(object).Assembly.Location, reference, runtime]);
+            var owner = index.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
+            var selected = ClrMemberReferences.FieldRefOf(index, null, owner.GetField("Original"), owner, null);
+            if (selected.Assembly != "DotKt.Stdlib" || selected.DeclaringType is not TypeNode.Fqn { Name: "ShippedSubject" }
+                || selected.Name != "Shipped"
+                || selected.ReturnType != new TypeNode.Fqn("System.String"))
+                throw new InvalidOperationException("Field reference did not use the selected shipped FieldDef's name and signature");
+            try
+            {
+                ClrMemberReferences.FieldRefOf(index, null, owner.GetField("Literal"), owner, null);
+                throw new InvalidOperationException("A field without producer identity used the runtime twin's namesake");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("has no shipped declaration identity", StringComparison.Ordinal)) { }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     static void MemberMetadataReadback()
     {
         const string declaration = "probe-read";
@@ -673,7 +707,8 @@ sealed partial class ReferenceMetadataIndex
     static byte[] CarrierScanImage(string name, string codec, byte[] payload, bool marked, bool generated,
         bool? truncateOrdinal = null, bool foreignMarker = false, bool foreignFacade = false,
         MemberScanOptions member = null, TypeScanOptions typeMetadata = null, bool genericSubject = false,
-        string subjectNamespace = null, string subjectName = "CarrierScanSubject")
+        string subjectNamespace = null, string subjectName = "CarrierScanSubject",
+        (string Name, byte Element, string Identity)[] fields = null)
     {
         var metadata = new MetadataBuilder();
         var il = new BlobBuilder();
@@ -721,7 +756,8 @@ sealed partial class ReferenceMetadataIndex
         });
         // This assembly has no facade. Its provenance comes from AssemblyDef metadata.
         var carrier = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed,
-            Text("DotKt.Runtime.CompilerServices"), Text(typeMetadata != null ? "KotlinTypeMetadataAttribute" :
+            Text("DotKt.Runtime.CompilerServices"), Text(fields != null ? "KotlinDeclarationIdentityAttribute" :
+                typeMetadata != null ? "KotlinTypeMetadataAttribute" :
                 member != null ? "KotlinMemberMetadataAttribute" : "KotlinSlotMetadataAttribute"), attributeType,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var carrierCtor = metadata.AddMethodDefinition(ctorFlags, MethodImplAttributes.IL, Text(".ctor"),
@@ -756,6 +792,16 @@ sealed partial class ReferenceMetadataIndex
         var field = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal | FieldAttributes.HasDefault,
             Text("Literal"), Signature(0x06, 0x0e));
         metadata.AddConstant(field, "literal");
+        if (fields != null)
+            foreach (var (fieldName, element, identity) in fields)
+            {
+                var definition = metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static,
+                    Text(fieldName), Signature(0x06, element));
+                var bytes = DeclarationIdentityCodec.Encode(new(identity, PhysicalOnly: true));
+                metadata.AddCustomAttribute(definition, carrierCtor, AttributeBody(blob => {
+                    blob.WriteSerializedString(BirCarrier.MessagePackV1); blob.WriteInt32(bytes.Length); blob.WriteBytes(bytes);
+                }));
+            }
         var read = metadata.AddMethodDefinition(
             (member?.Private == true || typeMetadata?.WrongTarget == true ? MethodAttributes.Private : MethodAttributes.Public)
                 | (suspendProbe ? MethodAttributes.Abstract | MethodAttributes.Virtual | MethodAttributes.NewSlot : MethodAttributes.Static), MethodImplAttributes.IL,
@@ -815,7 +861,7 @@ sealed partial class ReferenceMetadataIndex
             metadata.AddCustomAttribute(target, carrierCtor, carried);
             if (member.Duplicate) metadata.AddCustomAttribute(target, carrierCtor, carried);
         }
-        else
+        else if (fields == null)
         {
             metadata.AddCustomAttribute(result, carrierCtor, carried);
             metadata.AddCustomAttribute(field, carrierCtor, carried);

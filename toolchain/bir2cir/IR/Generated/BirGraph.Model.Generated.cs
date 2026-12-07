@@ -14166,6 +14166,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<string> Name { get; set; }
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<bool> Static { get; set; }
+    public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<IBirExpression> Init { get; set; }
     public OptionalField<string> Vis { get; set; }
     public OptionalField<bool> ReadOnly { get; set; }
@@ -14204,6 +14205,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<int[]> NullableFlags { get; set; }
     public OptionalField<TypeNode> SuspendFnType { get; set; }
     public OptionalField<BirDeclarationPosition> Pos { get; set; }
+    public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
     public override OptionalField<TypeNode> SuspendFunctionTypeFact { get => SuspendFnTypePre; set => SuspendFnTypePre = value; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
@@ -14251,6 +14253,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     {
         if (Name.HasValue) { visit((string)Name.Value); }
         if (Type.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Type.Value, visit); }
+        if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (Vis.HasValue) { visit((string)Vis.Value); }
         if (LateinitDeclarationId.HasValue) { visit((string)LateinitDeclarationId.Value); }
         if (CompanionMemberKind.HasValue) { visit((string)CompanionMemberKind.Value); }
@@ -14442,6 +14445,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(Name, value.Name, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Type, value.Type, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Static, value.Static, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Init, value.Init, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Vis, value.Vis, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ReadOnly, value.ReadOnly, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -14486,6 +14490,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "name", Name, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "type", Type, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "static", Static, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "init", Init, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "vis", Vis, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "readOnly", ReadOnly, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -14532,6 +14537,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (Name.IsPresent) result["name"] = Name.IsNull ? null : JsonValue.Create(Name.Value);
         if (Type.IsPresent) result["type"] = Type.IsNull ? null : TypeNode.Write(Type.Value);
         if (Static.IsPresent) result["static"] = Static.IsNull ? null : JsonValue.Create(Static.Value);
+        if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (Init.IsPresent) result["init"] = Init.IsNull ? null : ((BirGraphValue)Init.Value).ToDom(projected);
         if (Vis.IsPresent) result["vis"] = Vis.IsNull ? null : JsonValue.Create(Vis.Value);
         if (ReadOnly.IsPresent) result["readOnly"] = ReadOnly.IsNull ? null : JsonValue.Create(ReadOnly.Value);

@@ -1641,7 +1641,14 @@ static class ReferenceMetadataReader
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
-    static DeclarationIdentityMetadata DeclarationIdentityRecord(MethodBase declaration) =>
+    internal static string ReadFieldDefinitionId(FieldInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static IEnumerable<int> ReadFieldDefinitionTokens(Module module, string identity) =>
+        ModuleFacts.GetValue(module, ReadModuleFacts).Identities
+            .Where(pair => MetadataTokens.EntityHandle(pair.Key).Kind == HandleKind.FieldDefinition && pair.Value.Id == identity)
+            .Select(pair => pair.Key);
+
+    static DeclarationIdentityMetadata DeclarationIdentityRecord(MemberInfo declaration) =>
         ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);
 
     static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)

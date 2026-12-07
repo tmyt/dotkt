@@ -29,7 +29,7 @@ internal sealed class MetadataAttributes
     private readonly ConcurrentDictionary<EntityHandle, CompilerCarrier?> _carrierConstructors = new();
     private readonly Lazy<bool> _carrierAdmissions;
     private readonly ConcurrentDictionary<EntityHandle, string> _attributeTypeNames = new();
-    private readonly ConcurrentDictionary<MethodDefinitionHandle, DeclarationIdentityMetadata?> _identities = new();
+    private readonly ConcurrentDictionary<EntityHandle, DeclarationIdentityMetadata?> _identities = new();
     private readonly ConcurrentDictionary<TypeDefinitionHandle, TypeMetadata?> _types = new();
     private readonly ConcurrentDictionary<EntityHandle, MemberMetadata?> _members = new();
     private readonly ConcurrentDictionary<EntityHandle, SlotMetadata?> _slots = new();
@@ -593,10 +593,10 @@ internal sealed class MetadataAttributes
         return result;
     }
 
-    internal DeclarationIdentityMetadata? DeclarationIdentity(MethodDefinitionHandle method)
+    internal DeclarationIdentityMetadata? DeclarationIdentity(EntityHandle owner)
     {
-        if (method.IsNil || !DefinesTrustedCarrier(DeclarationIdentityCodec.AttributeName)) return null;
-        return _identities.GetOrAdd(method, ReadIdentity);
+        if (owner.IsNil || !DefinesTrustedCarrier(DeclarationIdentityCodec.AttributeName)) return null;
+        return _identities.GetOrAdd(owner, ReadIdentity);
     }
 
     internal SlotMetadata? Slot(EntityHandle owner)
@@ -818,7 +818,7 @@ internal sealed class MetadataAttributes
         {
             var row = _md.GetCustomAttribute(handle);
             if (!IsExactTrustedCarrier(row, name)) continue;
-            _ = DeclarationIdentity((MethodDefinitionHandle)row.Parent);
+            _ = DeclarationIdentity(row.Parent);
         }
     }
 
@@ -829,10 +829,10 @@ internal sealed class MetadataAttributes
             .ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value!);
     }
 
-    private DeclarationIdentityMetadata? ReadIdentity(MethodDefinitionHandle method)
+    private DeclarationIdentityMetadata? ReadIdentity(EntityHandle owner)
     {
         const string name = DeclarationIdentityCodec.AttributeName;
-        var rows = _md.GetCustomAttributes(method).Select(_md.GetCustomAttribute)
+        var rows = _md.GetCustomAttributes(owner).Select(_md.GetCustomAttribute)
             .Where(row => IsExactTrustedCarrier(row, name)).Take(2).ToArray();
         if (rows.Length == 0) return null;
         if (rows.Length != 1) throw new InvalidDataException($"duplicate trusted [{name}] carriers");
@@ -840,7 +840,13 @@ internal sealed class MetadataAttributes
         try
         {
             var payload = Decode(name, attribute.Value);
-            var declaration = _md.GetMethodDefinition(method);
+            if (owner.Kind == HandleKind.FieldDefinition)
+            {
+                var field = DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!, 0, constructor: false);
+                return field == new DeclarationIdentityMetadata(field.Id, PhysicalOnly: true) ? field
+                    : throw new InvalidDataException($"[{name}] on a field must carry only its physical identity");
+            }
+            var declaration = _md.GetMethodDefinition((MethodDefinitionHandle)owner);
             return DeclarationIdentityCodec.Decode(payload.StringValue!, payload.BytesValue!,
                 declaration.GetGenericParameters().Count, _md.GetString(declaration.Name) == ".ctor");
         }

@@ -2230,6 +2230,7 @@ internal static class BirGraphDom
                 case "name": break;
                 case "type": break;
                 case "static": break;
+                case "declarationId": break;
                 case "init": break;
                 case "vis": break;
                 case "readOnly": break;
@@ -2275,6 +2276,7 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
+            DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!)),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
             ReadOnly = Field<bool>(fields, "readOnly", value => value!.GetValue<bool>()),

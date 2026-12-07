@@ -1,5 +1,7 @@
 using static ReferenceMetadataReader;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Collections.Immutable;
@@ -2393,22 +2395,30 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var matches = declarations.Where(declaration => identityOf(declaration) == identity).ToArray();
         return matches.Length == 1 ? matches[0] : throw new InvalidOperationException(
-            $"Physical declaration identity '{identity}' selects {matches.Length} runtime MethodDefs");
+            $"Physical declaration identity '{identity}' selects {matches.Length} runtime declarations");
     }
 
     public FieldInfo PhysicalTwinOf(FieldInfo field, Type declaringDef)
     {
         if (_shippedCache.TryGetValue(field, out var cached)) return cached as FieldInfo;
-        FieldInfo found = null;
-        try
-        {
-            var owner = PhysicalOwnerOf(declaringDef);
-            var hits = owner?.GetFields(MemberProbeFlags)
-                .Where(f => string.Equals(f.Name, field.Name, StringComparison.Ordinal)
-                    && f.IsStatic == field.IsStatic).ToList();
-            found = hits is { Count: 1 } ? hits[0] : null;
-        }
-        catch { found = null; }
+        var assembly = declaringDef.Assembly.GetName().Name;
+        if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly || _universe.PhysicalStdlib is not { } image)
+            return null; // The declaration binds directly, or the stdlib runtime image is itself under construction.
+        var identity = ReadFieldDefinitionId(field)
+            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{field}' has no shipped declaration identity");
+        var module = image.ManifestModule;
+        var matches = ReadFieldDefinitionTokens(module, identity).ToArray();
+        if (matches.Length != 1)
+            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime FieldDefs");
+        // The shipped FieldDef has already been selected. Reflection needs a
+        // Type to expose it; read its actual TypeDef from that row, not the
+        // reference image's owner name.
+        var reader = _universe.ModuleMetadata(module);
+        var ownerHandle = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(matches[0])).GetDeclaringType();
+        var owner = image.GetType(NativeSignatureReader.NominalLeaf(reader, ownerHandle).Name, throwOnError: true);
+        if (owner.Module != module || owner.MetadataToken != MetadataTokens.GetToken(ownerHandle))
+            throw new InvalidOperationException($"Physical field '{identity}' did not resolve to its declaring TypeDef");
+        var found = owner.GetFields(MemberProbeFlags).Single(candidate => candidate.MetadataToken == matches[0]);
         _shippedCache[field] = found;
         return found;
     }

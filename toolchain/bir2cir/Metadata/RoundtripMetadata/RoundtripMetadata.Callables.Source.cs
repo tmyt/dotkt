@@ -244,6 +244,9 @@ static partial class RoundtripMetadata
         {
             foreach (var field in fields)
             {
+                if (field.DeclarationId.HasValue)
+                    field.Attrs = Add(field.Attrs, IdentityAttribute(new(field.DeclarationId.Value, PhysicalOnly: true)));
+                field.DeclarationId = default;
                 if (!runtimeMode)
                     field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,
                         new MemberMetadata((MemberFlags)field.RoundtripMemberFlags.OrDefault(),
