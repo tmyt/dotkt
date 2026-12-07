@@ -207,18 +207,9 @@ static partial class ForeignStarProjectionBinding
         return leftType == rightType;
     }
 
-    static TypeNode SubstituteOwnerSlots(TypeNode type, IReadOnlyList<TypeNode> arguments) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < arguments.Count => arguments[tv.I],
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name,
-            args.Select(arg => SubstituteOwnerSlots(arg, arguments)).ToArray()),
-        TypeNode.Projection p => new TypeNode.Projection(p.Variance, SubstituteOwnerSlots(p.Of, arguments)),
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstituteOwnerSlots(n.Of, arguments)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteOwnerSlots(o.Of, arguments)),
-        TypeNode.Array a => new TypeNode.Array(SubstituteOwnerSlots(a.Elem, arguments)),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstituteOwnerSlots(b.Of, arguments)),
-        _ => type,
-    };
+    static TypeNode SubstituteOwnerSlots(TypeNode type, IReadOnlyList<TypeNode> arguments) =>
+        TypedExecutableFrames.RewriteType(type, variable => variable.Scope == "type" && (uint)variable.I < (uint)arguments.Count
+            ? arguments[variable.I] : null);
 
     static TypeNode SubstituteProjectedOwnerSlots(TypeNode type, IReadOnlyList<TypeNode> arguments) => type switch
     {

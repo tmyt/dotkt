@@ -31,12 +31,19 @@ static partial class PropertyReferenceFunctionLowering
             value.Type.OrDefault(), value.TypeArgs.OrDefault()),
         BirGenericInstance value => new(value.Args.OrDefault(), value.ResolvedMemberParams.OrDefault(),
             value.Type.OrDefault(), value.TypeArgs.OrDefault()),
-        BirNew value => new(value.Args.OrDefault(),
-            SelectParameters(value.ResolvedMemberParams.OrDefault(), null, value.ArgTypes.OrDefault(), null), value.Type.OrDefault()),
-        BirNewClr value => new(value.Args.OrDefault(),
-            SelectParameters(value.ResolvedMemberParams.OrDefault(), null, value.ArgTypes.OrDefault(), null), value.Type.OrDefault()),
+        BirNew value => ConstructorArguments(value.Args.OrDefault(), value.ResolvedMemberParams.OrDefault(),
+            value.ArgTypes.OrDefault(), value.MemberSignature.OrDefault(), value.Type.OrDefault()),
+        BirNewClr value => ConstructorArguments(value.Args.OrDefault(), value.ResolvedMemberParams.OrDefault(),
+            value.ArgTypes.OrDefault(), value.MemberSignature.OrDefault(), value.Type.OrDefault()),
         BirDelegateInvoke value when value.FuncType.OrDefault() is TypeNode.Fn function
             => new(value.Args.OrDefault(), function.DelegateParams),
         _ => default,
     };
+
+    // The constructed parameter vector already lives in the caller. Only a
+    // selected open signature is interpreted in the constructor's frame.
+    static ArgumentSlots ConstructorArguments(IBirExpression[] args, TypeNode[] resolved,
+        TypeNode[] constructed, TypeNode[] declaration, TypeNode owner) =>
+        resolved != null ? new(args, resolved, owner)
+            : constructed != null ? new(args, constructed) : new(args, declaration, owner);
 }

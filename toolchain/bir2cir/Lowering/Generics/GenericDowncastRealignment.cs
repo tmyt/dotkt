@@ -64,8 +64,8 @@ static partial class GenericDowncastRealignment
             if (!defs.TryGetValue(current.Name, out var def)) continue;
             var args = def.Arity == 0 ? Array.Empty<TypeNode>() : current.Args;
             if (args == null || args.Length != def.Arity) continue;
-            if (def.Base != null) queue.Enqueue((TypeNode.Fqn)Subst(def.Base, args));
-            foreach (var iface in def.Interfaces) queue.Enqueue((TypeNode.Fqn)Subst(iface, args));
+            if (def.Base != null) queue.Enqueue((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(def.Base, args));
+            foreach (var iface in def.Interfaces) queue.Enqueue((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(iface, args));
         }
         return null;
     }
@@ -86,17 +86,5 @@ static partial class GenericDowncastRealignment
         return pattern == actual;
     }
 
-    static TypeNode Subst(TypeNode type, TypeNode[] args) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn { Args: { } nested } f => f with { Args = nested.Select(t => Subst(t, args)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(Subst(n.Of, args)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(Subst(o.Of, args)),
-        TypeNode.Array a => new TypeNode.Array(Subst(a.Elem, args)),
-        TypeNode.ByRef b => new TypeNode.ByRef(Subst(b.Of, args)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, Subst(fn.Ret, args), fn.Params.Select(p => Subst(p, args)).ToArray(),
-            fn.Recv == null ? null : Subst(fn.Recv, args)),
-        _ => type,
-    };
 
 }

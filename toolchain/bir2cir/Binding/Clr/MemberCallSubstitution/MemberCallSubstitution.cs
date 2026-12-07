@@ -631,17 +631,9 @@ static partial class MemberCallSubstitution
         ownerFqn.Args is { Length: >= 1 } args && args[0] != null ? args[0] : ObjType;
 
     // Close only method-scope variables from the call's explicit argument vector.
-    static TypeNode SubstMethodTv(TypeNode t, TypeNode[] methodArgs) => t switch
-    {
-        TypeNode.Tv { Scope: "method" } tv when methodArgs != null && tv.I >= 0 && tv.I < methodArgs.Length && methodArgs[tv.I] != null => methodArgs[tv.I],
-        TypeNode.Fqn { Args: { } fa } f => f with { Args = fa.Select(a => SubstMethodTv(a, methodArgs)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstMethodTv(n.Of, methodArgs)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstMethodTv(o.Of, methodArgs)),
-        TypeNode.Array a => new TypeNode.Array(SubstMethodTv(a.Elem, methodArgs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstMethodTv(b.Of, methodArgs)),
-        TypeNode.Fn fnv => new TypeNode.Fn(fnv.Suspend, SubstMethodTv(fnv.Ret, methodArgs), fnv.Params.Select(p => SubstMethodTv(p, methodArgs)).ToArray(), fnv.Recv == null ? null : SubstMethodTv(fnv.Recv, methodArgs)),
-        _ => t,
-    };
+    static TypeNode SubstMethodTv(TypeNode t, TypeNode[] methodArgs) =>
+        methodArgs is { Length: > 0 }
+            ? TypedExecutableFrames.SubstituteType(t, methodArgs, methodArgs.Length, null, typeScope: false) : t;
 
     // The receiver-type key of a call's first-arg type (mirrors ReferenceMetadataReader.RecvKey on the ref.dll side).
     // A specialized primitive-array Fqn maps to "[]" via RecvKeyOfFqn (same collapse the ref-side applies to a real
