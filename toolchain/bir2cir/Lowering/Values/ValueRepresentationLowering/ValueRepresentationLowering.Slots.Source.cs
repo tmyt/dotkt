@@ -57,7 +57,9 @@ sealed partial class ValueRepresentationLowering
                         selectedSlot = refs?.PhysicalValueSlot(slotOwner, slotMember);
                     physicalSlots.Add(sourceId, selectedSlot);
                 }
-                var slotType = selectedSlot?.Owner.Owner ?? new TypeNode.Fqn(slotOwner);
+                var slotType = selectedSlot is { } slotDeclaration
+                    ? slotDeclaration.Owner.Owner with { Assembly = refs.LinkAssemblyName(slotDeclaration.Owner.Owner.Assembly) }
+                    : new TypeNode.Fqn(slotOwner);
                 var own = owner.Methods.OrEmpty().Where(method => !method.Static.OrDefault()
                     && Selects(method.Overrides.OrEmpty(), sourceId)).ToArray();
                 if (own.Length > 1) throw new InvalidOperationException("Ambiguous selected nominal-slot implementation");

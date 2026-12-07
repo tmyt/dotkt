@@ -25,7 +25,18 @@ sealed partial class ReferenceMetadataIndex
         var module = _universe.ModuleMetadata(method.Module);
         return NativeSignatureReader.DeclarationWithIdentity(module, MetadataTokens.EntityHandle(method.MetadataToken),
             owner?.Signature.Arguments.ToArray() ?? [],
-            (scope, name) => ScopedDefinition(method.DeclaringType, module, scope, name), _universe.CoreType);
+            (scope, name) => LinkedSlotType(ScopedDefinition(method.DeclaringType, module, scope, name)), _universe.CoreType);
+    }
+
+    Type LinkedSlotType(Type definition)
+    {
+        if (definition == null) return null;
+        var scope = definition.Assembly.GetName().Name;
+        if (LinkAssemblyName(scope) == scope) return definition;
+        // Project this selected reference declaration before comparing it to
+        // a physical MethodImpl signature. Native TypeDefs stay unchanged.
+        var physical = (TypeNode.Fqn)ClrDeclarationMatching.PhysicalTypeOf(this, null, definition, null, scoped: true);
+        return physical.DeclarationAssembly is { } linked ? ResolvePhysicalMemberOwner(physical, linked) : CallerDefinition(physical);
     }
 
     static bool SameMetadataSlotSignature(MethodSignature<NativeSignatureReader.ScopedType> left,
