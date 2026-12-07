@@ -106,8 +106,8 @@ BIR `fileClass` identifies the source file facade group. When the nominal
 facade name coincides with a Kotlin classifier, kotc uses the distinct
 `<file-facade>:<nominal-name>` owner in the root and its uses. Before capturing
 module scopes, bir2cir assigns that facade group an unused CLR name and
-rewrites its exact owner references, including uses in saved defaults. CIR
-contains the physical name only. Executable carriers and projected properties
+rewrites its exact owner references, including uses in saved defaults. CLR
+owner slots in CIR contain the physical name. Executable carriers and projected properties
 retain the producing assembly when they refer to its facade across DLLs.
 
 ### Kotlin alias declarations
