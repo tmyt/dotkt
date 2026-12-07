@@ -490,9 +490,8 @@ This is the single most surprising deviation, so it gets the most detail.
   UN-CLOSURED into a `callInline` BIR node (carried in the caller's scope); `bir2cir`'s `InlineSplice` pass wraps that
   body in the counted loop (`repeatInline`) with the body SPLICED, not delegate-invoked. `n` is evaluated once, the index
   runs `0..n-1`, a non-local `return` inside `repeat { … return … }` returns from the enclosing function, and a
-  `return@repeat` acts as `continue`. (A non-literal action — e.g. `repeat(n, ::fn)` — still falls through to the
-  delegate loop `RepeatInlineLowering`, which does not honor a non-local return; but Kotlin only permits a non-literal
-  argument for a `noinline` param, and `repeat`'s action is not `noinline`, so this shape is a callable reference only.)
+  `return@repeat` acts as `continue`. A callable-reference action such as `repeat(n, ::fn)` invokes the selected
+  Kotlin stdlib declaration through the normal call path.
   - Protected-region exits, including `return@repeat`, are resolved by bir2cir after splicing. An exit runs
     exactly the finally cleanups it crosses; a loop wholly inside a try/catch/finally stays in that region.
     Cleanup may replace the pending transfer or exception with its own loop exit, including across a suspension.

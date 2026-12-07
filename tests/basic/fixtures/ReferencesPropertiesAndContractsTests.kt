@@ -294,16 +294,22 @@ class OverloadPropertyAndTupleTests {
         assertEquals("(null, a)", (null to "a").toString())                                  // (null, a)
     }
 
-    // il-precond (#73 M6/M7): require/check/error/TODO throw-synthesis + top-level repeat inline counter loop.
     @TestAttribute
     fun requireCheckErrorTodo() {
         val acc = IntArray(1)
         repeat(3) { i -> acc[0] = acc[0] + i }
         assertEquals(3, acc[0])            // 3  (0 + 1 + 2, index 0..n-1, captured acc)
-        require(acc[0] == 3)               // passes (no throw)
+        var messageCalls = 0
+        fun detail(): String = "detail-${++messageCalls}"
+        require(acc[0] == 3, ::detail)
+        assertEquals(0, messageCalls)
         check(acc[0] == 3)                 // passes (no throw)
-        var req = false; try { require(false) } catch (e: IllegalArgumentException) { req = true }
-        assertTrue(req)                    // req
+        val reason = try { require(false, ::detail); null } catch (e: IllegalArgumentException) { e.message }
+        assertEquals("detail-1", reason)
+        assertEquals(1, messageCalls)
+        fun add(i: Int) { acc[0] += i }
+        repeat(3, ::add)
+        assertEquals(6, acc[0])
         var chk = false; try { check(false) } catch (e: IllegalStateException) { chk = true }
         assertTrue(chk)                    // chk
         var errMsg = ""; try { error("boom") } catch (e: IllegalStateException) { errMsg = "err:${e.message}" }

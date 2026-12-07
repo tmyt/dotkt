@@ -187,7 +187,6 @@ static class Bir2Cir
                 MaterializedBirPayload.SelfTest();
                 InlineBirStashTests.SelfTest();
                 InlineExpansion.SelfTestHygiene();
-                InlineExpansion.SelfTestPrerequisites();
                 PostInlineValueLoweringTests.SelfTest();
                 LocalFunctionLowering.SourceSelfTest();
                 ObjectSlotRename.SelfTest();
@@ -454,7 +453,7 @@ sealed class Pipeline
                 // Representation-independent failure intrinsics must also be resolved in
                 // the body frozen for local splicing and DLL consumers.
                 captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
-                    PreconditionLowering.FailureIntrinsic(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
+                    FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
                 captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], sourceTopLevelFns,
                     selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
             }
@@ -526,14 +525,10 @@ sealed class Pipeline
         InlineBirStash.Stash(captured);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         var inlineDispatchHierarchy = InlineSplice.CollectDispatchHierarchy(captured);
-        // Precondition helpers and non-literal repeat lower before expansion, so
-        // discarded closures remain ingredients rather than orphan TypeDefs.
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
         foreach (var source in captured)
         {
-            PreconditionLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
-            RepeatInlineLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds, inlineDispatchHierarchy,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
