@@ -93,7 +93,7 @@ static partial class InheritedClassInterfaceBridge
                             && method.Params.HasValue
                             && method.Params.Value.Select(p => p.Type.OrDefault()).SequenceEqual(selectedSignature))
                         .Select(method => method.Virtual.OrDefault() || method.Override.OrDefault()).Single()
-                    : refs.TrySelectedSourceOverrideDeclaration(ownerName, member, methodArity,
+                    : refs.TrySelectedSourceOverrideDeclaration(owners[0], member, methodArity,
                         parameters.Select(p => p.Type.OrDefault()).ToArray(),
                         owners[0].Args ?? Array.Empty<TypeNode>(), selected.TypeParams.OrDefault(),
                         owners[0].Args ?? Array.Empty<TypeNode>(), true, out var target,

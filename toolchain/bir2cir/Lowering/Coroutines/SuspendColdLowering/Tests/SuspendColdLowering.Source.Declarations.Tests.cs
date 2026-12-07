@@ -120,6 +120,25 @@ static partial class SuspendColdLowering
         var facts = MemberMetadataCodec.Decode(TypeNodeCarrier.Codec,
             ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, sourceArity: 1);
         Require(facts.SuspendResult is MemberSuspendResult.SourceReturn, "the source-facing Task bridge lost its logical return occurrence");
+
+        var inherited = new BirFunctionDeclaration {
+            Name = "visit", FakeOverride = true, Abstract = true, Virtual = true, Static = false,
+            Mods = new BirModifiers { Suspend = true }, Ret = any, SuspendRet = any, SuspendResult = any,
+            Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>(),
+            Overrides = new[] { new BirOverride { DeclarationId = "selected-base" } },
+        };
+        var inheritedOwner = new BirInterfaceDefinition { Name = "InheritedOwner", Methods = new[] { inherited } };
+        var inheritedFile = new BirFileDeclaration { FileClass = "InheritedFile", Types = new IBirTypeDeclaration[] { inheritedOwner } };
+        ApplyNamedSource(new SuspendModuleContext(new[] { inheritedFile }, references, new HashSet<string>(), false,
+            new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
+            _ => false, null, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall));
+        RoundtripMetadata.PrepareMetadata(inheritedFile, runtimeMode: false,
+            (_, _, _, _) => throw new InvalidOperationException("An inherited projection acquired a source declaration ID"));
+        var inheritedId = DeclarationIdentityBinding.InheritedProjectionId("InheritedOwner", new[] { "selected-base" });
+        Require(inheritedOwner.Methods.OrEmpty().Select(method => method.RoundtripDeclarationIdentity.Value.DeclarationId.Value)
+            .SequenceEqual(new[] { inheritedId + "|cold", inheritedId }),
+            "the selected inherited entries must have binary IDs without creating source declarations");
+        RoundtripMetadata.FinalizeDeclarationRecords(inheritedFile, runtimeMode: false);
         Console.WriteLine("[typed suspend declarations] self-test OK (actual registry, cold/Task source identities, MethodImpls, order, explicit births and body moves)");
     }
 
