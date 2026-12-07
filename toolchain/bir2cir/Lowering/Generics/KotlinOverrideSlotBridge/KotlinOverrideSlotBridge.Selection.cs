@@ -434,7 +434,7 @@ static partial class KotlinOverrideSlotBridge
                 ReferencedMethodDeclaration selectedClassDeclaration = null;
                 if (!supIsInterface && accessorKind == null && physicalProjection == null
                     && refs.HasDotKtOwner(spec.Name)
-                    && !refs.TrySelectedOverrideDeclarationByShape(spec.Name, member, null,
+                    && !refs.TrySelectedOverrideDeclarationByShape(spec, member, null,
                         semanticSelection
                             ? impl.Frame?.SourceArity ?? methodArity
                             : methodArity,
@@ -450,6 +450,7 @@ static partial class KotlinOverrideSlotBridge
                         ? refs.SelectNativePropertyOverride(nativeOwner, selectedSpec, member, accessorKind, implementationSignature) : null))
                         is { } selectedNative)
                 {
+                    if (selectedNative.DeclaringType.IsInterface) nativeInterfaceSlot = selectedNative;
                     var nativeSignature = refs.LinkMethodSignature(selectedNative, required: true);
                     signatureParameters = nativeSignature.Parameters;
                     slotParams0 = signatureParameters.Select(SignatureValueTypes.Of).ToArray();
@@ -463,7 +464,7 @@ static partial class KotlinOverrideSlotBridge
                 {
                     var suspendDeclaration = selectedClassDeclaration;
                     if (accessorKind != null || suspendDeclaration == null && !refs.TrySelectedOverrideDeclarationByShape(
-                        spec.Name, member, null, methodArity, implementationSignature, supArgs,
+                        spec, member, null, methodArity, implementationSignature, supArgs,
                         MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: true, out suspendDeclaration, semanticConstraints: false, selectedDeclarationId: null))
                         continue;
                     if (!suspendDeclaration.IsOverridable) continue;
@@ -487,7 +488,7 @@ static partial class KotlinOverrideSlotBridge
                     // A late MethodImpl names the referenced MethodDef, not its
                     // Kotlin metadata view (e.g. a constructed result stored as a carrier).
                     var declaration = selectedClassDeclaration;
-                    if (declaration == null && !refs.TrySelectedOverrideDeclarationByShape(selectedSpec.Name, member, accessorKind,
+                    if (declaration == null && !refs.TrySelectedOverrideDeclarationByShape(selectedSpec, member, accessorKind,
                             methodArity, implementationSignature, selectedArgs,
                             MethodTypeParameterShapeKey(impl.TypeParameters, ownArgs, refs.PhysicalConstraintType), selectedSuspend: false,
                             out declaration,
@@ -566,6 +567,19 @@ static partial class KotlinOverrideSlotBridge
                         if (physicalOwner != currentPhysicalOwner) continue;
                         descriptorOwner = projectedOwner with { Name = physicalOwner };
                         descriptorMember = externalAccessor;
+                        if (phase == Phase.PhysicalBridges && refs.TryResolveClrOwner(selectedSpec.Name, out _, out _)
+                            && refs.UsesNativeInterfaceSlots(descriptorOwner))
+                        {
+                            var comparable = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(
+                                parameter, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false,
+                                nullableFrames: refs.NullableTypeFrames)).ToArray();
+                            selectedInterfaceMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs,
+                                descriptorOwner, descriptorMember, methodArity, comparable, null, out descriptorOwner,
+                                out descriptorMember, out slotParams, out slotRet);
+                            if (selectedInterfaceMethod == null) continue;
+                            signatureParameters = null;
+                            slotReturnsValue = !IsVoid(slotRet);
+                        }
                     }
                 }
                 else if (accessorKind == null && nativeInterfaceSlot == null)

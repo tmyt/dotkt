@@ -1639,10 +1639,14 @@ static class ReferenceMetadataReader
         int[] NullableWitnessTypeParameterIndices, NullableRepresentationFrame NullableFrame, bool SignatureAllocated,
         int[] ReflectedWitnessIndices = null);
 
-    internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
+    internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    static DeclarationIdentityMetadata DeclarationIdentityRecord(MethodBase declaration) =>
+        ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);
+
+    static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
     {
-        if (!ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities
-                .TryGetValue(declaration.MetadataToken, out var identity)) return null;
+        if (DeclarationIdentityRecord(declaration) is not { PhysicalOnly: false } identity) return null;
         return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
             identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
