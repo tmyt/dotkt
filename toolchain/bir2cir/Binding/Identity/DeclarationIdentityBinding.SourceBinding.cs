@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class DeclarationIdentityBinding
 {
     enum ReferencedAction { Skip, StaticIntrinsicDelegate, MarkIntrinsic, MarkFactory, Bind }
-    readonly record struct ReferencedPlan(ReferencedAction Action, string Name = null, string Owner = null, string Intrinsic = null);
+    readonly record struct ReferencedPlan(ReferencedAction Action, string Name = null, string Intrinsic = null);
 
     // Owning calls consume the selected declaration without a signature or
     // overload search at this boundary.
@@ -19,12 +19,12 @@ static partial class DeclarationIdentityBinding
             throw new InvalidOperationException($"bir2cir: referenced frontend declaration identity '{id}' has no trusted physical binding");
         }
         if (intrinsic != null) return new(kind == "newDelegate" ? ReferencedAction.StaticIntrinsicDelegate : ReferencedAction.MarkIntrinsic,
-            name, owner, intrinsic);
+            name, intrinsic);
         if (refs.TryDeclarationArrayFactory(id, out _, out _) && kind == "callStatic" && (!factoryMarker || deferUnknown))
             return new(ReferencedAction.MarkFactory);
         if (deferUnknown && kind is "callInstance" or "constrainedCall"
             && (refs.TryResolveClrOwner(owner, out _, out _) || AliasHelperHoist.IsNativeArrayOwner(owner))) return new(ReferencedAction.Skip);
-        return new(ReferencedAction.Bind, name, owner);
+        return new(ReferencedAction.Bind, name);
     }
 
     static (string Owner, string Name) StaticIntrinsicTarget(string id, string intrinsic)
@@ -77,13 +77,13 @@ static partial class DeclarationIdentityBinding
                     return node;
             }
             var consumeIdentity = !deferUnknown && !preserveForScalarResolution;
-            TypeNode.Fqn SelectedOwner() => refs.SelectedReferenceMemberOwner(id) ?? new TypeNode.Fqn(plan.Owner);
             if (node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) && node.ApplicationTypeArguments.OrEmpty().Length != 0)
                 node.SelectedGenericCallable = id;
             switch (node)
             {
                 case BirCallStatic call:
-                    call.Method = plan.Name; call.Owner = SelectedOwner(); call.CalleeOwner = SelectedOwner();
+                    var owner = refs.SelectedReferenceMemberOwner(id);
+                    call.Method = plan.Name; call.Owner = owner; call.CalleeOwner = owner;
                     call.Prop = default; call.DeclarationReferencedFactory = default;
                     if (consumeIdentity) call.DeclarationId = default;
                     break;
@@ -96,7 +96,7 @@ static partial class DeclarationIdentityBinding
                     if (consumeIdentity) call.DeclarationId = default;
                     break;
                 case BirNewDelegate call:
-                    call.Method = plan.Name; call.CalleeOwner = SelectedOwner();
+                    call.Method = plan.Name; call.CalleeOwner = refs.SelectedReferenceMemberOwner(id);
                     if (consumeIdentity) call.DeclarationId = default;
                     break;
                 case BirNewBoundDelegate call:

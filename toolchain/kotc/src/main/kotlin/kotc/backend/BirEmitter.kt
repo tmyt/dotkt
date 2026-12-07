@@ -131,6 +131,7 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	private val declarationModule: String? = null) {
 
 	internal var constructedOverrides: kotc.frontend.FirOverrideConstructions? = null
+	internal var classifierIds: kotc.pipeline.ClrFirClassifierIds? = null
 
 	/** Frontend-authoritative callable identity. The JVM-oriented FIR2IR pipeline does not populate IdSignature for
 	 * every source declaration, so kotc authors an equivalent stable fingerprint from the PRE-CLR Kotlin declaration
@@ -438,10 +439,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// map cross-captured an OUTER function's same-named param: let<T,R:=Unit> spliced inside mapNotNullTo<T,R>
 	// rewrote the OUTER `R` to kotlin.Unit) -> the call's substituted type-argument BIR (see birType).
 	internal val typeArgSubst = HashMap<IrTypeParameter, TypeNode>()
-	// A synthetic declaration can contain FIR-copied type-parameter symbols that retain the same positional lexical
-	// identity but are not reference-equal to the enclosing declaration's symbol. Active only while a lifted method is
-	// rendered; the positional key closes those copies into that method's fresh dense generic frame.
-	internal val liftedTypeArgSubst = HashMap<Pair<String, Int>, TypeNode>()
+	// FIR can copy a type-parameter symbol without changing the declaration that owns its slot.
+	internal val liftedTypeArgSubst = HashMap<Pair<org.jetbrains.kotlin.ir.declarations.IrDeclarationParent, Int>, TypeNode>()
 
 	// Lambda lifting: non-capturing lambdas become named static methods appended to the file class;
 	// capturing lambdas become synthesized closure classes appended to the file's types.
@@ -711,7 +710,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun typeName(k: IrClass): String =
 		// A companion keeps a deliberately non-CLR semantic identity in BIR. CompanionRepresentationLowering consumes
 		// this name before CIR and chooses the physical owner/static or singleton representation.
-		anonNames[k] ?: if (k.name.asString() == "<no name provided>")
+		anonNames[k] ?: classifierIds?.identity(k.classId)?.logical?.asSingleFqName()?.asString()
+		?: if (k.name.asString() == "<no name provided>")
 			"dotkt\$obj${scopeCounter++}".also { anonNames[k] = it }
 		else if (k.isCompanion && k.parent is IrClass)
 			typeName(k.parent as IrClass) + ".<companion:" + k.name.asString() + ">"
@@ -1232,7 +1232,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// downstream collision.
 		val types = (typeDefs + liftedTypes).distinct()
 		return kotc.bir.BirFileDeclaration(className, statFields, methods, topPropRecords, types,
-			refTypeDeclarations(), typeAliases.toList())
+			refTypeDeclarations(), typeAliases.toList(), declarationAssembly = declarationModule)
 	}
 
 	/** Emit a flattened `inner class`: it captures the enclosing instance as a leading `__outer` ctor param/field. */

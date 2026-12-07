@@ -6,6 +6,7 @@ import MaterializedEvents.Derived
 import MaterializedEvents.ExplicitSource
 import MaterializedEvents.ISource
 import MaterializedEvents.Concurrency
+import MaterializedEvents.ProtectedIntEventSource
 import Eventext.Beacon
 import dotkt.support.events.EventBox
 import dotkt.support.events.LocalSource
@@ -21,6 +22,10 @@ import dotkt.support.events.ReorderedSource
 import dotkt.support.events.passEvent
 import dotkt.support.events.subscribeLater
 import kotlin.clr.ClrEvent
+
+private class ProtectedEventClient : ProtectedIntEventSource() {
+    fun bind(handler: (Int) -> Unit) = Changed.subscribe { handler(it) }
+}
 
 class MaterializedEventTests {
     @TestAttribute
@@ -59,6 +64,13 @@ class MaterializedEventTests {
         subscription.close()
         source.Fire(10)
         assertEquals(6, sum)
+
+        val protectedSource = ProtectedEventClient()
+        val protectedSubscription = protectedSource.bind { sum += it }
+        protectedSource.Fire(36)
+        protectedSubscription.close()
+        protectedSource.Fire(99)
+        assertEquals(42, sum)
     }
 
     @TestAttribute

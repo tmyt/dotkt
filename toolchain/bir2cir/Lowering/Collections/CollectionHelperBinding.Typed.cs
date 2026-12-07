@@ -21,6 +21,7 @@ static partial class CollectionHelperBinding
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, context, lexicalBase)));
             if (node is not BirCallInstance operation || operation.ClrOwnerResolved.OrDefault()
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
+            if (ProjectedNativeIterator.Selection(operation) != null) return operation;
             bool rebindOverride = false;
             var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation);
             var selectedDeclarationId = operation.DeclarationId.OrDefault()

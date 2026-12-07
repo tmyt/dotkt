@@ -43,6 +43,7 @@ public annotation class ClrExternal(
     val annotationOnly: Boolean = false,
     // Origin of an imported Kotlin classifier, before physical type lowering.
     val kotlinAssembly: String = "",
+    val iteratorProtocol: String = "",
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib owns

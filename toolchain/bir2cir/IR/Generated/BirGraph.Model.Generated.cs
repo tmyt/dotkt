@@ -1631,6 +1631,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public OptionalField<SourceTypeAlias[]> TypeAliases { get; set; }
     public OptionalField<SourceCallable[]> SourceCallables { get; set; }
     public OptionalField<SourceDeclarationAnnotations[]> DeclarationAnnotations { get; set; }
+    public OptionalField<string> DeclarationAssembly { get; set; }
     public OptionalField<bool> RoundtripMetadataPending { get; set; }
     public OptionalField<BirAttribute[]> AssemblyAttrs { get; set; }
     public OptionalField<BirAttribute[]> Attrs { get; set; }
@@ -1673,6 +1674,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
     public override void VisitStringFields(Action<string> visit)
     {
         if (FileClass.HasValue) { visit((string)FileClass.Value); }
+        if (DeclarationAssembly.HasValue) { visit((string)DeclarationAssembly.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -1837,6 +1839,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
             && EqualField(TypeAliases, value.TypeAliases, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(SourceCallables, value.SourceCallables, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
             && EqualField(DeclarationAnnotations, value.DeclarationAnnotations, (left, right) => EqualItems(left, right, (left0, right0) => SourceMetadataDataEquality.Equal(left0, right0)))
+            && EqualField(DeclarationAssembly, value.DeclarationAssembly, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(RoundtripMetadataPending, value.RoundtripMetadataPending, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(AssemblyAttrs, value.AssemblyAttrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -1854,6 +1857,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         WriteOptional(writer, "typeAliases", TypeAliases, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "sourceCallables", SourceCallables, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "declarationAnnotations", DeclarationAnnotations, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { SourceMetadataJson.Write(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "declarationAssembly", DeclarationAssembly, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "roundtripMetadataPending", RoundtripMetadataPending, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "assemblyAttrs", AssemblyAttrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
@@ -1873,6 +1877,7 @@ internal sealed record BirFileDeclaration : BirGraphValue
         if (TypeAliases.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (SourceCallables.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
         if (DeclarationAnnotations.IsPresent) throw new InvalidOperationException("Extract source metadata before the temporary DOM boundary");
+        if (DeclarationAssembly.IsPresent) result["declarationAssembly"] = DeclarationAssembly.IsNull ? null : JsonValue.Create(DeclarationAssembly.Value);
         if (RoundtripMetadataPending.IsPresent) result["roundtripMetadataPending"] = RoundtripMetadataPending.IsNull ? null : JsonValue.Create(RoundtripMetadataPending.Value);
         if (AssemblyAttrs.IsPresent) result["assemblyAttrs"] = AssemblyAttrs.IsNull ? null : new JsonArray(AssemblyAttrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
@@ -6292,6 +6297,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
     public OptionalField<string> PairedMember { get; set; }
     public OptionalField<int> ReadonlyOperands { get; set; }
     public OptionalField<bool> ConversionTarget { get; set; }
+    public OptionalField<string> IteratorProtocol { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -6314,6 +6320,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
     {
         if (Member.HasValue) { visit((string)Member.Value); }
         if (PairedMember.HasValue) { visit((string)PairedMember.Value); }
+        if (IteratorProtocol.HasValue) { visit((string)IteratorProtocol.Value); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
     {
@@ -6379,7 +6386,8 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
             && EqualField(Member, value.Member, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(PairedMember, value.PairedMember, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ReadonlyOperands, value.ReadonlyOperands, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
-            && EqualField(ConversionTarget, value.ConversionTarget, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
+            && EqualField(ConversionTarget, value.ConversionTarget, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(IteratorProtocol, value.IteratorProtocol, (left, right) => EqualityComparer<string>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -6388,6 +6396,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         WriteOptional(writer, "pairedMember", PairedMember, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "readonlyOperands", ReadonlyOperands, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "conversionTarget", ConversionTarget, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "iteratorProtocol", IteratorProtocol, (writer, value) => { writer.WriteStringValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -6398,6 +6407,7 @@ internal sealed record BirExternalMemberBinding : BirGraphValue
         if (PairedMember.IsPresent) result["pairedMember"] = PairedMember.IsNull ? null : JsonValue.Create(PairedMember.Value);
         if (ReadonlyOperands.IsPresent) result["readonlyOperands"] = ReadonlyOperands.IsNull ? null : JsonValue.Create(ReadonlyOperands.Value);
         if (ConversionTarget.IsPresent) result["conversionTarget"] = ConversionTarget.IsNull ? null : JsonValue.Create(ConversionTarget.Value);
+        if (IteratorProtocol.IsPresent) result["iteratorProtocol"] = IteratorProtocol.IsNull ? null : JsonValue.Create(IteratorProtocol.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -38010,6 +38020,7 @@ internal sealed record BirPInvoke : BirGraphValue
 internal sealed record BirMethodImpl : BirGraphValue
 {
     internal IReadOnlyList<string>? LocalOverrideTargets { get; set; }
+    internal System.Reflection.MethodInfo? SelectedNativeInterface { get; set; }
     public OptionalField<TypeNode> Owner { get; set; }
     public OptionalField<string> Member { get; set; }
     public OptionalField<int> Arity { get; set; }

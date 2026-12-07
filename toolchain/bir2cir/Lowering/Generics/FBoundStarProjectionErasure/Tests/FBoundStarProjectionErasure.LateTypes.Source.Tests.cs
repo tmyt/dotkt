@@ -71,7 +71,7 @@ static partial class FBoundStarProjectionErasure
                 && ReferenceEquals(referencedProjection.Values, context.Values)
                 && ReferenceEquals(referencedProjection.NativeProofs, context.NativeProofs)
                 && referencedProjection.ProjectionCanChangeConstruction(new TypeNode.Fqn("LateGeneric", new TypeNode[] { text, text }))
-                && !referencedProjection.TryExistentialCarrier("LateGeneric", out _),
+                && !referencedProjection.TryExistentialCarrier(new TypeNode.Fqn("LateGeneric"), out _),
                 "referenced helper projection selected local owners, lost current-first facts or substituted policy");
             Require(ReferenceEquals(current.Definitions["LateGeneric"], currentGeneric)
                 && projection.ProjectionCanChangeConstruction(new TypeNode.Fqn("LateGeneric", new TypeNode[] { text, text }))
@@ -183,11 +183,11 @@ static partial class FBoundStarProjectionErasure
             var aliasProjection = CarrierProjectionContext.ForCurrentSource(aliasContext, aliasCurrent, aliasLedger);
             var referencedAlias = CarrierProjectionContext.ForReferencedValuesSource(aliasContext, aliasCurrent, aliasLedger);
             Require(referencedAlias.RequiresOpaqueVariantAlias(new TypeNode.Fqn("RetainedAlias", new TypeNode[] { text }))
-                && !referencedAlias.TryExistentialCarrier("RetainedAlias", out _),
+            && !referencedAlias.TryExistentialCarrier(new TypeNode.Fqn("RetainedAlias"), out _),
                 "referenced helper scope lost a retained logical alias header");
             Require(aliasCurrent.LocalClrAliases.Count == 0
                 && aliasProjection.RequiresOpaqueVariantAlias(new TypeNode.Fqn("RetainedAlias", new TypeNode[] { text }))
-                && !aliasProjection.TryExistentialCarrier("RetainedAlias", out _),
+            && !aliasProjection.TryExistentialCarrier(new TypeNode.Fqn("RetainedAlias"), out _),
                 "explicit retained alias header was lost or confused with a current physical alias/carrier");
             var physicalHost = new BirClassDefinition { Name = "RetainedAlias", Kind = "class", Generated = true };
             aliasFile.Types = new IBirTypeDeclaration[] { physicalHost };

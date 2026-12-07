@@ -180,10 +180,14 @@ static partial class CovariantInterfaceReturnBridge
         var roots = new[] { file };
         var slots = ApplyAll(roots, refs, isValue, GenericRepresentationPolicy.CreateSource(roots, refs.Aliases, refs), new Dictionary<BirFunctionDeclaration, TypeNode[]>(), out _);
         var descriptor = owner.Methods.Value.Single(method => method.PhysicalSlotBridge.OrDefault()).ClrInterfaceImpls.Value.Single();
+        var enumerator = typeof(System.Collections.Generic.IEnumerator<>);
+        var selectedReturn = new TypeNode.Fqn(enumerator.FullName, new TypeNode[] { exception }) {
+            Assembly = enumerator.Assembly.GetName().Name,
+        };
         Require(slots.Count == 1 && ReferenceEquals(slots.Single().Implementation, implementation)
             && descriptor.Member.Value == "GetEnumerator"
             && descriptor.Owner.Value is TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Exception" }] }
-            && descriptor.Ret.Value == new TypeNode.Fqn("System.Collections.Generic.IEnumerator", new TypeNode[] { exception }),
+            && descriptor.Ret.Value == selectedReturn,
             "referenced exact MethodDef selection or constructed physical descriptor changed");
 
         TypeNode Box(TypeNode value) => new TypeNode.Fqn("CovariantBox", new[] { value });

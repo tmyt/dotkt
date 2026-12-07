@@ -218,7 +218,7 @@ static partial class RoundtripMetadata
         var path = new Stack<string>();
         for (var enclosing = type.DeclaringType; enclosing != null; enclosing = enclosing.DeclaringType)
             path.Push(enclosing.Name);
-        return new(type.Namespace ?? "", path.ToArray(), type.Name);
+        return new(type.Namespace ?? "", path.ToArray(), type.Name, type.Assembly.GetName().Name);
     }
 
     static NativeAnnotationValues.EnumDefinition ExternalEnum(Type type)

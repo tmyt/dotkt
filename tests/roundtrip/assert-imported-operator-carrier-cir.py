@@ -48,9 +48,11 @@ assert len([node for node in nodes(selected) if node.get("declarationId") == ide
 lowered = next(method for method in consumer["methods"] if method["name"] == selected["name"])
 calls = [node for node in nodes(lowered) if node.get("k") == "callInstance" and node.get("method") == slot["name"]]
 assert len(calls) == 2
+carrier_type = {"t": "fqn", "name": carrier["name"]}
 for call in calls:
-    assert call["ownerType"] == {"t": "fqn", "name": carrier["name"]}
-    assert call["memberRef"]["declaringType"] == call["ownerType"]
+    assert call["ownerType"] == {**carrier_type, "assembly": "RoundtripProducer"}
+    assert call["memberRef"]["declaringType"] == carrier_type
+    assert call["memberRef"]["assembly"] == "RoundtripProducer"
     assert call["memberRef"]["returnType"] == slot["ret"] == call["ret"]
     assert not any(node.get("t") == "tv" and node.get("scope") == "type" for node in nodes(call))
 

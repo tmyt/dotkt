@@ -35,7 +35,8 @@ if mode == "fields":
         method, = [method for method in declaration["methods"] if method["name"] == method_name]
         field, = [node for node in walk(method["body"]) if node.get("k") == kind and node.get("name") == "Value"]
         require(field.get("memberRef") == expected, "Protected field changed to a same-named interface slot")
-        require(field.get("ownerType") == expected["declaringType"] and field.get("recv") == {"k": "this"},
+        owner = dict(expected["declaringType"], assembly=expected["assembly"])
+        require(field.get("ownerType") == owner and field.get("recv") == {"k": "this"},
                 "Protected field lost its exact declaring owner/receiver")
         require(field.get("member") != "accessor" and "accessor" not in field, "Field reclassified as a property")
 elif mode == "native":

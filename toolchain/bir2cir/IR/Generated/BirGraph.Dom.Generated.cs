@@ -294,6 +294,7 @@ internal static class BirGraphDom
                 case "typeAliases": break;
                 case "sourceCallables": break;
                 case "declarationAnnotations": break;
+                case "declarationAssembly": break;
                 case "roundtripMetadataPending": break;
                 case "assemblyAttrs": break;
                 case "attrs": break;
@@ -312,6 +313,7 @@ internal static class BirGraphDom
             TypeAliases = fields.ContainsKey("typeAliases") ? throw new FormatException() : default,
             SourceCallables = fields.ContainsKey("sourceCallables") ? throw new FormatException() : default,
             DeclarationAnnotations = fields.ContainsKey("declarationAnnotations") ? throw new FormatException() : default,
+            DeclarationAssembly = Field<string>(fields, "declarationAssembly", value => value!.GetValue<string>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
@@ -926,6 +928,7 @@ internal static class BirGraphDom
                 case "pairedMember": break;
                 case "readonlyOperands": break;
                 case "conversionTarget": break;
+                case "iteratorProtocol": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirExternalMemberBinding at {source.GetPath()}");
             }
         return new BirExternalMemberBinding
@@ -935,6 +938,7 @@ internal static class BirGraphDom
             PairedMember = Field<string>(fields, "pairedMember", value => value!.GetValue<string>()),
             ReadonlyOperands = Field<int>(fields, "readonlyOperands", value => value!.GetValue<int>()),
             ConversionTarget = Field<bool>(fields, "conversionTarget", value => value!.GetValue<bool>()),
+            IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
         };
     }
 

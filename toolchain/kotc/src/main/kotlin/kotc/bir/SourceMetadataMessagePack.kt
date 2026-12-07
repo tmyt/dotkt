@@ -242,7 +242,7 @@ internal object SourceMetadataMessagePack {
 
     private fun writeSourceClassifier(value: SourceClassifier, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3)
+        packer.packMapHeader(3 + (if (value.declaringAssembly == null) 0 else 1))
         packer.packString("packageName")
         MessagePackText.write(packer, value.packageName)
         packer.packString("ownerPath")
@@ -253,6 +253,10 @@ internal object SourceMetadataMessagePack {
         }
         packer.packString("name")
         MessagePackText.write(packer, value.name)
+        value.declaringAssembly?.let { child ->
+            packer.packString("declaringAssembly")
+            MessagePackText.write(packer, child)
+        }
     }
 
     private fun writeSourceTypeParameter(value: SourceTypeParameter, packer: MessagePacker, depth: Int) {

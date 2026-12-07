@@ -46,7 +46,7 @@ static partial class FBoundStarProjectionErasure
         internal IBirTypeDeclaration Definition(string name) => currentPhysical != null
             ? currentPhysical.Definitions.GetValueOrDefault(name)
             : Demand.Preparation.Bindings.SourceDefinitions.TryGetValue(name, out var binding) ? (IBirTypeDeclaration)binding.Source : null;
-        internal IReadOnlyList<TypeNode> ProjectArguments(TypeNode.Fqn source, string target)
+        internal IReadOnlyList<TypeNode> ProjectArguments(TypeNode.Fqn source, TypeNode.Fqn target)
             => ProjectConstructedArguments(source, target, types);
         internal bool ClrVariance(TypeNode.Fqn target, IReadOnlyList<TypeNode> arguments, bool physical = false)
             => CanUseClrVariance(target, arguments, types, physical);

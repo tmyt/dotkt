@@ -81,10 +81,10 @@ static partial class NullableRepresentationDemand
             foreach (var owner in declarations.Values)
                 foreach (var iface in owner.View.Interfaces.OfType<TypeNode.Fqn>())
                 {
-                    if (policy.OwnsValueSlots(iface.Name) || !policy.HasNativeConstraint(iface)) continue;
+                    if (!policy.UsesNativeSupertypeSlots(iface)) continue;
                     BirGraphNameFields.VisitTypeNodes(iface, node => {
                         if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } application ||
-                            policy.OwnsValueSlots(application.Name) || !policy.HasNativeConstraint(application)) return;
+                            !policy.UsesNativeSupertypeSlots(application)) return;
                         foreach (var tv in args.OfType<TypeNode.Tv>().Where(v => v.Scope == "type"))
                         {
                             var bounds = owner.View.Parameters.Value[tv.I].Constraints.OrEmpty().OfType<TypeNode.Fqn>()
@@ -98,7 +98,7 @@ static partial class NullableRepresentationDemand
         if (policy != null)
             foreach (var owner in declarations.Values.Where(o => o.Declaration is BirInterfaceDefinition && policy.OwnsValueSlots(o.View.Name)))
             {
-                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(i => !policy.OwnsValueSlots(i.Name) && policy.HasNativeConstraint(i))
+                var native = owner.View.Interfaces.OfType<TypeNode.Fqn>().Where(policy.UsesNativeSupertypeSlots)
                     .SelectMany(i => i.Args ?? []).OfType<TypeNode.Tv>().Where(t => t.Scope == "type").Select(t => t.I).ToHashSet();
                 if (native.Count == 0) continue;
                 // An opaque scalar or open T? is an object slot. Only a retained T uses

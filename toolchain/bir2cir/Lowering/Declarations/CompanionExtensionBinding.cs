@@ -53,10 +53,10 @@ static partial class CompanionExtensionBinding
 
     static string PhysicalRoot(string receiverJson, string sourceName)
     {
-        var receiver = ReceiverClassifier(TypeNode.Parse(receiverJson))
+        var receiver = ReceiverHead(TypeNode.Parse(receiverJson))
             ?? throw new InvalidOperationException(
                 "companion extension receiver is not a classifier type: " + receiverJson);
-        var encoded = Convert.ToHexString(Encoding.UTF8.GetBytes(receiver)).ToLowerInvariant();
+        var encoded = Convert.ToHexString(Encoding.UTF8.GetBytes(ReceiverIdentity(receiver))).ToLowerInvariant();
         return "dotkt$companion$" + encoded + "$" + sourceName;
     }
 
@@ -67,23 +67,28 @@ static partial class CompanionExtensionBinding
 
     internal static string CanonicalReceiver(string receiver)
     {
-        var classifier = ReceiverClassifier(TypeNode.Parse(receiver))
+        var classifier = ReceiverHead(TypeNode.Parse(receiver))
             ?? throw new InvalidOperationException(
                 "companion extension receiver is not a classifier type: " + receiver);
         // Kotlin accepts only a bare classifier here. A projected generic classifier may be rehydrated by the
         // consumer frontend as C<Any>, but those arguments are not part of the companion association.
-        return TypeNode.ToJson(new TypeNode.Fqn(classifier));
+        return TypeNode.ToJson(classifier with { Args = null, Classifier = null });
     }
+
+    static string ReceiverIdentity(TypeNode.Fqn receiver) => receiver.DeclarationAssembly is { } assembly
+        ? assembly + "\u001f" + receiver.Name : receiver.Name;
 
     // A classifier imported from an ordinary C# assembly is commonly a platform type (`oblivious(fqn)`). The
     // companion association is the bare classifier and is independent of NRT flexibility/nullability.
     static string ReceiverClassifier(JsonNode node) => ReceiverClassifier(TypeJson.Read(node));
 
-    internal static string ReceiverClassifier(TypeNode type)
+    internal static string ReceiverClassifier(TypeNode type) => ReceiverHead(type)?.Name;
+
+    static TypeNode.Fqn ReceiverHead(TypeNode type)
     {
         while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;
         while (type is TypeNode.Nullable nullable) type = nullable.Of;
-        return type is TypeNode.Fqn fqn ? fqn.Name : null;
+        return type as TypeNode.Fqn;
     }
 
     static void RewriteUses(
