@@ -10,10 +10,9 @@ static partial class SuspendColdLowering
 
     internal sealed partial class SourceFunGen
     {
-        static bool IsStructuredLoop(BirGraphValue node) => node is BirForArray or BirForEach or BirFor or BirForRange or BirRepeat or BirWhile;
+        static bool IsStructuredLoop(BirGraphValue node) => node is BirForArray or BirFor or BirForRange or BirRepeat or BirWhile;
         static bool IsFlattenableLoop(BirGraphValue node) => node switch {
             BirForArray loop => HasOwnSuspensionSource(loop.Body.OrEmpty()),
-            BirForEach loop => HasOwnSuspensionSource(loop.Body.OrEmpty()),
             BirFor loop => HasOwnSuspensionSource(loop.Body.OrEmpty()),
             _ => false,
         };
@@ -75,7 +74,6 @@ static partial class SuspendColdLowering
             var (variable, loopLabel, body) = node switch {
                 BirFor loop => (loop.Var.OrDefault(), loop.Label.OrDefault(), loop.Body.OrEmpty()),
                 BirForArray loop => (loop.Var.OrDefault(), loop.Label.OrDefault(), loop.Body.OrEmpty()),
-                BirForEach loop => (loop.Var.OrDefault(), loop.Label.OrDefault(), loop.Body.OrEmpty()),
                 _ => throw new InvalidOperationException("Not a flattenable loop"),
             };
             var cont = NextLabel(); var end = NextLabel(); var start = NextLabel();
@@ -91,36 +89,22 @@ static partial class SuspendColdLowering
                     $"suspend-lowering: counted for in '{(_ownerClass ?? _fileClass)}.{_name}' carries no integer step.");
                 output.Add(Var(variable, IntTn, counted.From.OrDefault())); output.Add(Label(start));
                 output.Add(BrIf(Bin(comparison, Local(variable), counted.To.OrDefault()), false, end)); output.AddRange(body);
-                output.Add(Label(cont)); output.Add(SetLocal(variable, Bin("+", Local(variable), IntConst(counted.Step.Value))));
+                output.Add(Label(cont));
+                if (CountedLoopStep.Guard(counted.Step.Value, comparison) is { } guard)
+                    output.Add(BrIf(Bin(guard.Increasing ? ">" : "<", Local(variable), IntConst(guard.LastSafe)), true, end));
+                output.Add(SetLocal(variable, Bin("+", Local(variable), IntConst(counted.Step.Value))));
                 output.Add(Goto(start)); output.Add(Label(end)); return;
             }
-            if (node is BirForArray array)
-            {
-                var element = array.Elem.OrDefault() ?? throw new NotSupportedException(
-                    $"suspend-lowering: forArray in '{(_ownerClass ?? _fileClass)}.{_name}' carries no `elem` — cannot flatten (ArrayConstructionLowering should have stamped it before the cold pass).");
-                var arrayName = "__arr$" + count; var indexName = "__i$" + count;
-                output.Add(Var(arrayName, new TypeNode.Array(element), array.Array.OrDefault()));
-                output.Add(Var(indexName, IntTn, IntConst(0))); output.Add(Label(start));
-                output.Add(BrIf(Bin("<", Local(indexName), new BirArrayLength { Array = Local(arrayName) }), false, end));
-                output.Add(Var(variable, element, new BirArrayGet { Elem = element, Array = Local(arrayName), Index = Local(indexName) }));
-                output.AddRange(body); output.Add(Label(cont)); output.Add(SetLocal(indexName, Bin("+", Local(indexName), IntConst(1))));
-                output.Add(Goto(start)); output.Add(Label(end)); return;
-            }
-            var each = (BirForEach)node;
-            var eachElement = each.Elem.OrDefault() ?? AnyTn;
-            var enumerator = "__en$" + count;
-            var enumerableType = new TypeNode.Fqn("System.Collections.IEnumerable");
-            var enumeratorType = new TypeNode.Fqn("System.Collections.IEnumerator");
-            output.Add(Var(enumerator, enumeratorType, new BirNativeInstance { Type = enumerableType, Method = "GetEnumerator",
-                ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = enumeratorType,
-                Recv = new BirCast { Type = enumerableType, E = each.Src } }));
-            output.Add(Label(start));
-            output.Add(BrIf(new BirNativeInstance { Type = enumeratorType, Method = "MoveNext", ArgTypes = Array.Empty<TypeNode>(),
-                Args = Array.Empty<IBirExpression>(), Recv = Local(enumerator), Ret = BoolTn }, false, end));
-            output.Add(Var(variable, eachElement, new BirCast { Type = eachElement,
-                E = new BirNativeInstance { Type = enumeratorType, Method = "get_Current", ArgTypes = Array.Empty<TypeNode>(),
-                    Args = Array.Empty<IBirExpression>(), Recv = Local(enumerator), Ret = AnyTn } }));
-            output.AddRange(body); output.Add(Label(cont)); output.Add(Goto(start)); output.Add(Label(end));
+            var array = (BirForArray)node;
+            var element = array.Elem.OrDefault() ?? throw new NotSupportedException(
+                $"suspend-lowering: forArray in '{(_ownerClass ?? _fileClass)}.{_name}' carries no `elem` — cannot flatten (ArrayConstructionLowering should have stamped it before the cold pass).");
+            var arrayName = "__arr$" + count; var indexName = "__i$" + count;
+            output.Add(Var(arrayName, new TypeNode.Array(element), array.Array.OrDefault()));
+            output.Add(Var(indexName, IntTn, IntConst(0))); output.Add(Label(start));
+            output.Add(BrIf(Bin("<", Local(indexName), new BirArrayLength { Array = Local(arrayName) }), false, end));
+            output.Add(Var(variable, element, new BirArrayGet { Elem = element, Array = Local(arrayName), Index = Local(indexName) }));
+            output.AddRange(body); output.Add(Label(cont)); output.Add(SetLocal(indexName, Bin("+", Local(indexName), IntConst(1))));
+            output.Add(Goto(start)); output.Add(Label(end));
         }
 
         BirGraphValue RewriteBreakContinue(BirGraphValue node, string loopLabel, int cont, int end, bool insideNestedLoop)
@@ -298,7 +282,7 @@ static partial class SuspendColdLowering
                 if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return;
                 if (node is BirVariable { Name.HasValue: true } variable) declared.Add(variable.Name.Value);
                 if (node is BirCatch { Var.HasValue: true } handler) declared.Add(handler.Var.Value);
-                var binder = node switch { BirForArray loop => loop.Var.OrDefault(), BirForEach loop => loop.Var.OrDefault(),
+                var binder = node switch { BirForArray loop => loop.Var.OrDefault(),
                     BirFor loop => loop.Var.OrDefault(), BirForRange loop => loop.Var.OrDefault(), BirRepeat loop => loop.Var.OrDefault(), _ => null };
                 if (binder != null) declared.Add(binder);
                 if (node is BirLocal { Name.HasValue: true } local) used.Add(local.Name.Value);

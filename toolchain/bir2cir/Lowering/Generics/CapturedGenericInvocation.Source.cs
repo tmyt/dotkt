@@ -70,7 +70,7 @@ static partial class CapturedGenericInvocation
                         if (parameter.Name.HasValue && parameter.Type.HasValue) scope[parameter.Name.Value] = parameter.Type.Value;
                 }
                 if (!resultFrame && node is (BirFunctionDeclaration or BirConstructor or BirBlock or BirBranch or BirValueBlock or BirCatch or BirTry or BirFor or BirForArray or
-                    BirForRange or BirForEach or BirRepeat or BirWhile))
+                    BirForRange or BirRepeat or BirWhile))
                     node.VisitSourceChildren((_, _, _) => {}, nested => {
                         if (nested.ReplaceStatements == null) return;
                         var statements = nested.Statements;
@@ -445,7 +445,6 @@ static partial class CapturedGenericInvocation
             var (id, type) = owner switch {
                 BirCatch c => (c.Var.OrDefault(), c.ExcType.OrDefault()),
                 BirForArray f => (f.Var.OrDefault(), f.Elem.OrDefault()),
-                BirForEach f => (f.Var.OrDefault(), f.Elem.OrDefault()),
                 BirFor f => (f.Var.OrDefault(), Int), BirForRange f => (f.Var.OrDefault(), Int),
                 BirRepeat r => (r.Var.OrDefault(), Int), _ => (null, null),
             };
