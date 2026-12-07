@@ -17,7 +17,8 @@ internal sealed record DeclarationIdentityMetadata(
     int[]? Reified = null,
     int[]? NullableWitness = null,
     int[]? ReflectedWitness = null,
-    NullableRepresentationFrame? NullableFrame = null);
+    NullableRepresentationFrame? NullableFrame = null,
+    bool PhysicalOnly = false);
 
 internal sealed record DeclarationIdentitySignature(TypeNode[] Parameters, TypeNode ReturnType);
 
@@ -34,7 +35,8 @@ internal static class DeclarationIdentityCodec
         writer.WriteMapHeader(1 + (value.DistinctName is null ? 0 : 1) + (value.SignatureAllocated ? 1 : 0)
             + (value.ConstructorPrimary.HasValue ? 1 : 0) + (value.Signature is null ? 0 : 1)
             + (value.Reified is null ? 0 : 1) + (value.NullableWitness is null ? 0 : 1)
-            + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1));
+            + (value.ReflectedWitness is null ? 0 : 1) + (value.NullableFrame is null ? 0 : 1)
+            + (value.PhysicalOnly ? 1 : 0));
         writer.Write(0);
         WriteId(ref writer, value.Id);
         if (value.DistinctName is { } name) { writer.Write(1); IrMessagePack.WriteString(ref writer, name); }
@@ -54,6 +56,7 @@ internal static class DeclarationIdentityCodec
         if (value.NullableWitness is { } witness) { writer.Write(6); WriteIndices(ref writer, witness); }
         if (value.ReflectedWitness is { } reflected) { writer.Write(7); WriteIndices(ref writer, reflected); }
         if (value.NullableFrame is { } frame) { writer.Write(8); WriteFrame(ref writer, frame); }
+        if (value.PhysicalOnly) { writer.Write(9); writer.Write(true); }
     }
 
     internal static DeclarationIdentityMetadata Decode(string codec, byte[] content, int physicalArity, bool constructor)
@@ -62,9 +65,9 @@ internal static class DeclarationIdentityCodec
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content));
             var count = reader.ReadMapHeader();
-            if (count is < 1 or > 9) throw new FormatException("invalid field count");
+            if (count is < 1 or > 10) throw new FormatException("invalid field count");
             string? id = null, name = null;
-            bool allocated = false;
+            bool allocated = false, physicalOnly = false;
             bool? primary = null;
             DeclarationIdentitySignature? signature = null;
             int[]? reified = null, witness = null, reflected = null;
@@ -73,7 +76,7 @@ internal static class DeclarationIdentityCodec
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < 0 or > 8 || (seen & (1 << key)) != 0)
+                if (key is < 0 or > 9 || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
@@ -87,6 +90,7 @@ internal static class DeclarationIdentityCodec
                     case 6: witness = ReadIndices(ref reader); break;
                     case 7: reflected = ReadIndices(ref reader); break;
                     case 8: frame = ReadFrame(ref reader, physicalArity); break;
+                    case 9: if (!(physicalOnly = reader.ReadBoolean())) throw new FormatException("physical identity flag must be true"); break;
                 }
             }
             if (id is null || !reader.End) throw new FormatException("missing identity or trailing data");
@@ -105,7 +109,7 @@ internal static class DeclarationIdentityCodec
                 CheckSignatureVariables(semantic.ReturnType, sourceArity);
                 foreach (var parameter in semantic.Parameters) CheckSignatureVariables(parameter, sourceArity);
             }
-            return new(id, name, allocated, primary, signature, reified, witness, reflected, frame);
+            return new(id, name, allocated, primary, signature, reified, witness, reflected, frame, physicalOnly);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException
             or OverflowException or NotSupportedException or EndOfStreamException or MessagePackSerializationException)

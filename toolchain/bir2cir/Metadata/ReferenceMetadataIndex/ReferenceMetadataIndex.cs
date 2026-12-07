@@ -182,7 +182,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var owner = ResolvePhysicalMemberOwner(helper, assembly)
             ?? throw new InvalidOperationException($"Alias helper '{helper.Name}' is not declared in '{assembly}'");
         return SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags).Where(method => method.IsStatic),
-            method => KotlinDeclarationIdentityPayload(method)?.Id, AliasHelperHoist.DeclarationIdentity(id));
+            ReadMethodDefinitionId, AliasHelperHoist.DeclarationIdentity(id));
     }
 
     static (TypeNode[] Parameters, TypeNode Return) PhysicalDeclarationSignature(MemberBinding binding) =>
@@ -360,7 +360,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal ConstructorInfo SelectConstructorDeclaration(IEnumerable<ConstructorInfo> constructors, string identity) =>
-        SelectDeclarationTwin(constructors, constructor => KotlinDeclarationIdentityPayload(constructor)?.Id, identity);
+        SelectDeclarationTwin(constructors, ReadMethodDefinitionId, identity);
 
     public bool TryDeclarationIdentity(
         string id,
@@ -2377,15 +2377,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var owner = PhysicalOwnerOf(declaringDef);
         if (owner == null) return null;
-        var identity = KotlinDeclarationIdentityPayload(member)?.Id;
+        var identity = ReadMethodDefinitionId(member);
         if (identity != null)
         {
             var declarations = member is ConstructorInfo
                 ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>()
                 : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>();
-            return SelectDeclarationTwin(declarations, candidate =>
-                KotlinDeclarationIdentityPayload(candidate)?.Id,
-                identity);
+            return SelectDeclarationTwin(declarations, ReadMethodDefinitionId, identity);
         }
         var want = member.GetParameters();
         var arity = member.IsGenericMethod ? member.GetGenericArguments().Length : 0;

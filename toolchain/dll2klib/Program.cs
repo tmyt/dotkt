@@ -5711,7 +5711,8 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private DeclarationIdentityCarrier? KotlinDeclarationIdentityCarrier(MethodDefinitionHandle methodHandle)
     {
-        if (_attrs.DeclarationIdentity(methodHandle) is not { } identity) return null;
+        // Physical projections are selected by the backend, not by FIR.
+        if (_attrs.DeclarationIdentity(methodHandle) is not { PhysicalOnly: false } identity) return null;
         return new DeclarationIdentityCarrier(identity.Id,
             identity.DistinctName ?? _md.GetString(_md.GetMethodDefinition(methodHandle).Name),
             identity.Signature?.Parameters, identity.Signature?.ReturnType,
