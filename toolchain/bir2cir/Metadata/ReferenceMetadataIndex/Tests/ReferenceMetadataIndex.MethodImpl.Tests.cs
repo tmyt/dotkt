@@ -48,12 +48,28 @@ sealed partial class ReferenceMetadataIndex
                     // Start at the selected reflected body to test the PE/reflection join independently of type lookup.
                     var generic = index._membersByPhysicalOwner.Values.SelectMany(bodies => bodies).Single(body =>
                         body.DeclaringReference.AssemblyName == scope && body.Name == "GenericBridge");
-                    var genericConstraints = index.ReferencedMethodImplRows(generic, [generic]).Single()
-                        .TypeParams.Single().Constraints.Value;
+                    var selectedGeneric = index.ReferencedMethodImplRows(generic, [generic]).Single();
+                    var genericConstraints = selectedGeneric.TypeParams.Single().Constraints.Value;
                     if (genericConstraints?.Length != 2 || !genericConstraints.Contains(new TypeNode.Tv("type", 1))
                         || !genericConstraints.Any(value => value is TypeNode.Fqn { Name: bound } nominal && nominal.Assembly == scope))
                         throw new InvalidOperationException("MethodImpl constraints lost their constructed declaring frame or nominal scope");
+                    var descriptor = KotlinOverrideSlotBridge.ImportedMethodImplDescriptor(selectedGeneric,
+                        selectedGeneric.DeclarationOwner, selectedGeneric.Parameters, selectedGeneric.Return, selectedGeneric.TypeParams);
+                    // Exercise the Kotlin-owned interface branch with the same
+                    // two real PE TypeDefs. Carrier admission is tested separately.
+                    index._dotKtOwners.Add(StripGenericArity(genericContract));
+                    Stamp(new BirFunctionDeclaration { Name = "genericForward", ClrInterfaceImpls = new[] { descriptor } });
+                    if (descriptor.MemberRef.Value.Assembly.Value != scope)
+                        throw new InvalidOperationException("MethodImpl constraint verification lost the selected declaration");
                     return selected;
+                }
+
+                void Stamp(BirFunctionDeclaration method)
+                {
+                    var consumer = new BirClassDefinition { Name = "Consumer", Kind = "class", Methods = new[] { method },
+                        Interfaces = method.ClrInterfaceImpls.Value.Select(descriptor => descriptor.Owner.Value).Distinct().ToArray() };
+                    ClrMemberResolution.ResolveInterfaceSlots(null,
+                        [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { consumer } }], index);
                 }
 
                 void VerifyClosedCollision(string scope)
@@ -66,17 +82,11 @@ sealed partial class ReferenceMetadataIndex
                     var bridge = new BirFunctionDeclaration { Name = "forward" };
                     foreach (var selected in rows)
                     {
-                        var descriptor = new BirMethodImpl {
-                            Owner = selected.DeclarationOwner, Member = selected.DeclarationMember,
-                            Arity = selected.MethodArity, Params = selected.Parameters, Ret = selected.Return,
-                            SelectedNativeInterface = selected.Declaration,
-                        };
+                        var descriptor = KotlinOverrideSlotBridge.ImportedMethodImplDescriptor(selected,
+                            selected.DeclarationOwner, selected.Parameters, selected.Return, selected.TypeParams);
                         KotlinOverrideSlotBridge.AddSourceImpl(bridge, descriptor, isInterface: true);
                     }
-                    var consumer = new BirClassDefinition { Name = "Consumer", Kind = "class", Methods = new[] { bridge },
-                        Interfaces = rows.Select(row => (TypeNode)row.DeclarationOwner).Distinct().ToArray() };
-                    ClrMemberResolution.ResolveInterfaceSlots(null,
-                        [new BirFileDeclaration { Types = new IBirTypeDeclaration[] { consumer } }], index);
+                    Stamp(bridge);
                     var targets = bridge.ClrInterfaceImpls.Value.Select(value => value.MemberRef.Value).ToArray();
                     if (targets.Length != 3 || targets.Any(target => target.Assembly.Value != scope))
                         throw new InvalidOperationException("Different selected MethodImpl declarations collapsed after application");

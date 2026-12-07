@@ -101,6 +101,13 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
             ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
 
+    // An already selected physical declaration belongs to the exact-path
+    // context, not the source catalog that aliases the shipped image.
+    internal bool ScopeDenotes(Type definition, string name, string assemblySimpleName) =>
+        definition == (physicalStdlib != null && definition.Assembly == physicalStdlib
+            ? TryType(physicalContext.LoadFromAssemblyName(new AssemblyName(assemblySimpleName)), name)
+            : ResolveTypeIn(name, assemblySimpleName));
+
     internal Type CoreType(string name)
     {
         EnsureReferences();

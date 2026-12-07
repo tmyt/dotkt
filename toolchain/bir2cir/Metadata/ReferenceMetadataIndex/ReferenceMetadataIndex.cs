@@ -1738,6 +1738,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ResolveRefTypeIn(source.Name, source.DeclarationAssembly) ??
         throw new InvalidOperationException($"Selected type '{source.Name}' has no definition in '{source.DeclarationAssembly}'");
 
+    internal bool ScopeDenotes(TypeNode.Fqn owner, Type definition) =>
+        _universe.ScopeDenotes(definition, owner.Name, owner.DeclarationAssembly);
+
     internal readonly record struct SelectedTypeFacts(Type Definition, bool KotlinAbi, string ClrAlias);
     readonly Dictionary<Type, SelectedTypeFacts> _selectedTypeFacts = new();
 
@@ -5227,7 +5230,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     MethodInfo SelectedMethodImplDeclaration(MemberBinding body, MethodImplBinding implementation)
     {
         var producer = ResolveDeclarationOwner(body);
-        var declaring = ResolveSelectedType(implementation.DeclarationOwner);
+        // A persisted MethodImpl is already a CLR reference. Its owner is
+        // resolved in the physical image, not projected through a source alias.
+        var declaring = ResolvePhysicalMemberOwner(implementation.DeclarationOwner, implementation.DeclarationOwner.Assembly)
+            ?? throw new InvalidOperationException($"No physical MethodImpl owner '{implementation.DeclarationOwner}'");
         var declaration = System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(implementation.DeclarationToken);
         const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         MethodInfo method;
