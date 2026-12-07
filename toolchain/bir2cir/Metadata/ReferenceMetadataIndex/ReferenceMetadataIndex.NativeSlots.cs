@@ -222,8 +222,7 @@ sealed partial class ReferenceMetadataIndex
             || ClrMemberResolution.ResolveOwnerType(face, this) != slot.DeclaringType) return false;
         var target = new MetadataMethodSlot(MetadataInterfaceRoot(slot.DeclaringType, face.Args ?? []), slot);
         var inherited = NewlyIntroducedNativeInterfaceBody(MetadataInterfaceRoot(root, baseType.Args ?? []), target);
-        return inherited is { } selected && selected.Method.MetadataToken == token
-            && selected.Owner.Equals(MetadataInterfaceRoot(declaring, body.Args ?? []));
+        return IsSelectedNativeBody(inherited, declaring, body.Args ?? [], token);
     }
 
     MetadataMethodSlot? NativeReuseTarget(MetadataMethodSlot declaration)
@@ -265,12 +264,35 @@ sealed partial class ReferenceMetadataIndex
         MethodInfo selected, TypeNode.Fqn selectedOwner)
     {
         var definition = ResolveSelectedType(receiver);
-        var target = new MetadataMethodSlot(MetadataInterfaceRoot(slot.DeclaringType, face.Args ?? []), slot);
-        var expected = new MetadataMethodSlot(MetadataInterfaceRoot(selected.DeclaringType, selectedOwner.Args ?? []), selected);
-        return MappedNativeSlotBody(target, MetadataInterfaceRoot(definition, receiver.Args ?? []),
-            interfaceSlot: true) is { } mapped &&
-            mapped.Method.Module == expected.Method.Module && mapped.Method.MetadataToken == expected.Method.MetadataToken &&
-            mapped.Owner.Equals(expected.Owner);
+        return IsSelectedNativeBody(InheritedNativeInterfaceMap(definition, receiver.Args ?? [], slot, face.Args ?? []),
+            selected.DeclaringType, selectedOwner.Args ?? [], selected.MetadataToken);
+    }
+
+    // The MethodDef owns the interface identity. Only the declaring
+    // application's arguments come from the lowered interface edge.
+    MetadataMethodSlot? InheritedNativeInterfaceMap(Type definition, TypeNode[] arguments, MethodInfo slot, TypeNode[] slotArguments)
+    {
+        var target = new MetadataMethodSlot(MetadataInterfaceRoot(slot.DeclaringType, slotArguments), slot);
+        return MappedNativeSlotBody(target, MetadataInterfaceRoot(definition, arguments), interfaceSlot: true);
+    }
+
+    bool IsSelectedNativeBody(MetadataMethodSlot? mapped, Type declaring, TypeNode[] arguments, int token) =>
+        mapped is { } selected && selected.Method.Module == declaring.Module && selected.Method.MetadataToken == token
+        && selected.Owner.Equals(MetadataInterfaceRoot(declaring, arguments));
+
+    internal bool HasInheritedNativeInterfaceMap(TypeNode.Fqn receiver, MethodInfo slot, TypeNode[] slotArguments) =>
+        slot.DeclaringType.IsInterface
+        && ClrMemberResolution.ResolveOwnerType(receiver, this) is { IsInterface: false } definition
+        && InheritedNativeInterfaceMap(definition, receiver.Args ?? [], slot, slotArguments) != null;
+
+    internal bool InheritsNativeInterfaceBody(TypeNode.Fqn receiver, TypeNode.Fqn body, int token,
+        MethodInfo slot, TypeNode[] slotArguments)
+    {
+        if (!slot.DeclaringType.IsInterface
+            || ClrMemberResolution.ResolveOwnerType(receiver, this) is not { IsInterface: false } definition
+            || ClrMemberResolution.ResolveOwnerType(body, this) is not { IsInterface: false } declaring) return false;
+        return IsSelectedNativeBody(InheritedNativeInterfaceMap(definition, receiver.Args ?? [], slot, slotArguments),
+            declaring, body.Args ?? [], token);
     }
 
     MetadataMethodSlot? MappedNativeSlotBody(MetadataMethodSlot target, MetadataInterfaceOwner nativeBase, bool interfaceSlot)

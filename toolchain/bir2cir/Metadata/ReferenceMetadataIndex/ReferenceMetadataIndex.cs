@@ -2788,9 +2788,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // Native signatures are already physical. Read the selected MethodDef's
     // signature, including non-nominal slots reflection cannot spell by name.
     // Only the semantic reference twin needs Kotlin-to-CLR representation.
-    (TypeNode[] Parameters, TypeNode Return) PhysicalOverrideValueSignature(MemberBinding declaration)
+    (TypeNode[] Parameters, TypeNode Return) PhysicalOverrideValueSignature(MemberBinding declaration) =>
+        PhysicalOverrideValueSignature(declaration, SelectedReferenceMethod(declaration));
+
+    (TypeNode[] Parameters, TypeNode Return) PhysicalOverrideValueSignature(MemberBinding declaration, MethodInfo method)
     {
-        if (SelectedReferenceMethod(declaration) is not { } method)
+        if (method == null)
             return (declaration.ParamTypeNodes, declaration.ReturnTypeNode);
         var assembly = method.Module.Assembly.GetName().Name;
         if (ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly)
@@ -3977,7 +3980,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var match = matches[0];
         // Constraint comparison and value-slot transport are separate roles.
         // The early suspend bridge still consumes the source projection.
-        var physical = physicalValueSignature ? PhysicalOverrideValueSignature(match)
+        var selectedMethod = physicalValueSignature ? SelectedReferenceMethod(match) : null;
+        var physical = physicalValueSignature ? PhysicalOverrideValueSignature(match, selectedMethod)
             : (Parameters: match.ParamTypeNodes, Return: match.ReturnTypeNode);
         declaration = new ReferencedMethodDeclaration(
             match.Name,
@@ -3991,7 +3995,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             CloneReferencedTypeParameters(match.MethodTypeParams), match.ReturnTypeNode is not TypeNode.Fqn { Name: "void" or "System.Void", Args: null },
             match.IsVirtual, physical.Parameters, physical.Return, match.NullableFrame,
             PhysicalDeclarationSignature(match).Parameters, match.DeclarationId)
-        { MetadataToken = match.MetadataToken, IsFinal = match.IsFinal,
+        { MetadataToken = match.MetadataToken, PhysicalDeclaration = selectedMethod, IsFinal = match.IsFinal,
             KotlinParameters = match.KotlinParameterTypes, ParameterNullableFlags = match.ParameterNullableFlags,
             QueryParameterBound = index => QueryParameterBound(match, ownerFqn, index) };
         return true;
@@ -6429,6 +6433,7 @@ sealed record ReferencedMethodDeclaration(string PhysicalMember, TypeNode[] Para
     public byte[][] ParameterNullableFlags { get; init; }
     public Func<int, TypeNode> QueryParameterBound { get; init; }
     public MemberRefNode NativeReference { get; init; }
+    public MethodInfo PhysicalDeclaration { get; init; }
 }
 
 sealed record ReferencedUnsafeAccessorMethod(string PhysicalMember, TypeNode[] Parameters, TypeNode Return,

@@ -213,6 +213,7 @@ static partial class CovariantInterfaceReturnBridge
                 if (physicalOwner == null) continue;
                 var descriptorOwner = new TypeNode.Fqn(physicalOwner, physicalArguments.Length == 0 ? null : physicalArguments);
                 var descriptorMember = declaration.PhysicalMember;
+                var selectedMethod = declaration.PhysicalDeclaration;
                 if (refs.TryResolveClrOwner(semanticOwner.Name, out _, out _))
                 {
                     if (accessor != null)
@@ -224,10 +225,11 @@ static partial class CovariantInterfaceReturnBridge
                         descriptorMember = intrinsic;
                     var comparable = slotParameters.Select(type => BirTypeLowering.LowerPhysicalType(type, refs.Aliases,
                         isValue, refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames)).ToArray();
-                    if (!ClrMemberResolution.TryResolveAliasedInterfaceSlotByShape(null, refs, descriptorOwner, descriptorMember, arity,
+                    selectedMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs, descriptorOwner, descriptorMember, arity,
                             comparable, declarationParameters == null ? null : KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(
                                 declarationParameters, physicalArguments, refs.WitnessConstraintKey), out descriptorOwner, out descriptorMember,
-                            out slotParameters, out slotReturn)) continue;
+                            out slotParameters, out slotReturn);
+                    if (selectedMethod == null) continue;
                     var referenceReturn = SupertypeGraph.SubstOwnerTvs(declaration.PhysicalReturn, physicalArguments);
                     if (!BirTypeLowering.SamePhysicalSlotType(referenceReturn, slotReturn, refs.Aliases, isValue,
                             refs.PhysicalTypeNames, returnPosition: true, nullableFrames: refs.NullableTypeFrames,
@@ -248,7 +250,7 @@ static partial class CovariantInterfaceReturnBridge
                     refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames);
                 if (owner.Kind == "class" && hierarchy.Value.TryGetValue(owner.Name, out var cls)
                     && KotlinOverrideSlotBridge.HasNativeBaseMapping(cls, hierarchy.Value, refs, Physical,
-                        descriptorOwner, descriptorMember, arity, slotParameters, slotReturn)
+                        descriptorOwner, selectedMethod)
                     && !KotlinOverrideSlotBridge.ReachesFromDeclaredPhysicalInterface(KotlinOverrideSlotBridge.DeclaredFaces(cls, owner.Carrier), descriptorOwner,
                         hierarchy.Value, refs, isValue, null)) continue;
                 var key = SourceBridgeKey(implementation, arity,

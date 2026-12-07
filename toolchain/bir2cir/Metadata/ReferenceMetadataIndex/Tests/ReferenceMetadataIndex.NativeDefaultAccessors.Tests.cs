@@ -10,6 +10,9 @@ sealed partial class ReferenceMetadataIndex
         const string payload = "ScopedAccessor.Payload", root = "ScopedAccessor.IRoot", provider = "ScopedAccessor.IDefault";
         const string frameRoot = "ScopedAccessor.IFrameRoot`1", frameProvider = "ScopedAccessor.IFrame`2";
         const string setterRoot = "ScopedAccessor.IWritable", setterProvider = "ScopedAccessor.IDefaultWrite";
+        const string mapBase = "ScopedAccessor.BaseMap", mapDerived = "ScopedAccessor.DerivedMap";
+        const string newFaceBase = "ScopedAccessor.NewFaceBase";
+        const string genericMap = "ScopedAccessor.GenericMap`2";
         const string leftScope = "ScopedAccessorLeft", rightScope = "ScopedAccessorRight";
         const string rootScope = "ScopedAccessorRoot", providerScope = "ScopedAccessorProvider";
         const TypeAttributes face = TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract;
@@ -45,6 +48,21 @@ sealed partial class ReferenceMetadataIndex
             writableDefault.AddInterfaceImplementation(writable.CreateType());
             DefaultAccessor(writableDefault, setter, typeof(void), [typeof(int)]);
             writableDefault.CreateType();
+            var mapped = module.DefineType(mapBase, TypeAttributes.Public | TypeAttributes.Abstract);
+            mapped.AddInterfaceImplementation(contract.Type);
+            var explicitBody = DefaultAccessor(mapped, contract.Getters[0].Method, typeof(int), [left.Type]);
+            var implicitBody = PublicAccessor(mapped, right.Type);
+            module.DefineType(mapDerived, TypeAttributes.Public | TypeAttributes.Abstract, mapped.CreateType()).CreateType();
+            var unmapped = module.DefineType(newFaceBase, TypeAttributes.Public);
+            var newFaceBody = PublicAccessor(unmapped, left.Type);
+            unmapped.CreateType();
+            var generic = module.DefineType(genericMap, TypeAttributes.Public | TypeAttributes.Abstract);
+            var mapArgument = generic.DefineGenericParameters("A", "B")[1];
+            var appliedFrame = contract.FrameType.MakeGenericType(mapArgument);
+            generic.AddInterfaceImplementation(appliedFrame);
+            var genericBody = DefaultAccessor(generic, TypeBuilder.GetMethod(appliedFrame, contract.FrameGetter),
+                typeof(int), [mapArgument]);
+            generic.CreateType();
             var providerPath = Path.Combine(directory.FullName, providerScope + ".dll");
             assembly.Save(providerPath);
             foreach (var roots in new[] { new[] { contract.Path, decoy.Path }, new[] { decoy.Path, contract.Path } })
@@ -72,6 +90,7 @@ sealed partial class ReferenceMetadataIndex
                         "Item", "get", [unresolved], result, out _, out _))
                     throw new InvalidOperationException("An ambiguous provider argument acquired an unscoped default accessor");
                 VerifyBridge(rightArgument);
+                VerifyClassMaps();
                 var write = new TypeNode.Fqn(setterProvider) { Assembly = providerScope };
                 if (!index.DeclaredMethodImpls(index.CallerDefinition(write)).Any(row => row.DeclarationMethodDef == setter.MetadataToken)
                     || !index.TryNativeDefaultAccessor(write, "Stored", "set", [result], new TypeNode.Fqn("kotlin.Unit"),
@@ -110,11 +129,40 @@ sealed partial class ReferenceMetadataIndex
                         || parameter != argumentType)
                         throw new InvalidOperationException("Native default accessor bridge lost its exact callable reference");
                 }
+
+                void VerifyClassMaps()
+                {
+                    TypeNode.Fqn Scoped(string name, string scope) => new(name) { Assembly = scope };
+                    MethodInfo Declaration(string scope, int token) => index.CallerDefinition(Scoped(root, scope))
+                        .GetMethods().Single(method => method.MetadataToken == token);
+                    var leftSlot = Declaration(rootScope, contract.Getters[0].Method.MetadataToken);
+                    var rightSlot = Declaration(rootScope, contract.Getters[1].Method.MetadataToken);
+                    var decoySlot = Declaration("ScopedAccessorNamesake", decoy.Getters[0].Method.MetadataToken);
+                    var baseOwner = Scoped(mapBase, providerScope);
+                    var derived = Scoped(mapDerived, providerScope);
+                    var unmappedOwner = Scoped(newFaceBase, providerScope);
+                    var genericOwner = Scoped(genericMap, providerScope) with { Args = [rightArgument, leftArgument] };
+                    var closedSlot = index.CallerDefinition(Scoped(frameRoot, rootScope))
+                        .GetMethods().Single(method => method.MetadataToken == contract.FrameGetter.MetadataToken);
+                    if (!index.HasInheritedNativeInterfaceMap(derived, leftSlot, [])
+                        || !index.HasInheritedNativeInterfaceMap(derived, rightSlot, [])
+                        || index.HasInheritedNativeInterfaceMap(derived, decoySlot, [])
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, explicitBody.MetadataToken, leftSlot, [])
+                        || !index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, rightSlot, [])
+                        || index.InheritsNativeInterfaceBody(derived, baseOwner, implicitBody.MetadataToken, leftSlot, [])
+                        || index.HasInheritedNativeInterfaceMap(unmappedOwner, leftSlot, [])
+                        || !index.InheritsNativeInterfaceBody(genericOwner, genericOwner, genericBody.MetadataToken,
+                            closedSlot, [leftArgument])
+                        || index.HasInheritedNativeInterfaceMap(genericOwner, closedSlot, [rightArgument])
+                        || !index.UsesInheritedNativeBodyForNewInterface(unmappedOwner, unmappedOwner,
+                            newFaceBody.MetadataToken, Scoped(root, rootScope), leftSlot))
+                        throw new InvalidOperationException("Exact inherited interface map selected another slot or body");
+                }
             }
         }
         finally { directory.Delete(recursive: true); }
 
-        static void DefaultAccessor(TypeBuilder owner, MethodInfo declaration, Type result, Type[] parameters)
+        static MethodBuilder DefaultAccessor(TypeBuilder owner, MethodInfo declaration, Type result, Type[] parameters)
         {
             var body = owner.DefineMethod("explicit_" + declaration.Name, getter | MethodAttributes.Private | MethodAttributes.Final,
                 result, parameters);
@@ -122,6 +170,16 @@ sealed partial class ReferenceMetadataIndex
             if (result != typeof(void)) il.Emit(OpCodes.Ldc_I4_1);
             il.Emit(OpCodes.Ret);
             owner.DefineMethodOverride(body, declaration);
+            return body;
+        }
+
+        static MethodBuilder PublicAccessor(TypeBuilder owner, Type parameter)
+        {
+            var body = owner.DefineMethod("get_Item", getter | MethodAttributes.Public, typeof(int), [parameter]);
+            var il = body.GetILGenerator();
+            il.Emit(OpCodes.Ldc_I4_2);
+            il.Emit(OpCodes.Ret);
+            return body;
         }
 
         (string Path, Type Type) Payload(string scope)

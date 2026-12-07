@@ -450,6 +450,7 @@ static partial class KotlinOverrideSlotBridge
                         ? refs.SelectNativePropertyOverride(nativeOwner, selectedSpec, member, accessorKind, implementationSignature) : null))
                         is { } selectedNative)
                 {
+                    if (selectedNative.DeclaringType.IsInterface) nativeInterfaceSlot = selectedNative;
                     var nativeSignature = refs.LinkMethodSignature(selectedNative, required: true);
                     signatureParameters = nativeSignature.Parameters;
                     slotParams0 = signatureParameters.Select(SignatureValueTypes.Of).ToArray();
