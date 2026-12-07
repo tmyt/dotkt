@@ -120,7 +120,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // (`E : Enum<E>`) stores null — no closed generic to substitute to — so its `<*>` arg is left unchanged.
     readonly Dictionary<string, TypeNode[]> _ownerTypeParamBounds = new(StringComparer.Ordinal);
     readonly HashSet<string> _helperTypes = new(StringComparer.Ordinal);             // emitted "dotkt$ClrH_*"
-    readonly HashSet<string> _restrictsSuspension = new(StringComparer.Ordinal);     // @RestrictsSuspension owners
+    readonly Dictionary<Type, bool> _restrictedSuspensionReceivers = new();
     readonly Dictionary<string, List<MemberBinding>> _membersByOwner = new(StringComparer.Ordinal);
     // The semantic owner index above deliberately omits CLR arity punctuation. Legal metadata can therefore make it
     // ambiguous (Outer`1+Leaf`1 and Outer+Leaf`2). Current-format ClrExternal tokens carry the exact TypeDef identity;
@@ -225,7 +225,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
 
     internal MetadataInterfaceOwner MetadataInterfaceRoot(Type root, TypeNode[] args, bool openShape = false)
-        => ReadMetadataOwner(root, args, openShape, CallerDefinition);
+        => ReadMetadataOwner(root, args, openShape, argument => LinkedSlotType(CallerDefinition(argument)));
 
     static MetadataInterfaceOwner ReadMetadataOwner(Type root, TypeNode[] args, bool openShape,
         Func<TypeNode.Fqn, Type> definition)
@@ -322,12 +322,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var sameAssembly = scope == owner.Assembly.FullName || !metadata.IsAssembly
             && scope == "module:" + metadata.GetString(metadata.GetModuleDefinition().Name);
-        var target = sameAssembly ? owner.Assembly.GetType(name) : ResolveRefTypeIn(name, new AssemblyName(scope).Name);
-        // The catalog's logical twin and the explicitly selected shipped image
-        // retain their existing roles; this is not a FullName-based fallback.
-        if (target == null && _universe.PhysicalStdlib is { } shipped && scope == shipped.FullName)
-            target = shipped.GetType(name);
-        return target;
+        if (sameAssembly) return owner.Assembly.GetType(name);
+        // A PE row names its physical defining image, not the Kotlin-facing
+        // compile catalogue's alias for that image.
+        if (_universe.PhysicalStdlib is { } shipped && scope == shipped.FullName)
+            return shipped.GetType(name);
+        return ResolveRefTypeIn(name, new AssemblyName(scope).Name);
     }
 
     internal sealed class MetadataInterfaceOwner(Type definition, NativeSignatureReader.ScopedType signature)
@@ -1045,7 +1045,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             foreach (var kv in asm.DotKt.TypeParamConstraints) _ownerTypeParamConstraints[kv.Key] = kv.Value;
             foreach (var kv in asm.DotKt.TypeParamBounds) _ownerTypeParamBounds[kv.Key] = kv.Value;
             foreach (var h in asm.DotKt.HelperTypes) _helperTypes.Add(h);
-            foreach (var s in asm.DotKt.RestrictsSuspensionTypes) _restrictsSuspension.Add(s);
             foreach (var m in asm.DotKt.MemberBindings)
             {
                 if (m is { Suspend: true, SuspendReturnType: not null, DeclaringReference: { } declaration })
@@ -1426,10 +1425,55 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return false;
     }
 
-    // Does this owner type carry @kotlin.coroutines.RestrictsSuspension (a restricted-suspension scope, e.g.
-    // SequenceScope)? A suspend lambda with such a receiver gets the RestrictedSuspendLambda SM base (bundle-6 P5).
-    public bool HasRestrictsSuspension(string ownerToken) =>
-        ownerToken != null && _restrictsSuspension.Contains(BareOwnerFqn(ownerToken));
+    internal bool HasRestrictsSuspension(TypeNode.Fqn receiver)
+    {
+        // Local carriers are generated after the reference lookup's local type inventory was captured.
+        if (receiver.DeclarationAssembly == null
+            && _localCarrierBindings?.Values.Contains(receiver.Name, StringComparer.Ordinal) == true) return false;
+        if (CallerDefinition(receiver) is not { } definition) return false;
+        // An existential is an ABI view of the annotated declaration, not a new source receiver.
+        var scope = definition.Assembly.GetName().Name;
+        if (_scopedExistentialDeclarations.TryGetValue((scope, ExactPhysicalMetadataName(definition)), out var owner))
+        {
+            if (ResolveRefTypeIn(owner, scope) is not { } source) return false;
+            definition = source;
+        }
+        if (_restrictedSuspensionReceivers.TryGetValue(definition, out var restricted)) return restricted;
+        // Both TypeDefs matter: the selected receiver and the Kotlin annotation in the compile stdlib.
+        var marker = ResolveRefTypeIn("kotlin.coroutines.RestrictsSuspension", CompileStdlibName);
+        return _restrictedSuspensionReceivers[definition] = marker != null
+            && HasExactTypeAttribute(definition, marker);
+    }
+
+    bool HasExactTypeAttribute(Type definition, Type marker)
+    {
+        // The compile marker and its linked TypeDef designate one attribute.
+        // Compare exact TypeDefs on both sides of the trusted reference/PE
+        // handoff, never a same-named attribute from another assembly.
+        var linkedMarker = LinkedSlotType(marker);
+        var metadata = _universe.ModuleMetadata(definition.Module);
+        var row = metadata.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(definition.MetadataToken));
+        foreach (var handle in row.GetCustomAttributes())
+        {
+            var ctor = metadata.GetCustomAttribute(handle).Constructor;
+            EntityHandle owner = ctor.Kind switch {
+                HandleKind.MethodDefinition => metadata.GetMethodDefinition((MethodDefinitionHandle)ctor).GetDeclaringType(),
+                HandleKind.MemberReference => metadata.GetMemberReference((MemberReferenceHandle)ctor).Parent,
+                _ => default,
+            };
+            if (owner.Kind == HandleKind.TypeDefinition && !owner.IsNil && (MatchesLocal(marker) || MatchesLocal(linkedMarker)))
+                return true;
+            if (owner.Kind != HandleKind.TypeReference) continue;
+            // Reading the raw nominal leaf does not load optional attribute dependencies.
+            var (scope, name) = NativeSignatureReader.NominalLeaf(metadata, owner);
+            if (name == marker.FullName && ScopedDefinition(definition, metadata, scope, name) is { } selected
+                && (selected == marker || selected == linkedMarker)) return true;
+
+            bool MatchesLocal(Type type) => type != null && definition.Module == type.Module
+                && MetadataTokens.GetToken(owner) == type.MetadataToken;
+        }
+        return false;
+    }
 
     public int Count => _assemblies.Count;
     public IReadOnlyList<ReferenceAssembly> Assemblies => _assemblies;
@@ -1456,15 +1500,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal bool UsesObjectValueSlots(string owner) => _ownerAlias.GetValueOrDefault(owner) == "System.Object"
         && _assemblies.Any(assembly => assembly.DotKt.ValueRepresentations.ContainsKey(owner));
-
-    // A compiler-authored nominal bridge is identified by its exact MethodImpl declaration,
-    // not its spelling or body. Protected bridges remain callable nonvirtually by descendants.
-    internal MemberBinding ValueSlotBridge(TypeNode.Fqn owner, string slotOwner, string slotMember)
-    {
-        if (!TryMethodImplMembers(owner, out var members)) return null;
-        return members.SingleOrDefault(member => MethodImplRows(member).Any(row =>
-            BareOwnerFqn(row.DeclarationOwner.Name) == slotOwner && row.DeclarationMember == slotMember));
-    }
 
     IEnumerable<MethodImplBinding> MethodImplRows(MemberBinding body) => body.DeclaringReference is { } owner
         && _methodImplsByBody.TryGetValue(new MethodDefOrigin(owner.AssemblyName, owner.ModuleVersionId, body.MetadataToken),
@@ -3893,7 +3928,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var providerOwner = ReadMetadataOwner(type, provider.Args ?? [], openShape: false, definition: argument => {
             var resolved = CallerDefinition(argument, out var ambiguous);
             ambiguousProvider |= ambiguous;
-            return resolved;
+            return LinkedSlotType(resolved);
         });
         if (ambiguousProvider) return false;
         foreach (var slot in DeclaredMethodImpls(type))
@@ -6353,9 +6388,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string[]> TypeParamConstraints = new(StringComparer.Ordinal); // ownerFqn -> per-param "struct"/"class"/"unconstrained"
     public readonly Dictionary<string, TypeNode[]> TypeParamBounds = new(StringComparer.Ordinal); // DOTTED ownerFqn -> per-param declared bound TypeNode (null when unconstrained/objectish)
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
-    // Types carrying @kotlin.coroutines.RestrictsSuspension (BINARY-retained, so present on the ref.dll). A suspend
-    // lambda whose RECEIVER is such a scope (e.g. SequenceScope) gets the RestrictedSuspendLambda SM base (bundle-6 P5).
-    public readonly HashSet<string> RestrictsSuspensionTypes = new(StringComparer.Ordinal);
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape
     public readonly List<MethodImplBinding> MethodImplBindings = new();                   // trusted exact accessor bridge -> CLR slot
     public readonly List<CtorBinding> CtorBindings = new();                               // per-ctor declaration shape (#86 D1)

@@ -122,5 +122,6 @@ fun main() {
     val authoredBase: Authored<String> = AuthoredInherited()
     check(authoredBase.value == "override" && authoredBase.read() == "derived")
     check((fromLibrary as Any) is Authored<*>)
+    verifySuspendReceiverScope()
     checkNativeTag()
 }

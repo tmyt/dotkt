@@ -91,13 +91,6 @@ static partial class SuspendLiveness
             ClosureType = new TypeNode.Fqn("Tests.Closure"), Captures = new IBirExpression[] { Read("deferredCapture"), Suspend("laterCapture") } }) });
         Check(closure.FirstSuspensionAcross("deferredCapture") == "laterCapture", "capture reads were not deferred past a sibling capture suspension");
 
-        var inline = new BirForEach { Var = "item", Elem = new TypeNode.Fqn("kotlin.Int"), Src = new BirNewArray { Elem = new TypeNode.Fqn("kotlin.Int"),
-                Elems = Array.Empty<IBirExpression>() }, Body = new IBirStatement[] { Eval(Suspend("inlineLoop")) } };
-        var inlineBody = Analyze(new IBirStatement[] { Declare("outside"), Eval(new BirCallStatic {
-            Owner = new TypeNode.Fqn("Tests.Ordinary"), Method = "consume", Ret = new TypeNode.Fqn("kotlin.Unit"),
-            Args = new IBirExpression[] { Read("outside"), inline } }) });
-        Check(SourceHasSuspension(inline, true) && !SourceHasSuspension(inline, false)
-            && inlineBody.FirstSuspensionAcross("outside") == "inlineLoop", "inline-loop own/wide suspension scopes diverged");
         var header = Declare("header"); header.Type = new TypeNode.Fqn("kotlin.Boolean"); header.Init = Boolean();
         // Analyze consumes the normalized body: a surviving structured loop is
         // suspension-free. Its header is needed after the preceding resume,
@@ -110,16 +103,11 @@ static partial class SuspendLiveness
         Check(structured.FirstSuspensionAcross("header") == "structured" && !structured.LivesAcrossSuspension("perIteration"),
             "structured-loop headers/backedges or continuing-loop scope changed");
 
-        // Concrete typed vocabulary owns the frame partition. Neither inline
-        // loops nor ordinary SAM construction are a separate callable frame.
+        // Ordinary loops and SAM construction are not separate callable frames.
         BirGraphNode[] otherFrames = { new BirNewClosure(), new BirNewDelegate(), new BirInlineLambda(), new BirNewSuspendLambda() };
-        BirGraphNode[] inlineLoops = { new BirForEach(), new BirRepeat() };
         Check(otherFrames.All(SuspendColdLowering.IsSourceOtherFrame)
-            && inlineLoops.All(SuspendColdLowering.IsSourceInlineLoop)
-            && !inlineLoops.Any(SuspendColdLowering.IsSourceOtherFrame)
-            && !otherFrames.Any(SuspendColdLowering.IsSourceInlineLoop)
-            && !SuspendColdLowering.IsSourceOtherFrame(new BirNewSam())
-            && !SuspendColdLowering.IsSourceInlineLoop(new BirNewSam()), "shared concrete frame classifiers lost the existing partition");
+            && !SuspendColdLowering.IsSourceOtherFrame(new BirWhile())
+            && !SuspendColdLowering.IsSourceOtherFrame(new BirNewSam()), "shared concrete frame classifier lost the existing partition");
         Console.WriteLine("[typed suspend liveness] self-test OK (declaration facts, CFG/backedges, deferred operands, exceptional edges, capture/frame scopes)");
     }
 }

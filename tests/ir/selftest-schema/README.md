@@ -21,6 +21,8 @@ those facts exists to stop a consumer having to reconstruct it, and reconstructi
 - `reject-memberref-stray-carrier-key` — a resolved identity under an unregistered key, i.e. a second
   member-identity vocabulary growing beside the scalar one. `declaringType` is the discriminator that
   catches it wherever it is smuggled in.
+- `reject-external-static-call-without-ref` — a static call whose owner has no possible local declaration must
+  carry a resolved reference. The emitter checks output assembly scope when an emitted name exists.
 - `reject-bir2cir-internal-member-fact` — a pass-to-pass resolution fact leaked into serialized CIR. Internal
   matching inputs may exist while bir2cir is resolving a declaration, but neither BIR nor CIR may expose them.
 - `reject-bir2cir-internal-type-fact` — a temporary generic-constraint fact leaked across the same boundary.

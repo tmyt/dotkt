@@ -54,8 +54,6 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
-import org.jetbrains.kotlin.ir.types.IrSimpleType
-import org.jetbrains.kotlin.ir.types.IrTypeProjection
 import org.jetbrains.kotlin.ir.expressions.IrWhileLoop
 import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrContinue
@@ -176,22 +174,13 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 	// loop-variable element type off the array operand's (now faithful) type.
 	if (source != null && isArrayType(source.type))
 		return BirForArray(whileLoop.label, localSlotName(loopVar), expr(source), body)
-	// NON-array for-loops: kotc no longer classifies the source at all — whether it is a counted RANGE, an
-	// `a downTo b` counter, a stdlib collection, a `kotlin.sequences.Sequence`, or a dll2klib-projected .NET
-	// enumerable are each a `kotlin.ranges.*`/`kotlin.collections.*` FQN, a `downTo` operator identity, or a
-	// .NET-type / `@Clr` resolution against the reference assemblies — a Kotlin<->CLR relation that belongs in
-	// bir2cir. kotc emits ONE faithful `forIn` for EVERY non-array source: the FAITHFUL source + its runtime type
-	// token (`srcType`) + the element type (`elem`, a pure Kotlin loop-var fact) + the loop body, plus the
-	// `fallback` = the frontend-provided FIR-desugared iterator-protocol block.
-	// bir2cir's ForInLowering dispatches it: a counted range (IntRange, or IntProgression in a stdlib self-build)
-	// -> `forRange`; an `a downTo b` in a consumer build -> a counted `for`; a `kotlin.sequences.Sequence` or a
-	// .NET enumerable (any build), or a stdlib collection in a stdlib self-build -> `forEachInline` (GetEnumerator);
-	// anything else -> the `fallback`. NO CLR/stdlib classification leaves kotc.
+	// Non-array loops carry the source candidate, its type, the loop body,
+	// and the frontend's resolved iterator protocol. bir2cir may replace the
+	// loop only when it can prove the counted range or native iterator path.
 	//
-	// `elem` = the source's first type arg, else the loop var's type — bir2cir reads it verbatim when it turns a
-	// `forIn` into `forEachInline`.
-	val elem = (source?.type as? IrSimpleType)?.arguments?.firstOrNull()
-		?.let { (it as? IrTypeProjection)?.type }?.let(::birType) ?: birType(loopVar.type)
+	// The frontend resolved the result of next(). The source object's own
+	// generic arguments need not describe that result.
+	val elem = birType(loopVar.type)
 	if (source != null)
 		return BirForIn(whileLoop.label, elem, expr(source), birType(source.type), localSlotName(loopVar),
 			body, BirBlock(block.statements.flatMap { stmt(it) }))

@@ -551,6 +551,10 @@ dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$compile_refs" "
 	"$OUT/bir/consumer.bir.json" "$OUT/bir/ClosedKotlinSlots.bir.json"
 jq -e 'all(.. | objects; (.method? // .name?) != "firstStructuralValue")' "$OUT/cir/consumer.cir.json" >/dev/null \
 	|| die "the consumer retained a call to the producer instead of splicing its structural iterator"
+jq -e 'any(.. | objects | select(.name? == "checkProgressionIdentity" and has("body"));
+    ([.. | objects | select(.k? == "for" and .step? == -1)] | length) == 1 and
+    ([.. | objects | select(.method? == "downTo" and .memberRef.assembly? == "ExplicitSlotProbe")] | length) == 1)' \
+    "$OUT/cir/consumer.cir.json" >/dev/null || die "the progression counter lost its selected stdlib/foreign boundary"
 grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"
 dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \
