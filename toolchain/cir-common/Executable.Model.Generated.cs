@@ -96,7 +96,6 @@ namespace DotKt.Cir;
 [JsonDerivedType(typeof(CirDelegate), "newDelegate")]
 [JsonDerivedType(typeof(CirSam), "newSam")]
 [JsonDerivedType(typeof(CirObjectMethod), "objMethod")]
-[JsonDerivedType(typeof(CirRepeat), "repeatInline")]
 [JsonDerivedType(typeof(CirStackAllocate), "stackAlloc")]
 [JsonDerivedType(typeof(CirStackSpan), "stackAsSpan")]
 [JsonDerivedType(typeof(CirStackGet), "stackGet")]
@@ -2763,36 +2762,6 @@ public sealed partial record CirObjectMethod : CirNode, ICirExpression
     {
         Recv = (ICirExpression)rewrite(Recv),
         Arg = Arg.HasValue ? OptionalField<ICirExpression>.Of((ICirExpression)rewrite(Arg.Value)) : Arg,
-    };
-}
-
-public sealed partial record CirRepeat : CirNode, ICirStatement, ICirExpression
-{
-    [JsonIgnore] public override string Tag => "repeatInline";
-    [JsonPropertyName("var"), JsonRequired]
-    public required string Var { get; init; }
-    [JsonPropertyName("count"), JsonRequired]
-    public required ICirExpression Count { get; init; }
-    [JsonPropertyName("body"), JsonRequired]
-    public required ICirStatement[] Body { get; init; }
-    [JsonPropertyName("loopId"), JsonRequired]
-    public required int LoopId { get; init; }
-    [JsonIgnore] public override IEnumerable<ICirNode> Children
-    {
-        get
-        {
-            yield return Count;
-            foreach (var item0 in Body)
-            {
-                yield return item0;
-            }
-            yield break;
-        }
-    }
-    public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
-    {
-        Count = (ICirExpression)rewrite(Count),
-        Body = Body.Select(item0 => (ICirStatement)rewrite(item0)).ToArray(),
     };
 }
 

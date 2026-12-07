@@ -286,11 +286,8 @@ sealed partial class Emitter
             case CirBlock s:
                 foreach (var b in s.Body) EmitStmt(b);
                 break;
-            // Loop-expressions used in statement position (for-in over a collection, repeat) -> emit, no value.
+            // Loop-expressions used in statement position (for-in over a collection) -> emit, no value.
             case CirForEach s:
-                EmitExpr(s);
-                break;
-            case CirRepeat s:
                 EmitExpr(s);
                 break;
             case CirBreak s: { var (_, brk) = TargetLoop(s.LoopId); _il.Emit(s.Leave ? OpCodes.Leave : OpCodes.Br, brk); break; }

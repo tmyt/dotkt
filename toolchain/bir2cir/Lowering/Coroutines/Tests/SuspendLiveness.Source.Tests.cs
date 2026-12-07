@@ -113,10 +113,10 @@ static partial class SuspendLiveness
         // Concrete typed vocabulary owns the frame partition. Neither inline
         // loops nor ordinary SAM construction are a separate callable frame.
         BirGraphNode[] otherFrames = { new BirNewClosure(), new BirNewDelegate(), new BirInlineLambda(), new BirNewSuspendLambda() };
-        BirGraphNode[] inlineLoops = { new BirForEach(), new BirRepeat() };
+        var inlineLoop = new BirForEach();
         Check(otherFrames.All(SuspendColdLowering.IsSourceOtherFrame)
-            && inlineLoops.All(SuspendColdLowering.IsSourceInlineLoop)
-            && !inlineLoops.Any(SuspendColdLowering.IsSourceOtherFrame)
+            && SuspendColdLowering.IsSourceInlineLoop(inlineLoop)
+            && !SuspendColdLowering.IsSourceOtherFrame(inlineLoop)
             && !otherFrames.Any(SuspendColdLowering.IsSourceInlineLoop)
             && !SuspendColdLowering.IsSourceOtherFrame(new BirNewSam())
             && !SuspendColdLowering.IsSourceInlineLoop(new BirNewSam()), "shared concrete frame classifiers lost the existing partition");

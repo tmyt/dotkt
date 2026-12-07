@@ -73,7 +73,6 @@ public static partial class IrSanity
                     case CirForArray loop: declared.Add(loop.Var); break;
                     case CirForRange loop: declared.Add(loop.Var); break;
                     case CirForEach loop: declared.Add(loop.Var); break;
-                    case CirRepeat loop: declared.Add(loop.Var); break;
                     case CirTry attempt:
                         foreach (var clause in attempt.Catches)
                             if (clause.Var.HasValue) declared.Add(clause.Var.Value);

@@ -6,7 +6,7 @@ static partial class SuspendColdLowering
 {
     internal static bool IsSourceOtherFrame(BirGraphValue node) =>
         node is BirNewClosure or BirNewDelegate or BirInlineLambda or BirNewSuspendLambda;
-    internal static bool IsSourceInlineLoop(BirGraphValue node) => node is BirForEach or BirRepeat;
+    internal static bool IsSourceInlineLoop(BirGraphValue node) => node is BirForEach;
 
     internal static bool TrySourceSuspension(BirGraphValue node, out string callee)
     {

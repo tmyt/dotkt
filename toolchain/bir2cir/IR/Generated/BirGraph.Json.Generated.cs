@@ -13416,51 +13416,6 @@ internal static partial class BirGraphJson
         };
     }
 
-    internal static BirRepeat ReadBirRepeat(ref Utf8JsonReader reader)
-    {
-        Require(reader, JsonTokenType.StartObject);
-        ulong seen = 0;
-        OptionalField<string> field0 = default;
-        OptionalField<IBirExpression> field1 = default;
-        OptionalField<IBirStatement[]> field2 = default;
-        OptionalField<int> field3 = default;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            Require(reader, JsonTokenType.PropertyName);
-            var key = reader.GetString();
-            if (!reader.Read()) throw new FormatException();
-            switch (key)
-            {
-                case "k": Seen(ref seen, 1UL << 4); if (ReadString(ref reader) != "repeatInline") throw new FormatException(); break;
-                case "var":
-                    Seen(ref seen, 1UL << 0);
-                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
-                    break;
-                case "count":
-                    Seen(ref seen, 1UL << 1);
-                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
-                    break;
-                case "body":
-                    Seen(ref seen, 1UL << 2);
-                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirStatement[]>.Null : OptionalField<IBirStatement[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirStatement(ref reader)));
-                    break;
-                case "loopId":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
-                    break;
-                default: throw new FormatException($"Unknown lowering field {key}");
-            }
-        }
-        Require(reader, JsonTokenType.EndObject);
-        return new BirRepeat
-        {
-            Var = field0,
-            Count = field1,
-            Body = field2,
-            LoopId = field3,
-        };
-    }
-
     internal static BirConstructorDefinition ReadBirConstructorDefinition(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -14015,7 +13970,6 @@ internal static partial class BirGraphJson
         "forEachInline" => ReadBirForEach(ref reader),
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(ref reader),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(ref reader),
-        "repeatInline" => ReadBirRepeat(ref reader),
         "constructorDefinition" => ReadBirConstructorDefinition(ref reader),
         var kind => throw new FormatException($"malformed current node: unknown k={kind}"),
     };

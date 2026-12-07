@@ -1376,7 +1376,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			)
 		}
 		// reference (or objEq-testable: generic `T?`) operand: bind once, `(t != null) ? t : throw` (value in
-		// `then`, mirroring the value-type path above and bir2cir's PreconditionLowering reference shape). objEq
+		// `then`, mirroring the value-type path above). objEq
 		// boxes a generic local before the null-test, so a HasValue==false `Nullable<T>` reads as a genuine null
 		// and throws. (Unsigned `UInt?`/`UByte?`/... take the value-type HasValue/Value branch ABOVE: #118 -- they
 		// ARE value types on the CLR (`Nullable<uint>`), so `nullableElem` includes them via `isPrimitiveOrUnsigned`;
@@ -2080,22 +2080,14 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val a = regularArgs(call)
 			return kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = "ieee754equals", args = listOf(expr(a[0]), expr(a[1])))
 		}
-		// The top-level precondition / error helpers (`kotlin.TODO`/`error`/`require`/`check`/`requireNotNull`/
-		// `checkNotNull`) are NOT special-cased here. The no-lambda overloads fall through to the general top-level
-		// call path (`callStatic owner:null method:<name> args:[...]`); bir2cir recognizes them by callee name and
-		// synthesizes the throw / condition. The lambda-taking overloads (`require(c){msg}` etc.) route through the
-		// owner-less `callInline` node below (AXIS ①: any lambda arg splices), and bir2cir splices the real body.
-		// Either way the Kotlin-semantic lowering lives in bir2cir, not kotc.
+		// Precondition helpers and repeat use their selected Kotlin declarations. Inline-literal
+		// calls splice the selected body; ordinary and callable-reference calls use normal dispatch.
 		// `coerceAtMost`/`coerceAtLeast`/`coerceIn` are NOT lowered here (layer purity).
 		// System.Math.Min/Max/Clamp would be a BCL name in kotc (a layer violation). The stdlib
 		// `_Ranges.kt` funcs are pure Kotlin with correct bodies (`if (this < min) min else this`), so kotc now emits a
 		// plain call and the real stdlib body runs. This is also MORE correct than Math.Min for floats: Kotlin's coerce
 		// uses `<`/`>` (total-ordering / NaN-propagating) semantics that differ from System.Math.Min/Max on NaN.
 		// (No @ClrIntrinsic needed: the pure body IS the binding — the top-preferred "emit the real body" outcome.)
-		// `repeat(n) { i -> body }` is NOT special-cased here (#75): a LITERAL lambda (AXIS ①) rides the general
-		// owner-less `callInline` gate (bir2cir splices `kotlin.repeat` off the ref.dll and wraps the counted loop);
-		// a callable-ref / non-lambda action falls through to the plain top-level call, which bir2cir's
-		// RepeatInlineLowering re-emits as a delegate counter loop.
 		// `kotlin.math.*` is NOT lowered here. kotc emits a plain call to the stdlib fun (owner=null callStatic /
 		// an extension instance for Double.pow); bir2cir's MemberCallSubstitution reads MathClr.kt's @ClrIntrinsic
 		// bindings off the ref.dll and substitutes System.Math.* / System.MathF.* — the CLR relation lives there, not

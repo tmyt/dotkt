@@ -277,9 +277,6 @@ static partial class SuspendLiveness
                 case BirForEach loop:
                     body = loop.Body.OrEmpty(); variable = loop.Var.OrDefault(); label = loop.Label.OrDefault();
                     header = new[] { SourceNode(loop.Src.OrDefault()) }; break;
-                case BirRepeat loop:
-                    body = loop.Body.OrEmpty(); variable = loop.Var.OrDefault(); label = null;
-                    header = new[] { SourceNode(loop.Count.OrDefault()) }; break;
                 default: return false;
             }
             var head = NewLabel(); var end = NewLabel();

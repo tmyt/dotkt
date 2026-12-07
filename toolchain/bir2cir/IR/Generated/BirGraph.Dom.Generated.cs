@@ -5695,28 +5695,6 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirRepeat ReadBirRepeat(JsonNode source)
-    {
-        var fields = source.AsObject();
-        foreach (var field in fields)
-            switch (field.Key)
-            {
-                case "k": if (field.Value?.GetValue<string>() != "repeatInline") throw new FormatException(); break;
-                case "var": break;
-                case "count": break;
-                case "body": break;
-                case "loopId": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirRepeat at {source.GetPath()}");
-            }
-        return new BirRepeat
-        {
-            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Count = Field<IBirExpression>(fields, "count", value => ReadBirExpression(value!)),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
-        };
-    }
-
     internal static BirConstructorDefinition ReadBirConstructorDefinition(JsonNode source)
     {
         var fields = source.AsObject();
@@ -6026,7 +6004,6 @@ internal static class BirGraphDom
         "forEachInline" => ReadBirForEach(source),
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(source),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(source),
-        "repeatInline" => ReadBirRepeat(source),
         "constructorDefinition" => ReadBirConstructorDefinition(source),
         _ => throw new FormatException(),
     };

@@ -94,10 +94,6 @@ static partial class ExistentialReceiverBinding
                     Expression(loop.Src, replacement => loop.Src = replacement);
                     LoopBody(loop.Var, loop.Elem.OrDefault(), loop.Body);
                     return node;
-                case BirRepeat repeat:
-                    Expression(repeat.Count, replacement => repeat.Count = replacement);
-                    LoopBody(repeat.Var, new TypeNode.Fqn("kotlin.Int"), repeat.Body);
-                    return node;
             }
             void LoopBody(OptionalField<string> variable, TypeNode element, OptionalField<IBirStatement[]> body)
             {

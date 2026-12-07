@@ -29,7 +29,6 @@ static class ConstructorAdapterLocals
         BirForIn value => new(value.Body.OrEmpty(), Array.Empty<string>(), value.Var.OrDefault(), name => value.Var = name),
         BirFor value => new(value.Body.OrEmpty(), Array.Empty<string>(), value.Var.OrDefault(), name => value.Var = name),
         BirForEach value => new(value.Body.OrEmpty(), Array.Empty<string>(), value.Var.OrDefault(), name => value.Var = name),
-        BirRepeat value => new(value.Body.OrEmpty(), Array.Empty<string>(), value.Var.OrDefault(), name => value.Var = name),
         _ => null,
     };
 

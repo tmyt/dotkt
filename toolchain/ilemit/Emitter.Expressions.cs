@@ -571,23 +571,6 @@ sealed partial class Emitter
             {
                 return EmitNativeClrNullableValue(e);
             }
-            case CirRepeat e:
-            {
-                // `repeat(n) { i -> body }` -> for (i = 0; i < n; i++) { body } (i bound to a loop local).
-                var lv = _il.DeclareLocal(Bcl("System.Int32")); _locals[e.Var] = lv;
-                _il.Emit(OpCodes.Ldc_I4_0); _il.Emit(OpCodes.Stloc, lv);
-                var cnt = _il.DeclareLocal(Bcl("System.Int32")); EmitExpr(e.Count); _il.Emit(OpCodes.Stloc, cnt);
-                var start = _il.DefineLabel(); var end = _il.DefineForwardLabel();
-                _loops.Add((e.LoopId, start, end));
-                _il.MarkLabel(start);
-                _il.Emit(OpCodes.Ldloc, lv); _il.Emit(OpCodes.Ldloc, cnt); _il.Emit(OpCodes.Bge, end);
-                foreach (var b in e.Body) EmitStmt(b);
-                _il.Emit(OpCodes.Ldloc, lv); _il.Emit(OpCodes.Ldc_I4_1); _il.Emit(OpCodes.Add); _il.Emit(OpCodes.Stloc, lv);
-                _il.Emit(OpCodes.Br, start);
-                _il.MarkLabel(end);
-                _loops.RemoveAt(_loops.Count - 1);
-                return Bcl("System.Void");
-            }
             case CirEnumValue e:
             {
                 return EmitNativeClrEnumValue(e);

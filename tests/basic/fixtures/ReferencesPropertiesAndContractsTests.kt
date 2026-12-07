@@ -307,8 +307,14 @@ class OverloadPropertyAndTupleTests {
         val reason = try { require(false, ::detail); null } catch (e: IllegalArgumentException) { e.message }
         assertEquals("detail-1", reason)
         assertEquals(1, messageCalls)
-        fun add(i: Int) { acc[0] += i }
-        repeat(3, ::add)
+        val evaluation = mutableListOf<String>()
+        class Recorder {
+            fun add(i: Int) { acc[0] += i; evaluation.add("iteration:$i") }
+        }
+        fun count(): Int { evaluation.add("count"); return 3 }
+        fun receiver(): Recorder { evaluation.add("receiver"); return Recorder() }
+        repeat(count(), receiver()::add)
+        assertEquals(listOf("count", "receiver", "iteration:0", "iteration:1", "iteration:2"), evaluation)
         assertEquals(6, acc[0])
         var chk = false; try { check(false) } catch (e: IllegalStateException) { chk = true }
         assertTrue(chk)                    // chk

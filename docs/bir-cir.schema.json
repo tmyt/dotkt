@@ -1990,7 +1990,7 @@
         { "$ref": "#/$defs/cirBoundClrDelegateNode" }, { "$ref": "#/$defs/cirBoundDelegateNode" },
         { "$ref": "#/$defs/cirClosureNode" }, { "$ref": "#/$defs/cirClrStaticDelegateNode" },
         { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirSamNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
-        { "$ref": "#/$defs/cirRepeatNode" }, { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
+        { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
         { "$ref": "#/$defs/cirStackGetNode" }, { "$ref": "#/$defs/cirStackSetNode" }, { "$ref": "#/$defs/cirUnsupportedExpressionNode" }
       ],
       "$comment": "Closed physical executable union. Each cirExecutable-domain definition states its tag, roles and exact typed children; source BIR uses a separate vocabulary."
@@ -2005,7 +2005,7 @@
         { "$ref": "#/$defs/cirBlock" }, { "$ref": "#/$defs/cirBreak" }, { "$ref": "#/$defs/cirContinue" },
         { "$ref": "#/$defs/cirLabel" }, { "$ref": "#/$defs/cirGoto" }, { "$ref": "#/$defs/cirBranchIf" },
         { "$ref": "#/$defs/cirSetFieldNode" }, { "$ref": "#/$defs/cirEventAccessorNode" },
-        { "$ref": "#/$defs/cirForEachNode" }, { "$ref": "#/$defs/cirRepeatNode" }
+        { "$ref": "#/$defs/cirForEachNode" }
       ]
     },
     "cirExpressionNode": {
@@ -2043,7 +2043,7 @@
         { "$ref": "#/$defs/cirBoundClrDelegateNode" }, { "$ref": "#/$defs/cirBoundDelegateNode" },
         { "$ref": "#/$defs/cirClosureNode" }, { "$ref": "#/$defs/cirClrStaticDelegateNode" },
         { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirSamNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
-        { "$ref": "#/$defs/cirRepeatNode" }, { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
+        { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
         { "$ref": "#/$defs/cirStackGetNode" }, { "$ref": "#/$defs/cirStackSetNode" }, { "$ref": "#/$defs/cirUnsupportedExpressionNode" }
       ]
     },
@@ -2657,10 +2657,6 @@
     "cirObjectMethodNode": {
       "type": "object", "x-dotkt-model": { "name": "CirObjectMethod", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["anySlot"], "sourceProperties": { "anySlot": { "type": "boolean" } } },
       "properties": { "k": { "const": "objMethod" }, "method": { "type": "string", "enum": ["GetHashCode", "ToString", "Equals"] }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "arg": { "$ref": "#/$defs/cirExpressionNode" } }, "required": ["k", "method", "recv"], "additionalProperties": false
-    },
-    "cirRepeatNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirRepeat", "domain": "cirExecutable", "roles": ["statement", "expression"] },
-      "properties": { "k": { "const": "repeatInline" }, "var": { "type": "string" }, "count": { "$ref": "#/$defs/cirExpressionNode" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } }, "required": ["k", "var", "count", "body", "loopId"], "additionalProperties": false
     },
     "cirStackAllocateNode": {
       "type": "object", "x-dotkt-model": { "name": "CirStackAllocate", "domain": "cirExecutable", "roles": ["expression"] },

@@ -139,7 +139,6 @@ static partial class TypedPhysicalOperandNormalization
                     case BirForArray value: Child(Slot(() => value.Array, v => value.Array = v), prefix, scope); break;
                     case BirForRange value: Child(Slot(() => value.Range, v => value.Range = v), prefix, scope); break;
                     case BirForEach value: Child(Slot(() => value.Src, v => value.Src = v), prefix, scope); break;
-                    case BirRepeat value: Child(Slot(() => value.Count, v => value.Count = v), prefix, scope); break;
                 }
                 result.AddRange(prefix);
                 result.Add(statement);
@@ -189,7 +188,6 @@ static partial class TypedPhysicalOperandNormalization
                 BirForArray value => (value.Var.OrDefault(), value.Elem.OrDefault()),
                 BirForEach value => (value.Var.OrDefault(), value.Elem.OrDefault()),
                 BirForRange value => (value.Var.OrDefault(), new TypeNode.Fqn("System.Int32")),
-                BirRepeat value => (value.Var.OrDefault(), new TypeNode.Fqn("System.Int32")),
                 _ => ((string)null, (TypeNode)null),
             };
             if (name == null || type == null) return scope;
@@ -223,7 +221,6 @@ static partial class TypedPhysicalOperandNormalization
             BirForIn value => [new(value.Body, body => value.Body = body)],
             BirForRange value => [new(value.Body, body => value.Body = body)],
             BirForEach value => [new(value.Body, body => value.Body = body)],
-            BirRepeat value => [new(value.Body, body => value.Body = body)],
             _ => [],
         };
 

@@ -531,9 +531,6 @@ sealed partial class CirTypeReferences
             case CirObjectMethod node:
                 Visit_cirObjectMethodNode(node);
                 break;
-            case CirRepeat node:
-                Visit_cirRepeatNode(node);
-                break;
             case CirStackAllocate node:
                 Visit_cirStackAllocateNode(node);
                 break;
@@ -1404,13 +1401,6 @@ sealed partial class CirTypeReferences
         Visit_cirExecutable((CirNode)value.Recv);
         if (value.Arg.HasValue)
             Visit_cirExecutable((CirNode)value.Arg.Value);
-    }
-
-    void Visit_cirRepeatNode(CirRepeat value)
-    {
-        Visit_cirExecutable((CirNode)value.Count);
-        foreach (var item0 in value.Body)
-            Visit_cirExecutable((CirNode)item0);
     }
 
     void Visit_cirStackAllocateNode(CirStackAllocate value)
