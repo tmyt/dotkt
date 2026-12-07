@@ -142,7 +142,25 @@ static class ProjectedNativeIterator
             result is TypeNode.Tv variable && MayBeRefLike(variable, lexicalType, lexicalMethod, refs))
             throw new InvalidOperationException($"CLR iterator '{owner.Name}' yields a value that cannot be boxed by a Kotlin Iterator");
         var factoryOwnerType = closed.Factory.Definition.DeclaringType;
-        if (!call.Super.OrDefault())
+        if (call.Super.OrDefault() && factoryOwnerType.IsInterface
+            && ClrMemberResolution.ResolveOwnerType(owner, refs) is { IsInterface: false })
+        {
+            // 'super' invokes the body backing this selected declaration in
+            // the base application, not the virtual interface call on this.
+            var target = refs.BindNativeInterfaceSlot(closed.Factory.Owner, closed.Factory.Definition);
+            if (target is not { } slot || refs.NativeInterfaceBaseTarget(owner, slot) is not { } body)
+            {
+                var contract = $"{closed.Factory.Owner.Name}.{closed.Factory.Reference.Name}()";
+                if (factoryOwnerType == refs.CoreCollectionType(RawEnumerable))
+                    contract = "IEnumerable.GetEnumerator()";
+                throw new InvalidOperationException($"super.iterator() on '{owner.Name}' has no accessible concrete base implementation of {contract}");
+            }
+            var reference = ClrMemberReferences.MethodOnPhysicalOwner(refs, null, body.Method,
+                body.Owner.Definition, body.Owner.Owner.Args ?? []);
+            closed = closed with { Factory = new Slot(body.Method, ClrMemberResolution.ExactDeclaringOwner(reference),
+                reference, SupertypeGraph.SubstOwnerTvs(reference.ReturnType, body.Owner.Owner.Args ?? [])) };
+        }
+        else if (!call.Super.OrDefault())
             closed = closed with { Factory = EquivalentInterfaceFactory(closed.Factory, owner, cursor, refs) };
         return new(owner, sourceArgs, descriptor, closed, cursor,
             factoryOwnerType == refs.CoreCollectionType(TypedEnumerable),
@@ -182,7 +200,7 @@ static class ProjectedNativeIterator
         var factory = closed.Factory.Invoke(call.Recv.Value, owner, refs, call.Super.OrDefault());
         if (typedCore)
         {
-            var element = SourceHelperBinder.SourceArgument(((TypeNode.Fqn)closed.Factory.Owner).Args![0]);
+            var element = SourceHelperBinder.SourceArgument(cursor.Args![0]);
             return new BirCallStatic {
                 Owner = new TypeNode.Fqn(HelperOwner), Method = "iteratorOverEnumerator", TypeArgs = new[] { element },
                 Sig = MemberCallSubstitution.CollectionOperationTypes(new(HelperOwner, "iteratorOverEnumerator", element)),
