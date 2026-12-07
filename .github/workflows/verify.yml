@@ -23,6 +23,10 @@
 # to match exactly; new failures and stale entries are red. Every packaged-SDK scenario must pass.
 name: verify
 
+permissions:
+  contents: read
+  actions: write
+
 env:
   # Match the produced stdlib configuration used by packaging and all verify
   # goals, so consumers reuse the same-SHA prerequisite artifacts.
