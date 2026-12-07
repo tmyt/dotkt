@@ -24,7 +24,8 @@ sealed class ValueRepresentationSourcePolicy
         var bindings = new Dictionary<string, ValueRepresentationBinding>(StringComparer.Ordinal);
         var aliases = new Dictionary<string, string>(refs?.Aliases ?? new Dictionary<string, string>(), StringComparer.Ordinal);
         foreach (var assembly in refs?.Assemblies ?? Array.Empty<ReferenceAssembly>())
-            foreach (var (name, binding) in assembly.DotKt.ValueRepresentations) bindings[name] = binding;
+            foreach (var (name, binding) in assembly.DotKt.ValueRepresentations)
+                bindings[name] = binding with { MarkerAssembly = refs.LinkAssemblyName(assembly.Name) };
 
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
         {

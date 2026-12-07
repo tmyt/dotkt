@@ -103,7 +103,6 @@ static class ReferenceMetadataReader
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
-    const string RestrictsSuspensionAttr = "kotlin.coroutines.RestrictsSuspension";
 
     /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
     /// is unspeakable in Kotlin, so it can never collide with a real method a `new`'s owner declares.
@@ -115,11 +114,15 @@ static class ReferenceMetadataReader
     // CLR metadata arity punctuation, which is the only decoration normalized here.
     public static string BareOwnerFqn(string fqnName) => StripGenericArity(fqnName);
 
-    internal static TypeNode.Fqn ExactDeclaringView(Type type)
+    internal static TypeNode.Fqn ExactDeclaringView(Type type) => ExactDeclaringView(type, null);
+
+    internal static TypeNode.Fqn ExactDeclaringView(Type type, ReferenceMetadataIndex references)
     {
-        if (HierarchyView(type) is not TypeNode.Fqn view) return null;
+        var projected = references == null ? HierarchyView(type)
+            : DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, references: references);
+        if (projected is not TypeNode.Fqn view) return null;
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
-        return new TypeNode.Fqn(ExactPhysicalMetadataName(definition), view.Args);
+        return view with { Name = ExactPhysicalMetadataName(definition) };
     }
 
     // Total arity disambiguates a top-level hierarchy edge, not a nested one:
@@ -576,7 +579,6 @@ static class ReferenceMetadataReader
                         }
                     }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
-                    if (HasAttribute(type.GetCustomAttributesData(), RestrictsSuspensionAttr)) metadata.RestrictsSuspensionTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
                     if (isFileClass)
@@ -968,23 +970,18 @@ static class ReferenceMetadataReader
                 if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
                         new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
                     throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
-                var declarationSignature = implementation.MethodDeclaration.Kind == HandleKind.MethodDefinition
-                    ? reader.GetMethodDefinition((MethodDefinitionHandle)implementation.MethodDeclaration).Signature
-                    : reader.GetMemberReference((MemberReferenceHandle)implementation.MethodDeclaration).Signature;
-                // Only generic declarations need their constraint vector read
-                // back. The recorded reference, not the bridge body, states it.
-                var declarationKey = reader.GetBlobReader(declarationSignature).ReadSignatureHeader().IsGeneric
-                    ? RawSignatureTypeProvider<object>.MethodKey(reader, implementation.MethodDeclaration,
-                        NominalMetadataOwner(reader, parent))
-                    : null;
                 metadata.MethodImplBindings.Add(new MethodImplBinding(
                     new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
                     declarationOwner,
                     declarationMember,
-                    declarationKey));
+                    MetadataTokens.GetToken(implementation.MethodDeclaration)));
             }
         }
     }
+
+    internal static string MethodImplReferenceKey(MetadataReader reader, MemberReferenceHandle declaration) =>
+        RawSignatureTypeProvider<object>.MethodKey(reader, declaration,
+            NominalMetadataOwner(reader, reader.GetMemberReference(declaration).Parent));
 
     internal sealed class NativeImplementationDeclaration(MetadataReader reader, EntityHandle parent, string member,
         EntityHandle declaration, EntityHandle body)
@@ -1657,10 +1654,20 @@ static class ReferenceMetadataReader
         int[] NullableWitnessTypeParameterIndices, NullableRepresentationFrame NullableFrame, bool SignatureAllocated,
         int[] ReflectedWitnessIndices = null);
 
-    internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
+    internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
+        ModuleFacts.GetValue(module, ReadModuleFacts).Identities
+            .ToLookup(pair => (MetadataTokens.EntityHandle(pair.Key).Kind, pair.Value.Id), pair => pair.Key);
+
+    static DeclarationIdentityMetadata DeclarationIdentityRecord(MemberInfo declaration) =>
+        ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);
+
+    static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
     {
-        if (!ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities
-                .TryGetValue(declaration.MetadataToken, out var identity)) return null;
+        if (DeclarationIdentityRecord(declaration) is not { PhysicalOnly: false } identity) return null;
         return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
             identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);

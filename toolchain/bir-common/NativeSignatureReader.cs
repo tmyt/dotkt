@@ -187,8 +187,10 @@ public sealed class NativeSignatureReader
         public ScopedType Primitive(string name) => ScopedType.Nominal(name, core(name), primitive: true);
     }
     public sealed record Signature(TypeNode Return, TypeNode[] Parameters);
-    public static MethodSignature<TypeNode> Declaration(MetadataReader reader, EntityHandle method) =>
-        ReadDeclaration(reader, method, new Provider<TypeNode>(NodeFactory.Instance));
+    public static MethodSignature<TypeNode> Declaration(MetadataReader reader, EntityHandle method,
+        TypeNode[]? arguments = null, Func<string, string, TypeNode.Fqn>? nominal = null) =>
+        ReadDeclaration(reader, method,
+            new Provider<TypeNode>(nominal is null ? NodeFactory.Instance : new NodeFactory(nominal), arguments));
 
     public static MethodSignature<ScopedType> DeclarationWithIdentity(MetadataReader reader, EntityHandle method,
         ScopedType[] arguments, Func<string, string, Type?> nominal, Func<string, Type?> core) =>

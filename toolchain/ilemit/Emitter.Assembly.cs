@@ -402,6 +402,8 @@ sealed partial class Emitter
             // none (the pass is skipped there), so there is nothing to strip.
             if (ti.TB != null)
                 StampMemberAttrs(ti.TB.SetCustomAttribute, ti.Def.Attrs);
+            if (ti.IsDelegate)
+                StampMemberAttrs(_declaredDelegateCtors[ti.TB].SetCustomAttribute, ti.TypeDeclaration.Ctors.Value.Single().Attrs);
             // Enum fields are allocated before local attribute type constructors. Stamp their CIR attributes
             // here with the other declaration metadata, after all constructor targets are available.
             if (ti.IsEnum && ti.Def is CirTypeDeclaration enumDeclaration)
@@ -788,18 +790,18 @@ sealed partial class Emitter
             ti.EntryPointTarget = mb;
             ti.EntryPointAttrs = m.EntryPointAttrs;
         }
-        ti.MethodsBySig[DefinitionSigKey(name, m)] = mb;
-        ti.MethodDeclarationReturns[mb] = DefinitionSigKey(name, m).Return;
+        ti.MethodsBySig[dupKey] = mb;
+        ti.MethodDeclarationReturns[mb] = dupKey.Return;
         // Keep a partial call-side alias only while it is unique. Return-distinct definitions must never
         // acquire an order-dependent first-wins binding.
-        AddMethodAlias(ti, DefinitionSigKey(name, m) with { Return = null }, mb);
+        AddMethodAlias(ti, dupKey with { Return = null }, mb);
         AddMethodAlias(ti, SigKey(name, m), mb);
         // Calls whose frontend declaration identity is not yet transported through an erased overload set remain #395.
         // Preserve the first declaration's logical lookup without changing the emitted MethodDef name; exact bir2cir-
         // authored calls and all MethodImpl descriptors use the physical key above.
         ti.Methods.TryAdd(logicalName, mb);
-        ti.MethodsBySig.TryAdd(DefinitionSigKey(logicalName, m), mb);
-        AddMethodAlias(ti, DefinitionSigKey(logicalName, m) with { Return = null }, mb);
+        ti.MethodsBySig.TryAdd(dupKey with { Name = logicalName }, mb);
+        AddMethodAlias(ti, dupKey with { Name = logicalName, Return = null }, mb);
         AddMethodAlias(ti, SigKey(logicalName, m), mb);
         ti.MethodNameCounts[name] = ti.MethodNameCounts.TryGetValue(name, out var nameCount) ? nameCount + 1 : 1;
         _mparams[mb] = ps;   // MethodBuilder.GetParameters() throws pre-bake; record param types for call-site boxing

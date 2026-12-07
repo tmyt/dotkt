@@ -1,3 +1,8 @@
+namespace System
+{
+    public struct Boolean { }
+}
+
 namespace System.Collections
 {
     public interface IEnumerable { int ReadLegacy(); }
@@ -29,6 +34,17 @@ namespace Probe
     public sealed class StructuralSource
     {
         public StructuralEnumerator GetEnumerator() => new StructuralEnumerator();
+    }
+
+    public sealed class NonBooleanEnumerator
+    {
+        public int Current => 42;
+        public System.Boolean MoveNext() => default;
+    }
+
+    public sealed class NonBooleanSource
+    {
+        public NonBooleanEnumerator GetEnumerator() => new();
     }
 
     public class GenericSource<T> where T : new()

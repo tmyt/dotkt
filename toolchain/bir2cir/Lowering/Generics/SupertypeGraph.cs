@@ -288,10 +288,10 @@ static class SupertypeGraph
         TypeNode.FnPtr pointer => pointer with {
             Ret = SubstOwnerTvs(pointer.Ret, args), Params = pointer.Params.Select(p => SubstOwnerTvs(p, args)).ToArray(),
         },
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, SubstOwnerTvs(fn.Ret, args),
-            fn.Params.Select(p => SubstOwnerTvs(p, args)).ToArray(),
-            fn.Recv == null ? null : SubstOwnerTvs(fn.Recv, args), fn.Clr,
-            fn.Ctx?.Select(p => SubstOwnerTvs(p, args)).ToArray()),
+        TypeNode.Fn fn => fn with {
+            Ret = SubstOwnerTvs(fn.Ret, args), Params = fn.Params.Select(p => SubstOwnerTvs(p, args)).ToArray(),
+            Recv = SubstOwnerTvs(fn.Recv, args), Ctx = fn.Ctx?.Select(p => SubstOwnerTvs(p, args)).ToArray(),
+        },
         _ => type,
     };
 

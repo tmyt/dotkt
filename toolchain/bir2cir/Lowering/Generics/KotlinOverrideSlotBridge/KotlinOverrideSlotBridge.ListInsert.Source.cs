@@ -68,6 +68,8 @@ static partial class KotlinOverrideSlotBridge
                 Ret = result, Body = body.ToArray(),
                 Attrs = Array.Empty<BirAttribute>(), ClrInterfaceImpls = Array.Empty<BirMethodImpl>(),
             });
+            RoundtripMetadata.PublishPhysicalDeclaration(method,
+                DeclarationIdentityBinding.PhysicalOnlyId(owner.Name.Value, "list-source-insert"));
             owner.Interfaces = owner.Interfaces.OrEmpty().Append(new TypeNode.Fqn(InsertContract)).ToArray();
             context.Append(owner, method);
             context.Attach(owner, method, SourceImplDescriptor(new TypeNode.Fqn(InsertContract), TryInsertMember,
@@ -95,7 +97,8 @@ static partial class KotlinOverrideSlotBridge
         {
             if (context.Index.Declarations.TryGetValue(application.Name, out var parent))
             {
-                if (providers.TryGetValue(parent, out var method)) return Invoke(application, method.Name.Value);
+                if (providers.TryGetValue(parent, out var method))
+                    return Invoke(application, method.Name.Value) with { DeclarationId = method.DeclarationId };
                 application = parent.Base.OrDefault() is TypeNode.Fqn next
                     ? (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(next, application.Args ?? []) : null;
                 continue;

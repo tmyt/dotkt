@@ -1,10 +1,20 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 
 public class FieldLinkProbeOwner
 {
     public static int Value = 44;
+}
+
+public class FieldLinkProbeExternal<T>
+{
+    public T Value = default!;
 }
 
 static class FieldLinkProbe
@@ -45,6 +55,28 @@ static class FieldLinkProbe
             Method("FromOutputScope", Ret(Read(Type(owner, "FieldLinks")))),
             Method("ThroughReferencedBase", Ret(Read(Type(derived), selected: true))),
             Method("ThroughEmittedBase", Ret(Read(Type("LocalFieldDerived")))));
+        var openField = typeof(FieldLinkProbeExternal<>).GetField("Value")!;
+        var declaring = Type(openField.DeclaringType!.FullName!);
+        var slot = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 };
+        declaring["args"] = new JsonArray(slot.DeepClone());
+        var openFieldToken = new JsonObject {
+            ["k"] = "fieldInfo",
+            ["memberRef"] = new JsonObject {
+                ["kind"] = "field", ["assembly"] = scope, ["declaringType"] = declaring,
+                ["name"] = openField.Name, ["genericArity"] = 0, ["returnType"] = slot,
+            },
+            ["fromHandleRef"] = new JsonObject {
+                ["kind"] = "method", ["assembly"] = "System.Runtime",
+                ["declaringType"] = Type("System.Reflection.FieldInfo"), ["name"] = "GetFieldFromHandle",
+                ["genericArity"] = 0, ["callingConvention"] = "static", ["returnType"] = Type("System.Reflection.FieldInfo"),
+                ["parameterTypes"] = new JsonArray(Type("System.RuntimeFieldHandle"), Type("System.RuntimeTypeHandle")),
+            },
+        };
+        const string readOpenField = "ReadOpenField", readOpenFieldGeneric = "ReadOpenFieldGeneric";
+        methods.Add(Method(readOpenField, Ret((JsonObject)openFieldToken.DeepClone()), Type("System.Reflection.FieldInfo")));
+        var genericCaller = Method(readOpenFieldGeneric, Ret(openFieldToken), Type("System.Reflection.FieldInfo"));
+        genericCaller["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
+        methods.Add(genericCaller);
         var genericBase = Declaration("LocalFieldBase", Type("System.Object"), new JsonObject {
             ["name"] = "Value", ["static"] = true, ["vis"] = "public",
             ["type"] = new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 },
@@ -63,13 +95,19 @@ static class FieldLinkProbe
         if (status != 0) throw new Exception($"Selected field operands did not emit: {log}");
         var directory = Path.Combine(output, "FieldLinks");
         File.Copy(reference.Location, Path.Combine(directory, Path.GetFileName(reference.Location)), overwrite: true);
-        var linked = Assembly.LoadFile(Path.GetFullPath(Path.Combine(directory, "FieldLinks.dll"))).GetType("FieldLinks")!;
+        var artifact = Path.GetFullPath(Path.Combine(directory, "FieldLinks.dll"));
+        var linked = Assembly.LoadFile(artifact).GetType("FieldLinks")!;
         var baseField = linked.Assembly.GetType("LocalFieldBase`1")!.MakeGenericType(typeof(int)).GetField("Value")!;
         baseField.SetValue(null, 53);
         foreach (var (name, value) in new[] { ("FromReference", 44), ("FromLocal", 0), ("FromOutputScope", 0),
                      ("ThroughReferencedBase", 44), ("ThroughEmittedBase", 53) })
             if (!Equals(linked.GetMethod(name)!.Invoke(null, null), value))
                 throw new Exception($"{name} linked to the wrong field");
+        foreach (var caller in new[] { linked.GetMethod(readOpenField)!, linked.GetMethod(readOpenFieldGeneric)!.MakeGenericMethod(typeof(string)) })
+            if (caller.Invoke(null, null) is not FieldInfo resolved
+                || resolved.DeclaringType != openField.DeclaringType || !resolved.HasSameMetadataDefinitionAs(openField))
+                throw new Exception($"{caller.Name} did not return the selected open field");
+        RequireOpenFieldTokens(artifact, openField, scope, readOpenField, readOpenFieldGeneric);
 
         Reject(Method("UnboundRead", Ret(Read(Type(owner, scope)))));
         Reject(Method("UnboundBase", Ret(Read(Type(derived)))));
@@ -111,6 +149,33 @@ static class FieldLinkProbe
             var log = child.StandardError.ReadToEnd();
             child.WaitForExit();
             return (child.ExitCode, log);
+        }
+    }
+
+    static void RequireOpenFieldTokens(string path, FieldInfo field, string scope, params string[] callers)
+    {
+        using var image = new PEReader(File.OpenRead(path));
+        var metadata = image.GetMetadataReader();
+        foreach (var caller in callers)
+        {
+            var method = metadata.MethodDefinitions.Select(metadata.GetMethodDefinition)
+                .Single(row => metadata.GetString(row.Name) == caller);
+            var il = image.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!;
+            var start = Array.FindIndex(il, opcode => opcode != OpCodes.Nop.Value);
+            if (start < 0 || il[start] != OpCodes.Ldtoken.Value)
+                throw new Exception($"{caller} does not load a field token");
+            var token = MetadataTokens.EntityHandle(BinaryPrimitives.ReadInt32LittleEndian(il.AsSpan(start + 1)));
+            if (token.Kind != HandleKind.MemberReference)
+                throw new Exception($"{caller} does not reference an external field");
+            var member = metadata.GetMemberReference((MemberReferenceHandle)token);
+            if (member.Parent.Kind != HandleKind.TypeReference || metadata.GetString(member.Name) != field.Name
+                || !metadata.GetBlobBytes(member.Signature).AsSpan().SequenceEqual(new byte[] { 0x06, 0x13, 0x00 }))
+                throw new Exception($"{caller} must load the selected FieldDef on an open TypeRef, not a caller-relative TypeSpec");
+            var owner = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+            if (metadata.GetString(owner.Name) != field.DeclaringType!.Name
+                || owner.ResolutionScope.Kind != HandleKind.AssemblyReference
+                || metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)owner.ResolutionScope).Name) != scope)
+                throw new Exception($"{caller} lost the defining TypeRef's scope");
         }
     }
 

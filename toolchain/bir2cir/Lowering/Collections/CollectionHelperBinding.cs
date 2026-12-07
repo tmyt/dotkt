@@ -106,7 +106,7 @@ static partial class CollectionHelperBinding
                 Statement(Generic()), Statement(Generic()), Statement(Generic()),
             };
             source = (BirFileDeclaration)ObjectSlotRename.Apply(source);
-            source = (BirFileDeclaration)FaithfulHintRecognition.Apply(source, new HashSet<string>());
+            source = (BirFileDeclaration)FaithfulHintRecognition.Apply(source);
         });
         Apply(new[] { source }, null, aliases, captured);
         var body = caller.Body.Value;

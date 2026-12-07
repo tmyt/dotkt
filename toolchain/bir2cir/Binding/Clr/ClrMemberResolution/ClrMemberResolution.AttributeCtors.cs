@@ -57,7 +57,7 @@ static partial class ClrMemberResolution
             attr.MemberRef = BirMemberReference.FromPhysical(selected);
             attr.ConstructorNativeKey = default;
             BindAnnotationTypeOperands(attr, constructor);
-            var emitted = bindingReferences.PhysicalTwinOf(constructor, constructor.DeclaringType) as ConstructorInfo ?? constructor;
+            var emitted = bindingReferences.PhysicalTwinOf(constructor) ?? constructor;
             bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
         }
         else if (stdlibMeta)

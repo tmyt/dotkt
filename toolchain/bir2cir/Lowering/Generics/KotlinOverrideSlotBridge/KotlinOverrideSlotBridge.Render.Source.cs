@@ -33,13 +33,15 @@ static partial class KotlinOverrideSlotBridge
         bool physicalImplementation = false, Action nativeCursor = null) => BuildBridgeSource(owner, selected.Method,
             parameters, result, name, isValue, refs, callOwner ?? selected.Owner, virtualCall,
             callMember ?? selected.Method.ExplicitClrName.OrDefault(),
-            unitValueReturn, physicalImplementation, selected.DeclarationSignature, selected.DeclarationId, nativeCursor);
+            unitValueReturn, physicalImplementation, selected.DeclarationSignature, selected.DeclarationId, nativeCursor,
+            selected.NativeReference);
 
     static BirFunctionDeclaration BuildBridgeSource(IBirTypeDeclaration owner, SelectedMethodHeader implementation,
         TypeNode[] parameters, TypeNode result, string name, ValueTypeOracle isValue, ReferenceMetadataIndex refs,
         TypeNode.Fqn callOwner = null, bool virtualCall = true, string callMember = null,
         bool unitValueReturn = false, bool physicalImplementation = false,
-        TypeNode[] declarationSignature = null, string declarationId = null, Action nativeCursor = null)
+        TypeNode[] declarationSignature = null, string declarationId = null, Action nativeCursor = null,
+        MemberRefNode nativeReference = null)
     {
         var declared = implementation.Params.OrEmpty();
         var bridgeParameters = new BirParameter[parameters.Length];
@@ -78,6 +80,13 @@ static partial class KotlinOverrideSlotBridge
             Sty = BirGraphValue.CopyType(implementationReturn), DynRet = BirGraphValue.CopyType(implementationReturn),
             Ret = BirGraphValue.CopyType(implementationReturn), Args = arguments,
         };
+        if (nativeReference != null)
+        {
+            call.OwnerType = ClrMemberResolution.ExactDeclaringOwner(nativeReference);
+            call.Method = nativeReference.Name;
+            call.MemberRef = BirMemberReference.FromPhysical(nativeReference);
+            call.DotktDeclarationIdentityBound = true;
+        }
         if ((declarationId ?? implementation.DeclarationId.OrDefault()) is { } identity) call.DeclarationId = identity;
         var suspend = implementation.Mods.OrDefault()?.Suspend.OrDefault() == true;
         if (suspend) call.SuspendCall = true;

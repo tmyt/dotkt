@@ -5,7 +5,8 @@ using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
-sealed record ValueRepresentationBinding(string Classifier, string ClassifierFactory, string ComponentClassifier, string InterfaceMarker, string CaptureMarker = null);
+sealed record ValueRepresentationBinding(string Classifier, string ClassifierFactory, string ComponentClassifier,
+    string InterfaceMarker, string CaptureMarker = null, string MarkerAssembly = null);
 
 // Declaration-owned Kotlin classifiers can be narrower than their CLR alias face.
 // The trusted stdlib supplies all type/member/classifier choices. No source name selects a rule.
@@ -72,7 +73,8 @@ sealed partial class ValueRepresentationLowering
             IEnumerable<TypeNode.Fqn> Markers(TypeNode.Fqn edge)
             {
                 if (!bindings.TryGetValue(edge.Name, out var binding)) yield break;
-                if (!string.IsNullOrEmpty(binding.InterfaceMarker)) yield return new TypeNode.Fqn(binding.InterfaceMarker);
+                if (!string.IsNullOrEmpty(binding.InterfaceMarker))
+                    yield return new TypeNode.Fqn(binding.InterfaceMarker) { Assembly = binding.MarkerAssembly };
                 if (CaptureConstruction(edge) is { } witness) yield return witness;
             }
             var result = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);

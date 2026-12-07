@@ -45,8 +45,12 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
     }
 
     internal Type ResolveType(string name, int arity, bool throwOnAmbiguity = true)
+        => ResolveType(name, arity, out _, throwOnAmbiguity);
+
+    internal Type ResolveType(string name, int arity, out bool ambiguous, bool throwOnAmbiguity)
     {
         RequireActive();
+        ambiguous = false;
         var key = (name, arity);
         if (types.TryGetValue(key, out var cached)) return cached;
         if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(name))
@@ -66,6 +70,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
             }
             if (matches.Count > 1)
             {
+                ambiguous = true;
                 if (!throwOnAmbiguity) return null; // Optional proofs must not poison the exact lookup's cache.
                 throw new InvalidOperationException(
                     $"bir2cir: type '{candidate}' is defined by multiple compile references: " +
@@ -100,6 +105,13 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         return scopedTypes[key] = referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
             ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
+
+    // An already selected physical declaration belongs to the exact-path
+    // context, not the source catalog that aliases the shipped image.
+    internal bool ScopeDenotes(Type definition, string name, string assemblySimpleName) =>
+        definition == (physicalStdlib != null && definition.Assembly == physicalStdlib
+            ? TryType(physicalContext.LoadFromAssemblyName(new AssemblyName(assemblySimpleName)), name)
+            : ResolveTypeIn(name, assemblySimpleName));
 
     internal Type CoreType(string name)
     {

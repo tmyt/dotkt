@@ -885,7 +885,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Array a => ContainsOwnerTv(a.Elem),
         TypeNode.ByRef b => ContainsOwnerTv(b.Of),
         TypeNode.Fn fn => ContainsOwnerTv(fn.Ret) || fn.Params.Any(ContainsOwnerTv)
-            || (fn.Recv != null && ContainsOwnerTv(fn.Recv)),
+            || (fn.Recv != null && ContainsOwnerTv(fn.Recv)) || (fn.Ctx?.Any(ContainsOwnerTv) ?? false),
         _ => false,
     };
 
@@ -989,16 +989,10 @@ static partial class FBoundStarProjectionErasure
             => new TypeNode.Fqn("kotlin.Any"),
         TypeNode.Fn fn when ContainsOwnerTv(fn)
             => new TypeNode.Fqn("kotlin.Any"),
-        TypeNode.Fqn { Args: { } args } f => f with {
-            Args = args.Select(a => EraseOwnerTv(a, owners, refs)).ToArray(),
-        },
         TypeNode.Nullable n => new TypeNode.Nullable(EraseOwnerTv(n.Of, owners, refs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(EraseOwnerTv(o.Of, owners, refs)),
-        TypeNode.Array a => new TypeNode.Array(EraseOwnerTv(a.Elem, owners, refs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(EraseOwnerTv(b.Of, owners, refs)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, EraseOwnerTv(fn.Ret, owners, refs),
-            fn.Params.Select(p => EraseOwnerTv(p, owners, refs)).ToArray(),
-            fn.Recv == null ? null : EraseOwnerTv(fn.Recv, owners, refs)),
+        // These constructions do not depend on the erased owner frame. Keep the selected
+        // CLR signature intact, including array rank and nested delegate representation.
         _ => t,
     };
 

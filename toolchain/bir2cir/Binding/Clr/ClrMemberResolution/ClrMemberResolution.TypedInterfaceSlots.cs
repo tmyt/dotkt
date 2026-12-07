@@ -71,7 +71,8 @@ static partial class ClrMemberResolution
     // A local declaration at another arity can hide the reference spelling,
     // but not the runtime interface that owns a resolved MethodImpl.
     static Type ExternalSlotOwner(TypeNode.Fqn face, ReferenceMetadataIndex refs) =>
-        ResolveOwnerType(face, refs) ?? refs.PhysicalTypeNamed(face.Name, face.Args?.Length ?? 0);
+        face.DeclarationAssembly is { } scope ? refs.ResolvePhysicalMemberOwner(face, scope)
+            : ResolveOwnerType(face, refs) ?? refs.PhysicalTypeNamed(face.Name, face.Args?.Length ?? 0);
 
     internal static MemberRefNode NativeInterfaceDeclarationReference(ReferenceMetadataIndex refs,
         IReadOnlySet<string> localTypes, MethodInfo selected, TypeNode.Fqn owner, bool metadataBuild)
@@ -79,7 +80,7 @@ static partial class ClrMemberResolution
         // The source slot resolver already stamps the application of the
         // *declaring* interface, not the derived interface used to reach it.
         var definition = selected.DeclaringType;
-        if (owner.DeclarationAssembly != null && definition != refs.ResolveSelectedType(owner))
+        if (owner.DeclarationAssembly != null && !refs.ScopeDenotes(owner, definition))
             throw new InvalidOperationException($"bir2cir: selected MethodImpl declaration does not belong to '{owner.Name}'");
         return metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, selected, owner)
             : ClrMemberReferences.MethodOnPhysicalOwner(refs, localTypes, selected, definition, owner.Args ?? []);
@@ -136,7 +137,7 @@ static partial class ClrMemberResolution
                     .SelectMany(edge => edge.Definition.GetMethods(
                         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                     .Where(method => method.Name == member && IsPublicOrProtected(method) && method.GetGenericArguments().Length == arity
-                        && method.GetParameters().Length == parameters.Length)
+                        && method.GetParameters().Length == parameters.Length && (metadataBuild || refs.IsPhysicalSlotCandidate(method)))
                     .Select(method => {
                         var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, method, edge.Owner)
                             : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, arguments, selectedMetadataEdge: edge.Owner);
@@ -149,7 +150,8 @@ static partial class ClrMemberResolution
                     var shape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(descriptor.TypeParams.Value,
                         Array.Empty<TypeNode>(), refs.WitnessConstraintKey);
                     candidates = candidates.Where(candidate => {
-                        var declared = candidate.Method.GetGenericArguments().Select(gp => refs.HasDotKtOwner(iface.Name)
+                        var declared = candidate.Method.GetGenericArguments().Select(gp =>
+                            descriptor.SelectedNativeInterface == null && refs.HasDotKtOwner(iface.Name)
                             ? ReferenceMetadataReader.GenericParamSourceDeclaration(gp) : refs.SelectedNativeTypeParameter(gp)).ToArray();
                         return KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(declared, candidate.DeclaringArguments,
                             refs.WitnessConstraintKey) == shape;
@@ -220,7 +222,6 @@ static partial class ClrMemberResolution
         IReadOnlyDictionary<(string Name, int Arity), IBirTypeDeclaration> definitions, ReferenceMetadataIndex refs,
         Func<IBirTypeDeclaration, TypeNode[], TypeNode> makeInheritedEdge)
     {
-        if (type.Base.OrDefault() is not TypeNode.Fqn baseType) return;
         var direct = type.Interfaces.OrEmpty();
         // Keep the selected TypeDef across imported edges: a nested arity or the
         // defining assembly can distinguish two otherwise identical owner spellings.
@@ -275,7 +276,8 @@ static partial class ClrMemberResolution
         var missing = pending.Where(x => !declared.Contains(Key(x.External, x.Spec, x.Selected))).ToArray();
         if (missing.Length == 0) return;
         var inherited = new HashSet<InterfaceCoverageKey>();
-        Include(baseType, inherited, required: missing.Select(x => Key(x.External, x.Spec, x.Selected)).ToHashSet());
+        if (type.Base.OrDefault() is TypeNode.Fqn baseType)
+            Include(baseType, inherited, required: missing.Select(x => Key(x.External, x.Spec, x.Selected)).ToHashSet());
         var added = missing.Where(x => !inherited.Contains(Key(x.External, x.Spec, x.Selected))).Select(x => (TypeNode)x.Spec).ToList();
         var mapped = missing.Where(x => inherited.Contains(Key(x.External, x.Spec, x.Selected))).Select(x => (TypeNode)x.Spec).ToArray();
         // A direct reintroduction lets CLR implicitly rebind sibling slots, even those

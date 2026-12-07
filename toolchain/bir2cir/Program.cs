@@ -143,6 +143,7 @@ static class Bir2Cir
                 RoundtripMetadata.SourceSuspendResultSelfTest();
                 InheritedMemberOwnerBinding.SourceProjectionSelfTest();
                 InheritedMemberOwnerBinding.FinalSourceSelfTest();
+                ConstructedMemberReturnSubstitution.SourceSelfTest();
                 NullableTvErasureCallRealign.SelfTestInheritedSource();
                 UncheckedGenericCastReturnErasure.SelfTestInheritedSource();
                 ConstrainedTypeParameterReceiverBinding.SelfTestSourceDispatch();
@@ -164,7 +165,6 @@ static class Bir2Cir
                 ClrEventImplBinding.SelfTestTypedEventSlots();
                 ExistentialReceiverBinding.SourceSelfTest();
                 GenericDowncastRealignment.SourceSelfTest();
-                SequenceForEachLowering.SourceSelfTest();
                 RefBodySquash.SourceSelfTest();
                 StarProjectionBoundLowering.SourcePreparationSelfTest();
                 ExternalGenericConstraintValidation.SourcePreparationSelfTest();
@@ -187,7 +187,6 @@ static class Bir2Cir
                 MaterializedBirPayload.SelfTest();
                 InlineBirStashTests.SelfTest();
                 InlineExpansion.SelfTestHygiene();
-                InlineExpansion.SelfTestPrerequisites();
                 PostInlineValueLoweringTests.SelfTest();
                 LocalFunctionLowering.SourceSelfTest();
                 ObjectSlotRename.SelfTest();
@@ -336,7 +335,8 @@ sealed class Pipeline
     {
         Directory.CreateDirectory(_options.OutDir);
 
-        using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences, metadataBuild: _options.RefBuild);
+        using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
+            metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
         // Fail-loud: a ref.dll scan swallows load/type failures into Diagnostics (so ONE malformed type never aborts the
         // whole scan). Surface them here — a silent ref-scan miss otherwise surfaces as a distant EntryPointNotFound/NRE
         // with no "ref scan failed" signal. An empty Diagnostics stays silent (the happy path prints nothing).
@@ -375,6 +375,9 @@ sealed class Pipeline
         {
             var path = Path.GetFullPath(input);
             var source = DefaultBirCarrier.FreezeSourceDefaults(BirFileCodec.Read(path));
+            if (!appBuild)
+                foreach (var declaration in source.Types.OrEmpty())
+                    RoundtripMetadata.PublishTypeDefinitionIdentity(declaration, declaration.Name.Value, "stdlib-classifier");
             // Only authored classifiers enter the dependency KLIB. Capture this before
             // lowering adds internal CLR implementation types with the same accessibility.
             foreach (var type in source.Types.OrEmpty())
@@ -384,6 +387,7 @@ sealed class Pipeline
             var suspend = SuspendShapeAnalyzer.Analyze(source);
             inputsWithSources.Add((path, source, suspend));
         }
+        FileFacadePlacement.Apply(inputsWithSources.Select(input => input.Source).ToArray());
 
         IEnumerable<DotKt.Bir.Lowering.BirFileDeclaration> TakeSources()
         {
@@ -440,8 +444,6 @@ sealed class Pipeline
         // Snapshot source collection-selection facts before helper producers
         // change expressions; consume them before their source lifetime ends.
         var collectionInputs = new SourceCollectionInputs(captured, refs);
-        var sourceTopLevelFns = captured.SelectMany(source => source.Methods.OrEmpty())
-            .Select(method => method.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         FaithfulHints.WithHelperBinding(collectionInputs.Helpers.Bind, () => {
             for (var index = 0; index < captured.Length; index++)
             {
@@ -454,8 +456,8 @@ sealed class Pipeline
                 // Representation-independent failure intrinsics must also be resolved in
                 // the body frozen for local splicing and DLL consumers.
                 captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
-                    PreconditionLowering.FailureIntrinsic(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], sourceTopLevelFns,
+                    FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
+                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index],
                     selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
             }
         });
@@ -526,14 +528,10 @@ sealed class Pipeline
         InlineBirStash.Stash(captured);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         var inlineDispatchHierarchy = InlineSplice.CollectDispatchHierarchy(captured);
-        // Precondition helpers and non-literal repeat lower before expansion, so
-        // discarded closures remain ingredients rather than orphan TypeDefs.
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
         foreach (var source in captured)
         {
-            PreconditionLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
-            RepeatInlineLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds, inlineDispatchHierarchy,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
@@ -581,15 +579,21 @@ sealed class Pipeline
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
                 genericRepresentations.RegisterNativeStorageMaterialization);
         }
+        SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild);
+        // Published inline bodies retain the selected protocol. Bind its
+        // cursor only once the executing type/method owns its actual frame,
+        // including captured generic slots moved into a SAM or closure owner.
+        inventory.EmittedTypeFqns.UnionWith(ProjectedNativeIterator.ApplyAll(captured, refs, collectionInputs.Helpers));
+        refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
         // Classify source loops, realize range access, then consume membership
         // endpoints before materializing range values. Keep that semantic order
         // within the same owning graph; no intermediate DOM handoff is needed.
         foreach (var source in captured)
         {
-            ForInLowering.Apply(source, !appBuild, inventory.DirectSuperNames, inventory.LocalTopLevelFunctions, refs);
-            RangeForLowering.Apply(source, !appBuild);
+            ForInLowering.Apply(source, !appBuild, refs);
+            RangeForLowering.Apply(source, !appBuild, () => refs.SelectedStdlibKotlinType(ForInLowering.IntProgressionFqn, null));
             RangeMembershipLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
-            RangeConstructionLowering.Apply(source);
+            RangeConstructionLowering.Apply(source, name => appBuild ? refs.SelectedStdlibKotlinType(name, null) : new TypeNode.Fqn(name));
         }
         var enumRuntimeLookup = false;
         foreach (var source in captured)
@@ -611,7 +615,7 @@ sealed class Pipeline
         {
             // This late recognition deliberately runs outside helper binding:
             // its calls retain the existing subsequent exact-resolution path.
-            FaithfulHintRecognition.Apply(source, inventory.LocalTopLevelFunctions, numericText,
+            FaithfulHintRecognition.Apply(source, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint);
             CharCodeInvokeLowering.Apply(source);
         }
@@ -1054,7 +1058,6 @@ sealed class Pipeline
             ContinuationErasure.ConsumeExactOuterSource(source);
             GenericDowncastRealignment.Apply(source, genericDowncastHierarchy);
             ExistentialReceiverBinding.Apply(source, existentialReceiverMembers, refs);
-            if (!referenceBuild) SequenceForEachLowering.Apply(source);
             // Body retirement must precede projection while actual registered
             // owners remain attached. Signatures and opaque metadata survive.
             if (referenceBuild) RefBodySquash.Squash(source, suspendTransitions.RetireDiscardedSubtree);
@@ -1139,7 +1142,7 @@ sealed class Pipeline
         nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, refs, suspendTransitions.ReportPhysicalIdentityConsumption);
-        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements);
+        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs);
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
 
         // These selections consume the complete physical declarations, after
@@ -1443,7 +1446,7 @@ sealed class Pipeline
 
         // Every representation synthesis is now complete. Validate the exact MethodDef table that CIR will describe;
         // do not defer a generated/user collision to ilemit and do not invent a late name after calls are bound.
-        DeclarationIdentityBinding.ValidateFinalPhysicalNames(physicalDocuments);
+        DeclarationIdentityBinding.ValidateFinalPhysicalNames(physicalDocuments, refs);
         foreach (var (root, _) in physicalRoots) TypedProtectedRegions.Apply(root, refs);
         if (!_options.SubstituteStdlibBuild)
             foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampImplementationTypes(root);
@@ -1467,7 +1470,8 @@ sealed class Pipeline
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
         var shortenedAccessors = _options.SubstituteStdlibBuild ? null : RoundtripMetadata.ShortenedPropertyAccessors(physicalDocuments);
         foreach (var root in physicalDocuments)
-            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance);
+            RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
+                publishPhysicalFieldIdentities: _options.StdlibMode != BuildStdlibMode.App);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each
         // Kotlin body which slot it fills, and the answer is a pass-to-pass record on the declaration that must not
@@ -1498,14 +1502,14 @@ sealed class Pipeline
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
                 throw new InvalidOperationException(
                     $"bir2cir: reserved synthetic CIR name '{CanonicalDelegateSynthesis.OutputName}' collides with an input file");
-            var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile();
+            var delegateDefinitions = CanonicalDelegateSynthesis.SynthDefsFile(_options.Release);
             if (fixedMemberTable != null) delegateDefinitions = delegateDefinitions with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
-            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs);
+            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release);
             if (fixedMemberTable != null) nativeViews = nativeViews with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };

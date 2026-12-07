@@ -65,18 +65,19 @@ static partial class MemberCallSubstitution
         if (projected)
             result = knownReturn ?? projectedFallbackReturn
                 ?? throw new InvalidOperationException("Projected alias helper call has no declared result type");
-        var helper = new TypeNode.Fqn(ReferenceMetadataIndex.HelperTypeName(ownerName));
+        TypeNode.Fqn helper;
         var needsRuntimeTarget = projected && !opaqueReceiver;
         MemberRefNode reference = null;
         MethodInfo physicalHelper = null;
         if (sourceIdentity != null && !local)
         {
-            physicalHelper = refs.SelectedPhysicalAliasHelper(sourceIdentity, helper);
+            physicalHelper = refs.SelectedPhysicalAliasHelper(sourceIdentity);
             reference = ClrMemberReferences.MemberRefOf(refs, null, physicalHelper, MemberRefNode.Kinds.Method,
                 physicalHelper.DeclaringType, null, exactSignature: true);
             helper = ((TypeNode.Fqn)reference.DeclaringType) with { Assembly = reference.Assembly };
             member = reference.Name;
         }
+        else helper = new TypeNode.Fqn(ReferenceMetadataIndex.HelperTypeName(ownerName));
         return new Rule3HelperPlan(helper, member,
             identity, typeArguments.Length == 0 ? null : typeArguments,
             signature.Count >= suppliedArgumentCount + (hasInstance ? 1 : 0) ? signature.ToArray() : null,

@@ -26,6 +26,9 @@ static partial class FBoundStarProjectionErasure
             slot.DeclarationSourceName = method.DeclarationSourceName.HasValue
                 ? method.DeclarationSourceName : SourceSemanticMemberName(method);
         }
+        else if (RoundtripMetadata.SelectedOverrideIds(method) is { Length: > 0 } selected)
+            RoundtripMetadata.PublishPhysicalMethodDefinition(slot, ExistentialSlotIdentity(
+                DeclarationIdentityBinding.InheritedProjectionId(semanticOwner, selected), semanticOwner));
         if (KotlinPropertyAccessors.TryIdentity(method, out var property, out var accessor))
         {
             var association = method.PropertyAssociation.OrDefault()

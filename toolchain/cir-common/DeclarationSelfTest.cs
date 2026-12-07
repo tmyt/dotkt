@@ -77,7 +77,7 @@ public static class DeclarationSelfTest
             CapturedTypeParams = new[] { generic }, Fields = new[] { field }, Ctors = new[] { ctor },
             Methods = new[] { method }, Properties = new[] { property }, Attrs = attributes, Mods = modifiers,
             Pos = position, ClrEvents = new[] { @event }, Underlying = integer,
-            Entries = new[] { entry }, Params = new[] { parameter }, Ret = integer, RetAttrs = attributes,
+            Entries = new[] { entry },
             ImplementationOnly = true };
         var file = new CirFileDeclaration { FileClass = "Facade", Methods = [method],
             Fields = [field], Types = [type], Properties = new[] { property }, AssemblyAttrs = attributes,

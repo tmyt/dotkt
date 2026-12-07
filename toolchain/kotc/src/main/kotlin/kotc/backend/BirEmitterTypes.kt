@@ -630,7 +630,8 @@ internal fun BirEmitter.clrExternalMember(
 	return if (owner.isEmpty() && member.isEmpty()) null else kotc.bir.BirExternalMemberBinding(
 		owner, member, argument("pairedMember")?.takeIf { it.isNotEmpty() },
 		(constant("readonlyOperands") as? Int)?.takeIf { it != 0 },
-		(constant("conversionTarget") as? Boolean)?.takeIf { it })
+		(constant("conversionTarget") as? Boolean)?.takeIf { it },
+		argument("iteratorProtocol")?.takeIf { it.isNotEmpty() })
 }
 
 /** The selected Kotlin declaration's constructed frame, not its fake override's receiver frame. */
@@ -656,6 +657,13 @@ internal fun BirEmitter.clrExternalSemanticOwner(
 internal fun BirEmitter.clrExternalOwner(
 	decl: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer
 ): String? = (clrExternalArguments(decl)?.getOrNull(1) as? IrConst)?.value as? String
+
+internal fun BirEmitter.clrExternalOwnerType(
+	decl: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer
+): TypeNode.Fqn? = clrExternalOwner(decl)?.let {
+	TypeNode.Fqn(it, assembly = nativeDeclarationKey(decl, "declaringAssembly"),
+		kotlinAssembly = nativeDeclarationKey(decl, "kotlinAssembly"))
+}
 
 /** Boolean ORIGIN-GATE: is `decl` an external .NET/CLR type (vs a pure-Kotlin/stdlib type)? The truthiness
  *  half of [clrName] — call sites that only test "is this a .NET owner?" (routing a ctor to a plain `new`, a field to a

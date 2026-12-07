@@ -207,7 +207,7 @@ static partial class SuspendColdLowering
     }
 
     static bool SourceOperandFrame(BirGraphValue node) => node is BirFunctionDeclaration or BirConstructor
-        or BirClosureDefinition or BirInlineLambda || IsSourceOtherFrame(node) || IsSourceInlineLoop(node);
+        or BirClosureDefinition or BirInlineLambda || IsSourceOtherFrame(node);
 
     static BirGraphValue PlanSourceNode(BirGraphValue node, SourceExprTyper typer, ValueTypeOracle isValue,
         HashSet<string> materialized, Dictionary<string, LocalDecl> locals, string where,
@@ -265,7 +265,6 @@ static partial class SuspendColdLowering
                 foreach (var clause in statement.Catches.OrEmpty()) Add(clause.Var.OrDefault(), clause.ExcType.OrDefault());
                 break;
             case BirForArray loop: Add(loop.Var.OrDefault(), loop.Elem.OrDefault()); break;
-            case BirForEach loop: Add(loop.Var.OrDefault(), loop.Elem.OrDefault()); break;
             case BirForIn loop: Add(loop.Var.OrDefault(), loop.Elem.OrDefault()); break;
         }
     }
@@ -274,7 +273,7 @@ static partial class SuspendColdLowering
     {
         var last = -1;
         for (var index = 0; index < operands.Count; index++)
-            if (operands[index] is BirGraphValue value && HasLoopBorneSuspensionSource(value)) last = index;
+            if (operands[index] is BirGraphValue value && HasOwnSuspensionSource(value)) last = index;
         return last;
     }
 

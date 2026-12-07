@@ -335,24 +335,8 @@ static partial class ClrEventImplBinding
         }
     }
 
-    static TypeNode SubstituteOwnerTypeVariables(TypeNode type, TypeNode[] ownerArgs) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when ownerArgs != null && tv.I >= 0 && tv.I < ownerArgs.Length => ownerArgs[tv.I],
-        TypeNode.Fqn { Args: { Length: > 0 } args } f =>
-            f with { Args = args.Select(a => SubstituteOwnerTypeVariables(a, ownerArgs)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstituteOwnerTypeVariables(n.Of, ownerArgs)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteOwnerTypeVariables(o.Of, ownerArgs)),
-        TypeNode.Array a => new TypeNode.Array(SubstituteOwnerTypeVariables(a.Elem, ownerArgs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstituteOwnerTypeVariables(b.Of, ownerArgs)),
-        TypeNode.Fn fn => new TypeNode.Fn(
-            fn.Suspend,
-            SubstituteOwnerTypeVariables(fn.Ret, ownerArgs),
-            fn.Params.Select(p => SubstituteOwnerTypeVariables(p, ownerArgs)).ToArray(),
-            fn.Recv == null ? null : SubstituteOwnerTypeVariables(fn.Recv, ownerArgs),
-            fn.Clr,
-            fn.Ctx?.Select(c => SubstituteOwnerTypeVariables(c, ownerArgs)).ToArray()),
-        _ => type,
-    };
+    static TypeNode SubstituteOwnerTypeVariables(TypeNode type, TypeNode[] ownerArgs) =>
+        SupertypeGraph.SubstOwnerTvs(type, ownerArgs ?? []);
 
     static (TypeNode, TypeNode[]) FnToDelegate(TypeNode.Fn fn)
     {

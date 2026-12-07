@@ -215,7 +215,7 @@ static partial class KotlinOverrideSlotBridge
     internal static BirMethodImpl AddSourceImpl(BirFunctionDeclaration method, BirMethodImpl descriptor, bool isInterface)
     {
         var existing = isInterface ? method.ClrInterfaceImpls : method.ClrBaseImpls;
-        if (existing.OrEmpty().FirstOrDefault(value => value.StructurallyEquals(descriptor)) is { } attached)
+        if (existing.OrEmpty().FirstOrDefault(value => SameSourceImpl(value, descriptor)) is { } attached)
         {
             if (attached.LocalOverrideTargets is { } previous)
                 attached.LocalOverrideTargets = descriptor.LocalOverrideTargets is { } added
@@ -226,4 +226,8 @@ static partial class KotlinOverrideSlotBridge
         else method.ClrBaseImpls = existing.OrEmpty().Append(descriptor).ToArray();
         return descriptor;
     }
+
+    // A constructed signature can be shared by different selected MethodDefs.
+    internal static bool SameSourceImpl(BirMethodImpl left, BirMethodImpl right) =>
+        left.SelectedNativeInterface == right.SelectedNativeInterface && left.StructurallyEquals(right);
 }

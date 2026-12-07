@@ -35,7 +35,13 @@ import Probe.StaticAndExplicitMethodCarrier
 import Probe.PublicAndExplicitPropertyCarrier
 import Probe.PublicAndExplicitIndexerCarrier
 import Probe.PublicAndExplicitEventCarrier
+import Probe.StructuralEnumeration.StructuralSourceWithOtherFaces
 import kotlin.clr.clrEvent
+
+inline fun firstStructuralValue(source: StructuralSourceWithOtherFaces, transform: (Int) -> Int): Int =
+    transform(source.iterator().next())
+
+infix fun Int.downTo(end: Int): IntProgression = IntProgression.fromClosedRange(this + 100, end + 100, -2)
 
 @PropertySlots.ModifiedConstructorAttribute(42)
 class ModifiedAnnotationSite

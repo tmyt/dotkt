@@ -60,16 +60,16 @@ sealed partial class Emitter
 
     // PAB 10.0.10 normally replaces a member on a constructed owner with the open declaration by calling
     // GetMemberWithSameMetadataDefinitionAs. A signature adapter is intentionally not a runtime reflection member, so
-    // that lookup would discard it (or reject it) before its modifier-aware ParameterInfo graph is read. Suppress only
-    // that normalization predicate; GetTypeHandle immediately unwraps UnderlyingSystemType and still encodes the real
-    // constructed owner as a TypeSpec.
+    // that lookup would discard it (or reject it) before its modifier-aware signature is read. PAB also
+    // reinterprets an open field owner as Owner<!0, …>, which is not the declaration token. Suppress those
+    // normalizations; GetTypeHandle unwraps UnderlyingSystemType and encodes the actual owner.
     sealed class PersistableMemberOwnerType : TypeDelegator
     {
         readonly Type _owner;
         public PersistableMemberOwnerType(Type owner) : base(owner) { _owner = owner; }
         public override Type UnderlyingSystemType => _owner;
         public override bool IsGenericType => _owner.IsGenericType;
-        public override bool IsGenericTypeDefinition => _owner.IsGenericTypeDefinition;
+        public override bool IsGenericTypeDefinition => false;
         public override bool IsConstructedGenericType => false;
         public override bool ContainsGenericParameters => _owner.ContainsGenericParameters;
         public override Type GetGenericTypeDefinition() => _owner.GetGenericTypeDefinition();
@@ -334,6 +334,13 @@ sealed partial class Emitter
     {
         AuditExternal(field, "a field operand");
         il.Emit(opcode, PersistableField(field));
+    }
+
+    void EmitOpenFieldToken(FieldInfo field)
+    {
+        AuditExternal(field, "a field definition operand");
+        _il.Emit(OpCodes.Ldtoken,
+            new SignatureField(new PersistableMemberOwnerType(field.DeclaringType), field));
     }
 
     static Type SubstituteSignatureType(Type type, Type declaringType, Type[] ownerArguments,
