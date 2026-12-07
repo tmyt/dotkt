@@ -566,8 +566,8 @@ sealed class Pipeline
         {
             if (!referenceBuild) KClassMemberBinding.Apply(source, refs);
             valueRepresentations.BindOperations(source);
-            ReifiedNullabilityWitnessLowering.Apply(source, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
         }
+        ReifiedNullabilityWitnessLowering.Apply(captured, nullableWitnessDemand, refs, valueRepresentations, RetireDeclaration, collectionInputs.Helpers, declarationParameters);
         // Ingredients become actual declarations in this same owning graph.
         // Preserve the source vectors and append synthesized types only after
         // every file's witness preparation has completed.

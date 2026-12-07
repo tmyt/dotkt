@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve reified delegate targets when a same-assembly inline call is expanded into another file (#2293).
 - Preserve selected CLR members and their declaring type arguments through field/property binding and star-projected calls (#2370).
 - Use the selected receiver and the actual Kotlin annotation to determine a suspend lambda's state machine base (#2324).
 - Execute the selected Stdlib precondition and byte-array conversion bodies, preserving lazy messages and copy semantics (#2366).
