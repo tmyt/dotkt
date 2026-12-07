@@ -300,7 +300,7 @@ sealed partial class AliasConstructorDelegationExpansion
             BirFieldGet value => value.Name.OrDefault(), BirFunctionDeclaration value => value.Name.OrDefault(), BirParameter value => value.Name.OrDefault(),
             BirLambdaParameter value => value.Name.OrDefault(), BirCatch value => value.Var.OrDefault(), BirForArray value => value.Var.OrDefault(),
             BirForIn value => value.Var.OrDefault(), BirForRange value => value.Var.OrDefault(), BirFor value => value.Var.OrDefault(),
-            BirForEach value => value.Var.OrDefault(), BirRepeat value => value.Var.OrDefault(), _ => null,
+            BirRepeat value => value.Var.OrDefault(), _ => null,
         };
         if (name != null) names.Add(name);
     });

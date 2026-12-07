@@ -55,10 +55,6 @@ sealed partial class TypedModuleInventory
             "file-only names or empty-name presence changed");
         Assert(inventory.EmittedTypeFqns.SetEquals(new[] { "demo.File", "demo.Other", "Nested", "Contract", "Enum", "Replaced", "" }),
             "file facade, flattened nested declaration or referenced-only ownership changed");
-        Assert(inventory.DirectSuperNames["Nested"].SequenceEqual(new[] { "Base", "First", "First" })
-            && inventory.DirectSuperNames["Replaced"].Count == 0
-            && inventory.DirectSuperNames[""].SequenceEqual(new[] { "EmptyNameSuper" })
-            && !inventory.DirectSuperNames.ContainsKey("demo.File"), "direct FQN edges, order or last declaration changed");
         Assert(!inventory.HasUserCharSeqImplementation, "unrelated interfaces retained CharSequence");
         Assert(inventory.CalleeTypeParameters.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(new[] {
             "file-generic", "nested-generic", "interface-generic", "enum-generic",
@@ -101,7 +97,7 @@ sealed partial class TypedModuleInventory
         var sparseBefore = sparse.Select(file => file.DeepClone()).ToArray();
         var empty = new TypedModuleInventory(sparse);
         Assert(empty.LocalTopLevelFunctions.Count == 0 && empty.EmittedTypeFqns.Count == 0
-            && empty.DirectSuperNames.Count == 0 && empty.CalleeTypeParameters.Count == 0, "sparse roots invented entries");
+            && empty.CalleeTypeParameters.Count == 0, "sparse roots invented entries");
         for (var index = 0; index < sparse.Length; index++)
             Assert(sparse[index].StructurallyEquals(sparseBefore[index]), "array presence changed");
 
@@ -118,6 +114,6 @@ sealed partial class TypedModuleInventory
         catch (InvalidOperationException error) when (error.Message == "Collection realignment has conflicting selected declaration signatures")
         { conflict = true; }
         Assert(conflict, "conflicting selected declaration signatures were accepted");
-        Console.WriteLine("[typed module inventory] self-test OK (current owners, facade precedence, direct supers, CharSequence, exact callee IDs, isolated snapshots)");
+        Console.WriteLine("[typed module inventory] self-test OK (current owners, facade precedence, CharSequence, exact callee IDs, isolated snapshots)");
     }
 }

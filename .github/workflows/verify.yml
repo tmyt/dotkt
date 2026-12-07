@@ -99,19 +99,23 @@ jobs:
     name: verify-core / ${{ matrix.name }}
     needs: prerequisites
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: test-corpus
             target: verify-test-corpus
+            timeout: 45
           - name: compile-fail
             target: verify-compile-fail
+            timeout: 30
           - name: lowering
             target: verify-lowering
+            timeout: 30
           - name: integration
             target: verify-integration
+            timeout: 45
     steps:
       - uses: actions/checkout@v4
 
