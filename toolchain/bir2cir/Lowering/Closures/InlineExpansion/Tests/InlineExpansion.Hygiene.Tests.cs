@@ -129,6 +129,25 @@ sealed partial class InlineExpansion
         if (call.TypeArgs.Value[0] != new TypeNode.Tv("type", 0) || call.Ret.Value != new TypeNode.Tv("type", 1)
             || call.ResolvedMemberReturn.Value != new TypeNode.Tv("method", 10) || call.Sig.Value[0] != new TypeNode.Tv("method", 9))
             throw new InvalidOperationException("Inline caller TV remap changed a selected declaration's independent frame");
+
+        var samType = new TypeNode.Fqn("OwnedSam");
+        var foreignType = samType with { KotlinAssembly = "ForeignProducer" };
+        var operandTypes = new BirCallStatic { TypeArgs = new TypeNode[] { samType, foreignType } };
+        var ownedSam = new BirNewSam { SamType = samType, SynthClass = new BirClassDefinition {
+            Name = samType.Name, SemanticOwner = "SourceClass",
+        } };
+        var ownedClosure = new BirNewClosure { ClosureType = new TypeNode.Fqn("OwnedClosure"), SynthClass = new BirClosureDefinition {
+            Name = "OwnedClosure", SemanticOwner = "SourceClass", Body = new IBirStatement[] { new BirReturn { Value = ownedSam } },
+        } };
+        var detached = new BirValueBlock { Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = operandTypes } }, Result = ownedClosure };
+        FreshenOwnedSyntheticTypes(detached, "$copy");
+        if (ownedClosure.ClosureType.Value is not TypeNode.Fqn { Name: "OwnedClosure$copy" }
+            || ownedClosure.SynthClass.Value is not { Name.Value: "OwnedClosure$copy", SemanticOwner.Value: "SourceClass" }
+            || ownedSam.SamType.Value is not TypeNode.Fqn { Name: "OwnedSam$copy" }
+            || ownedSam.SynthClass.Value is not { Name.Value: "OwnedSam$copy", SemanticOwner.Value: "SourceClass" }
+            || operandTypes.TypeArgs.Value[0] != ownedSam.SamType.Value || operandTypes.TypeArgs.Value[1] != foreignType)
+            throw new InvalidOperationException("Synthetic clone did not freshen the owned definitions and only their local uses");
+
         var cell = new TypeNode.Fqn("Cell");
         var request = new InlineBoxRequest("storage", cell.Name, cell, integer, false, new(StringComparer.Ordinal) { "storage" });
         var suspendCapture = new BirNewSuspendLambda {

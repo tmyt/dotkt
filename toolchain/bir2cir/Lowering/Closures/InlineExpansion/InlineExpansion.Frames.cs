@@ -68,46 +68,66 @@ sealed partial class InlineExpansion
 
     internal BirGraphValue RenameSpliceSynthClasses(BirGraphValue node, int id, string semanticOwner)
     {
-        if (node == null || node is IBirExecutablePayload) return node;
-        if (node is BirCallInline inline) inline.SemanticOwner = semanticOwner;
-        if (node is BirCallEvaluation evaluation) evaluation.SemanticOwner = semanticOwner;
-        BirGraphValue synthetic = node switch {
-            BirNewClosure value => value.SynthClass.OrDefault(), BirNewSam value => value.SynthClass.OrDefault(), _ => null,
-        };
-        if (synthetic != null)
+        void Reparent(BirGraphValue current)
         {
-            string name;
-            switch (synthetic)
+            if (current is BirCallInline inline) inline.SemanticOwner = semanticOwner;
+            if (current is BirCallEvaluation evaluation) evaluation.SemanticOwner = semanticOwner;
+            switch (OwnedSyntheticType(current))
             {
                 case BirClosureDefinition closure:
                     closure.SemanticOwner = semanticOwner;
                     closure.OuterTypeParamCount = default;
                     closure.OuterTypeParamOffset = default;
-                    name = closure.Name.OrDefault();
                     break;
                 case BirClassDefinition type:
                     type.SemanticOwner = semanticOwner;
                     type.OuterTypeParamCount = default;
                     type.OuterTypeParamOffset = default;
-                    name = type.Name.OrDefault();
                     break;
-                default: throw new InvalidOperationException("Unaccounted inline synthetic declaration");
             }
-            if (name != null && !name.EndsWith("$sp" + id, StringComparison.Ordinal))
-                RenameFqnReferences(node, name, name + "$sp" + id);
         }
-        node.VisitChildSlots(slot => slot.Replace(RenameSpliceSynthClasses(slot.Value, id, semanticOwner)));
+        FreshenOwnedSyntheticTypes(node, "$sp" + id, Reparent);
         return node;
     }
 
-    static void RenameFqnReferences(BirGraphValue node, string oldName, string newName)
+    static BirGraphValue OwnedSyntheticType(BirGraphValue node) => node switch {
+        BirNewClosure value => value.SynthClass.OrDefault(), BirNewSam value => value.SynthClass.OrDefault(), _ => null,
+    };
+
+    // Only definitions owned by the detached graph may acquire a new physical identity.
+    // The callers separately decide whether to reparent the source declaration.
+    internal static void FreshenOwnedSyntheticTypes(BirGraphValue root, string suffix, Action<BirGraphValue> prepare = null)
     {
-        if (node is IBirExecutablePayload) return;
-        if (node is IBirTypeDeclaration type && type.Name.OrDefault() == oldName) type.Name = newName;
-        if (node is BirClosureDefinition closure && closure.Name.OrDefault() == oldName) closure.Name = newName;
-        node.RewriteTypeFieldsInPlace(type => MapInlineType(type,
-            value => value is TypeNode.Fqn fqn && fqn.Name == oldName ? fqn with { Name = newName } : value));
-        node.VisitChildren(child => RenameFqnReferences(child, oldName, newName));
+        HashSet<BirGraphValue> declarations = null;
+        Dictionary<string, string> names = null;
+        void Visit(BirGraphValue node, Action<BirGraphValue> action)
+        {
+            if (node == null || node is IBirExecutablePayload) return;
+            action(node);
+            node.VisitChildren(child => Visit(child, action));
+        }
+        Visit(root, node => {
+            prepare?.Invoke(node);
+            var owned = OwnedSyntheticType(node);
+            var name = owned switch {
+                BirClosureDefinition value => value.Name.OrDefault(), BirClassDefinition value => value.Name.OrDefault(), _ => null,
+            };
+            if (name != null && !name.EndsWith(suffix, StringComparison.Ordinal)
+                && (declarations ??= new(ReferenceEqualityComparer.Instance)).Add(owned))
+                (names ??= new(StringComparer.Ordinal)).TryAdd(name, name + suffix);
+        });
+        if (names == null) return;
+        Visit(root, node => {
+            if (declarations.Contains(node))
+                switch (node)
+                {
+                    case BirClosureDefinition closure: closure.Name = names[closure.Name.Value]; break;
+                    case BirClassDefinition type: type.Name = names[type.Name.Value]; break;
+                }
+            node.RewriteTypeFieldsInPlace(type => MapInlineType(type, value =>
+                value is TypeNode.Fqn { DeclarationAssembly: null, ProducerRelative: not true } local
+                    && names.TryGetValue(local.Name, out var name) ? local with { Name = name } : value));
+        });
     }
 
     // Exact synthetic concretization uses every physical type slot on the
