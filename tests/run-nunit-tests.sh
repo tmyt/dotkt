@@ -749,7 +749,7 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  SUSPEND WITNESS METADATA FAIL — see build/nunit-$name.suspend-witness-metadata.log"
 			tail -25 "$ROOT/build/nunit-$name.suspend-witness-metadata.log"; rc=1
 		fi
-		if bash "$ROOT/tests/roundtrip/run-flags-lookalike-negative.sh" \
+		if bash "$ROOT/tests/roundtrip/run-flags-lookalike-negative.sh" "$METADATA_INSPECTOR_DLL" \
 			>"$ROOT/build/nunit-$name.flags-lookalike.log" 2>&1; then
 			echo "  same-FQN System.Enum/FlagsAttribute lookalikes do not project flags operations"
 		else
