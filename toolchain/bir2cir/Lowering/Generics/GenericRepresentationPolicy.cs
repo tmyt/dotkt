@@ -91,8 +91,7 @@ sealed partial class GenericRepresentationPolicy
     }
 
 
-    internal bool OwnsValueSlots(string owner) => owner != null && !UsesNativeOwnerSlots(owner)
-        && (_localOwners.Contains(owner) || _references?.HasDotKtOwner(owner) == true);
+    internal bool OwnsValueSlots(string owner) => owner != null && UnscopedStorageOwner(owner).KotlinSlots;
 
     internal bool IsBindingAlias(string owner) => owner != null
         && BindingAlias(owner) != null;
@@ -100,28 +99,71 @@ sealed partial class GenericRepresentationPolicy
     internal bool UsesLocalNativeSlots(string owner) => owner != null && _localNativeSlotOwners.Contains(owner);
     internal bool HasLocalNativeSlots => _localNativeSlotOwners.Count != 0;
 
-    internal bool UsesNativeOwnerSlots(string owner) => owner != null
-        && (UsesLocalNativeSlots(owner) || IsBindingAlias(owner)
-            || _references?.TryResolveClrOwner(owner, out _, out _) == true);
+    internal bool UsesNativeOwnerSlots(string owner) => owner != null && UnscopedStorageOwner(owner).NativeSlots;
 
-    internal bool HasNativeConstraint(TypeNode.Fqn bound) => UsesNativeOwnerSlots(bound.Name)
-        || !_localOwners.Contains(bound.Name)
-            && _references?.ResolveNetType(bound) != null;
+    readonly record struct StorageOwnerFacts(bool KotlinSlots, bool NativeSlots, bool Local, Type Definition, string Alias);
 
-    internal TypeNode StorageConstraint(TypeNode.Fqn bound) => OwnsValueSlots(bound.Name)
-        ? bound.Args is { Length: > 0 }
-            ? new TypeNode.Fqn(bound.Name, bound.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray()) : bound
-        : HasNativeConstraint(bound) ? bound : null;
+    // Resolve the declaration before consulting any representation policy. In
+    // particular neither a local namesake nor a binding alias may supply facts
+    // for an exact reference. Assembly is already a physical type application;
+    // KotlinAssembly still denotes the producer's semantic surface.
+    StorageOwnerFacts StorageOwner(TypeNode.Fqn owner)
+    {
+        if (owner.DeclarationAssembly != null)
+        {
+            if (_references == null) return default;
+            var selected = _references.DescribeSelectedType(owner);
+            var alias = owner.KotlinAssembly != null ? selected.ClrAlias : null;
+            var kotlinSlots = selected.KotlinAbi && alias == null;
+            return new(kotlinSlots, !kotlinSlots, false, selected.Definition, alias);
+        }
+        return UnscopedStorageOwner(owner.Name);
+    }
 
-    // The storage witness may be an existential interface even when the value's concrete
-    // class derives from this bound. A projected generic Kotlin bound is itself an
-    // existential interface; it is the nominal class constraints that cannot be copied.
+    StorageOwnerFacts UnscopedStorageOwner(string name)
+    {
+        var localOwner = _localOwners.Contains(name);
+        var physical = BindingAlias(name);
+        if (physical == null && _references?.TryResolveClrOwner(name, out var target, out _) == true)
+            physical = target;
+        var nativeSlots = UsesLocalNativeSlots(name) || physical != null;
+        return new(!nativeSlots && (localOwner || _references?.HasDotKtOwner(name) == true), nativeSlots,
+            localOwner, null, physical);
+    }
+
+    internal bool OwnsValueSlots(TypeNode.Fqn owner) => owner != null && StorageOwner(owner).KotlinSlots;
+
+    internal bool UsesNativeOwnerSlots(TypeNode.Fqn owner) => owner != null && StorageOwner(owner).NativeSlots;
+
+    internal bool HasNativeConstraint(TypeNode.Fqn bound) => HasNativeConstraint(bound, StorageOwner(bound));
+
+    bool HasNativeConstraint(TypeNode.Fqn bound, StorageOwnerFacts facts) => facts.NativeSlots || bound.Assembly != null
+        || bound.DeclarationAssembly == null && !facts.Local && _references?.ResolveNetType(bound) != null;
+
+    internal bool UsesNativeSupertypeSlots(TypeNode.Fqn application)
+    {
+        var facts = StorageOwner(application);
+        return !facts.KotlinSlots && HasNativeConstraint(application, facts);
+    }
+
+    internal TypeNode StorageConstraint(TypeNode.Fqn bound)
+    {
+        if (bound.Assembly != null) return bound;
+        var facts = StorageOwner(bound);
+        if (facts.KotlinSlots && bound.Args is { Length: > 0 })
+            return bound with { Args = bound.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray() };
+        return facts.KotlinSlots || HasNativeConstraint(bound, facts) ? bound : null;
+    }
+
+    // The storage witness for a semantic generic Kotlin application is an
+    // existential interface even when the authored declaration is a class.
     bool IsNominalStorageBound(TypeNode bound)
     {
-        if (bound is not TypeNode.Fqn named || OwnsValueSlots(named.Name) && named.Args is { Length: > 0 }) return false;
-        var physical = BindingAlias(named.Name);
-        if (physical == null && _references?.TryResolveClrOwner(named.Name, out var alias, out _) == true) physical = alias;
-        if (physical != null) return _references?.IsClassType(new TypeNode.Fqn(physical, named.Args)) == true;
+        if (bound is not TypeNode.Fqn named) return false;
+        var facts = StorageOwner(named);
+        if (named.Assembly == null && facts.KotlinSlots && named.Args is { Length: > 0 }) return false;
+        if (facts.Alias != null) return _references?.IsClassType(new TypeNode.Fqn(facts.Alias, named.Args)) == true;
+        if (facts.Definition != null) return facts.Definition.IsClass;
         return _sourceHierarchy.TryGetValue(named.Name, out var local) ? local.Kind == "class"
             : _references?.IsClassType(named) == true;
     }
@@ -224,7 +266,7 @@ sealed partial class GenericRepresentationPolicy
         var accessible = true;
         BirGraphNameFields.VisitTypeNodes(proof, node => {
             if (!accessible || node is not TypeNode.Fqn named) return;
-            if (!_localOwners.Contains(named.Name))
+            if (named.DeclarationAssembly != null || !_localOwners.Contains(named.Name))
             {
                 if (_references?.IsNonPublicStorageType(named) == true) accessible = false;
                 return;
@@ -236,7 +278,7 @@ sealed partial class GenericRepresentationPolicy
     }
 
     internal bool OwnsMethodValueSlots(bool intrinsic, IEnumerable<TypeNode> overrideOwners) =>
-        !intrinsic && !overrideOwners.Any(owner => !OwnsValueSlots((owner as TypeNode.Fqn)?.Name));
+        !intrinsic && !overrideOwners.Any(owner => !OwnsValueSlots(owner as TypeNode.Fqn));
 
     // A Kotlin binding alias owns its own value projection; merely overriding that
     // semantic surface does not select an exact imported CLR method signature.
@@ -248,9 +290,12 @@ sealed partial class GenericRepresentationPolicy
                 .Select(edge => TypeJson.Read(edge["owner"])));
 
     internal bool HasNativeMethodSignature(bool physicalSignature, bool intrinsic, IEnumerable<TypeNode> overrideOwners) =>
-        physicalSignature || intrinsic || overrideOwners.Any(type => type is TypeNode.Fqn { Name: { } owner }
+        physicalSignature || intrinsic || overrideOwners.Any(type => type is TypeNode.Fqn owner
                 && !IsBindingAlias(owner)
                 && !OwnsValueSlots(owner));
+
+    internal bool IsBindingAlias(TypeNode.Fqn owner) => owner.DeclarationAssembly == null
+        ? IsBindingAlias(owner.Name) : owner.KotlinAssembly != null && _references?.DescribeSelectedType(owner).ClrAlias != null;
 
     // IR can copy an ancestor's attributes onto a fake override. They describe the
     // original intrinsic, not the native calling convention of the Kotlin declaration.
@@ -275,7 +320,7 @@ sealed partial class GenericRepresentationPolicy
     // call's type arguments here would compare CLR IReadOnlyList<T> with a selected Kotlin List<T> descriptor.
     // BirTypeLowering owns the eventual alias substitution for both positions.
     public TypeNode ProjectArgumentHead(TypeNode.Fqn source, bool storage, NullableRepresentationFrame frame) =>
-        storage && OwnsValueSlots(source.Name) && source.Args is { Length: > 0 }
+        storage && source.Assembly == null && OwnsValueSlots(source) && source.Args is { Length: > 0 }
             && (source.DeclarationAssembly == null && _localOwners.Contains(source.Name) ? _existentialOwners.Contains(source.Name)
                 : _references?.TryReferenceExistentialCarrier(source, out _) == true)
             ? source with { Args = source.Args.Select(_ => (TypeNode)new TypeNode.Star()).ToArray() }

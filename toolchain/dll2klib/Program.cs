@@ -334,6 +334,7 @@ internal static class Program
                 Write(zip, "default/linkdata/module", header.ToByteArray());
                 foreach (var fragment in fragments)
                 {
+                    fragment.Message.DeclaringAssembly = assemblyName;
                     var dir = string.IsNullOrEmpty(fragment.PackageName)
                         ? "default/linkdata/root_package"
                         : "default/linkdata/package_" + fragment.PackageName;
@@ -357,6 +358,7 @@ internal static class Program
             "ir_signature_versions=1,2\n" +
             "metadata_version=2.4.0\n" +
             $"unique_name={uniqueName}\n" +
+            "dotkt_clr_projection=true\n" +
             (hasEncodedStringTables ? $"{KlibStringTables.ManifestProperty}={KlibStringTables.Codec}\n" : ""));
 
     private sealed record InputMetadata(
@@ -944,6 +946,7 @@ internal sealed class InnerReferenceCatalog
 
 internal sealed record CompanionCatalogEntry(
     string AssemblyIdentity,
+    string? ClassifierAssembly,
     string MetadataName,
     string SemanticPackage,
     string[] SemanticClasses,
@@ -1002,6 +1005,7 @@ internal sealed class CompanionReferenceCatalog
                 var semanticPackage = SignatureDecoderSeeds.DefinitionKotlinPackage(md, owner);
                 definitions.Add(new CompanionCatalogEntry(
                     AssemblyIdentity(md),
+                    SignatureDecoderSeeds.ClassifierAssembly(md),
                     DefinitionName(md, handle),
                     semanticPackage,
                     SourceClasses(carrier, semanticPackage),
@@ -1603,6 +1607,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             _sourceMetadata.Project(packageName, fragment, names, NativeKotlinSiteAnnotations);
             fragment.Strings = names.Strings;
             fragment.QualifiedNames = names.QualifiedNames;
+            fragment.ClassifierAuthority.Add(names.ClassifierAuthorities);
             if (fragment.Class.Count != 0 ||
                 fragment.Package.Function.Count != 0 ||
                 fragment.Package.Property.Count != 0 ||
@@ -1767,21 +1772,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         var aliasTargets = sourceSupertypes?.InterfaceAliasTargets;
         void AddProjectedInterfaces()
         {
-            var implementedInterfaces = ProjectedPublicInterfaces(def, names, signatures, typeContext, aliasTargets: aliasTargets).ToList();
-            var genericInterfaceNames = implementedInterfaces
-                .Where(x => x.Argument.Count != 0 && x.HasClassName)
-                .Select(x => names.ClassName(x.ClassName)?.Split('.').Last())
-                .Where(x => x is not null)
-                .ToHashSet(StringComparer.Ordinal);
-            if (isInterface && def.GetGenericParameters().Any())
-                genericInterfaceNames.Add(kotlinName);
-            foreach (var supertype in implementedInterfaces)
+            foreach (var supertype in ProjectedPublicInterfaces(def, names, signatures, typeContext, aliasTargets: aliasTargets))
             {
-                // Drop the legacy non-generic shadow when the same CLR class implements a generic collection face.
-                if (supertype.Argument.Count == 0 && supertype.HasClassName &&
-                    names.ClassName(supertype.ClassName)?.Split('.').Last() is string simple &&
-                    genericInterfaceNames.Contains(simple))
-                    continue;
                 if (signatures.IsKotlinComparable(supertype) && supertype.Argument.Count == 0)
                     continue;
                 if (signatures.IsCompilerOwnedSlotCarrier(supertype))
@@ -2262,8 +2254,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         ResolvedTypeDefinition? rawEnumerable = null;
         var interfaceKeys = ProjectedPublicInterfaces(
                 def, names, signatures, typeContext, includePublicAncestors: true,
-                publicDefinition: (type, resolved) => {
-                    if (IsNamed(type, "System.Collections.IEnumerable", names)) rawEnumerable = resolved;
+                publicEdge: (type, reader, entity, path) => {
+                    if (IsNamed(type, "System.Collections.IEnumerable", names) &&
+                        _publicTypeCatalog.TryResolveDefinition(reader, entity, out var resolved, path,
+                            exactAssemblyIdentity: true) &&
+                        IsCoreCollectionInterface(resolved, "System.Collections", "IEnumerable"))
+                        rawEnumerable = resolved;
                 })
             .Select(TypeKey)
             .ToHashSet(StringComparer.Ordinal);
@@ -2709,7 +2705,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                 pair.Getter, pair.Setter, names, signatures, typeParameterIds,
                 isStatic: (_md.GetMethodDefinition(representative).Attributes & MethodAttributes.Static) != 0));
         }
-        AddEnumerableIterator(handle, def, result, names, signatures, rawEnumerable);
+        // Kotlin-authored types already contribute their source members and supertypes.
+        // Project their native ancestors at those declarations, not again from the
+        // CLR enumeration bridges emitted for the Kotlin type itself.
+        if (!kotlinAbi) AddEnumerableIterator(handle, def, result, names, signatures, rawEnumerable);
         AddNativeComparableViews(handle, def, result, names, signatures, typeContext);
         MarkLowPriorityDelegateOverloads(result.Constructor, names);
         MarkLowPriorityDelegateOverloads(result.Function, names);
@@ -2794,10 +2793,14 @@ internal sealed partial class AssemblyScanner : IDisposable
         SignatureDecoder signatures,
         GenericContext context,
         bool includePublicAncestors = false, IReadOnlyDictionary<string, string>? aliasTargets = null,
-        Action<KType, ResolvedTypeDefinition>? publicDefinition = null)
+        Action<KType, MetadataReader, EntityHandle, string>? publicEdge = null)
     {
         var projected = new Dictionary<string, KType>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<(string CoreLibrary, string Contract)>? genericCollectionFaces = null;
+        Dictionary<string, (string CoreLibrary, string Contract)>? legacyCollectionFaces = null;
+        if (!includePublicAncestors && (definition.Attributes & TypeAttributes.Interface) != 0)
+            RecordCoreCollectionFace(null, new(_md, context.Type, _definitionPath));
         foreach (var implementationHandle in definition.GetInterfaceImplementations())
         {
             var entity = _md.GetInterfaceImplementation(implementationHandle).Interface;
@@ -2809,7 +2812,33 @@ internal sealed partial class AssemblyScanner : IDisposable
                 _publicTypeCatalog.Surface(_md, entity),
                 definitionPath: null);
         }
-        return projected.Values;
+        return legacyCollectionFaces is null || genericCollectionFaces is null ? projected.Values : projected
+            .Where(pair => !legacyCollectionFaces.TryGetValue(pair.Key, out var face) || !genericCollectionFaces.Contains(face))
+            .Select(pair => pair.Value);
+
+        void RecordCoreCollectionFace(string? projectedKey, ResolvedTypeDefinition selected)
+        {
+            var reader = selected.Reader;
+            var row = reader.GetTypeDefinition(selected.Handle);
+            var ns = reader.GetString(row.Namespace);
+            var name = reader.GetString(row.Name);
+            // Only the core collection protocol has these paired compatibility
+            // faces. The exact TypeDefs must belong to the same core image.
+            var generic = ns == "System.Collections.Generic";
+            var contract = (ns, name) switch
+            {
+                ("System.Collections", "ICollection" or "IComparer" or "IDictionary" or "IEnumerable"
+                    or "IEnumerator" or "IEqualityComparer" or "IList") => name,
+                ("System.Collections.Generic", "ICollection`1" or "IComparer`1" or "IDictionary`2" or "IEnumerable`1"
+                    or "IEnumerator`1" or "IEqualityComparer`1" or "IList`1") => name[..^2],
+                _ => null,
+            };
+            if (contract is null || selected.DefinitionPath is not { } path || !IsCoreLibraryDefinition(selected))
+                return;
+            if (generic) (genericCollectionFaces ??= []).Add((path, contract));
+            else if (projectedKey is not null)
+                (legacyCollectionFaces ??= new(StringComparer.Ordinal)).Add(projectedKey, (path, contract));
+        }
 
         static bool Replaced(MetadataReader reader, EntityHandle row, IReadOnlyDictionary<string, string>? bindings) =>
             bindings is not null && NativeSignatureReader.Type(reader, row) is TypeNode.Fqn face && bindings.Values.Contains(face.Name, StringComparer.Ordinal);
@@ -2828,7 +2857,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             var typeKey = TypeKey(type);
             if (surface.IsPublic)
             {
-                projected.TryAdd(typeKey, type);
+                if (projected.TryAdd(typeKey, type) && !includePublicAncestors && type.HasClassName &&
+                    names.ClassName(type.ClassName)?.StartsWith("System.Collections.", StringComparison.Ordinal) == true &&
+                    _publicTypeCatalog.TryResolveDefinition(reader, entity, out var selected,
+                        definitionPath ?? _definitionPath, exactAssemblyIdentity: true))
+                    RecordCoreCollectionFace(typeKey, selected);
                 // Ordinary public interfaces continue through the walk so metadata that
                 // omits redundant public ancestor rows still contributes the complete accessible CLR relation and
                 // MethodImpl declaration-key set.
@@ -2844,7 +2877,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 MetadataTokens.GetRowNumber(resolved.Handle) + ":" + typeKey;
             if (!visited.Add(visitKey)) return;
 
-            if (surface.IsPublic) publicDefinition?.Invoke(type, resolved);
+            if (surface.IsPublic) publicEdge?.Invoke(type, reader, entity, definitionPath ?? _definitionPath);
             var inheritedDefinition = resolved.Reader.GetTypeDefinition(resolved.Handle);
             var typeParameters = inheritedDefinition.GetGenericParameters()
                 .ToDictionary(handle => handle, handle => resolved.Reader.GetGenericParameter(handle).Index);
@@ -3948,10 +3981,9 @@ internal sealed partial class AssemblyScanner : IDisposable
         declarations.Add(function);
     }
 
-    // Kotlin iteration is a source-level protocol. Derive it from the CLR
-    // enumerator pattern itself; no collection-family catalog is involved.
-    // ForInLowering owns the later physical GetEnumerator projection, so no
-    // CLR-specific marker belongs in KLIB.
+    // Selecting members for the Kotlin iteration view is part of import.
+    // The executable lowerer consumes those declarations without selecting
+    // a different CLR enumeration protocol from the receiver's type.
     private void AddEnumerableIterator(
         TypeDefinitionHandle handle,
         TypeDefinition def,
@@ -3973,24 +4005,33 @@ internal sealed partial class AssemblyScanner : IDisposable
                     TypeParameter = _md.GetGenericParameter(parameter).Index,
                 },
             });
+        var application = new ResolvedTypeApplication(new(_md, handle, _definitionPath));
+        var openArguments = def.GetGenericParameters()
+            .Select(h => (TypeNode)new TypeNode.Tv("type", _md.GetGenericParameter(h).Index)).ToArray();
+        var nativeOwner = IteratorOwner(application.Definition, openArguments);
         if (!TryEnumerableElement(
                 self,
+                application,
+                nativeOwner,
                 names,
                 signatures,
-                new HashSet<string>(StringComparer.Ordinal),
-                out var element) &&
+                [],
+                out var element, out var selection, scanExternal: false) &&
             (rawEnumerable == null || !IsInOwnerCoreLibrary(handle, rawEnumerable) ||
              !(TryInheritedEnumerableElement() || TryEnumerableElement(signatures.NamedType("System.Collections.IEnumerable"),
-                names, signatures, new HashSet<string>(StringComparer.Ordinal), out element, rawEnumerable))))
+                new(rawEnumerable), IteratorOwner(rawEnumerable, null), names, signatures, [],
+                out element, out selection, scanExternal: true))))
             return;
 
         bool TryInheritedEnumerableElement()
         {
-            if (def.BaseType.IsNil || !_publicTypeCatalog.TryResolveDefinition(_md, def.BaseType, out var parent, _definitionPath))
+            if (def.BaseType.IsNil || _publicTypeCatalog.ResolveExactApplication(application, def.BaseType) is not { } parent)
                 return false;
             var context = new GenericContext(handle, default, def.GetGenericParameters().ToDictionary(h => h, h => _md.GetGenericParameter(h).Index));
             var baseType = signatures.DecodeEntity(def.BaseType, context, platform: false);
-            return TryEnumerableElement(baseType, names, signatures, new HashSet<string>(StringComparer.Ordinal), out element, parent);
+            return TryEnumerableElement(baseType, parent,
+                IteratorEdge(_md, def.BaseType, parent.Definition, nativeOwner), names, signatures, [],
+                out element, out selection, scanExternal: true);
         }
 
         var iterator = signatures.NamedType("kotlin.collections.Iterator");
@@ -3999,7 +4040,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             Projection = KType.Types.Argument.Types.Projection.Inv,
             Type = element,
         });
-        result.Function.Add(new Function
+        var function = new Function
         {
             Name = names.String("iterator"),
             Flags = Flags.Callable(
@@ -4012,36 +4053,83 @@ internal sealed partial class AssemblyScanner : IDisposable
                     : (def.Attributes & TypeAttributes.Sealed) == 0 ? 1 : 0,
                 kotlinFlags: 2),
             ReturnType = iterator,
-        });
+        };
+        if (selection is not null)
+        {
+            var binding = ExternalMethodBinding(function, names, handle);
+            AddStringAnnotationArgument(binding, names, "memberOwner", TypeNode.ToJson(selection.Factory.Owner));
+            AddStringAnnotationArgument(binding, names, "memberName", selection.Factory.Member);
+            AddStringAnnotationArgument(binding, names, "iteratorProtocol", selection.Encode());
+        }
+        result.Function.Add(function);
+    }
+
+    private static TypeNode.Fqn IteratorNominal(string scope, string name) => new(name) { Assembly = scope };
+
+    private static TypeNode IteratorSignatureValue(TypeNode type)
+    {
+        while (type is TypeNode.Mod modifier) type = modifier.Of;
+        return type;
+    }
+
+    private static TypeNode.Fqn IteratorOwner(ResolvedTypeDefinition definition, TypeNode[]? arguments)
+    {
+        var (scope, name) = NativeSignatureReader.NominalLeaf(definition.Reader, definition.Handle);
+        return IteratorNominal(scope, name) with { Args = arguments is { Length: > 0 } ? arguments : null };
+    }
+
+    private static TypeNode.Fqn IteratorEdge(MetadataReader reader, EntityHandle edge,
+        ResolvedTypeDefinition target, TypeNode.Fqn owner) =>
+        IteratorOwner(target, ((TypeNode.Fqn)NativeSignatureReader.Type(reader, edge, owner.Args, IteratorNominal)).Args);
+
+    private static NativeIteratorSlot IteratorSlot(MetadataReader reader, TypeNode.Fqn owner, MethodDefinitionHandle handle) =>
+        new(owner, reader.GetString(reader.GetMethodDefinition(handle).Name), RawSignatureTypeProvider.MethodKey(reader, handle));
+
+    private bool IsCoreLibraryDefinition(ResolvedTypeDefinition selected)
+    {
+        if (selected.DefinitionPath is not { } path ||
+            _publicTypeCatalog.ResolveScopedDefinition(AssemblySimpleName(selected.Reader), "System.Object") is not { } core ||
+            core.DefinitionPath != path)
+            return false;
+        var root = core.Reader.GetTypeDefinition(core.Handle);
+        return root.BaseType.IsNil && (root.Attributes & TypeAttributes.Interface) == 0;
+    }
+
+    private bool IsCoreCollectionInterface(ResolvedTypeDefinition selected, string ns, string name)
+    {
+        var row = selected.Reader.GetTypeDefinition(selected.Handle);
+        return (row.Attributes & TypeAttributes.Interface) != 0 &&
+            selected.Reader.GetString(row.Namespace) == ns &&
+            selected.Reader.GetString(row.Name) == name &&
+            IsCoreLibraryDefinition(selected);
     }
 
     private bool TryEnumerableElement(
         KType enumerableType,
+        ResolvedTypeApplication protocol,
+        TypeNode.Fqn nativeOwner,
         NameTable names,
         SignatureDecoder signatures,
-        HashSet<string> visited,
+        HashSet<(MetadataReader, TypeDefinitionHandle)> visited,
         out KType elementType,
-        ResolvedTypeDefinition? protocol = null)
+        out NativeIteratorProtocol? selection,
+        bool scanExternal)
     {
         elementType = null!;
-        if (!enumerableType.HasClassName ||
-            names.ClassName(enumerableType.ClassName) is not string identity)
-            return false;
-        // A referenced interface definition belongs to another input KLIB and is intentionally not embedded here.
-        // Its constructed protocol identity still carries the element exactly, so consume that declared fact at the
-        // assembly boundary rather than guessing from a collection-family name.
-        if (identity == "System.Collections.Generic.IEnumerable" &&
-            enumerableType.Argument.Count == 1 &&
-            enumerableType.Argument[0].Type is { } protocolElement)
+        selection = null;
+        // These exact core protocols carry the element directly. A
+        // namesake must satisfy the ordinary structural protocol instead.
+        if (enumerableType.Argument.Count == 1 &&
+            enumerableType.Argument[0].Type is { } protocolElement &&
+            IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerable`1"))
         {
             elementType = protocolElement.Clone();
             return true;
         }
-        var reader = protocol?.Reader ?? _md;
-        if ((protocol?.Handle ?? LocalDefinition(enumerableType, names)) is not TypeDefinitionHandle handle ||
-            !visited.Add(identity))
+        var (reader, handle, path) = protocol.Definition;
+        if ((!scanExternal && path != _definitionPath) || !visited.Add((reader, handle)))
             return false;
-        if (protocol != null) signatures = DecoderFor(reader, names, signatures, protocol.DefinitionPath);
+        if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
         var definition = reader.GetTypeDefinition(handle);
         var ids = definition.GetGenericParameters()
             .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index);
@@ -4051,7 +4139,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         {
             var method = reader.GetMethodDefinition(methodHandle);
             if (reader.GetString(method.Name) != "GetEnumerator" ||
-                !IsPublicOrProtected(method.Attributes) ||
+                (method.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public ||
                 (method.Attributes & MethodAttributes.Static) != 0 ||
                 method.GetGenericParameters().Count != 0)
                 continue;
@@ -4060,67 +4148,97 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (signature.ParameterTypes.Length != 0) continue;
             var concreteEnumerator = SubstituteTypeParameters(
                 signature.ReturnType, enumerableType.Argument);
-            ResolvedTypeDefinition? external = null;
-            if (protocol != null && !_publicTypeCatalog.TryResolveMethodReturnDefinition(
-                    reader, methodHandle, out external, protocol.DefinitionPath)) continue;
-            if (TryEnumeratorElement(
-                    concreteEnumerator, names, signatures, out elementType, external))
-                return true;
+            if (_publicTypeCatalog.ResolveExactMethodReturn(protocol, methodHandle) is not { } resolved)
+                continue;
+            var nativeReturn = NativeSignatureReader.Declaration(reader, methodHandle, nativeOwner.Args, IteratorNominal).ReturnType;
+            if (IteratorSignatureValue(nativeReturn) is not TypeNode.Fqn cursor) continue;
+            var nativeCursor = IteratorOwner(resolved.Definition, cursor.Args);
+            if (!TryEnumeratorElement(concreteEnumerator, resolved, nativeCursor, names, signatures,
+                out elementType, out var move, out var current, scanExternal))
+                continue;
+            if (!IsCoreCollectionInterface(protocol.Definition, "System.Collections", "IEnumerable"))
+                selection = new NativeIteratorProtocol(IteratorSlot(reader, nativeOwner, methodHandle), move, current);
+            return true;
         }
 
         IEnumerable<EntityHandle> supers = definition.GetInterfaceImplementations()
             .Select(h => reader.GetInterfaceImplementation(h).Interface);
         if (!definition.BaseType.IsNil)
-            supers = protocol == null ? supers.Append(definition.BaseType) : supers.Prepend(definition.BaseType);
+            supers = scanExternal ? supers.Prepend(definition.BaseType) : supers.Append(definition.BaseType);
         foreach (var superHandle in supers)
         {
             var super = signatures.DecodeEntity(superHandle, context, platform: false);
             super = SubstituteTypeParameters(super, enumerableType.Argument);
-            ResolvedTypeDefinition? resolved = null;
-            if (protocol != null && !_publicTypeCatalog.TryResolveDefinition(reader, superHandle, out resolved, protocol.DefinitionPath)) continue;
-            if (TryEnumerableElement(super, names, signatures, visited, out elementType, resolved))
+            if (_publicTypeCatalog.ResolveExactApplication(protocol, superHandle) is { } resolved &&
+                TryEnumerableElement(super, resolved, IteratorEdge(reader, superHandle, resolved.Definition, nativeOwner),
+                    names, signatures, visited, out elementType, out selection, scanExternal))
                 return true;
         }
+        visited.Remove((reader, handle));
         return false;
     }
 
     private bool TryEnumeratorElement(
         KType enumeratorType,
+        ResolvedTypeApplication protocol,
+        TypeNode.Fqn nativeOwner,
         NameTable names,
         SignatureDecoder signatures,
         out KType elementType,
-        ResolvedTypeDefinition? protocol)
+        out NativeIteratorSlot move,
+        out NativeIteratorSlot current,
+        bool scanExternal)
     {
         elementType = null!;
-        if (enumeratorType.HasClassName &&
-            names.ClassName(enumeratorType.ClassName) == "System.Collections.Generic.IEnumerator" &&
-            enumeratorType.Argument.Count == 1 &&
-            enumeratorType.Argument[0].Type is { } protocolElement)
-        {
-            elementType = protocolElement.Clone();
-            return true;
-        }
-        var reader = protocol?.Reader ?? _md;
-        if ((protocol?.Handle ?? LocalDefinition(enumeratorType, names)) is not TypeDefinitionHandle handle)
-            return false;
-        if (protocol != null) signatures = DecoderFor(reader, names, signatures, protocol.DefinitionPath);
+        move = null!;
+        current = null!;
+        var genericInterface =
+            IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerator`1");
+        var (reader, handle, path) = protocol.Definition;
+        if (!scanExternal && path != _definitionPath && !genericInterface) return false;
+        if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
         var definition = reader.GetTypeDefinition(handle);
         var ids = definition.GetGenericParameters()
             .ToDictionary(h => h, h => reader.GetGenericParameter(h).Index);
         var context = new GenericContext(handle, default, ids);
-        var moves = definition.GetMethods().Any(methodHandle =>
+        var moveReader = reader;
+        var moveOwner = nativeOwner;
+        var moveApplication = protocol;
+        var moves = definition.GetMethods();
+        if (genericInterface)
         {
-            var method = reader.GetMethodDefinition(methodHandle);
-            if (reader.GetString(method.Name) != "MoveNext" ||
-                !IsPublicOrProtected(method.Attributes) ||
-                (method.Attributes & MethodAttributes.Static) != 0)
+            // IEnumerator<T> declares Current, while IEnumerator declares MoveNext.
+            // Preserve the actual inherited interface slot.
+            var baseEnumerator = definition.GetInterfaceImplementations()
+                .Select(row => reader.GetInterfaceImplementation(row).Interface)
+                .Select(edge => _publicTypeCatalog.ResolveExactApplication(protocol, edge))
+                .SingleOrDefault(target => target != null &&
+                    IsCoreCollectionInterface(target.Definition, "System.Collections", "IEnumerator"));
+            if (baseEnumerator is null) return false;
+            moveApplication = baseEnumerator;
+            moveReader = baseEnumerator.Definition.Reader;
+            moveOwner = IteratorOwner(baseEnumerator.Definition, null);
+            moves = moveReader.GetTypeDefinition(baseEnumerator.Definition.Handle).GetMethods();
+        }
+        var moveHandle = moves.FirstOrDefault(methodHandle =>
+        {
+            var method = moveReader.GetMethodDefinition(methodHandle);
+            if (moveReader.GetString(method.Name) != "MoveNext" ||
+                (method.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public ||
+                (method.Attributes & MethodAttributes.Static) != 0 ||
+                method.GetGenericParameters().Count != 0)
                 return false;
-            var signature = method.DecodeProjectedSignature(
-                signatures, context with { Method = methodHandle });
-            return signature.ParameterTypes.Length == 0 &&
-                IsNamed(signature.ReturnType, "kotlin.Boolean", names);
+            var signature = NativeSignatureReader.Declaration(moveReader, methodHandle, nominal: IteratorNominal);
+            if (signature.ParameterTypes.Length != 0 ||
+                IteratorSignatureValue(signature.ReturnType) is not TypeNode.Fqn { Name: "System.Boolean", Args: null } boolean)
+                return false;
+            // Primitive Boolean carries no scope. A nominal spelling must
+            // resolve to the actual core type, not a same-named declaration.
+            return boolean.Assembly is null ||
+                _publicTypeCatalog.ResolveExactMethodReturn(moveApplication, methodHandle) is { } resolved &&
+                IsCoreLibraryDefinition(resolved.Definition);
         });
-        if (!moves) return false;
+        if (moveHandle.IsNil) return false;
 
         foreach (var propertyHandle in definition.GetProperties())
         {
@@ -4129,7 +4247,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var getterHandle = property.GetAccessors().Getter;
             if (getterHandle.IsNil) continue;
             var getter = reader.GetMethodDefinition(getterHandle);
-            if (!IsPublicOrProtected(getter.Attributes) ||
+            if ((getter.Attributes & MethodAttributes.MemberAccessMask) != MethodAttributes.Public ||
                 (getter.Attributes & MethodAttributes.Static) != 0)
                 continue;
             var getterContext = context with { Method = getterHandle };
@@ -4145,6 +4263,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 reader);
             elementType = SubstituteTypeParameters(
                 projected, enumeratorType.Argument);
+            move = IteratorSlot(moveReader, moveOwner, moveHandle);
+            current = IteratorSlot(reader, nativeOwner, getterHandle);
             return true;
         }
         return false;
@@ -4238,13 +4358,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         Google.Protobuf.Collections.RepeatedField<Annotation> annotations,
         NameTable names)
     {
-        if (annotations.Any(a =>
-            names.ClassName(a.Id) == "kotlin.internal.LowPriorityInOverloadResolution"))
-            return;
-        annotations.Add(new Annotation
-        {
-            Id = names.Class("kotlin.internal.LowPriorityInOverloadResolution"),
-        });
+        var id = names.Class("kotlin.internal.LowPriorityInOverloadResolution", SignatureDecoderSeeds.StdlibClassifierAssembly);
+        if (!annotations.Any(a => a.Id == id)) annotations.Add(new Annotation { Id = id });
     }
 
     private static void ApplySourceFunctionPriority(Function function, int kotlinFlags, NameTable names)
@@ -4428,12 +4543,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     Dominates(Ranks(preferred), rank)))
                     continue;
                 var annotation = annotations(candidate);
-                if (!annotation.Any(a =>
-                    names.ClassName(a.Id) == "kotlin.internal.LowPriorityInOverloadResolution"))
-                    annotation.Add(new Annotation
-                    {
-                        Id = names.Class("kotlin.internal.LowPriorityInOverloadResolution"),
-                    });
+                AddLowPriorityAnnotation(annotation, names);
             }
         }
     }
@@ -5601,7 +5711,8 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private DeclarationIdentityCarrier? KotlinDeclarationIdentityCarrier(MethodDefinitionHandle methodHandle)
     {
-        if (_attrs.DeclarationIdentity(methodHandle) is not { } identity) return null;
+        // Physical projections are selected by the backend, not by FIR.
+        if (_attrs.DeclarationIdentity(methodHandle) is not { PhysicalOnly: false } identity) return null;
         return new DeclarationIdentityCarrier(identity.Id,
             identity.DistinctName ?? _md.GetString(_md.GetMethodDefinition(methodHandle).Name),
             identity.Signature?.Parameters, identity.Signature?.ReturnType,
@@ -6598,7 +6709,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     private int ClassName(TypeDefinitionHandle handle, NameTable names)
     {
         var (package, chain) = KotlinDefinitionPath(handle);
-        return names.Class(package, chain);
+        return names.Class(package, chain, SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private (string Package, IReadOnlyList<string> Chain) KotlinDefinitionPath(TypeDefinitionHandle handle)
@@ -6620,10 +6731,11 @@ internal sealed partial class AssemblyScanner : IDisposable
                         $"semantic companion owner '{semanticOwner}' is outside Kotlin package '{semanticPackage}'");
             return names.Class(
                 semanticPackage,
-                classPart.Split('.', StringSplitOptions.None).Append(sourceName));
+                classPart.Split('.', StringSplitOptions.None).Append(sourceName),
+                SignatureDecoderSeeds.ClassifierAssembly(_md));
         }
         var (package, chain) = KotlinDefinitionPath(handle);
-        return names.Class(package, chain.Append(sourceName));
+        return names.Class(package, chain.Append(sourceName), SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private IReadOnlyDictionary<TypeDefinitionHandle, int> SemanticCompanionTypeNames(NameTable names) =>
@@ -6644,7 +6756,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var chain = classPart.Split('.', StringSplitOptions.None);
         if (chain.Length == 0)
             throw new InvalidDataException($"semantic companion owner '{semanticName}' has no class name");
-        return names.Class(package, chain);
+        return names.Class(package, chain, SignatureDecoderSeeds.ClassifierAssembly(_md));
     }
 
     private string KotlinFullName(TypeDefinitionHandle handle)
@@ -6992,10 +7104,12 @@ internal static class Flags
 internal sealed class NameTable
 {
     private readonly Dictionary<string, int> _strings = new(StringComparer.Ordinal);
-    private readonly Dictionary<(int Parent, int Short, QualifiedNameTable.Types.QualifiedName.Types.Kind Kind), int> _qualified = new();
+    private readonly Dictionary<(int Parent, int Short, QualifiedNameTable.Types.QualifiedName.Types.Kind Kind, string? Assembly), int> _qualified = new();
     private readonly Dictionary<int, string> _classNames = new();
+    private readonly List<int> _classifierAuthorities = new();
     public StringTable Strings { get; } = new();
     public QualifiedNameTable QualifiedNames { get; } = new();
+    public IReadOnlyList<int> ClassifierAuthorities => _classifierAuthorities;
 
     public int String(string value)
     {
@@ -7015,23 +7129,23 @@ internal sealed class NameTable
         return parent;
     }
 
-    public int Class(string fqName)
+    public int Class(string fqName, string? declaringAssembly = null)
     {
         var dot = fqName.LastIndexOf('.');
         var package = dot < 0 ? "" : fqName[..dot];
         var simple = dot < 0 ? fqName : fqName[(dot + 1)..];
-        var id = Qualified(Package(package), String(simple), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class);
+        var id = Qualified(Package(package), String(simple), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class, declaringAssembly);
         _classNames[id] = fqName;
         return id;
     }
 
-    public int Class(string package, IEnumerable<string> nestedNames)
+    public int Class(string package, IEnumerable<string> nestedNames, string? declaringAssembly = null)
     {
         var parent = Package(package);
         var full = package;
         foreach (var name in nestedNames)
         {
-            parent = Qualified(parent, String(name), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class);
+            parent = Qualified(parent, String(name), QualifiedNameTable.Types.QualifiedName.Types.Kind.Class, declaringAssembly);
             full = string.IsNullOrEmpty(full) ? name : full + "." + name;
             _classNames[parent] = full;
         }
@@ -7041,9 +7155,9 @@ internal sealed class NameTable
     public string? ClassName(int id) => _classNames.GetValueOrDefault(id);
     public string StringValue(int id) => Strings.String[id];
 
-    private int Qualified(int parent, int shortName, QualifiedNameTable.Types.QualifiedName.Types.Kind kind)
+    private int Qualified(int parent, int shortName, QualifiedNameTable.Types.QualifiedName.Types.Kind kind, string? assembly = null)
     {
-        var key = (parent, shortName, kind);
+        var key = (parent, shortName, kind, assembly);
         if (_qualified.TryGetValue(key, out var id)) return id;
         id = QualifiedNames.QualifiedName.Count;
         QualifiedNames.QualifiedName.Add(new QualifiedNameTable.Types.QualifiedName
@@ -7053,6 +7167,11 @@ internal sealed class NameTable
             Kind = kind,
         });
         _qualified.Add(key, id);
+        if (assembly is not null)
+        {
+            _classifierAuthorities.Add(id);
+            _classifierAuthorities.Add(String(assembly));
+        }
         return id;
     }
 }
@@ -7108,6 +7227,14 @@ internal sealed record SignatureDecoderSeeds(
         MetadataAttributes> ReaderAttributes = new();
     internal static MetadataAttributes Attributes(MetadataReader reader) =>
         ReaderAttributes.GetValue(reader, value => new MetadataAttributes(value));
+
+    internal const string StdlibClassifierAssembly = "DotKt.Stdlib";
+
+    internal static string? ClassifierAssembly(MetadataReader reader) => !reader.IsAssembly ? null
+        // Neither CLR stdlib twin has a projected KLIB. Their shared, marked
+        // source authority is the compiler-supplied frontend stdlib KLIB.
+        : Attributes(reader).IsStandardLibrary ? StdlibClassifierAssembly
+        : reader.GetString(reader.GetAssemblyDefinition().Name);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader,
         Dictionary<string, EntityHandle>> PhysicalTypes = new();
     internal static EntityHandle PhysicalType(MetadataReader reader, string name) =>
@@ -7605,15 +7732,19 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     int DefinitionKotlinClassName(MetadataReader reader, TypeDefinitionHandle handle)
     {
         var (package, names) = DefinitionKotlinPath(reader, handle);
-        return _names.Class(package, names);
+        return _names.Class(package, names, SignatureDecoderSeeds.ClassifierAssembly(reader));
     }
 
-    (string Package, IReadOnlyList<string> Names) ReferenceKotlinPath(
+    (string Package, IReadOnlyList<string> Names, string? Assembly) ReferenceKotlinPath(
         MetadataReader reader, TypeReferenceHandle handle)
     {
-        if (_publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition)
-            && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
-            return DefinitionKotlinPath(definition.Reader, definition.Handle);
+        var selected = _publicTypeCatalog.TryResolveDefinition(reader, handle, out var definition, exactAssemblyIdentity: true);
+        var assembly = selected ? SignatureDecoderSeeds.ClassifierAssembly(definition.Reader) : PublicTypeCatalog.ReferenceAssemblyName(reader, handle);
+        if (selected && SignatureDecoderSeeds.Attributes(definition.Reader).OwnsKotlinAbi(definition.Handle))
+        {
+            var (defPackage, defNames) = DefinitionKotlinPath(definition.Reader, definition.Handle);
+            return (defPackage, defNames, assembly);
+        }
         var metadataNames = new Stack<string>();
         var current = handle;
         var package = "";
@@ -7636,19 +7767,19 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             names.Add(_arityNames.Simple(rawScope, metadataName));
             rawScope = string.IsNullOrEmpty(rawScope) ? metadataName : rawScope + "." + metadataName;
         }
-        return (package, names);
+        return (package, names, assembly);
     }
 
     string ReferenceKotlinName(MetadataReader reader, TypeReferenceHandle handle)
     {
-        var (package, names) = ReferenceKotlinPath(reader, handle);
+        var (package, names, _) = ReferenceKotlinPath(reader, handle);
         return string.Join(".", names.Prepend(package).Where(x => !string.IsNullOrEmpty(x)));
     }
 
     int ReferenceKotlinClassName(MetadataReader reader, TypeReferenceHandle handle)
     {
-        var (package, names) = ReferenceKotlinPath(reader, handle);
-        return _names.Class(package, names);
+        var (package, names, assembly) = ReferenceKotlinPath(reader, handle);
+        return _names.Class(package, names, assembly);
     }
 
     string ReferenceMetadataName(MetadataReader reader, TypeReferenceHandle handle)
@@ -8053,9 +8184,19 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         return type;
     }
 
-    private KType NamedCarrierClassifier(TypeNode.Fqn type) => type.Classifier is { } source
-        ? Named(_names.Class(source.PackageName, source.OwnerPath.Append(source.Name)))
-        : NamedCarrierClassifier(NormalizeKotlinName(type.Name));
+    private KType NamedCarrierClassifier(TypeNode.Fqn type)
+    {
+        var assembly = type.DeclarationAssembly;
+        if (type.Classifier is { } source)
+            return Named(_names.Class(source.PackageName, source.OwnerPath.Append(source.Name), assembly));
+        var name = NormalizeKotlinName(type.Name);
+        if (type.KotlinAssembly is not null)
+            return Named(_names.Class(name, declaringAssembly: assembly));
+        if (assembly is null) return NamedUnscopedCarrierClassifier(name);
+        if (_publicTypeCatalog.ResolveScopedDefinition(assembly, name) is { } definition)
+            return Named(DefinitionKotlinClassName(definition.Reader, definition.Handle));
+        return ProjectCarrierMetadataPath(name, assembly);
+    }
 
     private KType.Types.Argument FromTypeArgument(TypeNode argument) => argument switch
     {
@@ -8092,7 +8233,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     // Carrier TypeNodes can name an exact nested metadata path with '+'. Keep the package/class boundary and each
     // nesting segment explicit in the KLIB qualified-name table; treating the whole suffix as one top-level simple
     // name creates a different Kotlin classifier even when its rendered text looks similar.
-    private KType NamedCarrierClassifier(string name)
+    private KType NamedUnscopedCarrierClassifier(string name)
     {
         if (_semanticCompanionClassifiers.TryGetValue(name, out var companionName)) return Named(companionName);
         if (_companionCatalog.TryResolveClassifier(name, out var companion))
@@ -8104,6 +8245,11 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             var source = DefinitionKotlinPath(definition.Reader, definition.Handle);
             return Named(_names.Class(source.Package, source.Names));
         }
+        return ProjectCarrierMetadataPath(name);
+    }
+
+    private KType ProjectCarrierMetadataPath(string name, string? assembly = null)
+    {
         var firstNested = name.IndexOf('+');
         var outer = firstNested < 0 ? name : name[..firstNested];
         var packageEnd = outer.LastIndexOf('.');
@@ -8121,7 +8267,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
             projected.Add(_arityNames.Simple(rawScope, rawName));
             rawScope = string.IsNullOrEmpty(rawScope) ? rawName : rawScope + "." + rawName;
         }
-        return new KType { ClassName = _names.Class(package, projected) };
+        return Named(_names.Class(package, projected, assembly));
     }
 
     private KType FromFunction(TypeNode.Fn function)
@@ -8276,7 +8422,7 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
     }
     private KType ExternalCompanion(CompanionCatalogEntry entry, bool platform)
     {
-        var className = _names.Class(entry.SemanticPackage, entry.SemanticClasses);
+        var className = _names.Class(entry.SemanticPackage, entry.SemanticClasses, entry.ClassifierAssembly);
         return platform ? Platform(className) : Named(className);
     }
     private KType FromDefinition(TypeDefinitionHandle handle, bool platform)

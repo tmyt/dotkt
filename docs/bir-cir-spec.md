@@ -638,6 +638,8 @@ Class-inherited methods and property accessors likewise retain their class-frame
 allocatable physical `name`, and contain no executable body, declaration attributes, or source positions. They are
 not additional method declarations; only inherited methods whose override closure reaches an interface declaration
 need this fact.
+The implementation owner on these inherited facts retains its selected declaration assembly. The reached supertype
+edge supplies its constructed generic arguments; its name alone cannot replace the selected owner.
 Accessor entries additionally carry `propertyName`, `propertyAccessor`, and their shared `propertyAssociation`; the backend must consume that explicit
 role rather than recover it from the accessor's physical method name.
 Inherited parameter facts retain declaration roles such as extension receiver, context parameter and vararg.
@@ -1448,10 +1450,13 @@ signature-key canonicalization consume the resulting nodes rather than parsing w
 
 ## 5b. Reference declarations (dll2klib → kotc)
 
-CLR reference declarations are standard packed KLIB metadata. `dll2klib` projects one reference assembly to
-one KLIB; kotc resolves those declarations through the ordinary KLIB symbol provider. Physical CLR ownership
-that must survive frontend resolution is carried by the projected `kotlin.clr.ClrExternal` annotation and
-forwarded into BIR without reinterpretation.
+`dll2klib` projects one reference assembly to one packed metadata KLIB. The
+[declaration-scope extension](design-dll2klib.md#klib-representation) keeps
+already-bound type references distinct when assemblies export the same Kotlin
+spelling. `kotc` restores the scope at deserialization, independently of source
+name lookup and visibility. Physical CLR ownership on a projected declaration
+is carried by `kotlin.clr.ClrExternal` and forwarded into BIR without
+reinterpretation.
 
 The fixed `kotlin.clr` intrinsic vocabulary is declared in the CLR stdlib and loaded from its frontend KLIB.
 

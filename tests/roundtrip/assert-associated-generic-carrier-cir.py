@@ -51,8 +51,8 @@ calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
          and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]
 assert len(calls) == 1
 call = calls[0]
-assert call["memberRef"]["declaringType"] == call["ownerType"]
 assert call["memberRef"]["assembly"] == "RoundtripProducer"
+assert call["ownerType"] == {**call["memberRef"]["declaringType"], "assembly": "RoundtripProducer"}
 assert call["memberRef"]["genericArity"] == len(call["typeArgs"]) == 2
 context, element, value = call["calleeParams"]
 assert call["memberRef"]["parameterTypes"] == [

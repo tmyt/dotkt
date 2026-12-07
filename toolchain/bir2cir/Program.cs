@@ -539,6 +539,11 @@ sealed class Pipeline
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds, inlineDispatchHierarchy,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
         }
+        // A published inline body carries the selected iteration protocol,
+        // not a reference to the producer's private native cursor adapter.
+        var projectedIteratorTypes = ProjectedNativeIterator.ApplyAll(captured, refs, collectionInputs.Helpers);
+        inventory.EmittedTypeFqns.UnionWith(projectedIteratorTypes);
+        refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
         ValueTypeOracle isValueFqn = type => refs.IsValueType(type) || sourceIndex.ValueTypes.Contains(type.Name);
         // Expansion is complete module-wide. Consume lexical declarations and
         // companion uses before realizing their final ordered evaluation plans.

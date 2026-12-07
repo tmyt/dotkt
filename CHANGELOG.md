@@ -5,10 +5,19 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Use the selected CLR cursor for structural iteration, even when the receiver exposes a different CLR enumeration interface (#2351).
+- Project Kotlin iteration from the actual CLR protocol, not from same-named library interfaces (#2349).
+- Preserve the selected CLR result type and the declaring type's generic arguments for native storage and method calls (#2348).
+- Keep selected CLR generic signatures unchanged when a referenced Kotlin assembly declares a namesake (#2337).
+- Keep projected CLR interface arguments independent of same-named Kotlin types in other assemblies (#2333).
+- Keep physical CLR type proofs scoped to the selected declaration when another reference defines a same-named type (#2327).
+- Lower nested lambdas using the generic instance owner where their generated methods are declared (#2316).
+- Keep nested lambdas in a generic class's static companion block independent of the class's type arguments (#2315).
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
 - Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).
 - Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).
+- Keep Kotlin suspend result metadata on its declaring method when a referenced DLL has a same-named CLR type (#2280).
 - Validate nullable CLR override positions on their actual inherited slots, regardless of interface order (#2279).
 - Keep CLR MethodImpl bodies, interface slots, and method constraints scoped to their declaring modules (#2306).
 - Class literals for imported CLR generics identify the open CLR declaration in expressions and annotations (#2193).
@@ -24,7 +33,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Consolidate Kotlin-only callable facts into one metadata record without changing the CLR signature or Kotlin import surface (#2223).
 - Keep Kotlin callable identities distinct when independently built DLLs contain same-shaped internal declarations.
 - Read inherited CLR signatures from the selected module even when another DLL has the same type name and method token (#2303).
+- Preserve the selected owner of an inherited implementation when another DLL contains a same-named type (#2304).
 - Preserve the selected callable when inline and default payloads move generated helpers across DLLs (#2288).
+- Preserve generic type arguments used only inside a nested lambda (#2312).
+- Preserve the lexical generic arguments of local functions reached by a lambda (#2314).
+- Keep a nested CLR type's class constraint when projecting a native interface with a star-projected Kotlin argument (#2336).
 - Keep lifted callable IDs distinct when independently built DLLs contain the same source file and lambda names (#2289).
 - Keep a local companion singleton distinct from a same-named companion in a referenced assembly (#2269).
 - Projected generic calls keep the selected CLR method even when overloads differ only by the assembly defining a parameter type (#2256).
@@ -36,9 +49,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve retained Kotlin declaration annotations across DLL imports, including deprecation, opt-in, DSL markers, and annotations used by compiler plugins; emit representable CLR attributes at their actual sites (#2176).
 - CLR types with a declared default indexed property use that property for Kotlin bracket access; other indexed properties retain their named CLR accessors (#2178).
 - Preserve read-only top-level `@ClrField` properties across DLLs (#2184).
+- Retain the selected type and array rank when binding inherited CLR members (#2272).
 - Preserve context function types returned by suspend declarations across DLLs (#2219).
 - Close Kotlin slot types with their declared interface arguments when importing explicit CLR implementations (#2218).
 - Preserve the selected CLR interface MethodImpl when referenced assemblies contain interfaces with the same name (#2274).
+- Preserve a default interface implementation imported through an intermediate generic interface without emitting competing CLR slot bodies (#2309).
 
 ## 0.9.37 (2026-12-02)
 

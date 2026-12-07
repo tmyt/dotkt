@@ -206,7 +206,7 @@ static partial class FBoundStarProjectionErasure
             && projection.Rewrite(construction) == View("Construction"),
             "physical nullable frame confused ordinary witnesses and storage companions");
         var lateType = new TypeNode.Fqn("LatePhysical", new TypeNode[] { variable });
-        Need(projection.Rewrite(lateType) == lateType && !projection.TryExistentialCarrier("LatePhysical", out _),
+        Need(projection.Rewrite(lateType) == lateType && !projection.TryExistentialCarrier(lateType, out _),
             "late local physical definition consulted foreign carrier metadata");
         var variant = new TypeNode.Fqn("Variant", new TypeNode[] { variable });
         var variants = construction with { Args = Enumerable.Repeat<TypeNode>(variant, 4).ToArray() };

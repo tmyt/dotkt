@@ -11,13 +11,15 @@ static partial class DeclarationIdentityBinding
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         var metadata = new ReferenceDotKtMetadata();
+        var producer = new DeclaringReference("ProducerLibrary", "PhysicalProducer", Guid.Empty);
+        var namesake = producer with { AssemblyName = "OtherProducerLibrary" };
         metadata.MemberBindings.Add(new MemberBinding("Producer", "physicalRead", 1, null, false, true,
             ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "ordinary", DeclarationSourceName: "read",
-            DeclarationPhysicalOwner: "PhysicalProducer"));
+            DeclarationPhysicalOwner: "PhysicalProducer") { DeclaringReference = producer });
         metadata.MemberBindings.Add(new MemberBinding("Producer", "intrinsic", 1, "System.Math.Abs", false, true,
             ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "intrinsic"));
         metadata.MemberBindings.Add(new MemberBinding("Producer", "physicalFactory", 1, null, false, true,
-            ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "factory", ArrayFactoryKind: "vararg"));
+            ParamTypeNodes: new TypeNode[] { integer }, DeclarationId: "factory", ArrayFactoryKind: "vararg") { DeclaringReference = namesake });
         metadata.MemberBindings.Add(new MemberBinding("kotlin.Array", "physicalMember", 0, null, false, false,
             ParamTypeNodes: Array.Empty<TypeNode>(), DeclarationId: "alias"));
         var refs = ReferenceMetadataIndex.DefaultDemandTestIndex(metadata);
@@ -44,7 +46,8 @@ static partial class DeclarationIdentityBinding
         BindReferenced(root, refs, new HashSet<string>(), deferUnknown: true);
         Require(ReferenceEquals(root.Methods.Value, methods) && ReferenceEquals(method.Body.Value, body)
             && ReferenceEquals(statements[0].Expr.Value, outer) && outer.Method.Value == "physicalRead"
-            && outer.Owner.Value == new TypeNode.Fqn("PhysicalProducer") && outer.CalleeOwner.Value == outer.Owner.Value
+            && outer.Owner.Value == new TypeNode.Fqn("PhysicalProducer") { KotlinAssembly = "ProducerLibrary" }
+            && outer.CalleeOwner.Value == outer.Owner.Value
             && !outer.Prop.IsPresent && outer.DeclarationId.Value == "ordinary", "owning postorder/physical association/early ID retention changed");
         Require(outer.Args.Value[0] is BirClrStaticDelegate target && target.Method.Value == "Abs"
             && target.ClrType.Value == new TypeNode.Fqn("System.Math")
@@ -73,7 +76,8 @@ static partial class DeclarationIdentityBinding
         var lateRoot = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = late } } } } };
         BindReferenced(lateRoot, refs, new HashSet<string>());
-        Require(late.Method.Value == "physicalFactory" && !late.DeclarationReferencedFactory.IsPresent && !late.DeclarationId.IsPresent,
+        Require(late.Method.Value == "physicalFactory" && !late.DeclarationReferencedFactory.IsPresent && !late.DeclarationId.IsPresent
+            && late.Owner.Value == new TypeNode.Fqn("PhysicalProducer") { KotlinAssembly = "OtherProducerLibrary" },
             "declined factory was re-marked or late physical binding kept the consumed identity");
         var preserve = new BirCallStatic { Method = "read", DeclarationId = "ordinary" };
         var preservedRoot = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {

@@ -1,6 +1,24 @@
 package ScopeCase
 
+private interface NativeParcel<T> { fun mark(value: T): Int }
+interface KotlinPeer<A>
+
+interface ScopeSelector<T> {
+    fun <R : T> select(value: R): R
+}
+
+private class TextSelector : ScopeSelector<CharSequence> {
+    override fun <R : CharSequence> select(value: R): R = value
+}
+
+fun scopeSelection(): ScopeSelector<CharSequence> = TextSelector()
+fun eraseSelection(value: ScopeSelector<*>): Any = value
+
 class Payload(val value: Int)
+
+sealed class Choice
+class FirstChoice : Choice()
+class SecondChoice : Choice()
 
 fun readPayload(value: Payload = Payload(41)): Int = value.value
 
@@ -9,6 +27,7 @@ fun increment(value: String): Int = value.length
 
 open class Authored<T>(val value: T) {
     open fun read(): T = value
+    inline fun <R> use(block: (T) -> R): R = block(value)
 }
 
 fun authored(): Authored<String> = Authored("library")

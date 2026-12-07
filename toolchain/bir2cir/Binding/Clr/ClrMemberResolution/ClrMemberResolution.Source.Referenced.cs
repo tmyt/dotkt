@@ -137,8 +137,7 @@ static partial class ClrMemberResolution
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
-                if (plan.StampReturn) call.ResolvedMemberReturn = plan.Declaration.ReturnType == typeof(void)
-                    ? new TypeNode.Fqn("void") : ClrDeclarationMatching.MemberSigOf(bindingReferences, plan.Declaration.ReturnType);
+                if (plan.StampReturn) call.ResolvedMemberReturn = SignatureValueTypes.Of(plan.Reference.ReturnType);
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirNewDelegate call:

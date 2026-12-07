@@ -159,7 +159,8 @@ internal sealed partial class AssemblyScanner
                 annotationType.GetMethods().Count(method =>
                     _md.StringComparer.Equals(_md.GetMethodDefinition(method).Name, ".ctor")) != 1) continue;
             if (NativeAnnotationSlots(_md, ctor.Signature) is { } slots &&
-                ReadNativeAnnotation(attribute, _md, ctor, classifier, slots) is { } annotation)
+                ReadNativeAnnotation(attribute, _md, ctor,
+                    classifier with { DeclaringAssembly = SignatureDecoderSeeds.ClassifierAssembly(_md) }, slots) is { } annotation)
                 yield return annotation;
         }
 
@@ -283,9 +284,11 @@ internal sealed partial class AssemblyScanner
         }
         if (!type.IsSimple) return null;
         SourceClassifier? classifier = null;
+        string? authority;
         if (assembly == null || _md.IsAssembly &&
             MatchesLocalTypeTokenAssembly(assembly, _md.GetAssemblyDefinition().GetAssemblyName()))
         {
+            authority = SignatureDecoderSeeds.ClassifierAssembly(_md);
             if (LocalAnnotationType(_md, type) is { IsNil: false } local)
                 classifier = NativeAnnotationClassifier(local) ?? LinkedNativeAnnotationClassifier(_md, _attrs, local);
         }
@@ -293,16 +296,20 @@ internal sealed partial class AssemblyScanner
         {
             // The serialized Type identifies its defining assembly even when
             // that assembly is not the module containing the CustomAttribute.
+            authority = assembly.Name;
             if (_publicTypeCatalog.ResolveScopedDefinition(assembly.Name, type.FullName) is { } external &&
                 MatchesSelectedTypeTokenAssembly(assembly, external.Reader.GetAssemblyDefinition().GetAssemblyName()))
+            {
+                authority = SignatureDecoderSeeds.ClassifierAssembly(external.Reader);
                 classifier = LinkedNativeAnnotationClassifier(external.Reader,
                     SignatureDecoderSeeds.Attributes(external.Reader), external.Handle);
+            }
             if (classifier == null) return (NativeAnnotationValues.IsPrimitiveAssembly(assembly.Name)
                 ? NativeAnnotationValues.PrimitiveClassToken(type.FullName, dimensions) : null)
-                ?? NativeAnnotationValues.NominalClassToken(type, dimensions);
+                ?? NativeAnnotationValues.NominalClassToken(type, dimensions, authority);
         }
         return classifier != null && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
-            ? new(false, classifier, dimensions) : null;
+            ? new(false, classifier with { DeclaringAssembly = authority }, dimensions) : null;
     }
 
     private static TypeDefinitionHandle LocalAnnotationType(MetadataReader reader, TypeName type) =>
@@ -355,7 +362,8 @@ internal sealed partial class AssemblyScanner
         if (NativeAnnotationClassifier(handle) is { } classifier &&
             IsSystemType(_md.GetTypeDefinition(handle).BaseType, "System", "Enum") &&
             _attrs.ReadBasicEnum(handle) is { } @enum)
-            return new(classifier, NativeAnnotationValues.EnumStorage(@enum.Underlying),
+            return new(classifier with { DeclaringAssembly = SignatureDecoderSeeds.ClassifierAssembly(_md) },
+                NativeAnnotationValues.EnumStorage(@enum.Underlying),
                 @enum.Entries.ToDictionary(entry => entry.PhysicalValue, entry => entry.Name, StringComparer.Ordinal));
         return null;
     }

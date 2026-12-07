@@ -1398,6 +1398,10 @@ class V:
                         self.err(f, p, f"{key} are a BIR root declaration fact and must be consumed before CIR")
                     validate_source_declarations(key, val, p, lambda where, message: self.err(f, where, message))
                     continue
+                if key == "declarationAssembly":
+                    if path != "" or not f.endswith(".bir.json") or not isinstance(val, str) or not val:
+                        self.err(f, p, "declarationAssembly must be a nonempty BIR root assembly authority")
+                    continue
                 if key in ("annotationBackingGetter", "annotationBackingRole"):
                     getter = o.get("annotationBackingGetter")
                     site = o.get("annotationBackingRole")

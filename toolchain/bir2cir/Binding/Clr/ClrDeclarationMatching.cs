@@ -660,7 +660,7 @@ static class ClrDeclarationMatching
     // BirTypeLowering's — POSITION-DEPENDENT, so it cannot be applied by walking the signature with one alias
     // step. Doing that produced `IReadOnlyList<IReadOnlyList<T>>`: a member neither twin declares.
     internal static TypeNode RefTypeOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t,
-        bool scoped = false) => PhysicalTypeOf(references, localTypes, t, null, typeArg: false, scoped);
+        bool scoped = false) => PhysicalTypeOf(references, localTypes, t, null, scoped);
 
     /// <summary>
     /// A reflected type, spelled as the target declares it. `ownerArgs`, when given, substitutes the declaring
@@ -671,33 +671,41 @@ static class ClrDeclarationMatching
     /// are one function now because being two is what let one be fixed and the other not.
     /// </remarks>
     internal static TypeNode PhysicalTypeOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t,
-        TypeNode[] ownerArgs, bool typeArg, bool scoped = false)
+        TypeNode[] ownerArgs, bool scoped = false)
     {
-        if (t.IsGenericParameter)
-            return ownerArgs != null && t.GenericParameterPosition < ownerArgs.Length
-                ? ownerArgs[t.GenericParameterPosition]
-                : new TypeNode.Tv(t.DeclaringMethod != null ? "method" : "type", t.GenericParameterPosition);
-        // An element, a pointee and a byref target are VALUE positions — `typeArg: false` — exactly as
-        // BirTypeLowering lowers them. The collapse below applies to storage slots, not to what a slot holds.
-        if (t.IsByRef) return new TypeNode.ByRef(PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
-        if (t.IsPointer) return new TypeNode.Ptr(PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
-        if (t.IsArray) return ArrayOf(t, PhysicalTypeOf(references, localTypes, t.GetElementType(), ownerArgs, typeArg: false, scoped));
-        var def = t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t;
-        var kotlinName = AliasKey(def);
-        TypeNode[] loweredArgs = null;
-        if (t.IsGenericType && !t.IsGenericTypeDefinition)
+        return Read(t);
+
+        TypeNode Read(Type type)
         {
-            var argsAreSlots = !ArgumentsAreMethodSlots(t);
-            loweredArgs = t.GetGenericArguments()
-                .Select(a => PhysicalTypeOf(references, localTypes, a, ownerArgs, typeArg: argsAreSlots, scoped)).ToArray();
+            if (type.IsGenericParameter)
+                return type.DeclaringMethod == null && ownerArgs != null && type.GenericParameterPosition < ownerArgs.Length
+                    ? ownerArgs[type.GenericParameterPosition]
+                    : new TypeNode.Tv(type.DeclaringMethod != null ? "method" : "type", type.GenericParameterPosition);
+            if (type.IsByRef) return new TypeNode.ByRef(Read(type.GetElementType()));
+            if (type.IsPointer) return new TypeNode.Ptr(Read(type.GetElementType()));
+            if (type.IsArray) return ArrayOf(type, Read(type.GetElementType()));
+            var def = SafeDef(type);
+            var assembly = def.Assembly.GetName().Name;
+            var semanticTwin = ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly
+                && ReferenceMetadataReader.IsDotKtEmittedAssembly(def.Assembly) && ReferenceMetadataReader.OwnsKotlinAbi(def);
+            var arguments = type.IsGenericType && !type.IsGenericTypeDefinition
+                ? type.GetGenericArguments().Select(Read).ToArray() : null;
+            // Use the origin of each selected TypeDef, not of its containing
+            // application. A native generic head can contain a semantic
+            // reference-twin argument; an ordinary shipped argument is physical.
+            if (!semanticTwin)
+                return new TypeNode.Fqn(PhysicalTypeName(def), arguments) {
+                    Assembly = scoped ? LinkScope(references, def) : null,
+                };
+            // Only a semantic declaration in a separate reference twin can
+            // acquire a CLR alias. Do not look up a replacement nominal name
+            // from the unrelated definitions indexed for Kotlin-source use.
+            var kotlinName = AliasKey(def);
+            var head = BirTypeLowering.PhysicalHead(kotlinName,
+                references.Aliases.GetValueOrDefault(kotlinName), arguments,
+                references.NullableTypeFrames, localTypes: localTypes);
+            return MetadataSpelling(references, head, def, kotlinName, scoped);
         }
-        // ONE implementation of "which CLR type does this Kotlin type become", shared with the pass that lowered
-        // the declaration being named. Reproducing it here instead reproduced part of it: the arg-position
-        // collapse but not the generic-classifier erasure, and not the contravariant `Comparable<Any?>` collapse.
-        var head = BirTypeLowering.PhysicalHead(kotlinName,
-            references.Aliases.TryGetValue(kotlinName, out var bcl) ? bcl : null, loweredArgs,
-            references.NullableTypeFrames, references.PhysicalTypeNames, localTypes);
-        return MetadataSpelling(references, head, def, kotlinName, scoped);
     }
 
     // The vector and the general array are different types even at rank 1 — `T[]` and `T[*]` — and reflection

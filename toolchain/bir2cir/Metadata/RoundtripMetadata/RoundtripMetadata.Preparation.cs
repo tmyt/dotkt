@@ -47,7 +47,8 @@ static partial class RoundtripMetadata
             {
                 method.RoundtripMetadataPending = true;
                 var identity = new BirRoundtripDeclarationIdentity {
-                    DeclarationId = method.DeclarationId,
+                    DeclarationId = method.DeclarationId.IsPresent ? method.DeclarationId
+                        : method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId ?? default,
                     DeclarationSourceName = method.DeclarationSourceName,
                     DeclarationSignatureAllocation = method.DeclarationSignatureAllocation,
                     DeclarationSemanticSignature = method.DeclarationSemanticSignature,

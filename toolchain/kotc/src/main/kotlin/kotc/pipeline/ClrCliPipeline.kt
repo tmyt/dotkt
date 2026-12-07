@@ -85,6 +85,7 @@ object ClrMetadataConfigurationUpdater : ConfigurationUpdater<K2MetadataCompiler
 			configuration.addJvmClasspathRoots(cp.split(File.pathSeparatorChar).map(::File))
 		}
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
+		configuration.put(compilerStdlibKlibKey, arguments.stdlibCompilation)
 		if (!arguments.stdlibCompilation) {
 			// Build-owned scalar, independent of the caller's Kotlin module
 			// name and lossless for names with plugin-option separators.
@@ -101,6 +102,7 @@ object ClrMetadataConfigurationUpdater : ConfigurationUpdater<K2MetadataCompiler
 		configuration.putIfNotNull(K2MetadataConfigurationKeys.FRIEND_PATHS, arguments.friendPaths?.toList())
 		configuration.putIfNotNull(K2MetadataConfigurationKeys.REFINES_PATHS, arguments.refinesPaths?.toList())
 		configuration.installClrDiagnosticsPolicy()
+		configuration.clrFirClassifierIds().installDiagnosticNames(configuration)
 		arguments.destination?.let {
 			configuration.put(CLIConfigurationKeys.METADATA_DESTINATION_DIRECTORY, File(it))
 		} ?: configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(

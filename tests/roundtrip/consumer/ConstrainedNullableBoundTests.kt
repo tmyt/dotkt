@@ -59,6 +59,13 @@ import roundtrip.constrainedbound.ScopedBoundOwner
 import roundtrip.constrainedbound.VisibleBoundBase
 import System.Collections.Generic.List as ClrList
 import GenericValueInterop.IProjectedMark
+import GenericValueInterop.INestedMarkedRecord
+import GenericValueInterop.INestedMarkedSlot
+import GenericValueInterop.IPrimaryMarkedSlot
+import GenericValueInterop.IMaterialMarkedSlot
+import GenericValueInterop.IMarkedTag
+import GenericValueInterop.NativeConstraintBox
+import GenericValueInterop.NativeDependentBox
 import GenericValueInterop.IMarkedRecord
 import GenericValueInterop.IMarkedRecordTag
 import GenericValueInterop.IRichProjectedMark
@@ -274,9 +281,25 @@ class ConstrainedNullableBoundTests {
         override fun Write(item: A) { this.item = item }
     }
     private class NativeTag<A> : IMarkedRecordTag<A> where A : MemoryStream, A : IProjectedMark
+    private class NestedNativeRecord<A> : INestedMarkedRecord<A, NativeConstraintBox<A>>
+        where A : MemoryStream, A : IProjectedMark {
+        override fun Roundtrip(value: NativeConstraintBox<A>): NativeConstraintBox<A> = value
+    }
+    private class LocalNativeBox<C : MemoryStream>
+    private class NestedNativeSlot<A, B : A>(private val item: B) :
+        INestedMarkedSlot<A, A, NativeDependentBox<MemoryStream, A, A>>, IPrimaryMarkedSlot<A>,
+        IMaterialMarkedSlot<A>, IMarkedTag<LocalNativeBox<A>> where A : MemoryStream, A : IProjectedMark {
+        override fun <X : A> Echo(value: A, marker: X): A {
+            check(value === item && value === marker)
+            return value
+        }
+        override fun Shared(value: A): A = value
+    }
     private class IndependentNativeTag<A,B> : IMarkedRecordTag<A>
         where A : MemoryStream, A : IProjectedMark, B : MemoryStream, B : IProjectedMark
     private class TagFactory<A> where A : MemoryStream, A : IProjectedMark {
+        fun nestedRecord() = NestedNativeRecord<A>()
+        fun nestedSlot(value: A) = NestedNativeSlot<A, A>(value)
         fun tag() = NativeTag<A>()
     }
     private class PartialStream<X,Y> : SharedNativeStream<X>()
@@ -610,6 +633,8 @@ class ConstrainedNullableBoundTests {
         check(NativeBoxApi.ReplaceRecord<MarkedStream<*>>(record, second) === second && record.item === second)
         check(NativeBoxApi.HasRecordTag<MarkedStream<*>>(NativeTag<MarkedStream<*>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<*>>(TagFactory<MarkedStream<*>>().tag()))
+        check(NativeBoxApi.DispatchNestedRecord<MarkedStream<*>>(TagFactory<MarkedStream<*>>().nestedRecord()))
+        check(NativeBoxApi.DispatchNestedSlot<MarkedStream<*>>(TagFactory<MarkedStream<*>>().nestedSlot(first), first, first))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(NativeTag<MarkedStream<Long>>()))
         check(NativeBoxApi.HasRecordTag<PartialStream<String,*>>(NativeTag<PartialStream<String,*>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(IndependentNativeTag<MarkedStream<Long>,MarkedStream<*>>()))

@@ -31,8 +31,10 @@ static partial class UnsafeAccessorLowering
         // A delegate-storage read can name an open owner while its actual
         // receiver supplies the constructed declaring frame.
         if (owner.Args is not { Length: > 0 } && edge.Receiver is BirGraphNode receiver
-            && BirNodeType.Of(receiver) is TypeNode.Fqn constructed && constructed.Name == owner.Name && constructed.Args is { Length: > 0 })
-            owner = constructed;
+            && BirNodeType.Of(receiver) is TypeNode.Fqn constructed && constructed.Args is { Length: > 0 }
+            && (context.References?.SameNominalTypeDefinition(owner, constructed)
+                ?? (owner.Name == constructed.Name && owner.DeclarationAssembly == constructed.DeclarationAssembly)))
+            owner = owner with { Args = constructed.Args };
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return node;
         BirFieldDeclaration target = null;
@@ -53,8 +55,7 @@ static partial class UnsafeAccessorLowering
                 out BirTypeParameter[] referencedParameters, out isPublic);
             if (selected != null)
             {
-                owner = selected.DeclaringType as TypeNode.Fqn
-                    ?? throw new InvalidOperationException("UnsafeAccessor field has no exact declaring owner");
+                owner = ClrMemberResolution.ExactDeclaringOwner(selected);
                 frontendType = selected.ReturnType;
                 // The selected field remains authoritative; custom modifiers
                 // do not become the accessor's Kotlin-visible value type.
