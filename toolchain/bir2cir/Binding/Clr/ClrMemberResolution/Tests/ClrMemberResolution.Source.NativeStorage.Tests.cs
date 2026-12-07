@@ -61,7 +61,8 @@ static partial class ClrMemberResolution
             var fieldValue = new BirLocal { Name = "value", Sty = integer };
             var fieldWrite = new BirFieldSetExpression { OwnerType = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
             var statementWrite = new BirSetField { OwnerType = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
-            foreach (var node in new BirGraphValue[] { directProperty, field, fieldWrite, statementWrite }) Resolve(node);
+            var directPropertySet = new BirPropertySet { Type = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
+            foreach (var node in new BirGraphValue[] { directProperty, directPropertySet, field, fieldWrite, statementWrite }) Resolve(node);
             Need(directProperty.Member.Value == "field" && directProperty.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
                 && field.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.Field && !field.Member.IsPresent
                 && field.ResolvedMemberReturn.Value is TypeNode.Tv { Scope: "type", I: 0 }
@@ -69,11 +70,29 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(fieldWrite.Value.Value, fieldValue) && ReferenceEquals(statementWrite.Value.Value, fieldValue)
                 && ReferenceEquals(field.Recv.Value, tupleReceiver), "field spelling, open declaration slots or actual operands changed");
 
+            var getReference = directProperty.MemberRef.Value;
+            var setReference = directPropertySet.MemberRef.Value;
+            directProperty.Name = directPropertySet.Name = "Item2";
+            Resolve(directProperty);
+            Resolve(directPropertySet);
+            Need(ReferenceEquals(directProperty.MemberRef.Value, getReference)
+                && ReferenceEquals(directPropertySet.MemberRef.Value, setReference)
+                && directProperty.Member.Value == "field" && directPropertySet.Member.Value == "field"
+                && ReferenceEquals(directPropertySet.Value.Value, fieldValue),
+                "a surviving descriptor replaced the exact field of a bound CLR property");
+
             var accessorField = new BirFieldGet { OwnerType = listClass, Name = "Count", Recv = receiver };
             Resolve(accessorField);
             Need(accessorField.Member.Value == "accessor" && accessorField.Accessor.Value == "get_Count"
                 && accessorField.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.PropertyAccessor,
                 "external backing storage bypassed its actual accessor");
+            var accessorReference = accessorField.MemberRef.Value;
+            var accessorOwner = accessorField.OwnerType.Value;
+            accessorField.Name = "Capacity";
+            Resolve(accessorField);
+            Need(ReferenceEquals(accessorField.MemberRef.Value, accessorReference)
+                && accessorField.Accessor.Value == "get_Count" && accessorField.OwnerType.Value == accessorOwner,
+                "a bound backing-storage accessor re-entered the name selector");
             var exactField = field.MemberRef.Value;
             var exact = new BirFieldSetExpression { OwnerType = Type("NotAReferenceType"), Name = "not-looked-up",
                 MemberRef = exactField, Value = fieldValue, ResolvedMemberReturn = OptionalField<TypeNode>.Null };

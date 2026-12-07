@@ -84,18 +84,9 @@ internal interface StarProjectionParameter {
 
 @kotlin.clr.ClrTypeAlias("System.Reflection.FieldInfo")
 @PublishedApi
-internal interface StarProjectionField {
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Name")
-    val name: String
-
+internal interface StarProjectionField : StarProjectionMember {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "DeclaringType")
     val declaringType: StarProjectionType?
-
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "MetadataToken")
-    val metadataToken: Int
-
-    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Module")
-    val module: StarProjectionModule
 
     @kotlin.clr.ClrIntrinsic("GetValue")
     fun getValue(receiver: Any?): Any?
@@ -178,9 +169,6 @@ internal interface StarProjectionType {
 
     @kotlin.clr.ClrIntrinsic("GetConstructors")
     fun getConstructors(flags: StarProjectionBindingFlags): Array<StarProjectionConstructor>
-
-    @kotlin.clr.ClrIntrinsic("GetFields")
-    fun getFields(): Array<StarProjectionField>
 
     @kotlin.clr.ClrIntrinsic("GetInterfaces")
     fun getInterfaces(): Array<StarProjectionType>
@@ -882,67 +870,30 @@ private fun starProjectionBindConstructionSlots(
 @PublishedApi
 internal fun starProjectionGetField(
     receiver: Any,
-    openGenericType: StarProjectionType,
+    definition: StarProjectionField,
     closedViewHint: StarProjectionType?,
-    metadataToken: Int,
-    memberName: String,
-): Any? {
-    val closedOwner = starProjectionClosedView(receiver.starProjectionRuntimeType(), openGenericType, closedViewHint)
-        ?: throw ClassCastException("Value is not an instance of " + openGenericType.fullName)
-    val openField = starProjectionOpenField(openGenericType, metadataToken, memberName)
-    for (candidate in closedOwner.getFields()) {
-        if (candidate.metadataToken == openField.metadataToken && candidate.module == openField.module)
-            return candidate.getValue(receiver)
-    }
-    throw IllegalStateException("Missing star-projection field " + openGenericType.fullName + " token " + metadataToken)
-}
+): Any? = starProjectionCloseField(receiver, definition, closedViewHint).getValue(receiver)
 
 @PublishedApi
 internal fun starProjectionSetField(
     receiver: Any,
-    openGenericType: StarProjectionType,
+    definition: StarProjectionField,
     closedViewHint: StarProjectionType?,
-    metadataToken: Int,
-    memberName: String,
     value: Any?,
 ) {
-    val closedOwner = starProjectionClosedView(receiver.starProjectionRuntimeType(), openGenericType, closedViewHint)
-        ?: throw ClassCastException("Value is not an instance of " + openGenericType.fullName)
-    val openField = starProjectionOpenField(openGenericType, metadataToken, memberName)
-    for (candidate in closedOwner.getFields()) {
-        if (candidate.metadataToken == openField.metadataToken && candidate.module == openField.module) {
-            candidate.setValue(receiver, value)
-            return
-        }
-    }
-    throw IllegalStateException("Missing star-projection field " + openGenericType.fullName + " token " + metadataToken)
+    starProjectionCloseField(receiver, definition, closedViewHint).setValue(receiver, value)
 }
 
-private fun starProjectionOpenField(
-    openGenericType: StarProjectionType,
-    metadataToken: Int,
-    memberName: String,
+private fun starProjectionCloseField(
+    receiver: Any,
+    definition: StarProjectionField,
+    closedViewHint: StarProjectionType?,
 ): StarProjectionField {
-    var nameMatch: StarProjectionField? = null
-    for (candidate in openGenericType.getFields()) {
-        if (!starProjectionDeclaresOn(candidate.declaringType, openGenericType) || candidate.name != memberName)
-            continue
-        if (candidate.metadataToken == metadataToken && candidate.module == openGenericType.module) return candidate
-        if (nameMatch != null) throw IllegalStateException(
-            "Ambiguous star-projection field " + openGenericType.fullName + "." + memberName
-        )
-        nameMatch = candidate
-    }
-    return nameMatch ?: throw IllegalStateException(
-        "Missing star-projection field " + openGenericType.fullName + " token " + metadataToken
-    )
+    val openOwner = definition.declaringType ?: throw IllegalStateException("Field has no declaring type")
+    val closedOwner = starProjectionClosedView(receiver.starProjectionRuntimeType(), openOwner, closedViewHint)
+        ?: throw ClassCastException("Value is not an instance of " + openOwner.fullName)
+    return closedOwner.closeMember(definition) as StarProjectionField
 }
-
-private fun starProjectionDeclaresOn(
-    declaringType: StarProjectionType?,
-    openGenericType: StarProjectionType,
-): Boolean = declaringType != null && (declaringType == openGenericType
-    || declaringType.isGenericType && declaringType.getGenericTypeDefinition() == openGenericType)
 
 private fun starProjectionClosedView(
     runtimeType: StarProjectionType,

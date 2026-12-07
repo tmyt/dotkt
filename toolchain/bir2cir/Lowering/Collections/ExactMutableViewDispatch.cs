@@ -18,7 +18,7 @@ static partial class ExactMutableViewDispatch
         family = (KotlinTypeWitness.Flags(owner) & ~1) switch { 4 => 5, 8 => 6, 12 => 4, _ => -1 };
         view = null;
         if (family < 0 || owner.Args == null || AliasVarianceRepresentation.HasSourceVariance(owner, refs)) return false;
-        var args = refs.NullableTypeFrames.GetValueOrDefault(owner.Name)?.OrdinaryArguments(owner.Args) ?? owner.Args;
+        var args = refs.OwnerRepresentationFrame(owner)?.OrdinaryArguments(owner.Args) ?? owner.Args;
         if (args.Length != 1 || HasProjection(args[0])) return false;
         view = new TypeNode.Fqn(family switch {
             4 => "System.Collections.Generic.ISet`1",
@@ -32,13 +32,8 @@ static partial class ExactMutableViewDispatch
     }
 
     internal static TypeNode.Fqn CloseDeclaring(TypeNode.Fqn declaring, TypeNode[] args) =>
-        new(declaring.Name, declaring.Args == null ? args : declaring.Args.Select(type => Close(type, args)).ToArray());
-
-    static TypeNode Close(TypeNode type, TypeNode[] args) => type switch {
-        TypeNode.Tv { Scope: "type" } variable => args[variable.I],
-        TypeNode.Fqn { Args: { } nested } named => new TypeNode.Fqn(named.Name, nested.Select(arg => Close(arg, args)).ToArray()),
-        _ => type,
-    };
+        declaring.Args == null ? declaring with { Args = args }
+            : (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(declaring, args);
 
     static bool IsInvariant(TypeNode.Fqn view, ReferenceMetadataIndex refs) =>
         view.Args is { Length: 1 } args && !HasProjection(args[0])

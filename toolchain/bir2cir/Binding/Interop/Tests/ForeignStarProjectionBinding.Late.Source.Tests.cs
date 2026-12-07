@@ -3,6 +3,10 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using DotKt.Toolchain;
 
 static partial class ForeignStarProjectionBinding
 {
@@ -35,6 +39,38 @@ static partial class ForeignStarProjectionBinding
         }
         RequireRuntimeFallback();
         var ingredients = new HashSet<BirClosureDefinition>(ReferenceEqualityComparer.Instance);
+        var listProjection = new TypeNode.Fqn("System.Collections.Generic.List`1", [new TypeNode.Star()]);
+        var enumerator = typeof(IEnumerable<>).GetMethod("GetEnumerator")!;
+        using (var metadata = new PEReader(File.OpenRead(enumerator.Module.FullyQualifiedName)))
+        {
+            // List<T> declares a public GetEnumerator of its own. The
+            // selected interface slot has the same argument descriptor.
+            var key = RawSignatureTypeProvider<object>.MethodKey(metadata.GetMetadataReader(),
+                (MethodDefinitionHandle)MetadataTokens.Handle(enumerator.MetadataToken));
+            var interfaceOwner = new TypeNode.Fqn(enumerator.DeclaringType!.FullName!, [String]);
+            var openType = refs.ResolveForeignProjectionType(interfaceOwner);
+            var declaration = openType.GetMethod(enumerator.Name)!;
+            var exactReference = ClrMemberReferences.MemberRefOf(refs, null, declaration, MemberRefNode.Kinds.Method,
+                openType, interfaceOwner.Args, exactSignature: true);
+            var expected = RuntimeMethodDefinitions.SelectExternal(exactReference, refs).MemberRef.Value;
+            var call = new BirNativeInstance { Type = listProjection, Method = enumerator.Name,
+                Recv = new BirLocal { Name = "projected", Sty = listProjection }, Args = Array.Empty<IBirExpression>(),
+                Sig = Array.Empty<TypeNode>(), Ret = AnyN };
+            foreach (var selectedCall in new[] { call with { NativeMethodKey = key },
+                call with { MemberRef = BirMemberReference.FromPhysical(exactReference) } })
+            {
+                var projected = (BirGraphValue)RewriteSourceCall(selectedCall, refs, ingredients);
+                var definitions = new List<BirMethodDefinition>();
+                projected.Visit(node => { if (node is BirMethodDefinition definition) definitions.Add(definition); });
+                var member = definitions.Single().MemberRef.Value;
+                Need(member.Equals(expected),
+                    "star dispatch replaced the selected interface MethodDef with " + member.DeclaringType);
+            }
+        }
+        using (var trusted = ReferenceMetadataIndex.ReferencedSourceTestIndex(out var propertyId))
+            Need(SelectForeignMember(projectedList, "element", "get", "callInstance", 0, new[] { Int }, trusted,
+                    declarationId: propertyId) is ForeignMethod { Method.Name: "get_Item" },
+                "a star-projected call did not use its selected Kotlin declaration ID");
         var delegateValue = new BirLocal { Name = "foreignDelegate" };
         var adapter = SourceDelegateAdapter(delegateValue,
             new TypeNode.Fn(false, String, new TypeNode[] { new TypeNode.Tv("method", 0) }), ingredients);
@@ -130,8 +166,28 @@ static partial class ForeignStarProjectionBinding
                 return path;
             }
             const string payload = "Shared.Payload", left = "HelperLeft", right = "HelperRight", helpers = "ProjectedHelpers";
-            var first = Save(left, module => module.DefineType(payload, TypeAttributes.Public).CreateType());
-            var second = Save(right, module => module.DefineType(payload, TypeAttributes.Public).CreateType());
+            const string viewName = "Shared.IView`1", nestedName = "Shared.Nested`1", receiverName = "Shared.Receiver`1";
+            (string Path, Type View, Type Nested) Shapes(string name)
+            {
+                Type view = null, nested = null;
+                var file = Save(name, module => {
+                    module.DefineType(payload, TypeAttributes.Public).CreateType();
+                    var owner = module.DefineType(viewName, TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                    owner.DefineGenericParameters("T");
+                    owner.DefineMethod("Read", MethodAttributes.Public | MethodAttributes.Abstract | MethodAttributes.Virtual,
+                        typeof(object), System.Type.EmptyTypes);
+                    view = owner.CreateType();
+                    var argument = module.DefineType(nestedName, TypeAttributes.Public);
+                    argument.DefineGenericParameters("T");
+                    argument.DefineField("Value", typeof(int), FieldAttributes.Public);
+                    nested = argument.CreateType();
+                });
+                return (file, view, nested);
+            }
+            var a = Shapes(left);
+            var b = Shapes(right);
+            var first = a.Path;
+            var second = b.Path;
             using var scope = new MetadataLoadContext(new PathAssemblyResolver([core.Location, first, second]), core.GetName().Name);
             var helperPath = Save(helpers, module => {
                 var declaring = module.DefineType(helpers, TypeAttributes.Public);
@@ -146,6 +202,20 @@ static partial class ForeignStarProjectionBinding
                     il.Emit(OpCodes.Ret);
                 }
                 declaring.CreateType();
+                var receiver = module.DefineType(receiverName, TypeAttributes.Public | TypeAttributes.Abstract);
+                var element = receiver.DefineGenericParameters("T")[0];
+                receiver.SetParent(b.Nested.MakeGenericType(element));
+                receiver.AddInterfaceImplementation(b.View.MakeGenericType(b.Nested.MakeGenericType(element)));
+                var value = receiver.DefineProperty("Value", PropertyAttributes.None, typeof(int), System.Type.EmptyTypes);
+                const MethodAttributes accessor = MethodAttributes.Public | MethodAttributes.SpecialName | MethodAttributes.HideBySig;
+                var get = receiver.DefineMethod("get_Value", accessor, typeof(int), System.Type.EmptyTypes);
+                get.GetILGenerator().Emit(OpCodes.Ldc_I4_0);
+                get.GetILGenerator().Emit(OpCodes.Ret);
+                value.SetGetMethod(get);
+                var set = receiver.DefineMethod("set_Value", accessor, typeof(void), [typeof(int)]);
+                set.GetILGenerator().Emit(OpCodes.Ret);
+                value.SetSetMethod(set);
+                receiver.CreateType();
             });
             using var refs = ReferenceMetadataIndex.Build([core.Location, first, second, helperPath]);
             BirCallStatic Call(TypeNode argument) => new() {
@@ -166,6 +236,41 @@ static partial class ForeignStarProjectionBinding
             try { RewriteSourceStaticHelper(Call(new TypeNode.Fqn(payload)), refs); }
             catch (InvalidOperationException) { rejected = true; }
             need(rejected, "an unscoped same-name parameter selected a projected helper");
+            var receiverOwner = new TypeNode.Fqn(receiverName, [new TypeNode.Star()]) { Assembly = helpers };
+            const string receiverLocal = "scopedProjectedReceiver";
+            _closedViewHints[receiverLocal] = receiverOwner with { Args = [String] };
+            var inherited = SelectForeignMember(receiverOwner, "Read", null, "clrInstance", 0, [], refs);
+            var hint = ClosedViewHintType(receiverLocal, receiverOwner, inherited.DeclaringView, refs);
+            need(hint is TypeNode.Fqn {
+                    Assembly: right, Args: [TypeNode.Fqn { Assembly: right, Args: [var preferred] }],
+                } && preferred == String,
+                "the preferred inherited projection lost the selected interface or nested argument TypeDef's scope");
+            need(ExactMutableViewDispatch.CloseDeclaring((TypeNode.Fqn)inherited.DeclaringView, [String]) == hint,
+                "direct and reflective dispatch constructed different physical views of one selected declaration");
+            var fieldOwner = new TypeNode.Fqn(nestedName, [String]) { Assembly = right };
+            var fieldType = refs.ResolveSelectedType(fieldOwner);
+            var field = fieldType.GetField("Value", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
+            var fieldRef = BirMemberReference.FromPhysical(ClrMemberReferences.FieldRefOf(refs, null, field, fieldType, fieldOwner.Args));
+            var target = new BirLocal { Name = receiverLocal, Sty = receiverOwner };
+            foreach (var operation in new BirGraphValue[] {
+                new BirPropertyGet { Type = receiverOwner, Name = "Value", Member = "field", MemberRef = fieldRef, Recv = target, Ret = Int },
+                new BirPropertySet { Type = receiverOwner, Name = "Value", Member = "field", MemberRef = fieldRef, Recv = target,
+                    Value = SourceConstant(Int, new BirLiteral.IntegerLiteral(17)) },
+            })
+            {
+                var result = (BirGraphValue)RewriteSourceCall(operation, refs, new HashSet<BirClosureDefinition>());
+                var expected = operation is BirPropertyGet ? "starProjectionGetField" : "starProjectionSetField";
+                var calls = new List<BirCallStatic>();
+                result.Visit(node => { if (node is BirCallStatic runtime) calls.Add(runtime); });
+                var call = calls.Single();
+                need(call.Method.Value == expected,
+                    "a nearer property accessor replaced an already selected projected field: " + call.Method.Value);
+                need(call.Args.Value[1] is BirFieldInfo { FieldType.IsPresent: false, MemberRef.Value: {
+                    Kind: MemberRefNode.Kinds.Field, Assembly: var assembly, Name: "Value",
+                    DeclaringType: TypeNode.Fqn { Name: var name, Args: [TypeNode.Tv { Scope: "type", I: 0 }] },
+                } } && assembly == right && name == nestedName,
+                    "projected field dispatch did not carry the selected open FieldDef to the runtime");
+            }
         }
         finally { dir.Delete(recursive: true); }
     }
