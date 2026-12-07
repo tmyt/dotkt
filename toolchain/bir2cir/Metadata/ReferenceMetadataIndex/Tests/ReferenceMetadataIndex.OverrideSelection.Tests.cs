@@ -73,6 +73,11 @@ sealed partial class ReferenceMetadataIndex
                 SourcePropertyName: "value", AccessorKind: "get", DeclarationId: "shape-selected",
                 MethodTypeParams: metadataParameters, SemanticMethodTypeParams: metadataParameters),
         };
+        var binding = index._membersByOwner["ShapeOwner"].Single();
+        index._declarationById.Add(binding.DeclarationId, binding);
+        index._membersByOwner["ShapeOwner"].Add(binding with {
+            Name = "get_namesake", DeclarationId = "shape-namesake",
+        });
         var selected = new[] { new BirTypeParameter {
             Name = "T", Constraints = new TypeNode[] { new TypeNode.Tv("type", 1) },
         } };
