@@ -96,7 +96,7 @@ static partial class KotlinOverrideSlotBridge
                 foreach (var slot in refs.ReferencedMethodImpls(spec,selected.DeclarationId))
                     Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(slot.DeclarationOwner,
                         slot.DeclarationMember,slot.MethodArity,slot.Parameters,slot.Return,
-                        slot.TypeParams,false) },[],selectedArguments,true);
+                        slot.TypeParams,false) with { SelectedNativeInterface = slot.Declaration } },[],selectedArguments,true);
             }
         }
 
@@ -199,7 +199,8 @@ static partial class KotlinOverrideSlotBridge
                             FinalMethodHeader(selected.SourceMember,fact.Params.Value,fact.Ret.Value,arity,parameters),
                             "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,
                             new[] { SourceImplDescriptor(descriptorOwner,selected.DeclarationMember,selected.MethodArity,
-                                slotParameters,slotReturn,SubstituteParameters(selected.TypeParams,arguments),false) },[],[],true);
+                                slotParameters,slotReturn,SubstituteParameters(selected.TypeParams,arguments),false)
+                                with { SelectedNativeInterface = selected.Declaration } },[],[],true);
                     }
                     continue;
                 }
