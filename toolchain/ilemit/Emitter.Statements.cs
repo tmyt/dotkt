@@ -292,9 +292,6 @@ sealed partial class Emitter
             case CirBlock s:
                 foreach (var b in s.Body) EmitStmt(b);
                 break;
-            case CirRepeat s:
-                EmitExpr(s);
-                break;
             case CirBreak s: { var (_, brk) = TargetLoop(s.LoopId); _il.Emit(s.Leave ? OpCodes.Leave : OpCodes.Br, brk); break; }
             case CirContinue s: { var (cont, _) = TargetLoop(s.LoopId); _il.Emit(s.Leave ? OpCodes.Leave : OpCodes.Br, cont); break; }
             // CFG block-IR (E-0.5): a basic-block boundary and (un)conditional branches. See docs/bir-cir-spec.md.

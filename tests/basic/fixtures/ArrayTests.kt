@@ -687,6 +687,13 @@ class ArrayTests {
         assertEquals(-6, b[2].toInt())                  // -6 (signed reinterpret of 250)
         val c: UByteArray = b.toUByteArray()
         assertEquals(250, c[2].toInt())                 // 250 (reinterpret back to unsigned)
+        val view = b.asUByteArray()
+        b[2] = 7
+        c[0] = 9u
+        assertEquals(250, a[2].toInt())
+        assertEquals(250, c[2].toInt())
+        assertEquals(1, b[0].toInt())
+        assertEquals(7, view[2].toInt())
         val ub: UByte = 200u
         assertEquals(200, ub.toInt())                   // 200
     }

@@ -186,7 +186,6 @@ static class Bir2Cir
                 MaterializedBirPayload.SelfTest();
                 InlineBirStashTests.SelfTest();
                 InlineExpansion.SelfTestHygiene();
-                InlineExpansion.SelfTestPrerequisites();
                 PostInlineValueLoweringTests.SelfTest();
                 LocalFunctionLowering.SourceSelfTest();
                 ObjectSlotRename.SelfTest();
@@ -439,8 +438,6 @@ sealed class Pipeline
         // Snapshot source collection-selection facts before helper producers
         // change expressions; consume them before their source lifetime ends.
         var collectionInputs = new SourceCollectionInputs(captured, refs);
-        var sourceTopLevelFns = captured.SelectMany(source => source.Methods.OrEmpty())
-            .Select(method => method.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         FaithfulHints.WithHelperBinding(collectionInputs.Helpers.Bind, () => {
             for (var index = 0; index < captured.Length; index++)
             {
@@ -453,8 +450,8 @@ sealed class Pipeline
                 // Representation-independent failure intrinsics must also be resolved in
                 // the body frozen for local splicing and DLL consumers.
                 captured[index] = (BirFileDeclaration)SourceGraphRewrite.Rewrite(captured[index], (node, scope) =>
-                    PreconditionLowering.FailureIntrinsic(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
-                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index], sourceTopLevelFns,
+                    FailureIntrinsicLowering.Rewrite(node) ?? PrimitiveOperatorLowering.RewriteNode(node, scope));
+                captured[index] = (DotKt.Bir.Lowering.BirFileDeclaration)FaithfulHintRecognition.Apply(captured[index],
                     selectsConsolePrint: collectionInputs.Helpers.SelectsKotlinConsolePrint);
             }
         });
@@ -525,14 +522,10 @@ sealed class Pipeline
         InlineBirStash.Stash(captured);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         var inlineDispatchHierarchy = InlineSplice.CollectDispatchHierarchy(captured);
-        // Precondition helpers and non-literal repeat lower before expansion, so
-        // discarded closures remain ingredients rather than orphan TypeDefs.
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
         foreach (var source in captured)
         {
-            PreconditionLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
-            RepeatInlineLowering.Apply(source, inventory.LocalTopLevelFunctions, appBuild);
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds, inlineDispatchHierarchy,
                 companionExtensionBindings, requireCompleteDefaults: appBuild);
@@ -614,7 +607,7 @@ sealed class Pipeline
         {
             // This late recognition deliberately runs outside helper binding:
             // its calls retain the existing subsequent exact-resolution path.
-            FaithfulHintRecognition.Apply(source, inventory.LocalTopLevelFunctions, numericText,
+            FaithfulHintRecognition.Apply(source, numericText,
                 collectionInputs.Helpers.SelectsKotlinConsolePrint);
             CharCodeInvokeLowering.Apply(source);
         }
