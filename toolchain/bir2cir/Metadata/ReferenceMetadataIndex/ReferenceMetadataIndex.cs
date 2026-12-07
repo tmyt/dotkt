@@ -4037,33 +4037,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // erasure seam (`generateSequence(seed: T?, next: (T)->T?)` reflects as `T, Func<T,object>`). Method generic arity
     // + parameter count restrict the search. The descriptor must match in the declaration frame or the constructed
     // owner frame, and repeated views of one MethodDef do not create additional candidates.
-    public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
-        IReadOnlyList<TypeNode> callSignature, out TypeNode[] declarationSignature) =>
-        TryResolveStaticMemberSignature(ownerFqn, name, methodArity, isStatic, callSignature, null,
-            out declarationSignature, out _, out _);
-
-    /// <summary>
-    /// As above, and also hands back the DECLARATION it selected (#370). The parameter vector was the only
-    /// thing this ever returned, which left the caller describing a member it had in its hand — and a
-    /// description has to be turned back into a member by whoever reads it.
-    /// </summary>
-    public bool TryResolveStaticMemberSignature(string ownerFqn, string name, int methodArity, bool isStatic,
-        IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner) =>
-        TryResolveStaticMemberSignature(ownerFqn == null ? null : new TypeNode.Fqn(ownerFqn, ownerTypeArguments),
-            name, methodArity, isStatic, callSignature, ownerTypeArguments,
-            out declarationSignature, out declaration, out declaringOwner);
-
     public bool TryResolveStaticMemberSignature(TypeNode.Fqn ownerToken, string name, int methodArity, bool isStatic,
-        IReadOnlyList<TypeNode> callSignature, TypeNode[] ownerTypeArguments, out TypeNode[] declarationSignature,
-        out MethodInfo declaration, out Type declaringOwner, bool requireExactDeclaration = false)
+        IReadOnlyList<TypeNode> callSignature, out MethodInfo declaration, out Type declaringOwner,
+        bool requireExactDeclaration = false)
     {
-        declarationSignature = null;
         declaration = null;
         declaringOwner = null;
         if (ownerToken == null || name == null || callSignature == null)
             return false;
         var ownerFqn = ownerToken.Name;
+        var ownerTypeArguments = ownerToken.Args;
         var bareOwner = BareOwnerFqn(ownerFqn);
         var ownerArity = ownerTypeArguments is { Length: > 0 }
             ? ownerTypeArguments.Length
@@ -4125,25 +4108,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (candidates.Count == 0)
             return false;
 
-        if (requireExactDeclaration)
-        {
-            // A MethodDef used as a runtime operand cannot be chosen by an
-            // assembly-blind descriptor or by the last remaining arity match.
-            var signature = callSignature.ToList();
-            var matching = candidates.Where(candidate => ClrDeclarationMatching.Match(this,
-                    candidate.method.GetParameters(), signature, ownerTypeArguments, selectedDeclaration: true)
-                    == ClrDeclarationMatching.MatchKind.Exact)
-                .DistinctBy(candidate => (candidate.method.Module, candidate.method.MetadataToken, candidate.method.DeclaringType))
-                .ToArray();
-            var own = matching.Where(candidate => candidate.method.DeclaringType == owner).ToArray();
-            var selected = own.Length > 0 ? own : matching;
-            if (selected.Length != 1) return false;
-            declarationSignature = selected[0].ps;
-            declaration = selected[0].method;
-            declaringOwner = owner;
-            return true;
-        }
-
         TypeNode[] ConstructedParameters(TypeNode[] parameters) =>
             ownerTypeArguments == null
                 ? parameters
@@ -4153,8 +4117,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // MethodDef. Preserve declaration-frame lookup when it already selects a candidate; only close the owner
         // frame when that lookup answers for nothing. Combining both result sets can make different overloads look
         // equally applicable even though the incoming vector unambiguously uses the declaration frame.
+        bool SameDescriptorScope(TypeNode.Fqn declared, TypeNode.Fqn supplied)
+        {
+            if (declared.DeclarationAssembly == null && supplied.DeclarationAssembly == null) return true;
+            // During initial selection an unscoped nominal must resolve uniquely
+            // and denote the candidate's TypeDef; it is not a scope wildcard.
+            return LinkedSlotDefinition(declared) is { } definition && definition == LinkedSlotDefinition(supplied);
+        }
         bool DescribesCall(TypeNode[] parameters) => parameters.Select((parameter, i) =>
-            DeclarationDescribesCallCore(parameter, callSignature[i], true, CompatibleDeclarationScopes,
+            DeclarationDescribesCallCore(parameter, callSignature[i], true, SameDescriptorScope,
                 type => LinkedSlotDefinition(type)?.IsValueType ?? IsValueType(type))).All(match => match);
         // A generated edge can already state a physical signature, including modifiers that the
         // reflection value types do not express. Compare the actual metadata slot before its Kotlin view.
@@ -4178,16 +4149,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         var physical = candidates.Select(candidate => (Candidate: candidate, Parameters: MetadataParameters(candidate.method))).ToArray();
         var source = physical.Where(c => HasPhysicalSignature(c.Parameters)).Select(c => c.Candidate).ToList();
-        if (source.Count == 0)
+        if (source.Count == 0 && !requireExactDeclaration)
             source = candidates.Where(c => c.ps.SequenceEqual(callSignature)).ToList();
         if (source.Count == 0 && ownerTypeArguments != null)
             source = physical.Where(c => c.Parameters != null && HasPhysicalSignature(ConstructedParameters(c.Parameters)))
                 .Select(c => c.Candidate).ToList();
-        if (source.Count == 0)
+        if (source.Count == 0 && !requireExactDeclaration)
             source = candidates.Where(c => ConstructedParameters(c.ps).SequenceEqual(callSignature)).ToList();
-        if (source.Count == 0)
+        if (source.Count == 0 && !requireExactDeclaration)
             source = candidates.Where(c => DescribesCall(c.ps)).ToList();
-        if (source.Count == 0)
+        if (source.Count == 0 && !requireExactDeclaration)
             source = candidates.Where(c => DescribesCall(ConstructedParameters(c.ps))).ToList();
         if (source.Count == 0 && !_metadataBuild)
         {
@@ -4211,7 +4182,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Take(2).ToArray();
         if (matches.Length != 1)
             return false;
-        declarationSignature = matches[0].ps;
         declaration = matches[0].method;
         declaringOwner = owner;
         return true;

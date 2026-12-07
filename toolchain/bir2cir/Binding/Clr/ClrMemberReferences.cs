@@ -14,8 +14,8 @@ static class ClrMemberReferences
     internal static MemberRefNode FromMethodHandle(ReferenceMetadataIndex refs)
     {
         TypeNode[] parameters = [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")];
-        if (!refs.TryResolveStaticMemberSignature("System.Reflection.MethodBase", "GetMethodFromHandle",
-                0, true, parameters, null, out _, out var member, out var owner))
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn("System.Reflection.MethodBase"), "GetMethodFromHandle",
+                0, true, parameters, out var member, out var owner))
             throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
         return MemberRefOf(refs, null, member, MemberRefNode.Kinds.Method, owner, null);
     }

@@ -142,10 +142,10 @@ static partial class UnsafeAccessorLowering
         if (arity != 0 && targetHost == null && id == null)
         {
             if (native == null && context.References != null && edge.MemberSignature is { } selectedSignature &&
-                context.References.TryResolveStaticMemberSignature(owner.Name, targetName, arity, edge.Static, selectedSignature,
-                    owner.Args, out _, out var selected, out var declaring))
-                native = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, context.References,
-                    selected, "method", declaring, owner.Args));
+                context.References.TryResolveStaticMemberSignature(owner, targetName, arity, edge.Static, selectedSignature,
+                    out var selected, out var declaring))
+                native = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(context.References, null,
+                    selected, MemberRefNode.Kinds.Method, declaring, owner.Args, exactSignature: true, useSelectedDeclaringView: true));
             if (native != null) replacement.NativeAccessorTarget = (native, edge.Static);
         }
         if (edge.TypeArgs.HasValue) {

@@ -87,8 +87,8 @@ static partial class ExactMutableViewDispatch
             "clrProjectedListRemoveAt" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinMutableListRemoveAtSlot"),
             _ => null,
         };
-        if (!refs.TryResolveStaticMemberSignature("kotlin.collections.ClrCollectionDefaultsKt", operation,
-            helperArguments.Length, true, call.Sig.Value, null, out _, out var helperDeclaration, out _)) return false;
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt"), operation,
+            helperArguments.Length, true, call.Sig.Value, out var helperDeclaration, out _)) return false;
         var helperResult = HelperSlot(ClrMemberResolution.DeclaredMethodReturn(null, refs, helperDeclaration));
         var resultType = helperResult is TypeNode.Fqn { Name: "void" or "System.Void" }
             ? helperResult : call.Ret.OrDefault() ?? helperResult;

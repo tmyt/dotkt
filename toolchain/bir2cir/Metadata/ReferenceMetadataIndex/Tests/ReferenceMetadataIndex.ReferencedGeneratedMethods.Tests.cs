@@ -56,20 +56,29 @@ sealed partial class ReferenceMetadataIndex
                 Define("MatrixOnly", typeof(int[,]));
                 Define("GuidOnly", typeof(Guid));
                 owner.CreateType();
+
+                var arrayTarget = module.DefineType("GeneratedLookup.ArrayTarget`1", TypeAttributes.Public);
+                var element = arrayTarget.DefineGenericParameters("T")[0];
+                foreach (var parameter in new[] { element.MakeArrayType(), element.MakeArrayType(2) })
+                    arrayTarget.DefineMethod("Choose", MethodAttributes.Public | MethodAttributes.Static, typeof(void), [parameter])
+                        .GetILGenerator().Emit(OpCodes.Ret);
+                arrayTarget.CreateType();
             });
             using var index = Build([typeof(object).Assembly.Location, left, right, target]);
+            var targetOwner = new TypeNode.Fqn(targetName) { Assembly = "GeneratedLookupTarget" };
             string Select(string method, string scope)
             {
                 TypeNode parameter = new TypeNode.Array(new TypeNode.Fqn(argumentName) { Assembly = scope });
-                return index.TryResolveStaticMemberSignature(targetName, method, 0, true, [parameter], null,
-                    out _, out var selected, out _)
+                return index.TryResolveStaticMemberSignature(targetOwner, method, 0, true, [parameter],
+                    out var selected, out _)
                     ? selected.GetParameters()[0].ParameterType.GetElementType().Assembly.GetName().Name : null;
             }
             if (Select("Choose", leftScope) != leftScope || Select("Choose", rightScope) != rightScope
-                || Select("Choose", null) != null || Select("LeftOnly", rightScope) != null)
+                || Select("Choose", null) != null || Select("LeftOnly", rightScope) != null
+                || Select("LeftOnly", null) != null)
                 throw new InvalidOperationException("Generated method lookup conflated scoped CLR parameter definitions");
             bool Matches(string method, TypeNode parameter) => index.TryResolveStaticMemberSignature(
-                targetName, method, 0, true, [parameter], out _);
+                targetOwner, method, 0, true, [parameter], out _, out _);
             var intType = new TypeNode.Fqn("System.Int32");
             var guidType = new TypeNode.Fqn("System.Guid") { Assembly = typeof(Guid).Assembly.GetName().Name };
             (string Method, TypeNode Type, bool Match)[] cases = [
@@ -84,6 +93,18 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException($"Generated lookup for {method}({type}) should {(match ? "bind" : "not bind")}");
             if (DeclarationDescribesCallCore(TypeNode.Array.General(intType, 1), new TypeNode.Array(intType), true))
                 throw new InvalidOperationException("A general rank-one array and an SZ array describe different CLR slots");
+            var arrayElement = new TypeNode.Tv("type", 0);
+            var arrayOwner = new TypeNode.Fqn("GeneratedLookup.ArrayTarget`1", [arrayElement]) { Assembly = "GeneratedLookupTarget" };
+            foreach (var exact in new[] { false, true })
+            foreach (var rank in new[] { 1, 2 })
+            {
+                var parameter = new TypeNode.Array(arrayElement, rank, SzArray: rank == 1);
+                if (!index.TryResolveStaticMemberSignature(arrayOwner, "Choose", 0, true, [parameter],
+                        out var method, out _, requireExactDeclaration: exact)
+                    || method.GetParameters()[0].ParameterType is not { IsArray: true } array
+                    || array.GetArrayRank() != rank || array.IsSZArray != parameter.SzArray)
+                    throw new InvalidOperationException("Generated descriptor lookup lost the shape of an open CLR array");
+            }
 
             foreach (var argument in new[] { intType, new TypeNode.Fqn("System.String") })
             {

@@ -103,8 +103,8 @@ static partial class TypedPhysicalValueCoercion
             if (asReference == null)
             {
                 TypeNode[] signature = [new TypeNode.ByRef(new TypeNode.Tv("method", 0))];
-                if (!References.TryResolveStaticMemberSignature(owner, "As", 2, true, signature, null,
-                        out _, out var method, out var declaring))
+                if (!References.TryResolveStaticMemberSignature(new TypeNode.Fqn(owner), "As", 2, true, signature,
+                        out var method, out var declaring))
                     throw new InvalidOperationException("Missing CLR managed-reference identity conversion");
                 asReference = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, References, method, "method", declaring, null));
             }

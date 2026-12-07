@@ -50,8 +50,8 @@ static class RuntimeMethodDefinitions
     static MemberRefNode FromHandle(ReferenceMetadataIndex refs)
     {
         TypeNode[] parameters = [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")];
-        if (!refs.TryResolveStaticMemberSignature("System.Reflection.MethodBase", "GetMethodFromHandle",
-                0, true, parameters, null, out _, out var fromHandle, out var owner))
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn("System.Reflection.MethodBase"), "GetMethodFromHandle",
+                0, true, parameters, out var fromHandle, out var owner))
             throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
         return ClrMemberReferences.MemberRefOf(refs, null, fromHandle, MemberRefNode.Kinds.Method, owner, null);
     }
