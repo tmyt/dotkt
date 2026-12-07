@@ -94,9 +94,9 @@ static partial class KotlinOverrideSlotBridge
                 Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(owner,selected.PhysicalMember,arity,
                     physicalParameters,physicalReturn,selectedParameters,false) },[],[],false);
                 foreach (var slot in refs.ReferencedMethodImpls(spec,selected.DeclarationId))
-                    Add(fact.Member.Value,null,owner,header,null,new[] { SourceImplDescriptor(slot.DeclarationOwner,
-                        slot.DeclarationMember,slot.MethodArity,slot.Parameters,slot.Return,
-                        slot.TypeParams,false) },[],selectedArguments,true);
+                    Add(fact.Member.Value,null,owner,header,null,
+                        [ImportedMethodImplDescriptor(slot,slot.DeclarationOwner,slot.Parameters,slot.Return,slot.TypeParams)],
+                        [],selectedArguments,true);
             }
         }
 
@@ -198,8 +198,8 @@ static partial class KotlinOverrideSlotBridge
                         Add(fact.PropertyName.Value,fact.PropertyAccessor.Value,spec,
                             FinalMethodHeader(selected.SourceMember,fact.Params.Value,fact.Ret.Value,arity,parameters),
                             "inherited-default:"+fact.PropertyName.Value+":"+fact.PropertyAccessor.Value,
-                            new[] { SourceImplDescriptor(descriptorOwner,selected.DeclarationMember,selected.MethodArity,
-                                slotParameters,slotReturn,SubstituteParameters(selected.TypeParams,arguments),false) },[],[],true);
+                            [ImportedMethodImplDescriptor(selected,descriptorOwner,slotParameters,slotReturn,
+                                SubstituteParameters(selected.TypeParams,arguments))],[],[],true);
                     }
                     continue;
                 }
@@ -231,6 +231,11 @@ static partial class KotlinOverrideSlotBridge
             }
         }
     }
+
+    internal static BirMethodImpl ImportedMethodImplDescriptor(ReferencedMethodImpl slot, TypeNode.Fqn owner,
+        TypeNode[] parameters, TypeNode result, BirTypeParameter[] typeParameters) =>
+        SourceImplDescriptor(owner, slot.DeclarationMember, slot.MethodArity, parameters, result, typeParameters, false)
+            with { SelectedNativeInterface = slot.Declaration };
 
     static SelectedMethodHeader FinalMethodHeader(string name,TypeNode[] parameters,TypeNode result,int arity,BirTypeParameter[] typeParameters=null)
         => new() {

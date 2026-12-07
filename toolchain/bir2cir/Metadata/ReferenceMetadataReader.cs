@@ -955,23 +955,18 @@ static class ReferenceMetadataReader
                 if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
                         new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
                     throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
-                var declarationSignature = implementation.MethodDeclaration.Kind == HandleKind.MethodDefinition
-                    ? reader.GetMethodDefinition((MethodDefinitionHandle)implementation.MethodDeclaration).Signature
-                    : reader.GetMemberReference((MemberReferenceHandle)implementation.MethodDeclaration).Signature;
-                // Only generic declarations need their constraint vector read
-                // back. The recorded reference, not the bridge body, states it.
-                var declarationKey = reader.GetBlobReader(declarationSignature).ReadSignatureHeader().IsGeneric
-                    ? RawSignatureTypeProvider<object>.MethodKey(reader, implementation.MethodDeclaration,
-                        NominalMetadataOwner(reader, parent))
-                    : null;
                 metadata.MethodImplBindings.Add(new MethodImplBinding(
                     new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
                     declarationOwner,
                     declarationMember,
-                    declarationKey));
+                    MetadataTokens.GetToken(implementation.MethodDeclaration)));
             }
         }
     }
+
+    internal static string MethodImplReferenceKey(MetadataReader reader, MemberReferenceHandle declaration) =>
+        RawSignatureTypeProvider<object>.MethodKey(reader, declaration,
+            NominalMetadataOwner(reader, reader.GetMemberReference(declaration).Parent));
 
     internal sealed class NativeImplementationDeclaration(MetadataReader reader, EntityHandle parent, string member,
         EntityHandle declaration, EntityHandle body)

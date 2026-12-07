@@ -1738,6 +1738,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         ResolveRefTypeIn(source.Name, source.DeclarationAssembly) ??
         throw new InvalidOperationException($"Selected type '{source.Name}' has no definition in '{source.DeclarationAssembly}'");
 
+    internal bool ScopeDenotes(TypeNode.Fqn owner, Type definition) =>
+        _universe.ScopeDenotes(definition, owner.Name, owner.DeclarationAssembly);
+
     internal readonly record struct SelectedTypeFacts(Type Definition, bool KotlinAbi, string ClrAlias);
     readonly Dictionary<Type, SelectedTypeFacts> _selectedTypeFacts = new();
 
@@ -5163,12 +5166,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // a foreign CLR property slot. The frontend-selected fake-override fact identifies the Kotlin declaration; this
     // lookup then returns only MethodImpl rows whose trusted accessor carrier identifies a bridge for that declaration.
     // It deliberately does not inspect method bodies or decide whether the declaration is a default implementation.
-    public IReadOnlyList<ReferencedPropertyMethodImpl> ReferencedPropertyMethodImpls(TypeNode.Fqn owner,
+    public IReadOnlyList<ReferencedMethodImpl> ReferencedPropertyMethodImpls(TypeNode.Fqn owner,
         string propertyName, string accessorKind, int paramCount, int methodArity,
         IReadOnlyList<TypeNode> accessorSignature, TypeNode[] ownerTypeArguments, string sourceDeclaration = null)
     {
         if (!TryMethodImplMembers(owner, out var members))
-            return Array.Empty<ReferencedPropertyMethodImpl>();
+            return [];
         var sources = members.Where(member => !member.IsPropertyBridge
                 && member.SourcePropertyName == propertyName && member.AccessorKind == accessorKind
                 && member.ParamCount == paramCount && member.MethodArity == methodArity
@@ -5176,7 +5179,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     : AccessorSignatureMatches(member, accessorSignature, ownerTypeArguments)))
             .ToList();
         if (sources.Count != 1)
-            return Array.Empty<ReferencedPropertyMethodImpl>();
+            return [];
         var bridges = members.Where(member => member.IsPropertyBridge
                 && member.SourcePropertyName == propertyName && member.AccessorKind == accessorKind
                 && member.ParamCount == paramCount && member.MethodArity == methodArity
@@ -5189,7 +5192,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // A private generated method's explicit source-declaration association is independent of its erased signature.
     // Consume only that exact relation; same-name source overloads are never a bridge-selection fallback.
-    public IReadOnlyList<ReferencedPropertyMethodImpl> ReferencedMethodImpls(TypeNode.Fqn owner, string sourceDeclaration)
+    public IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImpls(TypeNode.Fqn owner, string sourceDeclaration)
     {
         if (sourceDeclaration == null || !_declarationById.TryGetValue(sourceDeclaration, out var source)
             || !TryMethodImplMembers(owner, out var members) || !members.Contains(source)) return [];
@@ -5198,41 +5201,57 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && member.ParamTypeNodes != null && member.ReturnTypeNode != null));
     }
 
-    IReadOnlyList<ReferencedPropertyMethodImpl> ReferencedMethodImplRows(MemberBinding source,
+    IReadOnlyList<ReferencedMethodImpl> ReferencedMethodImplRows(MemberBinding source,
         IEnumerable<MemberBinding> bridges)
     {
-        var result = new List<ReferencedPropertyMethodImpl>();
+        var result = new List<ReferencedMethodImpl>();
         foreach (var bridge in bridges)
         {
             foreach (var implementation in MethodImplRows(bridge))
             {
-                var declarationTypeParams = MethodImplDeclarationConstraints(implementation);
-                result.Add(new ReferencedPropertyMethodImpl(
+                var declaration = SelectedMethodImplDeclaration(bridge, implementation);
+                // Close the declaring interface's constraints over the row's
+                // TypeSpec. Its remaining owner variables belong to the provider.
+                var declarationTypeParams = KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
+                    declaration.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(),
+                    implementation.DeclarationOwner.Args);
+                result.Add(new ReferencedMethodImpl(
                     source.Name,
                     implementation.DeclarationOwner,
-                    implementation.DeclarationMember,
+                    declaration,
                     bridge.ParamTypeNodes,
                     bridge.ReturnTypeNode,
-                    bridge.MethodArity,
                     declarationTypeParams));
             }
         }
         return result.Distinct().ToArray();
     }
 
-    BirTypeParameter[] MethodImplDeclarationConstraints(MethodImplBinding implementation)
+    MethodInfo SelectedMethodImplDeclaration(MemberBinding body, MethodImplBinding implementation)
     {
-        // A missing key means the recorded CLR signature was non-generic, not that its constraints are unknown.
-        if (implementation.DeclarationKey == null) return [];
+        var producer = ResolveDeclarationOwner(body);
+        // A persisted MethodImpl is already a CLR reference. Its owner is
+        // resolved in the physical image, not projected through a source alias.
+        var declaring = ResolvePhysicalMemberOwner(implementation.DeclarationOwner, implementation.DeclarationOwner.Assembly)
+            ?? throw new InvalidOperationException($"No physical MethodImpl owner '{implementation.DeclarationOwner}'");
+        var declaration = System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(implementation.DeclarationToken);
         const BindingFlags declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var definition = ResolveSelectedType(implementation.DeclarationOwner);
-        var method = definition.GetMethods(declared).SingleOrDefault(candidate => candidate.IsGenericMethod
-            && candidate.Name == implementation.DeclarationMember && MatchesNativeMethod(candidate, implementation.DeclarationKey))
-            ?? throw new InvalidOperationException($"No selected generic MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");
-        // These are the physical constraints of the exact declaring MethodDef. Close its !n through the
-        // recorded MemberRef owner before a consumer substitutes the provider's own !n. Leave !!n intact.
-        return KotlinOverrideSlotBridge.SubstituteOwnerTypeParameterConstraints(
-            method.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray(), implementation.DeclarationOwner.Args);
+        MethodInfo method;
+        if (declaration.Kind == System.Reflection.Metadata.HandleKind.MethodDefinition)
+            method = declaring.Module == producer.Module ? declaring.GetMethods(declared)
+                .SingleOrDefault(candidate => candidate.MetadataToken == implementation.DeclarationToken) : null;
+        else
+        {
+            // The MemberRef belongs to the producer's module. Match its open
+            // signature before applying the TypeSpec; applying it first can
+            // collapse distinct overloads to the same closed signature.
+            var key = MethodImplReferenceKey(_universe.ModuleMetadata(producer.Module),
+                (System.Reflection.Metadata.MemberReferenceHandle)declaration);
+            method = declaring.GetMethods(declared).SingleOrDefault(candidate =>
+                candidate.Name == implementation.DeclarationMember && MatchesNativeMethod(candidate, key));
+        }
+        return method ?? throw new InvalidOperationException(
+            $"No selected MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");
     }
 
     // Property identity and get/set role do not distinguish same-name context/member-extension overloads. The
@@ -6407,10 +6426,14 @@ sealed record ReferencedDeclarationSlot(string Owner, string Name, int Arity, Ty
 readonly record struct MethodDefOrigin(string AssemblyName, Guid ModuleVersionId, int Token);
 
 sealed record MethodImplBinding(MethodDefOrigin Body, TypeNode.Fqn DeclarationOwner,
-    string DeclarationMember, string DeclarationKey);
+    string DeclarationMember, int DeclarationToken);
 
-sealed record ReferencedPropertyMethodImpl(string SourceMember, TypeNode.Fqn DeclarationOwner, string DeclarationMember,
-    TypeNode[] Parameters, TypeNode Return, int MethodArity, BirTypeParameter[] TypeParams);
+sealed record ReferencedMethodImpl(string SourceMember, TypeNode.Fqn DeclarationOwner, MethodInfo Declaration,
+    TypeNode[] Parameters, TypeNode Return, BirTypeParameter[] TypeParams)
+{
+    public string DeclarationMember => Declaration.Name;
+    public int MethodArity => TypeParams.Length;
+}
 
 // The exact authored binding selected from a complete declaration identity. Carrying this value across the alias-
 // companion rewrite prevents a later name+arity lookup from silently selecting a different overload.
