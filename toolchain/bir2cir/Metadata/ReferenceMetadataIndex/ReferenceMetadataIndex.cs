@@ -1443,6 +1443,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     bool HasExactTypeAttribute(Type definition, Type marker)
     {
+        // The compile marker and its linked TypeDef designate one attribute.
+        // Compare exact TypeDefs on both sides of the trusted reference/PE
+        // handoff, never a same-named attribute from another assembly.
+        var linkedMarker = LinkedSlotType(marker);
         var metadata = _universe.ModuleMetadata(definition.Module);
         var row = metadata.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(definition.MetadataToken));
         foreach (var handle in row.GetCustomAttributes())
@@ -1453,12 +1457,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 HandleKind.MemberReference => metadata.GetMemberReference((MemberReferenceHandle)ctor).Parent,
                 _ => default,
             };
-            if (owner.Kind == HandleKind.TypeDefinition && !owner.IsNil
-                && definition.Module == marker.Module && MetadataTokens.GetToken(owner) == marker.MetadataToken) return true;
+            if (owner.Kind == HandleKind.TypeDefinition && !owner.IsNil && (MatchesLocal(marker) || MatchesLocal(linkedMarker)))
+                return true;
             if (owner.Kind != HandleKind.TypeReference) continue;
             // Reading the raw nominal leaf does not load optional attribute dependencies.
             var (scope, name) = NativeSignatureReader.NominalLeaf(metadata, owner);
-            if (name == marker.FullName && ScopedDefinition(definition, metadata, scope, name) == marker) return true;
+            if (name == marker.FullName && ScopedDefinition(definition, metadata, scope, name) is { } selected
+                && (selected == marker || selected == linkedMarker)) return true;
+
+            bool MatchesLocal(Type type) => type != null && definition.Module == type.Module
+                && MetadataTokens.GetToken(owner) == type.MetadataToken;
         }
         return false;
     }
