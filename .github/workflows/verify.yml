@@ -2,7 +2,7 @@
 #
 # Gate wiring lives in the Makefile, NOT here — this workflow invokes the aggregate shard targets so
 # each gate belongs to one canonical group there rather than being copied into this YAML. The targets:
-#   make verify-test-corpus : NUnit (+ ILVerify), then schema/sanity over the BIR/CIR it just emitted.
+#   NUnit project groups emit one corpus; the corpus job checks their IR and audits the complete IL baseline.
 #   make verify-compile-fail: the isolated negative-compilation diagnostic lane.
 #   make verify-lowering    : synthetic BIR -> CIR lowering contract tests.
 #   make verify-integration : MSBuild, target-universe, C# ABI, P/Invoke, DLL-to-KLIB E2E, and policy gates.
@@ -13,7 +13,7 @@
 #
 # Jobs:
 #   prerequisites (ubuntu)  — build and pack once; upload the same-SHA tools and local NuGet feed.
-#   verify-core/* (ubuntu)  — four independent shards consuming those outputs in parallel.
+#   verify-core/* (ubuntu)  — independent checks and the joined test-corpus gate.
 #   verify        (ubuntu)  — aggregate shard result; preserves the existing required-check name.
 #   packaged-sdk  (ubuntu)  — the packaged-nupkg release gate, on its own so a packaging break is
 #                             attributed and blocks independently of the functional gates. It consumes
@@ -68,7 +68,10 @@ jobs:
       # The archive preserves executable bits; extraction in consumers refreshes output mtimes because
       # their later checkout timestamps would otherwise make Make rebuild these same-SHA artifacts.
       - name: Build and pack the SDK once
-        run: make pack
+        run: |
+          make pack
+          dotnet build tests/roundtrip/metadata-inspector -c Debug -o build/nunit-metadata-inspector -v q
+          git rev-parse HEAD > build/ci-tools-source-commit.txt
 
       - name: Verify pack input idempotency
         run: bash tests/packaged-sdk/verify-pack-idempotency.sh
@@ -93,6 +96,8 @@ jobs:
           build/bir2cir-bin
           build/dll2klib-bin
           build/msbuild-bin
+          build/nunit-metadata-inspector
+          build/ci-tools-source-commit.txt
           build/clr-stdlib-frontend-klib
           build/clr-stdlib
           build/clr-stdlib-rt/dll
@@ -118,9 +123,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: test-corpus
-            target: verify-test-corpus
-            timeout: 45
           - name: compile-fail
             target: verify-compile-fail
             timeout: 30
@@ -128,8 +130,14 @@ jobs:
             target: verify-lowering
             timeout: 30
           - name: integration
-            target: verify-integration
+            target: verify-integration-projects
             timeout: 45
+          - name: target-universe
+            target: verify-target-universe
+            timeout: 30
+          - name: dll2klib-e2e
+            target: verify-dll2klib
+            timeout: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -164,7 +172,7 @@ jobs:
         run: tar --touch -xzf build/ci/ci-prerequisites.tar.gz
 
       - uses: actions/download-artifact@v4
-        if: matrix.name == 'test-corpus' || matrix.name == 'integration'
+        if: matrix.name == 'integration'
         with:
           name: ci-nuget-feed
           path: build/nuget-feed
@@ -172,11 +180,90 @@ jobs:
       - name: make ${{ matrix.target }}
         env:
           DOTKT_VERIFY_PREBUILT_FEED: '1'
+          DOTKT_VERIFY_PREBUILT_TOOLS: '1'
         run: make ${{ matrix.target }}
+
+  verify_nunit:
+    name: verify-nunit / ${{ matrix.shard }}
+    needs: prerequisites
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [core, roundtrip]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-prerequisites
+          path: build/ci
+      - run: tar --touch -xzf build/ci/ci-prerequisites.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-nuget-feed
+          path: build/nuget-feed
+      - name: Build and run NUnit cohort shard
+        env:
+          DOTKT_NUNIT_SHARD: ${{ matrix.shard }}
+          DOTKT_VERIFY_PREBUILT_FEED: '1'
+          DOTKT_VERIFY_PREBUILT_TOOLS: '1'
+        run: make verify-nunit
+      - run: python3 tests/ir/ci_corpus.py stage build/ci-corpus-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-corpus-${{ matrix.shard }}
+          path: build/ci-corpus-output/
+          retention-days: 1
+          if-no-files-found: error
+
+  verify_corpus:
+    name: verify-core / test-corpus
+    needs: [prerequisites, verify_nunit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+      - run: dotnet tool install -g dotnet-ilverify --version 10.0.15
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-prerequisites
+          path: build/ci
+      - run: tar --touch -xzf build/ci/ci-prerequisites.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ci-corpus-*
+          path: build/ci-corpus
+      - run: python3 tests/ir/ci_corpus.py join build/ci-corpus/ci-corpus-core build/ci-corpus/ci-corpus-roundtrip
+      - name: Audit ILVerify once across the complete test and stdlib output
+        run: |
+          mapfile -t assemblies < build/nunit-ilverify.list
+          bash tests/run-ilverify.sh --audit-baseline build/clr-stdlib-rt/dll/DotKt.Stdlib.dll "${assemblies[@]}"
+      - run: make verify-schema verify-sanity
 
   # Keep the historical `verify` required-check name while exposing each shard's own failure.
   verify:
-    needs: [verify_core, packaged-sdk]
+    needs: [verify_core, verify_nunit, verify_corpus, packaged-sdk]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -184,11 +271,17 @@ jobs:
       - name: Require every release-blocking gate
         env:
           SHARD_RESULT: ${{ needs.verify_core.result }}
+          NUNIT_RESULT: ${{ needs.verify_nunit.result }}
+          CORPUS_RESULT: ${{ needs.verify_corpus.result }}
           PACKAGED_SDK_RESULT: ${{ needs['packaged-sdk'].result }}
         run: |
           echo "verify-core shards: $SHARD_RESULT"
+          echo "NUnit shards: $NUNIT_RESULT"
+          echo "test corpus: $CORPUS_RESULT"
           echo "packaged-sdk: $PACKAGED_SDK_RESULT"
           test "$SHARD_RESULT" = success
+          test "$NUNIT_RESULT" = success
+          test "$CORPUS_RESULT" = success
           test "$PACKAGED_SDK_RESULT" = success
 
   # ---- the packaged-nupkg release gate (Linux), distinct + release-blocking (GitHub #160) ---------

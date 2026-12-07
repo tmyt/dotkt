@@ -8,6 +8,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from corpus import collect
+from ci_corpus import IL, join, stage
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +74,30 @@ class CorpusTests(unittest.TestCase):
         next(file for file in self.stdlib if file.name.endswith(".cir.json")).unlink()
         with self.assertRaises(ValueError):
             collect(self.root, "cir")
+
+    def test_ci_joins_disjoint_shards_and_keeps_ilverify_resolution_dlls(self):
+        shards = []
+        for group in ("roundtrip", "core"):
+            ir = {self.file(f"tests/{group}/Input.{kind}.json") for kind in ("bir", "cir")}
+            self.record(ir)
+            dll = self.file(f"tests/{group}/bin/Tests.dll")
+            self.file(f"tests/{group}/bin/Dependency.dll")
+            self.file(f"tests/{group}/bin/NotNeeded.log")
+            (self.root / "build" / IL).write_text(f"{dll}\n")
+            shard = self.root / "downloaded" / group
+            stage(self.root, shard)
+            shards.append(shard)
+            self.assertTrue((shard / "files" / f"tests/{group}/bin/Dependency.dll").is_file())
+            self.assertFalse((shard / "files" / f"tests/{group}/bin/NotNeeded.log").exists())
+        join(self.root, shards)
+        self.assertEqual(len(self.selected("both")), 6)
+        il = (self.root / "build" / IL).read_text().splitlines()
+        self.assertEqual({Path(file).parent.parent.name for file in il}, {"core", "roundtrip"})
+        with self.assertRaises(ValueError):
+            join(self.root, [shards[0], shards[0]])
+        (shards[0] / "files/tests/roundtrip/Input.bir.json").unlink()
+        with self.assertRaises(FileNotFoundError):
+            join(self.root, shards)
 
     def test_actual_msbuild_records_transitive_outputs_even_when_emit_is_skipped(self):
         child = ET.Element("Project", DefaultTargets="Build")
