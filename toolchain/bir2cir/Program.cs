@@ -1131,7 +1131,7 @@ sealed class Pipeline
         nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, refs, suspendTransitions.ReportPhysicalIdentityConsumption);
-        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements);
+        KotlinPropertyAccessors.FinalizePhysicalProperties(captured, collisionDisplacements, refs);
         finalCarrierTypes = FBoundStarProjectionErasure.RefreshCurrentPhysicalTypesSource(captured, carrierRealization);
 
         // These selections consume the complete physical declarations, after
@@ -1436,7 +1436,7 @@ sealed class Pipeline
 
         // Every representation synthesis is now complete. Validate the exact MethodDef table that CIR will describe;
         // do not defer a generated/user collision to ilemit and do not invent a late name after calls are bound.
-        DeclarationIdentityBinding.ValidateFinalPhysicalNames(physicalDocuments);
+        DeclarationIdentityBinding.ValidateFinalPhysicalNames(physicalDocuments, refs);
         foreach (var (root, _) in physicalRoots) TypedProtectedRegions.Apply(root, refs);
         if (!_options.SubstituteStdlibBuild)
             foreach (var (root, _) in physicalRoots) RoundtripMetadata.StampImplementationTypes(root);
