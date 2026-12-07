@@ -176,15 +176,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return (binding.Name, signature.Parameters, signature.Return);
     }
 
-    internal MethodInfo SelectedPhysicalAliasHelper(string id, TypeNode.Fqn helper)
+    internal MethodInfo SelectedPhysicalAliasHelper(string id)
     {
         var source = SelectedReferenceMethod(id)
             ?? throw new InvalidOperationException($"Alias helper source '{id}' has no selected reference declaration");
         var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(source.DeclaringType.Assembly.GetName().Name);
-        var owner = ResolvePhysicalMemberOwner(helper, assembly)
-            ?? throw new InvalidOperationException($"Alias helper '{helper.Name}' is not declared in '{assembly}'");
-        return SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags).Where(method => method.IsStatic),
-            ReadMethodDefinitionId, AliasHelperHoist.DeclarationIdentity(id));
+        var image = _universe.PhysicalStdlib;
+        if (image?.GetName().Name != assembly)
+            throw new InvalidOperationException($"Alias helper source '{id}' has no shipped stdlib image '{assembly}'");
+        var helper = ReadShippedMember(image, source, AliasHelperHoist.DeclarationIdentity(id));
+        return helper.IsStatic ? helper : throw new InvalidOperationException($"Alias helper source '{id}' has a non-static shipped definition");
     }
 
     static (TypeNode[] Parameters, TypeNode Return) PhysicalDeclarationSignature(MemberBinding binding) =>
@@ -2388,6 +2389,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return null; // The declaration binds directly, or the stdlib runtime image is itself under construction.
         var identity = ReadMemberDefinitionId(member)
             ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped declaration identity");
+        return (T)(_shippedCache[member] = ReadShippedMember(image, member, identity));
+    }
+
+    T ReadShippedMember<T>(Assembly image, T member, string identity) where T : MemberInfo
+    {
         var kind = member is FieldInfo ? HandleKind.FieldDefinition : HandleKind.MethodDefinition;
         var module = image.ManifestModule;
         _shippedDefinitions ??= IndexDefinitionTokens(module);
@@ -2409,9 +2415,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ConstructorInfo => owner.GetConstructors(MemberProbeFlags),
             _ => owner.GetMethods(MemberProbeFlags),
         };
-        var found = declarations.Single(candidate => candidate.MetadataToken == token);
-        _shippedCache[member] = found;
-        return (T)found;
+        return (T)declarations.Single(candidate => candidate.MetadataToken == token);
     }
 
     const BindingFlags MemberProbeFlags =
