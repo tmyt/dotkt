@@ -27,4 +27,12 @@ field = entries[0].get("fieldRef", {})
 assert field.get("kind") == "field" and field.get("name") == "EXPORTED" and field.get("assembly"), \
     "spliced enum access lost its exact producer field declaration"
 assert field.get("declaringType", {}).get("name") == "roundtrip.enumcollision.PublishedState"
-print("consumer inline body retains the exact PublishedApi enum field")
+
+selected_owner = "roundtrip.enumcollision.SelectedState"
+selected_fields = [ref for node in walk(root) for ref in [node.get("fieldRef") or node.get("memberRef") or {}]
+                   if ref.get("kind") == "field" and ref.get("declaringType", {}).get("name") == selected_owner]
+assert {"FIRST", "__name", "__ordinal"}.issubset(ref.get("name") for ref in selected_fields), \
+    "enum entry or scalar member lost the selected field reference"
+assert all(ref.get("assembly") == "RoundtripProducer" for ref in selected_fields), \
+    "enum field was linked to a same-named TypeDef in another assembly"
+print("consumer retains the exact PublishedApi and selected rich-enum fields")

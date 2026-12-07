@@ -19,19 +19,6 @@ static partial class EnumValueLowering
         return fields;
     }
 
-    static bool TryRichInstanceFields(TypeNode.Fqn owner, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, (string Name, string Ordinal)> localRichFields,
-        out string name, out string ordinal)
-    {
-        if (owner.DeclarationAssembly == null && localRichFields.TryGetValue(owner.Name, out var fields))
-        {
-            name = fields.Name;
-            ordinal = fields.Ordinal;
-            return true;
-        }
-        return refs.TryKotlinRichEnumInstanceFields(owner, out name, out ordinal);
-    }
-
     static BasicEnumMetadata ReferencedOrdinalMetadata(TypeNode enumType, ReferenceMetadataIndex refs)
     {
         if (enumType is not TypeNode.Fqn owner || !(refs.TryKotlinBasicEnum(owner, out var metadata)

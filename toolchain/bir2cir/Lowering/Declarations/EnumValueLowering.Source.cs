@@ -31,14 +31,15 @@ static partial class EnumValueLowering
                 if (member == "name" && declaration != null)
                     node = new BirEnumName { E = OptionalField<IBirExpression>.Of(Copy(call.Recv.Value)), Type = BirGraphValue.CopyType(declaration) };
                 else if (owner is TypeNode.Fqn propertyEnum
-                    && TryRichInstanceFields(propertyEnum, refs, localRichFields, out var name, out var ordinal))
-                    return RichField(call.Recv.Value, owner, member == "name" ? name : ordinal, member == "name" ? "kotlin.String" : "kotlin.Int");
+                    && RichField(call.Recv.Value, propertyEnum, member == "name", refs, localRichFields) is { } field)
+                    return field;
             }
             if (node is BirEnumValue value && value.Entry.HasValue && value.Type.OrDefault() is TypeNode.Fqn entryOwner)
             {
                 if (entryOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(entryOwner.Name, out var metadata)) Stamp(value, metadata);
                 else if (refs.KotlinRichEnumEntryField(entryOwner, value.Entry.Value) is { } field)
-                    return new BirStaticFieldGet { OwnerType = BirGraphValue.CopyType(entryOwner), Name = field };
+                    return new BirStaticFieldGet { OwnerType = BirGraphValue.CopyType(entryOwner), Name = field.Name,
+                        FieldRef = BirMemberReference.FromPhysical(refs.RichEnumFieldReference(field)) };
                 else if (refs.TryKotlinBasicEnum(entryOwner, out metadata)) Stamp(value, metadata);
                 else if (refs.ResolveNetEnumConstant(entryOwner, value.Entry.Value) is { } physical)
                 { value.Underlying = physical.Underlying; value.PhysicalValue = physical.Value; }
@@ -62,9 +63,9 @@ static partial class EnumValueLowering
             };
             if (instance.Item2 is TypeNode.Fqn enumOwner)
             {
-                var (receiver, type, nameOperation) = instance;
-                if (TryRichInstanceFields(enumOwner, refs, localRichFields, out var name, out var ordinal))
-                    return RichField(receiver, type, nameOperation ? name : ordinal, nameOperation ? "kotlin.String" : "kotlin.Int");
+                var (receiver, _, nameOperation) = instance;
+                if (RichField(receiver, enumOwner, nameOperation, refs, localRichFields) is { } field)
+                    return field;
                 if (nameOperation) return new BirObjectMethod { Method = "ToString", Recv = OptionalField<IBirExpression>.Of(Copy(receiver)) };
                 var ordinalNode = (BirEnumOrdinal)node;
                 if ((enumOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(enumOwner.Name, out var metadata))
@@ -102,9 +103,19 @@ static partial class EnumValueLowering
         return declaration?.Args[0];
     }
 
-    static BirFieldGet RichField(IBirExpression receiver, TypeNode owner, string field, string result)
-        => new() { OwnerType = BirGraphValue.CopyType(owner), Recv = OptionalField<IBirExpression>.Of(Copy(receiver)),
-            Name = field, Ret = new TypeNode.Fqn(result) };
+    static BirFieldGet RichField(IBirExpression receiver, TypeNode.Fqn owner, bool name, ReferenceMetadataIndex refs,
+        IReadOnlyDictionary<string, (string Name, string Ordinal)> localRichFields)
+    {
+        var result = new TypeNode.Fqn(name ? "kotlin.String" : "kotlin.Int");
+        if (owner.DeclarationAssembly == null)
+            return localRichFields.TryGetValue(owner.Name, out var fields)
+                ? new() { OwnerType = BirGraphValue.CopyType(owner), Recv = OptionalField<IBirExpression>.Of(Copy(receiver)),
+                    Name = name ? fields.Name : fields.Ordinal, Ret = result } : null;
+        return refs.KotlinRichEnumInstanceField(owner, name) is { } field
+            ? new() { OwnerType = BirGraphValue.CopyType(owner), Recv = OptionalField<IBirExpression>.Of(Copy(receiver)),
+                Name = field.Name, Ret = result, MemberRef = BirMemberReference.FromPhysical(refs.RichEnumFieldReference(field)) }
+            : null;
+    }
 
     static void Stamp(BirEnumValue value, BasicEnumMetadata metadata)
     {

@@ -2762,20 +2762,24 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             .Single(method => method.MetadataToken == System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle));
     }
 
-    internal string KotlinRichEnumEntryField(TypeNode.Fqn owner, string entryName) =>
+    internal FieldInfo KotlinRichEnumEntryField(TypeNode.Fqn owner, string entryName) =>
         KotlinRichEnumEntryField(SelectedKotlinEnum(owner), entryName);
 
-    internal static string KotlinRichEnumEntryField(Type owner, string entryName) =>
+    internal static FieldInfo KotlinRichEnumEntryField(Type owner, string entryName) =>
         owner != null && RichEnumFacts(owner) is { } metadata
-            ? metadata.Entries.SingleOrDefault(row => row.Entry.Name == entryName).Entry?.PhysicalField : null;
+            ? RichEnumField(owner, metadata.Entries.SingleOrDefault(row => row.Entry.Name == entryName).Field) : null;
 
-    public bool TryKotlinRichEnumInstanceFields(TypeNode.Fqn owner, out string nameField, out string ordinalField)
-    {
-        var metadata = SelectedKotlinEnum(owner) is { } type ? RichEnumFacts(type) : null;
-        nameField = metadata?.Name;
-        ordinalField = metadata?.Ordinal;
-        return metadata != null;
-    }
+    internal FieldInfo KotlinRichEnumInstanceField(TypeNode.Fqn owner, bool name) =>
+        SelectedKotlinEnum(owner) is { } type && RichEnumFacts(type) is { } metadata
+            ? RichEnumField(type, name ? metadata.NameField : metadata.OrdinalField) : null;
+
+    static FieldInfo RichEnumField(Type owner, System.Reflection.Metadata.FieldDefinitionHandle handle) =>
+        handle.IsNil ? null : owner.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Single(field => field.MetadataToken == System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(handle));
+
+    internal MemberRefNode RichEnumFieldReference(FieldInfo field) => _metadataBuild
+        ? ClrMemberReferences.MetadataDeclaration(this, field, new TypeNode.Fqn(ExactPhysicalMetadataName(field.DeclaringType)))
+        : ClrMemberReferences.FieldRefOf(this, null, field, field.DeclaringType, Array.Empty<TypeNode>());
     IReadOnlyList<BirTypeParameter> OwnerTypeParameterRows(string ownerFqn)
     {
         if (ownerFqn == null) return null;

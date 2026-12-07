@@ -6,7 +6,7 @@ static partial class NetInteropBinding
     enum NativeCallKind { Restricted, Event, Generic, EnumName, EnumOrdinal, EnumCompare, PropertyGet, PropertySet, Operator, Method }
     sealed record CallSelection(TypeNode Owner, Type NativeType, string Method, bool Static, NativeCallKind Kind,
         bool ClearProperty = false, MethodInfo EnumApi = null);
-    sealed record FieldSelection(TypeNode Owner, string Name, bool Static, bool Restricted);
+    sealed record FieldSelection(TypeNode Owner, string Name, bool Static, bool Restricted, FieldInfo EnumEntry = null);
     sealed record Signatures(TypeNode[] Declaration, TypeNode[] Declared, TypeNode[] Generic, TypeNode[] Operator);
 
     static Signatures SelectSignatures(TypeNode[] arguments, TypeNode[] shapes, TypeNode[] signature)
@@ -109,8 +109,7 @@ static partial class NetInteropBinding
             native ??= refs.HasDotKtOwner(bare) ? refs.ResolveRefType(owner) : null;
             if (ReferenceMetadataIndex.KotlinRichEnumEntryField(native, name) is not { } field)
                 throw new InvalidOperationException($"DotKt companion field owner '{bare}' has no trusted companion carrier");
-            companionStatic = true;
-            name = field;
+            return new(CloseStaticOwner(ownerType, native), field.Name, true, false, field);
         }
         if (native == null)
         {

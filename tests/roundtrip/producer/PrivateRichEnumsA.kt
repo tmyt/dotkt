@@ -8,6 +8,8 @@ private enum class UnusedState(val code: Int) {
 private enum class RichLocalState(val code: Int) { FIRST(10), SECOND(11) }
 private enum class BasicLocalState(val code: Int) { FIRST(20), SECOND(21) }
 
+enum class SelectedState(val code: Int) { FIRST(17), SECOND(24) }
+
 @PublishedApi
 internal enum class PublishedState(val code: Int) { EXPORTED(73) }
 
