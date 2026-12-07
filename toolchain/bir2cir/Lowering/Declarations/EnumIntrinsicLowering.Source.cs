@@ -17,6 +17,23 @@ static partial class EnumIntrinsicLowering
         }
         BirGraphValue Rewrite(BirGraphValue node)
         {
+            if (node is BirCallStatic { TypeArgs.HasValue: true } call)
+            {
+                var intrinsic = SelectedOperation(call, select);
+                if (intrinsic is Operation.Values or Operation.Parse)
+                {
+                    var id = call.DeclarationId.Value;
+                    var frame = methodFrames.GetValueOrDefault(id) ?? refs.NullableMethodFrame(id);
+                    var argument = SourceArgument(call.TypeArgs.Value, frame);
+                    var valueOf = intrinsic == Operation.Parse;
+                    var arguments = call.Args.OrEmpty();
+                    if (argument == null || arguments.Length != (valueOf ? 1 : 0)) return node;
+                    node = valueOf
+                        ? new BirEnumParse { Type = BirGraphValue.CopyType(argument),
+                            Arg = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)arguments[0]).DeepClone()) }
+                        : new BirEnumValues { Type = BirGraphValue.CopyType(argument) };
+                }
+            }
             var semantic = node switch {
                 BirEnumValues values => values.Type.OrDefault() as TypeNode.Fqn,
                 BirEnumParse parse => parse.Type.OrDefault() as TypeNode.Fqn,
@@ -27,30 +44,11 @@ static partial class EnumIntrinsicLowering
                 var parse = node as BirEnumParse;
                 var argumentValue = parse?.Arg.OrDefault();
                 var operation = parse is null ? "values" : "valueOf";
-                if (richEnums.Contains(semantic.Name)) return RichEnumCall(semantic, operation, argumentValue);
+                if (semantic.DeclarationAssembly == null && richEnums.Contains(semantic.Name))
+                    return RichEnumCall(semantic, operation, argumentValue);
                 if (ReferencedRichEnumCall(semantic, operation, argumentValue, refs) is { } selected) return selected;
             }
-            if (node is not BirCallStatic call || !call.TypeArgs.HasValue) return node;
-            var selectedOperation = SelectedOperation(call, select);
-            if (selectedOperation is not (Operation.Values or Operation.Parse)) return node;
-            var identity = call.DeclarationId.OrDefault();
-            var frame = identity == null ? null : methodFrames.GetValueOrDefault(identity) ?? refs.NullableMethodFrame(identity);
-            var argument = SourceArgument(call.TypeArgs.Value, frame);
-            if (argument == null) return node;
-            var valueOfCall = selectedOperation == Operation.Parse;
-            var arguments = call.Args.OrEmpty();
-            if (arguments.Length != (valueOfCall ? 1 : 0)) return node;
-            if (argument is TypeNode.Fqn rich)
-            {
-                var operation = valueOfCall ? "valueOf" : "values";
-                var argumentValue = valueOfCall ? arguments[0] : null;
-                if (richEnums.Contains(rich.Name)) return RichEnumCall(rich, operation, argumentValue);
-                if (ReferencedRichEnumCall(rich, operation, argumentValue, refs) is { } selected) return selected;
-            }
-            return valueOfCall
-                ? new BirEnumParse { Type = BirGraphValue.CopyType(argument),
-                    Arg = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)arguments[0]).DeepClone()) }
-                : new BirEnumValues { Type = BirGraphValue.CopyType(argument) };
+            return node;
         }
     }
 
@@ -58,7 +56,7 @@ static partial class EnumIntrinsicLowering
         ReferenceMetadataIndex refs)
     {
         IBirExpression[] operands = argument is null ? [] : [argument];
-        return refs.TryKotlinRichEnumStaticApi(owner.Name, operation, operands.Length, out _, out var selected)
+        return refs.KotlinRichEnumStaticApi(owner, operation, operands.Length) is { } selected
             ? ClrMemberResolution.ExactStaticCall(null, refs, selected, owner, operands)
             : null;
     }

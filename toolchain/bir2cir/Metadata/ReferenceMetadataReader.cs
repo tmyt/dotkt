@@ -19,6 +19,7 @@ static class ReferenceMetadataReader
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
         IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
         IReadOnlyDictionary<int, MetadataAttributes.RichEnumAssociation> RichEnums,
+        IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums,
         IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities,
         IReadOnlyDictionary<(int Token, string Name), MetadataAttributes.Attr> ExecutableCarriers)
     {
@@ -26,6 +27,7 @@ static class ReferenceMetadataReader
             ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty,
             ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty,
             ImmutableDictionary<int, MetadataAttributes.RichEnumAssociation>.Empty,
+            ImmutableDictionary<int, BasicEnumMetadata>.Empty,
             ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty,
             ImmutableDictionary<(int, string), MetadataAttributes.Attr>.Empty);
     }
@@ -81,16 +83,6 @@ static class ReferenceMetadataReader
 
     public readonly record struct DefaultKey(
         string Owner, string Method, int ParamCount, SignatureKey Signature = null, bool Relaxed = false);
-
-    public sealed record RichEnumDeclaration(string Assembly, string Owner, Guid ModuleVersion, int ValuesToken, int ValueOfToken);
-
-    public sealed record RichEnumMetadata(
-        IReadOnlyDictionary<string, string> EntryFields,
-        string Name,
-        string Ordinal,
-        string Values,
-        string ValueOf,
-        RichEnumDeclaration Declaration = null);
 
     sealed class MalformedTrustedStaticCarrierException : Exception
     {
@@ -266,7 +258,7 @@ static class ReferenceMetadataReader
         var metadata = new ReferenceDotKtMetadata();
         try
         {
-            var basicEnums = ValidateDeclarationMetadata(reference, out var moduleFacts, out var moduleVersion);
+            var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
             // A load context can return an existing assembly. Never seed
@@ -450,29 +442,8 @@ static class ReferenceMetadataReader
                             metadata.InnerSemanticOwner[innerName] = StripGenericArity(DottedFqn(
                                 declaringType.FullName ?? declaringType.Name));
                     }
-                    if (dotKtAuthored && ModuleFacts.GetValue(type.Module, ReadModuleFacts).RichEnums
-                            .TryGetValue(type.MetadataToken, out var richEnum))
-                    {
-                        var semanticOwner = StripGenericArity(DottedFqn(ownerFqn));
-                        if (!metadata.RichEnums.TryAdd(semanticOwner, new RichEnumMetadata(
-                                richEnum.Entries.ToDictionary(row => row.Entry.Name, row => row.Entry.PhysicalField,
-                                    StringComparer.Ordinal),
-                                richEnum.Name, richEnum.Ordinal, richEnum.Values, richEnum.ValueOf,
-                                new(asm.GetName().Name, ExactPhysicalMetadataName(type), type.Module.ModuleVersionId,
-                                    MetadataTokens.GetToken(richEnum.ValuesMethod), MetadataTokens.GetToken(richEnum.ValueOfMethod)))))
-                            throw new InvalidDataException(
-                                $"duplicate rich enum declaration for '{semanticOwner}'");
-                    }
-                    if (dotKtAuthored && type.Module == asm.ManifestModule &&
-                        basicEnums.TryGetValue(type.MetadataToken, out var basicEnum))
-                    {
-                        if (!type.IsEnum)
-                            throw new InvalidDataException("[KotlinBasicEnum] must annotate a CLR enum declaration");
-                        var semanticOwner = StripGenericArity(DottedFqn(ownerFqn));
-                        if (!metadata.BasicEnums.TryAdd(semanticOwner, basicEnum))
-                            throw new InvalidDataException(
-                                $"duplicate trusted [KotlinBasicEnum] for '{semanticOwner}'");
-                    }
+                    if (dotKtAuthored && BasicEnumFacts(type) != null && !type.IsEnum)
+                        throw new InvalidDataException("[KotlinBasicEnum] must annotate a CLR enum declaration");
                     if (companionRepresentations.TryGetValue(type, out var companionIsStatic))
                         metadata.CompanionStaticByPhysicalOwner.Add(
                             StripGenericArity(DottedFqn(ownerFqn)), companionIsStatic);
@@ -914,28 +885,17 @@ static class ReferenceMetadataReader
     // table before MLC projects the assembly. The shared raw reader also validates the exact constructor blobs
     // (including zero named arguments), so bir2cir and dll2klib accept precisely the same carrier envelopes rather than
     // two reflection-dependent subsets.
-    static Dictionary<int, BasicEnumMetadata> ValidateDeclarationMetadata(string reference,
-        out ModuleMetadata moduleFacts, out Guid moduleVersion)
+    static ModuleMetadata ReadDeclarationMetadata(string reference, out Guid moduleVersion)
     {
-        var enums = new Dictionary<int, BasicEnumMetadata>();
-        moduleFacts = ModuleMetadata.Empty;
         moduleVersion = Guid.Empty;
         using var stream = File.OpenRead(reference);
         using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
-        if (!pe.HasMetadata) return enums;
+        if (!pe.HasMetadata) return ModuleMetadata.Empty;
         var reader = pe.GetMetadataReader();
         var attrs = new MetadataAttributes(reader);
-        if (!attrs.IsDotKtAssembly) return enums;
+        if (!attrs.IsDotKtAssembly) return ModuleMetadata.Empty;
         moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
-
-        moduleFacts = ReadModuleFacts(attrs);
-        foreach (var typeHandle in reader.TypeDefinitions)
-        {
-            if (attrs.ReadBasicEnum(typeHandle) is { } basicEnum)
-                enums.Add(MetadataTokens.GetToken(typeHandle), new BasicEnumMetadata(basicEnum.Underlying,
-                    basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
-        }
-        return enums;
+        return ReadModuleFacts(attrs, reader.TypeDefinitions);
     }
 
     static void IndexMethodImplMetadata(string reference, ReferenceDotKtMetadata metadata)
@@ -1198,11 +1158,24 @@ static class ReferenceMetadataReader
     internal static TypeMetadata TypeFacts(Type type) =>
         ModuleFacts.GetValue(type.Module, ReadModuleFacts).Types.GetValueOrDefault(type.MetadataToken);
 
-    static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
-        new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
+    internal static MetadataAttributes.RichEnumAssociation RichEnumFacts(Type type) =>
+        ModuleFacts.GetValue(type.Module, ReadModuleFacts).RichEnums.GetValueOrDefault(type.MetadataToken);
+
+    internal static BasicEnumMetadata BasicEnumFacts(Type type) =>
+        ModuleFacts.GetValue(type.Module, ReadModuleFacts).BasicEnums.GetValueOrDefault(type.MetadataToken);
+
+    static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes, IEnumerable<TypeDefinitionHandle> definitions)
+    {
+        var enums = new Dictionary<int, BasicEnumMetadata>();
+        foreach (var handle in definitions)
+            if (attributes.ReadBasicEnum(handle) is { } basicEnum)
+                enums.Add(MetadataTokens.GetToken(handle), new BasicEnumMetadata(basicEnum.Underlying,
+                    basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
+        return new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
+            enums, attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
+    }
 
     // Most modules were seeded by reference admission. A later exact
     // lookup can arrive via a resolved declaration outside that scan.
@@ -1214,7 +1187,7 @@ static class ReferenceMetadataReader
         var md = pe.GetMetadataReader();
         if (md.GetGuid(md.GetModuleDefinition().Mvid) != module.ModuleVersionId)
             throw new InvalidDataException("The declaring module's metadata image does not match the loaded module");
-        return ReadModuleFacts(new MetadataAttributes(md));
+        return ReadModuleFacts(new MetadataAttributes(md), md.TypeDefinitions);
     }
 
     internal static ProjectedMethodPlan ReadProjectedMethodPlan(MethodBase declaration, BirTypeParameter[] physical,

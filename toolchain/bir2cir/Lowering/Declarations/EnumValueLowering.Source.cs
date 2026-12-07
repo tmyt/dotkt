@@ -31,23 +31,23 @@ static partial class EnumValueLowering
                 if (member == "name" && declaration != null)
                     node = new BirEnumName { E = OptionalField<IBirExpression>.Of(Copy(call.Recv.Value)), Type = BirGraphValue.CopyType(declaration) };
                 else if (owner is TypeNode.Fqn propertyEnum
-                    && TryRichInstanceFields(propertyEnum.Name, refs, localRichFields, out var name, out var ordinal))
+                    && TryRichInstanceFields(propertyEnum, refs, localRichFields, out var name, out var ordinal))
                     return RichField(call.Recv.Value, owner, member == "name" ? name : ordinal, member == "name" ? "kotlin.String" : "kotlin.Int");
             }
             if (node is BirEnumValue value && value.Entry.HasValue && value.Type.OrDefault() is TypeNode.Fqn entryOwner)
             {
-                if (localExplicitEnums.TryGetValue(entryOwner.Name, out var metadata)) Stamp(value, metadata);
-                else if (refs.TryKotlinRichEnumEntryField(entryOwner.Name, value.Entry.Value, out var field))
+                if (entryOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(entryOwner.Name, out var metadata)) Stamp(value, metadata);
+                else if (refs.KotlinRichEnumEntryField(entryOwner, value.Entry.Value) is { } field)
                     return new BirStaticFieldGet { OwnerType = BirGraphValue.CopyType(entryOwner), Name = field };
-                else if (refs.TryKotlinBasicEnum(entryOwner.Name, out metadata)) Stamp(value, metadata);
+                else if (refs.TryKotlinBasicEnum(entryOwner, out metadata)) Stamp(value, metadata);
                 else if (refs.ResolveNetEnumConstant(entryOwner, value.Entry.Value) is { } physical)
                 { value.Underlying = physical.Underlying; value.PhysicalValue = physical.Value; }
             }
             if (node is BirEnumParse { Type.HasValue: true, Arg.HasValue: true } parse)
             {
                 if (parse.Type.Value is TypeNode.Fqn parseOwner
-                    && (localParseEnums.TryGetValue(parseOwner.Name, out var metadata)
-                        || refs.TryKotlinBasicEnum(parseOwner.Name, out metadata) || refs.TryNativeEnumEntries(parseOwner.Name, out metadata)))
+                    && ((parseOwner.DeclarationAssembly == null && localParseEnums.TryGetValue(parseOwner.Name, out var metadata))
+                        || refs.TryKotlinBasicEnum(parseOwner, out metadata) || refs.TryNativeEnumEntries(parseOwner, out metadata)))
                     return ExplicitParse(parseOwner, parse.Arg.Value, metadata);
                 if (parse.Type.Value is TypeNode.Tv variable)
                 {
@@ -63,20 +63,21 @@ static partial class EnumValueLowering
             if (instance.Item2 is TypeNode.Fqn enumOwner)
             {
                 var (receiver, type, nameOperation) = instance;
-                if (TryRichInstanceFields(enumOwner.Name, refs, localRichFields, out var name, out var ordinal))
+                if (TryRichInstanceFields(enumOwner, refs, localRichFields, out var name, out var ordinal))
                     return RichField(receiver, type, nameOperation ? name : ordinal, nameOperation ? "kotlin.String" : "kotlin.Int");
                 if (nameOperation) return new BirObjectMethod { Method = "ToString", Recv = OptionalField<IBirExpression>.Of(Copy(receiver)) };
                 var ordinalNode = (BirEnumOrdinal)node;
-                if (localExplicitEnums.TryGetValue(enumOwner.Name, out var metadata) || refs.TryKotlinBasicEnum(enumOwner.Name, out metadata))
+                if ((enumOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(enumOwner.Name, out var metadata))
+                    || refs.TryKotlinBasicEnum(enumOwner, out metadata))
                     ordinalNode.Values = ValuesValue(metadata);
-                else if (localBasicEnums.Contains(enumOwner.Name)) ordinalNode.Type = default;
-                else if (refs.TryNativeEnumEntries(enumOwner.Name, out metadata)) ordinalNode.Values = ValuesValue(metadata);
+                else if (enumOwner.DeclarationAssembly == null && localBasicEnums.Contains(enumOwner.Name)) ordinalNode.Type = default;
+                else if (refs.TryNativeEnumEntries(enumOwner, out metadata)) ordinalNode.Values = ValuesValue(metadata);
             }
             if (node is BirEnumValues { Type.HasValue: true } values)
             {
                 if (values.Type.Value is TypeNode.Fqn valuesOwner
-                    && (localExplicitEnums.TryGetValue(valuesOwner.Name, out var metadata)
-                        || refs.TryKotlinBasicEnum(valuesOwner.Name, out metadata) || refs.TryNativeEnumEntries(valuesOwner.Name, out metadata)))
+                    && ((valuesOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(valuesOwner.Name, out var metadata))
+                        || refs.TryKotlinBasicEnum(valuesOwner, out metadata) || refs.TryNativeEnumEntries(valuesOwner, out metadata)))
                     values.Values = ValuesValue(metadata);
                 if (values.Type.Value is TypeNode.Tv variable)
                 {

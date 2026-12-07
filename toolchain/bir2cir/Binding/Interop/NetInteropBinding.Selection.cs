@@ -39,9 +39,9 @@ static partial class NetInteropBinding
             emitted = refs.ResolveRefType(reflectedOwner);
         else if (emitted == null && native == null && refs.HasDotKtOwner(bare))
             emitted = refs.ResolveRefType(reflectedOwner);
-        if (companionCall && companionStatic == null && method != null && refs.HasDotKtOwner(bare)
-            && refs.TryKotlinRichEnumStaticApi(bare, method, declarationArgs.Count, out var enumApi, out var enumMethod))
-            return new(ownerType, enumMethod.DeclaringType, enumApi, true, NativeCallKind.Method, EnumApi: enumMethod);
+        if (companionCall && companionStatic == null && method != null
+            && ReferenceMetadataIndex.KotlinRichEnumStaticApi(emitted ?? native, method, declarationArgs.Count) is { } enumMethod)
+            return new(ownerType, enumMethod.DeclaringType, enumMethod.Name, true, NativeCallKind.Method, EnumApi: enumMethod);
         if (companionCall && companionStatic == null)
             throw new InvalidOperationException($"DotKt companion call owner '{bare}' has no trusted companion carrier");
         if (companionStatic == false) return null;
@@ -107,7 +107,7 @@ static partial class NetInteropBinding
         if (companionCall && companionStatic == null)
         {
             native ??= refs.HasDotKtOwner(bare) ? refs.ResolveRefType(owner) : null;
-            if (native == null || !refs.TryKotlinRichEnumEntryField(bare, name, out var field))
+            if (ReferenceMetadataIndex.KotlinRichEnumEntryField(native, name) is not { } field)
                 throw new InvalidOperationException($"DotKt companion field owner '{bare}' has no trusted companion carrier");
             companionStatic = true;
             name = field;
