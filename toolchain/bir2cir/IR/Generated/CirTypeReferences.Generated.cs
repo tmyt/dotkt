@@ -117,14 +117,6 @@ sealed partial class CirTypeReferences
         if (value.Entries.HasValue)
             foreach (var item0 in value.Entries.Value)
                 Visit_cirEnumEntry(item0);
-        if (value.Params.HasValue)
-            foreach (var item0 in value.Params.Value)
-                Visit_cirParameter(item0);
-        if (value.Ret.HasValue)
-            VisitType(value.Ret.Value);
-        if (value.RetAttrs.HasValue)
-            foreach (var item0 in value.RetAttrs.Value)
-                Visit_cirAttributeApplication(item0);
     }
 
     void Visit_cirProperty(CirProperty value)
@@ -830,7 +822,8 @@ sealed partial class CirTypeReferences
     {
         if (value.Owner.HasValue)
             VisitType(value.Owner.Value);
-        VisitType(value.FieldType);
+        if (value.FieldType.HasValue)
+            VisitType(value.FieldType.Value);
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);

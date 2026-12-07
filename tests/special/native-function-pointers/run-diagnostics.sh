@@ -23,7 +23,7 @@ separator=:
 "$KOTC" "$ROOT/tests/special/native-function-pointers/unsupported.kt" -no-stdlib \
     -classpath "$FE_KLIB$separator$OUT/modifiers-klib/NativeModifiers.klib" -d "$OUT/bir"
 if dotnet "$BIR2CIR_DLL" "$OUT/cir" \
-    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$OUT/input/NativeModifiers.dll")" \
+    --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/input/NativeModifiers.dll")" \
     "$OUT/bir/unsupported.bir.json" > "$OUT/modifiers.log" 2>&1; then
     die "Unrepresentable custom-modifier order reached CIR without a diagnostic"
 fi
@@ -37,7 +37,7 @@ grep -q 'required/optional native modifier order is not supported' "$OUT/modifie
     -classpath "$FE_KLIB$separator$ROOT/build/tests-native-function-pointers/klib/NativePointers.klib" -d "$OUT/value-bir"
 for name in box concat object safe-cast pointer-cast; do
     if dotnet "$BIR2CIR_DLL" "$OUT/$name-cir" \
-        --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$ROOT/tests/special/native-function-pointers/reference/obj/Release/net10.0/ref/NativePointers.dll")" \
+        --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$ROOT/tests/special/native-function-pointers/reference/obj/Release/net10.0/ref/NativePointers.dll")" \
         "$OUT/value-bir/unsupported-$name.bir.json" > "$OUT/$name.log" 2>&1; then
         die "A native function pointer was admitted to an incompatible representation ($name)"
     fi

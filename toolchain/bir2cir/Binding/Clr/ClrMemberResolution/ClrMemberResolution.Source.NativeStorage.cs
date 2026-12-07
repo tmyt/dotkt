@@ -33,6 +33,26 @@ static partial class ClrMemberResolution
 
     static void ResolveNativeStorageSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirGraphValue node)
     {
+        // A bound operation already carries its kind, owner application and
+        // dispatch. Only unresolved operations enter the storage selectors.
+        (BirMemberReference selected, IBirExpression value) = node switch
+        {
+            BirPropertyGet read => (read.MemberRef.OrDefault(), null),
+            BirPropertySet write => (write.MemberRef.OrDefault(), write.Value.OrDefault()),
+            BirFieldGet read => (read.MemberRef.OrDefault(), null),
+            BirFieldSetExpression write => (write.MemberRef.OrDefault(), write.Value.OrDefault()),
+            BirSetField write => (write.MemberRef.OrDefault(), write.Value.OrDefault()),
+            _ => default,
+        };
+        if (selected != null)
+        {
+            if (value != null)
+                MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, value,
+                    NativeStorageWrittenSlot(selected.Kind.Value, selected.ReturnType.Value,
+                        selected.ParameterTypes.OrEmpty(), selected.DeclaringType.Value));
+            return;
+        }
+
         switch (node)
         {
             case BirPropertyGet read:
@@ -46,12 +66,10 @@ static partial class ClrMemberResolution
                 MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, write.Value.OrDefault(), property.WrittenSlot);
                 break;
             case BirFieldGet read:
-                if (HasNativeSelectedField(bindingLocalTypes, bindingReferences, read.MemberRef.OrDefault(), false, null)) break;
                 if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, read.OwnerType.OrDefault(), read.Name.OrDefault(), false) is { } field)
                     WriteNativeStorage(read, field);
                 break;
             case BirFieldSetExpression write:
-                if (HasNativeSelectedField(bindingLocalTypes, bindingReferences, write.MemberRef.OrDefault(), true, write.Value.OrDefault())) break;
                 if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, write.OwnerType.OrDefault(), write.Name.OrDefault(), true) is { } fieldWrite)
                 {
                     WriteNativeStorage(write, fieldWrite);
@@ -59,7 +77,6 @@ static partial class ClrMemberResolution
                 }
                 break;
             case BirSetField write:
-                if (HasNativeSelectedField(bindingLocalTypes, bindingReferences, write.MemberRef.OrDefault(), true, write.Value.OrDefault())) break;
                 if (SelectNativeFieldStorage(bindingLocalTypes, bindingReferences, write.OwnerType.OrDefault(), write.Name.OrDefault(), true) is { } statementWrite)
                 {
                     WriteNativeStorage(write, statementWrite);
@@ -85,16 +102,6 @@ static partial class ClrMemberResolution
             // clrStaticField has only the already-authored FieldRef, with no
             // unresolved owner/name producer in the current owning vocabulary.
         }
-    }
-
-    static bool HasNativeSelectedField(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, BirMemberReference selected, bool write, IBirExpression value)
-    {
-        if (selected?.Kind.OrDefault() != MemberRefNode.Kinds.Field) return false;
-        if (write) MarkNativeWrittenSlot(bindingLocalTypes, bindingReferences, value,
-            NativeStorageValueAtUse(selected.ReturnType.OrDefault(), selected.DeclaringType.OrDefault()));
-        // Exact direct family storage is already authoritative. In particular,
-        // do not overwrite its foreign-return presence or search a property.
-        return true;
     }
 
     static void MarkNativeWrittenSlot(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, IBirExpression value, TypeNode slot)

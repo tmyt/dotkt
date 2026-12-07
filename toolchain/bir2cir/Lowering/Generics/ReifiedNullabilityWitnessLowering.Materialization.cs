@@ -34,12 +34,14 @@ static partial class ReifiedNullabilityWitnessLowering
             Name = target.ClosureName, Fields = fields.ToArray(),
             Params = target.Method.Params.OrEmpty().Select(parameter => ClosureSynthesis.ToLambdaParameter((BirParameter)parameter.DeepClone())).ToArray(),
             Ret = target.Method.Ret.HasValue ? OptionalField<TypeNode>.Of(BirGraphValue.CopyType(target.Method.Ret.Value)) : OptionalField<TypeNode>.Null,
-            Body = target.Method.Body.OrEmpty().Select(statement => (IBirStatement)walk(((BirGraphValue)statement).DeepClone(), new(witnesses, null))).ToArray(),
+            Body = target.Method.Body.OrEmpty().Select(statement => (IBirStatement)((BirGraphValue)statement).DeepClone()).ToArray(),
             TypeParams = target.Method.TypeParams.HasValue
                 ? OptionalField<BirTypeParameter[]>.Of(target.Method.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray())
                 : OptionalField<BirTypeParameter[]>.Null,
             SemanticOwner = target.Owner,
         };
+        InlineExpansion.FreshenOwnedSyntheticTypes(source, "$witness$" + target.ClosureName);
+        SourceBody(source.Body, new(witnesses, null), walk);
         if (source.TypeParams.OrEmpty().Length != 0)
         {
             // Nested constructions still name the generated method's frame. Give their payloads

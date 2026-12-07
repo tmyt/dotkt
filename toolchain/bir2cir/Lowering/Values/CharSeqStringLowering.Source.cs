@@ -150,7 +150,6 @@ static partial class CharSeqStringLowering
     static bool HasSourceParameterArray(BirGraphValue node) => node switch {
         BirFunctionDeclaration value => value.Params.HasValue,
         BirConstructor value => value.Params.HasValue,
-        IBirTypeDeclaration value => value.Params.HasValue,
         BirInheritedDefaultAccessor value => value.Params.HasValue,
         BirInheritedDefaultMethod value => value.Params.HasValue,
         BirInheritedClassMethod value => value.Params.HasValue,

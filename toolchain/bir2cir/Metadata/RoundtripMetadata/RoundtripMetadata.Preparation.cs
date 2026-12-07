@@ -46,9 +46,11 @@ static partial class RoundtripMetadata
             foreach (var method in methods)
             {
                 method.RoundtripMetadataPending = true;
+                var published = method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
+                if (published != null && method.DeclarationId.HasValue && method.DeclarationId.Value != published)
+                    throw new InvalidOperationException("Published physical declaration identity changed during allocation");
                 var identity = new BirRoundtripDeclarationIdentity {
-                    DeclarationId = method.DeclarationId.IsPresent ? method.DeclarationId
-                        : method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId ?? default,
+                    DeclarationId = published == null ? method.DeclarationId : OptionalField<string>.Of(published),
                     DeclarationSourceName = method.DeclarationSourceName,
                     DeclarationSignatureAllocation = method.DeclarationSignatureAllocation,
                     DeclarationSemanticSignature = method.DeclarationSemanticSignature,

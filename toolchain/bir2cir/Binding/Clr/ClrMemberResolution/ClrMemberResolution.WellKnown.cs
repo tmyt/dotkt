@@ -162,7 +162,8 @@ static partial class ClrMemberResolution
         {
             if (!IsPublicOrProtected(method) || method.Name != member
                 || method.GetGenericArguments().Length != methodArity
-                || method.GetParameters().Length != wantedParams.Length) continue;
+                || method.GetParameters().Length != wantedParams.Length
+                || !refs.IsPhysicalSlotCandidate(method)) continue;
             var reference = emittedOwnerArgs == null
                 ? ClrMemberReferences.MemberRefOf(refs, bindingLocalTypes, method, MemberRefNode.Kinds.Method, open, ownerArgs, selectedMetadataEdge: edge.Owner)
                 : ClrMemberReferences.MethodOnPhysicalOwner(refs, bindingLocalTypes, method, open, emittedOwnerArgs, selectedMetadataEdge: edge.Owner);
@@ -260,7 +261,7 @@ static partial class ClrMemberResolution
                 .Where(method => method.Name == name
                     && method.GetGenericArguments().Length == methodArity
                     && method.GetParameters().Length == callSig.Length
-                    && IsPublicOrProtected(method))
+                    && IsPublicOrProtected(method) && refs.IsPhysicalSlotCandidate(method))
                 .ToList();
             var declaration = ClrDeclarationMatching.TryPickUnique(refs, candidates, callSig.ToList(), spec.Args ?? Array.Empty<TypeNode>());
             if (declaration == null) continue;

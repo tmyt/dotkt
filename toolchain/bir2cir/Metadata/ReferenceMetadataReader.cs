@@ -114,11 +114,15 @@ static class ReferenceMetadataReader
     // CLR metadata arity punctuation, which is the only decoration normalized here.
     public static string BareOwnerFqn(string fqnName) => StripGenericArity(fqnName);
 
-    internal static TypeNode.Fqn ExactDeclaringView(Type type)
+    internal static TypeNode.Fqn ExactDeclaringView(Type type) => ExactDeclaringView(type, null);
+
+    internal static TypeNode.Fqn ExactDeclaringView(Type type, ReferenceMetadataIndex references)
     {
-        if (HierarchyView(type) is not TypeNode.Fqn view) return null;
+        var projected = references == null ? HierarchyView(type)
+            : DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, references: references);
+        if (projected is not TypeNode.Fqn view) return null;
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
-        return new TypeNode.Fqn(ExactPhysicalMetadataName(definition), view.Args);
+        return view with { Name = ExactPhysicalMetadataName(definition) };
     }
 
     // Total arity disambiguates a top-level hierarchy edge, not a nested one:
@@ -1639,7 +1643,13 @@ static class ReferenceMetadataReader
 
     internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
 
-    static DeclarationIdentityMetadata DeclarationIdentityRecord(MethodBase declaration) =>
+    internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
+        ModuleFacts.GetValue(module, ReadModuleFacts).Identities
+            .ToLookup(pair => (MetadataTokens.EntityHandle(pair.Key).Kind, pair.Value.Id), pair => pair.Key);
+
+    static DeclarationIdentityMetadata DeclarationIdentityRecord(MemberInfo declaration) =>
         ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);
 
     static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)

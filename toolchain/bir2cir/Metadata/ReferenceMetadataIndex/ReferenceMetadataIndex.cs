@@ -176,15 +176,17 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return (binding.Name, signature.Parameters, signature.Return);
     }
 
-    internal MethodInfo SelectedPhysicalAliasHelper(string id, TypeNode.Fqn helper)
+    internal MethodInfo SelectedPhysicalAliasHelper(string id)
     {
         var source = SelectedReferenceMethod(id)
             ?? throw new InvalidOperationException($"Alias helper source '{id}' has no selected reference declaration");
-        var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(source.DeclaringType.Assembly.GetName().Name);
-        var owner = ResolvePhysicalMemberOwner(helper, assembly)
-            ?? throw new InvalidOperationException($"Alias helper '{helper.Name}' is not declared in '{assembly}'");
-        return SelectDeclarationTwin(owner.GetMethods(MemberProbeFlags).Where(method => method.IsStatic),
-            ReadMethodDefinitionId, AliasHelperHoist.DeclarationIdentity(id));
+        var producer = source.Module.Assembly.GetName().Name;
+        var assembly = ManagedReferenceCatalog.PhysicalAssemblyName(producer);
+        var module = assembly == producer ? source.Module : _universe.PhysicalStdlib?.ManifestModule;
+        if (module?.Assembly.GetName().Name != assembly)
+            throw new InvalidOperationException($"Alias helper source '{id}' has no physical module in '{assembly}'");
+        var helper = ReadPhysicalMember(module, source, AliasHelperHoist.DeclarationIdentity(id));
+        return helper.IsStatic ? helper : throw new InvalidOperationException($"Alias helper source '{id}' has a non-static shipped definition");
     }
 
     static (TypeNode[] Parameters, TypeNode Return) PhysicalDeclarationSignature(MemberBinding binding) =>
@@ -812,6 +814,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     NativeSignatureReader _nativeSignatures;
     readonly NativeSignatureReader _linkSignatures;
     readonly bool _metadataBuild;
+    readonly bool _runtimeStdlibBuild;
 
     internal string LinkAssemblyName(string definingName)
     {
@@ -887,13 +890,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal static bool IsFoundationalValuePrimitive(string name) => ValueTypePrimitiveFqns.Contains(name);
 
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
-        NativeSignatureReader nativeSignatures = null, bool metadataBuild = false)
+        NativeSignatureReader nativeSignatures = null, bool metadataBuild = false, bool runtimeStdlibBuild = false)
     {
         _nativeSignatures = nativeSignatures ?? new NativeSignatureReader();
         _assemblies = assemblies;
         _assembliesByName = assemblies.ToDictionary(assembly => assembly.Name, StringComparer.OrdinalIgnoreCase);
         _compileRefs = compileRefs;
         _metadataBuild = metadataBuild;
+        _runtimeStdlibBuild = runtimeStdlibBuild;
         _universe = new ReferenceMetadataUniverse(compileRefs);
         _linkSignatures = new NativeSignatureReader(
             nominal: (scope, name) => ResolveRefTypeIn(name, scope) is { } declaration
@@ -1208,8 +1212,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     readonly Dictionary<MethodInfo, string> _nativeMethodKeys = new();
 
-    internal bool MatchesNativeMethod(MethodInfo method, string key)
+    // The portable key records the owner and signature, not the metadata name.
+    internal bool MatchesNativeMethod(MethodInfo method, string name, string key)
     {
+        if (method.Name != name) return false;
         if (!_nativeMethodKeys.TryGetValue(method, out var actual))
         {
             var reader = _universe.ModuleMetadata(method.Module);
@@ -1873,7 +1879,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public bool TryForeignStarMethod(TypeNode.Fqn sourceOwner, string sourceName, string propertyAccess,
         int methodArity, IReadOnlyList<TypeNode> callSignature,
         out TypeNode declaringView, out TypeNode declarationReturn, out bool returnsVoid,
-        out MethodInfo selectedDeclaration)
+        out MethodInfo selectedDeclaration, BirMemberReference selectedReference = null,
+        string declarationId = null, string nativeKey = null)
     {
         declaringView = null;
         declarationReturn = null;
@@ -1882,8 +1889,41 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (sourceOwner?.Args is not { Length: > 0 } ownerArgs || sourceName == null
             || callSignature == null) return false;
 
+        if (selectedReference != null)
+        {
+            // The reference already selects the declaration and its owner
+            // application. Walking receiver interfaces would discard the
+            // distinction between e.g. IRead<string> and IRead<int>.
+            if (selectedReference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
+                || ResolvePhysicalMemberOwner(owner, selectedReference.Assembly.OrDefault()) is not { } definition)
+                return false;
+            var matches = definition.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(method => method.Name == selectedReference.Name.Value
+                    && method.GetGenericArguments().Length == selectedReference.GenericArity.Value
+                    && IsSelectedNativeSlotSignature(selectedReference, method)).ToArray();
+            if (matches.Length != 1) return false;
+            selectedDeclaration = matches[0];
+            declaringView = owner with { Assembly = selectedReference.Assembly.Value };
+            declarationReturn = SignatureValueTypes.Of(selectedReference.ReturnType.Value);
+            returnsVoid = selectedDeclaration.ReturnType.FullName == "System.Void";
+            return true;
+        }
+
         var sourceType = ResolveForeignProjectionType(sourceOwner, ownerArgs);
         if (sourceType == null) return false;
+        // Selection and receiver closure are independent. Only an unbound
+        // operation may use its source name/signature to choose a MethodDef.
+        var selectedId = nativeKey == null && declarationId != null
+            ? SelectedReferenceMethod(declarationId) : null;
+        var hasSelection = declarationId != null || nativeKey != null;
+        var isProperty = propertyAccess is "get" or "set";
+        bool MatchesSelection(MethodInfo method)
+        {
+            // For a property the metadata name comes from the selected accessor
+            // of the property row below, not a name synthesized from its spelling.
+            if (nativeKey != null) return MatchesNativeMethod(method, isProperty ? method.Name : sourceName, nativeKey);
+            return selectedId != null && method.Module == selectedId.Module && method.MetadataToken == selectedId.MetadataToken;
+        }
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
         var seenTypes = new HashSet<Type>();
         var frontier = new List<Type> { sourceType };
@@ -1897,7 +1937,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 if (current == null || !seenTypes.Add(current)) continue;
                 try
                 {
-                    var declared = propertyAccess is "get" or "set"
+                    var declared = hasSelection && nativeKey == null
+                        ? current.GetMethods(flags | BindingFlags.DeclaredOnly)
+                        : isProperty
                         ? current.GetProperties(flags | BindingFlags.DeclaredOnly)
                             .Where(property => property.Name == sourceName)
                             .Select(property => propertyAccess == "set"
@@ -1905,10 +1947,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                                 : property.GetGetMethod(nonPublic: false))
                             .Where(method => method != null)
                         : current.GetMethods(flags | BindingFlags.DeclaredOnly)
-                            .Where(method => method.Name == sourceName);
+                            .Where(method => nativeKey != null || method.Name == sourceName);
                     candidates.AddRange(declared.Where(method =>
                         method.GetGenericArguments().Length == methodArity
-                        && method.GetParameters().Length == callSignature.Count));
+                        && method.GetParameters().Length == callSignature.Count
+                        && (!hasSelection || MatchesSelection(method))));
                     if (current.BaseType != null) next.Add(current.BaseType);
                     next.AddRange(current.GetInterfaces());
                 }
@@ -1918,17 +1961,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     // star-member shape as unsupported instead of guessing a namesake.
                 }
             }
-            var exact = candidates.Where(m => m.GetParameters()
-                .Select(p => DeclarationTypeNode(p.ParameterType))
-                .SequenceEqual(callSignature)).ToList();
-            var compatible = exact.Count > 0 ? exact : candidates.Where(m => m.GetParameters()
-                .Select((p, i) => ForeignStarDeclarationDescribesCall(
-                    DeclarationTypeNode(p.ParameterType), callSignature[i], ownerArgs))
-                .All(x => x)).ToList();
-            if (compatible.Count > 1) return false;
-            if (compatible.Count == 1)
+            if (!hasSelection)
             {
-                selected = compatible[0];
+                var exact = candidates.Where(m => m.GetParameters()
+                    .Select(p => DeclarationTypeNode(p.ParameterType))
+                    .SequenceEqual(callSignature)).ToList();
+                candidates = exact.Count > 0 ? exact : candidates.Where(m => m.GetParameters()
+                    .Select((p, i) => ForeignStarDeclarationDescribesCall(
+                        DeclarationTypeNode(p.ParameterType), callSignature[i], ownerArgs))
+                    .All(x => x)).ToList();
+            }
+            if (candidates.Count > 1) return false;
+            if (candidates.Count == 1)
+            {
+                selected = candidates[0];
                 break;
             }
             frontier = next;
@@ -1937,7 +1983,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
         var declaring = selected.DeclaringType;
         if (declaring == null) return false;
-        declaringView = ExactDeclaringView(declaring);
+        declaringView = ExactDeclaringView(declaring, this);
         if (declaring.IsConstructedGenericType) declaring = declaring.GetGenericTypeDefinition();
         // Reflection over a constructed inherited owner substitutes its parameters in the DERIVED owner's frame
         // (`Derived<A,B> : Base<B>` exposes Base.Put(T) as Put(!1)).  The runtime receives the OPEN declaring type,
@@ -2056,19 +2102,32 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     };
 
     // Field-backed CLR properties projected by dll2klib use the same clrPropGet/clrPropSet node as real properties.
-    // Keep field dispatch exact as well: the runtime receives a metadata token, never a source-name lookup.
+    // A selected field and its reached declaring view are distinct facts.
     public bool TryForeignStarField(TypeNode.Fqn sourceOwner, string sourceName,
-        out TypeNode.Fqn openDeclaringType, out TypeNode declaringView, out int metadataToken, out TypeNode declarationType)
+        out MemberRefNode reference, out TypeNode declaringView, out TypeNode declarationType,
+        BirMemberReference selectedReference = null)
     {
-        openDeclaringType = null;
+        reference = null;
         declaringView = null;
-        metadataToken = 0;
         declarationType = null;
         if (sourceOwner?.Args is not { Length: > 0 } ownerArgs || sourceName == null) return false;
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        if (selectedReference != null)
+        {
+            if (selectedReference.DeclaringType.OrDefault() is not TypeNode.Fqn owner
+                || ResolvePhysicalMemberOwner(owner, selectedReference.Assembly.OrDefault()) is not { } definition)
+                return false;
+            var fields = definition.GetFields(flags).Where(field => field.Name == selectedReference.Name.Value
+                && TypeNodeDataEquality.Equal(LinkFieldSignature(field, required: true), selectedReference.ReturnType.Value)).ToArray();
+            if (fields.Length != 1) return false;
+            reference = TypedCirProjection.ProjectMemberReference(selectedReference);
+            declaringView = owner with { Assembly = selectedReference.Assembly.Value };
+            declarationType = SignatureValueTypes.Of(selectedReference.ReturnType.Value);
+            return declarationType != null;
+        }
+
         var sourceType = ResolveForeignProjectionType(sourceOwner, ownerArgs);
         if (sourceType == null) return false;
-
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
         var seen = new HashSet<Type>();
         var frontier = new List<Type> { sourceType };
         FieldInfo selected = null;
@@ -2081,7 +2140,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 if (current == null || !seen.Add(current)) continue;
                 try
                 {
-                    matches.AddRange(current.GetFields(flags).Where(f => f.Name == sourceName));
+                    matches.AddRange(current.GetFields(flags).Where(field => field.Name == sourceName));
                     if (current.BaseType != null) next.Add(current.BaseType);
                     next.AddRange(current.GetInterfaces());
                 }
@@ -2093,10 +2152,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (selected == null || selected.DeclaringType == null) return false;
         var declaring = selected.DeclaringType;
-        declaringView = ExactDeclaringView(declaring);
-        if (declaring.IsConstructedGenericType) declaring = declaring.GetGenericTypeDefinition();
-        openDeclaringType = ClrDefinitionType(declaring);
-        metadataToken = selected.MetadataToken;
+        declaringView = ExactDeclaringView(declaring, this);
+        var openDeclaring = ClrMemberReferences.OpenFieldDeclarationOf(selected).DeclaringType;
+        reference = ClrMemberReferences.FieldRefOf(this, null, selected, openDeclaring,
+            openDeclaring.GetGenericArguments().Select((_, index) => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         declarationType = DeclarationTypeNode(selected.FieldType, nominalDelegates: true);
         return declarationType != null;
     }
@@ -2387,8 +2446,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _universe.FirstType(name, arity) != null || PhysicalTypeNamed(name, arity) != null;
 
     /// <summary>
-    /// The SHIPPED declaration of a member resolved against the reference twin, or null when there is none or it
-    /// cannot be identified unambiguously.
+    /// The shipped declaration of a member resolved against a reference twin.
+    /// When a shipped image is available, the producer ID identifies its exact row.
     /// </summary>
     /// <remarks>
     /// The reference twin declares the Kotlin surface and the runtime twin declares the physical shape; a member
@@ -2399,57 +2458,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     /// is a class there and `Nullable&lt;class&gt;` is not a type. Each of those was found by a build failing on it.
     ///
     /// So read the shipped declaration instead of reconstructing it. Authored declarations and generated
-    /// existential slots retain their trusted IDs in both twins: exactly one runtime MethodDef must carry the
-    /// selected ID, regardless of its name or signature. A BCL declaration has no separate owner and remains its
+    /// storage or slots retain their trusted IDs in both twins: exactly one row of the same kind must carry the
+    /// selected ID, regardless of its owner, name or signature. A BCL declaration has no separate owner and remains its
     /// own physical form.
     /// </remarks>
     readonly Dictionary<MemberInfo, MemberInfo> _shippedCache = new();
+    readonly Dictionary<Module, ILookup<(HandleKind Kind, string Id), int>> _physicalDefinitions = new();
 
-    public MethodBase PhysicalTwinOf(MethodBase member, Type declaringDef)
+    int[] PhysicalDefinitionTokens(Module module, HandleKind kind, string identity)
     {
-        if (_shippedCache.TryGetValue(member, out var cached)) return cached as MethodBase;
-        var found = FindShippedMethod(member, declaringDef);
-        _shippedCache[member] = found;
-        return found;
-    }
-
-    MethodBase FindShippedMethod(MethodBase member, Type declaringDef)
-    {
-        var owner = PhysicalOwnerOf(declaringDef);
-        if (owner == null) return null;
-        var identity = ReadMethodDefinitionId(member);
-        if (identity != null)
-        {
-            var declarations = member is ConstructorInfo
-                ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>()
-                : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>();
-            return SelectDeclarationTwin(declarations, ReadMethodDefinitionId, identity);
-        }
-        var want = member.GetParameters();
-        var arity = member.IsGenericMethod ? member.GetGenericArguments().Length : 0;
-        var candidates = (member is ConstructorInfo
-                // A type initializer is a constructor to reflection and never a member anything references, so it
-                // would otherwise make every parameterless constructor of a type with static state ambiguous.
-                ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>().Where(c => !c.IsStatic)
-                : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>()
-                    .Where(m => string.Equals(m.Name, member.Name, StringComparison.Ordinal)))
-            // Metadata parameter counts exclude `this`, so without the static bit an instance member and a static
-            // one of the same name and arity land in the same bucket and either could answer for the other.
-            .Where(m => m.IsStatic == member.IsStatic
-                && m.GetParameters().Length == want.Length
-                && (m.IsGenericMethod ? m.GetGenericArguments().Length : 0) == arity)
-            .ToList();
-        if (candidates.Count == 1) return candidates[0];
-        if (candidates.Count == 0) return null;
-        // Same name, same shape, several of them — a facade like `maxOrNull` has one per element type. Choose by
-        // the one thing both twins spell alike: each parameter's alias-resolved type identity. This picks WHICH
-        // declaration is meant; the signature still comes from the declaration itself, so a position the surface
-        // cannot express is taken from the shipped side either way.
-        var key = string.Join(",", want.Select(p => TwinStableKey(p.ParameterType)));
-        var matched = candidates
-            .Where(m => string.Join(",", m.GetParameters().Select(p => TwinStableKey(p.ParameterType))) == key)
-            .ToList();
-        return matched.Count == 1 ? matched[0] : null;
+        if (!_physicalDefinitions.TryGetValue(module, out var definitions))
+            _physicalDefinitions.Add(module, definitions = IndexDefinitionTokens(module));
+        return definitions[(kind, identity)].ToArray();
     }
 
     internal static T SelectDeclarationTwin<T>(IEnumerable<T> declarations, Func<T, string> identityOf,
@@ -2457,45 +2477,79 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var matches = declarations.Where(declaration => identityOf(declaration) == identity).ToArray();
         return matches.Length == 1 ? matches[0] : throw new InvalidOperationException(
-            $"Physical declaration identity '{identity}' selects {matches.Length} runtime MethodDefs");
+            $"Physical declaration identity '{identity}' selects {matches.Length} runtime declarations");
     }
 
-    /// <summary>A type's identity in the spelling both twins share: the alias resolved, the shape kept.</summary>
-    string TwinStableKey(Type t)
+    bool UsesShippedImage(Type declaringDef)
     {
-        if (t == null) return "?";
-        if (t.IsByRef) return TwinStableKey(t.GetElementType()) + "&";
-        if (t.IsPointer) return TwinStableKey(t.GetElementType()) + "*";
-        if (t.IsArray) return TwinStableKey(t.GetElementType()) + "[" + t.GetArrayRank() + "]";
-        if (t.IsGenericParameter) return "!" + t.GenericParameterPosition;
-        var def = t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t;
-        var name = string.Join(".", (def.FullName ?? def.Name).Split('+')
-            .Select(seg => { var i = seg.IndexOf('`'); return i >= 0 ? seg[..i] : seg; }));
-        if (Aliases.TryGetValue(name, out var bcl)) name = bcl;
-        var args = t.IsGenericType && !t.IsGenericTypeDefinition
-            ? "<" + string.Join(",", t.GetGenericArguments().Select(TwinStableKey)) + ">" : "";
-        return name + args;
+        var assembly = declaringDef.Assembly.GetName().Name;
+        return !_metadataBuild && !_runtimeStdlibBuild && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly;
     }
 
-    public FieldInfo PhysicalTwinOf(FieldInfo field, Type declaringDef)
+    // A source-only interface can be present in the reference graph without
+    // contributing a CLR slot. An exact moved member remains eligible even
+    // when its source owner did not ship; a missing row on a shipped owner is
+    // not proof of a source-only candidate.
+    internal bool IsPhysicalSlotCandidate(MethodInfo method)
     {
-        if (_shippedCache.TryGetValue(field, out var cached)) return cached as FieldInfo;
-        FieldInfo found = null;
-        try
-        {
-            var owner = PhysicalOwnerOf(declaringDef);
-            var hits = owner?.GetFields(MemberProbeFlags)
-                .Where(f => string.Equals(f.Name, field.Name, StringComparison.Ordinal)
-                    && f.IsStatic == field.IsStatic).ToList();
-            found = hits is { Count: 1 } ? hits[0] : null;
-        }
-        catch { found = null; }
-        _shippedCache[field] = found;
-        return found;
+        var owner = method.DeclaringType;
+        if (!UsesShippedImage(owner) || PhysicalTwinOf(method, requireCounterpart: false) != null)
+            return true;
+        if (PhysicalOwnerOf(owner) == null)
+            return false;
+        throw new InvalidOperationException($"Reference method '{owner}.{method}' belongs to a shipped type but has no shipped MethodDef");
+    }
+
+    public T PhysicalTwinOf<T>(T member, bool requireCounterpart = true) where T : MemberInfo
+    {
+        if (_shippedCache.TryGetValue(member, out var cached)) return (T)cached;
+        var declaringDef = member.DeclaringType;
+        if (!UsesShippedImage(declaringDef))
+            return null; // No separate image, or this is a producer building one of the stdlib images.
+        var image = _universe.PhysicalStdlib
+            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' requires the shipped stdlib image");
+        var identity = ReadMemberDefinitionId(member)
+            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped declaration identity");
+        var physical = ReadPhysicalMember(image.ManifestModule, member, identity, requireCounterpart);
+        if (physical != null) _shippedCache[member] = physical;
+        return physical;
+    }
+
+    T ReadPhysicalMember<T>(Module module, T member, string identity, bool requireCounterpart = true) where T : MemberInfo
+    {
+        var kind = member is FieldInfo ? HandleKind.FieldDefinition : HandleKind.MethodDefinition;
+        var matches = PhysicalDefinitionTokens(module, kind, identity);
+        if (matches.Length == 0 && !requireCounterpart) return null;
+        if (matches.Length != 1)
+            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} declarations in '{module.Name}'");
+        // The physical declaration has already been selected. Reflection needs a
+        // Type to expose it; read its actual TypeDef from that row, not the
+        // reference image's owner name.
+        var reader = _universe.ModuleMetadata(module);
+        var token = matches[0];
+        var handle = MetadataTokens.EntityHandle(token);
+        var ownerHandle = kind == HandleKind.FieldDefinition
+            ? reader.GetFieldDefinition((FieldDefinitionHandle)handle).GetDeclaringType()
+            : reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType();
+        var owner = PhysicalTypeDefinition(module, reader, ownerHandle);
+        IEnumerable<MemberInfo> declarations = member switch {
+            FieldInfo => owner.GetFields(MemberProbeFlags),
+            ConstructorInfo => owner.GetConstructors(MemberProbeFlags),
+            _ => owner.GetMethods(MemberProbeFlags),
+        };
+        return (T)declarations.Single(candidate => candidate.MetadataToken == token);
     }
 
     const BindingFlags MemberProbeFlags =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    static Type PhysicalTypeDefinition(Module module, MetadataReader reader, TypeDefinitionHandle definition)
+    {
+        var type = module.GetType(NativeSignatureReader.NominalLeaf(reader, definition).Name, throwOnError: true, ignoreCase: false);
+        if (type.Module != module || type.MetadataToken != MetadataTokens.GetToken(definition))
+            throw new InvalidOperationException("The physical reference did not resolve to its selected TypeDef");
+        return type;
+    }
 
     /// <summary>
     /// The shipped form of a declaring type, or null when this type has none.
@@ -2517,7 +2571,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return null;
         var def = declaringDef.IsGenericType && !declaringDef.IsGenericTypeDefinition
             ? declaringDef.GetGenericTypeDefinition() : declaringDef;
-        try { return asm.GetType(def.FullName, throwOnError: false); } catch { return null; }
+        var identity = ReadMemberDefinitionId(def)
+            ?? throw new InvalidOperationException($"The selected reference type '{def}' has no shipped declaration identity");
+        var module = asm.ManifestModule;
+        var matches = PhysicalDefinitionTokens(module, HandleKind.TypeDefinition, identity);
+        // A source-only type can have no shipped TypeDef (for instance an alias).
+        // It supplies no physical proof; looking up its spelling is not a replacement.
+        if (matches.Length == 0) return null;
+        if (matches.Length != 1)
+            throw new InvalidOperationException($"Physical declaration identity '{identity}' selects {matches.Length} runtime TypeDefs");
+        return PhysicalTypeDefinition(module, _universe.ModuleMetadata(module), (TypeDefinitionHandle)MetadataTokens.EntityHandle(matches[0]));
     }
 
     /// <summary>
@@ -2543,6 +2606,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     public void Dispose()
     {
         _shippedCache.Clear();
+        _physicalDefinitions.Clear();
         _literalFieldCache.Clear(); _volatileFieldCache.Clear(); _awaitPlanCache.Clear();
         _nativeSignatures = null;
         _universe.Dispose();
@@ -2872,10 +2936,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     MethodBase ShippedMethod(MethodInfo selected)
     {
         var owner = selected.DeclaringType;
-        var physicalOwner = PhysicalProofOwner(owner);
-        if (physicalOwner == null) return null;
-        return physicalOwner == owner ? selected : PhysicalTwinOf(selected, owner)
-            ?? throw new InvalidOperationException($"Selected declaration '{selected}' has no shipped MethodDef");
+        var assembly = owner.Assembly.GetName().Name;
+        return ManagedReferenceCatalog.PhysicalAssemblyName(assembly) == assembly ? selected : PhysicalTwinOf(selected, requireCounterpart: false);
     }
 
     Type PhysicalProofOwner(Type reference)
@@ -3863,7 +3925,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         if (ClrMemberResolution.ResolveOwnerType(owner, this) is not { } open) return false;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        var selected = open.GetMethods(flags).SingleOrDefault(m => m.Name == member && MatchesNativeMethod(m, key));
+        var selected = open.GetMethods(flags).SingleOrDefault(m => MatchesNativeMethod(m, member, key));
         if (selected == null) return false; // An inherited interface completion is not a MethodDef on the class.
         var declaring = DeclaringReference.Of(selected.DeclaringType);
         if (!_membersByPhysicalOwner.TryGetValue(declaring.MetadataName, out var members)
@@ -4172,8 +4234,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // name for it and never will. Read the declaration from the shipped twin, the assembly the call links against.
         // An already-physical owner is authoritative as written. A semantic dotted nested owner is projected through
         // the trusted DotKt type index to its exact `Outer`N+Inner`M` metadata identity — never guessed by trying
-        // separator/arity combinations. The same exact name is tried in both twins because a shipped-only helper can
-        // legitimately be absent from the reference surface.
+        // separator/arity combinations. A shipped-only helper can be the result of this initial lookup, but once
+        // a TypeDef is selected, a member miss must not substitute a same-named TypeDef.
         var physicalSpelling = ownerFqn.Contains('`') || ownerFqn.Contains('+');
         string exactOwner = null;
         var scoped = ownerToken.DeclarationAssembly != null;
@@ -4221,7 +4283,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // describes the Kotlin one — ArrayDeque implements MutableList<T> there and has no Add at all, though the
         // assembly that ships it does. When the reference surface knows the owner but not the member, ask the
         // shipped twin, which is the assembly the call links against.
-        if (candidates.Count == 0 && (scoped ? PhysicalOwnerOf(owner) : PhysicalTypeNamed(bareOwner, ownerArity)) is { } shipped
+        if (candidates.Count == 0 && PhysicalOwnerOf(owner) is { } shipped
             && shipped != owner)
         {
             owner = shipped;
@@ -4726,7 +4788,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (key == null) return null;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        return open.GetMethods(flags).Single(m => m.Name == member && m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, key));
+        return open.GetMethods(flags).Single(m => m.IsVirtual && !m.IsFinal && MatchesNativeMethod(m, member, key));
     }
 
     internal MethodInfo SelectNativePropertyOverride(Type open, TypeNode.Fqn owner, string member, string role,
@@ -5333,7 +5395,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var key = MethodImplReferenceKey(_universe.ModuleMetadata(producer.Module),
                 (System.Reflection.Metadata.MemberReferenceHandle)declaration);
             method = declaring.GetMethods(declared).SingleOrDefault(candidate =>
-                candidate.Name == implementation.DeclarationMember && MatchesNativeMethod(candidate, key));
+                MatchesNativeMethod(candidate, implementation.DeclarationMember, key));
         }
         return method ?? throw new InvalidOperationException(
             $"No selected MethodImpl declaration '{implementation.DeclarationOwner}.{implementation.DeclarationMember}'");
@@ -5721,7 +5783,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         "dotkt$ClrH_" + System.Text.RegularExpressions.Regex.Replace(ownerFqn, "[^A-Za-z0-9]", "_");
 
 
-    public static ReferenceMetadataIndex Build(IReadOnlyList<string> refs, bool metadataBuild = false)
+    public static ReferenceMetadataIndex Build(IReadOnlyList<string> refs, bool metadataBuild = false, bool runtimeStdlibBuild = false)
     {
         MetadataDeclaredMembers.EnsureAvailable();
         // bir2cir is a ref-READER: a consumed cross-module DotKt library references the RUNTIME stdlib
@@ -5730,7 +5792,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var catalog = ManagedReferenceCatalog.Create(refs, "bir2cir", refStdlibAliasesRuntime: true);
         var assemblies = new List<ReferenceAssembly>();
         var nativeSignatures = new NativeSignatureReader();
-        if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild);
+        if (catalog.Entries.Count == 0) return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);
         using var mlc = catalog.CreateMetadataLoadContext();
         foreach (var entry in catalog.Entries)
         {
@@ -5744,7 +5806,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     parameter => ReadDeclarationSignatureSlot(parameter, nativeSignatures))));
         }
 
-        return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild);
+        return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild);
     }
 
     internal Type FunctionSignatureDiscriminator(ParameterInfo parameter)

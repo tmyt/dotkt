@@ -191,7 +191,7 @@ verify-sanity: ## offline IR-sanity gate (semantic invariants over fresh BIR/CIR
 	python3 tests/ir/test-sanity-harness.py
 	bash tests/ir/run-sanity.sh
 
-verify-lowering: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,bir2cir stdlib-ref) ## synthetic BIR -> CIR assertions
+verify-lowering: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,bir2cir stdlib-rt) ## synthetic BIR -> CIR assertions
 	bash tests/ir/run-lowering.sh
 
 verify-msbuild: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,build/msbuild-bin/DotKt.Build.dll) ## stateful MSBuild integration
