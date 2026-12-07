@@ -16,7 +16,7 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     var metadata = pe.GetMetadataReader();
     var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "ISource`1", "CallablesKt", "Factory", "Callback",
         "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star", "ScopeSelector$selection`1",
-        "SuspendReceiver", "ForeignSuspendReceiver"]);
+        "SuspendReceiver", "ForeignSuspendReceiver", "RestrictedReceiver"]);
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);

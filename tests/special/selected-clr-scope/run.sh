@@ -5,7 +5,8 @@ SCRIPT_NAME=selected-clr-scope
 source "$ROOT/scripts/lib.sh"
 OUT="$ROOT/build/tests-selected-clr-scope"
 mkdir -p "$OUT"
-dotnet build "$ROOT/tests/special/selected-clr-scope/public/Public.csproj" -c Release -o "$OUT/public" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/public/Public.csproj" -c Release -o "$OUT/public" -v:q \
+    -p:ScopeMarkerAssembly="$STDLIB_RT_DLL"
 dotnet build "$ROOT/tests/special/selected-clr-scope/shadow/Shadow.csproj" -c Release -o "$OUT/shadow" -v:q
 dotnet build "$ROOT/tests/special/selected-clr-scope/library/ScopeLibrary.ktproj" -c Release -o "$OUT/library" -v:q
 dotnet build "$ROOT/tests/special/selected-clr-scope/shadow-kotlin/ScopeTagShadow.ktproj" -c Release -o "$OUT/shadow-kotlin" -v:q
@@ -23,6 +24,7 @@ for codec in json msgpack; do
             jq -e '[.types[] | select(.name | endswith("$sm")) | .base.name] == [
                 "kotlin.coroutines.clr.internal.SuspendLambda",
                 "kotlin.coroutines.clr.internal.SuspendLambda",
+                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
                 "kotlin.coroutines.clr.internal.RestrictedSuspendLambda"]' \
                 "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
             jq -e '.methods[] | select(.name == "readCapturedWitness")
