@@ -1506,7 +1506,7 @@ sealed class Pipeline
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
-            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs);
+            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release);
             if (fixedMemberTable != null) nativeViews = nativeViews with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };

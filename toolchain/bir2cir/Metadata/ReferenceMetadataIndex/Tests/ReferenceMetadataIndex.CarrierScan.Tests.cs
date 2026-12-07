@@ -516,6 +516,19 @@ sealed partial class ReferenceMetadataIndex
             var direct = ClrDeclarationMatching.RefTypeOf(index, null, semanticBoolean, scoped: true);
             if (loweredDelegate.Args is not [TypeNode.Fqn { Name: "System.Boolean", Assembly: null }])
                 throw new InvalidOperationException($"A native head concealed a selected semantic reference-twin argument: direct={direct}, argument={loweredDelegate.Args.Single()}");
+
+            var runtimeTwin = Path.Combine(fixture.FullName, "DotKt.Stdlib.dll");
+            File.WriteAllBytes(runtimeTwin, CarrierScanImage("DotKt.Stdlib", BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), subjectNamespace: "kotlin", subjectName: "Boolean"));
+            using var twins = Build([typeof(object).Assembly.Location, referenceTwin, runtimeTwin]);
+            var declaration = twins.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
+            try
+            {
+                twins.PhysicalTwinOf(declaration.GetMethod("Read"), declaration);
+                throw new InvalidOperationException("A method without producer identity used the runtime twin's namesake");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("has no shipped declaration identity", StringComparison.Ordinal)) { }
         }
         finally { fixture.Delete(recursive: true); }
     }

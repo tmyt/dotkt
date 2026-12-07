@@ -2350,8 +2350,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _universe.FirstType(name, arity) != null || PhysicalTypeNamed(name, arity) != null;
 
     /// <summary>
-    /// The SHIPPED declaration of a member resolved against the reference twin, or null when there is none or it
-    /// cannot be identified unambiguously.
+    /// The SHIPPED declaration of a member resolved against a reference twin. When the shipped owner is available,
+    /// its MethodDef must be identified by the producer's declaration ID.
     /// </summary>
     /// <remarks>
     /// The reference twin declares the Kotlin surface and the runtime twin declares the physical shape; a member
@@ -2380,39 +2380,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var owner = PhysicalOwnerOf(declaringDef);
         if (owner == null) return null;
-        var identity = ReadMethodDefinitionId(member);
-        if (identity != null)
-        {
-            var declarations = member is ConstructorInfo
-                ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>()
-                : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>();
-            return SelectDeclarationTwin(declarations, ReadMethodDefinitionId, identity);
-        }
-        var want = member.GetParameters();
-        var arity = member.IsGenericMethod ? member.GetGenericArguments().Length : 0;
-        var candidates = (member is ConstructorInfo
-                // A type initializer is a constructor to reflection and never a member anything references, so it
-                // would otherwise make every parameterless constructor of a type with static state ambiguous.
-                ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>().Where(c => !c.IsStatic)
-                : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>()
-                    .Where(m => string.Equals(m.Name, member.Name, StringComparison.Ordinal)))
-            // Metadata parameter counts exclude `this`, so without the static bit an instance member and a static
-            // one of the same name and arity land in the same bucket and either could answer for the other.
-            .Where(m => m.IsStatic == member.IsStatic
-                && m.GetParameters().Length == want.Length
-                && (m.IsGenericMethod ? m.GetGenericArguments().Length : 0) == arity)
-            .ToList();
-        if (candidates.Count == 1) return candidates[0];
-        if (candidates.Count == 0) return null;
-        // Same name, same shape, several of them — a facade like `maxOrNull` has one per element type. Choose by
-        // the one thing both twins spell alike: each parameter's alias-resolved type identity. This picks WHICH
-        // declaration is meant; the signature still comes from the declaration itself, so a position the surface
-        // cannot express is taken from the shipped side either way.
-        var key = string.Join(",", want.Select(p => TwinStableKey(p.ParameterType)));
-        var matched = candidates
-            .Where(m => string.Join(",", m.GetParameters().Select(p => TwinStableKey(p.ParameterType))) == key)
-            .ToList();
-        return matched.Count == 1 ? matched[0] : null;
+        var identity = ReadMethodDefinitionId(member)
+            ?? throw new InvalidOperationException($"The selected reference declaration '{declaringDef}.{member}' has no shipped declaration identity");
+        var declarations = member is ConstructorInfo
+            ? owner.GetConstructors(MemberProbeFlags).Cast<MethodBase>()
+            : owner.GetMethods(MemberProbeFlags).Cast<MethodBase>();
+        return SelectDeclarationTwin(declarations, ReadMethodDefinitionId, identity);
     }
 
     internal static T SelectDeclarationTwin<T>(IEnumerable<T> declarations, Func<T, string> identityOf,
@@ -2421,23 +2394,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         var matches = declarations.Where(declaration => identityOf(declaration) == identity).ToArray();
         return matches.Length == 1 ? matches[0] : throw new InvalidOperationException(
             $"Physical declaration identity '{identity}' selects {matches.Length} runtime MethodDefs");
-    }
-
-    /// <summary>A type's identity in the spelling both twins share: the alias resolved, the shape kept.</summary>
-    string TwinStableKey(Type t)
-    {
-        if (t == null) return "?";
-        if (t.IsByRef) return TwinStableKey(t.GetElementType()) + "&";
-        if (t.IsPointer) return TwinStableKey(t.GetElementType()) + "*";
-        if (t.IsArray) return TwinStableKey(t.GetElementType()) + "[" + t.GetArrayRank() + "]";
-        if (t.IsGenericParameter) return "!" + t.GenericParameterPosition;
-        var def = t.IsGenericType && !t.IsGenericTypeDefinition ? t.GetGenericTypeDefinition() : t;
-        var name = string.Join(".", (def.FullName ?? def.Name).Split('+')
-            .Select(seg => { var i = seg.IndexOf('`'); return i >= 0 ? seg[..i] : seg; }));
-        if (Aliases.TryGetValue(name, out var bcl)) name = bcl;
-        var args = t.IsGenericType && !t.IsGenericTypeDefinition
-            ? "<" + string.Join(",", t.GetGenericArguments().Select(TwinStableKey)) + ">" : "";
-        return name + args;
     }
 
     public FieldInfo PhysicalTwinOf(FieldInfo field, Type declaringDef)

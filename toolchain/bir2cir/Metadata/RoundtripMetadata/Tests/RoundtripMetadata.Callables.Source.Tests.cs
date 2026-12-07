@@ -314,7 +314,12 @@ static partial class RoundtripMetadata
             MethodTypeParameterBoundsPre = OptionalField<SourceBoundsSnapshot>.Null };
         var absentIdentity = new BirFunctionDeclaration { Name = "absent" };
         var fileMethod = new BirFunctionDeclaration { Name = "file", DeclarationId = "file-id" };
-        var handoff = new BirFileDeclaration { Methods = new[] { fileMethod, nullIdentity, absentIdentity }, Types = new IBirTypeDeclaration[] { owner } };
+        var exported = new BirFunctionDeclaration { Name = "physicalExport", Static = true,
+            Ret = new TypeNode.Fqn("System.Void"), Params = Array.Empty<BirParameter>() };
+        var exportedId = DeclarationIdentityBinding.PhysicalOnlyId("owner", "export");
+        PublishPhysicalDeclaration(exported, exportedId);
+        exported.DeclarationId = default; // Already consumed by local allocation.
+        var handoff = new BirFileDeclaration { Methods = new[] { fileMethod, nullIdentity, absentIdentity, exported }, Types = new IBirTypeDeclaration[] { owner } };
         var bounds = original.MethodTypeParameterBoundsPre.Value;
         var methods = owner.Methods.Value;
         var calls = new List<BirFunctionDeclaration>();
@@ -354,6 +359,13 @@ static partial class RoundtripMetadata
         if (!transported.Methods.Value[1].RoundtripDeclarationIdentity.Value.StructurallyEquals(nulls)
             || transported.Methods.Value[2].RoundtripDeclarationIdentity.IsPresent)
             throw new InvalidOperationException("Metadata custody transport changed explicit-null versus absent identity fields");
+        var physicalExport = transported.Methods.Value[3];
+        if (physicalExport.RoundtripDeclarationIdentity.Value.DeclarationId.OrDefault() != exportedId)
+            throw new InvalidOperationException("Local allocation erased the producer's separately published physical declaration identity");
+        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { physicalExport } }, runtimeMode: false);
+        if (IdentityPayload(physicalExport.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))
+            != new DeclarationIdentityMetadata(exportedId))
+            throw new InvalidOperationException("An exported physical ID acquired Kotlin source declaration metadata");
         var enumMethod = new BirFunctionDeclaration { Name = "enumMember", Static = true, DeclarationId = "enum-id",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, MethodTypeParameterBoundsPre = bounds };
         var enumFacts = SourceTypeFacts.Empty;
