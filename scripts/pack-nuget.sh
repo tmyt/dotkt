@@ -19,17 +19,21 @@ source "$(dirname "$0")/lib.sh"
 usage() {
 	cat <<EOF
 usage: $SCRIPT_NAME
-Packs the 5 DotKt NuGet packages into build/nuget-feed (no flags). -h for this help.
+Packs the 5 DotKt NuGet packages into build/nuget-feed.
+--prepare-only checks and prepares pack inputs without staging or writing packages.
 EOF
 }
+prepare_only=false
 while (( $# )); do
 	case "$1" in
 		-h|--help) usage; exit 0 ;;
+		--prepare-only) prepare_only=true; shift ;;
 		*) usage_error "unknown argument '$1'" ;;
 	esac
 done
 
-FEED="$ROOT/build/nuget-feed"; rm -rf "$FEED"; mkdir -p "$FEED"
+FEED="$ROOT/build/nuget-feed"
+if ! "$prepare_only"; then rm -rf "$FEED"; mkdir -p "$FEED"; fi
 
 # GUARD (#131): the SDK Sdk.props hardcode a DotKtVersion default (copied verbatim into the package; nuspec
 # $version$ does NOT reach it) that pins the implicit Toolchain/Stdlib PackageReferences. The repository-root
@@ -111,6 +115,8 @@ need_stdlib_ref
 need_stdlib_rt
 [[ -f "$STDLIB_REF_DLL" ]] || die "missing $STDLIB_REF_DLL (scripts/build-stdlib-ref.sh --emit failed?)"
 [[ -f "$STDLIB_RT_DLL"  ]] || die "missing $STDLIB_RT_DLL (scripts/build-stdlib-rt.sh --emit failed?)"
+
+if "$prepare_only"; then exit 0; fi
 
 info "assemble DotKt.Toolchain/tools"
 TC="$ROOT/packaging/DotKt.Toolchain/tools"; rm -rf "$TC"; mkdir -p "$TC"
