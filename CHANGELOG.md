@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Use the selected receiver and the actual Kotlin annotation to determine a suspend lambda's state machine base (#2324).
 - Execute the selected Stdlib precondition and byte-array conversion bodies, preserving lazy messages and copy semantics (#2366).
 - Preserve the selected iterator and progression factory in Kotlin `for` loops (#2354).
 - Use the selected CLR cursor for structural iteration, even when the receiver exposes a different CLR enumeration interface (#2351).

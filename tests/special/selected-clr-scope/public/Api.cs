@@ -1,5 +1,8 @@
 namespace ScopeCase;
 
+[kotlin.coroutines.RestrictsSuspension]
+public sealed class RestrictedReceiver { }
+
 public interface IValue { int Read(); }
 public interface ISource<out T> { T Produce(); }
 public class Witness<T> { }
