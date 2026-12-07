@@ -4206,7 +4206,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             MethodBase signatureOwner = method;
             if (linked)
             {
-                if (KotlinDeclarationIdentityPayload(method)?.Id == null) return null;
+                if (ReadMethodDefinitionId(method) == null) return null;
                 var definition = ClrDeclarationMatching.SafeDef(ClrDeclarationMatching.AliasResolve(this, method.DeclaringType));
                 signatureOwner = PhysicalTwinOf(method, definition);
                 if (signatureOwner == null) return null;
