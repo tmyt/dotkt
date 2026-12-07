@@ -401,6 +401,7 @@ fun tryNullF(): Int? {
 // ---- il-reqnn : requireNotNull / checkNotNull (reference + value-nullable) ------------------------------------
 fun reqnnFirstChar(s: String?): Char = requireNotNull(s)[0]
 fun reqnnMust(n: Int?): Int = checkNotNull(n)
+fun reqnnUnsigned(n: UInt?): UInt = requireNotNull(n) + 1u
 
 class NullableTests {
     // #86 — the same-compilation `T?` declaration surface at T=Int / T=Boolean. The EMPTY / null lines are the real
@@ -887,6 +888,9 @@ class NullableTests {
     fun requireCheckNotNull() {
         assertEquals('h', reqnnFirstChar("hello"))       // h       requireNotNull(s)[0]
         assertEquals(7, reqnnMust(7))                    // 7       checkNotNull(n) value-nullable
+        assertEquals(43, reqnnUnsigned(42u).toInt())
+        val rejected = try { reqnnUnsigned(null); false } catch (_: IllegalArgumentException) { true }
+        check(rejected)
     }
 
     @TestAttribute

@@ -100,7 +100,7 @@ static partial class PrimitiveOperatorLowering
         return null;
     }
 
-    // Distinct temp-name counter for the #152/#180 hoisted operands (mirrors PreconditionLowering's `__rn$`).
+    // Distinct temp-name counter for the #152/#180 hoisted operands.
     static int _neCounter;
     static string FreshNullableEqualityTemporary() => "__ne$" + Interlocked.Increment(ref _neCounter);
     static string ArithmeticSymbol(string owner, string member, string symbol) =>

@@ -5,10 +5,8 @@
 //
 // Coverage preserved (old case -> method):
 //   il-seqforin -> seqforin_forInOverSequence
-//                  a `for (x in seq)` over a Kotlin `Sequence` must lower through the SAME GetEnumerator
-//                  (forEachInline) path as an Iterable — Sequence is @ClrTypeAlias(IEnumerable). Otherwise a
-//                  synthesized monomorphized iterator interface the rt SequenceBuilderIterator doesn't implement
-//                  -> runtime EntryPointNotFound. The former println per element is collected into a list and
+//                  a `for (x in seq)` over a Kotlin `Sequence` consumes the iterator selected by
+//                  the source protocol. The former println per element is collected into a list and
 //                  asserted positionally.
 //
 // No top-level declarations, so there is nothing to prefix.

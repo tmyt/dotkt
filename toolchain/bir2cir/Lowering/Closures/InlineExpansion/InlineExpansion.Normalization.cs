@@ -132,8 +132,6 @@ sealed partial class InlineExpansion
         BirForIn value => value.Body.HasValue,
         BirFor value => value.Body.HasValue,
         BirForRange value => value.Body.HasValue,
-        BirForEach value => value.Body.HasValue,
-        BirRepeat value => value.Body.HasValue,
         _ => false,
     };
 

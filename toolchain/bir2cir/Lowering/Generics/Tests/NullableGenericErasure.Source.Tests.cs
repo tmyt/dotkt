@@ -7,9 +7,8 @@ static partial class NullableGenericErasure
     internal static void SourceSelfTest()
     {
         SourcePositionsSelfTest();
-        SourceLoopSelfTest();
         SourceStampsSelfTest();
-        Console.WriteLine("[nullable generic erasure] typed self-test OK (positions, source facts, loop arguments, stamps)");
+        Console.WriteLine("[nullable generic erasure] typed self-test OK (positions, source facts, stamps)");
     }
 
     static void SourceRequire(bool condition, string message)
@@ -97,33 +96,6 @@ static partial class NullableGenericErasure
         Apply(file, type => type.Name == "kotlin.Int");
         SourceRequire(ReferenceEquals(owner.KotlinSupertypesPre.Value, sourceFacts)
             && SourceSame(method.NullableGenericRet.Value, nullableVariable), "Repeated erasure replaced original source carriers");
-    }
-
-    static void SourceLoopSelfTest()
-    {
-        var element = new TypeNode.Tv("method", 0);
-        var nullableElement = new TypeNode.Nullable(element);
-        var argument = new BirLocal { Name = "item" };
-        var receiver = new BirLocal { Name = "item" };
-        var call = new BirCallInstance { Recv = receiver, Method = "Use", Args = new IBirExpression[] { argument } };
-        var loop = new BirForEach { Src = new BirLocal { Name = "items" }, Var = "item", Elem = nullableElement,
-            Body = new IBirStatement[] { SourceStatement(call) } };
-        var other = new BirCallStatic { Owner = SourceType("Target"), Method = "Use",
-            Args = new IBirExpression[] { new BirLocal { Name = "other" } } };
-        var otherLoop = new BirForEach { Src = new BirLocal { Name = "otherItems" }, Var = "other", Elem = element,
-            Body = new IBirStatement[] { SourceStatement(other) } };
-        var method = new BirFunctionDeclaration { Name = "narrow", Params = new[] {
-            new BirParameter { Name = "items", Type = SourceType("Iterable", nullableElement) },
-            new BirParameter { Name = "otherItems", Type = SourceType("Iterable", element) } },
-            Body = new IBirStatement[] { loop, otherLoop } };
-        var file = new BirFileDeclaration { FileClass = "Loops", Methods = new[] { method } };
-        Apply(file, _ => false);
-        SourceRequire(ReferenceEquals(method.Body.Value[0], loop) && ReferenceEquals(call.Recv.Value, receiver)
-            && SourceSame(loop.Elem.Value, SourceType("object"))
-            && call.Args.Value[0] is BirCast { Type.HasValue: true, E.HasValue: true } cast
-            && SourceSame(cast.Type.Value, element) && cast.E.Value is BirLocal { Name.Value: "item" } copied
-            && !ReferenceEquals(copied, argument) && other.Args.Value[0] is BirLocal && SourceSame(otherLoop.Elem.Value, element),
-            "Loop element erasure lost its pre-erasure argument narrowing or touched another operand/scope");
     }
 
     static void SourceStampsSelfTest()

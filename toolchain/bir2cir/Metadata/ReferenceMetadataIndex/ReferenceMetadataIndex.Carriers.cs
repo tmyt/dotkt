@@ -33,6 +33,12 @@ sealed partial class ReferenceMetadataIndex
         && FindSelectedStdlibKotlinType(vocabulary) is { } selected
         && SameNominalTypeDefinition(selected, scoped);
 
+    internal TypeNode.Fqn TrySelectStdlibType(TypeNode.Fqn type) =>
+        type.ProducerRelative != true &&
+        FindSelectedStdlibKotlinType(type with { Assembly = null, KotlinAssembly = null }) is { } selected
+        && (type.DeclarationAssembly == null ? !IsLocalEmittedType(type.Name) : SameNominalTypeDefinition(selected, type))
+            ? selected : null;
+
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.
     string CarrierFactScope(TypeNode.Fqn owner)
