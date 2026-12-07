@@ -2705,7 +2705,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                 pair.Getter, pair.Setter, names, signatures, typeParameterIds,
                 isStatic: (_md.GetMethodDefinition(representative).Attributes & MethodAttributes.Static) != 0));
         }
-        AddEnumerableIterator(handle, def, result, names, signatures, rawEnumerable);
+        // Kotlin-authored types already contribute their source members and supertypes.
+        // Project their native ancestors at those declarations, not again from the
+        // CLR enumeration bridges emitted for the Kotlin type itself.
+        if (!kotlinAbi) AddEnumerableIterator(handle, def, result, names, signatures, rawEnumerable);
         AddNativeComparableViews(handle, def, result, names, signatures, typeContext);
         MarkLowPriorityDelegateOverloads(result.Constructor, names);
         MarkLowPriorityDelegateOverloads(result.Function, names);
