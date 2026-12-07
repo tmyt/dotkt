@@ -4016,11 +4016,12 @@ internal sealed partial class AssemblyScanner : IDisposable
                 names,
                 signatures,
                 [],
-                out var element, out var selection, scanExternal: false) &&
+                out var element, out var selection, scanExternal: false,
+                allowRawCore: IsCoreCollectionInterface(application.Definition, "System.Collections", "IEnumerable")) &&
             (rawEnumerable == null || !IsInOwnerCoreLibrary(handle, rawEnumerable) ||
              !(TryInheritedEnumerableElement() || TryEnumerableElement(signatures.NamedType("System.Collections.IEnumerable"),
                 new(rawEnumerable), IteratorOwner(rawEnumerable, null), names, signatures, [],
-                out element, out selection, scanExternal: true))))
+                out element, out selection, scanExternal: true, allowRawCore: true))))
             return;
 
         bool TryInheritedEnumerableElement()
@@ -4113,21 +4114,24 @@ internal sealed partial class AssemblyScanner : IDisposable
         HashSet<(MetadataReader, TypeDefinitionHandle)> visited,
         out KType elementType,
         out NativeIteratorProtocol? selection,
-        bool scanExternal)
+        bool scanExternal,
+        bool allowRawCore = false)
     {
         elementType = null!;
         selection = null;
-        // These exact core protocols carry the element directly. A
-        // namesake must satisfy the ordinary structural protocol instead.
-        if (enumerableType.Argument.Count == 1 &&
-            enumerableType.Argument[0].Type is { } protocolElement &&
-            IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerable`1"))
-        {
-            elementType = protocolElement.Clone();
-            return true;
-        }
+        // The core interfaces, including a face reached through another
+        // assembly, also choose actual factory and cursor declarations.
+        // Do not publish a bare iterator member that a later pass must
+        // interpret using the receiver's CLR interfaces.
+        var genericFace = IsCoreCollectionInterface(protocol.Definition, "System.Collections.Generic", "IEnumerable`1");
+        var rawFace = IsCoreCollectionInterface(protocol.Definition, "System.Collections", "IEnumerable");
+        // The raw core face is either the type being projected or the last
+        // fallback, never a competing inherited candidate. InterfaceImpl order
+        // must not hide a typed or structural iterator behind it.
+        if (rawFace && !allowRawCore) return false;
+        var coreFace = genericFace || rawFace;
         var (reader, handle, path) = protocol.Definition;
-        if ((!scanExternal && path != _definitionPath) || !visited.Add((reader, handle)))
+        if ((!scanExternal && !coreFace && path != _definitionPath) || !visited.Add((reader, handle)))
             return false;
         if (!ReferenceEquals(reader, _md)) signatures = DecoderFor(reader, names, signatures, path);
         var definition = reader.GetTypeDefinition(handle);
@@ -4154,10 +4158,11 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (IteratorSignatureValue(nativeReturn) is not TypeNode.Fqn cursor) continue;
             var nativeCursor = IteratorOwner(resolved.Definition, cursor.Args);
             if (!TryEnumeratorElement(concreteEnumerator, resolved, nativeCursor, names, signatures,
-                out elementType, out var move, out var current, scanExternal))
+                out elementType, out var move, out var current, scanExternal || coreFace))
                 continue;
-            if (!IsCoreCollectionInterface(protocol.Definition, "System.Collections", "IEnumerable"))
-                selection = new NativeIteratorProtocol(IteratorSlot(reader, nativeOwner, methodHandle), move, current);
+            if (genericFace && enumerableType.Argument is [{ Type: { } protocolElement }])
+                elementType = protocolElement.Clone();
+            selection = new NativeIteratorProtocol(IteratorSlot(reader, nativeOwner, methodHandle), move, current);
             return true;
         }
 
@@ -5057,7 +5062,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 property.Name = names.String(companion.Name);
             }
-            property.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+            property.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             property.Flags |= 1;
             package.Property.Add(property);
         }
@@ -5158,7 +5163,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             if (!IsPublicOrProtected(method.Attributes)) continue;
             if (PluginSourceProperty(accessors.Getter, accessors.Setter, names) is { } sourceProperty)
             {
-                sourceProperty.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+                sourceProperty.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
                 package.Property.Add(sourceProperty);
                 if (sourceProperty.ReceiverType == null && sourceProperty.ContextParameter.Count == 0)
                     propertyNames.Add(KotlinPropertySourceName(property, accessors));
@@ -5214,7 +5219,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var setterIdentity = accessors.Setter.IsNil
                 ? null
                 : KotlinDeclarationIdentityCarrier(accessors.Setter)?.Id;
-            projected.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+            projected.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (getterIdentity is not null || setterIdentity is not null)
                 projected.PropertyAnnotation.Add(KotlinDeclarationIdentityAnnotation(
                     names, getterIdentity ?? "", setterIdentity ?? ""));
@@ -5252,7 +5257,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 projected.Flags |= (1 << 11) | (1 << 13); // IS_CONST + HAS_CONSTANT
                 projected.CompileTimeValue = constant;
             }
-            projected.PropertyAnnotation.Add(ClrExternalAnnotation(names, handle));
+            projected.PropertyAnnotation.Add(ClrExternalFacadeAnnotation(names, handle));
             if (hasCustomAccessors)
                 ApplyAccessorFlags(projected, custom.Handles);
             else
@@ -5897,6 +5902,14 @@ internal sealed partial class AssemblyScanner : IDisposable
                 $"[KotlinDeclarationIdentity] signature parameter count does not match " +
                 $"'{_md.GetString(_md.GetMethodDefinition(methodHandle).Name)}'");
         return semanticParameters.Count;
+    }
+
+    private Annotation ClrExternalFacadeAnnotation(NameTable names, TypeDefinitionHandle owner)
+    {
+        var annotation = ClrExternalAnnotation(names, owner);
+        if (_md.IsAssembly && _attrs.IsDotKtAssembly)
+            AddStringAnnotationArgument(annotation, names, "kotlinAssembly", AssemblySimpleName(_md));
+        return annotation;
     }
 
     private Annotation ClrExternalAnnotation(NameTable names, TypeDefinitionHandle owner)

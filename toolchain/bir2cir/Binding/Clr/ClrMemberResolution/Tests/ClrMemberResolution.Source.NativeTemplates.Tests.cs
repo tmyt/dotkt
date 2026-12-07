@@ -31,15 +31,6 @@ static partial class ClrMemberResolution
                 && spread.AddRangeRef.Value.ParameterTypes.Value.Single() is TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
                 && ReferenceEquals(spread.Parts.Value, parts) && ReferenceEquals(part.E.Value, local),
                 "spread role references or operand ownership changed");
-            var body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(local) } };
-            var loop = new BirForEach { Elem = integer, Src = OptionalField<IBirExpression>.Of(local), Body = body, Var = "element" };
-            Bind(loop);
-            Need(loop.EnumerableGetRef.HasValue && loop.CurrentRef.HasValue && loop.EnumerableGetErasedRef.HasValue
-                && loop.CurrentErasedRef.HasValue && loop.MoveNextRef.Value.Name.Value == "MoveNext"
-                && loop.CurrentRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var currentElement] } && currentElement == integer
-                && loop.CurrentErasedRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: null }
-                && ReferenceEquals(loop.Src.Value, local) && ReferenceEquals(loop.Body.Value, body),
-                "generic/erased enumeration operands or current forest changed");
 
             var wrapped = new BirNullableWrap { Elem = integer, E = OptionalField<IBirExpression>.Of(local) };
             var empty = new BirNullableNull { Elem = integer };
@@ -98,15 +89,13 @@ static partial class ClrMemberResolution
 
             // ContainsKey guards accept explicit null as already authored. Never
             // complete another role merely because its sibling ref is null.
-            var presentLoop = new BirForEach { MoveNextRef = OptionalField<BirMemberReference>.Null };
             var presentWrap = new BirNullableWrap { CtorRef = OptionalField<BirMemberReference>.Null };
             var presentCall = new BirDelegateInvoke { InvokeRef = OptionalField<BirMemberReference>.Null };
             var presentConstruction = new BirNewClosure { DelegateCtorRef = OptionalField<BirMemberReference>.Null };
             var presentEvent = new BirEventAccessorBody { Kind = "add", CombineRef = OptionalField<BirMemberReference>.Null };
-            foreach (var node in new BirGraphValue[] { presentLoop, presentWrap, presentCall, presentConstruction, presentEvent })
+            foreach (var node in new BirGraphValue[] { presentWrap, presentCall, presentConstruction, presentEvent })
                 Bind(node);
-            Need(presentLoop.MoveNextRef.IsNull
-                && !presentLoop.CurrentRef.IsPresent && presentWrap.CtorRef.IsNull && presentCall.InvokeRef.IsNull
+            Need(presentWrap.CtorRef.IsNull && presentCall.InvokeRef.IsNull
                 && presentConstruction.DelegateCtorRef.IsNull && !presentEvent.RemoveRef.IsPresent,
                 "explicit-null presence guard changed");
             var absentElement = new BirNullableValue(); Bind(absentElement);

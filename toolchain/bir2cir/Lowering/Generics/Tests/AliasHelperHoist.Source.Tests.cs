@@ -145,6 +145,7 @@ static partial class AliasHelperHoist
         using var directory = new TempDirectoryForAliasTest();
         var core = typeof(object).Assembly;
         const string assemblyName = "OrdinaryAliasHelpers", ownerName = "Probe.Alias", sourceId = "alias-body";
+        const string selectedOwner = "Probe.RelocatedHelper";
         var assembly = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), core);
         assembly.SetCustomAttribute(new(typeof(AssemblyMetadataAttribute).GetConstructor([typeof(string), typeof(string)]),
             [ReferenceMetadataReader.DotKtAssemblyMarkerKey, ReferenceMetadataReader.DotKtAssemblyMarkerValue]));
@@ -164,8 +165,10 @@ static partial class AliasHelperHoist
         source.CreateType();
         var helpers = module.DefineType(ReferenceMetadataIndex.HelperTypeName(ownerName), TypeAttributes.Public);
         Method(helpers, "Read", MethodAttributes.Public | MethodAttributes.Static, [typeof(object), typeof(string)], null);
-        Method(helpers, "SelectedRead", MethodAttributes.Public | MethodAttributes.Static, [typeof(object), typeof(string)], DeclarationIdentity(sourceId));
         helpers.CreateType();
+        var relocated = module.DefineType(selectedOwner, TypeAttributes.Public);
+        Method(relocated, "SelectedRead", MethodAttributes.Public | MethodAttributes.Static, [typeof(object), typeof(string)], DeclarationIdentity(sourceId));
+        relocated.CreateType();
         var path = Path.Combine(directory.Path, assemblyName + ".dll");
         assembly.Save(path);
         using var refs = ReferenceMetadataIndex.Build([core.Location, path]);
@@ -174,7 +177,8 @@ static partial class AliasHelperHoist
         var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(ownerName), "Read", sourceId,
             true, true, 1, [nullableText], [], integer, integer, null,
             new GenericRepresentationPolicy(new Dictionary<string, string> { [ownerName] = "System.Object" }));
-        if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not { Assembly: assemblyName, Name: "SelectedRead" })
+        if (plan.ProjectedHelperReceiver != null || plan.MemberRef is not {
+            Assembly: assemblyName, Name: "SelectedRead", DeclaringType: TypeNode.Fqn { Name: selectedOwner } })
             throw new InvalidOperationException("Ordinary alias helper did not retain the selected MethodDef rather than its same-shape namesake");
         var call = MemberCallSubstitution.RenderRule3HelperCall(plan,
             [new BirLocal { Name = "receiver" }, new BirLocal { Name = "argument" }], refs);

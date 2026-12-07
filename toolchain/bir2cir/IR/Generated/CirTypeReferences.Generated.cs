@@ -117,14 +117,6 @@ sealed partial class CirTypeReferences
         if (value.Entries.HasValue)
             foreach (var item0 in value.Entries.Value)
                 Visit_cirEnumEntry(item0);
-        if (value.Params.HasValue)
-            foreach (var item0 in value.Params.Value)
-                Visit_cirParameter(item0);
-        if (value.Ret.HasValue)
-            VisitType(value.Ret.Value);
-        if (value.RetAttrs.HasValue)
-            foreach (var item0 in value.RetAttrs.Value)
-                Visit_cirAttributeApplication(item0);
     }
 
     void Visit_cirProperty(CirProperty value)
@@ -507,9 +499,6 @@ sealed partial class CirTypeReferences
             case CirEnumValues node:
                 Visit_cirEnumValuesNode(node);
                 break;
-            case CirForEach node:
-                Visit_cirForEachNode(node);
-                break;
             case CirBoundClrDelegate node:
                 Visit_cirBoundClrDelegateNode(node);
                 break;
@@ -530,9 +519,6 @@ sealed partial class CirTypeReferences
                 break;
             case CirObjectMethod node:
                 Visit_cirObjectMethodNode(node);
-                break;
-            case CirRepeat node:
-                Visit_cirRepeatNode(node);
                 break;
             case CirStackAllocate node:
                 Visit_cirStackAllocateNode(node);
@@ -836,7 +822,8 @@ sealed partial class CirTypeReferences
     {
         if (value.Owner.HasValue)
             VisitType(value.Owner.Value);
-        VisitType(value.FieldType);
+        if (value.FieldType.HasValue)
+            VisitType(value.FieldType.Value);
         if (value.MemberRef.HasValue)
             Visit_memberRef(value.MemberRef.Value);
         Visit_memberRef(value.FromHandleRef);
@@ -1276,19 +1263,6 @@ sealed partial class CirTypeReferences
         VisitType(value.Type);
     }
 
-    void Visit_cirForEachNode(CirForEach value)
-    {
-        VisitType(value.Elem);
-        Visit_cirExecutable((CirNode)value.Src);
-        foreach (var item0 in value.Body)
-            Visit_cirExecutable((CirNode)item0);
-        Visit_memberRef(value.EnumerableGetRef);
-        Visit_memberRef(value.EnumerableGetErasedRef);
-        Visit_memberRef(value.CurrentRef);
-        Visit_memberRef(value.CurrentErasedRef);
-        Visit_memberRef(value.MoveNextRef);
-    }
-
     void Visit_cirBoundClrDelegateNode(CirBoundClrDelegate value)
     {
         VisitType(value.FuncType);
@@ -1404,13 +1378,6 @@ sealed partial class CirTypeReferences
         Visit_cirExecutable((CirNode)value.Recv);
         if (value.Arg.HasValue)
             Visit_cirExecutable((CirNode)value.Arg.Value);
-    }
-
-    void Visit_cirRepeatNode(CirRepeat value)
-    {
-        Visit_cirExecutable((CirNode)value.Count);
-        foreach (var item0 in value.Body)
-            Visit_cirExecutable((CirNode)item0);
     }
 
     void Visit_cirStackAllocateNode(CirStackAllocate value)

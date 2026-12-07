@@ -641,6 +641,13 @@ internal fun BirEmitter.clrExternalOwner(
 	decl: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer
 ): String? = (clrExternalArguments(decl)?.getOrNull(1) as? IrConst)?.value as? String
 
+internal fun BirEmitter.clrExternalOwnerType(
+	decl: org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer
+): TypeNode.Fqn? = clrExternalOwner(decl)?.let {
+	TypeNode.Fqn(it, assembly = nativeDeclarationKey(decl, "declaringAssembly"),
+		kotlinAssembly = nativeDeclarationKey(decl, "kotlinAssembly"))
+}
+
 /** Boolean ORIGIN-GATE: is `decl` an external .NET/CLR type (vs a pure-Kotlin/stdlib type)? The truthiness
  *  half of [clrName] — call sites that only test "is this a .NET owner?" (routing a ctor to a plain `new`, a field to a
  *  plain `field`, excluding a .NET owner from a user-class path) use THIS; only sites that EMIT the .NET FQN identity

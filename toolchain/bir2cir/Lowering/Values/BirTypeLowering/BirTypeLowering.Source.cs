@@ -18,6 +18,15 @@ static partial class BirTypeLowering
             var annotation = declaration?.Mods.OrDefault()?.Annotation.OrDefault() == true;
             var here = force || annotation || declaration?.Base.OrDefault() is TypeNode.Fqn attribute
                 && attribute.Name.EndsWith("System.Attribute", StringComparison.Ordinal);
+            // The retained CLR obligations do not own Kotlin declarations.
+            // Publish their MethodDef identities before projection consumes the selected edges.
+            if (declaration?.Name.OrDefault() is string owner)
+                foreach (var slot in declaration.Methods.OrEmpty())
+                    if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault() && !slot.DeclarationId.HasValue
+                        && !slot.RoundtripDeclarationIdentity.HasValue
+                        && RoundtripMetadata.SelectedOverrideIds(slot) is { Length: > 0 } selected)
+                        RoundtripMetadata.PublishPhysicalMethodDefinition(slot,
+                            DeclarationIdentityBinding.InheritedProjectionId(owner, selected));
             if (node is BirNew construction)
             {
                 if (!construction.Args.HasValue || !construction.ArgTypes.HasValue)

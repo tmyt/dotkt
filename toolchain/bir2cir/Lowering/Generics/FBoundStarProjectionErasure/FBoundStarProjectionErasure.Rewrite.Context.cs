@@ -221,7 +221,7 @@ static partial class FBoundStarProjectionErasure
             BirFunctionDeclaration value => value.Params.HasValue, BirConstructor value => value.Params.HasValue,
             BirInlineLambda value => value.Params.HasValue, BirClosureDefinition value => value.Params.HasValue,
             BirNewSuspendLambda value => value.Params.HasValue, BirMethodImpl value => value.Params.HasValue,
-            IBirTypeDeclaration value => value.Params.HasValue, _ => false,
+            _ => false,
         };
         var function = node as BirFunctionDeclaration;
         var nativeMethod = function != null ? context.Values?.HasNativeMethodSignature(function) == true

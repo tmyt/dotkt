@@ -171,7 +171,7 @@ static partial class ForeignStarProjectionBinding
             selectedHint = hint;
         if (selectedHint is { } view)
         {
-            var arguments = refs.NullableTypeFrames.GetValueOrDefault(view.Name)?.OrdinaryArguments(view.Args) ?? view.Args;
+            var arguments = refs.OwnerRepresentationFrame(view)?.OrdinaryArguments(view.Args) ?? view.Args;
             // Translate a binding alias's ordinary source arguments before naming its physical declaring owner.
             // Once that native head exists, its arguments are exact CLR witnesses and cannot recover this role.
             // Native views keep their authored witnesses; alias arguments retain the same array role as inheritance.
@@ -186,7 +186,7 @@ static partial class ForeignStarProjectionBinding
                 && (preferredOwner.IsConstructedGenericType ? preferredOwner.GetGenericTypeDefinition() : preferredOwner)
                     == (declaringOwner.IsConstructedGenericType ? declaringOwner.GetGenericTypeDefinition() : declaringOwner))
                 return direct with { Args = arguments };
-            var translated = SubstituteOwnerSlots(declaringView, arguments);
+            var translated = SupertypeGraph.SubstOwnerTvs(declaringView, arguments);
             if (translated is TypeNode.Fqn translatedFqn && !ContainsExistential(translatedFqn))
                 return translatedFqn;
         }
@@ -201,24 +201,11 @@ static partial class ForeignStarProjectionBinding
         if (leftArity != rightArity) return false;
         var leftType = refs.ResolveForeignProjectionType(left);
         var rightType = refs.ResolveForeignProjectionType(right);
-        if (leftType == null || rightType == null) return left.Name == right.Name;
+        if (leftType == null || rightType == null) return false;
         if (leftType.IsConstructedGenericType) leftType = leftType.GetGenericTypeDefinition();
         if (rightType.IsConstructedGenericType) rightType = rightType.GetGenericTypeDefinition();
         return leftType == rightType;
     }
-
-    static TypeNode SubstituteOwnerSlots(TypeNode type, IReadOnlyList<TypeNode> arguments) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < arguments.Count => arguments[tv.I],
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name,
-            args.Select(arg => SubstituteOwnerSlots(arg, arguments)).ToArray()),
-        TypeNode.Projection p => new TypeNode.Projection(p.Variance, SubstituteOwnerSlots(p.Of, arguments)),
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstituteOwnerSlots(n.Of, arguments)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteOwnerSlots(o.Of, arguments)),
-        TypeNode.Array a => new TypeNode.Array(SubstituteOwnerSlots(a.Elem, arguments)),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstituteOwnerSlots(b.Of, arguments)),
-        _ => type,
-    };
 
     static TypeNode SubstituteProjectedOwnerSlots(TypeNode type, IReadOnlyList<TypeNode> arguments) => type switch
     {
@@ -229,8 +216,9 @@ static partial class ForeignStarProjectionBinding
             TypeNode.Projection projection => ProjectionBound(projection.Of),
             var argument => argument,
         },
-        TypeNode.Fqn { Args: { } args } f => new TypeNode.Fqn(f.Name,
-            args.Select(arg => SubstituteProjectedOwnerSlots(arg, arguments)).ToArray()),
+        TypeNode.Fqn { Args: { } args } f => f with {
+            Args = args.Select(arg => SubstituteProjectedOwnerSlots(arg, arguments)).ToArray(),
+        },
         TypeNode.Projection p => new TypeNode.Projection(p.Variance,
             SubstituteProjectedOwnerSlots(p.Of, arguments)),
         TypeNode.Nullable n => new TypeNode.Nullable(SubstituteProjectedOwnerSlots(n.Of, arguments)),

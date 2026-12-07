@@ -365,7 +365,7 @@ expect_constraint_failure() {
 		|| die "invalid $name generic constraint diagnostic did not state $requirement"
 }
 
-compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
+compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
 
 expect_structural_failure() {
 	local invalid="$1" diagnostic="$2" structural_invalid="$OUT/$1.log"
@@ -535,7 +535,7 @@ grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/conversion-shapes.kt" -no-stdlib \
 	-classpath "$FE_KLIB$KLIB_CP_SEP$OUT/conversion-shapes/ConversionShapes.klib" -d "$OUT/conversion-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/conversion-cir" \
-	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
 	"$OUT/conversion-bir/conversion-shapes.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/conversion-il" ConversionShapesConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
@@ -551,6 +551,10 @@ dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$compile_refs" "
 	"$OUT/bir/consumer.bir.json" "$OUT/bir/ClosedKotlinSlots.bir.json"
 jq -e 'all(.. | objects; (.method? // .name?) != "firstStructuralValue")' "$OUT/cir/consumer.cir.json" >/dev/null \
 	|| die "the consumer retained a call to the producer instead of splicing its structural iterator"
+jq -e 'any(.. | objects | select(.name? == "checkProgressionIdentity" and has("body"));
+    ([.. | objects | select(.k? == "for" and .step? == -1)] | length) == 1 and
+    ([.. | objects | select(.method? == "downTo" and .memberRef.assembly? == "ExplicitSlotProbe")] | length) == 1)' \
+    "$OUT/cir/consumer.cir.json" >/dev/null || die "the progression counter lost its selected stdlib/foreign boundary"
 grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"
 dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \

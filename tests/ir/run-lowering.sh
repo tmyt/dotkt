@@ -86,8 +86,8 @@ need_tool bir2cir
 need_dotnet_reference_sets
 "${PYTHON:-python3}" tests/ir/test-lowering-patterns.py
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-if [[ ! -f "$STDLIB_REF_DLL" ]]; then
-	echo "LOWERING GATE: RED — exact-intrinsic compiler metadata fixture requires $STDLIB_REF_DLL"
+if [[ ! -f "$STDLIB_REF_DLL" || ! -f "$STDLIB_RT_DLL" ]]; then
+	echo "LOWERING GATE: RED — fixtures require $STDLIB_REF_DLL and $STDLIB_RT_DLL"
 	exit 1
 fi
 
@@ -109,8 +109,8 @@ if ! dotnet build tests/roundtrip/metadata-inspector/CompanionMetadataInspector.
 	exit 1
 fi
 
-refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
-refs="$(refset_join "$refs" "$exact_intrinsic_ref/DotKt.Tests.ExactIntrinsicOverloads.dll")"
+reference_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$exact_intrinsic_ref/DotKt.Tests.ExactIntrinsicOverloads.dll")"
+refs="$(refset_join "$reference_refs" "$STDLIB_RT_DLL")"
 
 detected_jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1')"
 (( detected_jobs > 4 )) && detected_jobs=4
@@ -118,7 +118,7 @@ lowering_jobs="${DOTKT_LOWERING_JOBS:-$detected_jobs}"
 [[ "$lowering_jobs" =~ ^[1-9][0-9]*$ ]] || die "DOTKT_LOWERING_JOBS must be a positive integer (got '$lowering_jobs')"
 
 run_fixture() {
-	local fixture="$1" out="$2" name="$3" stem expected log text line bad=0 checks=0
+	local fixture="$1" out="$2" name="$3" stem expected log text line option fixture_refs="$refs" bad=0 checks=0
 	local -a inputs=() mode=()
 	if [[ "$fixture" == *.inputs ]]; then
 		stem="${fixture%.inputs}"
@@ -173,8 +173,11 @@ run_fixture() {
 	fi
 	if [[ "$fixture" == *.bir.json && -f "$stem.args" ]]; then
 		mapfile -t mode < <(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$stem.args")
+		for option in "${mode[@]}"; do
+			[[ "$option" != --build-stdlib=* ]] || fixture_refs="$reference_refs"
+		done
 	fi
-	if ! log="$(dotnet "$BIR2CIR_DLL" "$out" --compile-refs "$refs" "${mode[@]}" "${inputs[@]}" 2>&1)"; then
+	if ! log="$(dotnet "$BIR2CIR_DLL" "$out" --compile-refs "$fixture_refs" "${mode[@]}" "${inputs[@]}" 2>&1)"; then
 		echo "  LOWERING FAIL  $name: bir2cir refused the document"
 		printf '%s\n' "$log" | sed 's/^/                 /'
 		return 1

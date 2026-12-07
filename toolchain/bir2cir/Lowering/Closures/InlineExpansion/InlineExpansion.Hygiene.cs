@@ -56,7 +56,6 @@ sealed partial class InlineExpansion
                 case BirVariable { Name.HasValue: true } value: declared.Add(value.Name.Value); break;
                 case BirForIn { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
-                case BirRepeat { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
             }
             WithoutSyntheticDeclarationSlots(node, slot => Collect(slot.Value));
@@ -114,7 +113,6 @@ sealed partial class InlineExpansion
                 case BirByRefStore { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
                 case BirForIn { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
-                case BirRepeat { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
             }
             WithoutSyntheticDeclarationSlots(node, slot => Prefix(slot.Value, names));

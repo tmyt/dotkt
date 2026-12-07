@@ -52,8 +52,20 @@ static partial class BottomCollectionNativeViews
             Require(!ordinary.ExactNativeCollectionTarget.IsPresent, "an unproved or mutable target acquired a native-view fact");
         }
 
-        var definitions = SynthDefsFile(ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
-        foreach (var method in definitions.Types.Single(type => type.Name == Runtime).Methods.Value.Where(method => method.Name.StartsWith("TrySource", StringComparison.Ordinal)))
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var definitions = SynthDefsFile(refs, release: true);
+        var exports = definitions.Types.Single(type => type.Name == Runtime).Methods.Value;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var method in exports)
+        {
+            var identity = method.Attrs.Value.Single();
+            Require(identity.Attr == Face(DeclarationIdentityCodec.AttributeName)
+                && identity.Args is [AttributeArgument.TextValue codec, AttributeArgument.BytesValue payload]
+                && ids.Add(DeclarationIdentityCodec.Decode(codec.Value, payload.Bytes,
+                    method.TypeParams.OrEmpty().Length, constructor: false).Id),
+                "a synthetic runtime export has no unique physical declaration identity");
+        }
+        foreach (var method in exports.Where(method => method.Name.StartsWith("TrySource", StringComparison.Ordinal)))
             Require(method.Body.Value.Last() is CirReturn { Value.Value: CirIsInstanceReference },
                 "a safe canonical cast returned a Boolean test instead of its reference");
         foreach (var name in new[] { CollectionStorage, ListStorage })

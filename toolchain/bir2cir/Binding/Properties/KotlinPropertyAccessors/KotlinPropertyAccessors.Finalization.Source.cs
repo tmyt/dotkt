@@ -15,7 +15,7 @@ static partial class KotlinPropertyAccessors
         FinalAccessor[] Accessors);
 
     internal static void FinalizePhysicalProperties(IReadOnlyList<BirFileDeclaration> roots,
-        IReadOnlyDictionary<string, string> displacedNames = null)
+        IReadOnlyDictionary<string, string> displacedNames = null, ReferenceMetadataIndex refs = null)
     {
         // Resolve associations in each actual file before combining file facades.
         foreach (var owners in roots.GroupBy(root => root.FileClass.OrDefault() ?? "<file>"))
@@ -42,7 +42,7 @@ static partial class KotlinPropertyAccessors
                     properties.Add(property);
                     if (property.PropertyAssociation.OrDefault() is not string association) continue;
                     rows.Add(new(() => property.Name.OrDefault(), name => property.Name = name,
-                        association, FinalPropertySignature(property), methods
+                        association, FinalPropertySignature(property, refs), methods
                             .Where(method => method.PropertyAssociation.OrDefault() == association)
                             .Select(method => new FinalAccessor(method.Name.OrDefault(), method.PropertyAccessor.OrDefault(),
                                 method.DeclarationId.OrDefault(), method.ExplicitClrName.OrDefault(),
@@ -66,19 +66,19 @@ static partial class KotlinPropertyAccessors
         }
     }
 
-    static string FinalPropertySignature(BirPropertyDeclaration property)
+    static string FinalPropertySignature(BirPropertyDeclaration property, ReferenceMetadataIndex refs)
     {
         var type = property.Type.OrDefault() ?? throw new InvalidOperationException("Kotlin property record has no physical type");
         var parameters = property.GetSig.OrDefault() ?? (property.SetSig.HasValue
             ? property.SetSig.Value.Take(Math.Max(0, property.SetSig.Value.Length - 1)).ToArray()
             : throw new InvalidOperationException("Kotlin property record has no physical accessor signature"));
-        return FinalPropertySignature(type, parameters);
+        return FinalPropertySignature(type, parameters, refs);
     }
 
-    static string FinalPropertySignature(TypeNode type, IEnumerable<TypeNode> parameters) =>
-        DeclarationIdentityBinding.PhysicalPropertyTypeSignature(type) + "|" + string.Join(";", parameters.Select(parameter =>
+    static string FinalPropertySignature(TypeNode type, IEnumerable<TypeNode> parameters, ReferenceMetadataIndex refs) =>
+        DeclarationIdentityBinding.PhysicalPropertyTypeSignature(type, refs) + "|" + string.Join(";", parameters.Select(parameter =>
             DeclarationIdentityBinding.PhysicalPropertyTypeSignature(parameter
-                ?? throw new InvalidOperationException("Kotlin property record has an untyped physical index parameter"))));
+                ?? throw new InvalidOperationException("Kotlin property record has an untyped physical index parameter"), refs)));
 
     static bool HasPropertyDeclarationIdentity(FinalProperty property)
     {

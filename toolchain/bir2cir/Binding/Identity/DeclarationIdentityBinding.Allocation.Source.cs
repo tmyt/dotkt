@@ -26,7 +26,7 @@ static partial class DeclarationIdentityBinding
                     rows.Add(new(owner, package, method.DeclarationId.OrDefault(), name,
                         method.DeclarationSourceName.OrDefault() ?? name,
                         PhysicalSignature(method.TypeParams.OrEmpty().Length,
-                            method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()), method.Ret.OrDefault()),
+                            method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()), method.Ret.OrDefault(), refs),
                         method.ExplicitClrName.OrDefault(), generatedOwner || method.Generated.OrDefault(),
                         !method.Abstract.OrDefault() && (method.IndependentAliasSlot.OrDefault() || ownerKind == "interface"
                             || !method.Virtual.OrDefault() && !method.Override.OrDefault()

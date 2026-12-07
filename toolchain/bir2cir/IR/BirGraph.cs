@@ -308,8 +308,6 @@ internal interface IBirTypeDeclaration
     OptionalField<BirPropertyDeclaration[]> Properties { get; set; }
     OptionalField<BirClrEventBacking[]> ClrEvents { get; set; }
     OptionalField<BirAttribute[]> Attrs { get; set; }
-    OptionalField<BirParameter[]> Params { get; set; }
-    OptionalField<TypeNode> Ret { get; set; }
     OptionalField<BirStaticCarrier> StaticCarrier { get; set; }
     OptionalField<BirCompanionCarrier> CompanionCarrier { get; set; }
 }
