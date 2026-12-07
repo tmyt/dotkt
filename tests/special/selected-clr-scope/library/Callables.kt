@@ -15,6 +15,7 @@ fun scopeSelection(): ScopeSelector<CharSequence> = TextSelector()
 fun eraseSelection(value: ScopeSelector<*>): Any = value
 
 class Payload(val value: Int)
+class SuspendReceiver
 
 sealed class Choice
 class FirstChoice : Choice()
