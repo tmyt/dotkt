@@ -160,6 +160,8 @@ sealed partial class ValueRepresentationLowering
                     bridge.Params = body.Params;
                     bridge.Body = body.Body;
                 }
+                RoundtripMetadata.PublishPhysicalMethodDefinition(bridge,
+                    DeclarationIdentityBinding.PhysicalOnlyId(sourceId, "nominal-slot:" + cls.Name));
                 MaterializedExecutable.NormalizeSource(bridge);
                 owner.Methods = owner.Methods.OrEmpty().Append(bridge).ToArray();
                 appendedMethods?.Invoke(owner, new[] { bridge });

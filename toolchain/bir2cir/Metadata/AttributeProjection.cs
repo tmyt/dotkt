@@ -139,7 +139,10 @@ static class AttributeProjection
                 new JsonObject { ["name"] = "Probe.Enum", ["kind"] = "enum",
                     ["entries"] = new JsonArray(new JsonObject { ["name"] = "Entry", ["ordinal"] = 0, ["attrs"] = Attrs() }) },
                 new JsonObject { ["name"] = "Probe.Delegate", ["kind"] = "delegate",
-                    ["ret"] = TypeJson.Fqn("void"), ["retAttrs"] = Attrs(), ["params"] = new JsonArray(Parameter()) },
+                    ["methods"] = new JsonArray(new JsonObject {
+                        ["name"] = "Invoke", ["ret"] = TypeJson.Fqn("void"), ["retAttrs"] = Attrs(),
+                        ["params"] = new JsonArray(Parameter()), ["virtual"] = true, ["body"] = new JsonArray(),
+                    }) },
                 new JsonObject { ["name"] = "Probe.Class", ["kind"] = "class", ["attrs"] = Attrs(),
                     ["ctors"] = new JsonArray(new JsonObject { ["attrs"] = Attrs(),
                         ["params"] = new JsonArray(Parameter()), ["body"] = new JsonArray() }) }),

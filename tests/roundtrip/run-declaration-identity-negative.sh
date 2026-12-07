@@ -49,7 +49,7 @@ jq --arg id "$selected_id" '
 
 mapfile -t extra_refs < <(find "$consumer_bin" -maxdepth 1 -type f -name '*.dll' \
   ! -name 'RoundtripConsumer.Tests.dll' ! -name 'DotKt.Stdlib.dll' | LC_ALL=C sort)
-refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "${extra_refs[@]}")"
+refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "${extra_refs[@]}")"
 
 if log="$(dotnet "$BIR2CIR_DLL" "$work/cir" --compile-refs "$refs" \
     "$work/bir/RoundtripSurfaceTests.bir.json" 2>&1)"; then

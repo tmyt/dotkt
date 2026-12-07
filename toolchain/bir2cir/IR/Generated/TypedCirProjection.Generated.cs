@@ -228,9 +228,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -263,9 +260,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -298,9 +292,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -404,7 +395,7 @@ sealed partial class TypedCirProjection
 
     internal CirField ProjectCirField(BirFieldDeclaration value)
     {
-        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.DeclarationId.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldDeclaration");
         return new CirField
         {

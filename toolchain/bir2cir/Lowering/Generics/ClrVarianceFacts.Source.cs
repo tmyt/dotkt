@@ -27,7 +27,6 @@ static partial class ClrVarianceFacts
         }
         Add(definition.Base.OrDefault(), 1);
         foreach (var type in definition.Interfaces.OrEmpty()) Add(type, 1);
-        if (kind == "delegate") Signature(definition.Params.OrEmpty(), definition.Ret.OrDefault(), parameters);
         foreach (var method in definition.Methods.OrEmpty())
             if (Participates(method.Static.OrDefault(), method.Virtual.OrDefault(), method.Abstract.OrDefault()))
                 Signature(method.Params.OrEmpty(), method.Ret.OrDefault(), method.TypeParams.OrEmpty());

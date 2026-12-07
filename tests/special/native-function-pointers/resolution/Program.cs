@@ -35,8 +35,10 @@ Console.WriteLine("Exact native nominal names: PASS");
 // substitute a fake reflection type for the selected InterfaceImpl TypeSpec.
 var compiler = typeof(TypeNode).Assembly;
 var indexType = compiler.GetType("ReferenceMetadataIndex", true)!;
-using var index = (IDisposable)indexType.GetMethod("Build", BindingFlags.Static | BindingFlags.Public)!
-    .Invoke(null, new object[] { File.ReadAllLines(args[1]), false })!;
+var inputs = File.ReadAllLines(args[1]);
+var buildIndex = indexType.GetMethod("Build", BindingFlags.Static | BindingFlags.Public)!;
+IDisposable OpenIndex(string[] paths) => (IDisposable)buildIndex.Invoke(null, new object[] { paths, false, false })!;
+using var index = OpenIndex(inputs);
 var resolverType = compiler.GetType("ClrMemberResolution", true)!;
 var resolve = resolverType.GetMethod("TryResolveAliasedInterfaceSlotByShape", BindingFlags.Static | BindingFlags.NonPublic)!;
 var stamp = resolverType.GetMethod("ResolveInterfaceSlots", BindingFlags.Static | BindingFlags.Public)!;
@@ -77,15 +79,18 @@ var expected = new Dictionary<string, TypeNode> {
 // A runtime-named ancestor must resolve through the normal compile catalog's
 // explicit stdlib twin mapping, even when no runtime twin was supplied.
 var contextOwner = new TypeNode.Fqn("NativePointers.IContextSlot");
-object[] contextCall = { null!, index, contextOwner, "Ping", 0, Array.Empty<TypeNode>(), null!,
-    null!, null!, null!, null!, null!, null!, null! };
-if (!(bool)resolve.Invoke(null, contextCall)! || (TypeNode)contextCall[7] != contextOwner)
-    throw new Exception("Reference-only stdlib ancestor prevented binding an interface's own method");
+using (var referenceOnly = OpenIndex(inputs.Where(path => Path.GetFileName(path) != "DotKt.Stdlib.dll").ToArray()))
+{
+    object[] contextCall = { null!, referenceOnly, contextOwner, "Ping", 0, Array.Empty<TypeNode>(), null!,
+        null!, null!, null!, null!, null!, null!, null! };
+    if (!(bool)resolve.Invoke(null, contextCall)! || (TypeNode)contextCall[7] != contextOwner)
+        throw new Exception("Reference-only stdlib ancestor prevented binding an interface's own method");
+}
 Console.WriteLine("Reference-only stdlib ancestor: PASS");
 var mark = new TypeNode.Fqn("kotlin.time.ComparableTimeMark");
 object[] compare = { null!, index, mark, "compareTo", 0, new TypeNode[] { mark }, null!,
     null!, null!, null!, null!, null!, null!, null! };
-if (!(bool)resolve.Invoke(null, compare)! || (TypeNode)compare[7] != mark)
+if (!(bool)resolve.Invoke(null, compare)! || (TypeNode)compare[7] != mark || (string)compare[8] != "CompareTo")
     throw new Exception("The redeclared comparison was hidden by its emitted CLR alias");
 foreach (var (name, argument) in expected)
 {

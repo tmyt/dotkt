@@ -61,7 +61,7 @@ static partial class CapturedGenericInvocation
                 var scope = incoming;
                 var parameters = node switch {
                     BirFunctionDeclaration method => method.Params.OrEmpty(), BirConstructor ctor => ctor.Params.OrEmpty(),
-                    IBirTypeDeclaration type => type.Params.OrEmpty(), _ => Array.Empty<BirParameter>(),
+                    _ => Array.Empty<BirParameter>(),
                 };
                 if (parameters.Length != 0)
                 {
