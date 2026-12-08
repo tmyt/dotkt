@@ -122,16 +122,6 @@ sealed partial class CirTypeReferences
     void Visit_cirProperty(CirProperty value)
     {
         VisitType(value.Type);
-        if (value.GetSig.HasValue)
-            foreach (var item0 in value.GetSig.Value)
-                VisitType(item0);
-        if (value.GetRet.HasValue)
-            VisitType(value.GetRet.Value);
-        if (value.SetSig.HasValue)
-            foreach (var item0 in value.SetSig.Value)
-                VisitType(item0);
-        if (value.SetRet.HasValue)
-            VisitType(value.SetRet.Value);
         if (value.Attrs.HasValue)
             foreach (var item0 in value.Attrs.Value)
                 Visit_cirAttributeApplication(item0);

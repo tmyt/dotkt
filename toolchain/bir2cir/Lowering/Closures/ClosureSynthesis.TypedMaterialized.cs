@@ -263,7 +263,7 @@ static partial class ClosureSynthesis
                 }).ToArray(),
             } },
             Methods = new[] { invoke },
-            ClosureInvokeDefinition = RuntimeMethodDefinitions.LocalDefinition(invoke),
+            ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
         if (source.TypeParams.OrEmpty().Length != 0) declaration.TypeParams = source.TypeParams;
         return declaration;

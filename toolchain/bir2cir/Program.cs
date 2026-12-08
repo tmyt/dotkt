@@ -107,6 +107,7 @@ static class Bir2Cir
                 TypedPhysicalDelegateAdapter.SelfTest();
                 ClrMemberResolution.SelfTestTypedDelegateSlots();
                 ClrMemberResolution.SelfTestTypedInterfaceSlots();
+                ProjectedCallableEntries.SelectedSlotRetirementSelfTest();
                 ClrMemberResolution.SelfTestTypedBaseConstructors();
                 ClrMemberResolution.TypedExactCallSelfTest();
                 ClrMemberResolution.DeclarationBindingsSelfTest();
@@ -1508,13 +1509,13 @@ sealed class Pipeline
         }
 
         ClosureSynthesis.LowerClosureConstructions(pendingOutput.Select(file => file.Root));
-        var nextLocalMethodSlot = RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs);
 
         // #220: both stdlib twins define the canonical wide-delegate family. This is a physical CLR declaration,
         // authored directly as CIR after all source-semantic passes have completed; it is not a Kotlin source type
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
+        var nextLocalMethodSlot = 0;
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
@@ -1557,6 +1558,7 @@ sealed class Pipeline
         // These declarations already own physical CIR. Include their names in
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
+        RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root).ToArray(), refs, nextLocalMethodSlot);
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);

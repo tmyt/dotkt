@@ -187,7 +187,7 @@ sealed class TypedPhysicalDelegateAdapter
             throw new InvalidOperationException("Typed Unit delegate adapter lost one evaluation or nullable identity");
         var declaration = (BirClassDefinition)root.Types.Value.Single();
         var invoke = declaration.Methods.Value.Single();
-        var selected = RuntimeMethodDefinitions.LocalDefinition(invoke);
+        var selected = RuntimeMethodDefinitions.IdentityOf(invoke);
         var invocation = (BirDelegateInvoke)((BirExpressionStatement)invoke.Body.Value[0]).Expr.Value;
         if (declaration.TypeParams.Value.Length != 2
             || declaration.TypeParams.Value.Any(parameter => !parameter.SpecialConstraints.Value.SequenceEqual(new[] { "allowsRefStruct" }))

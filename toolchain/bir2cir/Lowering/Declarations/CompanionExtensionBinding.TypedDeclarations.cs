@@ -171,10 +171,6 @@ static partial class CompanionExtensionBinding
         return signature;
     }
 
-    static TypeNode[] AccessorSignature(BirFunctionDeclaration accessor) => accessor.Params.OrEmpty().Select(parameter =>
-        parameter.Type.HasValue ? BirGraphValue.CopyType(parameter.Type.Value)
-            : throw new InvalidOperationException("companion-extension accessor parameter has no type")).ToArray();
-
     static void RemovePropertyIdentity(BirFunctionDeclaration value)
     {
         value.PropertyName = default; value.PropertyAccessor = default; value.PropertyAssociation = default;

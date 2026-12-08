@@ -90,7 +90,7 @@ static partial class SharedSyntheticSynthesis
                 }
                 call.MemberRef = BirMemberReference.FromPhysical(reference);
             }
-            else call.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(slot);
+            else call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
             // The source spelling is still used by String-specific rewriting.
             // The retained interface path is already selected by the token.
             call.DeclarationId = default;

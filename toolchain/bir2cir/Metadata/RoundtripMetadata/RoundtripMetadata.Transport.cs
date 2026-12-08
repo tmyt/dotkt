@@ -13,7 +13,8 @@ static partial class RoundtripMetadata
     internal static AttributeApplication PhysicalDeclarationIdentity(string id, bool release) => SelectCarrierTransport(new(
         new TypeNode.Fqn(AKDeclarationIdentity),
         [new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte"))],
-        [new A.TextValue(BirCarrier.MessagePackV1), new A.BytesValue(DeclarationIdentityCodec.Encode(new(id, PhysicalOnly: true)))]), release);
+        [new A.TextValue(BirCarrier.MessagePackV1), new A.BytesValue(DeclarationIdentityCodec.Encode(new(id, PhysicalOnly: true)))],
+        LocalCtorIndex: CompilerCarrierConstructorIndex), release);
 
     internal static AttributeApplication SelectCarrierTransport(AttributeApplication attribute, bool release)
     {

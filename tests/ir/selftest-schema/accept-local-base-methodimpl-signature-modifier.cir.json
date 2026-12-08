@@ -3,7 +3,7 @@
     {
       "name": "Base", "kind": "class",
       "methods": [{
-        "name": "probe", "virtual": true,
+        "name": "probe", "virtual": true, "localMethodDefinitionSlot": 0,
         "params": [{ "name": "value", "type": {
           "t": "mod", "req": false, "m": { "t": "fqn", "name": "SignatureMarker" },
           "of": { "t": "fqn", "name": "object" }
@@ -28,7 +28,7 @@
           "of": { "t": "fqn", "name": "object" }
         },
         "clrBaseImpls": [{
-          "owner": { "t": "fqn", "name": "Base" }, "member": "probe", "arity": 0,
+          "owner": { "t": "fqn", "name": "Base" }, "member": "probe", "arity": 0, "localMethodDefinitionSlot": 0,
           "params": [{
             "t": "mod", "req": false, "m": { "t": "fqn", "name": "SignatureMarker" },
             "of": { "t": "fqn", "name": "object" }

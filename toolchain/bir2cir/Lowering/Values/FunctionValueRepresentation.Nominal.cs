@@ -86,7 +86,7 @@ static partial class FunctionValueRepresentation
                 methods.Add(adapter);
                 var capture = new BirNewBoundDelegate { Recv = new BirThis(), OwnerType = self, CalleeOwner = self,
                     Method = name, Virtual = false, Sig = slots, FuncType = physical,
-                    LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(adapter) };
+                    LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(adapter) };
                 branches.Add(new BirIf { Branches = new[] { new BirBranch { Cond = new BirBinaryOperation {
                     Op = "==", Lhs = new BirLocal { Name = "arity", Sty = Int },
                     Rhs = new BirConstant { Type = Int, Value = new BirLiteral.IntegerLiteral(slots.Length) } },

@@ -104,7 +104,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
     {
         if (Plan(def, defs, refs, declarations) is not { } plan) return null;
         var slot = new SlotReservation(plan.Element) {
-            Provider = new(plan.Iterator.Owner, plan.Iterator.Local == null ? null : RuntimeMethodDefinitions.LocalDefinition(plan.Iterator.Local),
+            Provider = new(plan.Iterator.Owner, plan.Iterator.Local == null ? null : RuntimeMethodDefinitions.IdentityOf(plan.Iterator.Local),
                 plan.Iterator.Reference, NodeType.IsNothing(plan.Iterator.SemanticReturn)),
         };
         if (reservations != null) reservations[def.Name] = slot;

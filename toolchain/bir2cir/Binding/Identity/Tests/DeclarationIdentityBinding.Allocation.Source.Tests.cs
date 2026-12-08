@@ -146,8 +146,8 @@ static partial class DeclarationIdentityBinding
         Require(definition != null && new BirGraphValue[] { stat, instance, constrained, unbound, bound }
             .All(use => ReferenceEquals(use.LocalMethodDefinition, definition) && ReferenceEquals(use.DeepClone().LocalMethodDefinition, definition)),
             "the source ID was consumed without transferring the selected MethodDef");
-        var projected = RuntimeMethodDefinitions.CloneForNewDefinition(selected);
-        Require(!ReferenceEquals(RuntimeMethodDefinitions.LocalDefinition(projected), definition),
+        var projected = RuntimeMethodDefinitions.CloneForNewDefinitions(selected);
+        Require(!ReferenceEquals(RuntimeMethodDefinitions.IdentityOf(projected), definition),
             "an additional physical MethodDef was born with the original declaration's identity");
         foreach (var (name, result, signature, parameters) in new[] {
             (stat.Method, stat.CalleeRet, stat.Sig, stat.CalleeParams),

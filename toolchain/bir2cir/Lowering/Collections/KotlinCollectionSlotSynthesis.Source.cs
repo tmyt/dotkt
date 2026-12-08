@@ -212,7 +212,7 @@ static partial class KotlinCollectionSlotSynthesis
         // Source-read slots can select an abstract fake override: it has a
         // real MethodDef on the projected interface, but no Kotlin body.
         if (target.Method.Source is { } local && (!local.FakeOverride.OrDefault() || local.Abstract.OrDefault()))
-            call.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(local);
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(local);
         if (target.Method.RetKotlinType.OrDefault() is { } semanticReturn && NodeType.IsNothing(semanticReturn))
             call.Sty = BirGraphValue.CopyType(semanticReturn);
         if (target.Closed)

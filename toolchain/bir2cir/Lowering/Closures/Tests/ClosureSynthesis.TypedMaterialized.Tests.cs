@@ -85,7 +85,7 @@ static partial class ClosureSynthesis
         var duplicateResult = ApplyMaterialized(file, new[] { new MaterializedOccurrence(
             new BirGraphSlot(() => (BirGraphValue)duplicateStatement.Expr.Value,
                 value => duplicateStatement.Expr = OptionalField<IBirExpression>.Of((IBirExpression)value)), roots[0].Context) }, null);
-        var selected = RuntimeMethodDefinitions.LocalDefinition(declaration.Methods.Value.Single());
+        var selected = RuntimeMethodDefinitions.IdentityOf(declaration.Methods.Value.Single());
         if (duplicateResult.AppendedTypes.Count != 0 || duplicate.SynthClass.IsPresent
             || !ReferenceEquals(outer.LocalMethodDefinition, selected) || !ReferenceEquals(duplicate.LocalMethodDefinition, selected))
             throw new InvalidOperationException("Duplicate closure occurrence did not retain the admitted invoke declaration");

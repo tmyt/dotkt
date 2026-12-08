@@ -86,7 +86,7 @@ static partial class PropertyReferenceFunctionLowering
             var adapter = new BirClassDefinition {
                 Name = name, Kind = "class", Generated = true, Base = OptionalField<TypeNode>.Null,
                 Interfaces = Array.Empty<TypeNode>(), Fields = new[] { field }, Ctors = new[] { ctor }, Methods = new[] { invoke },
-                ClosureInvokeDefinition = RuntimeMethodDefinitions.LocalDefinition(invoke),
+                ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
             };
             if (plan.Actuals.Length != 0)
                 adapter.TypeParams = plan.Actuals.Select((_, i) => new BirTypeParameter {

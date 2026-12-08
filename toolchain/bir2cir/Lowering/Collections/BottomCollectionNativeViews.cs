@@ -115,6 +115,7 @@ static partial class BottomCollectionNativeViews
                     Owner = target == null ? slot : slot with { Assembly = target.Assembly }, Member = slotName ?? name, Arity = 0,
                     Params = parameters.Select(p => p.Type).ToArray(), Ret = result,
                     MemberRef = target == null ? default(OptionalField<MemberRefNode>) : target,
+                    LocalMethodDefinitionSlot = target == null ? OptionalField<int>.Of(sourceViewSlot) : default,
                 } },
             };
         }

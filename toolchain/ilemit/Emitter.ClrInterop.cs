@@ -126,7 +126,7 @@ sealed partial class Emitter
         {
             if (!_localMethodDefinitions.TryGetValue(e.LocalMethodDefinitionSlot.Value, out var local))
                 throw new InvalidOperationException("ilemit: methodDefinition references an unknown local slot");
-            method = local;
+            method = local.Builder;
         }
         else
         {
@@ -599,12 +599,13 @@ sealed partial class Emitter
     MethodInfo LinkSelectedLocalMethod(OptionalField<int> slot, OptionalField<MemberRefNode> reference,
         TypeNode declaringType, int methodArity, bool isStatic, string operation)
     {
-        if (reference.IsPresent || !slot.HasValue || !_localMethodDefinitions.TryGetValue(slot.Value, out var method))
+        if (reference.IsPresent || !slot.HasValue || !_localMethodDefinitions.TryGetValue(slot.Value, out var selected))
             throw new InvalidOperationException($"ilemit: invalid selected local MethodDef on {operation}");
+        var method = selected.Builder;
         if (declaringType is not TypeNode.Fqn owner || method.IsStatic != isStatic
             || (method.GetGenericArguments()?.Length ?? 0) != methodArity
-            || !ReferenceEquals(EmittedMemberOwner(owner)?.TB, method.DeclaringType)
-            || (owner.Args?.Length ?? 0) != (method.DeclaringType.GetGenericArguments()?.Length ?? 0))
+            || !ReferenceEquals(EmittedMemberOwner(owner), selected.Owner)
+            || (owner.Args?.Length ?? 0) != (selected.Owner.TB.GetGenericArguments()?.Length ?? 0))
             throw new InvalidOperationException($"ilemit: {operation} application disagrees with its selected local MethodDef");
         var (_, application) = ParseOwnerT(owner);
         return application == null ? method : AnchorMethod(application, method);

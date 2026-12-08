@@ -37,7 +37,7 @@ sealed class KotlinIteratorPhysicalProtocol
             var identity = FBoundStarProjectionErasure.ExistentialSlotIdentity(source.DeclarationId.Value, declaration.Name.Value);
             var slot = carrier.Methods.OrEmpty().Single(method => method.DeclarationId.OrDefault() == identity);
             return new(slot.Name.Value, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value,
-                LocalDefinition: RuntimeMethodDefinitions.LocalDefinition(slot));
+                LocalDefinition: RuntimeMethodDefinitions.IdentityOf(slot));
         }
         return new(new TypeNode.Fqn(carrier.Name.Value), Select("hasNext"), Select("next"));
     }

@@ -129,7 +129,7 @@ static partial class CollectionBclSlotSynthesis
             var method = local.Methods.OrEmpty().Single(method => !method.Static.OrDefault()
                 && method.TypeParams.OrEmpty().Length == 0 && method.Params.OrEmpty().Length == parameterCount
                 && method.DeclarationSourceName.OrDefault() == role);
-            call.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(method);
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(method);
             call.Method = method.Name.Value;
             return call;
         }

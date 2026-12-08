@@ -14,7 +14,7 @@ static class RangeForLowering
     {
         var declaration = roots.SelectMany(root => root.Types.OrEmpty())
             .Single(type => type.Name.OrDefault() == ForInLowering.IntProgressionFqn);
-        MethodDefinitionIdentity Getter(string role) => RuntimeMethodDefinitions.LocalDefinition(declaration.Methods.OrEmpty()
+        MethodDefinitionIdentity Getter(string role) => RuntimeMethodDefinitions.IdentityOf(declaration.Methods.OrEmpty()
             .Single(method => method.PropertyAccessor.OrDefault() == "get" && method.PropertyName.OrDefault() == role
                 && !method.Static.OrDefault() && method.Params.OrEmpty().Length == 0 && method.TypeParams.OrEmpty().Length == 0));
         return new(new TypeNode.Fqn(declaration.Name.Value), Getter("first"), Getter("last"), Getter("step"));

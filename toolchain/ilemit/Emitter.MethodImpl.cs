@@ -13,8 +13,7 @@ sealed partial class Emitter
         {
             if (!method.ClrInterfaceImpls.HasValue) continue;
             var name = PhysicalMethodName(method);
-            if (!type.MethodsBySig.TryGetValue(DefinitionSigKey(name, method), out var body))
-                throw new InvalidOperationException($"ilemit: interface MethodImpl body '{type.TB}.{name}' is absent");
+            var body = type.DeclaredMethods[method];
             _curMethodParams = _methodTypeParams.GetValueOrDefault(body);
             try
             {
@@ -29,6 +28,8 @@ sealed partial class Emitter
                     var closed = InterfaceOwnerType(owner, out _);
                     if (impl.MemberRef.HasValue)
                     {
+                        if (impl.LocalMethodDefinitionSlot.IsPresent)
+                            throw new InvalidOperationException("ilemit: interface MethodImpl selects two declarations");
                         // Exactly the reference attached to this implementing MethodDef, with its open signature
                         // and its declaring interface application. No search through the implemented interfaces.
                         var reference = impl.MemberRef.Value;
@@ -51,18 +52,7 @@ sealed partial class Emitter
                     }
                     else
                     {
-                        if (EmittedMemberOwner(owner) is not { IsInterface: true } local)
-                            throw new InvalidOperationException($"ilemit: external interface MethodImpl '{owner.Name}.{impl.Member}' has no selected reference");
-                        // member-lookup-residual: resolve the stated slot on the local type under construction (#395).
-                        var candidates = local.Def.DeclaredMethods.Where(slot =>
-                            !slot.Static && !slot.ClrInterfaceSlotBridge.OrDefault() && slot.Name == impl.Member
-                            && DeclaredMethodArity(slot) == impl.Arity
-                            && slot.Params.Select(p => SubstTv(p.Type, owner.Args)).SequenceEqual(impl.Params)
-                            && SubstTv(slot.Ret, owner.Args) == impl.Ret
-                            && DescriptorTypeParamsMatch(impl, slot, owner.Args)).ToArray();
-                        if (candidates.Length != 1 || !local.MethodsBySig.TryGetValue(
-                                DefinitionSigKey(impl.Member, candidates[0]), out var selected))
-                            throw new InvalidOperationException($"ilemit: local interface MethodImpl '{owner.Name}.{impl.Member}' has no unique stated declaration");
+                        var selected = SelectedLocalMethodImpl(impl, owner, isInterface: true);
                         definition = selected;
                         declaration = owner.Args is { Length: > 0 } ? AnchorMethod(closed, selected) : selected;
                     }
@@ -81,13 +71,6 @@ sealed partial class Emitter
             finally { _curMethodParams = null; }
         }
 
-        // Re-mapping a generic modifier can allocate a different TypeBuilderInstantiation for the same slot.
-        bool MatchModifiers(Type[] left, Type[] right) => left.Length == right.Length
-            && left.Zip(right, SlotParamMatches).All(equal => equal);
-        bool MatchSlot(DeclaredSignatureSlot left, DeclaredSignatureSlot right) => SlotParamMatches(left.Type, right.Type)
-            && MatchModifiers(left.Required, right.Required) && MatchModifiers(left.Optional, right.Optional);
-        bool MatchSlots(DeclaredSignatureSlot[] left, DeclaredSignatureSlot[] right) => left.Length == right.Length
-            && left.Zip(right, MatchSlot).All(equal => equal);
         bool MatchBody(MethodBuilder body, DeclaredSignatureSlot[] parameters, DeclaredSignatureSlot result) =>
             _declaredMethodSignatures.TryGetValue(body, out var signature)
                 ? MatchSlots(parameters, signature.Parameters) && MatchSlot(result, signature.Return)
@@ -95,4 +78,32 @@ sealed partial class Emitter
                     && parameters.Zip(plain, (slot, actual) => !slot.HasModifiers && SlotParamMatches(slot.Type, actual)).All(equal => equal)
                     && !result.HasModifiers && SlotParamMatches(result.Type, body.ReturnType);
     }
+
+    MethodBuilder SelectedLocalMethodImpl(CirMethodImpl impl, TypeNode.Fqn owner, bool isInterface)
+    {
+        if (!impl.LocalMethodDefinitionSlot.HasValue && owner.DeclarationAssembly != null)
+            throw new InvalidOperationException($"ilemit: external MethodImpl '{owner.Name}.{impl.Member}' has no selected reference");
+        if (!impl.LocalMethodDefinitionSlot.HasValue
+            || !_localMethodDefinitions.TryGetValue(impl.LocalMethodDefinitionSlot.Value, out var selected))
+            throw new InvalidOperationException($"ilemit: MethodImpl '{owner.Name}.{impl.Member}' has no selected local MethodDef");
+        var method = selected.Declaration;
+        if (!ReferenceEquals(EmittedMemberOwner(owner), selected.Owner) || selected.Owner.IsInterface != isInterface
+            || method.Static || DeclaredMethodArity(method) != impl.Arity || PhysicalMethodName(method) != impl.Member
+            || (owner.Args?.Length ?? 0) != EffectiveTps(selected.Owner).Count
+            || !DescriptorTypeParamsMatch(impl, method, owner.Args))
+            throw new InvalidOperationException($"ilemit: MethodImpl '{owner.Name}.{impl.Member}' disagrees with its selected declaration");
+        DeclaredSignatureSlot Close(TypeNode type) => MapSignatureSlot(SubstTv(type, owner.Args));
+        if (!MatchSlots(method.Params.Select(parameter => Close(parameter.Type)).ToArray(), impl.Params.Select(MapSignatureSlot).ToArray())
+            || !MatchSlot(Close(method.Ret), MapSignatureSlot(impl.Ret)))
+            throw new InvalidOperationException($"ilemit: MethodImpl '{owner.Name}.{impl.Member}' disagrees with its closed signature");
+        return selected.Builder;
+    }
+
+    // Re-mapping a generic modifier can allocate another TypeBuilderInstantiation for the same slot.
+    bool MatchModifiers(Type[] left, Type[] right) => left.Length == right.Length
+        && left.Zip(right, SlotParamMatches).All(equal => equal);
+    bool MatchSlot(DeclaredSignatureSlot left, DeclaredSignatureSlot right) => SlotParamMatches(left.Type, right.Type)
+        && MatchModifiers(left.Required, right.Required) && MatchModifiers(left.Optional, right.Optional);
+    bool MatchSlots(DeclaredSignatureSlot[] left, DeclaredSignatureSlot[] right) => left.Length == right.Length
+        && left.Zip(right, MatchSlot).All(equal => equal);
 }

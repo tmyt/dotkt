@@ -87,6 +87,7 @@ static partial class CompanionRepresentationLowering
 
     static BirAttribute CompanionLink(string name, params string[] types) => new() {
         Attr = new TypeNode.Fqn(name),
+        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
         ArgTypes = types.Select(_ => (TypeNode)new TypeNode.Fqn("System.Type")).ToArray(),
         Args = types.Select(type => (IBirAttributeValue)new BirClassReference {
             Type = new TypeNode.Fqn(type), DefinitionToken = true,

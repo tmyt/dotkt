@@ -14,7 +14,7 @@
 +"name":"get","static":false,"override":false,"virtual":true,"vis":"public","params":[],"ret":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}}
 +"name":"dotkt$ovslot$get$0"
 +"vis":"private","params":[],"ret":{"t":"fqn","name":"object"}
-+"clrInterfaceImpls":[{"owner":{"t":"fqn","name":"Src","args":[{"t":"fqn","name":"System.Int32"}]},"member":"get","arity":0,"params":[],"ret":{"t":"fqn","name":"object"}}]
+?any(.[] | .types[]?.methods[]? | select(.name == "dotkt$ovslot$get$0") | .clrInterfaceImpls[]?; select(ir_matches({"owner":{"t":"fqn","name":"Src","args":[{"t":"fqn","name":"System.Int32"}]},"member":"get","arity":0,"params":[],"ret":{"t":"fqn","name":"object"}})) | .localMethodDefinitionSlot != null)
 +"name":"$star$get$0","static":false,"override":false,"virtual":true
 +"owner":{"t":"fqn","name":"Src$star"},"member":"$star$get$0"
 

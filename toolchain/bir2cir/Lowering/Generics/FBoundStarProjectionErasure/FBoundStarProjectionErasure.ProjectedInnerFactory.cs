@@ -49,13 +49,14 @@ static partial class FBoundStarProjectionErasure
     {
         var id = ProjectedInnerFactoryId(ctorId);
         var slot = outerCarrier.Methods.Value.Single(m => m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
-        var bridge = (BirFunctionDeclaration)slot.DeepClone();
+        var bridge = RuntimeMethodDefinitions.CloneForNewDefinitions(slot);
         bridge.RoundtripDeclarationIdentity = default;
         bridge.Abstract = false;
         bridge.Vis = "private";
         var parameters = slot.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
         var frame = slot.TypeParams.OrEmpty();
         bridge.ClrInterfaceImpls = new[] { new BirMethodImpl {
+            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
             Owner = new TypeNode.Fqn(outerCarrier.Name.Value), Member = slot.Name, Arity = frame.Length,
             TypeParams = frame.Select(p => (BirTypeParameter)p.DeepClone()).ToArray(), Params = parameters, Ret = slot.Ret,
         } };

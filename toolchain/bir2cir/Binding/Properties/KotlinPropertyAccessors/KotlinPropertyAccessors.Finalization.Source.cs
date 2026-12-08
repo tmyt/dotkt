@@ -38,22 +38,29 @@ static partial class KotlinPropertyAccessors
                     // Earlier allocation retires actual unsupported source rows.
                     // As in the old finalizer, this refresh never detaches a row
                     // even if an accessor is method-generic.
-                    if (property.KotlinAccessors.HasValue) AllocateProperty(property, methods, stripIdentity: false);
                     properties.Add(property);
-                    if (property.PropertyAssociation.OrDefault() is not string association) continue;
+                    if (!property.KotlinAccessors.HasValue) continue;
+                    var (_, get, set, getterPrecedesSetter) = AllocateProperty(property, methods);
+                    property.SelectedPropertyAccessors = new(get == null ? null : RuntimeMethodDefinitions.IdentityOf(get),
+                        set == null ? null : RuntimeMethodDefinitions.IdentityOf(set));
+                    // Naming, round-trip attribution and MethodSemantics use
+                    // the same selected pair, not another association query.
                     rows.Add(new(() => property.Name.OrDefault(), name => property.Name = name,
-                        association, FinalPropertySignature(property, refs), methods
-                            .Where(method => method.PropertyAssociation.OrDefault() == association)
-                            .Select(method => new FinalAccessor(method.Name.OrDefault(), method.PropertyAccessor.OrDefault(),
-                                method.DeclarationId.OrDefault(), method.ExplicitClrName.OrDefault(),
-                                (name, role, key) => method.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
-                                    Name = name, Kind = role, Association = key,
-                                })).ToArray()));
+                        property.PropertyAssociation.Value, FinalPropertySignature(property, refs),
+                        set == null ? [Accessor(get, "get")] : get == null ? [Accessor(set, "set")]
+                            : getterPrecedesSetter ? [Accessor(get, "get"), Accessor(set, "set")]
+                            : [Accessor(set, "set"), Accessor(get, "get")]));
                 }
             }
             AllocateFinalPropertyNames(rows, displacedNames);
             foreach (var property in properties) { property.KotlinAccessors = default; property.PropertyAssociation = default; }
         }
+
+        static FinalAccessor Accessor(BirFunctionDeclaration method, string role) => new(
+            method.Name.OrDefault(), role, method.DeclarationId.OrDefault(), method.ExplicitClrName.OrDefault(),
+            (name, kind, key) => method.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
+                Name = name, Kind = kind, Association = key,
+            });
 
         void Walk(BirGraphValue node, bool allocateOwner = true)
         {
@@ -69,9 +76,8 @@ static partial class KotlinPropertyAccessors
     static string FinalPropertySignature(BirPropertyDeclaration property, ReferenceMetadataIndex refs)
     {
         var type = property.Type.OrDefault() ?? throw new InvalidOperationException("Kotlin property record has no physical type");
-        var parameters = property.GetSig.OrDefault() ?? (property.SetSig.HasValue
-            ? property.SetSig.Value.Take(Math.Max(0, property.SetSig.Value.Length - 1)).ToArray()
-            : throw new InvalidOperationException("Kotlin property record has no physical accessor signature"));
+        var parameters = property.IndexParameters.OrDefault()
+            ?? throw new InvalidOperationException("Kotlin property record has no physical index signature");
         return FinalPropertySignature(type, parameters, refs);
     }
 

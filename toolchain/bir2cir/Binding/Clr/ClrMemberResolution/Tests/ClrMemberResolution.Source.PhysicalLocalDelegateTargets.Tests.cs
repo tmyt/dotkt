@@ -53,7 +53,7 @@ static partial class ClrMemberResolution
             var invoke = Method("invoke", ownerVariable, erased);
             invoke.Params.Value[0].FunctionSignatureType = functionParameter;
             var closure = new BirNewClosure { ClosureType = Named("Closure"), Method = "invoke", TypeArgs = new TypeNode[] { unit },
-                LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(invoke),
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
                 Captures = captures, FuncType = new TypeNode.Fn(false, none, new TypeNode[] { erased }, Clr: "System.Action") };
             var bound = new BirNewBoundDelegate { Method = "not-a-late-target", FuncType = unitFunction };
             var ordinary = new BirCallStatic { Method = "not-a-late-target", Owner = Named("Functions"), Sig = new TypeNode[] { text } };
@@ -148,7 +148,7 @@ static partial class ClrMemberResolution
 
             var duplicate = new BirNewDelegate { CalleeOwner = Named("Ambiguous"), Method = "same", Sig = Array.Empty<TypeNode>() };
             var selected = Method("same", text);
-            var selectedSlot = RuntimeMethodDefinitions.LocalDefinition(selected);
+            var selectedSlot = RuntimeMethodDefinitions.IdentityOf(selected);
             var ambiguous = new BirFileDeclaration { FileClass = "Ambiguous", Methods = new[] { Method("same", none), selected,
                 Method("use", none) with { Body = new IBirStatement[] { Evaluate(duplicate) } } } };
             try

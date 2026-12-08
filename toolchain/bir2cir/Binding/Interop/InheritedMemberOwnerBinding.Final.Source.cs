@@ -213,7 +213,7 @@ static partial class InheritedMemberOwnerBinding
 
         void BindLocal(BirFunctionDeclaration declaration)
         {
-            node.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(declaration);
+            node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(declaration);
             if (declaration.Params.HasValue)
                 call.SetSignature(declaration.Params.Value.Select(parameter => parameter.Type.OrDefault()
                     ?? throw new InvalidOperationException($"Local declaration '{declaration.Name.OrDefault()}' has an untyped parameter")).ToArray());

@@ -62,7 +62,7 @@ static partial class KotlinPropertyAccessors
                     SetPhysicalName(method, method.SelectedClrAccessorName ?? PhysicalName(name, kind));
             var removed = new List<BirPropertyDeclaration>();
             foreach (var property in properties)
-                if (!AllocateProperty(property, methods, stripIdentity: false)) removed.Add(property);
+                if (!AllocateProperty(property, methods).Representable) removed.Add(property);
             if (removed.Count != 0)
             {
                 retireProperties(node, removed);

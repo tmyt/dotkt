@@ -45,7 +45,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                     Ret = BirGraphValue.CopyType(iterator.Return), Args = Array.Empty<IBirExpression>(),
                 };
                 if (iterator.Local is { } selected)
-                    iteratorCall.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(selected);
+                    iteratorCall.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selected);
                 else
                 {
                     var declaration = refs.SelectedReferenceMethod(iterator.Reference);
@@ -84,7 +84,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 generic.ClrInterfaceImpls = new[] { SourceDescriptor(Constructed(IEnumerableT, element),
                     GetEnumeratorName, Constructed(IEnumeratorT, element)) };
                 var nonGeneric = RawForwarder(SelfOwner(type.Name.Value, TypeParameterFrame.Count(type)), genericName,
-                    Constructed(IEnumeratorT, element), RuntimeMethodDefinitions.LocalDefinition(generic));
+                    Constructed(IEnumeratorT, element), RuntimeMethodDefinitions.IdentityOf(generic));
                 var appended = new[] { generic, nonGeneric };
                 type.Methods = type.Methods.Value.Concat(appended).ToArray();
                 publishMethods(root, type, appended);

@@ -645,7 +645,7 @@ static partial class StringCharSequenceBridge
             new BirFieldGet { OwnerType = T(Adapter), Recv = new BirThis(), Name = "value" }, @virtual: false);
         value.PropertyName = "value"; value.PropertyAccessor = "get"; value.PropertyAssociation = "string-value";
         BirCallInstance Value() => new() { OwnerType = T(Adapter), Virtual = false, Recv = new BirThis(), Method = "value", Prop = "get",
-            Args = Array.Empty<IBirExpression>(), LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(value) };
+            Args = Array.Empty<IBirExpression>(), LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(value) };
         var get = Method("get", T("kotlin.Char"), new[] { new BirParameter { Name = "index", Type = T("kotlin.Int") } },
             new BirNativeInstance { Type = T("System.String"), Method = "get_Chars", ArgTypes = new[] { T("System.Int32") },
                 Ret = T("System.Char"), Recv = Value(), Args = new IBirExpression[] { Local("index") } });

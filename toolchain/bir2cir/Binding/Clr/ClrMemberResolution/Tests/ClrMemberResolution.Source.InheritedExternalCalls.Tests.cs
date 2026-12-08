@@ -53,7 +53,7 @@ static partial class ClrMemberResolution
             var exact = new BirFunctionDeclaration { Name = "physicalGet", Static = false, Ret = text,
                 Params = new[] { new BirParameter { Type = integer } } };
             var preselected = Call(new TypeNode.Fqn("LocalList", new TypeNode[] { text }), "get_Item", text, integer);
-            preselected.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(exact);
+            preselected.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(exact);
             var exactOwner = ListOwner();
             exactOwner.Methods = new[] { exact };
             Resolve(File(preselected, exactOwner));

@@ -92,7 +92,7 @@ static partial class SuspendColdLowering
                 Args = new IBirExpression[] { new BirNewBoundDelegate {
                     FuncType = new TypeNode.Fn(false, VoidTn, Array.Empty<TypeNode>()),
                     OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callback.Name.Value, Virtual = false, Recv = new BirThis(),
-                    LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(callback),
+                    LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(callback),
                 } },
             } });
             if (_needSuspendGuard) output.Add(SetField(SuspendingField, BoolConst(true)));

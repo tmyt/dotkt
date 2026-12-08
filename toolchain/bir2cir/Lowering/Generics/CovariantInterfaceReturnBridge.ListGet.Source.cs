@@ -95,7 +95,7 @@ static partial class CovariantInterfaceReturnBridge
                 ? refs.CompilerInterfaceBaseTarget(referencedBase, ListGetContract, ListGetMatches) : null;
             IBirExpression baseCall = parent != null ? new BirCallInstance {
                 OwnerType = parent.Owner, Method = parent.Matches.Name, DeclarationId = parent.Matches.DeclarationId,
-                LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(parent.Matches),
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(parent.Matches),
                 Recv = new BirThis(), Virtual = false, Super = true,
                 Sig = new TypeNode[] { matchesInput }, Ret = matchesResult,
                 Args = new IBirExpression[] { new BirLocal { Name = "face" } },
@@ -133,7 +133,7 @@ static partial class CovariantInterfaceReturnBridge
                         Recv = new BirThis(), Method = actual ? descriptor.Member.Value : selected.Target.Name.Value,
                         Sig = actual ? descriptor.Params.Value : SourceParameterTypes(selected.Target),
                         FuncType = function, DelegateCtorRef = (BirMemberReference)constructor.DeepClone(), Virtual = actual,
-                        LocalMethodDefinition = actual ? null : RuntimeMethodDefinitions.LocalDefinition(selected.Target),
+                        LocalMethodDefinition = actual ? null : RuntimeMethodDefinitions.IdentityOf(selected.Target),
                         MemberRef = actual ? RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(descriptor, physicalLocalTypes, refs) : default,
                         // Both sides name native-ABI getters, not Kotlin function values.
                         // A callback return adapter would change the target being compared.
@@ -168,7 +168,7 @@ static partial class CovariantInterfaceReturnBridge
                 Type = getResult, Value = new BirLiteral.NullLiteral(),
             } : new BirCallInstance {
                 OwnerType = sourceSelf, Method = implementation.Name, DeclarationId = implementation.DeclarationId,
-                LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(implementation),
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(implementation),
                 Recv = new BirThis(), Virtual = true, ClrOwnerResolved = true, _exactExistentialBridgeOwnerCall = true,
                 Sig = implementation.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                 Ret = implementation.Ret, DynRet = implementation.Ret,

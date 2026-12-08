@@ -24,7 +24,7 @@ static partial class RoundtripMetadata
         {
             var accessors = methods.Where(method => method.KotlinPropertyAccessorCarrier.HasValue).ToArray();
             if (accessors.Length == 0) return;
-            var byName = methods.ToLookup(method => method.Name.OrDefault(), StringComparer.Ordinal);
+            var definitions = AccessorDefinitions(methods);
             var byAssociation = accessors.ToLookup(method => method.KotlinPropertyAccessorCarrier.Value.Association.OrDefault(),
                 StringComparer.Ordinal);
             var referencedAssociations = accessors.Select(method => method.KotlinPropertyAccessorCarrier.Value.SourceAssociation.OrDefault())
@@ -32,8 +32,8 @@ static partial class RoundtripMetadata
             var edges = new Dictionary<BirFunctionDeclaration, (BirPropertyDeclaration Row, string Role, BirFunctionDeclaration Sibling)?>(ReferenceEqualityComparer.Instance);
             foreach (var property in properties)
             {
-                var getter = AccessorFor(byName[property.Get.OrDefault()], property, true);
-                var setter = AccessorFor(byName[property.Set.OrDefault()], property, false);
+                var getter = AccessorFor(definitions, property, true);
+                var setter = AccessorFor(definitions, property, false);
                 Add(getter, setter, property, "get");
                 Add(setter, getter, property, "set");
             }
@@ -68,5 +68,18 @@ static partial class RoundtripMetadata
                 if (method != null && !edges.TryAdd(method, (row, role, sibling))) edges[method] = null;
             }
         }
+    }
+
+    static IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> AccessorDefinitions(
+        IEnumerable<BirFunctionDeclaration> methods) => methods.Where(method => method.LocalMethodDefinition != null)
+            .ToDictionary(method => method.LocalMethodDefinition);
+
+    static BirFunctionDeclaration AccessorFor(IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> definitions,
+        BirPropertyDeclaration property, bool get)
+    {
+        var accessors = property.SelectedPropertyAccessors
+            ?? throw new InvalidOperationException("bir2cir: property metadata requires selected accessors");
+        var identity = get ? accessors.Get : accessors.Set;
+        return identity == null ? null : definitions[identity];
     }
 }

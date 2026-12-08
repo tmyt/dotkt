@@ -9,7 +9,7 @@ static class ScopedMethodImplProbe
 {
     public static void Run(string emitter, string framework, string template, string output)
     {
-        const string face = "Scoped.ISlot", box = "Scoped.Box`1", closedFace = "Scoped.IClosed`1";
+        const string face = "Scoped.ISlot", box = "Scoped.Box`1", closedFace = "Scoped.IClosed`1", choice = "Scoped.Choice";
         Directory.CreateDirectory(output);
         using var target = new MetadataLoadContext(new PathAssemblyResolver(framework.Split(';')), "System.Runtime");
         var core = target.CoreAssembly!;
@@ -24,7 +24,15 @@ static class ScopedMethodImplProbe
                 new JsonObject { ["name"] = face, ["kind"] = "interface", ["vis"] = "public", ["methods"] = new JsonArray() },
                 new JsonObject { ["name"] = "FromDefaults", ["kind"] = "class", ["vis"] = "public",
                     ["base"] = Named("System.Object"), ["interfaces"] = new JsonArray(Named("Defaults")),
-                    ["methods"] = new JsonArray(), ["ctors"] = new JsonArray(Constructor()) })
+                    ["methods"] = new JsonArray(), ["ctors"] = new JsonArray(Constructor()) },
+                new JsonObject { ["name"] = "ChoiceAttribute", ["kind"] = "class", ["vis"] = "public",
+                    ["base"] = Named("System.Attribute"), ["ctors"] = new JsonArray(scopes.Select(ChoiceConstructor).ToArray()) },
+                new JsonObject { ["name"] = "SelectedChoice", ["kind"] = "class", ["vis"] = "public",
+                    ["base"] = Named("System.Object"), ["attrs"] = new JsonArray(new JsonObject {
+                        ["attr"] = Named("ChoiceAttribute"), ["localCtorIndex"] = 1,
+                        ["argTypes"] = new JsonArray(Named(choice, scopes[1])),
+                        ["args"] = new JsonArray(new JsonObject { ["a"] = "i32", ["value"] = 7 })
+                    }) })
         };
         var valid = Emit(root, "ScopedMethodImpls");
         if (valid.ExitCode != 0) throw new Exception(valid.Diagnostic);
@@ -52,6 +60,12 @@ static class ScopedMethodImplProbe
         }
         var providers = paths.Select(Assembly.LoadFrom).ToArray();
         var assembly = Assembly.LoadFrom(assemblyPath);
+        var selectedAttribute = assembly.GetType("SelectedChoice", true)!.GetCustomAttributesData()
+            .Single(attribute => attribute.AttributeType.Name == "ChoiceAttribute");
+        var rightChoice = providers[1].GetType(choice, true)!;
+        if (selectedAttribute.Constructor.GetParameters().Single().ParameterType != rightChoice
+            || Convert.ToInt32(selectedAttribute.ConstructorArguments.Single().Value) != 7)
+            throw new Exception("Local attribute selected another assembly's same-named enum constructor");
         var closedReceiver = Activator.CreateInstance(assembly.GetType("ClosedSlots", true)!)!;
         var closedDefinition = providers[0].GetType(closedFace, true)!;
         foreach (var (argument, expected) in providers.Select((provider, index) =>
@@ -93,12 +107,19 @@ static class ScopedMethodImplProbe
         rejected = Emit(wrongModifier, "WrongMethodImplModifier");
         if (rejected.ExitCode == 0 || !rejected.Diagnostic.Contains("closed signature disagrees", StringComparison.Ordinal))
             throw new Exception("The other assembly's same-named generic modifier was accepted: " + rejected.Diagnostic);
-        Console.WriteLine("PASS scoped interface MethodImpls: class and default bodies, generic member signatures, exact PE scopes");
+        Console.WriteLine("PASS scoped MethodImpl and attribute metadata: exact PE scopes and runtime selection");
 
         string WriteProvider(string name)
         {
             var provider = new PersistedAssemblyBuilder(new AssemblyName(name), core);
             var module = provider.DefineDynamicModule(name);
+            var enumDefinition = module.DefineType(choice, TypeAttributes.Public | TypeAttributes.Sealed,
+                core.GetType("System.Enum", true)!);
+            enumDefinition.DefineField("value__", core.GetType("System.Int32", true)!,
+                FieldAttributes.Public | FieldAttributes.SpecialName | FieldAttributes.RTSpecialName);
+            enumDefinition.DefineField("Selected", enumDefinition,
+                FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal).SetConstant(7);
+            enumDefinition.CreateType();
             var payload = module.DefineType(box, TypeAttributes.Public);
             payload.DefineGenericParameters("Value");
             payload.CreateType();
@@ -164,6 +185,15 @@ static class ScopedMethodImplProbe
         JsonObject Constructor() => new() {
             ["vis"] = "public", ["params"] = new JsonArray(), ["body"] = new JsonArray(),
             ["baseCtorRef"] = known["Object.ctor"]!.DeepClone()
+        };
+        JsonObject ChoiceConstructor(string scope) => new() {
+            ["vis"] = "public", ["params"] = new JsonArray(new JsonObject {
+                ["name"] = "choice", ["type"] = Named(choice, scope),
+            }), ["body"] = new JsonArray(), ["baseCtorRef"] = new JsonObject {
+                ["kind"] = "ctor", ["assembly"] = "System.Runtime", ["declaringType"] = Named("System.Attribute"),
+                ["name"] = ".ctor", ["callingConvention"] = "instance", ["genericArity"] = 0,
+                ["parameterTypes"] = new JsonArray(), ["returnType"] = Named("void"),
+            },
         };
         JsonObject Implements(string name, string kind, int start)
         {

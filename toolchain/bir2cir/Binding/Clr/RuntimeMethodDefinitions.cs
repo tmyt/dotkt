@@ -6,6 +6,8 @@ using DotKt.Cir;
 // Identity of a selected declaration in the lowering graph, not a source ID
 // or an eventual metadata table row number.
 internal sealed class MethodDefinitionIdentity;
+internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);
+internal sealed record LocalPropertyAccessors(MethodDefinitionIdentity Get, MethodDefinitionIdentity Set);
 
 static class RuntimeMethodDefinitions
 {
@@ -57,14 +59,49 @@ static class RuntimeMethodDefinitions
         return reference with { DeclaringType = declaring with { Args = frame } };
     }
 
+    internal static MethodDefinitionIdentity IdentityOf(BirFunctionDeclaration method) =>
+        method.LocalMethodDefinition ??= new MethodDefinitionIdentity();
+
+    // A new declaration owns a fresh MethodDef. Copied operands still refer
+    // to their selected targets unless the producing transformation retargets them.
+    internal static T CloneForNewDefinitions<T>(T source) where T : BirGraphValue
+    {
+        var result = (T)source.DeepClone();
+        var owned = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
+        var events = new List<BirClrEventBacking>();
+        var properties = new List<BirPropertyDeclaration>();
+        result.Visit(node => {
+            if (node is BirClrEventBacking { SelectedEventAccessors: not null } declaration) events.Add(declaration);
+            if (node is BirPropertyDeclaration { SelectedPropertyAccessors: not null } property) properties.Add(property);
+            if (node is not BirFunctionDeclaration method) return;
+            if (method.LocalMethodDefinition is { } identity) owned.Add(identity, method);
+            method.LocalMethodDefinition = null;
+            method.LocalMethodDefinitionSlot = default;
+        });
+        // An EventDef or PropertyDef in the new type owns the accessors emitted with that
+        // type, unlike a copied body that still calls its original targets.
+        foreach (var declaration in events)
+        {
+            var accessors = declaration.SelectedEventAccessors;
+            declaration.SelectedEventAccessors = new(Map(accessors.Add), Map(accessors.Remove), Map(accessors.Raise));
+        }
+        foreach (var property in properties)
+        {
+            var accessors = property.SelectedPropertyAccessors;
+            property.SelectedPropertyAccessors = new(Map(accessors.Get), Map(accessors.Set));
+        }
+        return result;
+
+        MethodDefinitionIdentity Map(MethodDefinitionIdentity identity) => identity == null ? null
+            : owned.TryGetValue(identity, out var selected) ? IdentityOf(selected)
+                : throw new InvalidOperationException("bir2cir: a copied metadata declaration lost its owned accessor");
+    }
+
     internal static BirMethodDefinition SelectLocal(BirFunctionDeclaration method, ReferenceMetadataIndex refs)
         => new() {
-            LocalMethodDefinition = LocalDefinition(method),
+            LocalMethodDefinition = IdentityOf(method),
             FromHandleRef = FromHandle(refs),
         };
-
-    internal static MethodDefinitionIdentity LocalDefinition(BirFunctionDeclaration method)
-        => method.LocalMethodDefinition ??= new MethodDefinitionIdentity();
 
     // A probe of an explicit slot is another use of the same interface
     // declaration. Keep the selection if the slot binder already made it.
@@ -75,15 +112,6 @@ static class RuntimeMethodDefinitions
                 ? BirMemberReference.FromPhysical(ClrMemberResolution.NativeInterfaceDeclarationReference(
                     refs, localTypes, selected, (TypeNode.Fqn)slot.Owner.Value, metadataBuild: false))
                 : default(OptionalField<BirMemberReference>);
-
-    // A graph replacement keeps the identity; an additional emitted MethodDef does not.
-    internal static BirFunctionDeclaration CloneForNewDefinition(BirFunctionDeclaration original)
-    {
-        var copy = (BirFunctionDeclaration)original.DeepClone();
-        copy.LocalMethodDefinition = null;
-        copy.LocalMethodDefinitionSlot = default;
-        return copy;
-    }
 
     static MemberRefNode FromHandle(ReferenceMetadataIndex refs)
         => HandleConversion(refs, "System.Reflection.MethodBase", "GetMethodFromHandle", "System.RuntimeMethodHandle");
@@ -97,12 +125,14 @@ static class RuntimeMethodDefinitions
         return ClrMemberReferences.MemberRefOf(refs, null, fromHandle, MemberRefNode.Kinds.Method, owner, null);
     }
 
-    internal static int BindLocalSlots(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null)
+    internal static void BindLocalSlots(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references = null, int firstSlot = 0)
     {
         var declarations = new Dictionary<MethodDefinitionIdentity, (string Owner, BirFunctionDeclaration Method)>();
         var operands = new List<BirGraphValue>();
         var ranges = new List<BirForRange>();
         var runtimeCalls = new List<BirCallStatic>();
+        var events = new List<BirClrEventBacking>();
+        var properties = new List<BirPropertyDeclaration>();
         foreach (var root in roots) Walk(root, root.FileClass.OrDefault());
         if (runtimeCalls.Count != 0)
         {
@@ -121,7 +151,7 @@ static class RuntimeMethodDefinitions
                 throw new InvalidOperationException("bir2cir: selected local method definition is not emitted");
             if (!slots.TryGetValue(selection, out var slot))
             {
-                slot = slots.Count;
+                slot = firstSlot + slots.Count;
                 slots.Add(selection, slot);
                 target.Method.LocalMethodDefinitionSlot = slot;
             }
@@ -133,6 +163,7 @@ static class RuntimeMethodDefinitions
             switch (operand)
             {
                 case BirMethodDefinition definition: definition.LocalMethodDefinitionSlot = slot; break;
+                case BirMethodImpl implementation: implementation.LocalMethodDefinitionSlot = slot; break;
                 case BirCallStatic call: call.LocalMethodDefinitionSlot = slot; break;
                 case BirCallInstance call: call.LocalMethodDefinitionSlot = slot; break;
                 case BirConstrainedCall call: call.LocalMethodDefinitionSlot = slot; break;
@@ -148,17 +179,34 @@ static class RuntimeMethodDefinitions
             range.LastSlot = SlotOf(selection.Last);
             range.StepSlot = SlotOf(selection.Step);
         }
-
-        return slots.Count;
+        foreach (var declaration in events)
+        {
+            var accessors = declaration.SelectedEventAccessors
+                ?? throw new InvalidOperationException("bir2cir: emitted event has no selected accessors");
+            declaration.AddSlot = SlotOf(accessors.Add);
+            declaration.RemoveSlot = SlotOf(accessors.Remove);
+            if (accessors.Raise != null) declaration.RaiseSlot = SlotOf(accessors.Raise);
+        }
+        foreach (var property in properties)
+        {
+            var accessors = property.SelectedPropertyAccessors;
+            if (accessors == null || (accessors.Get == null && accessors.Set == null))
+                throw new InvalidOperationException($"bir2cir: emitted property '{property.Name.OrDefault()}' has no selected accessors");
+            if (accessors.Get != null) property.GetSlot = SlotOf(accessors.Get);
+            if (accessors.Set != null) property.SetSlot = SlotOf(accessors.Set);
+            property.IndexParameters = default;
+        }
 
         void Walk(BirGraphValue node, string owner)
         {
             if (node is BirForRange { AccessOwner.HasValue: true } range) ranges.Add(range);
             if (node is BirCallStatic { RuntimeStaticSlot: not null } runtimeCall) runtimeCalls.Add(runtimeCall);
+            if (node is BirClrEventBacking { K.HasValue: true, K.Value: "clrEventDecl" } declaration) events.Add(declaration);
+            if (node is BirPropertyDeclaration property) properties.Add(property);
             if (node is IBirTypeDeclaration type) owner = type.Name.OrDefault() ?? owner;
             if (node.LocalMethodDefinition is { } selection)
             {
-                if (node is BirMethodDefinition or BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) operands.Add(node);
+                if (node is BirMethodDefinition or BirMethodImpl or BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) operands.Add(node);
                 if (node is BirFunctionDeclaration method && !declarations.TryAdd(selection, (owner, method)))
                 {
                     var prior = declarations[selection];

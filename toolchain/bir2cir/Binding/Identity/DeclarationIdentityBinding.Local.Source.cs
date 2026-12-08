@@ -97,6 +97,9 @@ static partial class DeclarationIdentityBinding
         {
             if (node is IBirExecutablePayload) return;
             node.VisitChildSlots(slot => Rewrite(slot.Value));
+            if (node is BirMethodImpl { LocalMethodDefinition: null, LocalOverrideTarget: { } target }
+                implementation && declarationsById.TryGetValue(target, out var selectedDefinition))
+                implementation.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedDefinition);
             if (node is BirFunctionDeclaration method && method.UnsafeTargetDeclarationId.OrDefault() is string targetId)
             {
                 if (!physicalById.TryGetValue(targetId, out var targetPhysical)
@@ -109,7 +112,7 @@ static partial class DeclarationIdentityBinding
             if (node is BirCallStatic { MemberRef.IsPresent: false } or BirCallInstance { MemberRef.IsPresent: false }
                 or BirConstrainedCall { MemberRef.IsPresent: false }
                 or BirNewDelegate { MemberRef.IsPresent: false } or BirNewBoundDelegate { MemberRef.IsPresent: false })
-                node.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(declarationsById[id]);
+                node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(declarationsById[id]);
             if (node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) && node.ApplicationTypeArguments.OrEmpty().Length != 0)
                 node.SelectedGenericCallable = id;
             switch (node)

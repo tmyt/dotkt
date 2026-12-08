@@ -33,6 +33,10 @@ static partial class FBoundStarProjectionErasure
                 && contract.Owner.Args is [TypeNode.Tv { Scope: "type", I: 1 }]
                 && selected.Slot.Params.Value.Single().Type.Value is TypeNode.ByRef { Of: TypeNode.Tv { Scope: "type", I: 0 } }
                 && erased.Methods.Value.Length == 0, "pointee frame, invariant retained parameters or declaration metadata changed");
+            var implementation = definition.Methods.Value[1].ClrInterfaceImpls.Value.Single();
+            Require(implementation.Owner.Value == contract.Owner && implementation.LocalMethodDefinition != null
+                && ReferenceEquals(implementation.LocalMethodDefinition, referenceType.Methods.Value[0].LocalMethodDefinition),
+                "reference bridge did not carry the selected declaration into storage projection");
             var invoker = referenceType.Methods.Value[1];
             var call = (BirCallInstance)((BirExpressionStatement)invoker.Body.Value.Single()).Expr.Value;
             Require(invoker.Name.Value == "$ref$invoke" && invoker.Static.Value && invoker.Generated.Value

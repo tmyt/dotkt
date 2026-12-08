@@ -65,7 +65,7 @@ static partial class ComparableBridgeSynthesis
             var call = new BirCallInstance {
                 OwnerType = new TypeNode.Fqn(name), Virtual = true, ClrOwnerResolved = true,
                 Recv = new BirThis(), Method = target.Name,
-                LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(target),
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target),
                 Sig = new[] { BirGraphValue.CopyType(targetParameter) },
                 Args = new IBirExpression[] { new BirCast {
                     Type = BirGraphValue.CopyType(targetParameter), E = OptionalField<IBirExpression>.Of(new BirLocal { Name="obj" }),

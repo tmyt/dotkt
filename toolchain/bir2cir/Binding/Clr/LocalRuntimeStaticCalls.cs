@@ -96,7 +96,7 @@ static partial class LocalRuntimeStaticCalls
                             .SequenceEqual(parameters)).ToArray();
                 if (matches.Length != 1)
                     throw new InvalidOperationException($"bir2cir: runtime slot '{slot.Owner.Name}.{slot.Name}' resolves to {matches.Length} declarations");
-                definition = RuntimeMethodDefinitions.LocalDefinition(matches[0]);
+                definition = RuntimeMethodDefinitions.IdentityOf(matches[0]);
                 admit(slot.Owner.Name, matches[0], definition);
                 targets.Add(key, definition);
             }

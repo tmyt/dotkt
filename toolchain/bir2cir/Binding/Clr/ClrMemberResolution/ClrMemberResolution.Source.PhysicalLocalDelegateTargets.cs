@@ -77,7 +77,7 @@ static partial class ClrMemberResolution
                     throw new InvalidOperationException($"bir2cir: {((BirGraphNode)node).Tag} target '{owner.Name}.{name}' resolves to {matches.Length} exact local methods");
                 declaration = methods[matches[0].Index];
                 parameters = matches[0].Parameters;
-                direct.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(declaration);
+                direct.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(declaration);
             }
             if (declaration.Params.Value.Any(parameter => parameter.FunctionSignatureType.HasValue))
                 direct.CalleeParams = declaration.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();

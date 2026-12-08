@@ -1,4 +1,7 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 
 // Isolate physical signature emission from Kotlin representation decisions.
@@ -27,7 +30,21 @@ if (args[0] == "generate")
     var overloads = root["methods"]!.AsArray().Where(m => m!["name"]!.GetValue<string>() == "Select").ToArray();
     var constructorRows = new JsonArray();
     var ownerGenericMethods = new JsonArray();
-    var nextSlot = overloads.Length;
+    var nextMethodSlot = overloads.Length;
+    JsonObject Marker(string name, string? message = null)
+    {
+        var type = Named(name);
+        var parameters = message == null ? new JsonArray() : new JsonArray(Named("System.String"));
+        return new JsonObject {
+            ["attr"] = type.DeepClone(), ["attrExternal"] = true, ["argTypes"] = parameters.DeepClone(),
+            ["args"] = message == null ? new JsonArray() : new JsonArray(new JsonObject { ["a"] = "text", ["value"] = message }),
+            ["memberRef"] = new JsonObject {
+                ["kind"] = "ctor", ["assembly"] = "System.Runtime", ["declaringType"] = type,
+                ["name"] = ".ctor", ["genericArity"] = 0, ["returnType"] = Named("void"),
+                ["callingConvention"] = "instance", ["parameterTypes"] = parameters,
+            },
+        };
+    }
     for (var i = 0; i < overloads.Length; i++)
     {
         var original = overloads[i]!;
@@ -37,7 +54,7 @@ if (args[0] == "generate")
         });
         var generic = original.DeepClone();
         generic["name"] = "GenericSelect";
-        generic["localMethodDefinitionSlot"] = nextSlot++;
+        generic["localMethodDefinitionSlot"] = nextMethodSlot++;
         generic["typeParams"] = TypeParameters("T");
         var variable = new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
         generic["params"]![0]!["type"]!["m"] = new JsonObject {
@@ -48,7 +65,7 @@ if (args[0] == "generate")
         root["methods"]!.AsArray().Add(Call("CallGeneric" + i, Named("ModifiedMethods"), generic,
             new JsonArray(Named("System.Int32"))));
         var ownerGeneric = generic.DeepClone();
-        ownerGeneric["localMethodDefinitionSlot"] = nextSlot++;
+        ownerGeneric["localMethodDefinitionSlot"] = nextMethodSlot++;
         ownerGeneric.AsObject().Remove("typeParams");
         foreach (var parameter in ownerGeneric["params"]![0]!["type"]!["m"]!["args"]!.AsArray())
             parameter!["scope"] = "type";
@@ -58,17 +75,33 @@ if (args[0] == "generate")
         root["methods"]!.AsArray().Add(Call("CallOwner" + i, constructedOwner, ownerGeneric));
         var returnOverload = NewDefinition(original);
         returnOverload["name"] = "ReturnSelect";
+        var getterSlot = nextMethodSlot++;
+        returnOverload["localMethodDefinitionSlot"] = getterSlot;
         returnOverload["params"] = new JsonArray();
         returnOverload["ret"] = new JsonObject {
             ["t"] = "mod", ["req"] = false, ["m"] = original["params"]![0]!["type"]!["m"]!.DeepClone(),
             ["of"] = original["ret"]!.DeepClone()
         };
+        returnOverload["attrs"] = new JsonArray(Marker("System.ObsoleteAttribute", "return overload " + (i + 1)));
+        if (i == 0)
+            returnOverload["retAttrs"] = new JsonArray(Marker("System.Diagnostics.CodeAnalysis.MaybeNullAttribute"));
         root["methods"]!.AsArray().Add(returnOverload);
         root["properties"]!.AsArray().Add(new JsonObject {
             ["name"] = "Selected", ["type"] = returnOverload["ret"]!.DeepClone(),
-            ["get"] = "ReturnSelect", ["getSig"] = new JsonArray(), ["getRet"] = returnOverload["ret"]!.DeepClone()
+            ["getSlot"] = getterSlot,
         });
     }
+    var indexedSetterSlot = nextMethodSlot++;
+    root["methods"]!.AsArray().Add(new JsonObject {
+        ["name"] = "Write", ["static"] = true, ["vis"] = "public", ["ret"] = Named("void"),
+        ["override"] = false, ["virtual"] = false,
+        ["params"] = new JsonArray(overloads[0]!["params"]![0]!.DeepClone(),
+            new JsonObject { ["name"] = "value", ["type"] = Named("System.Int32") }),
+        ["body"] = new JsonArray(), ["localMethodDefinitionSlot"] = indexedSetterSlot,
+    });
+    root["properties"]!.AsArray().Add(new JsonObject {
+        ["name"] = "WriteOnly", ["type"] = Named("System.Int32"), ["setSlot"] = indexedSetterSlot,
+    });
     foreach (var isVolatile in new[] { false, true })
         root["fields"]!.AsArray().Add(new JsonObject {
             ["name"] = isVolatile ? "VolatileMarked" : "Marked", ["vis"] = "public", ["volatile"] = isVolatile,
@@ -76,7 +109,7 @@ if (args[0] == "generate")
         });
     var combined = ownerGenericMethods[0]!.DeepClone();
     combined["name"] = "Echo";
-    combined["localMethodDefinitionSlot"] = nextSlot;
+    combined["localMethodDefinitionSlot"] = nextMethodSlot++;
     combined["typeParams"] = TypeParameters("U");
     var methodVariable = new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
     combined["params"]![0]!["type"]!["m"]!["args"]![0] = methodVariable.DeepClone();
@@ -96,6 +129,32 @@ if (args[0] == "generate")
         ["name"] = "ModifiedConstructors", ["kind"] = "class", ["vis"] = "public",
         ["base"] = new JsonObject { ["t"] = "fqn", ["name"] = "System.Object" },
         ["ctors"] = constructorRows, ["fields"] = new JsonArray(), ["methods"] = new JsonArray(), ["interfaces"] = new JsonArray()
+    });
+    var attributeConstructors = new JsonArray();
+    for (var i = 0; i < 2; i++)
+    {
+        var marker = overloads[i]!["params"]![0]!["type"]!["m"]!.DeepClone();
+        attributeConstructors.Add(new JsonObject {
+            ["vis"] = "public", ["params"] = new JsonArray(new JsonObject {
+                ["name"] = "value", ["type"] = new JsonObject {
+                    ["t"] = "mod", ["m"] = marker, ["req"] = false, ["of"] = Named("System.Int32")
+                }
+            }),
+            ["body"] = new JsonArray(), ["baseCtorRef"] = new JsonObject {
+                ["kind"] = "ctor", ["assembly"] = "System.Runtime", ["declaringType"] = Named("System.Attribute"),
+                ["name"] = ".ctor", ["genericArity"] = 0, ["returnType"] = Named("void"),
+                ["callingConvention"] = "instance", ["parameterTypes"] = new JsonArray(),
+            }
+        });
+    }
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "SelectedAttribute", ["kind"] = "class", ["vis"] = "public",
+        ["base"] = Named("System.Attribute"), ["ctors"] = attributeConstructors,
+    });
+    root["assemblyAttrs"] = new JsonArray(new JsonObject {
+        ["attr"] = Named("SelectedAttribute"), ["localCtorIndex"] = 1,
+        ["argTypes"] = new JsonArray(Named("System.Int32")),
+        ["args"] = new JsonArray(new JsonObject { ["a"] = "i32", ["value"] = 42 }),
     });
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "GenericMethods", ["kind"] = "class", ["vis"] = "public", ["typeParams"] = TypeParameters("T"),
@@ -156,6 +215,8 @@ if (args[0] == "generate")
         contractMethod["static"] = false;
         contractMethod["virtual"] = true;
         contractMethod["abstract"] = true;
+        var contractSlot = nextMethodSlot++;
+        contractMethod["localMethodDefinitionSlot"] = contractSlot;
         contractMethod["body"] = new JsonArray();
         contractMethods.Add(contractMethod);
         var implementation = NewDefinition(original!);
@@ -166,6 +227,7 @@ if (args[0] == "generate")
             parameter!["i"] = 1;
         implementation["clrInterfaceImpls"] = new JsonArray(new JsonObject {
             ["owner"] = contractEdge.DeepClone(), ["member"] = "GenericSelect", ["arity"] = 0, ["typeParams"] = new JsonArray(),
+            ["localMethodDefinitionSlot"] = contractSlot,
             ["params"] = new JsonArray(implementation["params"]![0]!["type"]!.DeepClone()),
             ["ret"] = Named("System.Int32")
         });
@@ -184,7 +246,7 @@ if (args[0] == "generate")
             ["baseCtorRef"] = source["wellKnownRefs"]!["Object.ctor"]!.DeepClone()
         })
     });
-    FunctionPointerSignatures.Add(root.AsObject());
+    FunctionPointerSignatures.Add(root.AsObject(), nextMethodSlot++);
     // Distinct same-owner interface declarations must retain distinct MethodImpl rows before tokens are assigned.
     var slots = new JsonArray();
     var slotBodies = new JsonArray();
@@ -196,12 +258,15 @@ if (args[0] == "generate")
         };
         slots.Add(slot);
         var body = slot.DeepClone();
+        var declarationSlot = nextMethodSlot++;
+        slot["localMethodDefinitionSlot"] = declarationSlot;
         body["name"] = "Body" + i;
         body["abstract"] = false;
         body["vis"] = "private";
         body["clrInterfaceSlotBridge"] = true;
         body["clrInterfaceImpls"] = new JsonArray(new JsonObject {
             ["owner"] = Named("DeclarationSlots"), ["member"] = "Slot" + i, ["arity"] = 0,
+            ["localMethodDefinitionSlot"] = declarationSlot,
             ["params"] = new JsonArray(), ["ret"] = Named("System.Int32"), ["typeParams"] = new JsonArray()
         });
         body["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
@@ -231,6 +296,34 @@ if (args[0] == "generate")
         ["ctors"] = new JsonArray(new JsonObject { ["params"] = new JsonArray(), ["body"] = new JsonArray(),
             ["baseCtorRef"] = source["wellKnownRefs"]!["Object.ctor"]!.DeepClone() })
     });
+    JsonObject VirtualBody(string name, JsonNode parameter, int value) => new() {
+        ["name"] = name, ["vis"] = "public", ["static"] = false, ["override"] = false, ["virtual"] = true,
+        ["params"] = new JsonArray(new JsonObject { ["name"] = "value", ["type"] = parameter }),
+        ["ret"] = Named("System.Int32"), ["body"] = new JsonArray(new JsonObject {
+            ["k"] = "return", ["value"] = new JsonObject {
+                ["k"] = "const", ["type"] = Named("System.Int32"), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = value }
+            }
+        }),
+    };
+    var baseFirst = VirtualBody("Choose", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 }, 1);
+    var baseSecond = VirtualBody("Choose", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 1 }, 2);
+    var baseSlot = nextMethodSlot++;
+    baseSecond["localMethodDefinitionSlot"] = baseSlot;
+    var baseType = Named("OverloadedBase");
+    baseType["args"] = new JsonArray(Named("System.Int32"), Named("System.Int32"));
+    var bridge = VirtualBody("ChooseOverride", Named("System.Int32"), 42);
+    bridge["clrBaseImpls"] = new JsonArray(new JsonObject {
+        ["owner"] = baseType.DeepClone(), ["member"] = "Choose", ["arity"] = 0,
+        ["params"] = new JsonArray(Named("System.Int32")), ["ret"] = Named("System.Int32"),
+        ["localMethodDefinitionSlot"] = baseSlot,
+    });
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "OverloadedBase", ["kind"] = "class", ["base"] = Named("System.Object"),
+        ["typeParams"] = TypeParameters("A", "B"), ["methods"] = new JsonArray(baseFirst, baseSecond)
+    });
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "ChooseSecond", ["kind"] = "class", ["base"] = baseType, ["methods"] = new JsonArray(bridge)
+    });
     File.WriteAllText(args[2], root.ToJsonString());
     return;
 }
@@ -250,6 +343,17 @@ var slotConsumer = Activator.CreateInstance(emitted.Assembly.GetType("SlotConsum
 for (var i = 0; i < 2; i++)
     if ((int)slotContract.GetMethod("Slot" + i)!.Invoke(slotConsumer, null)! != i + 11)
         throw new Exception("Distinct interface declaration lost its MethodImpl before metadata token assignment");
+var chooseSecond = emitted.Assembly.GetType("ChooseSecond")!;
+var derived = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(chooseSecond);
+var closedBase = chooseSecond.BaseType!;
+var openChoices = closedBase.GetGenericTypeDefinition().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+foreach (var choice in openChoices)
+{
+    var closed = (MethodInfo)closedBase.GetMemberWithSameMetadataDefinitionAs(choice);
+    var expected = choice.GetParameters()[0].ParameterType.GenericParameterPosition == 0 ? 1 : 42;
+    if ((int)closed.Invoke(derived, [0])! != expected)
+        throw new Exception("A constructed base MethodImpl was rebound to a same-signature sibling");
+}
 if ((int)emitted.GetMethod("CallInt")!.Invoke(null, null)! != 1
     || (int)emitted.GetMethod("CallText")!.Invoke(null, null)! != 2)
     throw new Exception("CIR modifier-selected call bound to the wrong overload body");
@@ -290,15 +394,40 @@ var returnMethods = emitted.GetMethods().Where(m => m.Name == "ReturnSelect").To
 if (returnMethods.Length != 2 || returnMethods.Sum(m => (int)m.Invoke(null, null)!) != 3
     || !returnMethods.Select(m => m.ReturnParameter.GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))
     throw new Exception("Return-position custom modifiers were not preserved");
+foreach (var method in returnMethods)
+{
+    var result = (int)method.Invoke(null, null)!;
+    if (method.GetCustomAttribute<ObsoleteAttribute>()?.Message != "return overload " + result
+        || method.ReturnParameter.IsDefined(typeof(System.Diagnostics.CodeAnalysis.MaybeNullAttribute)) != (result == 1))
+        throw new Exception("Method and return attributes landed on a different MethodDef than the body");
+}
 var constructors = emitted.Assembly.GetType("ModifiedConstructors")!.GetConstructors();
 if (constructors.Length != 2
     || !constructors.Select(c => c.GetParameters()[0].GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))
     throw new Exception("Constructor custom modifiers were not preserved");
 foreach (var constructor in constructors) _ = constructor.Invoke([null]);
-var properties = emitted.GetProperties();
+var applied = emitted.Assembly.GetCustomAttributesData().Single(a => a.AttributeType.Name == "SelectedAttribute");
+var selectedAttributeConstructor = applied.AttributeType.GetConstructors().OrderBy(c => c.MetadataToken).Last();
+if (applied.Constructor.MetadataToken != selectedAttributeConstructor.MetadataToken
+    || (int)applied.ConstructorArguments.Single().Value! != 42)
+    throw new Exception("Applied attribute lost the selected constructor among modifier-distinct declarations");
+var properties = emitted.GetProperties().Where(p => p.Name == "Selected").ToArray();
 if (properties.Length != 2 || properties.Sum(p => (int)p.GetValue(null)!) != 3
     || !properties.Select(p => p.GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))
     throw new Exception("PropertyDef modifiers or accessor identities were not preserved");
+var writeOnly = emitted.GetProperty("WriteOnly")!;
+if (writeOnly.GetMethod != null || writeOnly.SetMethod != emitted.GetMethod("Write")
+    || writeOnly.GetIndexParameters() is not [var index] || index.GetOptionalCustomModifiers().Single() != typeof(Action<int>))
+    throw new Exception("A setter-only PropertyDef lost its exact accessor or index signature");
+using (var reader = new PEReader(File.OpenRead(emitted.Assembly.Location)))
+{
+    var metadata = reader.GetMetadataReader();
+    var property = metadata.GetPropertyDefinition((PropertyDefinitionHandle)MetadataTokens.Handle(writeOnly.MetadataToken));
+    var signature = metadata.GetBlobReader(property.Signature);
+    _ = signature.ReadSignatureHeader();
+    if (signature.ReadCompressedInteger() != 1)
+        throw new Exception("A setter-only PropertyDef included the setter value in its CLR index signature");
+}
 foreach (var name in new[] { "Marked", "VolatileMarked" })
 {
     var field = emitted.GetField(name)!;

@@ -112,6 +112,8 @@ static partial class RoundtripMetadata
 
     static BirAttribute HeaderMarker(string name, string argumentType = null, int value = 0) => new() {
         Attr = new TypeNode.Fqn(name),
+        LocalCtorIndex = CompilerCarrierCatalog.Find(name) != null
+            ? OptionalField<int>.Of(CompilerCarrierConstructorIndex) : default,
         ArgTypes = argumentType == null ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Fqn(argumentType) },
         Args = argumentType == null ? Array.Empty<IBirAttributeValue>() : new IBirAttributeValue[] {
             new BirAttributeLiteral { Type = new TypeNode.Fqn(argumentType), Value = new BirLiteral.IntegerLiteral(value) },
@@ -213,6 +215,7 @@ static partial class RoundtripMetadata
         var parse = EnumIntrinsicLowering.RichEnumMethod(type, fact.ValueOf.Value);
         AppendHeader(type, new BirAttribute {
             Attr = new TypeNode.Fqn(AKEnumRuntimeApi),
+            LocalCtorIndex = CompilerCarrierConstructorIndex,
             ArgTypes = new TypeNode[] { text, text, text, text },
             Args = new[] { fact.Name, fact.Ordinal, values.Name, parse.Name }.Select(s =>
                 (IBirAttributeValue)new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral(s.Value) }).ToArray(),
