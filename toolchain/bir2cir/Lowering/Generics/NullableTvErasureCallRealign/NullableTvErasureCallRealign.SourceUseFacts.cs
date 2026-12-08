@@ -32,7 +32,7 @@ static partial class NullableTvErasureCallRealign
         internal bool Property => PropertyName != null;
     }
 
-    readonly record struct SelectedUse(DeclSig Declaration, bool ExactProperty, TypeNode[] OwnerArguments);
+    readonly record struct SelectedUse(DeclSig Declaration, bool ExactProperty, TypeNode[] OwnerArguments, bool Local = false);
 
     // Selection is independent of the graph renderer. A semantic property
     // never falls back to a method, and an exact identity never permits the
@@ -50,7 +50,7 @@ static partial class NullableTvErasureCallRealign
                 && (index.ByOwner.ContainsKey(owner.Name) || index.FileClasses.Contains(owner.Name));
             var declaration = local ?? (localOwner ? null
                 : LookupReferencedDeclaration(selection, owner, isStatic, argumentCount, methodArity));
-            return new(declaration, selection.Property && declaration != null, OwnerArguments(owner));
+            return new(declaration, selection.Property && declaration != null, OwnerArguments(owner), Local: local != null);
         }
         if (!isStatic || owner != null && (owner.DeclarationAssembly != null || !index.FileClasses.Contains(owner.Name)))
         {

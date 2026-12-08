@@ -94,8 +94,48 @@ static partial class NullableTvErasureCallRealign
         SourceUseReferencedOwnerSelfTest();
         SourceUseSelectedPropertySelfTest();
         SourceUseSelectedOwnerApplicationSelfTest();
+        SourceUseSelectedMemberReferenceSelfTest();
         SourceUseMaterializedSelfTest();
         Console.WriteLine("[typed nullable source uses] self-test OK (two-phase arguments, current frames, constructors, result projections, slots, loop flow and visibility clock)");
+    }
+
+    static void SourceUseSelectedMemberReferenceSelfTest()
+    {
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var nullable = new TypeNode.Nullable(integer);
+        var erased = new TypeNode.Fqn("object");
+        var text = new TypeNode.Fqn("kotlin.String");
+        var methodSlot = new TypeNode.Tv("method", 0);
+        var ownerSlot = new TypeNode.Tv("type", 0);
+        var helper = new TypeNode.Fqn("External.Helper") { Assembly = "RuntimeOnly" };
+        var owner = new TypeNode.Fqn("External.Receiver", [text]) { Assembly = "RuntimeOnly" };
+        var flowed = owner with { Args = [erased] };
+        BirMemberReference Reference(TypeNode.Fqn declaringType, TypeNode slot, int arity) => new() {
+            Kind = "method", Assembly = declaringType.Assembly, DeclaringType = declaringType,
+            Name = "use", ParameterTypes = new[] { slot }, ReturnType = erased, GenericArity = arity,
+        };
+        var source = new BirCallStatic { Owner = helper, Method = "use", TypeArgs = new TypeNode[] { integer },
+            MemberRef = Reference(helper, erased, 1), Sig = new TypeNode[] { erased },
+            CalleeParams = new TypeNode[] { new TypeNode.Nullable(methodSlot) },
+            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = nullable, Sty = nullable };
+        var physical = new BirCallInstance { OwnerType = owner, Method = "use", MemberRef = Reference(owner, ownerSlot, 0),
+            Recv = new BirLocal { Name = "receiver", Sty = flowed }, Sig = new TypeNode[] { erased },
+            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = text, Sty = text };
+        var selectedHelper = source.MemberRef.Value.DeepClone();
+        var selectedReceiver = physical.MemberRef.Value.DeepClone();
+        var use = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("void"),
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = source }, new BirExpressionStatement { Expr = physical } } };
+        var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use } };
+        var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
+        ApplySourceUses(file, CollectDeclaredMemberRets([file]), t => t == integer, references);
+        if (!source.MemberRef.Value.StructurallyEquals(selectedHelper) || source.TypeArgs.Value[0] != integer
+            || source.Args.Value[0] is not BirCast { Type.Value: var sourceTarget } || sourceTarget != nullable
+            || source.Ret.Value != nullable || source.Sty.Value != nullable)
+            throw new InvalidOperationException("Selected CLR helper lost its authored Kotlin argument slot or exact target");
+        if (!physical.MemberRef.Value.StructurallyEquals(selectedReceiver) || physical.OwnerType.Value != owner
+            || physical.Args.Value[0] is not BirCast { Type.Value: var physicalTarget } || physicalTarget != text
+            || physical.Ret.Value != text || physical.Sty.Value != text)
+            throw new InvalidOperationException("Selected CLR instance call changed its application or lost its exact argument slot");
     }
 
     static void SourceUseSelectedOwnerApplicationSelfTest()

@@ -8,6 +8,8 @@ static partial class NullableTvErasureCallRealign
     {
         call.Recv = SourceUseEdge(call.Recv, context, out var receiver);
         result = call.ResultTypeStamp;
+        if (call.MemberRef.OrDefault() is { } reference)
+            return SourceUseBoundCall(call, reference, call.CalleeParams.OrDefault(), context);
         if (!call.Method.HasValue) { SourceRealignArguments(call, null, null, null, null, context); return call; }
         var declared = call.OwnerType.OrDefault() as TypeNode.Fqn;
         var flowed = receiver is TypeNode.Fqn { Name: "object", Args: null } ? null : receiver as TypeNode.Fqn;
@@ -29,8 +31,7 @@ static partial class NullableTvErasureCallRealign
         var selected = SelectUseDeclaration(selection, owner, call.Method.Value, count,
             arguments?.Length ?? 0, false, context.Idx);
         var declaration = selected.Declaration;
-        SourceRealignArguments(call, declaration?.Params, declaration?.ParamsRefused, selected.OwnerArguments, arguments,
-            context, selected.ExactProperty);
+        SourceRealignSelectedCallArguments(call, selected, call.Sig.OrDefault(), arguments, context);
         if (declaration?.Ret == null) return call;
         var erased = NullableGenericErasure.EraseNullableTv(declaration.Ret, _isValue);
         var derived = Subst(erased, selected.OwnerArguments, arguments);
@@ -41,6 +42,8 @@ static partial class NullableTvErasureCallRealign
     static BirGraphValue SourceUseStaticCall(BirCallStatic call, Ctx context, out TypeNode result)
     {
         result = call.ResultTypeStamp;
+        if (call.MemberRef.OrDefault() is { } reference)
+            return SourceUseBoundCall(call, reference, call.CalleeParams.OrDefault(), context);
         var methodArguments = call.TypeArgs.OrDefault()?.Select(BirGraphValue.CopyType).ToArray();
         var count = call.Args.OrEmpty().Length;
         var selection = ReadUseSelection(call);
@@ -48,13 +51,37 @@ static partial class NullableTvErasureCallRealign
             call.Method.OrDefault(), count, methodArguments?.Length ?? 0, true, context.Idx);
         var declaration = selected.Declaration;
         var ownerArguments = selected.OwnerArguments;
-        SourceRealignArguments(call, declaration?.Params, declaration?.ParamsRefused, ownerArguments, methodArguments,
-            context, selected.ExactProperty);
+        SourceRealignSelectedCallArguments(call, selected, call.Sig.OrDefault(), methodArguments, context);
         if (declaration?.Ret == null) return call;
         var erased = NullableGenericErasure.EraseNullableTv(declaration.Ret, _isValue);
         var derived = Subst(erased, ownerArguments, methodArguments);
         return SourceDerivedCall(call, derived, result, !erased.Equals(declaration.Ret),
             declaration.NullableErasureOwnershipKnown, context.IsNullableCompanion(derived), out result);
+    }
+
+    static void SourceRealignSelectedCallArguments(BirGraphValue call, SelectedUse selected,
+        TypeNode[] currentSignature, TypeNode[] methodArguments, Ctx context)
+    {
+        // After physical projection the selected local call's descriptor owns
+        // its argument slots. The earlier declaration snapshot still explains
+        // nullable result erasure, but must not recreate a projected-away type.
+        var currentSlots = selected.Local && _sourceApplicationOrder == null
+            ? currentSignature ?? Array.Empty<TypeNode>() : null;
+        SourceRealignArguments(call, currentSlots == null ? selected.Declaration?.Params : null,
+            selected.Declaration?.ParamsRefused, selected.OwnerArguments, methodArguments,
+            context, selected.ExactProperty, fixedSlots: currentSlots);
+    }
+
+    static BirGraphValue SourceUseBoundCall(BirGraphValue call, BirMemberReference reference, TypeNode[] sourceSlots, Ctx context)
+    {
+        // The producer has already selected the CLR declaration and fixed its application.
+        // Source slots can preserve Kotlin nullability, but neither they nor operand flow
+        // may reopen declaration selection or change the selected generic arguments.
+        var slots = sourceSlots ?? reference.ParameterTypes.OrDefault()?.Select(SignatureValueTypes.Of).ToArray()
+            ?? Array.Empty<TypeNode>();
+        SourceRealignArguments(call, null, null, (reference.DeclaringType.OrDefault() as TypeNode.Fqn)?.Args,
+            call.ApplicationTypeArguments.OrDefault(), context, fixedSlots: slots);
+        return call;
     }
 
     static BirGraphValue SourceDerivedCall(BirGraphValue call, TypeNode derived, TypeNode stamped, bool erased,
