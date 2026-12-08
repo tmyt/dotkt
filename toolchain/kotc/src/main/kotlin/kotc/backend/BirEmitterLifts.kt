@@ -132,7 +132,7 @@ private fun typeParameterDependencies(types: List<IrType>, frame: DefaultTypeFra
  * lift may already have rebound the source parameter into its own class/method frame; bypassing that substitution
  * resurrects the old lexical token and leaves the construction naming a generic parameter that is no longer in scope. */
 internal fun BirEmitter.liftedTypeArguments(parameters: List<IrTypeParameter>): List<TypeNode>? =
-	parameters.takeIf { it.isNotEmpty() }?.map { typeArgSubst[it] ?: tvOf(it) }
+	parameters.takeIf { it.isNotEmpty() }?.map { currentTypeParameter(it) }
 
 /** Render a synthetic METHOD declaration in the fresh dense generic frame that declaration owns. The construction
  * edge is rendered before entering this helper via [liftedTypeArguments]; definition-side signatures, bodies, and
@@ -142,7 +142,7 @@ private inline fun <T> BirEmitter.withLiftedMethodFrame(
 	block: () -> T,
 ): T {
 	val saved = parameters.associateWith { typeArgSubst[it] }
-	val origins = parameters.map { it.parent to it.index }
+	val origins = parameters.map { it.declaringSlot() }
 	require(origins.distinct().size == origins.size) {
 		"lifted method generic frame contains duplicate lexical type-parameter identities"
 	}
@@ -668,9 +668,13 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val function = birType(node.type) as? TypeNode.Fn
 			val outerIndex = if (klass.isInner) ctor.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver } else -1
 			val outer = node.arguments.getOrNull(outerIndex)
+			val unboundOuter = klass.isInner && outer == null
+			val outerName = if (unboundOuter) generateSequence("__ctorOuter") { "${it}_" }
+				.first { name -> ps.none { it.name.asString() == name } } else null
+			val parameterNames = listOfNotNull(outerName) + ps.map { it.name.asString() }
 			if (result == null || result.classifierOrNull?.owner !== klass || function == null
 				|| birType(result.makeNotNull()) !is TypeNode.Fqn
-				|| function.recv != null || function.params.size != ps.size || (klass.isInner && outer == null)
+				|| function.recv != null || function.params.size != parameterNames.size || (klass.isInner && outerIndex < 0)
 				|| node.arguments.withIndex().any { (index, value) -> value != null && index != outerIndex })
 				return unsupported(node, "this external constructor reference",
 					"the caller's constructed owner or parameter frame could not be resolved")
@@ -701,9 +705,13 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val lift = allocateLiftedCallable("ctorref")
 			val declaration = withLiftedMethodFrame(freeTps) {
 				val lifted = birType(node.type) as TypeNode.Fn
-				val parameters = ps.zip(lifted.params).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
-				val arguments = ps.map { BirLocal(it.name.asString()) }
-				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = lifted.params, args = arguments,
+				val parameters = parameterNames.zip(lifted.params).map { (name, type) -> BirParameter(name, type) }
+				val argTypes = if (unboundOuter) {
+					val slot = constructedInnerOuterSlot(klass, result)
+						?: return unsupported(node, "this external inner constructor reference", "the enclosing type application is incomplete")
+					listOf(slot) + lifted.params.drop(1)
+				} else lifted.params
+				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = argTypes, args = parameterNames.map(::BirLocal),
 					memberSignature = openSignature, constructorDeclarationId = identity, constructorNativeKey = nativeKey)
 				liftedFunction(lift, freeTps, parameters, lifted.ret, listOf(BirReturn(newE)))
 			}

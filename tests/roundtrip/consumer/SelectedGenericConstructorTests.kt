@@ -13,16 +13,29 @@ private class DerivedSelectionOuter(seed: String) : SelectionReferenceOuter<Stri
 private fun <T, U> importedInnerFactory(owner: SelectionReferenceOuter<T>):
     (U) -> SelectionReferenceOuter<T>.GenericChild<U> = owner::GenericChild
 
+private fun <T, U> importedUnboundInnerFactory(): (SelectionReferenceOuter<T>, U) -> SelectionReferenceOuter<T>.GenericChild<U> =
+    SelectionReferenceOuter<T>::GenericChild
+
+private fun <T> nestedUnboundInnerFactory(): (SelectionReferenceOuter<T>, Int) -> SelectionReferenceOuter<T>.GenericChild<Int> {
+    fun <U> make(): (SelectionReferenceOuter<T>, U) -> SelectionReferenceOuter<T>.GenericChild<U> =
+        SelectionReferenceOuter<T>::GenericChild
+    return make<Int>()
+}
+
 private fun <T> deferredInnerFactory(owner: SelectionReferenceOuter<String>): () -> Any = {
     val make: (T) -> SelectionReferenceOuter<String>.GenericChild<T> = owner::GenericChild
     make
 }
 
-private fun <T> checkBoundInnerOverloads(owner: SelectionOuter<T>, input: T) {
+private fun <T> checkInnerOverloads(owner: SelectionOuter<T>, input: T) {
     val byValue: (T) -> SelectionOuter<T>.Child = owner::Child
     val byMarker: (Int) -> SelectionOuter<T>.Child = owner::Child
     check(byValue(input).chosen == 1)
     check(byMarker(17).chosen == 2)
+    val unboundByValue: (SelectionOuter<T>, T) -> SelectionOuter<T>.Child = SelectionOuter<T>::Child
+    val unboundByMarker: (SelectionOuter<T>, Int) -> SelectionOuter<T>.Child = SelectionOuter<T>::Child
+    check(unboundByValue(owner, input).chosen == 1)
+    check(unboundByMarker(owner, 19).chosen == 2)
 }
 
 class SelectedGenericConstructorTests {
@@ -74,6 +87,13 @@ class SelectedGenericConstructorTests {
         checkImportedGenericSelection("method")
         checkImportedGenericSelection<Int?>(null)
         checkImportedInnerConstructorReferences()
+        val unbound = importedUnboundInnerFactory<String, Int>()
+        check(unbound(DerivedSelectionOuter("first"), 41).read() == ("first" to 41))
+        check(unbound(SelectionReferenceOuter("second"), 43).read() == ("second" to 43))
+        val derived: (DerivedSelectionOuter, Int) -> SelectionReferenceOuter<String>.Child =
+            DerivedSelectionOuter::Child
+        check(derived(DerivedSelectionOuter("derived"), 45).read() == ("derived" to 45))
+        check(nestedUnboundInnerFactory<String>()(SelectionReferenceOuter("nested"), 47).read() == ("nested" to 47))
     }
 
     private fun checkImportedInnerConstructorReferences() {
@@ -90,7 +110,7 @@ class SelectedGenericConstructorTests {
 
         val generic = importedInnerFactory<String, Int>(SelectionReferenceOuter("generic"))
         check(generic(23).read() == ("generic" to 23))
-        checkBoundInnerOverloads(SelectionOuter(29), 31)
+        checkInnerOverloads(SelectionOuter(29), 31)
 
         @Suppress("UNCHECKED_CAST")
         val deferred = deferredInnerFactory<Int>(SelectionReferenceOuter("deferred"))() as
