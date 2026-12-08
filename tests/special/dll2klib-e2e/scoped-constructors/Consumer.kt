@@ -1,9 +1,10 @@
-import System.IO.MemoryStream
+import scoped.contract.ImportedTag
+import scoped.constructor.Base
 import scoped.constructor.Holder
 import scoped.constructor.Marked
 import scoped.constructor.Tag
 
-private class Relay<A : MemoryStream, B> where B : MemoryStream, B : Tag {
+private class Relay<A : Base, B> where B : Base, B : Tag, B : ImportedTag<Int> {
     fun create(marker: Int): Any = Holder<A, B>(marker)
 }
 

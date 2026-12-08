@@ -1246,12 +1246,17 @@ static class ReferenceMetadataReader
         TypeNode SelectedConstraint(Type constraint, bool native) =>
             DeclarationTypeNode(constraint, nominalDelegates: native, preserveNestedIdentity: true,
                 nativeNames: native, references: references);
+        // Unqualified names in the producer's proof denote its own types, not a
+        // lookup in the consumer's reference set. Signature primitives need no TypeDef.
+        var producer = declaration.DeclaringType.Assembly.GetName().Name;
+        TypeNode InProducer(TypeNode bound) => SourceDeclarationSignature.RewriteType(bound, type =>
+            type.DeclarationAssembly != null || BirTypeLowering.CanonicalPhysicalSlotType(type) is TypeNode.Fqn { Args: null } physical
+            && ExactReferenceTypeName.IsPrimitiveName(physical.Name) ? type : type with { KotlinAssembly = producer });
         var facets = payload.Facets.Select((row, i) =>
-            ProjectedConstructorPlan.BindFacet(row.PrimaryIndex, row.Bound, row.NativeArgument,
-                // Use the carrier relation to locate its row *on this MethodDef*;
-                // publish the actual reflected constraint, with its defining scope.
+            ProjectedConstructorPlan.BindFacet(row.PrimaryIndex, InProducer(row.Bound), row.NativeArgument,
+                // Both the published proof and the MethodDef constraint have a selected scope.
                 formals[primary + i].GetGenericParameterConstraints().Select(c =>
-                    (GenericConstraintType(c, true), SelectedConstraint(c, nativeNames))), references.WitnessConstraintKey)).ToArray();
+                    (SelectedConstraint(c, true), SelectedConstraint(c, nativeNames))), references.WitnessConstraintKey)).ToArray();
         BirTypeParameter[] Frame(bool native) => formals.Take(primary).Select(p => CapturedGenericInvocation.CloneParameter(
             GenericParamDeclaration(p, native, c => SelectedConstraint(c, native)), t => CapturedGenericInvocation.Map(t,
                 tv => tv.Scope == "method" ? new TypeNode.Tv("type", tv.I) : tv))).ToArray();
