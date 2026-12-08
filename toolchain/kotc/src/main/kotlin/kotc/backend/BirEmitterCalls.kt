@@ -969,8 +969,8 @@ internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, argumen
 		!kotc.frontend.SelectedCallDeclarations.isLibraryEnumOperation(declaration)) return null
 	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
 	return when (declaration.name.asString()) {
-		"values" -> BirEnumValues(birType(owner.defaultType))
-		"valueOf" -> BirEnumParse(type = birType(owner.defaultType), arg = arguments().single())
+		"values" -> BirEnumValues(enumOperationType(owner))
+		"valueOf" -> BirEnumParse(type = enumOperationType(owner), arg = arguments().single())
 		else -> null
 	}
 }
@@ -1314,7 +1314,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val arg = regularArgs(call).firstOrNull()
 		val ec = recv?.type?.classifierOrNull?.owner as? IrClass
 		if (recv != null && arg != null && ec?.kind == ClassKind.ENUM_CLASS) {
-			val enumType = birType(ec.defaultType)
+			val enumType = enumOperationType(ec)
 			fun ord(e: IrExpression): BirExpression = kotc.bir.BirEnumOrdinal(e = expr(e), type = enumType)
 			return kotc.bir.BirBinaryOperation(op = "-", lhs = ord(recv), rhs = ord(arg))
 		}
@@ -1431,8 +1431,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	dispatchReceiver(call)?.takeIf { (it.type.classifierOrNull?.owner as? IrClass)?.kind == ClassKind.ENUM_CLASS }?.let { rc ->
 		val rec = (rc.type.classifierOrNull?.owner as? IrClass)
 		when (callee.correspondingPropertySymbol?.owner?.name?.asString()) {
-			"name" -> return kotc.bir.BirEnumName(e = expr(rc), type = birType(rec!!.defaultType))
-			"ordinal" -> return kotc.bir.BirEnumOrdinal(e = expr(rc), type = birType(rec!!.defaultType))
+			"name" -> return kotc.bir.BirEnumName(e = expr(rc), type = enumOperationType(rec!!))
+			"ordinal" -> return kotc.bir.BirEnumOrdinal(e = expr(rc), type = enumOperationType(rec!!))
 		}
 	}
 

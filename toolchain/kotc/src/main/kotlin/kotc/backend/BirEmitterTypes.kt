@@ -306,6 +306,12 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 	return OBJ
 }
 
+/** A semantic enum operation must name the declaration whose entries or storage it uses. */
+internal fun BirEmitter.enumOperationType(klass: IrClass): TypeNode.Fqn {
+	importedTypeHead(klass)?.let { return it }
+	return sourceClassifierType(klass).copy(kotlinAssembly = classifierIds?.enumDeclaration(klass.symbol)?.assembly)
+}
+
 private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null): TypeNode.Fqn {
 	val name = typeName(klass)
 	return TypeNode.Fqn(name, args, sourceClassifier(klass, name))

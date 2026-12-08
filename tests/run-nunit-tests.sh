@@ -500,13 +500,15 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  CHARSEQUENCE INLINE METADATA FAIL"
 			tail -25 "$ROOT/build/nunit-$name.charsequence-boundary-inline.log"; rc=1
 		fi
-		if python3 "$ROOT/tests/roundtrip/assert-private-rich-inline-cir.py" \
+		if python3 "$ROOT/tests/roundtrip/assert-enum-declarations.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/PrivateRichEnumCollisionTests.cir.json" \
-			>"$ROOT/build/nunit-$name.private-rich-inline.log" 2>&1; then
-			echo "  private-enum metadata survives actual cross-DLL inline splicing"
+			"$dir/obj/$CONFIGURATION/net10.0/bir/PortableDurationUnitTests.bir.json" \
+			"$dir/obj/$CONFIGURATION/net10.0/cir/PortableDurationUnitTests.cir.json" \
+			>"$ROOT/build/nunit-$name.enum-declarations.log" 2>&1; then
+			echo "  enum operations retain the selected declarations across KLIB and DLL boundaries"
 		else
-			echo "  PRIVATE RICH INLINE METADATA FAIL"
-			tail -25 "$ROOT/build/nunit-$name.private-rich-inline.log"; rc=1
+			echo "  ENUM DECLARATIONS FAIL"
+			tail -25 "$ROOT/build/nunit-$name.enum-declarations.log"; rc=1
 		fi
 		producer_dll="$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll"
 		producer_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"

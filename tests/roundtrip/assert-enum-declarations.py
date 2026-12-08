@@ -12,8 +12,12 @@ def walk(node):
             yield from walk(value)
 
 
-with open(sys.argv[1], encoding="utf-8") as stream:
-    root = json.load(stream)
+def read(path):
+    with open(path, encoding="utf-8") as stream:
+        return json.load(stream)
+
+
+root = read(sys.argv[1])
 methods = [node for node in walk(root) if node.get("name") ==
            "unusedPrivateEnumsDoNotBlockIndependentLibrariesOrPublishedInlineBodies" and "body" in node]
 assert len(methods) == 1, "missing private-enum inline regression method"
@@ -46,4 +50,19 @@ for node in selected_calls:
     assert ref.get("kind") == "method" and ref.get("name") == node["method"] \
         and ref.get("declaringType", {}).get("name") == selected_owner \
         and ref.get("assembly") == "RoundtripProducer", "enum API call lost the exact producer method"
-print("consumer retains the exact PublishedApi and selected rich-enum fields and methods")
+
+stdlib_owner = "kotlin.time.DurationUnit"
+operations = {"enumValue", "enumOrdinal", "enumName", "enumParse"}
+stdlib_operations = [node for node in walk(read(sys.argv[2]))
+                     if node.get("k") in operations and node.get("type", {}).get("name") == stdlib_owner]
+assert {node["k"] for node in stdlib_operations} == operations, "missing stdlib enum operations in BIR"
+assert all(node["type"].get("kotlinAssembly") == "DotKt.Stdlib" for node in stdlib_operations), \
+    "a source-built KLIB enum operation lost its selected declaration scope"
+stdlib_operands = [ref for node in walk(read(sys.argv[3]))
+                   for ref in [node.get("memberRef") or node.get("fieldRef") or {}]
+                   if ref.get("declaringType", {}).get("name") == stdlib_owner]
+assert {("field", "__ordinal"), ("field", "__name"), ("method", "valueOf")}.issubset(
+    (ref.get("kind"), ref.get("name")) for ref in stdlib_operands), "missing selected stdlib enum operands in CIR"
+assert all(ref.get("assembly") == "DotKt.Stdlib" for ref in stdlib_operands), \
+    "a stdlib enum operand lost its exact producer reference"
+print("consumer retains the selected enum declarations from source-built and projected KLIBs")
