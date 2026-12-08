@@ -6,15 +6,19 @@
 package kotc.frontend
 
 import org.jetbrains.kotlin.fir.FirElement
+import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.backend.Fir2IrComponents
+import org.jetbrains.kotlin.fir.declarations.FirDeclarationOrigin
 import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.expressions.FirCallableReferenceAccess
 import org.jetbrains.kotlin.fir.expressions.FirOperation
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirTypeOperatorCall
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.impl.FirNamedFunctionSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.unwrapFakeOverrides
 import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 import org.jetbrains.kotlin.fir.types.ConeKotlinType
@@ -43,6 +47,8 @@ object SelectedCallDeclarations {
 	private val source = linkedMapOf<Key, FirNamedFunctionSymbol>()
 	private val ir = mutableMapOf<Key, IrSimpleFunction>()
 	private val adapterCalls = java.util.IdentityHashMap<IrCall, IrSimpleFunction>()
+	private val libraryEnumSymbols = linkedSetOf<FirNamedFunctionSymbol>()
+	private val libraryEnumDeclarations = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
 	private val referenceOwners = mutableMapOf<Key, ConeKotlinType>()
 	private val irReferenceOwners = mutableMapOf<Key, IrType>()
 	private val explicitReceiverCasts = mutableMapOf<Key, ConeKotlinType>()
@@ -50,6 +56,7 @@ object SelectedCallDeclarations {
 
 	fun reset() {
 		source.clear(); ir.clear(); adapterCalls.clear(); referenceOwners.clear(); irReferenceOwners.clear()
+		libraryEnumSymbols.clear(); libraryEnumDeclarations.clear()
 		explicitReceiverCasts.clear(); irExplicitReceiverCasts.clear()
 	}
 	internal fun sites() = (source.keys + referenceOwners.keys).map { it.file to it.end }
@@ -78,6 +85,16 @@ object SelectedCallDeclarations {
 					val symbol = (access.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol
 						as? FirNamedFunctionSymbol ?: return
 					val original = symbol.unwrapFakeOverrides()
+					// FIR regenerates these static enum members when deserializing a class; unlike a callable
+					// read from metadata, the regenerated declaration has no deserialized container source.
+					val declaration = original.fir
+					if (declaration.origin == FirDeclarationOrigin.Library && declaration.containerSource == null &&
+						declaration.status.isStatic && original.name.asString() in setOf("values", "valueOf")) {
+						val owner = original.callableId.classId?.let {
+							declaration.moduleData.session.symbolProvider.getClassLikeSymbolByClassId(it)
+						} as? FirRegularClassSymbol
+						if (owner?.fir?.classKind == ClassKind.ENUM_CLASS) libraryEnumSymbols += original
+					}
 					val location = access.source ?: return
 					val key = Key(path, location.endOffset, symbol.name.asString(), access is FirCallableReferenceAccess)
 					// FIR2IR can omit an explicit cast on a fake override of Any.toString.
@@ -103,6 +120,8 @@ object SelectedCallDeclarations {
 			irReferenceOwners[key] = with(components.typeConverter) { owner.toIrType() }
 		for ((key, symbol) in source)
 			ir[key] = components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
+		for (symbol in libraryEnumSymbols)
+			libraryEnumDeclarations += components.declarationStorage.getIrFunctionSymbol(symbol).owner as IrSimpleFunction
 		// Fir2Ir's return/argument-coercion adapters contain calls, but their source expression was a reference.
 		// Associate that reference's chosen declaration with the adapter's forwarding call by IR symbol identity,
 		// before either the adapter body or its reference is serialized. Do not reinterpret a call's return type.
@@ -131,4 +150,6 @@ object SelectedCallDeclarations {
 
 	fun at(file: String?, end: Int, name: String, reference: Boolean = false): IrSimpleFunction? =
 		file?.let { ir[Key(it, end, name, reference)] }
+
+	fun isLibraryEnumOperation(declaration: IrSimpleFunction): Boolean = declaration in libraryEnumDeclarations
 }

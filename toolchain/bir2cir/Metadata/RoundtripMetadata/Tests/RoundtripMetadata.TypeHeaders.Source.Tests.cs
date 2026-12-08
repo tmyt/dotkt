@@ -52,10 +52,10 @@ static partial class RoundtripMetadata
             Entries = new[] {
                 new BirRichEnumEntry { Name = "SECOND", Field = "SlotTwo" },
                 new BirRichEnumEntry { Name = "FIRST", Field = "FIRST" },
-            }, Name = "CaseName", Ordinal = "CaseIndex", Values = "Cases", ValueOf = "ParseCase",
+            }, Name = "CaseName", Ordinal = "CaseIndex", Values = "enum:values", ValueOf = "enum:parse",
         };
         var rich = new BirClassDefinition { Name = "Probe.Rich", Kind = "class", RoundtripTypeHeaderPending = true,
-            RichEnum = richFact, EnumRich = true };
+            RichEnum = richFact, EnumRich = true, Methods = RichEnumHeaderMethods() };
         var entry = new BirEnumEntryDeclaration { Name = "A", Attrs = new[] { user } };
         var enumeration = new BirEnumDefinition {
             Name = "Probe.Enum", Kind = "enum", RoundtripTypeHeaderPending = true, Entries = new[] { entry },
@@ -205,6 +205,11 @@ static partial class RoundtripMetadata
             throw new InvalidOperationException("Removing redundant hierarchy must retain other type facts");
     }
 
+    static BirFunctionDeclaration[] RichEnumHeaderMethods() => [
+        new() { Name = "Cases", RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = "enum:values" } },
+        new() { Name = "ParseCase", RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = "enum:parse" } },
+    ];
+
     static void RuntimeTypeHeaderSelfTest(BirAttribute user, BirRichEnumDeclaration richFact)
     {
         var representation = new BirInterfaceDefinition {
@@ -214,7 +219,7 @@ static partial class RoundtripMetadata
         };
         var rich = new BirClassDefinition { Name = "Probe.Rich", Kind = "class", RoundtripTypeHeaderPending = true,
             RichEnum = richFact, EnumRich = true, KotlinCompanion = new BirKotlinCompanion { Owner = "Probe.Owner", Name = "Named" },
-            StaticCarrier = new BirStaticCarrier { Owner = "Probe.Owner" }, Attrs = new[] { HeaderMarker(ANullableCtx) } };
+            StaticCarrier = new BirStaticCarrier { Owner = "Probe.Owner" }, Attrs = new[] { HeaderMarker(ANullableCtx) }, Methods = RichEnumHeaderMethods() };
         var empty = new BirClassDefinition { Name = "Probe.Empty", Kind = "class", RoundtripTypeHeaderPending = true,
             Attrs = Array.Empty<BirAttribute>() };
         var late = new BirClassDefinition { Name = "Probe.Late", Kind = "class",

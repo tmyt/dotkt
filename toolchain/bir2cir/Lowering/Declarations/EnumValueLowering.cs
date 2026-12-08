@@ -19,23 +19,10 @@ static partial class EnumValueLowering
         return fields;
     }
 
-    static bool TryRichInstanceFields(string owner, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, (string Name, string Ordinal)> localRichFields,
-        out string name, out string ordinal)
-    {
-        if (localRichFields.TryGetValue(owner, out var fields))
-        {
-            name = fields.Name;
-            ordinal = fields.Ordinal;
-            return true;
-        }
-        return refs.TryKotlinRichEnumInstanceFields(owner, out name, out ordinal);
-    }
-
     static BasicEnumMetadata ReferencedOrdinalMetadata(TypeNode enumType, ReferenceMetadataIndex refs)
     {
-        if (enumType is not TypeNode.Fqn owner || !(refs.TryKotlinBasicEnum(owner.Name, out var metadata)
-                || refs.TryNativeEnumEntries(owner.Name, out metadata)))
+        if (enumType is not TypeNode.Fqn owner || !(refs.TryKotlinBasicEnum(owner, out var metadata)
+                || refs.TryNativeEnumEntries(owner, out metadata)))
             throw new InvalidOperationException("Referenced enum ordinal has no selected declaration map");
         return metadata;
     }

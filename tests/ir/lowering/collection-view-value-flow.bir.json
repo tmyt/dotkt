@@ -753,7 +753,8 @@
               "genericArity": 0,
               "returnType": {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IList",
+                "name": "System.Collections.Generic.IList`1",
+                "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "System.Int32" }]
               },
               "callingConvention": "instance",
@@ -784,7 +785,8 @@
               "genericArity": 0,
               "returnType": {
                 "t": "fqn",
-                "name": "System.Collections.Generic.IReadOnlyList",
+                "name": "System.Collections.Generic.IReadOnlyList`1",
+                "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "System.Int32" }]
               },
               "callingConvention": "instance",

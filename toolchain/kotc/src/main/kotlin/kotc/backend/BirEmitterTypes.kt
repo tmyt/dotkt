@@ -306,6 +306,31 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 	return OBJ
 }
 
+/** A semantic enum operation must name the declaration whose entries or storage it uses. */
+internal fun BirEmitter.enumOperationType(klass: IrClass): TypeNode.Fqn {
+	importedTypeHead(klass)?.let { return it }
+	return sourceClassifierType(klass).copy(kotlinAssembly = classifierIds?.enumDeclaration(klass.symbol)?.assembly)
+}
+
+internal fun BirEmitter.enumUseType(type: IrType): TypeNode.Fqn? =
+	(type.classifierOrNull?.owner as? IrClass)
+		?.takeIf { it.kind == ClassKind.ENUM_CLASS && !type.isMarkedNullable() }
+		?.let(::enumOperationType)
+
+internal fun BirEmitter.applicationType(type: IrType): TypeNode = enumUseType(type) ?: birType(type)
+
+/** The selected static accessor can return a view of its own enum, such as EnumEntries<E>. */
+internal fun BirEmitter.staticEnumPropertyResult(owner: TypeNode, type: IrType, result: TypeNode): TypeNode {
+	val applied = result as? TypeNode.Fqn ?: return result
+	val argument = (type as? IrSimpleType)?.arguments?.singleOrNull() as? IrTypeProjection ?: return result
+	if (applied.args?.size != 1 || enumUseType(argument.type) != owner) return result
+	val scoped = when (val original = applied.args.single()) {
+		is TypeNode.Projection -> original.copy(of = owner)
+		else -> owner
+	}
+	return applied.copy(args = listOf(scoped))
+}
+
 private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null): TypeNode.Fqn {
 	val name = typeName(klass)
 	return TypeNode.Fqn(name, args, sourceClassifier(klass, name))

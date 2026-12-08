@@ -1,3 +1,5 @@
+@file:OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
+
 package kotc.pipeline
 
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
@@ -6,11 +8,15 @@ import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
+import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.backend.Fir2IrComponents
 import org.jetbrains.kotlin.fir.extensions.FirExtensionApiInternals
 import org.jetbrains.kotlin.fir.extensions.declarationGenerators
 import org.jetbrains.kotlin.fir.extensions.extensionService
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.psi.KtClassLikeDeclaration
@@ -25,6 +31,7 @@ internal class ClrFirClassifierIds {
     private val roots = mutableMapOf<Identity, String>()
     private val logicalIds = mutableMapOf<ClassId, Identity>()
     private val boundSymbols = java.util.IdentityHashMap<FirClassLikeSymbol<*>, Identity>()
+    private val enumDeclarations = java.util.IdentityHashMap<IrClassSymbol, Identity>()
     private val displayNames = mutableMapOf<String, String>()
     private val sourceRoots = hashSetOf<ClassId>()
     private val earlyCanonicalRoots = hashSetOf<ClassId>()
@@ -95,6 +102,19 @@ internal class ClrFirClassifierIds {
     }
 
     fun identity(symbol: FirClassLikeSymbol<*>): Identity? = boundSymbols[symbol]
+
+    // Source-built KLIB enums need not have a ClrExternal annotation. Carry the
+    // already bound classifier through FIR2IR, including its canonical key.
+    fun convertEnumDeclarations(components: Fir2IrComponents) {
+        for ((symbol, identity) in boundSymbols.toList()) {
+            if (symbol !is FirRegularClassSymbol || symbol.fir.classKind != ClassKind.ENUM_CLASS) continue
+            val ir = components.classifierStorage.getIrClassSymbol(symbol)
+            val prior = enumDeclarations.putIfAbsent(ir, identity)
+            check(prior == null || prior == identity) { "IR enum classifier has conflicting KLIB declarations" }
+        }
+    }
+
+    fun enumDeclaration(symbol: IrClassSymbol): Identity? = enumDeclarations[symbol]
     fun identity(id: ClassId?): Identity? = id?.let {
         logicalIds[it] ?: identity(it.outerClassId)?.let { owner ->
             Identity(owner.logical.createNestedClassId(it.shortClassName), owner.assembly)

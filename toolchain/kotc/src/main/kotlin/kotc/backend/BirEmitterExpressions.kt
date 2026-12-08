@@ -421,16 +421,14 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	is IrGetValue -> readValue(node, node.type)
 	is IrGetEnumValue -> {
 		val entry = node.symbol.owner
-		val parent = entry.parent as? IrClass
+		val parent = entry.parent as IrClass
+		val owner = enumOperationType(parent)
 		// Rich enum -> the static singleton field; basic enum -> the selected Kotlin enum-entry identity.
-		if (parent != null && isRichEnum(parent))
-			kotc.bir.BirStaticFieldGet(ownerType = TypeNode.Fqn(typeName(parent)), name = entry.name.asString())
+		if (owner.assembly == null && owner.kotlinAssembly == null && isRichEnum(parent))
+			kotc.bir.BirStaticFieldGet(ownerType = owner, name = entry.name.asString())
 		else {
-			val ord = parent?.declarations?.filterIsInstance<IrEnumEntry>()?.indexOf(entry) ?: 0
-			// Use the same declaration-type transport as every other value/signature. In particular, a projected
-			// classifier carries dll2klib's exact external identity; rebuilding it from its Kotlin display name
-			// would lose nested/renamed owners. bir2cir alone resolves the entry's physical constant.
-			kotc.bir.BirEnumValue(birType(node.type), entry.name.asString(), ord)
+			val ord = parent.declarations.filterIsInstance<IrEnumEntry>().indexOf(entry)
+			kotc.bir.BirEnumValue(owner, entry.name.asString(), ord)
 		}
 	}
 	// `object Foo` reference -> load the singleton `Foo.INSTANCE` static field (item 10). (Projected .NET objects

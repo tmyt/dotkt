@@ -14,13 +14,15 @@ static partial class BirTypeLowering
         internal IReadOnlySet<string> LocalNames { get; }
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames { get; }
         internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers { get; }
+        internal ReferenceMetadataIndex References { get; }
         internal string File { get; }
 
         internal PhysicalTypeContext(bool refBuild, IReadOnlyDictionary<string, string> aliases = null,
             ValueTypeOracle isValue = null, IReadOnlyDictionary<string, string> physicalNames = null,
             IReadOnlySet<string> localTypes = null,
             IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
-            IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers = null, string file = null)
+            IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers = null, string file = null,
+            ReferenceMetadataIndex references = null)
         {
             RefBuild = refBuild;
             Aliases = aliases ?? new Dictionary<string, string>(StringComparer.Ordinal);
@@ -29,6 +31,7 @@ static partial class BirTypeLowering
             LocalNames = localTypes ?? new HashSet<string>(StringComparer.Ordinal);
             NullableFrames = nullableFrames;
             InterfaceMarkers = interfaceMarkers ?? new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);
+            References = references;
             File = string.IsNullOrEmpty(file) ? "<unknown>" : file;
         }
     }

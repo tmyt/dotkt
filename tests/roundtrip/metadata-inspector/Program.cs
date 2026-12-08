@@ -1862,14 +1862,21 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
     var cir = Root(cirPath);
     var birRichEnum = Types(bir).OfType<JsonObject>().Single(type =>
         Text(type["name"]) == "roundtrip.ownership.OwnedRichEnum");
+    bool SelectsGeneratedApi(JsonObject map, string operation, int arity) =>
+        Text(map[operation]) is { Length: > 0 } id &&
+        birRichEnum["methods"] is JsonArray methods && methods.OfType<JsonObject>()
+            .Count(method => Text(method["declarationId"]) == id) == 1 && methods.OfType<JsonObject>().Any(method =>
+                Text(method["declarationId"]) == id && Text(method["name"]) == operation &&
+                method["generated"]?.GetValue<bool>() == true && method["static"]?.GetValue<bool>() == true &&
+                method["params"] is JsonArray parameters && parameters.Count == arity);
     Require(birRichEnum["enumRich"] is JsonValue richFlag && richFlag.GetValue<bool>() &&
             birRichEnum["richEnum"] is JsonObject richFact &&
             richFact["entries"] is JsonArray richEntries && richEntries.Count == 1 &&
             richEntries[0] is JsonObject richEntry && Text(richEntry["name"]) == "FIRST" &&
             Text(richEntry["field"]) == "FIRST" && Text(richFact["name"]) == "__name" &&
-            Text(richFact["ordinal"]) == "__ordinal" && Text(richFact["values"]) == "values" &&
-            Text(richFact["valueOf"]) == "valueOf",
-        "kotc did not state the complete rich-enum declaration-to-physical map");
+            Text(richFact["ordinal"]) == "__ordinal" && SelectsGeneratedApi(richFact, "values", 0) &&
+            SelectsGeneratedApi(richFact, "valueOf", 1),
+        "kotc did not identify the rich-enum fields and generated API declarations");
     var birOwnedTypes = Types(bir).OfType<JsonObject>()
         .Where(t => Text(t["semanticOwner"]) is not null)
         .ToArray();
