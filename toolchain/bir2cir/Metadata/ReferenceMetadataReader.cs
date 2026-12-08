@@ -1128,7 +1128,9 @@ static class ReferenceMetadataReader
         if (carrier == null) return null;
         try
         {
-            return ConstructorAdapterCarrier.Decode(carrier.StringValue!, carrier.BytesValue!);
+            var adapter = ConstructorAdapterCarrier.Decode(carrier.StringValue!, carrier.BytesValue!);
+            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(adapter, ctor.Module.Assembly.GetName().Name!);
+            return adapter;
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {

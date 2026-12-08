@@ -29,6 +29,16 @@ static class ConstructorAdapterCarrier
     internal static bool Same(BirConstructorAdapterPayload left, BirConstructorAdapterPayload right) => ReferenceEquals(left, right)
         || Encode(Codec, left).AsSpan().SequenceEqual(Encode(Codec, right));
 
+    internal static void Rewrite(BirAttribute attribute, Action<BirConstructorAdapterPayload> rewrite)
+    {
+        var arguments = attribute.Args.Value;
+        var codec = ((BirLiteral.TextLiteral)((BirAttributeLiteral)arguments[0]).Value.Value).Value;
+        var bytes = (BirOpaqueBytes)arguments[1];
+        var payload = Decode(codec, bytes.Bytes.Value);
+        rewrite(payload);
+        bytes.Bytes = Encode(codec, payload);
+    }
+
     internal static BirAttribute Create(BirConstructorAdapterPayload source)
     {
         var outgoing = (BirConstructorAdapterPayload)source.DeepClone();
