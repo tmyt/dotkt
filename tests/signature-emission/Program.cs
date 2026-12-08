@@ -393,6 +393,12 @@ if (args[0] == "generate")
     var plainSlot = nextMethodSlot++;
     var basePlain = VirtualBody("Plain", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 }, 3);
     basePlain["localMethodDefinitionSlot"] = plainSlot;
+    JsonObject ModifiedArray(JsonNode element) => new() {
+        ["t"] = "array", ["elem"] = Modifier(false, Named("System.ObsoleteAttribute"), element),
+    };
+    var nestedSlot = nextMethodSlot++;
+    var baseNested = VirtualBody("Nested", ModifiedArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 }), 4);
+    baseNested["localMethodDefinitionSlot"] = nestedSlot;
     var baseType = Named("OverloadedBase");
     baseType["args"] = new JsonArray(Named("System.Int32"), Named("System.Int32"));
     var bridgeParameter = MixedSlot(false, Named("System.Int32"), Named("System.ObsoleteAttribute"));
@@ -404,7 +410,7 @@ if (args[0] == "generate")
     });
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "OverloadedBase", ["kind"] = "class", ["base"] = Named("System.Object"),
-        ["typeParams"] = TypeParameters("A", "B"), ["methods"] = new JsonArray(baseFirst, baseSecond, basePlain)
+        ["typeParams"] = TypeParameters("A", "B"), ["methods"] = new JsonArray(baseFirst, baseSecond, basePlain, baseNested)
     });
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "ChooseSecond", ["kind"] = "class", ["base"] = baseType, ["methods"] = new JsonArray(bridge)
@@ -415,8 +421,28 @@ if (args[0] == "generate")
         ["params"] = new JsonArray(Named("System.Int32")), ["ret"] = Named("System.Int32"),
         ["localMethodDefinitionSlot"] = plainSlot,
     });
+    var nestedParameter = ModifiedArray(Named("System.Int32"));
+    var nestedBridge = VirtualBody("NestedOverride", nestedParameter, 44);
+    nestedBridge["clrBaseImpls"] = new JsonArray(new JsonObject {
+        ["owner"] = baseType.DeepClone(), ["member"] = "Nested", ["arity"] = 0,
+        ["params"] = new JsonArray(nestedParameter.DeepClone()), ["ret"] = Named("System.Int32"),
+        ["localMethodDefinitionSlot"] = nestedSlot,
+    });
     root["types"]!.AsArray().Add(new JsonObject {
-        ["name"] = "ChoosePlain", ["kind"] = "class", ["base"] = baseType.DeepClone(), ["methods"] = new JsonArray(plainBridge)
+        ["name"] = "ChoosePlain", ["kind"] = "class", ["base"] = baseType.DeepClone(), ["methods"] = new JsonArray(plainBridge, nestedBridge)
+    });
+    JsonObject ImportedMethod(string name, bool requiredFirst, string visibility, int value)
+    {
+        var method = VirtualBody(name, MixedSlot(requiredFirst, Named("System.Int32"), Named("System.ObsoleteAttribute")), value);
+        method["vis"] = visibility;
+        method["static"] = true;
+        method["virtual"] = false;
+        return method;
+    }
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "OrderedImports", ["kind"] = "class", ["methods"] = new JsonArray(
+            ImportedMethod("Select", true, "public", 45), ImportedMethod("Select", false, "private", -1),
+            ImportedMethod("SelectReversed", false, "public", 46)),
     });
     // Two genuinely distinct native signatures on one open owner. The
     // optional modifier itself carries an open generic parameter.
@@ -479,6 +505,8 @@ foreach (var choice in openChoices)
 var plainImplementation = Activator.CreateInstance(emitted.Assembly.GetType("ChoosePlain")!);
 if ((int)closedBase.GetMethod("Plain")!.Invoke(plainImplementation, [0])! != 43)
     throw new Exception("A plain MethodImpl must still dispatch in an assembly with ordered modifiers");
+if ((int)closedBase.GetMethod("Nested")!.Invoke(plainImplementation, [new[] { 0 }])! != 44)
+    throw new Exception("A constructed base MethodImpl lost its single nested modifier");
 if ((int)emitted.GetMethod("CallInt")!.Invoke(null, null)! != 1
     || (int)emitted.GetMethod("CallText")!.Invoke(null, null)! != 2)
     throw new Exception("CIR modifier-selected call bound to the wrong overload body");

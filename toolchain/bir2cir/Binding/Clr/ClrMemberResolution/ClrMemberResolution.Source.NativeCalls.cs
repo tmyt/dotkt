@@ -101,8 +101,7 @@ static partial class ClrMemberResolution
         var physicalReference = metadataBuild
             ? ClrMemberReferences.MetadataDeclaration(bindingReferences, selected,
                 new TypeNode.Fqn(selected.DeclaringType.FullName, ownerArguments))
-            : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, selected, MemberRefNode.Kinds.Ctor, open, ownerArguments,
-                exactSignature: identity != null);
+            : ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, selected, MemberRefNode.Kinds.Ctor, open, ownerArguments);
         CoerceNativeConstructorViews(bindingReferences, arguments, selected.GetParameters(), signature, ownerArguments,
             metadataBuild ? physicalReference.ParameterTypes.ToArray() : null);
         var reference = BirMemberReference.FromPhysical(physicalReference);

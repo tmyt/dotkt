@@ -239,6 +239,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal NativeSignatureReader.Signature MetadataMethodSignature(MethodBase method) => _nativeSignatures.ExactMethod(method);
     internal NativeSignatureReader.Signature LinkMethodSignature(MethodBase method, bool required) =>
         required ? _linkSignatures.ExactMethod(method) : _linkSignatures.Method(method);
+    internal NativeSignatureReader.Signature TryExactLinkMethodSignature(MethodBase method) =>
+        _linkSignatures.TryExactMethod(method);
     readonly Dictionary<Type, (Type Definition, System.Reflection.Metadata.EntityHandle Edge)[]> _metadataInterfaces = new();
     internal IEnumerable<MetadataInterfaceOwner> MetadataInterfaceOwners(Type root, TypeNode[] args, bool openShape = false)
         => MetadataInterfaceOwners(MetadataInterfaceRoot(root, args, openShape));
@@ -4007,7 +4009,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             if (physicalParameters.Length != parameters.Length || !physicalParameters.Select((p, i) =>
                 MatchesAccessorUse(Project(p.ParameterType), parameters[i])).All(matches => matches)) continue;
             var reference = ClrMemberReferences.MemberRefOf(this, _localEmittedTypes, method,
-                MemberRefNode.Kinds.Method, declaring.Definition, arguments, exactSignature: true);
+                MemberRefNode.Kinds.Method, declaring.Definition, arguments);
             var candidate = DescribeSelectedMethod(match, owner.Name) with {
                 IsFinal = match.IsFinal, KotlinParameters = match.KotlinParameterTypes,
                 NativeReference = reference, SignatureParameters = reference.ParameterTypes,
