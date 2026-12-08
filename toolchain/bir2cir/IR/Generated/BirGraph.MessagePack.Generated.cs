@@ -24664,9 +24664,9 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field0 = default;
         OptionalField<IBirExpression> field1 = default;
         OptionalField<TypeNode> field2 = default;
-        OptionalField<string> field3 = default;
-        OptionalField<string> field4 = default;
-        OptionalField<string> field5 = default;
+        OptionalField<int> field3 = default;
+        OptionalField<int> field4 = default;
+        OptionalField<int> field5 = default;
         OptionalField<IBirStatement[]> field6 = default;
         OptionalField<int> field7 = default;
         OptionalField<string> field8 = default;
@@ -24688,17 +24688,17 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
-                case "firstM":
+                case "firstSlot":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
-                case "lastM":
+                case "lastSlot":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field4 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
-                case "stepM":
+                case "stepSlot":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field5 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
                 case "body":
                     Seen(ref seen, 1UL << 6);
@@ -24725,9 +24725,9 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             Var = field0,
             Range = field1,
             AccessOwner = field2,
-            FirstM = field3,
-            LastM = field4,
-            StepM = field5,
+            FirstSlot = field3,
+            LastSlot = field4,
+            StepSlot = field5,
             Body = field6,
             LoopId = field7,
             Label = field8,
@@ -24738,7 +24738,7 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
     internal static void WriteBirForRange(ref MessagePackWriter writer, BirForRange value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Var.IsPresent ? 1 : 0) + (value.Range.IsPresent ? 1 : 0) + (value.AccessOwner.IsPresent ? 1 : 0) + (value.FirstM.IsPresent ? 1 : 0) + (value.LastM.IsPresent ? 1 : 0) + (value.StepM.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0) + (value.Label.IsPresent ? 1 : 0) + (value.RangeType.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Var.IsPresent ? 1 : 0) + (value.Range.IsPresent ? 1 : 0) + (value.AccessOwner.IsPresent ? 1 : 0) + (value.FirstSlot.IsPresent ? 1 : 0) + (value.LastSlot.IsPresent ? 1 : 0) + (value.StepSlot.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.LoopId.IsPresent ? 1 : 0) + (value.Label.IsPresent ? 1 : 0) + (value.RangeType.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("forRange");
         if (value.Var.IsPresent)
@@ -24768,31 +24768,31 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                 CirMessagePack.WriteType(ref writer, value.AccessOwner.Value, depth + 1);
             }
         }
-        if (value.FirstM.IsPresent)
+        if (value.FirstSlot.IsPresent)
         {
-            writer.Write("firstM");
-            if (value.FirstM.IsNull) writer.WriteNil();
+            writer.Write("firstSlot");
+            if (value.FirstSlot.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.FirstM.Value);
+                writer.Write(value.FirstSlot.Value);
             }
         }
-        if (value.LastM.IsPresent)
+        if (value.LastSlot.IsPresent)
         {
-            writer.Write("lastM");
-            if (value.LastM.IsNull) writer.WriteNil();
+            writer.Write("lastSlot");
+            if (value.LastSlot.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.LastM.Value);
+                writer.Write(value.LastSlot.Value);
             }
         }
-        if (value.StepM.IsPresent)
+        if (value.StepSlot.IsPresent)
         {
-            writer.Write("stepM");
-            if (value.StepM.IsNull) writer.WriteNil();
+            writer.Write("stepSlot");
+            if (value.StepSlot.IsNull) writer.WriteNil();
             else
             {
-                IrMessagePack.WriteString(ref writer, value.StepM.Value);
+                writer.Write(value.StepSlot.Value);
             }
         }
         if (value.Body.IsPresent)

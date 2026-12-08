@@ -2,12 +2,26 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
+internal sealed record LocalRangeAccessors(TypeNode.Fqn Owner, MethodDefinitionIdentity First,
+    MethodDefinitionIdentity Last, MethodDefinitionIdentity Step);
+
 // Local stdlib ranges retain the explicit accessor contract. Referenced
 // IntRange values become a counter loop over one captured range expression.
 static class RangeForLowering
 {
     static int _tmp;
-    public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, System.Func<TypeNode.Fqn> selectedProgression)
+    internal static LocalRangeAccessors SelectLocalAccessors(IReadOnlyList<BirFileDeclaration> roots)
+    {
+        var declaration = roots.SelectMany(root => root.Types.OrEmpty())
+            .Single(type => type.Name.OrDefault() == ForInLowering.IntProgressionFqn);
+        MethodDefinitionIdentity Getter(string role) => RuntimeMethodDefinitions.LocalDefinition(declaration.Methods.OrEmpty()
+            .Single(method => method.PropertyAccessor.OrDefault() == "get" && method.PropertyName.OrDefault() == role
+                && !method.Static.OrDefault() && method.Params.OrEmpty().Length == 0 && method.TypeParams.OrEmpty().Length == 0));
+        return new(new TypeNode.Fqn(declaration.Name.Value), Getter("first"), Getter("last"), Getter("step"));
+    }
+
+    public static BirFileDeclaration Apply(BirFileDeclaration root, System.Func<TypeNode.Fqn> selectedProgression,
+        System.Func<LocalRangeAccessors> localAccessors = null)
     {
         Walk(root);
         return root;
@@ -16,12 +30,11 @@ static class RangeForLowering
             if (node == null || node is IBirExecutablePayload) return node;
             if (node is BirForRange { Range.HasValue: true, AccessOwner.HasValue: false } loop)
             {
-                if (stdlibBuild) {
+                if (localAccessors != null) {
+                    var selected = localAccessors();
                     loop.RangeType = default;
-                    loop.AccessOwner = new TypeNode.Fqn(ForInLowering.IntProgressionFqn);
-                    loop.FirstM = KotlinPropertyAccessors.PhysicalName("first", "get");
-                    loop.LastM = KotlinPropertyAccessors.PhysicalName("last", "get");
-                    loop.StepM = KotlinPropertyAccessors.PhysicalName("step", "get");
+                    loop.AccessOwner = selected.Owner;
+                    loop.SelectedRangeAccessors = selected;
                 } else node = AppForm(loop, selectedProgression());
             }
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));

@@ -11053,9 +11053,9 @@ internal static partial class BirGraphJson
         OptionalField<string> field0 = default;
         OptionalField<IBirExpression> field1 = default;
         OptionalField<TypeNode> field2 = default;
-        OptionalField<string> field3 = default;
-        OptionalField<string> field4 = default;
-        OptionalField<string> field5 = default;
+        OptionalField<int> field3 = default;
+        OptionalField<int> field4 = default;
+        OptionalField<int> field5 = default;
         OptionalField<IBirStatement[]> field6 = default;
         OptionalField<int> field7 = default;
         OptionalField<string> field8 = default;
@@ -11080,17 +11080,17 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
-                case "firstM":
+                case "firstSlot":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
-                case "lastM":
+                case "lastSlot":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
-                case "stepM":
+                case "stepSlot":
                     Seen(ref seen, 1UL << 5);
-                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
                 case "body":
                     Seen(ref seen, 1UL << 6);
@@ -11117,9 +11117,9 @@ internal static partial class BirGraphJson
             Var = field0,
             Range = field1,
             AccessOwner = field2,
-            FirstM = field3,
-            LastM = field4,
-            StepM = field5,
+            FirstSlot = field3,
+            LastSlot = field4,
+            StepSlot = field5,
             Body = field6,
             LoopId = field7,
             Label = field8,

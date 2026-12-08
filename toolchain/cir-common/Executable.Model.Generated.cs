@@ -564,12 +564,12 @@ public sealed partial record CirForRange : CirNode, ICirStatement
     public required ICirExpression Range { get; init; }
     [JsonPropertyName("accessOwner"), JsonRequired]
     public required TypeNode AccessOwner { get; init; }
-    [JsonPropertyName("firstM"), JsonRequired]
-    public required string FirstM { get; init; }
-    [JsonPropertyName("lastM"), JsonRequired]
-    public required string LastM { get; init; }
-    [JsonPropertyName("stepM"), JsonRequired]
-    public required string StepM { get; init; }
+    [JsonPropertyName("firstSlot"), JsonRequired]
+    public required int FirstSlot { get; init; }
+    [JsonPropertyName("lastSlot"), JsonRequired]
+    public required int LastSlot { get; init; }
+    [JsonPropertyName("stepSlot"), JsonRequired]
+    public required int StepSlot { get; init; }
     [JsonPropertyName("body"), JsonRequired]
     public required ICirStatement[] Body { get; init; }
     [JsonPropertyName("loopId"), JsonRequired]

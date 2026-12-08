@@ -4761,9 +4761,9 @@ internal static class BirGraphDom
                 case "var": break;
                 case "range": break;
                 case "accessOwner": break;
-                case "firstM": break;
-                case "lastM": break;
-                case "stepM": break;
+                case "firstSlot": break;
+                case "lastSlot": break;
+                case "stepSlot": break;
                 case "body": break;
                 case "loopId": break;
                 case "label": break;
@@ -4775,9 +4775,9 @@ internal static class BirGraphDom
             Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
             Range = Field<IBirExpression>(fields, "range", value => ReadBirExpression(value!)),
             AccessOwner = Field<TypeNode>(fields, "accessOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            FirstM = Field<string>(fields, "firstM", value => value!.GetValue<string>()),
-            LastM = Field<string>(fields, "lastM", value => value!.GetValue<string>()),
-            StepM = Field<string>(fields, "stepM", value => value!.GetValue<string>()),
+            FirstSlot = Field<int>(fields, "firstSlot", value => value!.GetValue<int>()),
+            LastSlot = Field<int>(fields, "lastSlot", value => value!.GetValue<int>()),
+            StepSlot = Field<int>(fields, "stepSlot", value => value!.GetValue<int>()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
             LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),

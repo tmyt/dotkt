@@ -662,9 +662,9 @@ sealed partial class TypedCirProjection
             Var = Require(value.Var),
             Range = ProjectExpression(Require(value.Range)),
             AccessOwner = Require(value.AccessOwner),
-            FirstM = Require(value.FirstM),
-            LastM = Require(value.LastM),
-            StepM = Require(value.StepM),
+            FirstSlot = Require(value.FirstSlot),
+            LastSlot = Require(value.LastSlot),
+            StepSlot = Require(value.StepSlot),
             Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
             LoopId = Require(value.LoopId),
         };

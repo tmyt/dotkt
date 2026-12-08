@@ -101,12 +101,12 @@ static class RuntimeMethodDefinitions
     {
         var declarations = new Dictionary<MethodDefinitionIdentity, (string Owner, BirFunctionDeclaration Method)>();
         var operands = new List<BirGraphValue>();
+        var ranges = new List<BirForRange>();
         foreach (var root in roots) Walk(root, root.FileClass.OrDefault());
 
         var slots = new Dictionary<MethodDefinitionIdentity, int>();
-        foreach (var operand in operands)
+        int SlotOf(MethodDefinitionIdentity selection)
         {
-            var selection = operand.LocalMethodDefinition;
             if (!declarations.TryGetValue(selection, out var target))
                 throw new InvalidOperationException("bir2cir: selected local method definition is not emitted");
             if (!slots.TryGetValue(selection, out var slot))
@@ -115,6 +115,11 @@ static class RuntimeMethodDefinitions
                 slots.Add(selection, slot);
                 target.Method.LocalMethodDefinitionSlot = slot;
             }
+            return slot;
+        }
+        foreach (var operand in operands)
+        {
+            var slot = SlotOf(operand.LocalMethodDefinition!);
             switch (operand)
             {
                 case BirMethodDefinition definition: definition.LocalMethodDefinitionSlot = slot; break;
@@ -125,11 +130,20 @@ static class RuntimeMethodDefinitions
                 case BirNewBoundDelegate bound: bound.LocalMethodDefinitionSlot = slot; break;
             }
         }
+        foreach (var range in ranges)
+        {
+            var selection = range.SelectedRangeAccessors
+                ?? throw new InvalidOperationException("bir2cir: materialized range has no selected accessors");
+            range.FirstSlot = SlotOf(selection.First);
+            range.LastSlot = SlotOf(selection.Last);
+            range.StepSlot = SlotOf(selection.Step);
+        }
 
         return slots.Count;
 
         void Walk(BirGraphValue node, string owner)
         {
+            if (node is BirForRange { AccessOwner.HasValue: true } range) ranges.Add(range);
             if (node is IBirTypeDeclaration type) owner = type.Name.OrDefault() ?? owner;
             if (node.LocalMethodDefinition is { } selection)
             {

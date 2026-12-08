@@ -2132,8 +2132,8 @@
     },
     "cirForRange": {
       "type": "object", "x-dotkt-model": { "name": "CirForRange", "domain": "cirExecutable", "roles": ["statement"], "loweringProperties": { "label": { "type": "string" }, "rangeType": { "$ref": "#/$defs/type" } } },
-      "properties": { "k": { "const": "forRange" }, "var": { "type": "string" }, "range": { "$ref": "#/$defs/cirExpressionNode" }, "accessOwner": { "$ref": "#/$defs/type" }, "firstM": { "type": "string" }, "lastM": { "type": "string" }, "stepM": { "type": "string" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
-      "required": ["k", "var", "range", "accessOwner", "firstM", "lastM", "stepM", "body", "loopId"], "additionalProperties": false
+      "properties": { "k": { "const": "forRange" }, "var": { "type": "string" }, "range": { "$ref": "#/$defs/cirExpressionNode" }, "accessOwner": { "$ref": "#/$defs/type" }, "firstSlot": { "type": "integer", "minimum": 0 }, "lastSlot": { "type": "integer", "minimum": 0 }, "stepSlot": { "type": "integer", "minimum": 0 }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } },
+      "required": ["k", "var", "range", "accessOwner", "firstSlot", "lastSlot", "stepSlot", "body", "loopId"], "additionalProperties": false
     },
     "cirBlock": {
       "type": "object", "x-dotkt-model": { "name": "CirBlock", "domain": "cirExecutable", "roles": ["statement"] },
@@ -2404,7 +2404,8 @@
         "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "memberRef": { "$ref": "#/$defs/memberRef" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" }, "dynRet": { "$ref": "#/$defs/type" }, "virtual": { "type": "boolean" },
         "recv": { "$ref": "#/$defs/cirExpressionNode" }, "args": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }
-      }, "required": ["k", "method", "ownerType", "recv", "args"], "additionalProperties": false
+      }, "required": ["k", "method", "ownerType", "recv", "args"],
+      "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }], "additionalProperties": false
     },
     "cirConstrainedCallNode": {
       "type": "object", "x-dotkt-model": { "name": "CirConstrainedCall", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["virtual", "argTypes"], "loweringProperties": { "projectedMethodWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birMethodWitness" } },
@@ -2436,7 +2437,8 @@
         "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "memberRef": { "$ref": "#/$defs/memberRef" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "recv": { "$ref": "#/$defs/cirExpressionNode" }, "args": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }
-      }, "required": ["k", "method", "iface", "recvType", "recv", "args"], "additionalProperties": false
+      }, "required": ["k", "method", "iface", "recvType", "recv", "args"],
+      "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }], "additionalProperties": false
     },
     "cirGenericStaticNode": {
       "type": "object", "x-dotkt-model": { "name": "CirGenericStatic", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": {
@@ -2628,7 +2630,8 @@
     "cirBoundDelegateNode": {
       "type": "object", "x-dotkt-model": { "name": "CirBoundDelegate", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["clrOwnerResolved", "invokeRef"], "sourceProperties": { "clrOwnerResolved": { "type": "boolean" }, "invokeRef": { "$ref": "#/$defs/memberRef" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
       "properties": { "k": { "const": "newBoundDelegate" }, "funcType": { "$ref": "#/$defs/type" }, "ownerType": { "$ref": "#/$defs/type" }, "calleeOwner": { "$ref": "#/$defs/type" }, "method": { "type": "string" }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "virtual": { "type": "boolean" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "delegateCtorRef": { "$ref": "#/$defs/memberRef" }, "localMethodDefinitionSlot": { "type": "integer", "minimum": 0 }, "memberRef": { "$ref": "#/$defs/memberRef" }, "calleeRet": { "$ref": "#/$defs/type" }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "calleeParams": { "type": "array", "items": { "$ref": "#/$defs/type" } } },
-      "required": ["k", "funcType", "ownerType", "calleeOwner", "method", "recv"], "additionalProperties": false
+      "required": ["k", "funcType", "ownerType", "calleeOwner", "method", "recv"],
+      "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }], "additionalProperties": false
     },
     "cirClrStaticDelegateNode": {
       "type": "object", "x-dotkt-model": { "name": "CirClrStaticDelegate", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": {

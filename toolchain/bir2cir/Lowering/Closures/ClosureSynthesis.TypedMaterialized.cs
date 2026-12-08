@@ -51,28 +51,22 @@ static partial class ClosureSynthesis
         Action<BirFunctionDeclaration, NullableRepresentationFrame> projectMethod,
         ICollection<ClosureProvenance> provenance, bool skipAttributes)
     {
-        var pending = new List<(BirClassDefinition Type, BirNewClosure Closure)>();
-        foreach (var input in inputs) Walk(input.Slot, input.Context);
         var admitted = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var type in file.Types.OrEmpty())
             if (type is BirClassDefinition or BirInterfaceDefinition or BirEnumDefinition && type.Name.HasValue)
                 admitted.TryAdd(type.Name.Value, type);
         var appended = new List<BirClassDefinition>();
-        foreach (var (type, closure) in pending)
-        {
-            IBirTypeDeclaration actual = type;
-            if (!type.Name.HasValue || admitted.TryAdd(type.Name.Value, type)) appended.Add(type);
-            else actual = admitted[type.Name.Value];
-            if (closure != null)
-            {
-                // Use the same publication decision as for the TypeDef.
-                // A duplicate occurrence never points at its discarded body.
-                closure.LocalMethodDefinition = ((BirGraphValue)actual).ClosureInvokeDefinition
-                    ?? throw new InvalidOperationException($"Closure '{type.Name.OrDefault()}' has no admitted invoke declaration");
-            }
-        }
+        foreach (var input in inputs) Walk(input.Slot, input.Context);
         if (appended.Count != 0) file.Types = file.Types.OrEmpty().Concat(appended).ToArray();
         return appended;
+
+        BirGraphValue Admit(BirClassDefinition type)
+        {
+            if (type.Name.HasValue && !admitted.TryAdd(type.Name.Value, type))
+                return (BirGraphValue)admitted[type.Name.Value];
+            appended.Add(type);
+            return type;
+        }
 
         void Children(BirGraphValue node, CaptureContext context)
             => node.VisitChildSlots(slot => { if (!skipAttributes || slot.Value is not BirAttribute) Walk(slot, context); });
@@ -121,7 +115,10 @@ static partial class ClosureSynthesis
                 if (!closure.HasDeclaredDelegateSlot && closure.FuncType.OrDefault() is TypeNode.Fn { Suspend: false, Clr: null })
                     foreach (var method in declaration.Methods.OrEmpty())
                         projectMethod?.Invoke(method, declaration.KotlinSupertypesPre.OrDefault()?.NullableFrame);
-                pending.Add((declaration, closure));
+                // Bind before an outer closure can clone this body. Repeated
+                // occurrences keep the admitted TypeDef's invoke, not a discarded copy.
+                closure.LocalMethodDefinition = Admit(declaration).ClosureInvokeDefinition
+                    ?? throw new InvalidOperationException($"Closure '{declaration.Name.OrDefault()}' has no admitted invoke declaration");
                 closure.SynthClass = default;
                 return;
             }
@@ -137,7 +134,7 @@ static partial class ClosureSynthesis
                 var declaration = (BirClassDefinition)TypedExecutableFrames.PrepareSynthetic(source, sam.TypeArgs.OrDefault());
                 var ownerFrame = declaration.KotlinSupertypesPre.OrDefault()?.NullableFrame;
                 foreach (var method in declaration.Methods.OrEmpty()) projectMethod?.Invoke(method, ownerFrame);
-                pending.Add((declaration, null));
+                Admit(declaration);
                 sam.SynthClass = default;
                 return;
             }

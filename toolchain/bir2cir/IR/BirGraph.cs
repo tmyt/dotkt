@@ -57,6 +57,7 @@ internal abstract record BirGraphValue
     internal MethodDefinitionIdentity? LocalMethodDefinition { get; set; }
     // Assigned by the producer of a generated closure's invoke method.
     internal MethodDefinitionIdentity? ClosureInvokeDefinition { get; set; }
+    internal LocalRangeAccessors? SelectedRangeAccessors { get; set; }
     public virtual TypeNode? ResultTypeStamp => null;
     public virtual TypeNode? FunctionTypeStamp => null;
     public virtual TypeNode? CallBindingTypeHint => null;

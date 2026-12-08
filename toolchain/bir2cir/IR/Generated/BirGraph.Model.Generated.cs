@@ -30955,9 +30955,9 @@ internal sealed record BirForRange : BirGraphNode, IBirStatement
     public OptionalField<string> Var { get; set; }
     public OptionalField<IBirExpression> Range { get; set; }
     public OptionalField<TypeNode> AccessOwner { get; set; }
-    public OptionalField<string> FirstM { get; set; }
-    public OptionalField<string> LastM { get; set; }
-    public OptionalField<string> StepM { get; set; }
+    public OptionalField<int> FirstSlot { get; set; }
+    public OptionalField<int> LastSlot { get; set; }
+    public OptionalField<int> StepSlot { get; set; }
     public OptionalField<IBirStatement[]> Body { get; set; }
     public OptionalField<int> LoopId { get; set; }
     public OptionalField<string> Label { get; set; }
@@ -30996,9 +30996,6 @@ internal sealed record BirForRange : BirGraphNode, IBirStatement
     {
         if (Var.HasValue) { visit((string)Var.Value); }
         if (AccessOwner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)AccessOwner.Value, visit); }
-        if (FirstM.HasValue) { visit((string)FirstM.Value); }
-        if (LastM.HasValue) { visit((string)LastM.Value); }
-        if (StepM.HasValue) { visit((string)StepM.Value); }
         if (Label.HasValue) { visit((string)Label.Value); }
         if (RangeType.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)RangeType.Value, visit); }
     }
@@ -31114,9 +31111,9 @@ internal sealed record BirForRange : BirGraphNode, IBirStatement
             && EqualField(Var, value.Var, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Range, value.Range, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(AccessOwner, value.AccessOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(FirstM, value.FirstM, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(LastM, value.LastM, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(StepM, value.StepM, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(FirstSlot, value.FirstSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(LastSlot, value.LastSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(StepSlot, value.StepSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(Body, value.Body, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(LoopId, value.LoopId, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(Label, value.Label, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -31128,9 +31125,9 @@ internal sealed record BirForRange : BirGraphNode, IBirStatement
         WriteOptional(writer, "var", Var, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "range", Range, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "accessOwner", AccessOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
-        WriteOptional(writer, "firstM", FirstM, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "lastM", LastM, (writer, value) => { writer.WriteStringValue(value); });
-        WriteOptional(writer, "stepM", StepM, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "firstSlot", FirstSlot, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "lastSlot", LastSlot, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "stepSlot", StepSlot, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "body", Body, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer); } writer.WriteEndArray(); });
         WriteOptional(writer, "loopId", LoopId, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "label", Label, (writer, value) => { writer.WriteStringValue(value); });
@@ -31144,9 +31141,9 @@ internal sealed record BirForRange : BirGraphNode, IBirStatement
         if (Var.IsPresent) result["var"] = Var.IsNull ? null : JsonValue.Create(Var.Value);
         if (Range.IsPresent) result["range"] = Range.IsNull ? null : ((BirGraphValue)Range.Value).ToDom(projected);
         if (AccessOwner.IsPresent) result["accessOwner"] = AccessOwner.IsNull ? null : TypeNode.Write(AccessOwner.Value);
-        if (FirstM.IsPresent) result["firstM"] = FirstM.IsNull ? null : JsonValue.Create(FirstM.Value);
-        if (LastM.IsPresent) result["lastM"] = LastM.IsNull ? null : JsonValue.Create(LastM.Value);
-        if (StepM.IsPresent) result["stepM"] = StepM.IsNull ? null : JsonValue.Create(StepM.Value);
+        if (FirstSlot.IsPresent) result["firstSlot"] = FirstSlot.IsNull ? null : JsonValue.Create(FirstSlot.Value);
+        if (LastSlot.IsPresent) result["lastSlot"] = LastSlot.IsNull ? null : JsonValue.Create(LastSlot.Value);
+        if (StepSlot.IsPresent) result["stepSlot"] = StepSlot.IsNull ? null : JsonValue.Create(StepSlot.Value);
         if (Body.IsPresent) result["body"] = Body.IsNull ? null : new JsonArray(Body.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(projected))).ToArray());
         if (LoopId.IsPresent) result["loopId"] = LoopId.IsNull ? null : JsonValue.Create(LoopId.Value);
         if (Label.IsPresent) result["label"] = Label.IsNull ? null : JsonValue.Create(Label.Value);
