@@ -25,8 +25,8 @@ verify_scoped_constructors() (
     both="$(refset_join "$frameworks" "$namesake" "$producer")"
     dotnet "$BIR2CIR_DLL" "$out/consumer-cir" --compile-refs "$both" "$out/consumer-bir/"*.bir.json
     jq -e '[.. | objects | select(.k? == "callStatic" and .memberRef.declaringType.name? == "scoped.constructor.Holder$star")]
-        | length == 2 and all(.[]; .memberRef.assembly == "ScopedConstructorProducer")
-        and ([.[] | .memberRef.parameterTypes | length] | sort) == [0,1]' \
+        | length == 3 and all(.[]; .memberRef.assembly == "ScopedConstructorProducer")
+        and ([.[] | .memberRef.parameterTypes | length] | sort) == [0,1,1]' \
         "$out/consumer-cir/Consumer.cir.json" >/dev/null || die "projected constructors lost their selected CLR overload or assembly"
     dotnet "$ILEMIT_DLL" "$out" ScopedConstructorConsumer --compile-refs "$both" \
         --runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$namesake" "$producer")" \
