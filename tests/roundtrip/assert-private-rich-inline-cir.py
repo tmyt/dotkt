@@ -35,4 +35,15 @@ assert {"FIRST", "__name", "__ordinal"}.issubset(ref.get("name") for ref in sele
     "enum entry or scalar member lost the selected field reference"
 assert all(ref.get("assembly") == "RoundtripProducer" for ref in selected_fields), \
     "enum field was linked to a same-named TypeDef in another assembly"
-print("consumer retains the exact PublishedApi and selected rich-enum fields")
+
+apis = {"values", "valueOf"}
+selected_calls = [node for node in walk(root)
+                  if node.get("method") in apis
+                  and node.get("ownerType", node.get("owner", {})).get("name") == selected_owner]
+assert {node["method"] for node in selected_calls} == apis, "missing rich-enum API calls in the consumer"
+for node in selected_calls:
+    ref = node.get("memberRef", {})
+    assert ref.get("kind") == "method" and ref.get("name") == node["method"] \
+        and ref.get("declaringType", {}).get("name") == selected_owner \
+        and ref.get("assembly") == "RoundtripProducer", "enum API call lost the exact producer method"
+print("consumer retains the exact PublishedApi and selected rich-enum fields and methods")
