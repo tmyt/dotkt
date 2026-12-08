@@ -92,9 +92,15 @@ static partial class BirTypeLowering
                 Ret: TypeNode.Fqn { Name: "kotlin.Unit" }, Clr: "System.Func" },
             "return/value/delegate entry roles lost the Unit or suspend ABI");
         var primitiveArray = Named("kotlin.IntArray");
+        var selectedArray = primitiveArray with { KotlinAssembly = "DotKt.Stdlib" };
+        var nominalArray = primitiveArray with { Assembly = "NativeNames" };
         Require(LowerSlot(primitiveArray, actual, PhysicalSlotRole.Owner) == primitiveArray
-            && LowerSlot(primitiveArray, actual, PhysicalSlotRole.Value) == new TypeNode.Array(Named("System.Int32")),
-            "owner-role primitive arrays were decomposed like value storage");
+            && LowerSlot(selectedArray, actual, PhysicalSlotRole.Owner) == selectedArray
+            && LowerSlot(primitiveArray, actual, PhysicalSlotRole.Value) == new TypeNode.Array(Named("System.Int32"))
+            && LowerSlot(selectedArray, actual, PhysicalSlotRole.Value) == new TypeNode.Array(Named("System.Int32"))
+            && LowerSlot(selectedArray, reference, PhysicalSlotRole.Value) == new TypeNode.Array(integer)
+            && LowerSlot(nominalArray, actual, PhysicalSlotRole.Value) == nominalArray,
+            "specialized array storage must depend on classifier authority, not qualification or spelling alone");
 
         var pointer = Named(PointerIntrinsicFqn, integer);
         Require(LowerSlot(pointer, actual, PhysicalSlotRole.Value) == new TypeNode.Ptr(Named("System.Int32")),

@@ -26,13 +26,13 @@ static partial class ReadOnlyCollectionStorageSynthesis
             || mapStorage.Any(name => type.Name == name
                 || type.Name + "`" + (type.Args?.Length ?? 0) == name)).ToArray();
         bool StorageOwns(TypeNode.Fqn face) => storageRoots.Any(root =>
-            SupertypeGraph.Reaches(root, face, definitions, refs));
+            SupertypeGraph.Reaches(root, face, definitions, refs, linkedDefinitions: true));
         var independentRoots = reached.Where(type =>
             (IsFace(type, CollectionViewFaces.IReadOnlyList) || IsFace(type, CollectionViewFaces.IList)
                 || IsFace(type, "System.Collections.Generic.IReadOnlySet")
                 || IsFace(type, "System.Collections.Generic.ISet")) && !StorageOwns(type)).ToArray();
         bool StorageOnly(TypeNode.Fqn face) => StorageOwns(face)
-            && !independentRoots.Any(root => SupertypeGraph.Reaches(root, face, definitions, refs));
+            && !independentRoots.Any(root => SupertypeGraph.Reaches(root, face, definitions, refs, linkedDefinitions: true));
         // Dictionary entry storage is not an authored Kotlin Collection. Giving
         // it this carrier would invent a second Count closure on a map subclass.
         var lists = reached.Where(type => IsFace(type, CollectionViewFaces.IReadOnlyList)

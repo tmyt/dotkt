@@ -250,16 +250,41 @@ static partial class MemberCallSubstitution
                 && refs.TryResolveClrOwner(ownerToken, out _, out _) && property != null
                 && refs.TryExternalPropertyAccessor(memberOwner, property, kind, companionArguments.Length, methodArity,
                     declarationSignature, owner.Args ?? Array.Empty<TypeNode>(), out _, out _, out _);
-            if (instance && !directProperty && !string.IsNullOrEmpty(propertyMember))
-                foreach (var candidate in node.Overrides)
-                    if (candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner
-                        && candidate.Member.OrDefault() == property && candidate.Kind.OrDefault() == (kind == "set" ? "setter" : "getter")
-                        && !_localPropertyOwners.Contains(propertyOwner.Name)
-                        && refs.TryExternalPropertyAccessor(propertyOwner.Name, property, kind, companionArguments.Length, methodArity,
-                            declarationSignature, Array.Empty<TypeNode>(), out var bclPropertyOwner, out var physicalProperty, out _))
-                        return ClrPropNode(node, ClrValueOwnerType(refs, owner) ?? ClrOwnerType(refs, new TypeNode.Fqn(propertyOwner.Name))
-                            ?? new TypeNode.Fqn(bclPropertyOwner), physicalProperty, kind == "set" ? ClrPropWrite : ClrPropRead,
-                            propertyMember, companionArguments, kind);
+            if (instance && !directProperty && property != null && !string.IsNullOrEmpty(propertyMember))
+            {
+                var access = kind == "set" ? ClrPropWrite : ClrPropRead;
+                var role = kind == "set" ? "setter" : "getter";
+                if (refs.TryDeclarationClrBinding(selectedId, out var selected)
+                    && (selected.PropertyName ?? selected.Intrinsic) is { } mappedProperty
+                    && (selected.PropertyName == null || (selected.PropertyAccess & access) != 0))
+                {
+                    // A semantic declaration can be in the current stdlib
+                    // module and still own an explicit CLR property mapping.
+                    // Only the selected override edge supplies its owner.
+                    foreach (var candidate in node.Overrides)
+                        if (candidate.DeclarationId.OrDefault() == selectedId && candidate.Kind.OrDefault() == role
+                            && candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner)
+                        {
+                            var application = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(propertyOwner, owner.Args ?? []);
+                            if (SelectedPropertyMappingOwner(refs, application) is { } mappedOwner)
+                                return ClrPropNode(node, mappedOwner, mappedProperty, access,
+                                    propertyMember, companionArguments, kind);
+                        }
+                }
+                // An override contract is not a replacement for a selected
+                // authored accessor; a projected receiver may not implement
+                // that native view at all.
+                else if (!IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
+                    foreach (var candidate in node.Overrides)
+                        if (candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner
+                            && candidate.Member.OrDefault() == property && candidate.Kind.OrDefault() == role
+                            && !_localPropertyOwners.Contains(propertyOwner.Name)
+                            && refs.TryExternalPropertyAccessor(propertyOwner.Name, property, kind, companionArguments.Length, methodArity,
+                                declarationSignature, Array.Empty<TypeNode>(), out var bclPropertyOwner, out var physicalProperty, out _))
+                            return ClrPropNode(node, ClrValueOwnerType(refs, owner) ?? ClrOwnerType(refs, new TypeNode.Fqn(propertyOwner.Name))
+                                ?? new TypeNode.Fqn(bclPropertyOwner), physicalProperty, access,
+                                propertyMember, companionArguments, kind);
+            }
         }
         if (instance && node.Method.OrDefault() == "iterator" && node.Args.HasValue && companionArguments.Length == 0
             && !refs.TryResolveClrOwner(ownerToken, out _, out _))
@@ -537,6 +562,15 @@ static partial class MemberCallSubstitution
             call.DotktDeclarationIdentityBound = true;
         }
         return call;
+    }
+
+    static TypeNode SelectedPropertyMappingOwner(ReferenceMetadataIndex refs, TypeNode.Fqn owner)
+    {
+        if (owner.Assembly != null) return owner;
+        if (owner.KotlinAssembly == null) return ClrOwnerType(refs, owner);
+        var selected = refs.SelectedKotlinType(owner);
+        return selected.Alias == null ? null : refs.BindAliasTarget(
+            BirTypeLowering.PhysicalHead(owner.Name, selected.Alias, owner.Args, selectedFrame: selected.Frame));
     }
 
     static BirGraphValue ClrPropNode(SourceCall node, TypeNode owner, string property, int access, string member,

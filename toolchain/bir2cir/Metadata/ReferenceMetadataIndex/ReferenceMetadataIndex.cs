@@ -153,9 +153,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         id != null && _declarationById.TryGetValue(id, out var binding)
             ? binding.DeclarationSemanticParams : null;
 
-    internal TypeNode DeclarationSourceReturn(string id) =>
-        id != null && _declarationById.TryGetValue(id, out var binding)
-            ? binding.DeclarationSemanticReturn ?? binding.KotlinReturnType : null;
+    internal TypeNode DeclarationSourceReturn(string id)
+    {
+        if (id == null || !_declarationById.TryGetValue(id, out var binding)
+            || binding.DeclaringReference is not { } producer
+            || (binding.DeclarationSemanticReturn ?? binding.KotlinReturnType) is not { } source)
+            return null;
+        // An unqualified constructed classifier in an authored signature
+        // is relative to the signature's producer, not the consumer's source
+        // module. Keep explicit Kotlin and CLR references as written.
+        var authority = ManagedReferenceCatalog.PhysicalAssemblyName(producer.AssemblyName);
+        return SourceDeclarationSignature.RewriteType(source, classifier =>
+            classifier is { DeclarationAssembly: null, Args.Length: > 0 }
+                ? classifier with { KotlinAssembly = authority }
+                : classifier);
+    }
 
     internal TypeNode[] DeclarationOverrideParameters(string id)
     {
@@ -4792,9 +4804,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // the slot is declared on `Derived`'s own base `Sink` — reaches `Sink<Int>` as a spec of its own: a MethodImpl must
     // name the interface that DECLARES the slot, and the emitter looks the directive up under exactly that spec.
     // Empty for a type this index does not know, which is a supertype no bridge decision may be made about.
-    public IEnumerable<(TypeNode.Fqn spec, bool isInterface)> ReferencedSupertypes(TypeNode.Fqn owner)
+    public IEnumerable<(TypeNode.Fqn spec, bool isInterface)> ReferencedSupertypes(TypeNode.Fqn owner, bool linkedDefinitions = false)
     {
-        if (owner == null || !TryReferenceTypeShapeValue(owner, out var shape))
+        if (owner == null || !TryReferenceTypeShapeValue(owner, out var shape, linkedDefinitions))
             yield break;
         foreach (var i in shape.Interfaces ?? Array.Empty<TypeNode.Fqn>()) yield return (i, true);
         if (shape.Base != null) yield return (shape.Base, false);
@@ -5593,7 +5605,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return false;
     }
 
-    bool TryReferenceTypeShapeValue(TypeNode.Fqn owner, out ReferenceTypeShape shape)
+    bool TryReferenceTypeShapeValue(TypeNode.Fqn owner, out ReferenceTypeShape shape, bool linkedDefinitions = false)
     {
         // Reflected edges of a selected definition carry their own TypeRef
         // scopes. In particular an inherited interface need not come from
@@ -5613,7 +5625,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
         if (owner.Assembly != null)
         {
-            var definition = ResolveSelectedType(owner);
+            // An implementation query must read the selected linked TypeDef:
+            // the compile facade intentionally omits runtime storage bridges.
+            // Declaration selection still reads the reference surface.
+            var definition = linkedDefinitions ? LinkedSlotDefinition(owner) : ResolveSelectedType(owner);
             shape = new ReferenceTypeShape(definition.GetGenericArguments().Length, TypeKind(definition),
                 Edge(definition.BaseType), definition.GetInterfaces().Select(Edge).OfType<TypeNode.Fqn>().ToArray(),
                 NativeDeclaration: definition);

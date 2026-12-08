@@ -45,6 +45,7 @@ if polymorphic:
                    and locals_by_name.get(node["recv"]["args"][0]["name"]) == {"t": "fqn", "name": "System.String"}
                    for node in selected), f"spliced String {name} receiver lost its actual interface adapter"
         assert any(node.get("recv", {}).get("k") == "local"
-                   and locals_by_name.get(node["recv"]["name"]) == {"t": "fqn", "name": "dotkt$CharSequence"}
+                   and locals_by_name.get(node["recv"]["name"]) == {
+                       **node["memberRef"]["declaringType"], "assembly": node["memberRef"]["assembly"]}
                    for node in selected), f"spliced custom {name} receiver stopped retaining the interface value"
 print("CharSequence producer payload is consumed by actual cross-DLL inline splicing")

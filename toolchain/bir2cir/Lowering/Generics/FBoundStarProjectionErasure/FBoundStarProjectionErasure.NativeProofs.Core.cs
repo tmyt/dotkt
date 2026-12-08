@@ -34,6 +34,9 @@ static partial class FBoundStarProjectionErasure
                     is not (NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable)) continue;
                 var bounds = parameters[index].OfType<TypeNode.Fqn>()
                     .Where(bound => projectsBound?.Invoke(index, bound) != true)
+                    // Do not infer CLR constraints from a source bound whose
+                    // selected alias has no physical constraint in this view.
+                    .Where(bound => physicalDeclaration || !ErasesProjectedAliasConstraint(bound, references))
                     .SelectMany(bound => nativeAncestors
                         && OwnerConstrainedMethodLowering.HasConstructedDependency(bound, "type", index, frame, references)
                         ? NativeAncestors(bound) : (physicalDeclaration ? ExactPhysicalProof(bound) : ExactNative(bound))

@@ -58,10 +58,12 @@ static partial class BirTypeLowering
 
     internal enum PhysicalSlotRole { Value, Return, Owner, Delegate, GenericArgument }
 
-    static bool IsKotlinUnitToken(TypeNode type) =>
-        type is TypeNode.Fqn { Name: "kotlin.Unit", Args: null, Assembly: null } unit
-        && (unit.KotlinAssembly == null || DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(unit.KotlinAssembly)
+    static bool UsesCompilerVocabulary(TypeNode.Fqn type) => type.Assembly == null
+        && (type.KotlinAssembly == null || DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(type.KotlinAssembly)
             == DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
+
+    static bool IsKotlinUnitToken(TypeNode type) =>
+        type is TypeNode.Fqn { Name: "kotlin.Unit", Args: null } unit && UsesCompilerVocabulary(unit);
 
     internal static TypeNode LowerSlot(TypeNode type, PhysicalTypeContext context, PhysicalSlotRole role,
         bool force = false)
@@ -73,7 +75,7 @@ static partial class BirTypeLowering
         if (role == PhysicalSlotRole.Return && IsKotlinUnitToken(type))
             return VoidType;
         if (role == PhysicalSlotRole.Owner && type is TypeNode.Fqn { Args: null } owner
-            && PrimArrayElem.ContainsKey(owner.Name)) return owner;
+            && UsesCompilerVocabulary(owner) && PrimArrayElem.ContainsKey(owner.Name)) return owner;
         if (role == PhysicalSlotRole.Delegate && type is TypeNode.Fn function)
             return LowerFnDelegate(function, context, force);
         return LowerType(type, context, force, typeArg: role == PhysicalSlotRole.GenericArgument);
