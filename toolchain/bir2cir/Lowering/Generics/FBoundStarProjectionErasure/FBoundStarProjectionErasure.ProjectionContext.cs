@@ -570,6 +570,24 @@ static partial class FBoundStarProjectionErasure
             return arguments;
         }
 
+        internal TypeNode[] ReferencePrimaryArguments(TypeNode.Fqn owner)
+        {
+            if (owner.Args == null)
+                throw new InvalidOperationException("Managed-reference contract has no constructed owner arguments");
+            // The contract's parameter map is relative to the same primary CLR
+            // arguments used to construct the receiver, not to the carrier's
+            // generic head or any extra value witnesses on a projected sibling.
+            if (owner.Args.Any(ContainsExistentialProjection))
+            {
+                var plan = owner.DeclarationAssembly == null && Owners.TryGetValue(owner.Name, out var local)
+                    ? StorageFrame(local.Name)?.Constructor(local.OuterCount) : References.OwnerConstructorPlan(owner);
+                if (ProjectedConstructorArguments(SelectPhysicalClassApplication(owner), plan) is { } arguments)
+                    return arguments[..owner.Args.Length];
+                owner = InterfaceCarrierConstruction(owner) ?? owner;
+            }
+            return ((TypeNode.Fqn)Rewrite(owner, preserveConstructedHead: true)).Args;
+        }
+
         internal TypeNode.Fqn InterfaceCarrierConstruction(TypeNode.Fqn owner)
         {
             RequireSourceClock();

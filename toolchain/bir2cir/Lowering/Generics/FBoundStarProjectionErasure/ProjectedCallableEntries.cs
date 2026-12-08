@@ -64,7 +64,10 @@ sealed partial class ProjectedCallableEntries
         {
             if (file.Methods.HasValue) file.Methods = Declare(file.Methods.Value, null, bodies);
             foreach (var type in file.Types.OrEmpty())
-                if (type.Methods.HasValue) type.Methods = Declare(type.Methods.Value, type, bodies);
+                // The reference contract publishes one slot and its exact invoker.
+                // A split entry belongs to the implementing declaration, not this interface.
+                if (type.Methods.HasValue && type is not BirInterfaceDefinition { ManagedReferenceContract.HasValue: true })
+                    type.Methods = Declare(type.Methods.Value, type, bodies);
         }
         // Access stubs must describe the selected projected MethodDef exactly,
         // including its extra generic witnesses. Keep the target private.

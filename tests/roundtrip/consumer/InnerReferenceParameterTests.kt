@@ -34,6 +34,28 @@ class InnerReferenceParameterTests {
         }
         check(innerReferenceForward(outer, byref(first), replacement) === replacement)
         check(first === replacement)
+
+        val projected = ProjectedReferenceOwner<ProjectedReferenceItem<*>, ProjectedReferenceItem<*>>()
+        val projectedOuter = ProjectedReferenceOuter<ProjectedReferenceItem<*>>()
+        checkProjectedReferenceApplication(projected, projectedOuter, ProjectedReferenceItem<Int>(), ProjectedReferenceItem<String>())
+    }
+
+    private fun checkProjectedReferenceApplication(
+        owner: ProjectedReferenceOwner<ProjectedReferenceItem<*>, ProjectedReferenceItem<*>>,
+        outer: ProjectedReferenceOuter<ProjectedReferenceItem<*>>,
+        before: ProjectedReferenceItem<*>, after: ProjectedReferenceItem<*>,
+    ) {
+        var slot: ProjectedReferenceItem<*> = before
+        check(outer.Reader(byref(slot)).value === before)
+        check(owner.replace(byref(slot), byref(slot), after) && slot === after)
+        check(outer.Reader(byref(slot)).value === after)
+        val exact = ProjectedReferenceOwner<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
+        check(exact.Writer(byref(slot), byref(slot), before).observed === before && slot === before)
+        check(owner.Writer(byref(slot), byref(slot), after).observed === after && slot === after)
+        val inherited = InheritedReferenceDerived<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
+        check(inherited.replace(byref(slot), byref(slot), before) && slot === before)
+        check(inherited.Writer<ProjectedReferenceItem<*>>(byref(slot), byref(slot), after).observed === after && slot === after)
+        check(sameModuleInheritedReference())
     }
 
     @TestAttribute
@@ -79,6 +101,10 @@ class InnerReferenceParameterTests {
         var number = 7
         scalar.ScalarWriter(byref(number), 42)
         check(number == 42)
+        var stream: ProjectedReferenceItem<*> = ProjectedReferenceItem<Int>()
+        val next = ProjectedReferenceItem<String>()
+        scalar.replaceBoth<ProjectedReferenceItem<*>>(byref(number), byref(stream), 43, next)
+        check(number == 43 && stream === next)
         var text = ReferenceBox("concrete")
         check(scalar.Overloaded(byref(text), replacement).selection == 2)
         check(text === replacement)

@@ -1231,6 +1231,9 @@ static class ReferenceMetadataReader
         return plan;
     }
 
+    internal static bool IsProjectedConstructorEntry(MethodBase method) =>
+        MemberFacts(method)?.InvocationPlan is MemberInvocationPlan.Factory;
+
     internal static ProjectedConstructorPlan ReadConstructorPlan(MethodBase declaration, MethodBase factory,
         Func<TypeNode, TypeNode> physical, bool nativeNames)
     {

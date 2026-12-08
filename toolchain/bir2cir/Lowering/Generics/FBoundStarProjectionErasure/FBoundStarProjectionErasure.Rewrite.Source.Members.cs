@@ -103,13 +103,30 @@ static partial class FBoundStarProjectionErasure
                 ? state.AlignExistential((IBirExpression)node, physical, semantic)
                 : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, protectExactCast: true);
         }
+        BirGraphValue BindReference(SourceReferenceContract contract, TypeNode.Fqn application, string sourceId)
+        {
+            void RetainSelection(BirGraphValue replacement)
+            {
+                if (arity == 0) return;
+                var slotId = contract.Slot.DeclarationId.OrDefault()
+                    ?? throw new InvalidOperationException("Generic managed-reference call has no selected method slot");
+                // The invoker owns dispatch, but its generic argument frame
+                // is that of the exact contract slot it forwards to.
+                state.SelectedMethodArgumentSlots[replacement] = (sourceId, slotId);
+            }
+            return (BirGraphValue)BindReferenceContractSource((IBirExpression)node, contract,
+                state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor,
+                RetainSelection);
+        }
         if (start is { Needed: true } && FindDeclaringSourceOwner(start, sourceMember, accessor, count, arity,
             authored, call.Identity, context, state.Declarations) is { } selected)
         {
             var (declaring, row) = selected;
             if (row.ReferenceContract != null)
-                return (BirGraphValue)BindReferenceContractSource((IBirExpression)node, row.ReferenceContract,
-                    OwnerArguments(declaring.Name), property, sourceProperty, accessor);
+            {
+                var application = new TypeNode.Fqn(declaring.Name, OwnerArguments(declaring.Name)?.ToArray());
+                return BindReference(row.ReferenceContract, application, row.Declaration.DeclarationId.OrDefault());
+            }
             CloseResult(row.Declaration.Ret.OrDefault());
             call.BindOwner(declaring.ErasedName);
             call.Name = row.Slot.ExplicitClrName.OrDefault() ?? row.Slot.Name.OrDefault();
@@ -146,9 +163,8 @@ static partial class FBoundStarProjectionErasure
                     var slot = new BirFunctionDeclaration { Name = member.Name, Ret = BirGraphValue.CopyType(member.ReturnTypeNode),
                         Params = member.ParamTypeNodes.Select((type, index) => new BirParameter { Name = "p" + index, Type = BirGraphValue.CopyType(type) }).ToArray(),
                         DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId };
-                    return (BirGraphValue)BindReferenceContractSource((IBirExpression)node,
-                        new SourceReferenceContract(referenceOwner, slot, invoke), Array.Empty<TypeNode>(), property,
-                        sourceProperty, accessor, constructedOwner: referenceOwner);
+                    return BindReference(new SourceReferenceContract(referenceOwner, slot, invoke),
+                        application, member.SourceMethodDeclaration ?? call.Identity);
                 }
         if (refs.TryStarProjectionMember(owner, sourceMember, accessor, arity, authored, count, call.Identity,
             out var erasedOwner, out var erasedMethod, out var erasedSignature, out var declarationReturn, out var physicalReturn, out var selection))
