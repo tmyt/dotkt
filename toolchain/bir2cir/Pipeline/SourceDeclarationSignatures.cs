@@ -93,27 +93,32 @@ sealed record SourceDeclarationSignature(IReadOnlyList<TypeNode> Parameters, Typ
     internal SourceDeclarationSignature Rewrite(Func<TypeNode.Fqn, TypeNode.Fqn> classifier) =>
         new(Parameters.Select(type => RewriteType(type, classifier)).ToArray(), RewriteType(Return, classifier));
 
-    internal static TypeNode RewriteType(TypeNode type, Func<TypeNode.Fqn, TypeNode.Fqn> classifier) => type switch {
-        TypeNode.Fqn f => classifier(f with {
-            Args = f.Args?.Select(argument => RewriteType(argument, classifier)).ToArray(),
-            Classifier = f.Classifier is { } source ? source with { OwnerPath = source.OwnerPath.ToArray() } : null,
-        }),
-        TypeNode.Fn f => f with { Ret = RewriteType(f.Ret, classifier),
-            Params = f.Params.Select(parameter => RewriteType(parameter, classifier)).ToArray(),
-            Recv = f.Recv == null ? null : RewriteType(f.Recv, classifier),
-            Ctx = f.Ctx?.Select(context => RewriteType(context, classifier)).ToArray() },
-        TypeNode.Projection p => p with { Of = RewriteType(p.Of, classifier) },
-        TypeNode.Nullable n => n with { Of = RewriteType(n.Of, classifier) },
-        TypeNode.Oblivious o => o with { Of = RewriteType(o.Of, classifier) },
-        TypeNode.Array a => a with { Elem = RewriteType(a.Elem, classifier) },
-        TypeNode.ByRef b => b with { Of = RewriteType(b.Of, classifier) },
-        TypeNode.Ptr p => p with { Of = RewriteType(p.Of, classifier) },
-        TypeNode.FnPtr f => f with { Ret = RewriteType(f.Ret, classifier),
-            Params = f.Params.Select(parameter => RewriteType(parameter, classifier)).ToArray() },
-        TypeNode.Mod m => m with { M = RewriteType(m.M, classifier), Of = RewriteType(m.Of, classifier) },
-        TypeNode.Tv or TypeNode.Star => type,
-        _ => throw new InvalidOperationException("Unaccounted source signature type: " + type.GetType().Name),
-    };
+    internal static TypeNode RewriteType(TypeNode type, Func<TypeNode.Fqn, TypeNode.Fqn> classifier,
+        Func<TypeNode.Fqn, TypeNode.Fqn> construction = null)
+    {
+        TypeNode Rewrite(TypeNode current) => current switch {
+            TypeNode.Fqn f => construction?.Invoke(f) ?? classifier(f with {
+                Args = f.Args?.Select(Rewrite).ToArray(),
+                Classifier = f.Classifier is { } source ? source with { OwnerPath = source.OwnerPath.ToArray() } : null,
+            }),
+            TypeNode.Fn f => f with { Ret = Rewrite(f.Ret),
+                Params = f.Params.Select(Rewrite).ToArray(),
+                Recv = f.Recv == null ? null : Rewrite(f.Recv),
+                Ctx = f.Ctx?.Select(Rewrite).ToArray() },
+            TypeNode.Projection p => p with { Of = Rewrite(p.Of) },
+            TypeNode.Nullable n => n with { Of = Rewrite(n.Of) },
+            TypeNode.Oblivious o => o with { Of = Rewrite(o.Of) },
+            TypeNode.Array a => a with { Elem = Rewrite(a.Elem) },
+            TypeNode.ByRef b => b with { Of = Rewrite(b.Of) },
+            TypeNode.Ptr p => p with { Of = Rewrite(p.Of) },
+            TypeNode.FnPtr f => f with { Ret = Rewrite(f.Ret),
+                Params = f.Params.Select(Rewrite).ToArray() },
+            TypeNode.Mod m => m with { M = Rewrite(m.M), Of = Rewrite(m.Of) },
+            TypeNode.Tv or TypeNode.Star => current,
+            _ => throw new InvalidOperationException("Unaccounted source signature type: " + current.GetType().Name),
+        };
+        return Rewrite(type);
+    }
 
     internal bool SameContent(SourceDeclarationSignature other) =>
         SameTypes(Parameters, other.Parameters) && SameType(Return, other.Return);
