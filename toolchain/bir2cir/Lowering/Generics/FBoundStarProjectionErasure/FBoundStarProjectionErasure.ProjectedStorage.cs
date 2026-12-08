@@ -218,7 +218,7 @@ static partial class FBoundStarProjectionErasure
                 var factory = carrier.Methods.Value.Single(m =>
                     m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == factoryId);
                 RoundtripMetadata.StampProjectedConstructor(factory, plan.Entry);
-                if (plan.Outer != null && carriers.ProjectedInnerFactories.Contains(ProjectedInnerFactoryId(id)))
+                if (plan.Outer != null && carriers.ProjectedInnerFactories.ContainsKey(ProjectedInnerFactoryId(id)))
                     innerFactories.Add((plan,id,factory,prefix,exactParameters.Length));
                 if (referenceBuild) continue;
                 var constructed = Instance("method");
@@ -235,11 +235,14 @@ static partial class FBoundStarProjectionErasure
         // need their own bridge, independent of TypeDef traversal order.
         foreach (var (inner,id,factory,prefix,original) in innerFactories)
         {
-            var outerCarrier = declarations[inner.OuterCarrier].Single().type;
-            MaterializeProjectedInnerFactory(declarations[inner.Outer].Single().type, outerCarrier,
-                id, factory, inner, prefix, original, null, referenceBuild);
+            var entryId = ProjectedInnerFactoryId(id);
+            var slotOwner = carriers.ProjectedInnerFactories[entryId];
+            var slot = declarations[slotOwner.Name].Single().type.Methods.Value.Single(m =>
+                m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == entryId);
+            MaterializeProjectedInnerFactory(declarations[inner.Outer].Single().type, slot, slotOwner,
+                factory, inner, prefix, original, null, referenceBuild);
             if (implementations.TryGetValue(inner.Outer, out var outer))
-                MaterializeProjectedInnerFactory(outer, outerCarrier, id, factory, inner, prefix, original,
+                MaterializeProjectedInnerFactory(outer, slot, slotOwner, factory, inner, prefix, original,
                     storageOwners[inner.Outer], referenceBuild);
         }
         callables.Finish(documents, emittedTypes);

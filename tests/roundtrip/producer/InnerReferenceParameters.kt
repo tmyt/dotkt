@@ -82,6 +82,10 @@ class ProjectedReferenceOwner<T : MemoryStream, Other>
         first.value = replacement
         return second.value === replacement
     }
+    inner class Writer(first: ClrRef<T>, second: ClrRef<T>, replacement: T) {
+        init { first.value = replacement }
+        val observed = second.value
+    }
 }
 
 class ProjectedReferenceOuter<T : MemoryStream> {

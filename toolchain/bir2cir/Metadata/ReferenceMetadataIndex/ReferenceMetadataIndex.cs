@@ -453,12 +453,23 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         BareOwnerFqn(binding.DeclarationPhysicalOwner ?? binding.Owner) == BareOwnerFqn(owner)
             ? DeclarationSignatureIdentity.OwnerDependentSlots(rows) : null;
 
-    internal bool TryPhysicalInstanceFactory(string id, out (string Owner, string Name, int Arity, TypeNode[] Parameters, TypeNode Result) factory)
+    internal bool TryPhysicalInstanceFactory(TypeNode.Fqn semanticOwner, string id, out FBoundStarProjectionErasure.ProjectedInnerEntry factory)
     {
         factory = default;
-        if (!_declarationById.TryGetValue(id, out var binding) || binding.IsStatic || binding.ParamTypeNodes == null
-            || binding.ReturnTypeNode == null) return false;
-        factory = (binding.DeclarationPhysicalOwner ?? binding.Owner, binding.Name, binding.MethodArity, binding.ParamTypeNodes, binding.ReturnTypeNode);
+        foreach (var contract in SelectedReferenceContracts(semanticOwner))
+        {
+            if (contract.Declaration != id || !TryMembersByBirOwner(contract.Owner, out var members)) continue;
+            var member = members.SingleOrDefault(m => m.DeclarationId == id && !m.IsStatic);
+            if (member == null) continue;
+            var owner = contract.Owner with { Args = contract.Slots.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray() };
+            factory = new(owner, member.Name, member.MethodArity, member.ParamTypeNodes, member.ReturnTypeNode, contract.Invoke);
+            return true;
+        }
+        if (!TryReferenceExistentialCarrier(semanticOwner, out var carrier)
+            || !TryMembersByBirOwner(carrier, out var slots)) return false;
+        var binding = slots.SingleOrDefault(m => m.DeclarationId == id && !m.IsStatic);
+        if (binding?.ParamTypeNodes == null || binding.ReturnTypeNode == null) return false;
+        factory = new(carrier, binding.Name, binding.MethodArity, binding.ParamTypeNodes, binding.ReturnTypeNode);
         return true;
     }
 

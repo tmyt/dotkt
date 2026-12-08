@@ -49,6 +49,9 @@ class InnerReferenceParameterTests {
         check(outer.Reader(byref(slot)).value === before)
         check(owner.replace(byref(slot), byref(slot), after) && slot === after)
         check(outer.Reader(byref(slot)).value === after)
+        val exact = ProjectedReferenceOwner<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
+        check(exact.Writer(byref(slot), byref(slot), before).observed === before && slot === before)
+        check(owner.Writer(byref(slot), byref(slot), after).observed === after && slot === after)
     }
 
     @TestAttribute
