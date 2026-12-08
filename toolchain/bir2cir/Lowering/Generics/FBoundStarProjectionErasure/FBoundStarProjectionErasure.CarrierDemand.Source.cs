@@ -21,6 +21,7 @@ static partial class FBoundStarProjectionErasure
         internal IReadOnlyDictionary<string, Owner> Owners => owners;
         internal IReadOnlySet<string> ReservedNames => usedNames;
         internal IReadOnlyDictionary<string, (TypeNode.Fqn spec, bool isInterface)[]> BaseContracts { get; }
+        internal IReadOnlyDictionary<CurrentDeclarationBindings.DeclarationBinding, (int Index, TypeNode.Fqn Bound)[]> ReferenceBounds { get; }
 
         internal CarrierDemandPlan(CurrentDeclarationPreparation preparation, NativeProofPlan nativeProofs,
             ReferenceMetadataIndex refs, GenericRepresentationPolicy values)
@@ -36,6 +37,7 @@ static partial class FBoundStarProjectionErasure
             var ordinary = OrdinarySourceParameters(preparation, refs);
             foreach (var root in preparation.Bindings.SourceRoots) MarkSource(root.Source);
             MarkNeededClosure(owners, BaseContracts);
+            ReferenceBounds = ReferenceStorageBounds(owners, preparation.SourceSupertypes, refs);
 
             void MarkSource(BirGraphValue node)
             {

@@ -13,7 +13,6 @@ static partial class FBoundStarProjectionErasure
     {
         internal sealed record ConstructorEdge(string Id, TypeNode.Fqn Application);
         readonly Dictionary<DeclarationBinding, List<ConstructorEdge>> forwardedConstructors = new();
-        readonly Dictionary<DeclarationBinding, HashSet<int>> referenceOwnerSlots = new();
         readonly Dictionary<BirFunctionDeclaration, (int Arity, HashSet<int> Positions)> refLikeOverrideRows = new(ReferenceEqualityComparer.Instance);
 
         // Admission of a stack-only argument is a property of the selected CLR
@@ -36,8 +35,6 @@ static partial class FBoundStarProjectionErasure
         }
         internal IEnumerable<ConstructorEdge> ForwardedConstructors(DeclarationBinding owner) =>
             owner != null && forwardedConstructors.TryGetValue(owner, out var uses) ? uses : [];
-        internal IEnumerable<int> ReferenceOwnerSlots(DeclarationBinding owner) =>
-            owner != null && referenceOwnerSlots.TryGetValue(owner, out var slots) ? slots : [];
 
         internal NativeProofPlan(CurrentDeclarationBindings declarations, ReferenceMetadataIndex references,
             GenericRepresentationPolicy values)
@@ -66,10 +63,6 @@ static partial class FBoundStarProjectionErasure
                     IBirTypeDeclaration type => type.Methods.OrEmpty(),
                     BirFileDeclaration file => file.Methods.OrEmpty(), _ => Array.Empty<BirFunctionDeclaration>(),
                 };
-                if (declaration.Source is IBirTypeDeclaration
-                    && SourceReferenceOwnerSlots(declaredMethods.Where(m => !m.Static.OrDefault())
-                        .SelectMany(m => m.Params.OrEmpty())) is { Count: > 0 } locations)
-                    referenceOwnerSlots.Add(declaration, locations);
                 foreach (var method in declaredMethods)
                 {
                     var binding = declarations.GetSource(method);

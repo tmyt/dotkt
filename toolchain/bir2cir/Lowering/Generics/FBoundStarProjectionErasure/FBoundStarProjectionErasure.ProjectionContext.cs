@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DeclarationBinding = CurrentDeclarationBindings.DeclarationBinding;
 
 static partial class FBoundStarProjectionErasure
 {
@@ -14,6 +15,7 @@ static partial class FBoundStarProjectionErasure
     {
         readonly Func<string, ProjectionDeclaration> declaration;
         readonly CurrentPhysicalTypeView currentPhysical;
+        readonly IReadOnlyDictionary<DeclarationBinding, (int Index, TypeNode.Fqn Bound)[]> referenceBounds;
         readonly Dictionary<(string Owner, string Assembly, bool NativeNames), BirTypeParameter[]> referencedWitnessParameters = new();
         readonly Dictionary<string, BirTypeParameter[]> referencedMethodWitnessParameters = new(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SupertypeGraph.Def> synthesizedHierarchy;
@@ -27,12 +29,14 @@ static partial class FBoundStarProjectionErasure
         CarrierProjectionContext(CurrentDeclarationPreparation preparation, IReadOnlyDictionary<string, Owner> owners,
             ReferenceMetadataIndex references, GenericRepresentationPolicy values, NativeProofPlan nativeProofs,
             IReadOnlyDictionary<string, string> aliases, Func<string, ProjectionDeclaration> declaration,
-            CurrentPhysicalTypeView currentPhysical = null)
+            CurrentPhysicalTypeView currentPhysical = null,
+            IReadOnlyDictionary<DeclarationBinding, (int Index, TypeNode.Fqn Bound)[]> referenceBounds = null)
         {
             Preparation = preparation; Owners = owners; References = references;
             Values = values; NativeProofs = nativeProofs; LocalClrAliases = aliases;
             this.declaration = declaration;
             this.currentPhysical = currentPhysical;
+            this.referenceBounds = referenceBounds;
         }
 
         internal static CarrierProjectionContext ForSource(CarrierDemandPlan demand, ReferenceMetadataIndex references,
@@ -46,7 +50,7 @@ static partial class FBoundStarProjectionErasure
                 return aliases != null && aliases.TryRetiredLogicalHeader(name, out var retired) ? ReadSource(retired) : null;
             }
             return new(preparation, demand.Owners, references, demand.Values, demand.NativeProofs,
-                preparation.LocalClrAliases, Read);
+                preparation.LocalClrAliases, Read, referenceBounds: demand.ReferenceBounds);
         }
 
 
@@ -61,7 +65,8 @@ static partial class FBoundStarProjectionErasure
                         current.Definitions[owner.Name].TypeParams.OrEmpty().Length, true)) { ErasedName = owner.ErasedName }
                     : new Owner { Name = owner.Name, ErasedName = owner.ErasedName, Needed = true }, StringComparer.Ordinal);
             return new(realization.Preparation, owners, realization.References, realization.Values,
-                realization.NativeProofs, current.LocalClrAliases, CurrentSourceDeclarations(realization, current, aliases), current);
+                realization.NativeProofs, current.LocalClrAliases, CurrentSourceDeclarations(realization, current, aliases), current,
+                realization.Demand.ReferenceBounds);
         }
 
         // Collection helper signatures project referenced values, not local
@@ -454,17 +459,10 @@ static partial class FBoundStarProjectionErasure
             var required = new List<FixedPrimaryConstraint>();
             var nativeArguments = new HashSet<int>();
             if (owner.DeclarationAssembly == null
-                && Preparation.Bindings.SourceDefinitions.TryGetValue(owner.Name, out var declaration))
-            {
-                // An owner variable embedded in a managed-reference parameter
-                // represents one addressable CLR type. Its reference-contract
-                // application uses that primary variable, so keep its bounds
-                // on that variable instead of moving them to value witnesses.
-                var parameters = ConstraintParameters(owner.Name);
-                foreach (var index in NativeProofs.ReferenceOwnerSlots(declaration))
-                    foreach (var bound in parameters[index].Constraints.OrEmpty().OfType<TypeNode.Fqn>())
-                        required.Add(new(index, bound, owner.Name));
-            }
+                && Preparation.Bindings.SourceDefinitions.TryGetValue(owner.Name, out var declaration)
+                && referenceBounds?.TryGetValue(declaration, out var byRef) == true)
+                foreach (var (index, bound) in byRef)
+                    required.Add(new(index, bound, owner.Name));
             foreach (var (parent, isInterface) in parents)
             {
                 if (parent?.Args == null || isInterface && (parent.DeclarationAssembly == null

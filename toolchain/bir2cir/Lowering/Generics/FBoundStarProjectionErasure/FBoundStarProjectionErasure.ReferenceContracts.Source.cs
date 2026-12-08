@@ -2,6 +2,7 @@ using System.Text;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DeclarationBinding = CurrentDeclarationBindings.DeclarationBinding;
 
 static partial class FBoundStarProjectionErasure
 {
@@ -10,7 +11,7 @@ static partial class FBoundStarProjectionErasure
     {
         var dependencies = SourceReferenceOwnerSlots(originals);
         if (dependencies.Count == 0) return null;
-        var ownerParameters = context.Definition(owner).TypeParams.OrEmpty();
+        var ownerParameters = TypeParameterFrame.Declarations(context.Definition(owner)).ToArray();
         var indices = dependencies.OrderBy(index => index).ToArray();
         if (indices.Any(index => index < 0 || index >= ownerParameters.Length))
             throw new InvalidOperationException("Managed-reference contract has no exact owner parameter frame");
@@ -18,8 +19,9 @@ static partial class FBoundStarProjectionErasure
         var parameters = indices.Select(index => {
             var parameter = (BirTypeParameter)ownerParameters[index].DeepClone();
             if (parameter.Constraints.HasValue)
-                parameter.Constraints = parameter.Constraints.Value.SelectMany(bound => ReferenceBoundsSource(bound,
-                    ownerParameters, dependencies, context)).Distinct().Select(BirGraphValue.CopyType).ToArray();
+                parameter.Constraints = ReferenceBoundsSource(index, ownerParameters, dependencies,
+                    context.Preparation.SourceSupertypes, context.References)
+                    .Select(row => row.Bound).Distinct().Select(BirGraphValue.CopyType).ToArray();
             parameter.RewriteOwnTypeFieldsInPlace((_, _, type) => ReindexSourceReferenceVariables(type, mapping));
             parameter.Variance = default;
             return parameter;
@@ -54,8 +56,11 @@ static partial class FBoundStarProjectionErasure
         return new(implemented, slot, "$ref$invoke") { SlotBinding = context.Bindings.GetCapturedSource(slot) };
     }
 
-    static IEnumerable<TypeNode> ReferenceBoundsSource(TypeNode bound, BirTypeParameter[] parameters,
-        IReadOnlySet<int> retained, CarrierRealizationContext context)
+    // A constraint on the contract's B may be proved by A in the constructing
+    // owner (B : A). Retain the row that proves it, in its original owner frame.
+    static IEnumerable<(int OwnerSlot, TypeNode Bound)> ReferenceBoundsSource(int index, BirTypeParameter[] parameters,
+        IReadOnlySet<int> retained, IReadOnlyDictionary<string, SupertypeGraph.Def> supertypes,
+        ReferenceMetadataIndex references)
     {
         var visited = new HashSet<int>();
         bool Fits(TypeNode type)
@@ -64,24 +69,66 @@ static partial class FBoundStarProjectionErasure
             VisitSourceReferenceVariables(type, variables);
             return variables.IsSubsetOf(retained);
         }
-        IEnumerable<TypeNode> Visit(TypeNode current)
+        IEnumerable<(int OwnerSlot, TypeNode Bound)> Visit(int origin, TypeNode current)
         {
             if (StripSourceNullability(current) is TypeNode.Tv { Scope: "type" } variable && !retained.Contains(variable.I))
             {
                 if (!visited.Add(variable.I)) yield break;
                 foreach (var next in parameters[variable.I].Constraints.OrEmpty())
-                    foreach (var result in Visit(next)) yield return result;
+                    foreach (var result in Visit(variable.I, next)) yield return result;
             }
             else if (current != null)
             {
-                if (Fits(current)) yield return current;
+                if (Fits(current)) yield return (origin, current);
                 else if (StripSourceNullability(current) is TypeNode.Fqn nominal)
                     foreach (var (ancestor, _) in SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = nominal },
-                        context.Preparation.SourceSupertypes, context.References))
-                        if (Fits(ancestor)) yield return ancestor;
+                        supertypes, references))
+                        if (Fits(ancestor)) yield return (origin, ancestor);
             }
         }
-        return Visit(bound);
+        return parameters[index].Constraints.OrEmpty().SelectMany(bound => Visit(index, bound));
+    }
+
+    static IReadOnlyDictionary<DeclarationBinding, (int Index, TypeNode.Fqn Bound)[]> ReferenceStorageBounds(
+        IReadOnlyDictionary<string, Owner> owners, IReadOnlyDictionary<string, SupertypeGraph.Def> supertypes,
+        ReferenceMetadataIndex references)
+    {
+        var rows = new Dictionary<DeclarationBinding, HashSet<(int, TypeNode.Fqn)>>();
+        foreach (var owner in owners.Values.Where(owner => owner.Needed))
+        {
+            var definition = (IBirTypeDeclaration)owner.DefinitionBinding.Source;
+            foreach (var method in definition.Methods.OrEmpty())
+                if (!method.Static.OrDefault()) Record(owner, method.Params.OrEmpty());
+            if (owner.Inner && owner.SemanticOwner != null && owners.TryGetValue(owner.SemanticOwner, out var outer)
+                && outer.Needed && definition is BirClassDefinition inner && !inner.Abstract.OrDefault())
+                foreach (var constructor in inner.Ctors.OrEmpty())
+                {
+                    // The factory's ref contract belongs to the outer. Its own
+                    // method formals cannot be part of the owner's parameters.
+                    // The selected inner constructor uses the identical
+                    // captured pointee constraints on the corresponding prefix.
+                    var parameters = constructor.Params.OrEmpty().Skip(1);
+                    Record(outer, parameters, owner.OuterCount);
+                    Record(owner, parameters, owner.OuterCount);
+                }
+        }
+        return rows.ToDictionary(row => row.Key, row => row.Value.ToArray());
+
+        void Record(Owner owner, IEnumerable<BirParameter> parameters, int captured = int.MaxValue)
+        {
+            var slots = SourceReferenceOwnerSlots(parameters);
+            slots.RemoveWhere(i => i >= captured);
+            if (slots.Count == 0) return;
+            var binding = owner.DefinitionBinding;
+            var formals = TypeParameterFrame.Declarations((IBirTypeDeclaration)binding.Source).ToArray();
+            foreach (var index in slots)
+                foreach (var (origin, type) in ReferenceBoundsSource(index, formals, slots, supertypes, references))
+                    if (type is TypeNode.Fqn bound)
+                    {
+                        if (!rows.TryGetValue(binding, out var required)) rows.Add(binding, required = new());
+                        required.Add((origin, bound));
+                    }
+        }
     }
 
     static BirFunctionDeclaration ReferenceInvokerSource(string name, int arity, BirFunctionDeclaration slot)
