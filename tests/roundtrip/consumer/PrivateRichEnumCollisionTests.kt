@@ -4,7 +4,13 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import kotlin.enums.enumEntries
 
-enum class RichLocalState(val code: Int) { CURRENT(101), LATER(103) }
+enum class RichLocalState(val code: Int) {
+    CURRENT(101), LATER(103);
+
+    companion object {
+        fun valueOf(code: Int): Int = code + 1
+    }
+}
 enum class BasicLocalState { YES, NO }
 
 private fun enumValues(value: Int): Int = value
@@ -25,6 +31,11 @@ class PrivateRichEnumCollisionTests {
         assertEquals(listOf(RichLocalState.CURRENT, RichLocalState.LATER), enumValues<RichLocalState>().toList())
         assertEquals(RichLocalState.LATER, enumValueOf<RichLocalState>("LATER"))
         assertEquals(RichLocalState.CURRENT, RichLocalState.valueOf("CURRENT"))
+        assertEquals(42, RichLocalState.Companion.valueOf(41))
+        val localValues: () -> Array<RichLocalState> = RichLocalState::values
+        val localParse: (String) -> RichLocalState = RichLocalState::valueOf
+        assertEquals(RichLocalState.LATER, localValues()[1])
+        assertEquals(RichLocalState.CURRENT, localParse("CURRENT"))
         assertEquals(103, RichLocalState.LATER.code)
         assertEquals(listOf(RichLocalState.CURRENT, RichLocalState.LATER), RichLocalState.entries.toList())
         assertEquals(listOf(BasicLocalState.YES, BasicLocalState.NO), enumValues<BasicLocalState>().toList())
@@ -34,6 +45,9 @@ class PrivateRichEnumCollisionTests {
 
         val selected = kotlin.enumValueOf<SelectedState>("SECOND")
         assertEquals(SelectedState.SECOND, selected)
+        assertEquals(SelectedState.FIRST, SelectedState.valueOf("FIRST"))
+        val importedParse: (String) -> SelectedState = SelectedState::valueOf
+        assertEquals(SelectedState.FIRST, importedParse("FIRST"))
         assertEquals(24, selected.code)
         assertEquals(1, selected.ordinal)
         assertEquals("SECOND", selected.name)

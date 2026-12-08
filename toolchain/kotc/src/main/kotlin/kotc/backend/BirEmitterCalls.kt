@@ -828,9 +828,8 @@ private fun BirEmitter.projectedMemberExtensionPropertyAccess(call: IrCall):
 internal fun BirEmitter.call(call: IrCall): BirExpression {
 	localDelegates[call.symbol.owner]?.let { return localDelegateAccess(call, it) }
 	var rendered = callWithoutDeclarationIdentity(call)
-	// A dedicated semantic lowering may deliberately materialize a different physical declaration while retaining
-	// the source spelling (rich-enum `values()` is the canonical example). Such a lowering explicitly consumes the
-	// frontend selection; do not attach that source declaration's identity to the replacement MethodDef.
+	// A dedicated semantic lowering may consume a frontend declaration while retaining the source spelling.
+	// Do not attach that declaration's identity to the replacement operation.
 	when (val node = rendered) {
 		is BirCallStatic -> if (node.dotktFrontendDeclarationConsumed == true)
 			return node.copy(dotktFrontendDeclarationConsumed = null)
@@ -852,10 +851,6 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	// annotation is the exact selected MethodDef and there need not be an overridden-symbol edge to resolve. Prefer
 	// that carried identity; resolve an ordinary fake override only when the view itself has no physical identity.
 	val selectedTarget = call.symbol.owner
-	// Enum-class API declarations synthesized by FIR are consumed inside callWithoutDeclarationIdentity. Their
-	// physical methods are authored later by bir2cir rather than emitted from these IrFunctions, so there is no
-	// frontend declaration identity to carry into physical allocation. In particular, rich-enum `values()` keeps
-	// the same surface spelling after lowering; comparing only the rendered method name cannot detect consumption.
 	val selectedId = declarationIdForPhysicalAllocation(selectedTarget)
 	val identityTarget = if (selectedTarget.isFakeOverride && selectedId == null)
 		selectedTarget.resolveFakeOverride() else selectedTarget
@@ -966,6 +961,18 @@ private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {
 	val visibility = visOf(property)
 	return if (visibility == "private" || visibility == "protected" || visibility == "internal")
 		visibility else null
+}
+
+internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, arguments: () -> List<BirExpression>): BirExpression? {
+	val owner = declaration.parent as? IrClass ?: return null
+	if (owner.kind != ClassKind.ENUM_CLASS || declaration.origin != IrDeclarationOrigin.ENUM_CLASS_SPECIAL_MEMBER &&
+		!kotc.frontend.SelectedCallDeclarations.isLibraryEnumOperation(declaration)) return null
+	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
+	return when (declaration.name.asString()) {
+		"values" -> BirEnumValues(birType(owner.defaultType))
+		"valueOf" -> BirEnumParse(type = birType(owner.defaultType), arg = arguments().single())
+		else -> null
+	}
 }
 
 private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpression {
@@ -1405,31 +1412,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 
 	// Enum entries already uses the selected static-property accessor path above. Ordinary same-named
 	// functions and properties must retain their declarations, regardless of their result's type arguments.
-	val enumDeclarationOwner = (callee.parent as? IrClass)
-		?: (callee.correspondingPropertySymbol?.owner?.parent as? IrClass)
-	val enumApiOwner = enumDeclarationOwner?.let { owner ->
-		when {
-			owner.kind == ClassKind.ENUM_CLASS -> owner
-			owner.isCompanion -> (owner.parent as? IrClass)?.takeIf { it.kind == ClassKind.ENUM_CLASS }
-			else -> null
-		}
-	}
-	enumApiOwner?.let { ec ->
-		val enumTypeNode = birType(ec.defaultType)
-		val enumType = enumTypeNode
-		// Rich enum -> the synthesized static values()/valueOf() methods on the class.
-		if (ec.origin.toString() == "DEFINED" && isRichEnum(ec)) {
-			if (name == "values")
-				return kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(enumType), method = "values", args = listOf(), dotktFrontendDeclarationConsumed = true)
-			if (name == "valueOf") return kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(enumType), method = "valueOf", sig = listOf(TypeNode.Fqn("kotlin.String")), args = listOf(expr(regularArgs(call).first())), dotktFrontendDeclarationConsumed = true)
-		}
-		// Basic enum -> the semantic enumValues/enumParse node carrying the enum's FAITHFUL FQN identity (a
-		// structured Type, never the banned `@Name` type-token). bir2cir/ilemit resolve it to the local enum type,
-		// exactly as the reified `enumValues<T>()` path does (EnumIntrinsicLowering re-emits the same node shape).
-		if (name == "values")
-			return BirEnumValues(enumTypeNode)
-		if (name == "valueOf") return kotc.bir.BirEnumParse(type = enumType, arg = expr(regularArgs(call).first()))
-	}
+	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return it }
 	// The top-level reified enum intrinsics `enumValues<T>()` / `enumValueOf<T>(name)` / `enumEntries<T>()`
 	// / `enumEntriesIntrinsic<T>()` are NOT recognized here: kotc emits the FAITHFUL top-level call
 	// `callStatic owner:null method:<the callee's bare name> typeArgs:[T] args:[…]` (the plain Kotlin fact) via the

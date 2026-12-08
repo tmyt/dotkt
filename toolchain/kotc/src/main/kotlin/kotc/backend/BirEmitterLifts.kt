@@ -799,7 +799,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
 			val ownerType = selectedOwner?.let(::birType)
 				?: importedTypeHead(ownerClass) ?: TypeNode.Fqn(clrOwner)
-			val callE = BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
+			val callE = enumApiInvocation(physicalIdentityDeclaration) { arguments }
+				?: BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
 				nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,
 				args = arguments, anySlot = anySlot, declarationId = memberDeclarationIdentity)
@@ -841,7 +842,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val arguments = valueParams.map { BirLocal(it.name.asString()) }
 				val liftedRefTa = functionReferenceTypeArgs(node, fn)
 					?: error("validated top-level function reference lost its type arguments in its lifted method frame")
-				val call = BirCallStatic(owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
+				val call = enumApiInvocation(physicalIdentityDeclaration) { arguments }
+					?: BirCallStatic(owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
 					typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret,
 					calleeOwner = calleeOwnerType(fn), companionReceiver = companionReceiver, declarationId = declarationIdentity)
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
