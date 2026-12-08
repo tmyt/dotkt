@@ -183,7 +183,7 @@ static partial class CapturedGenericInvocation
             new TypeNode.Array(runtimeType), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(runtimeType), new TypeNode.Array(any), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
             new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")) };
-        if (!refs.TryResolveStaticMemberSignature(RuntimeOwner, name, 0, true, lookup, null, out _, out var helper, out var declaring))
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner), name, 0, true, lookup, out var helper, out var declaring))
             throw new InvalidOperationException($"Projected invocation has no runtime binding for '{name}'");
         var target = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, helper, "method", declaring, null));
         var invoke = new BirNativeStatic {

@@ -20,15 +20,18 @@ static partial class FBoundStarProjectionErasure
         if (method.TypeParams.OrEmpty().Length > 0)
             slot.TypeParams = EraseOwnerTypeParamConstraintsSource(method, semanticOwner, context);
         if (replacement == null && method.ExplicitClrName.HasValue) slot.ExplicitClrName = method.ExplicitClrName;
-        if (method.DeclarationId.OrDefault() is string identity)
+        var sourceIdentity = method.DeclarationId.OrDefault();
+        if (sourceIdentity != null)
         {
-            slot.DeclarationId = ExistentialSlotIdentity(identity, semanticOwner);
+            slot.DeclarationId = ExistentialSlotIdentity(sourceIdentity, semanticOwner);
             slot.DeclarationSourceName = method.DeclarationSourceName.HasValue
                 ? method.DeclarationSourceName : SourceSemanticMemberName(method);
         }
         else if (RoundtripMetadata.SelectedOverrideIds(method) is { Length: > 0 } selected)
-            RoundtripMetadata.PublishPhysicalMethodDefinition(slot, ExistentialSlotIdentity(
-                DeclarationIdentityBinding.InheritedProjectionId(semanticOwner, selected), semanticOwner));
+        {
+            sourceIdentity = DeclarationIdentityBinding.InheritedProjectionId(semanticOwner, selected);
+            RoundtripMetadata.PublishPhysicalMethodDefinition(slot, ExistentialSlotIdentity(sourceIdentity, semanticOwner));
+        }
         if (KotlinPropertyAccessors.TryIdentity(method, out var property, out var accessor))
         {
             var association = method.PropertyAssociation.OrDefault()
@@ -36,11 +39,11 @@ static partial class FBoundStarProjectionErasure
             slot.PropertyName = property; slot.PropertyAccessor = accessor; slot.PropertyAssociation = association;
             slot.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts { Name = property, Kind = accessor, Association = association };
         }
-        else if (replacement != null || method.DeclarationId.HasValue)
+        else if (replacement != null || sourceIdentity != null)
         {
             slot.ExistentialSourceMember = SourceSemanticMemberName(method);
             RoundtripMetadata.AddSourceMethodIdentity(slot, method.DeclarationSourceName.OrDefault() ?? SourceSemanticMemberName(method)
-                ?? throw new InvalidOperationException("existential interface slot has no source method name"), method.DeclarationId.OrDefault());
+                ?? throw new InvalidOperationException("existential interface slot has no source method name"), sourceIdentity);
         }
         if (method.Mods.HasValue) slot.Mods = (BirModifiers)method.Mods.Value.DeepClone();
         CopyResultFactsSource(method, slot, context);

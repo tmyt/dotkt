@@ -107,8 +107,8 @@ static partial class ForeignStarProjectionBinding
         var helper = new BirCallStatic { Owner = new TypeNode.Fqn("System.Linq.Enumerable"), Method = "Count",
             ProjectedHelperReceiver = 0, TypeArgs = new TypeNode[] { String }, Sig = declarationSignature,
             Ret = Int, Args = new IBirExpression[] { helperReceiver } };
-        Need(refs.TryResolveStaticMemberSignature("System.Linq.Enumerable", "Count", 1, true,
-            declarationSignature, null, out _, out var selected, out _), "shipped static Count declaration was not selectable");
+        Need(refs.TryResolveStaticMemberSignature(new TypeNode.Fqn("System.Linq.Enumerable"), "Count", 1, true,
+            declarationSignature, out var selected, out _), "shipped static Count declaration was not selectable");
         var rewritten = RewriteSourceStaticHelper(helper, refs);
         Need(rewritten is BirCast { E.Value: BirCallStatic invocation } && invocation.Method.Value == "starProjectionInvokeStaticHelper"
             && invocation.Args.Value[0] is BirMethodDefinition definition && definition.MemberRef.Value.Equals(

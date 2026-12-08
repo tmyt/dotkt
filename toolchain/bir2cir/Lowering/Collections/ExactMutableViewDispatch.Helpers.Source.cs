@@ -39,6 +39,9 @@ static partial class ExactMutableViewDispatch
         var hasIndex = operation is "clrProjectedListSet" or "clrProjectedListRemoveAt" or "clrProjectedListAddAt";
         var hasElement = operation is "clrProjectedListSet" or "clrProjectedListAdd" or "clrProjectedListAddAt";
         if (!(hasIndex || hasElement) || arguments.Length != 2 + (hasIndex ? 1 : 0) + (hasElement ? 1 : 0)) return false;
+        // A direct CLR call publishes array operands; the Kotlin collection
+        // helper does not. Only specialize when that distinction cannot be observed.
+        if (hasElement && TypedPhysicalValueCoercion.MayHoldArray(view.Args[0], refs)) return false;
         var indexType = new TypeNode.Fqn("System.Int32");
         var nativeName = operation switch {
             "clrProjectedListSet" => "set_Item", "clrProjectedListRemoveAt" => "RemoveAt",
@@ -56,10 +59,19 @@ static partial class ExactMutableViewDispatch
         if (needsQuery && !refs.TryForeignStarMethod(view, queryName, null, 0,
             hasIndex ? new[] { indexType } : Array.Empty<TypeNode>(),
             out queryOwner, out _, out _, out query)) return false;
+        // This optimization uses the established fallback's result, not another helper overload.
+        // Before the operand is linked, its declaration ID still identifies the source MethodDef.
+        var helperReturn = call.MemberRef.OrDefault()?.ReturnType.OrDefault();
+        if (helperReturn == null)
+        {
+            var helper = refs.SelectedReferenceMethod(call.DeclarationId.OrDefault());
+            if (helper == null) return false;
+            helperReturn = refs.LinkMethodSignature(refs.PhysicalTwinOf(helper) ?? helper, required: true).Return;
+        }
         var helperArguments = call.TypeArgs.Value;
         TypeNode HelperSlot(TypeNode type) => type switch {
             TypeNode.Tv { Scope: "method" } variable => helperArguments[variable.I],
-            TypeNode.Fqn { Args: { } nested } named => new TypeNode.Fqn(named.Name, nested.Select(HelperSlot).ToArray()),
+            TypeNode.Fqn { Args: { } nested } named => named with { Args = nested.Select(HelperSlot).ToArray() },
             TypeNode.Nullable n => new TypeNode.Nullable(HelperSlot(n.Of)),
             TypeNode.Oblivious o => new TypeNode.Oblivious(HelperSlot(o.Of)),
             TypeNode.Array a => new TypeNode.Array(HelperSlot(a.Elem), a.Rank, a.SzArray),
@@ -87,9 +99,7 @@ static partial class ExactMutableViewDispatch
             "clrProjectedListRemoveAt" => new TypeNode.Fqn("DotKt.Runtime.CompilerServices.KotlinMutableListRemoveAtSlot"),
             _ => null,
         };
-        if (!refs.TryResolveStaticMemberSignature("kotlin.collections.ClrCollectionDefaultsKt", operation,
-            helperArguments.Length, true, call.Sig.Value, null, out _, out var helperDeclaration, out _)) return false;
-        var helperResult = HelperSlot(ClrMemberResolution.DeclaredMethodReturn(null, refs, helperDeclaration));
+        var helperResult = HelperSlot(SignatureValueTypes.Of(helperReturn));
         var resultType = helperResult is TypeNode.Fqn { Name: "void" or "System.Void" }
             ? helperResult : call.Ret.OrDefault() ?? helperResult;
         var dispatch = Wrap(captured[0], view, 6, resultType,

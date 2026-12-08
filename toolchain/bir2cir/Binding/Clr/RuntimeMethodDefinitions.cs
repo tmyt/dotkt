@@ -69,8 +69,8 @@ static class RuntimeMethodDefinitions
     static MemberRefNode HandleConversion(ReferenceMetadataIndex refs, string declaring, string method, string handle)
     {
         TypeNode[] parameters = [new TypeNode.Fqn(handle), new TypeNode.Fqn("System.RuntimeTypeHandle")];
-        if (!refs.TryResolveStaticMemberSignature(declaring, method,
-                0, true, parameters, null, out _, out var fromHandle, out var owner))
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(declaring), method,
+                0, true, parameters, out var fromHandle, out var owner))
             throw new InvalidOperationException($"bir2cir: missing {declaring}.{method}({handle}, System.RuntimeTypeHandle)");
         return ClrMemberReferences.MemberRefOf(refs, null, fromHandle, MemberRefNode.Kinds.Method, owner, null);
     }

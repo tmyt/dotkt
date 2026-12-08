@@ -24,9 +24,15 @@ static partial class CollectionHelperBinding
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
             bool rebindOverride = false;
             var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation);
+            var selectedPublicSlot = operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault());
             var selectedDeclarationId = operation.DeclarationId.OrDefault()
-                ?? operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault())
-                    ?.DeclarationId.OrDefault();
+                ?? selectedPublicSlot?.DeclarationId.OrDefault();
+            // An inherited call can have no distinct declaration on the
+            // receiver. Its selected public edge owns the aliased ABI, not
+            // a method chosen by spelling on the receiver's physical type.
+            var selectedAliasedSlot = !operation.DeclarationId.HasValue
+                && selectedPublicSlot?.Owner.OrDefault() is TypeNode.Fqn declaring && aliases.ContainsKey(declaring.Name)
+                ? selectedPublicSlot : null;
             bool PreserveAuthored() => rebindOverride && erasedQuery == null
                 && MemberCallSubstitution.IsSelectedAuthoredDeclaration(
                 selectedDeclarationId, operation.TypeArgs.OrEmpty().Length,
@@ -38,7 +44,7 @@ static partial class CollectionHelperBinding
             if (aliasedOwner && !interfaceOwner && erasedQuery == null
                 && references?.SelectsAliasHelperBody(selectedDeclarationId, owner.Name) == true) return operation;
             if (!operation.Super.OrDefault() && !interfaceOwner
-                && (erasedQuery
+                && (erasedQuery ?? selectedAliasedSlot
                     ?? operation.Overrides.OrEmpty().FirstOrDefault(marker =>
                         !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
                         && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))) is { } selected)

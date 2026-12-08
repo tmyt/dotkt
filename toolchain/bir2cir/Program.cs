@@ -1063,15 +1063,16 @@ sealed class Pipeline
             // Finish exact referenced selection while Kotlin descriptors still
             // distinguish declarations with the same physical erasure. Hidden
             // witnesses complete the already selected declaration signature.
+            // Stdlib mode does not make every helper local: runtime-mode input
+            // can still call a separately compiled runtime declaration.
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
             ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source);
             DeclarationIdentityBinding.BindReferenced(source, refs,
-                physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: appBuild);
-            if (appBuild)
-                ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
-                    physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
-                    physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
-                    OutputNameFor(inputsWithSources[sourcePosition].Path));
+                physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
+            ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
+                physicalPreparation.EmittedLocalTypes, physicalPreparation.ExternalCanonicalTypes,
+                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                OutputNameFor(inputsWithSources[sourcePosition].Path));
 
             // Record source identity and NRT before stripping reference-nullable
             // wrappers. Nullable Unit retains its distinct value-returning ABI.
