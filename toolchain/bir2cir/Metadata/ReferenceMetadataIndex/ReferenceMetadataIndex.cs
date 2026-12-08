@@ -633,10 +633,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         }
 
         var selected = matches[0];
-        var selectedSignature = selected.GetParameters()
-            .Select(parameter => SelectedDeclarationTypeNode(parameter.ParameterType, this)).ToArray();
+        // Validation consumes the selected MethodDef's signature blob, not
+        // reflection's value types, which cannot express its custom modifiers.
+        var selectedSignature = LinkMethodSignature(selected, required: true).Parameters;
         bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
-            DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
+            ClrMemberResolution.SelectedPhysicalSlotKey(declarationSlot, this, linkedDefinition: true)
+                == ClrMemberResolution.SelectedPhysicalSlotKey(useSlot, this, linkedDefinition: true)
+            || DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
         // A scalar identity already resolves a sole declaration completely. Parameter-shape validation is needed
         // only where a same-source-name declaration family actually has a sibling of the same callable shape; that
         // is the boundary at which falling back to structural overload selection could bind the wrong MethodDef.
@@ -1855,6 +1858,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source) =>
         ClrDefinitionType(ResolveSelectedType(source)) with { Classifier = source.Classifier };
 
+    internal TypeNode.Fqn CompilerRuntimeDeclaration(string name) => new(name) {
+        KotlinAssembly = (_metadataBuild || _runtimeStdlibBuild) && IsLocalEmittedType(name)
+            ? null : ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false),
+    };
+
     // A projected generic whose Kotlin classifier is a trusted @ClrTypeAlias is physically just as external as a
     // classifier authored directly in a CLR assembly: the already-emitted aliased TypeDef cannot implement a DotKt
     // existential carrier. Resolve that physical definition here while keeping ordinary DotKt-authored generics on
@@ -2491,7 +2499,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool UsesShippedImage(Type declaringDef)
     {
         var assembly = declaringDef.Assembly.GetName().Name;
-        return !_metadataBuild && !_runtimeStdlibBuild && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly;
+        // The actual producer has no shipped image of itself in its inputs.
+        // Runtime-mode lowering with an explicitly supplied twin is still a
+        // consumer for the selected external declarations in that twin.
+        return !_metadataBuild && (!_runtimeStdlibBuild || _compileRefs.PhysicalStdlibPath != null)
+            && ManagedReferenceCatalog.PhysicalAssemblyName(assembly) != assembly;
     }
 
     // A source-only interface can be present in the reference graph without

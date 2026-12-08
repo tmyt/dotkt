@@ -356,7 +356,7 @@ static partial class ForeignStarProjectionBinding
         if (valueReceiver)
         {
             var invoke = SourceValueReceiverInvocation(receiver, arguments, signature, selected.ReturnsVoid,
-                adapt ? AnyN : projected, Invoke);
+                adapt ? AnyN : projected, Invoke, refs);
             return adapt ? SourceDelegateResult(invoke, adapterType, target, synthesized) : invoke;
         }
         IBirExpression Fallback(IBirExpression recv, IEnumerable<IBirExpression> args) =>
@@ -499,7 +499,7 @@ static partial class ForeignStarProjectionBinding
 
     static IBirExpression SourceValueReceiverInvocation(IBirExpression receiver, IBirExpression[] arguments,
         TypeNode[] signature, bool returnsVoid, TypeNode projectedResult,
-        Func<string, TypeNode, IBirExpression, IBirExpression, IBirExpression> invoke)
+        Func<string, TypeNode, IBirExpression, IBirExpression, IBirExpression> invoke, ReferenceMetadataIndex refs)
     {
         if (arguments.Length != signature.Length)
             throw new NotSupportedException("bir2cir: foreign star value-receiver call lost its positional argument vector");
@@ -521,19 +521,20 @@ static partial class ForeignStarProjectionBinding
         var array = FreshTemp();
         statements.Add(SourceVariable(array, new TypeNode.Array(AnyN), SourceArray(AnyN, elements)));
         var outcome = FreshTemp();
-        statements.Add(SourceVariable(outcome, InvocationOutcome,
-            invoke("starProjectionInvokeCaptured", InvocationOutcome, SourceLocal(boxed), SourceLocal(array))));
+        var outcomeType = refs.CompilerRuntimeDeclaration(InvocationOutcome);
+        statements.Add(SourceVariable(outcome, outcomeType,
+            invoke("starProjectionInvokeCaptured", outcomeType, SourceLocal(boxed), SourceLocal(array))));
         statements.Add(SourceStatement(new BirByRefStore { Local = pointer, Elem = BirGraphValue.CopyType(Any), Value = Expr(SourceLocal(boxed)) }));
         IBirExpression result;
         if (returnsVoid)
         {
-            statements.Add(SourceStatement(SourceCall("starProjectionInvocationUnit", new[] { InvocationOutcome },
+            statements.Add(SourceStatement(SourceCall("starProjectionInvocationUnit", new TypeNode[] { outcomeType },
                 new TypeNode.Fqn("void"), SourceLocal(outcome))));
             result = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" };
         }
         else
         {
-            result = SourceCall("starProjectionInvocationValue", new[] { InvocationOutcome }, AnyN, SourceLocal(outcome));
+            result = SourceCall("starProjectionInvocationValue", new TypeNode[] { outcomeType }, AnyN, SourceLocal(outcome));
             if (!IsObjectish(projectedResult)) result = SourceCast(projectedResult, result);
         }
         return SourceBlock(statements, result);

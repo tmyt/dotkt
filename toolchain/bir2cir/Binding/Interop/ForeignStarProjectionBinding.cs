@@ -37,8 +37,7 @@ static partial class ForeignStarProjectionBinding
     static readonly TypeNode String = new TypeNode.Fqn("kotlin.String");
     static readonly TypeNode Type = new TypeNode.Fqn("System.Type");
     static readonly TypeNode TypeN = new TypeNode.Nullable(Type);
-    static readonly TypeNode InvocationOutcome = new TypeNode.Fqn(
-        "DotKt.Runtime.CompilerServices.StarProjectionInvocationOutcome");
+    const string InvocationOutcome = "DotKt.Runtime.CompilerServices.StarProjectionInvocationOutcome";
     static HashSet<string> _reservedNames = new(StringComparer.Ordinal);
     static Dictionary<string, TypeNode.Fqn> _closedViewHints = new(StringComparer.Ordinal);
     static Dictionary<string, TypeNode> _dependentLocalTypes = new(StringComparer.Ordinal);
