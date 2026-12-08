@@ -18092,6 +18092,7 @@ internal sealed record BirInheritedClassMethod : BirGraphValue
 
 internal sealed record BirClrEventBacking : BirGraphValue
 {
+    internal LocalEventAccessors? SelectedEventAccessors { get; set; }
     public OptionalField<string> K { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<bool> Static { get; set; }
@@ -18102,6 +18103,9 @@ internal sealed record BirClrEventBacking : BirGraphValue
     public OptionalField<string> PolicyField { get; set; }
     public OptionalField<string> EventRaiseDeclarationId { get; set; }
     public OptionalField<TypeNode> DelegateType { get; set; }
+    public OptionalField<int> AddSlot { get; set; }
+    public OptionalField<int> RemoveSlot { get; set; }
+    public OptionalField<int> RaiseSlot { get; set; }
     public override void ConsumeFinalPropertyFacts(Func<string?, string?, bool> hasIdentity)
     {
     }
@@ -18247,7 +18251,10 @@ internal sealed record BirClrEventBacking : BirGraphValue
             && EqualField(ClassOverrideOwner, value.ClassOverrideOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(PolicyField, value.PolicyField, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(EventRaiseDeclarationId, value.EventRaiseDeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
-            && EqualField(DelegateType, value.DelegateType, (left, right) => TypeNodeDataEquality.Equal(left, right));
+            && EqualField(DelegateType, value.DelegateType, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(AddSlot, value.AddSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(RemoveSlot, value.RemoveSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(RaiseSlot, value.RaiseSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -18261,6 +18268,9 @@ internal sealed record BirClrEventBacking : BirGraphValue
         WriteOptional(writer, "policyField", PolicyField, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "eventRaiseDeclarationId", EventRaiseDeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "delegateType", DelegateType, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "addSlot", AddSlot, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "removeSlot", RemoveSlot, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "raiseSlot", RaiseSlot, (writer, value) => { writer.WriteNumberValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -18276,6 +18286,9 @@ internal sealed record BirClrEventBacking : BirGraphValue
         if (PolicyField.IsPresent) result["policyField"] = PolicyField.IsNull ? null : JsonValue.Create(PolicyField.Value);
         if (EventRaiseDeclarationId.IsPresent) result["eventRaiseDeclarationId"] = EventRaiseDeclarationId.IsNull ? null : JsonValue.Create(EventRaiseDeclarationId.Value);
         if (DelegateType.IsPresent) result["delegateType"] = DelegateType.IsNull ? null : TypeNode.Write(DelegateType.Value);
+        if (AddSlot.IsPresent) result["addSlot"] = AddSlot.IsNull ? null : JsonValue.Create(AddSlot.Value);
+        if (RemoveSlot.IsPresent) result["removeSlot"] = RemoveSlot.IsNull ? null : JsonValue.Create(RemoveSlot.Value);
+        if (RaiseSlot.IsPresent) result["raiseSlot"] = RaiseSlot.IsNull ? null : JsonValue.Create(RaiseSlot.Value);
         projected?.Invoke(this, result);
         return result;
     }

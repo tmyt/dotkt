@@ -1946,8 +1946,11 @@
     },
     "cirEvent": {
       "type": "object", "x-dotkt-model": { "name": "CirEvent", "domain": "cirDeclarations" },
-      "properties": { "k": { "type": "string", "const": "clrEventDecl" }, "name": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" } },
-      "required": ["k", "name", "delegateType"], "additionalProperties": false
+      "properties": {
+        "k": { "type": "string", "const": "clrEventDecl" }, "name": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" },
+        "addSlot": { "type": "integer" }, "removeSlot": { "type": "integer" }, "raiseSlot": { "type": "integer" }
+      },
+      "required": ["k", "name", "delegateType", "addSlot", "removeSlot"], "additionalProperties": false
     },
     "cirExecutable": {
       "type": "object", "required": ["k"],

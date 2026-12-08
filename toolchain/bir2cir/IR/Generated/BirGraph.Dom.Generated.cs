@@ -2902,6 +2902,9 @@ internal static class BirGraphDom
                 case "policyField": break;
                 case "eventRaiseDeclarationId": break;
                 case "delegateType": break;
+                case "addSlot": break;
+                case "removeSlot": break;
+                case "raiseSlot": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirClrEventBacking at {source.GetPath()}");
             }
         return new BirClrEventBacking
@@ -2916,6 +2919,9 @@ internal static class BirGraphDom
             PolicyField = Field<string>(fields, "policyField", value => value!.GetValue<string>()),
             EventRaiseDeclarationId = Field<string>(fields, "eventRaiseDeclarationId", value => value!.GetValue<string>()),
             DelegateType = Field<TypeNode>(fields, "delegateType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            AddSlot = Field<int>(fields, "addSlot", value => value!.GetValue<int>()),
+            RemoveSlot = Field<int>(fields, "removeSlot", value => value!.GetValue<int>()),
+            RaiseSlot = Field<int>(fields, "raiseSlot", value => value!.GetValue<int>()),
         };
     }
 

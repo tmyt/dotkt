@@ -430,6 +430,12 @@ public sealed partial record CirEvent
     public required string Name { get; init; }
     [JsonPropertyName("delegateType"), JsonRequired]
     public required TypeNode DelegateType { get; init; }
+    [JsonPropertyName("addSlot"), JsonRequired]
+    public required int AddSlot { get; init; }
+    [JsonPropertyName("removeSlot"), JsonRequired]
+    public required int RemoveSlot { get; init; }
+    [JsonPropertyName("raiseSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> RaiseSlot { get; init; }
 }
 
 public sealed partial record CirSourcePosition
@@ -459,7 +465,7 @@ internal static class DeclarationWireContract
         ("CirProperty", ["name", "type", "get", "getSig", "getRet", "getMethodArity", "set", "setSig", "setRet", "setMethodArity", "attrs", "nullableFlags", "suspendFnType", "mods", "vis", "recv", "pos"]),
         ("CirEnumEntry", ["name", "ordinal", "underlying", "physicalValue", "attrs"]),
         ("CirMethodImpl", ["owner", "member", "arity", "params", "ret", "typeParams", "memberRef", "localMethodDefinitionSlot"]),
-        ("CirEvent", ["k", "name", "delegateType"]),
+        ("CirEvent", ["k", "name", "delegateType", "addSlot", "removeSlot", "raiseSlot"]),
         ("CirSourcePosition", ["f", "l", "c"]),
     ];
     internal static readonly (string Name, string[] Fields)[] NullableProperties =

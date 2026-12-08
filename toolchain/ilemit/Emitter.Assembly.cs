@@ -283,12 +283,7 @@ sealed partial class Emitter
             if (!ti.IsFileClass)
             {
                 foreach (var declaration in ti.TypeDeclaration.ClrEvents.OrEmpty())
-                {
-                    var @event = ti.TB.DefineEvent(declaration.Name, EventAttributes.None, MapType(declaration.DelegateType));
-                    if (ti.Methods.TryGetValue("add_" + declaration.Name, out var add)) @event.SetAddOnMethod(add);
-                    if (ti.Methods.TryGetValue("remove_" + declaration.Name, out var remove)) @event.SetRemoveOnMethod(remove);
-                    if (ti.Methods.TryGetValue("raise_" + declaration.Name, out var raise)) @event.SetRaiseMethod(raise);
-                }
+                    DeclareEvent(ti, declaration);
                 EnsureCtorsDefined(ti);
             }
         }
@@ -565,9 +560,37 @@ sealed partial class Emitter
         owner.Fields[field.Name] = builder;
     }
 
+    LocalMethodDefinition RequiredMetadataAccessor(TypeInfo owner, int slot, string role)
+    {
+        if (!_localMethodDefinitions.TryGetValue(slot, out var selected) || !ReferenceEquals(selected.Owner, owner)
+            || DeclaredMethodArity(selected.Declaration) != 0)
+            throw new InvalidOperationException($"ilemit: '{owner.TB.Name}' has no selected {role} accessor at slot {slot}");
+        return selected;
+    }
+
+    void DeclareEvent(TypeInfo owner, CirEvent declaration)
+    {
+        var add = RequiredMetadataAccessor(owner, declaration.AddSlot, "event add");
+        var remove = RequiredMetadataAccessor(owner, declaration.RemoveSlot, "event remove");
+        var raise = declaration.RaiseSlot.HasValue
+            ? RequiredMetadataAccessor(owner, declaration.RaiseSlot.Value, "event raise").Builder : null;
+        var handler = MapType(declaration.DelegateType);
+        bool AcceptsHandler(LocalMethodDefinition accessor) =>
+            _mparams[accessor.Builder] is [var parameter] && SlotParamMatches(parameter, handler)
+            && accessor.Builder.ReturnType == Bcl("System.Void");
+        if (ReferenceEquals(add.Builder, remove.Builder) || add.Builder.IsStatic != remove.Builder.IsStatic
+            || !AcceptsHandler(add) || !AcceptsHandler(remove)
+            || (raise != null && (ReferenceEquals(raise, add.Builder) || ReferenceEquals(raise, remove.Builder)
+                || raise.IsStatic != add.Builder.IsStatic)))
+            throw new InvalidOperationException($"ilemit: event '{owner.TB.Name}.{declaration.Name}' has inconsistent accessor signatures");
+        var row = owner.TB.DefineEvent(declaration.Name, EventAttributes.None, handler);
+        row.SetAddOnMethod(add.Builder);
+        row.SetRemoveOnMethod(remove.Builder);
+        if (raise != null) row.SetRaiseMethod(raise);
+    }
+
     // Real CLR properties over already-declared accessor methods. Both ordinary types and file facades use the same
-    // CIR declaration record; a top-level delegated property especially needs this explicit link because its physical
-    // storage is `<name>$delegate`, not a field from which dll2klib could reconstruct the source property name.
+    // CIR declaration record; a top-level delegated property's physical storage is `<name>$delegate`.
     void DeclareProperties(TypeInfo ti)
     {
         foreach (var p in ti.Def.DeclaredProperties)

@@ -3724,6 +3724,9 @@ public static class CirMessagePack
         string field_k = default!;
         string field_name = default!;
         TypeNode field_delegateType = default!;
+        int field_addSlot = default!;
+        int field_removeSlot = default!;
+        OptionalField<int> field_raiseSlot = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -3740,25 +3743,46 @@ public static class CirMessagePack
                     Seen(ref seen, 4UL);
                     field_delegateType = Read_type(ref reader);
                     break;
+                case "addSlot":
+                    Seen(ref seen, 8UL);
+                    field_addSlot = Read_value28(ref reader);
+                    break;
+                case "removeSlot":
+                    Seen(ref seen, 16UL);
+                    field_removeSlot = Read_value28(ref reader);
+                    break;
+                case "raiseSlot":
+                    Seen(ref seen, 32UL);
+                    field_raiseSlot = OptionalField<int>.Of(Read_value28(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 7UL) != 7UL) throw new FormatException();
+        if ((seen & 31UL) != 31UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirEvent { K = field_k, Name = field_name, DelegateType = field_delegateType };
+        var value = new CirEvent { K = field_k, Name = field_name, DelegateType = field_delegateType, AddSlot = field_addSlot, RemoveSlot = field_removeSlot, RaiseSlot = field_raiseSlot };
         return value;
     }
 
     private static void Write_cirEvent(ref MessagePackWriter writer, CirEvent node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(3);
+        writer.WriteMapHeader(5 + (node.RaiseSlot.IsPresent ? 1 : 0));
         writer.Write("k");
         Write_value187(ref writer, node.K, depth + 1);
         writer.Write("name");
         Write_value1(ref writer, node.Name, depth + 1);
         writer.Write("delegateType");
         Write_type(ref writer, node.DelegateType, depth + 1);
+        writer.Write("addSlot");
+        Write_value28(ref writer, node.AddSlot, depth + 1);
+        writer.Write("removeSlot");
+        Write_value28(ref writer, node.RemoveSlot, depth + 1);
+        if (node.RaiseSlot.IsPresent)
+        {
+            writer.Write("raiseSlot");
+            Write_value28(ref writer, node.RaiseSlot.Value, depth + 1);
+        }
     }
 
     private static CirEnumEntry Read_cirEnumEntry(ref MessagePackReader reader)

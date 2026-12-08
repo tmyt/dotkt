@@ -483,6 +483,9 @@ sealed partial class TypedCirProjection
             K = Require(value.K),
             Name = Require(value.Name),
             DelegateType = Require(value.DelegateType),
+            AddSlot = Require(value.AddSlot),
+            RemoveSlot = Require(value.RemoveSlot),
+            RaiseSlot = ProjectOptional(value.RaiseSlot, item => item, allowNull: false),
         };
     }
 

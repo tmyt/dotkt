@@ -16233,6 +16233,9 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
         OptionalField<string> field7 = default;
         OptionalField<string> field8 = default;
         OptionalField<TypeNode> field9 = default;
+        OptionalField<int> field10 = default;
+        OptionalField<int> field11 = default;
+        OptionalField<int> field12 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -16277,6 +16280,18 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
                     Seen(ref seen, 1UL << 9);
                     field9 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
+                case "addSlot":
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "removeSlot":
+                    Seen(ref seen, 1UL << 11);
+                    field11 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "raiseSlot":
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -16293,13 +16308,16 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             PolicyField = field7,
             EventRaiseDeclarationId = field8,
             DelegateType = field9,
+            AddSlot = field10,
+            RemoveSlot = field11,
+            RaiseSlot = field12,
         };
     }
 
     internal static void WriteBirClrEventBacking(ref MessagePackWriter writer, BirClrEventBacking value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.K.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.HandlerType.IsPresent ? 1 : 0) + (value.Modality.IsPresent ? 1 : 0) + (value.ClassOverrideOwner.IsPresent ? 1 : 0) + (value.PolicyField.IsPresent ? 1 : 0) + (value.EventRaiseDeclarationId.IsPresent ? 1 : 0) + (value.DelegateType.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.K.IsPresent ? 1 : 0) + (value.Name.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.HandlerType.IsPresent ? 1 : 0) + (value.Modality.IsPresent ? 1 : 0) + (value.ClassOverrideOwner.IsPresent ? 1 : 0) + (value.PolicyField.IsPresent ? 1 : 0) + (value.EventRaiseDeclarationId.IsPresent ? 1 : 0) + (value.DelegateType.IsPresent ? 1 : 0) + (value.AddSlot.IsPresent ? 1 : 0) + (value.RemoveSlot.IsPresent ? 1 : 0) + (value.RaiseSlot.IsPresent ? 1 : 0));
         if (value.K.IsPresent)
         {
             writer.Write("k");
@@ -16388,6 +16406,33 @@ internal static class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayou
             else
             {
                 CirMessagePack.WriteType(ref writer, value.DelegateType.Value, depth + 1);
+            }
+        }
+        if (value.AddSlot.IsPresent)
+        {
+            writer.Write("addSlot");
+            if (value.AddSlot.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.AddSlot.Value);
+            }
+        }
+        if (value.RemoveSlot.IsPresent)
+        {
+            writer.Write("removeSlot");
+            if (value.RemoveSlot.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.RemoveSlot.Value);
+            }
+        }
+        if (value.RaiseSlot.IsPresent)
+        {
+            writer.Write("raiseSlot");
+            if (value.RaiseSlot.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.RaiseSlot.Value);
             }
         }
     }

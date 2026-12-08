@@ -38,6 +38,8 @@ against the spec PDF):
   `Fire 0x0020`, `Other 0x0040`). A row **requires exactly one AddOn and one RemoveOn** and permits
   **zero or one Fire**. But `Event`/`EventMap` metadata **does not affect runtime dispatch** — it
   serves reflection (`Type.GetEvent`) and language tooling only.
+  bir2cir identifies the emitted accessor definitions at synthesis; ilemit writes the associations
+  from those selected MethodDef slots, not from accessor names.
 - **Interface satisfaction is by the `add_E`/`remove_E` methods, not by `.event`.** A type that
   implements an interface declaring `event Action E` loads iff it supplies **virtual method
   implementations for the interface's `add_E`/`remove_E` slots** (name/signature match to a public

@@ -114,7 +114,9 @@ static partial class ClrEventImplBinding
                 "clr-event-accessor:" + EventAccessorIdentity(type.Name.OrDefault(), raise.Name.OrDefault()), "accessor");
             raise.DeclarationId = identity;
             declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name,
-                DelegateType = Copy(delegateType), EventRaiseDeclarationId = identity });
+                DelegateType = Copy(delegateType), EventRaiseDeclarationId = identity,
+                SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove),
+                    RuntimeMethodDefinitions.IdentityOf(raise)) });
         }
         foreach (var forwarder in forwarders)
         {
@@ -127,7 +129,8 @@ static partial class ClrEventImplBinding
             var (delegateType, _) = ResolveDelegate(name, add.Overrides.OrEmpty(), null, refs, forwarder.OwnerType.OrDefault());
             RewriteForwarder(add, "add", forwarder, delegateType);
             RewriteForwarder(remove, "remove", forwarder, delegateType);
-            declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name, DelegateType = Copy(delegateType) });
+            declarations.Add(new BirClrEventBacking { K = "clrEventDecl", Name = name, DelegateType = Copy(delegateType),
+                SelectedEventAccessors = new(RuntimeMethodDefinitions.IdentityOf(add), RuntimeMethodDefinitions.IdentityOf(remove), null) });
         }
         type.Fields = fields.ToArray();
         type.ClrEvents = declarations.ToArray();

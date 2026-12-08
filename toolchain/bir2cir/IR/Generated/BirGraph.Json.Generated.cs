@@ -7031,6 +7031,9 @@ internal static partial class BirGraphJson
         OptionalField<string> field7 = default;
         OptionalField<string> field8 = default;
         OptionalField<TypeNode> field9 = default;
+        OptionalField<int> field10 = default;
+        OptionalField<int> field11 = default;
+        OptionalField<int> field12 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -7078,6 +7081,18 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 9);
                     field9 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
+                case "addSlot":
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    break;
+                case "removeSlot":
+                    Seen(ref seen, 1UL << 11);
+                    field11 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    break;
+                case "raiseSlot":
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -7094,6 +7109,9 @@ internal static partial class BirGraphJson
             PolicyField = field7,
             EventRaiseDeclarationId = field8,
             DelegateType = field9,
+            AddSlot = field10,
+            RemoveSlot = field11,
+            RaiseSlot = field12,
         };
     }
 

@@ -440,6 +440,8 @@ def outputs(root, definitions):
         if name == "BirMethodImpl":
             model += ["    internal string? LocalOverrideTarget { get; set; }",
                       "    internal System.Reflection.MethodInfo? SelectedNativeInterface { get; set; }"]
+        if name == "BirClrEventBacking":
+            model += ["    internal LocalEventAccessors? SelectedEventAccessors { get; set; }"]
         if name == "BirOverride":
             model += ["    internal (bool Selected, System.Reflection.MethodInfo? Method) ProjectedNativeBase { get; set; }"]
         if name == "BirCallStatic":
