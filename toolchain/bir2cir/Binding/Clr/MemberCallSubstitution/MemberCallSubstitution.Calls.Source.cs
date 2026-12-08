@@ -250,7 +250,11 @@ static partial class MemberCallSubstitution
                 && refs.TryResolveClrOwner(ownerToken, out _, out _) && property != null
                 && refs.TryExternalPropertyAccessor(memberOwner, property, kind, companionArguments.Length, methodArity,
                     declarationSignature, owner.Args ?? Array.Empty<TypeNode>(), out _, out _, out _);
-            if (instance && !directProperty && !string.IsNullOrEmpty(propertyMember))
+            // A native ancestor can describe an override contract, but it does
+            // not replace a selected authored accessor. In particular, the
+            // receiver's eventual carrier need not implement that native view.
+            if (instance && !directProperty && property != null && !string.IsNullOrEmpty(propertyMember)
+                && !IsSelectedAuthoredDeclaration(selectedId, methodArity, refs, _localDeclarationIds))
                 foreach (var candidate in node.Overrides)
                     if (candidate.Owner.OrDefault() is TypeNode.Fqn propertyOwner
                         && candidate.Member.OrDefault() == property && candidate.Kind.OrDefault() == (kind == "set" ? "setter" : "getter")

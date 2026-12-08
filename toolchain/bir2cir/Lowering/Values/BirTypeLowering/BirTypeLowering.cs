@@ -384,6 +384,11 @@ static partial class BirTypeLowering
                 // The head has already been selected; its application arguments still need physical lowering.
                 return selected with { Classifier = null,
                     Args = selected.Args?.Select(a => LowerType(a, context, force, typeArg: true)).ToArray() };
+            case TypeNode.Fqn { Args: null } array when UsesCompilerVocabulary(array)
+                && PrimArrayElem.TryGetValue(array.Name, out var element):
+                // The compiler stdlib's specialized arrays have structural
+                // storage even when an inline carrier states their authority.
+                return new TypeNode.Array(LowerType(new TypeNode.Fqn(element), context, force, typeArg: false));
             case TypeNode.Fqn { KotlinAssembly: { } origin } selected:
                 // An imported Kotlin declaration owns its representation. Neither
                 // compiler vocabulary nor the unscoped maps can retarget it.
@@ -401,11 +406,6 @@ static partial class BirTypeLowering
             case TypeNode.Fqn f:
                 {
                     if (TryLowerNativeSignature(f, context, force, typeArg, out var native)) return native;
-                    // A SIGNED primitive array (`kotlin.IntArray`) -> `Array(elem)` in EVERY build (ref included): this is
-                    // the array REPRESENTATION, not a primitive substitution, so it fires before the context.RefBuild passthrough.
-                    // The element then lowers on the recursive call (kotlin.Int -> System.Int32 in app/rt, verbatim in ref).
-                    if (f.Args == null && PrimArrayElem.TryGetValue(f.Name, out var arrElemFq))
-                        return new TypeNode.Array(LowerType(new TypeNode.Fqn(arrElemFq), context, force, typeArg: false));
                     // dll2klib represents an ECMA unmanaged pointer as the compile-time Kotlin vocabulary
                     // `ClrPointer<T>`. It is not a nominal CLR class: materialize the physical pointer here, at the
                     // Kotlin-to-CLR representation boundary. A pointee is a value position, not a generic storage
