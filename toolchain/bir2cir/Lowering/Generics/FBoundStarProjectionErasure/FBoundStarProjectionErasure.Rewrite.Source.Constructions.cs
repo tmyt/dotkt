@@ -90,7 +90,7 @@ static partial class FBoundStarProjectionErasure
         }
         if (declarationParameters != null) replacement.CalleeParams = declarationParameters;
         return reference != null ? (BirGraphValue)BindReferenceContractSource(replacement, reference,
-            state.Projection.ReferencePrimaryArguments(referenceApplication), false, null, null) : replacement;
+            state.ReferenceArguments(referenceApplication, arguments[0] as BirGraphValue), false, null, null) : replacement;
     }
 
     static bool LocalDeclarationReachesSource(string from, string target, SourceRewriteState state)
@@ -153,9 +153,9 @@ static partial class FBoundStarProjectionErasure
             state.Projection.SelectPhysicalClassApplication(owner), factory.Plan) is { } physicalArguments)
         {
             var innerFactoryId = ProjectedInnerFactoryId(id);
-            if (state.Declarations.ProjectedInnerFactories.TryGetValue(innerFactoryId, out var innerFactory) ||
-                factory.Plan.Captured > 0 && signature[0] is TypeNode.Fqn selectedOuter &&
-                state.References.TryPhysicalInstanceFactory(selectedOuter, innerFactoryId, out innerFactory))
+            if (factory.Plan.Captured > 0 && signature[0] is TypeNode.Fqn selectedOuter &&
+                (state.Declarations.ProjectedInnerFactories.TryGetValue(innerFactoryId, out var innerFactory) ||
+                    state.References.TryPhysicalInstanceFactory(selectedOuter, innerFactoryId, out innerFactory)))
             {
                 var methodArgsOnly = factory.Plan.InnerSlots()
                     .Select(i => physicalArguments[i]).ToArray();
@@ -172,8 +172,9 @@ static partial class FBoundStarProjectionErasure
                         Name = innerFactory.Name, Params = innerFactory.Parameters.Select(type => new BirParameter { Type = type }).ToArray(),
                         Ret = innerFactory.Result,
                     }, innerFactory.Invoke);
+                    var outer = selectedOuter with { Args = owner.Args[..factory.Plan.Captured] };
                     innerCall = (BirGraphValue)BindReferenceContractSource(virtualCall, contract,
-                        physicalArguments[..factory.Plan.Captured], false, null, null);
+                        state.ReferenceArguments(outer, construction.Args.Value[0] as BirGraphValue), false, null, null);
                 }
                 state.MethodWitnesses.Add(innerCall, methodArgsOnly.Select((type, index) => (type, index)).ToDictionary(row => row.index, row => row.type));
                 return innerCall;

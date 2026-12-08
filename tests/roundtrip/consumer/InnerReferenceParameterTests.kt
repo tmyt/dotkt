@@ -54,6 +54,7 @@ class InnerReferenceParameterTests {
         check(owner.Writer(byref(slot), byref(slot), after).observed === after && slot === after)
         val inherited = InheritedReferenceDerived<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
         check(inherited.replace(byref(slot), byref(slot), before) && slot === before)
+        check(inherited.Writer<ProjectedReferenceItem<*>>(byref(slot), byref(slot), after).observed === after && slot === after)
         check(sameModuleInheritedReference())
     }
 
@@ -100,6 +101,10 @@ class InnerReferenceParameterTests {
         var number = 7
         scalar.ScalarWriter(byref(number), 42)
         check(number == 42)
+        var stream: ProjectedReferenceItem<*> = ProjectedReferenceItem<Int>()
+        val next = ProjectedReferenceItem<String>()
+        scalar.replaceBoth<ProjectedReferenceItem<*>>(byref(number), byref(stream), 43, next)
+        check(number == 43 && stream === next)
         var text = ReferenceBox("concrete")
         check(scalar.Overloaded(byref(text), replacement).selection == 2)
         check(text === replacement)

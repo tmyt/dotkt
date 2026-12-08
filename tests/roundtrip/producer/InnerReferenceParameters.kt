@@ -6,6 +6,11 @@ import System.IO.MemoryStream
 import System.IO.Stream
 
 class InnerReferenceOwner<out Unrelated, T> {
+    fun <U : MemoryStream> replaceBoth(owner: ClrRef<T>, method: ClrRef<U>, ownerValue: T, methodValue: U) {
+        owner.value = ownerValue
+        method.value = methodValue
+    }
+
     inner class Writer(first: ClrRef<ReferenceBox<T>>, second: ClrRef<ReferenceBox<T>>,
                        replacement: ReferenceBox<T>, fail: Boolean = false) {
         val observed: ReferenceBox<T>
@@ -46,13 +51,16 @@ fun sameModuleInnerReferences(): Boolean {
     val scalar: InnerReferenceOwner<Any, Int> = InnerReferenceOwner<String, Int>()
     var number = 7
     scalar.ScalarWriter(byref(number), 42)
+    var stream: ProjectedReferenceItem<*> = ProjectedReferenceItem<Int>()
+    val next = ProjectedReferenceItem<String>()
+    scalar.replaceBoth<ProjectedReferenceItem<*>>(byref(number), byref(stream), 43, next)
     val bounded: BoundedInnerReferenceOwner<Any, ReferenceBoundLeaf> =
         BoundedInnerReferenceOwner<Int, ReferenceBoundLeaf>()
     var constrained = ConstrainedReferenceBox(ReferenceBoundLeaf())
     val constrainedReplacement = ConstrainedReferenceBox(ReferenceBoundLeaf())
     bounded.Writer(byref(constrained), constrainedReplacement)
     return value === replacement && writer.observed === replacement && other === otherReplacement
-        && number == 42 && constrained === constrainedReplacement
+        && number == 43 && stream === next && constrained === constrainedReplacement
 }
 
 fun <A, T> innerReferenceForward(outer: InnerReferenceOwner<A, T>, slot: ClrRef<ReferenceBox<T>>,
@@ -100,6 +108,11 @@ open class InheritedReferenceBase<A : Stream, Other> where Other : MemoryStream,
         first.value = replacement
         return second.value === replacement
     }
+    inner class Writer<B>(first: ClrRef<A>, second: ClrRef<A>, replacement: A)
+        where B : MemoryStream, B : ProjectedReferenceTag {
+        init { first.value = replacement }
+        val observed = second.value
+    }
 }
 
 class InheritedReferenceDerived<A : MemoryStream, Other> : InheritedReferenceBase<A, Other>()
@@ -107,7 +120,10 @@ class InheritedReferenceDerived<A : MemoryStream, Other> : InheritedReferenceBas
 
 fun sameModuleInheritedReference(): Boolean {
     val receiver = InheritedReferenceDerived<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
-    var slot: ProjectedReferenceItem<*> = ProjectedReferenceItem<Int>()
+    val previous = ProjectedReferenceItem<Int>()
+    var slot: ProjectedReferenceItem<*> = previous
     val next = ProjectedReferenceItem<String>()
-    return receiver.replace(byref(slot), byref(slot), next) && slot === next
+    check(receiver.replace(byref(slot), byref(slot), next) && slot === next)
+    return receiver.Writer<ProjectedReferenceItem<*>>(byref(slot), byref(slot), previous).observed === previous
+        && slot === previous
 }
