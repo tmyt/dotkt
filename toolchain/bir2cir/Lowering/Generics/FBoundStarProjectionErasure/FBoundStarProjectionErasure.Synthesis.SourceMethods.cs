@@ -51,8 +51,8 @@ static partial class FBoundStarProjectionErasure
     }
 
     static BirFunctionDeclaration BridgeMethodSource(Owner owner, BirFunctionDeclaration method,
-        CarrierRealizationContext context, string bridgeName = null, TypeNode.Fqn callOwner = null,
-        string slotMemberName = null, BirTypeParameter[] slotTypeParams = null, SourceReferenceContract referenceContract = null)
+        BirFunctionDeclaration selectedSlot, CarrierRealizationContext context, string bridgeName = null,
+        TypeNode.Fqn callOwner = null, string slotMemberName = null, SourceReferenceContract referenceContract = null)
     {
         var originalParams = method.Params.OrEmpty();
         var display = owner.Name + "." + (method.Name.OrDefault() ?? "<unnamed>");
@@ -95,15 +95,18 @@ static partial class FBoundStarProjectionErasure
                 : new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } },
             Attrs = Array.Empty<BirAttribute>(), Generated = true, PhysicalSlotBridge = true,
         };
-        if (slotTypeParams is { Length: > 0 }) bridge.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
+        var slotTypeParams = selectedSlot.TypeParams.OrEmpty();
+        if (slotTypeParams.Length > 0) bridge.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         else if (method.TypeParams.OrEmpty().Length > 0) bridge.TypeParams = method.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         var implementation = new BirMethodImpl {
             Owner = BirGraphValue.CopyType(referenceContract?.Owner ?? new TypeNode.Fqn(owner.ErasedName)),
             Member = slotMemberName ?? bridge.Name.OrDefault(), Arity = method.TypeParams.OrEmpty().Length,
             Params = parameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), Ret = BirGraphValue.CopyType(result),
+            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedSlot),
         };
-        if (slotTypeParams is { Length: > 0 }) implementation.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
+        if (slotTypeParams.Length > 0) implementation.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         bridge.ClrInterfaceImpls = new[] { implementation };
+        DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, selectedSlot);
         if (context.Definition(owner).Kind.OrDefault() == "interface") bridge.ClrInterfaceSlotBridge = true;
         if (method.Mods.HasValue) bridge.Mods = (BirModifiers)method.Mods.Value.DeepClone();
         CopyResultFactsSource(method, bridge, context);
