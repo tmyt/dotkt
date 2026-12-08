@@ -127,7 +127,10 @@ public interface IRelatedWitnesses<C, M, U>
     where C : System.IO.MemoryStream where M : IProjectedMark where U : NativeWitnessRoot<C> { }
 public interface IIndependentWitness { }
 public interface IRelatedWithIndependentWitness<C, M, U, W>
-    where C : System.IO.MemoryStream where M : IProjectedMark where U : NativeWitnessRoot<C> where W : IIndependentWitness { }
+    where C : System.IO.MemoryStream where M : IProjectedMark where U : NativeWitnessRoot<C> where W : IIndependentWitness
+{
+    C Choose(C primary, W independent);
+}
 public interface IMaterialMarkedSlot<M> where M : IProjectedMark { M Shared(M value); }
 public sealed class TwoMarkedTags : IMarkedTag<int>, IMarkedTag<string> { }
 public sealed class ForeignFirstSelector : roundtrip.constrainedbound.MarkedSelector
@@ -306,17 +309,10 @@ public static class NativeBoxApi
     public static string InterfaceWitness<T>() where T : IProjectedMark => typeof(T).Name;
     public static bool HasIndependentWitnesses<T>(object record) where T : IProjectedMark =>
         record is IRelatedWitnesses<System.IO.MemoryStream, T, PrimaryPair<System.IO.MemoryStream, T>>;
-    public static bool HasJointWitness<T>(object record) where T : System.IO.MemoryStream, IProjectedMark
-    {
-        foreach (var face in record.GetType().GetInterfaces())
-            if (face.IsGenericType && face.GetGenericTypeDefinition() == typeof(IRelatedWithIndependentWitness<,,,>))
-            {
-                var args = face.GetGenericArguments();
-                return args[0] == typeof(T) && args[1] == typeof(T) && args[2] == typeof(MaterialPair<T, T>)
-                    && args[3] != typeof(T) && typeof(IIndependentWitness).IsAssignableFrom(args[3]);
-            }
-        return false;
-    }
+    public static bool DispatchJointWitness<T, W>(object record, T primary, W independent)
+        where T : System.IO.MemoryStream, IProjectedMark where W : IIndependentWitness =>
+        typeof(T) != typeof(W) && record is IRelatedWithIndependentWitness<T, T, MaterialPair<T, T>, W> selected
+        && ReferenceEquals(selected.Choose(primary, independent), primary);
     public static string JointInterfaceWitness<T>() where T : ILeftMark, IRightMark => typeof(T).Name;
     public static T LastMarked<T>(T first, T second) where T : IProjectedMark => second;
     public static B SecondMarkedStream<A, B>(A first, B second)

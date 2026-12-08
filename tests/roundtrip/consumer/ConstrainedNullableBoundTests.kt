@@ -351,7 +351,12 @@ class ConstrainedNullableBoundTests {
     private class IndependentWitnessRecord<A> : IRelatedWitnesses<A, A, PrimaryPair<A, A>>
         where A : MemoryStream, A : IProjectedMark
     private class JointWitnessRecord<A> : IRelatedWithIndependentWitness<A, A, MaterialPair<A, A>, A>
-        where A : MemoryStream, A : IProjectedMark, A : IIndependentWitness
+        where A : MemoryStream, A : IProjectedMark, A : IIndependentWitness {
+        override fun Choose(primary: A, independent: A): A {
+            check(primary !== independent)
+            return primary
+        }
+    }
     private class JointWitnessFactory<A> where A : MemoryStream, A : IProjectedMark, A : IIndependentWitness {
         fun record() = JointWitnessRecord<A>()
     }
@@ -685,7 +690,8 @@ class ConstrainedNullableBoundTests {
         val referenceItem = SharedBaseStream<Int>()
         check(ReferenceOuter<SharedBaseStream<*>>().construct(referenceItem) === referenceItem)
         check(NativeBoxApi.HasIndependentWitnesses<MarkedStream<*>>(IndependentWitnessRecord<MarkedStream<*>>()))
-        check(NativeBoxApi.HasJointWitness<ExactStream>(JointWitnessFactory<JointWitnessStream<*>>().record()))
+        check(NativeBoxApi.DispatchJointWitness<ExactStream, JointWitnessStream<*>>(
+            JointWitnessFactory<JointWitnessStream<*>>().record(), JointWitnessStream<Int>(), JointWitnessStream<String>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(NativeTag<MarkedStream<Long>>()))
         check(NativeBoxApi.HasRecordTag<PartialStream<String,*>>(NativeTag<PartialStream<String,*>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(IndependentNativeTag<MarkedStream<Long>,MarkedStream<*>>()))
