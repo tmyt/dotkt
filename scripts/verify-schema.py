@@ -1217,9 +1217,9 @@ class V:
                         self.err(f, descriptor_path, "MethodImpl descriptor must be an object")
                         continue
                     required = {"owner", "member", "arity", "params", "ret"}
-                    allowed = required | {"typeParams", "memberRef"}
+                    allowed = required | {"typeParams", "memberRef", "localMethodDefinitionSlot"}
                     if not required.issubset(descriptor) or not set(descriptor).issubset(allowed):
-                        self.err(f, descriptor_path, "MethodImpl descriptor must contain owner/member/arity/params/ret and optional typeParams/memberRef")
+                        self.err(f, descriptor_path, "MethodImpl descriptor has an incomplete or invalid shape")
                     if not isinstance(descriptor.get("owner"), dict) or descriptor["owner"].get("t") != "fqn":
                         self.err(f, descriptor_path, "MethodImpl descriptor owner must be an fqn Type node")
                     if not isinstance(descriptor.get("member"), str) or not descriptor["member"]:
@@ -1237,6 +1237,11 @@ class V:
                     if ("memberRef" in descriptor and (not isinstance(descriptor.get("memberRef"), dict)
                             or descriptor["memberRef"].get("kind") != "method")):
                         self.err(f, descriptor_path, "MethodImpl descriptor memberRef must name a method")
+                    has_local_slot = "localMethodDefinitionSlot" in descriptor
+                    if f.endswith(".cir.json") and has_local_slot == ("memberRef" in descriptor):
+                        self.err(f, descriptor_path, "MethodImpl must carry exactly one selected declaration")
+                    if has_local_slot and (type(slot := descriptor["localMethodDefinitionSlot"]) is not int or slot < 0):
+                        self.err(f, descriptor_path, "MethodImpl localMethodDefinitionSlot must be a non-negative integer")
             if o.get("k") == "newClrStaticDelegate" and f.endswith(".cir.json"):
                 if not isinstance(o.get("memberRef"), dict):
                     self.err(f, path, "newClrStaticDelegate must carry the resolved memberRef of the method it binds")

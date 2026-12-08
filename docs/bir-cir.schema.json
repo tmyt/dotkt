@@ -1939,8 +1939,10 @@
       "properties": {
         "owner": { "$ref": "#/$defs/type" }, "member": { "type": "string" }, "arity": { "type": "integer" },
         "params": { "type": "array", "items": { "$ref": "#/$defs/type" } }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
-        "typeParams": { "type": "array", "items": { "$ref": "#/$defs/cirTypeParameter" } }, "memberRef": { "$ref": "#/$defs/memberRef" }
-      }, "required": ["owner", "member", "arity", "params", "ret"], "additionalProperties": false
+        "typeParams": { "type": "array", "items": { "$ref": "#/$defs/cirTypeParameter" } }, "memberRef": { "$ref": "#/$defs/memberRef" },
+        "localMethodDefinitionSlot": { "type": "integer" }
+      }, "required": ["owner", "member", "arity", "params", "ret"],
+      "oneOf": [{ "required": ["memberRef"] }, { "required": ["localMethodDefinitionSlot"] }], "additionalProperties": false
     },
     "cirEvent": {
       "type": "object", "x-dotkt-model": { "name": "CirEvent", "domain": "cirDeclarations" },

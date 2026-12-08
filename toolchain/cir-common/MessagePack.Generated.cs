@@ -2539,6 +2539,7 @@ public static class CirMessagePack
         TypeNode field_ret = default!;
         OptionalField<CirTypeParameter[]> field_typeParams = default!;
         OptionalField<MemberRefNode> field_memberRef = default!;
+        OptionalField<int> field_localMethodDefinitionSlot = default!;
         for (var i = 0; i < count; i++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -2571,19 +2572,23 @@ public static class CirMessagePack
                     Seen(ref seen, 64UL);
                     field_memberRef = OptionalField<MemberRefNode>.Of(Read_memberRef(ref reader));
                     break;
+                case "localMethodDefinitionSlot":
+                    Seen(ref seen, 128UL);
+                    field_localMethodDefinitionSlot = OptionalField<int>.Of(Read_value28(ref reader));
+                    break;
                 default: throw new FormatException();
             }
         }
         if ((seen & 31UL) != 31UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirMethodImpl { Owner = field_owner, Member = field_member, Arity = field_arity, Params = field_params, Ret = field_ret, TypeParams = field_typeParams, MemberRef = field_memberRef };
+        var value = new CirMethodImpl { Owner = field_owner, Member = field_member, Arity = field_arity, Params = field_params, Ret = field_ret, TypeParams = field_typeParams, MemberRef = field_memberRef, LocalMethodDefinitionSlot = field_localMethodDefinitionSlot };
         return value;
     }
 
     private static void Write_cirMethodImpl(ref MessagePackWriter writer, CirMethodImpl node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(5 + (node.TypeParams.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(5 + (node.TypeParams.IsPresent ? 1 : 0) + (node.MemberRef.IsPresent ? 1 : 0) + (node.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
         writer.Write("owner");
         Write_type(ref writer, node.Owner, depth + 1);
         writer.Write("member");
@@ -2603,6 +2608,11 @@ public static class CirMessagePack
         {
             writer.Write("memberRef");
             Write_memberRef(ref writer, node.MemberRef.Value, depth + 1);
+        }
+        if (node.LocalMethodDefinitionSlot.IsPresent)
+        {
+            writer.Write("localMethodDefinitionSlot");
+            Write_value28(ref writer, node.LocalMethodDefinitionSlot.Value, depth + 1);
         }
     }
 

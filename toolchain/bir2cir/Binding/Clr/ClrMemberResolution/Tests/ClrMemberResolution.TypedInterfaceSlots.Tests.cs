@@ -89,6 +89,30 @@ static partial class ClrMemberResolution
             || !ReferenceEquals(left, repeated) || left.LocalOverrideTarget != "left"
             || right.LocalOverrideTarget != "right")
             throw new InvalidOperationException("Distinct selected declarations with the same constructed slot were coalesced");
+        BirFunctionDeclaration Target(string id, int index) => new() {
+            Name = "Read", DeclarationId = id, Ret = text,
+            Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("type", index) } },
+        };
+        var first = Target("left", 0);
+        var second = Target("right", 1);
+        var definition = new BirInterfaceDefinition { Name = application.Name, Kind = "interface",
+            TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } },
+            Methods = new[] { second, first } };
+        BindLocalMethodImpl(application, definition, left, isInterface: true);
+        BindLocalMethodImpl(application, definition, right, isInterface: true);
+        var original = RuntimeMethodDefinitions.IdentityOf(body);
+        var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(body);
+        if (!ReferenceEquals(body.LocalMethodDefinition, original) || copy.LocalMethodDefinition != null
+            || !ReferenceEquals(copy.ClrInterfaceImpls.Value[0].LocalMethodDefinition, left.LocalMethodDefinition))
+            throw new InvalidOperationException("Copying a new MethodDef lost the target or shared declaration custody");
+        RuntimeMethodDefinitions.BindLocalSlots([new BirFileDeclaration {
+            Methods = new[] { body }, Types = new IBirTypeDeclaration[] { definition },
+        }]);
+        if (!left.LocalMethodDefinitionSlot.HasValue || !right.LocalMethodDefinitionSlot.HasValue
+            || left.LocalMethodDefinitionSlot != first.LocalMethodDefinitionSlot
+            || right.LocalMethodDefinitionSlot != second.LocalMethodDefinitionSlot
+            || left.LocalMethodDefinitionSlot == right.LocalMethodDefinitionSlot)
+            throw new InvalidOperationException("Local MethodImpl lost its selected MethodDef at slot publication");
     }
 
     static void TypedInterfaceConstraintProbe<T>() where T : class, IComparable<T>, new() { }

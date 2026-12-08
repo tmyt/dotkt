@@ -84,7 +84,7 @@ static partial class BottomCollectionNativeViews
         root.VisitChildSlots(Walk);
     }
 
-    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool release)
+    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool release, int sourceViewSlot)
     {
         var tv = new TypeNode.Tv("type", 0);
         MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
@@ -115,6 +115,7 @@ static partial class BottomCollectionNativeViews
                     Owner = target == null ? slot : slot with { Assembly = target.Assembly }, Member = slotName ?? name, Arity = 0,
                     Params = parameters.Select(p => p.Type).ToArray(), Ret = result,
                     MemberRef = target == null ? default(OptionalField<MemberRefNode>) : target,
+                    LocalMethodDefinitionSlot = target == null ? OptionalField<int>.Of(sourceViewSlot) : default,
                 } },
             };
         }
@@ -131,7 +132,8 @@ static partial class BottomCollectionNativeViews
         var types = new List<CirTypeDeclaration>();
         types.Add(new CirTypeDeclaration { Name = Capability, Kind = CirTypeKind.Interface, Vis = "public", Abstract = true, Generated = true,
             Methods = new[] { new CirMethod { Name = "get_Source", Static = false, Override = false, Virtual = true, Abstract = true,
-                Vis = "public", Ret = Obj, Params = [] } }, Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Interfaces = Array.Empty<TypeNode>() });
+                Vis = "public", Ret = Obj, Params = [], LocalMethodDefinitionSlot = sourceViewSlot } },
+            Fields = Array.Empty<CirField>(), Ctors = Array.Empty<CirConstructor>(), Interfaces = Array.Empty<TypeNode>() });
 
         foreach (var list in new[] { false, true })
         {

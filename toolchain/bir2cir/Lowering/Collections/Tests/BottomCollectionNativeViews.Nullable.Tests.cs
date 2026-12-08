@@ -54,7 +54,13 @@ static partial class BottomCollectionNativeViews
         }
 
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        var definitions = SynthDefsFile(refs, release: true);
+        var definitions = SynthDefsFile(refs, release: true, sourceViewSlot: 4);
+        var capability = definitions.Types.Single(type => type.Name == Capability).Methods.Value.Single();
+        var implementations = definitions.Types.SelectMany(type => type.Methods.OrEmpty())
+            .SelectMany(method => method.ClrInterfaceImpls.OrEmpty())
+            .Where(slot => slot.Owner == Face(Capability)).ToArray();
+        Require(implementations.Length > 0 && implementations.All(slot =>
+            slot.LocalMethodDefinitionSlot == capability.LocalMethodDefinitionSlot), "source views lost their selected capability MethodDef");
         var exports = definitions.Types.Single(type => type.Name == Runtime).Methods.Value;
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var method in exports)

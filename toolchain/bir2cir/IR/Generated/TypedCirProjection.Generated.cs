@@ -470,6 +470,7 @@ sealed partial class TypedCirProjection
             Ret = Require(value.Ret),
             TypeParams = ProjectOptional(value.TypeParams, item => item.Select(item0 => ProjectCirTypeParameter(item0)).ToArray(), allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
         };
     }
 

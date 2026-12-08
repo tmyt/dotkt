@@ -225,5 +225,6 @@ static partial class KotlinOverrideSlotBridge
     // A constructed signature can be shared by different selected MethodDefs.
     internal static bool SameSourceImpl(BirMethodImpl left, BirMethodImpl right) =>
         left.SelectedNativeInterface == right.SelectedNativeInterface
+        && ReferenceEquals(left.LocalMethodDefinition, right.LocalMethodDefinition)
         && left.LocalOverrideTarget == right.LocalOverrideTarget && left.StructurallyEquals(right);
 }

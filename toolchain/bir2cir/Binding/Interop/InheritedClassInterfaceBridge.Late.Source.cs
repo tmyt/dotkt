@@ -220,9 +220,9 @@ static partial class InheritedClassInterfaceBridge
             var descriptor = new BirMethodImpl { Owner = BirGraphValue.CopyType(application), Member = slot.Name, Arity = arity,
                 Params = slot.Params.Value.Select(parameter => SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter), ownerArguments)).ToArray(),
                 Ret = BirGraphValue.CopyType(result) };
-            if (arity != 0 && slot.DeclarationId.OrDefault() is string selected)
+            if (slot.DeclarationId.OrDefault() is string selected)
             {
-                bridge.MaterialFrameOrigin = selected;
+                if (arity != 0) bridge.MaterialFrameOrigin = selected;
                 // Keep the directive tied to the selected slot so that replacing
                 // that virtual slot also retires its old MethodImpl.
                 descriptor.LocalOverrideTarget = selected;

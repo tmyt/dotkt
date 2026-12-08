@@ -418,6 +418,8 @@ public sealed partial record CirMethodImpl
     public OptionalField<CirTypeParameter[]> TypeParams { get; init; }
     [JsonPropertyName("memberRef"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<MemberRefNode> MemberRef { get; init; }
+    [JsonPropertyName("localMethodDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalMethodDefinitionSlot { get; init; }
 }
 
 public sealed partial record CirEvent
@@ -456,7 +458,7 @@ internal static class DeclarationWireContract
         ("CirField", ["name", "type", "static", "readOnly", "initOnly", "vis", "init", "constant", "volatile", "const", "lateinit", "attrs", "nullableFlags", "suspendFnType", "pos"]),
         ("CirProperty", ["name", "type", "get", "getSig", "getRet", "getMethodArity", "set", "setSig", "setRet", "setMethodArity", "attrs", "nullableFlags", "suspendFnType", "mods", "vis", "recv", "pos"]),
         ("CirEnumEntry", ["name", "ordinal", "underlying", "physicalValue", "attrs"]),
-        ("CirMethodImpl", ["owner", "member", "arity", "params", "ret", "typeParams", "memberRef"]),
+        ("CirMethodImpl", ["owner", "member", "arity", "params", "ret", "typeParams", "memberRef", "localMethodDefinitionSlot"]),
         ("CirEvent", ["k", "name", "delegateType"]),
         ("CirSourcePosition", ["f", "l", "c"]),
     ];

@@ -309,7 +309,6 @@ sealed partial class Emitter
             foreach (var m in ti.Def.DeclaredMethods)
             {
                 if (!m.ClrBaseImpls.HasValue) continue;
-                var bridgeName = PhysicalMethodName(m);
                 var bridge = ti.DeclaredMethods[m];
                 // A GENERIC slot's descriptor states its parameter vector in the BRIDGE's own vocabulary, so a
                 // method-scope `tv` in it names one of the bridge's own type parameters. Install that exact method
@@ -321,44 +320,14 @@ sealed partial class Emitter
                         ?? throw new InvalidOperationException("Base MethodImpl owner must be an FQN");
                     if (impl.MemberRef.HasValue)
                     {
+                        if (impl.LocalMethodDefinitionSlot.IsPresent)
+                            throw new InvalidOperationException("ilemit: base MethodImpl selects two declarations");
                         var externalSlot = RequiredRef<MethodInfo>(impl.MemberRef.Value, MemberRefNode.Kinds.Method);
                         WireMethodOverride(ti.TB, bridge, externalSlot);
                         continue;
                     }
-                    if (ownerFqn.DeclarationAssembly != null || !_types.TryGetValue(ownerFqn.Name, out var baseTi))
-                        throw new InvalidOperationException(
-                            $"ilemit: {ti.TB.Name}.{bridgeName}: external base MethodImpl for '{ownerFqn.Name}' has no selected slot");
-                    var (open, constructed) = ParseOwnerT(ownerFqn);
-                    // THE DESCRIPTOR IS THE CONSTRUCTED SLOT; THE BUILDER IS KEYED BY THE DECLARATION. `Base<T>`'s
-                    // `take(T, T?)` is emitted once, keyed `(gp:T, object)`, while the descriptor for `Base<Int>`
-                    // states `(int32, object)` — so the constructed signature never finds it directly, and matching on
-                    // it would refuse a program whose only sin is a generic base with a non-erased parameter. Find the
-                    // DECLARATION whose own parameters, substituted at this base's type arguments, ARE the descriptor,
-                    // then re-anchor its builder onto the constructed base — the same two steps the emitted-interface
-                    // wiring takes (`subSig` there, `TypeBuilder.GetMethod` here).
-                    var member = impl.Member;
-                    var describedArity = DescribedArity(impl);
-                    var slotSig = SigKey(member, describedArity, impl.Params);
-                    var describedRet = impl.Ret;
-                    MethodBuilder slot = null;
-                        foreach (var bm in baseTi.Def.DeclaredMethods)
-                        {
-                            var physicalDeclarationName = PhysicalMethodName(bm);
-                            if (physicalDeclarationName != member || DeclaredMethodArity(bm) != describedArity
-                                || !DescriptorTypeParamsMatch(impl, bm, ownerFqn.Args)) continue;
-                            var declared = DefinitionSigKey(physicalDeclarationName, bm);
-                            var substituted = SigKey(member, DeclaredMethodArity(bm),
-                                bm.Params.Select(p => SubstTv(p.Type, ownerFqn.Args)));
-                            if (substituted != slotSig) continue;
-                            if (!SubstTv(bm.Ret, ownerFqn.Args).Equals(describedRet))
-                                continue;
-                            if (baseTi.MethodsBySig.TryGetValue(declared, out var found)) { slot = found; break; }
-                        }
-                    if (slot == null)
-                        throw new InvalidOperationException(
-                            $"ilemit: {ti.TB.Name}.{bridgeName}: clrBaseImpls names {open}.{slotSig}, "
-                            + "which that type declares no member for at any instantiation — bir2cir resolved a base-class "
-                            + "MethodImpl against a missing slot");
+                    var slot = SelectedLocalMethodImpl(impl, ownerFqn, isInterface: false);
+                    var (_, constructed) = ParseOwnerT(ownerFqn);
                     WireMethodOverride(ti.TB, bridge,
                         constructed != null ? AnchorMethod(constructed, slot) : (MethodInfo)slot);
                 }
@@ -825,7 +794,7 @@ sealed partial class Emitter
         owner.DeclaredMethods.Add(declaration, builder);
         if (declaration.LocalMethodDefinitionSlot.HasValue
             && (declaration.LocalMethodDefinitionSlot.Value < 0
-                || !_localMethodDefinitions.TryAdd(declaration.LocalMethodDefinitionSlot.Value, builder)))
+                || !_localMethodDefinitions.TryAdd(declaration.LocalMethodDefinitionSlot.Value, new(owner, declaration, builder))))
             throw new InvalidOperationException("ilemit: invalid or duplicate local method definition slot");
     }
 

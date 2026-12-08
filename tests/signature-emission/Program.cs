@@ -161,6 +161,7 @@ if (args[0] == "generate")
     });
     var contractMethods = new JsonArray();
     var implementationMethods = new JsonArray();
+    var nextMethodSlot = 0;
     var contractEdge = Named("ModifierContract");
     contractEdge["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 1 });
     foreach (var original in ownerGenericMethods.Where(m => m!["name"]!.GetValue<string>() == "GenericSelect"))
@@ -169,6 +170,8 @@ if (args[0] == "generate")
         contractMethod["static"] = false;
         contractMethod["virtual"] = true;
         contractMethod["abstract"] = true;
+        var contractSlot = nextMethodSlot++;
+        contractMethod["localMethodDefinitionSlot"] = contractSlot;
         contractMethod["body"] = new JsonArray();
         contractMethods.Add(contractMethod);
         var implementation = original.DeepClone();
@@ -179,6 +182,7 @@ if (args[0] == "generate")
             parameter!["i"] = 1;
         implementation["clrInterfaceImpls"] = new JsonArray(new JsonObject {
             ["owner"] = contractEdge.DeepClone(), ["member"] = "GenericSelect", ["arity"] = 0, ["typeParams"] = new JsonArray(),
+            ["localMethodDefinitionSlot"] = contractSlot,
             ["params"] = new JsonArray(implementation["params"]![0]!["type"]!.DeepClone()),
             ["ret"] = Named("System.Int32")
         });
@@ -209,12 +213,15 @@ if (args[0] == "generate")
         };
         slots.Add(slot);
         var body = slot.DeepClone();
+        var declarationSlot = nextMethodSlot++;
+        slot["localMethodDefinitionSlot"] = declarationSlot;
         body["name"] = "Body" + i;
         body["abstract"] = false;
         body["vis"] = "private";
         body["clrInterfaceSlotBridge"] = true;
         body["clrInterfaceImpls"] = new JsonArray(new JsonObject {
             ["owner"] = Named("DeclarationSlots"), ["member"] = "Slot" + i, ["arity"] = 0,
+            ["localMethodDefinitionSlot"] = declarationSlot,
             ["params"] = new JsonArray(), ["ret"] = Named("System.Int32"), ["typeParams"] = new JsonArray()
         });
         body["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
@@ -244,6 +251,34 @@ if (args[0] == "generate")
         ["ctors"] = new JsonArray(new JsonObject { ["params"] = new JsonArray(), ["body"] = new JsonArray(),
             ["baseCtorRef"] = source["wellKnownRefs"]!["Object.ctor"]!.DeepClone() })
     });
+    JsonObject VirtualBody(string name, JsonNode parameter, int value) => new() {
+        ["name"] = name, ["vis"] = "public", ["static"] = false, ["override"] = false, ["virtual"] = true,
+        ["params"] = new JsonArray(new JsonObject { ["name"] = "value", ["type"] = parameter }),
+        ["ret"] = Named("System.Int32"), ["body"] = new JsonArray(new JsonObject {
+            ["k"] = "return", ["value"] = new JsonObject {
+                ["k"] = "const", ["type"] = Named("System.Int32"), ["value"] = new JsonObject { ["a"] = "i32", ["value"] = value }
+            }
+        }),
+    };
+    var baseFirst = VirtualBody("Choose", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 0 }, 1);
+    var baseSecond = VirtualBody("Choose", new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 1 }, 2);
+    var baseSlot = nextMethodSlot++;
+    baseSecond["localMethodDefinitionSlot"] = baseSlot;
+    var baseType = Named("OverloadedBase");
+    baseType["args"] = new JsonArray(Named("System.Int32"), Named("System.Int32"));
+    var bridge = VirtualBody("ChooseOverride", Named("System.Int32"), 42);
+    bridge["clrBaseImpls"] = new JsonArray(new JsonObject {
+        ["owner"] = baseType.DeepClone(), ["member"] = "Choose", ["arity"] = 0,
+        ["params"] = new JsonArray(Named("System.Int32")), ["ret"] = Named("System.Int32"),
+        ["localMethodDefinitionSlot"] = baseSlot,
+    });
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "OverloadedBase", ["kind"] = "class", ["base"] = Named("System.Object"),
+        ["typeParams"] = TypeParameters("A", "B"), ["methods"] = new JsonArray(baseFirst, baseSecond)
+    });
+    root["types"]!.AsArray().Add(new JsonObject {
+        ["name"] = "ChooseSecond", ["kind"] = "class", ["base"] = baseType, ["methods"] = new JsonArray(bridge)
+    });
     File.WriteAllText(args[2], root.ToJsonString());
     return;
 }
@@ -263,6 +298,17 @@ var slotConsumer = Activator.CreateInstance(emitted.Assembly.GetType("SlotConsum
 for (var i = 0; i < 2; i++)
     if ((int)slotContract.GetMethod("Slot" + i)!.Invoke(slotConsumer, null)! != i + 11)
         throw new Exception("Distinct interface declaration lost its MethodImpl before metadata token assignment");
+var chooseSecond = emitted.Assembly.GetType("ChooseSecond")!;
+var derived = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(chooseSecond);
+var closedBase = chooseSecond.BaseType!;
+var openChoices = closedBase.GetGenericTypeDefinition().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+foreach (var choice in openChoices)
+{
+    var closed = (MethodInfo)closedBase.GetMemberWithSameMetadataDefinitionAs(choice);
+    var expected = choice.GetParameters()[0].ParameterType.GenericParameterPosition == 0 ? 1 : 42;
+    if ((int)closed.Invoke(derived, [0])! != expected)
+        throw new Exception("A constructed base MethodImpl was rebound to a same-signature sibling");
+}
 if ((int)emitted.GetMethod("CallInt")!.Invoke(null, null)! != 1
     || (int)emitted.GetMethod("CallText")!.Invoke(null, null)! != 2)
     throw new Exception("CIR modifier-selected call bound to the wrong overload body");

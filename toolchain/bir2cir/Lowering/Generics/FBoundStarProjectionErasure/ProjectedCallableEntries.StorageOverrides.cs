@@ -25,7 +25,7 @@ sealed partial class ProjectedCallableEntries
         var wired = new HashSet<(string Body, string Slot, TypeNode Owner)>();
         ReferencedDeclarationSlot Slot(string id, bool projected)
         {
-            if (projected && localSlots.TryGetValue(id, out var companion)) return companion;
+            if (projected && localSlots.TryGetValue(id, out var companion)) return companion.Signature;
             if (!projected && originalSlots.TryGetValue(id, out var local))
                 return Local(local.Owner, local.Method);
             return references.TryDeclarationSignatureSlot(projected ? EntryId(id) : id, out var slot) ? slot : null;
@@ -78,9 +78,11 @@ sealed partial class ProjectedCallableEntries
             var localSlot = Slot(ownId, projected);
             if (localSlot == null) return;
             var exactSlot = Slot(exactId, projected);
-            BirMethodImpl Descriptor(ReferencedDeclarationSlot slot, TypeNode.Fqn f) => new() {
+            BirMethodImpl Descriptor(string id, bool projectedSlot, ReferencedDeclarationSlot slot, TypeNode.Fqn f) => new() {
                 Owner = f, Member = slot.Name, Arity = slot.Arity, Params = slot.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, f.Args ?? [])).ToArray(),
-                Ret = SupertypeGraph.SubstOwnerTvs(slot.Return, f.Args ?? [])
+                Ret = SupertypeGraph.SubstOwnerTvs(slot.Return, f.Args ?? []),
+                LocalMethodDefinition = (projectedSlot ? localSlots.GetValueOrDefault(id).Method
+                    : originalSlots.GetValueOrDefault(id).Method) is { } local ? RuntimeMethodDefinitions.IdentityOf(local) : null,
             };
             bool IsSlot(BirMethodImpl row, ReferencedDeclarationSlot slot, TypeNode.Fqn instance = null)
             {
@@ -113,7 +115,7 @@ sealed partial class ProjectedCallableEntries
             {
                 if (!wired.Add((bodyId, slotId, Key(f)))) continue;
                 if (surviving.Add(Key(f))) storage.Interfaces = storage.Interfaces.OrEmpty().Append(f).ToArray();
-                var descriptor = Descriptor(slot, f);
+                var descriptor = Descriptor(slotId, projected, slot, f);
                 if (!projected && slotId == parentId && Find(slotId) is { } parentEntry && Slot(slotId, true) is { } projectedSlot &&
                     KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(parentEntry.Original, f.Args, references.WitnessConstraintKey) !=
                     KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(body.TypeParams.OrEmpty(), [], references.WitnessConstraintKey))
@@ -123,7 +125,7 @@ sealed partial class ProjectedCallableEntries
                     var rows = parentEntry.Original.Select(p => CapturedGenericInvocation.CloneParameter(p,
                         t => SupertypeGraph.SubstOwnerTvs(t, f.Args ?? []))).ToArray();
                     var facade = NewSlotForwarder(storage, body, descriptor, rows, isInterface: true);
-                    var companion = Descriptor(projectedSlot, f);
+                    var companion = Descriptor(slotId, true, projectedSlot, f);
                     var callee = new BirFunctionDeclaration { Name = projectedSlot.Name, Ret = companion.Ret,
                         Params = companion.Params.Value.Select(t => new BirParameter { Type = t }).ToArray() };
                     var selected = localSlots.ContainsKey(slotId) ? null : references.SelectedPhysicalMethod(EntryId(slotId));

@@ -5717,6 +5717,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "typeParams": break;
                 case "memberRef": break;
+                case "localMethodDefinitionSlot": break;
                 case "methodTypeParameterBoundsPre": break;
                 case "dotktValueReturn": break;
                 case "referenceMember": break;
@@ -5731,6 +5732,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             DotktValueReturn = Field<bool>(fields, "dotktValueReturn", value => value!.GetValue<bool>()),
             ReferenceMember = Field<string>(fields, "referenceMember", value => value!.GetValue<string>()),
