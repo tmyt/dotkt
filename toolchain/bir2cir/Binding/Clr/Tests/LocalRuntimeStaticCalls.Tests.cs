@@ -68,6 +68,33 @@ static partial class LocalRuntimeStaticCalls
             externalScoped.MemberRef.Value.ParameterTypes.Value[1] != supplied)
             throw new InvalidOperationException("A runtime-owned signature leaf did not bind relative to its declaration");
 
+        var parameter = new TypeNode.Tv("method", 0);
+        var open = new TypeNode.Fn(false, parameter, []);
+        BirCallStatic Convert(TypeNode argument) =>
+            KotlinGenericCall("Runtime", "create", open, open, [argument], argument);
+        var generic = new BirFunctionDeclaration { Name = "create", Static = true, Ret = parameter,
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Params = Array.Empty<BirParameter>() };
+        var closedNamesake = new BirFunctionDeclaration { Name = "create", Static = true, Ret = count, Params = Array.Empty<BirParameter>() };
+        var integerUse = Convert(count);
+        var objectUse = Convert(value);
+        var externalGeneric = Convert(count);
+        host.Methods = new[] { closedNamesake, generic, caller };
+        caller.Body = new[] { new BirExpressionStatement { Expr = integerUse }, new BirExpressionStatement { Expr = objectUse } };
+        using var stdlib = ReferenceMetadataIndex.Build([], runtimeStdlibBuild: true);
+        stdlib.SetLocalEmittedTypes(new HashSet<string> { "Runtime" });
+        RuntimeMethodDefinitions.BindLocalSlots([host], stdlib);
+        BindReferenceIfExternal(externalGeneric, app);
+        if (!integerUse.LocalMethodDefinitionSlot.HasValue || !objectUse.LocalMethodDefinitionSlot.HasValue ||
+            integerUse.LocalMethodDefinitionSlot.Value != objectUse.LocalMethodDefinitionSlot.Value ||
+            !ReferenceEquals(generic.LocalMethodDefinition, integerUse.LocalMethodDefinition) || closedNamesake.LocalMethodDefinition != null)
+            throw new InvalidOperationException("Two local generic runtime applications did not select the same open definition");
+        if (externalGeneric.MemberRef.Value.GenericArity.Value != 1
+            || !TypeNodeDataEquality.Equal(externalGeneric.MemberRef.Value.ReturnType.Value, parameter))
+            throw new InvalidOperationException("An external generic runtime reference did not retain its open declaration signature");
+        if (!TypeNodeDataEquality.Equal(externalGeneric.TypeArgs.Value.Single(), count)
+            || !TypeNodeDataEquality.Equal(externalGeneric.Ret.Value, count))
+            throw new InvalidOperationException("An external generic runtime use did not retain its application");
+
         caller.Body = new[] { new BirExpressionStatement {
             Expr = Call("Runtime", "convert", count, [value], false, new BirLocal { Name = "arg" }),
         } };

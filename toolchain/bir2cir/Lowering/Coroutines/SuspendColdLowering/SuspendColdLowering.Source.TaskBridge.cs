@@ -9,7 +9,7 @@ static partial class SuspendColdLowering
         internal TypeNode ProjectedRootResult { get; private set; }
         internal bool UsesGenericTaskRoot { get; private set; }
 
-        BirFunctionDeclaration BuildBridge(TypeNode view = null, string viewId = null, string viewName = null)
+        BirFunctionDeclaration BuildBridge(BirFunctionDeclaration cold, TypeNode view = null, string viewId = null, string viewName = null)
         {
             var isUnit = view == null && IsUnitTn(_resultType) && !_resultNullable && !_m.DotktValueReturn.OrDefault();
             var result = view ?? (IsUnitTn(_resultType) ? UnitTn : _taskResultType);
@@ -37,7 +37,7 @@ static partial class SuspendColdLowering
                 body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = Suspended() });
                 body.Add(new BirTry {
                     Type = VoidTn,
-                    Body = new IBirStatement[] { new BirSetLocal { Name = BridgeResultLocal, Value = OptionalField<IBirExpression>.Of(BridgeColdCall(view != null)) } },
+                    Body = new IBirStatement[] { new BirSetLocal { Name = BridgeResultLocal, Value = OptionalField<IBirExpression>.Of(BridgeColdCall(cold, view != null)) } },
                     Catches = new[] { new BirCatch { ExcType = new TypeNode.Fqn("kotlin.Throwable"), Var = BridgeExceptionLocal,
                         Body = new IBirStatement[] {
                             new BirExpressionStatement { Expr = RootResumeFailure() },
@@ -70,7 +70,7 @@ static partial class SuspendColdLowering
 
         // Build the selected completion view while suspend lowering still owns root creation,
         // failure binding and result materialization. Only projected slot bodies consume it.
-        IEnumerable<BirFunctionDeclaration> TaskViews()
+        IEnumerable<BirFunctionDeclaration> TaskViews(BirFunctionDeclaration cold)
         {
             if (!_isMember || _declarationId == null || _typeParams.Count == 0 || _physicalSlotBridge || _m.Overrides.OrEmpty().Length == 0) yield break;
             var names = ((SourceFunctionInput.Named)_input).Owner.Methods.OrEmpty().Select(m => m.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
@@ -106,7 +106,7 @@ static partial class SuspendColdLowering
                 {
                     string name;
                     do name = _name + "$taskView" + ordinal++; while (!names.Add(name));
-                    yield return BuildBridge(view, id, name);
+                    yield return BuildBridge(cold, view, id, name);
                 }
             }
         }
@@ -170,7 +170,7 @@ static partial class SuspendColdLowering
                     new BirTypeLowering.PhysicalTypeContext(_refs, isValue: _isValueFqn, localTypes: _localTypeFqns)));
         }
 
-        IBirExpression BridgeColdCall(bool taskView = false)
+        IBirExpression BridgeColdCall(BirFunctionDeclaration cold, bool taskView = false)
         {
             var args = _params.Select(parameter => (IBirExpression)Local(parameter.Name))
                 .Append(new BirCast { Type = ContAny(), E = Local(RootContinuationLocal) }).ToArray();
@@ -182,15 +182,17 @@ static partial class SuspendColdLowering
                 return new BirCallInstance {
                     TaskBridgeColdInvocation = taskView,
                     OwnerType = _selfType, Virtual = false, ClrOwnerResolved = true, Recv = new BirThis(),
-                    Method = _coldName, Sig = signature, Args = args, Ret = AnyTn, TypeArgs = typeArguments,
+                    Method = cold.Name, Sig = signature, Args = args, Ret = AnyTn, TypeArgs = typeArguments,
                     SelectedGenericCallable = ForwarderEntry(true),
-                    DeclarationId = _declarationId == null ? default : OptionalField<string>.Of(_declarationId + "|cold"),
+                    LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(cold),
+                    DeclarationId = cold.DeclarationId,
                 };
             return new BirCallStatic {
                 OwnerType = _staticMember && _ownerClass != null ? OptionalField<TypeNode>.Of(_selfType) : OptionalField<TypeNode>.Null,
                 CalleeOwner = _staticMember && _ownerClass != null ? _selfType : new TypeNode.Fqn(_fileClass),
-                Method = _coldName, Sig = signature, Args = args, Ret = AnyTn, TypeArgs = typeArguments,
-                DeclarationId = _declarationId == null ? default : OptionalField<string>.Of(_declarationId + "|cold"),
+                Method = cold.Name, Sig = signature, Args = args, Ret = AnyTn, TypeArgs = typeArguments,
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(cold),
+                DeclarationId = cold.DeclarationId,
             };
         }
 
@@ -208,7 +210,7 @@ static partial class SuspendColdLowering
             ArgTypes = new[] { argumentType }, Args = new[] { argument }, Ret = BoolTn,
         };
 
-        BirFunctionDeclaration DrainMain()
+        BirFunctionDeclaration DrainMain(BirFunctionDeclaration cold)
         {
             var tcs = new TypeNode.Fqn(_tcsBcl, new[] { UnitTn });
             var task = new TypeNode.Fqn(_taskBcl, new[] { UnitTn });
@@ -217,7 +219,7 @@ static partial class SuspendColdLowering
                 $"suspend main drain: '{_taskBcl}<Unit>' has no conforming GetAwaiter in referenced metadata");
             var awaiter = CloseAwaitTemplate(plan.AwaiterTemplate, task, Array.Empty<TypeNode>());
             var body = BridgePrelude(tcs, root);
-            body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall()) });
+            body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });
             var skip = NextLabel();
             body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(BridgeResultLocal), Rhs = Suspended() }, false, skip));
             var taskValue = new BirPropertyGet { Type = tcs, Name = "Task", Static = false,

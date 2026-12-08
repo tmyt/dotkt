@@ -3,7 +3,7 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 internal sealed record LocalRuntimeStaticSlot(TypeNode.Fqn Owner, string Name, TypeNode[] Parameters, TypeNode Return,
-    bool RequireLocal, TypeNode.Fn ReferenceSignature = null);
+    bool RequireLocal, TypeNode.Fn ReferenceSignature = null, int GenericArity = 0);
 
 static partial class LocalRuntimeStaticCalls
 {
@@ -29,11 +29,21 @@ static partial class LocalRuntimeStaticCalls
         return call;
     }
 
+    internal static BirCallStatic KotlinGenericCall(string declaringType, string name, TypeNode.Fn referenceSignature,
+        TypeNode.Fn physicalSignature, TypeNode[] typeArguments, TypeNode result, params IBirExpression[] operands)
+    {
+        var call = KotlinCall(declaringType, name, referenceSignature, physicalSignature.Ret, physicalSignature.Params, operands);
+        call.TypeArgs = typeArguments;
+        call.Ret = result;
+        call.RuntimeStaticSlot = call.RuntimeStaticSlot with { GenericArity = typeArguments.Length };
+        return call;
+    }
+
     static void SetExternal(BirCallStatic call)
     {
         var slot = RequireUnbound(call);
         call.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
-            Name = slot.Name, GenericArity = 0, CallingConvention = "static",
+            Name = slot.Name, GenericArity = slot.GenericArity, CallingConvention = "static",
             ParameterTypes = slot.Parameters.Select(type => BindSignatureScope(type, "DotKt.Stdlib")).ToArray(),
             ReturnType = BindSignatureScope(slot.Return, "DotKt.Stdlib") };
         call.RuntimeStaticSlot = null;
@@ -48,7 +58,7 @@ static partial class LocalRuntimeStaticCalls
     {
         var slot = call.RuntimeStaticSlot;
         if (call.MemberRef.IsPresent || call.LocalMethodDefinition != null || call.DeclarationId.IsPresent ||
-            call.TypeArgs.OrEmpty().Length != 0 || call.Owner.OrDefault() != slot.Owner || call.Method.OrDefault() != slot.Name)
+            call.TypeArgs.OrEmpty().Length != slot.GenericArity || call.Owner.OrDefault() != slot.Owner || call.Method.OrDefault() != slot.Name)
             throw new InvalidOperationException($"bir2cir: conflicting authority for runtime method '{slot.Owner.Name}.{slot.Name}'");
         return slot;
     }
@@ -71,7 +81,7 @@ static partial class LocalRuntimeStaticCalls
     {
         var files = roots.Where(file => file.FileClass.HasValue)
             .ToLookup(file => file.FileClass.Value, StringComparer.Ordinal);
-        var targets = new Dictionary<(string Owner, string Name, TypeNode.Fn Signature), MethodDefinitionIdentity>();
+        var targets = new Dictionary<(string Owner, string Name, int Arity, TypeNode.Fn Signature), MethodDefinitionIdentity>();
         TypeNode Key(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(type, references);
         foreach (var call in calls)
         {
@@ -84,14 +94,14 @@ static partial class LocalRuntimeStaticCalls
             var signature = references?.EmitsReferenceStdlib == true && slot.ReferenceSignature is { } reference
                 ? reference : new TypeNode.Fn(false, slot.Return, slot.Parameters);
             var binding = (TypeNode.Fn)BindSignatureScope(signature, null);
-            var key = (slot.Owner.Name, slot.Name, binding);
+            var key = (slot.Owner.Name, slot.Name, slot.GenericArity, binding);
             if (!targets.TryGetValue(key, out var definition))
             {
                 var parameters = binding.Params.Select(Key).ToArray();
                 var result = Key(binding.Ret);
                 var matches = files[slot.Owner.Name].SelectMany(file => file.Methods.OrEmpty())
                     .Where(method => method.Name.OrDefault() == slot.Name && method.Static.OrDefault()
-                        && method.TypeParams.OrEmpty().Length == 0 && method.Ret.HasValue && Key(method.Ret.Value) == result
+                        && method.TypeParams.OrEmpty().Length == slot.GenericArity && method.Ret.HasValue && Key(method.Ret.Value) == result
                         && method.Params.OrEmpty().Select(p => Key(FunctionSignatureIdentity.SignatureType(p)))
                             .SequenceEqual(parameters)).ToArray();
                 if (matches.Length != 1)

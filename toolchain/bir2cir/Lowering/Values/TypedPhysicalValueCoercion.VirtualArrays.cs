@@ -67,7 +67,7 @@ static partial class TypedPhysicalValueCoercion
         var slot = local ? index.Declarations.DispatchDelegate(index.Document, args, result)
             : new TypeNode.Fqn(IsVoid(result) ? "System.Action" : "System.Func", signature.Length == 0 ? null : signature);
         var boolean = new TypeNode.Fqn("System.Boolean");
-        IBirExpression Inspects(IBirExpression receiver) => ArrayRuntimeCall("virtualTargetPublishesArrays", boolean, [Object], index,
+        IBirExpression Inspects(IBirExpression receiver) => ArrayRuntimeCall("virtualTargetPublishesArrays", boolean, [Object],
             bound with {
                 OwnerType = owner, CalleeOwner = owner, Virtual = true, Recv = Field(receiver), FuncType = slot,
                 DelegateCtorRef = local ? default(OptionalField<BirMemberReference>) :

@@ -307,10 +307,18 @@ sealed partial class ProjectedCallableEntries
         var projection = contract == null ? null : Find(coldId);
         var physicalId = projection == null ? coldId : EntryId(coldId);
         ReferencedDeclarationSlot cold = null;
-        if (projection != null) cold = localSlots.GetValueOrDefault(coldId).Signature;
+        BirFunctionDeclaration localDefinition = null;
+        if (projection != null)
+        {
+            cold = localSlots.GetValueOrDefault(coldId).Signature;
+            localDefinition = projection.Declaration;
+        }
         else if (originalSlots.TryGetValue(coldId, out var original))
+        {
             cold = new(original.Owner.Name.Value, original.Method.Name.Value, original.Method.TypeParams.OrEmpty().Length,
                 original.Method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(), original.Method.Ret.Value, true, false);
+            localDefinition = original.Method;
+        }
         bool local = cold != null;
         if (!local && !references.TryDeclarationSignatureSlot(physicalId, out cold))
             throw new InvalidOperationException("Projected suspend interface declaration lacks its cold slot");
@@ -321,6 +329,7 @@ sealed partial class ProjectedCallableEntries
         c.OwnerType = instance; c.Recv = new BirThis(); c.Method = cold.Name; c.Virtual = true;
         c.TypeArgs = actual; c.Sig = cold.Parameters.Select(t => SupertypeGraph.SubstOwnerTvs(t, instance.Args ?? [])).ToArray();
         c.CalleeParams = cold.Parameters; c.CalleeRet = cold.Return;
+        c.LocalMethodDefinition = localDefinition == null ? null : RuntimeMethodDefinitions.IdentityOf(localDefinition);
         c.MemberRef = selected == null ? default(OptionalField<BirMemberReference>) :
             BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, selected, "method", selected.DeclaringType, instance.Args));
         c.Args = bridge.Params.Value.Select(p => (IBirExpression)new BirLocal { Name = p.Name }).Append(continuation).ToArray();
