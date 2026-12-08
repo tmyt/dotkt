@@ -1503,6 +1503,9 @@ sealed class Pipeline
             pendingOutput.Add((lowered, outputName));
         }
 
+        ClosureSynthesis.LowerClosureConstructions(pendingOutput.Select(file => file.Root));
+        var nextLocalMethodSlot = RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root));
+
         // #220: both stdlib twins define the canonical wide-delegate family. This is a physical CLR declaration,
         // authored directly as CIR after all source-semantic passes have completed; it is not a Kotlin source type
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
@@ -1520,7 +1523,7 @@ sealed class Pipeline
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
-            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release);
+            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, nextLocalMethodSlot++);
             if (fixedMemberTable != null) nativeViews = nativeViews with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
@@ -1550,8 +1553,6 @@ sealed class Pipeline
         // These declarations already own physical CIR. Include their names in
         // the module's annotation-admission set, without projecting them to DOM.
         files.AddRange(physicalDefinitions);
-        ClosureSynthesis.LowerClosureConstructions(pendingOutput.Select(file => file.Root));
-        RuntimeMethodDefinitions.BindLocalSlots(pendingOutput.Select(file => file.Root));
         var emitted = pendingOutput.SelectMany(file => file.Root.Types.OrEmpty()).Select(TypedCirProjection.TypeName)
             .Concat(physicalDefinitions.SelectMany(file => file.Model.Types).Select(type => type.Name))
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);

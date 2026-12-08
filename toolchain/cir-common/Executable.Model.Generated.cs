@@ -1500,6 +1500,8 @@ public sealed partial record CirCallStatic : CirNode, ICirExpression
     public required string Method { get; init; }
     [JsonPropertyName("owner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<TypeNode> Owner { get; init; }
+    [JsonPropertyName("localMethodDefinitionSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> LocalMethodDefinitionSlot { get; init; }
     [JsonPropertyName("calleeOwner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<TypeNode> CalleeOwner { get; init; }
     [JsonPropertyName("calleeRet"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]

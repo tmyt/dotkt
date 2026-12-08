@@ -89,6 +89,10 @@ static partial class KotlinOverrideSlotBridge
         }
         if ((declarationId ?? implementation.DeclarationId.OrDefault()) is { } identity) call.DeclarationId = identity;
         var suspend = implementation.Mods.OrDefault()?.Suspend.OrDefault() == true;
+        // Suspend routing still chooses the executable entry, and a fake
+        // override is not itself an emitted body.
+        if (nativeReference == null && !suspend && implementation.Source is { } local && !local.FakeOverride.OrDefault())
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(local);
         if (suspend) call.SuspendCall = true;
         var arity = implementation.TypeParams.OrEmpty().Length;
         if (arity > 0)

@@ -143,7 +143,7 @@ static partial class DeclarationIdentityBinding
         foreach (var expression in expressions)
             Require(!((BirGraphValue)expression).DeclarationIdentityFact.IsPresent, "a selected local use retained its ID");
         var definition = selected.LocalMethodDefinition;
-        Require(definition != null && new BirGraphValue[] { instance, constrained, unbound, bound }
+        Require(definition != null && new BirGraphValue[] { stat, instance, constrained, unbound, bound }
             .All(use => ReferenceEquals(use.LocalMethodDefinition, definition) && ReferenceEquals(use.DeepClone().LocalMethodDefinition, definition)),
             "the source ID was consumed without transferring the selected MethodDef");
         var projected = RuntimeMethodDefinitions.CloneForNewDefinition(selected);

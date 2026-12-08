@@ -54,8 +54,14 @@ static partial class BottomCollectionNativeViews
         }
 
         using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        var definitions = SynthDefsFile(refs, release: true);
+        const int sourceSlot = 31;
+        var definitions = SynthDefsFile(refs, release: true, sourceViewSlot: sourceSlot);
         var exports = definitions.Types.Single(type => type.Name == Runtime).Methods.Value;
+        var source = definitions.Types.Single(type => type.Name == Capability).Methods.Value.Single();
+        var sourceCall = (CirCallInstance)((CirReturn)((CirIf)exports.Single(method => method.Name == "Source")
+            .Body.Value[0]).Branches[0].Body[0]).Value.Value;
+        Require(source.LocalMethodDefinitionSlot.Value == sourceSlot && sourceCall.LocalMethodDefinitionSlot.Value == sourceSlot
+            && !sourceCall.MemberRef.IsPresent, "the source view probe lost its selected local interface method");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var method in exports)
         {

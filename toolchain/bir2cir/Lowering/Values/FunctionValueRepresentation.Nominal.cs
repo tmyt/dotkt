@@ -85,11 +85,13 @@ static partial class FunctionValueRepresentation
                 body.Add(new BirReturn { Value = OptionalField<IBirExpression>.Of(unit
                     ? (IBirExpression)new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" }
                     : new BirCast { Type = physical.Ret, E = invoke }) });
-                methods.Add(new BirFunctionDeclaration { Name = name, Generated = true, Vis = "private", Static = false,
+                var adapter = new BirFunctionDeclaration { Name = name, Generated = true, Vis = "private", Static = false,
                     Params = slots.Select((s, i) => new BirParameter { Name = "p" + i, Type = s }).ToArray(),
-                    Ret = physical.Ret, Body = body.ToArray(), BodyTerminates = true });
+                    Ret = physical.Ret, Body = body.ToArray(), BodyTerminates = true };
+                methods.Add(adapter);
                 var capture = new BirNewBoundDelegate { Recv = new BirThis(), OwnerType = self, CalleeOwner = self,
-                    Method = name, Virtual = false, Sig = slots, FuncType = physical };
+                    Method = name, Virtual = false, Sig = slots, FuncType = physical,
+                    LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(adapter) };
                 branches.Add(new BirIf { Branches = new[] { new BirBranch { Cond = new BirBinaryOperation {
                     Op = "==", Lhs = new BirLocal { Name = "arity", Sty = Int },
                     Rhs = new BirConstant { Type = Int, Value = new BirLiteral.IntegerLiteral(slots.Length) } },

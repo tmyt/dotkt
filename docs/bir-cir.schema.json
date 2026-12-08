@@ -2386,6 +2386,7 @@
       "properties": {
         "k": { "const": "callStatic" }, "method": { "type": "string" },
         "owner": { "oneOf": [{ "$ref": "#/$defs/type" }, { "type": "null" }] },
+        "localMethodDefinitionSlot": { "type": "integer", "minimum": 0 },
         "calleeOwner": { "$ref": "#/$defs/type" }, "calleeRet": { "$ref": "#/$defs/type" },
         "calleeParams": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } },

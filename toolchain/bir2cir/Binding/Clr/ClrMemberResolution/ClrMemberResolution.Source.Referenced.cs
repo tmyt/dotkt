@@ -17,6 +17,7 @@ static partial class ClrMemberResolution
             if (node is IBirExecutablePayload) return;
             var childContext = ReferencedSourceDeclarationContext(node, context);
             node.VisitOwnChildSlots((_, _, slot) => Walk(slot.Value, childContext));
+            if (node.LocalMethodDefinition != null) return;
             var input = ReadSourceReferencedCall(node, readSourceSignature);
             if (input != null)
                 WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs,

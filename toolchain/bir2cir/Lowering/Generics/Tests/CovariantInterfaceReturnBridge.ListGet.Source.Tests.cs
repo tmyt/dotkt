@@ -70,11 +70,16 @@ static partial class CovariantInterfaceReturnBridge
             {
                 var expected = captures.Where(capture => !capture.Virtual.Value).ToArray();
                 var actual = captures.Where(capture => capture.Virtual.Value).ToArray();
-                if (expected.Any(capture => capture.Method.Value != native.Name.Value || !capture.SourceClrBoundary)
+                var sourceCall = (BirCallInstance)((BirReturn)get.Body.Value.Single()).Value.Value;
+                if (native.LocalMethodDefinition == null || original.LocalMethodDefinition == null || matches.LocalMethodDefinition == null
+                    || !ReferenceEquals(parentCall.LocalMethodDefinition, matches.LocalMethodDefinition)
+                    || !ReferenceEquals(sourceCall.LocalMethodDefinition, original.LocalMethodDefinition)
+                    || expected.Any(capture => capture.Method.Value != native.Name.Value || !capture.SourceClrBoundary
+                        || !ReferenceEquals(capture.LocalMethodDefinition, native.LocalMethodDefinition))
                     || actual.Any(capture => !capture.SourceClrBoundary || capture.FuncType.Value != expected[0].FuncType.Value)
                     || actual.Select(capture => ((TypeNode.Fqn)capture.OwnerType.Value).Name).ToHashSet().SetEquals(new[] {
                         "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IList`1" }) != true
-                    || ((BirCallInstance)((BirReturn)get.Body.Value.Single()).Value.Value).DeclarationId.Value != original.DeclarationId.Value)
+                    || sourceCall.DeclarationId.Value != original.DeclarationId.Value)
                     throw new InvalidOperationException("List source access was not tied to its exact selected native forwarding body");
             }
         }

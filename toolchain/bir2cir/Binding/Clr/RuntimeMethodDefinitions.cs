@@ -66,6 +66,16 @@ static class RuntimeMethodDefinitions
     internal static MethodDefinitionIdentity LocalDefinition(BirFunctionDeclaration method)
         => method.LocalMethodDefinition ??= new MethodDefinitionIdentity();
 
+    // A probe of an explicit slot is another use of the same interface
+    // declaration. Keep the selection if the slot binder already made it.
+    internal static OptionalField<BirMemberReference> SelectedInterfaceDelegateTarget(BirMethodImpl slot,
+        IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs)
+        => slot.MemberRef.HasValue ? (BirMemberReference)slot.MemberRef.Value.DeepClone()
+            : slot.SelectedNativeInterface is { } selected
+                ? BirMemberReference.FromPhysical(ClrMemberResolution.NativeInterfaceDeclarationReference(
+                    refs, localTypes, selected, (TypeNode.Fqn)slot.Owner.Value, metadataBuild: false))
+                : default(OptionalField<BirMemberReference>);
+
     // A graph replacement keeps the identity; an additional emitted MethodDef does not.
     internal static BirFunctionDeclaration CloneForNewDefinition(BirFunctionDeclaration original)
     {
@@ -87,7 +97,7 @@ static class RuntimeMethodDefinitions
         return ClrMemberReferences.MemberRefOf(refs, null, fromHandle, MemberRefNode.Kinds.Method, owner, null);
     }
 
-    internal static void BindLocalSlots(IEnumerable<BirFileDeclaration> roots)
+    internal static int BindLocalSlots(IEnumerable<BirFileDeclaration> roots)
     {
         var declarations = new Dictionary<MethodDefinitionIdentity, (string Owner, BirFunctionDeclaration Method)>();
         var operands = new List<BirGraphValue>();
@@ -108,6 +118,7 @@ static class RuntimeMethodDefinitions
             switch (operand)
             {
                 case BirMethodDefinition definition: definition.LocalMethodDefinitionSlot = slot; break;
+                case BirCallStatic call: call.LocalMethodDefinitionSlot = slot; break;
                 case BirCallInstance call: call.LocalMethodDefinitionSlot = slot; break;
                 case BirConstrainedCall call: call.LocalMethodDefinitionSlot = slot; break;
                 case BirNewDelegate direct: direct.LocalMethodDefinitionSlot = slot; break;
@@ -115,12 +126,14 @@ static class RuntimeMethodDefinitions
             }
         }
 
+        return slots.Count;
+
         void Walk(BirGraphValue node, string owner)
         {
             if (node is IBirTypeDeclaration type) owner = type.Name.OrDefault() ?? owner;
             if (node.LocalMethodDefinition is { } selection)
             {
-                if (node is BirMethodDefinition or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) operands.Add(node);
+                if (node is BirMethodDefinition or BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) operands.Add(node);
                 if (node is BirFunctionDeclaration method && !declarations.TryAdd(selection, (owner, method)))
                 {
                     var prior = declarations[selection];

@@ -209,6 +209,10 @@ static partial class KotlinCollectionSlotSynthesis
         var call = new BirCallInstance { OwnerType = BirGraphValue.CopyType(target.Owner), Virtual = true, ClrOwnerResolved = true,
             Recv = new BirThis(), Method = target.Method.ExplicitClrName.OrDefault() ?? target.Method.Name.OrDefault(),
             Sig = callSignature.ToArray(), Ret = BirGraphValue.CopyType(targetReturn), Args = callArguments.ToArray() };
+        // Source-read slots can select an abstract fake override: it has a
+        // real MethodDef on the projected interface, but no Kotlin body.
+        if (target.Method.Source is { } local && (!local.FakeOverride.OrDefault() || local.Abstract.OrDefault()))
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(local);
         if (target.Method.RetKotlinType.OrDefault() is { } semanticReturn && NodeType.IsNothing(semanticReturn))
             call.Sty = BirGraphValue.CopyType(semanticReturn);
         if (target.Closed)

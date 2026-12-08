@@ -50,6 +50,15 @@ static partial class ClrMemberResolution
             Resolve(file);
             Require(ReferenceEquals(call.MemberRef.Value, selected) && ReferenceEquals(method.Body.Value[0], file.Methods.Value[0].Body.Value[0]),
                 "a second physical invocation rebound an already-selected call");
+            var exact = new BirFunctionDeclaration { Name = "physicalGet", Static = false, Ret = text,
+                Params = new[] { new BirParameter { Type = integer } } };
+            var preselected = Call(new TypeNode.Fqn("LocalList", new TypeNode[] { text }), "get_Item", text, integer);
+            preselected.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(exact);
+            var exactOwner = ListOwner();
+            exactOwner.Methods = new[] { exact };
+            Resolve(File(preselected, exactOwner));
+            Require(!preselected.MemberRef.IsPresent && ReferenceEquals(preselected.LocalMethodDefinition, exact.LocalMethodDefinition),
+                "a selected local MethodDef was rebound to a native namesake");
 
             // A local declaration in either open or closed owner frame outranks
             // the reflected base, even when it is inherited through another local.

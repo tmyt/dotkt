@@ -1104,6 +1104,7 @@ sealed partial class TypedCirProjection
         {
             Method = Require(value.Method),
             Owner = ProjectOptional(value.Owner, item => item, allowNull: true),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             CalleeOwner = ProjectOptional(value.CalleeOwner, item => item, allowNull: false),
             CalleeRet = ProjectOptional(value.CalleeRet, item => item, allowNull: false),
             CalleeParams = ProjectOptional(value.CalleeParams, item => item.Select(item0 => item0).ToArray(), allowNull: false),

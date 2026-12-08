@@ -98,7 +98,9 @@ static partial class KotlinOverrideSlotBridge
             if (context.Index.Declarations.TryGetValue(application.Name, out var parent))
             {
                 if (providers.TryGetValue(parent, out var method))
-                    return Invoke(application, method.Name.Value) with { DeclarationId = method.DeclarationId };
+                    return Invoke(application, method.Name.Value) with {
+                        LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(method),
+                    };
                 application = parent.Base.OrDefault() is TypeNode.Fqn next
                     ? (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(next, application.Args ?? []) : null;
                 continue;
@@ -130,6 +132,8 @@ static partial class KotlinOverrideSlotBridge
             Recv = new BirThis(), Method = actual ? binding.Slot.Member.Value : binding.Native.Name.Value,
             Sig = actual ? parms : binding.Native.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
             FuncType = nativeType, DelegateCtorRef = (BirMemberReference)ctor.DeepClone(), Virtual = actual,
+            LocalMethodDefinition = actual ? null : RuntimeMethodDefinitions.LocalDefinition(binding.Native),
+            MemberRef = actual ? RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(binding.Slot, context.LocalNames, context.References) : default,
             SourceClrBoundary = true,
         };
         var sameTarget = new BirCallInstance { OwnerType = new TypeNode.Fqn("System.Delegate"), Method = "Equals",

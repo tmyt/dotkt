@@ -1097,6 +1097,7 @@ internal static class BirGraphDom
                 case "_capturedGenericTarget": break;
                 case "reflectedArguments": break;
                 case "projectedAddressOperands": break;
+                case "localMethodDefinitionSlot": break;
                 case "calleeRet": break;
                 case "calleeParams": break;
                 case "memberRef": break;
@@ -1160,6 +1161,7 @@ internal static class BirGraphDom
             _capturedGenericTarget = Field<string>(fields, "_capturedGenericTarget", value => value!.GetValue<string>()),
             ReflectedArguments = Field<IBirExpression[]>(fields, "reflectedArguments", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             ProjectedAddressOperands = Field<int[]>(fields, "projectedAddressOperands", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             CalleeRet = Field<TypeNode>(fields, "calleeRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             CalleeParams = Field<TypeNode[]>(fields, "calleeParams", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
