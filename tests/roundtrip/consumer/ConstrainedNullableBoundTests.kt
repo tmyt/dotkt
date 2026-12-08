@@ -67,6 +67,11 @@ import GenericValueInterop.IMaterialMarkedSlot
 import GenericValueInterop.IMarkedTag
 import GenericValueInterop.NativeConstraintBox
 import GenericValueInterop.NativeDependentBox
+import GenericValueInterop.IRelatedWitnesses
+import GenericValueInterop.IRelatedWithIndependentWitness
+import GenericValueInterop.IIndependentWitness
+import GenericValueInterop.PrimaryPair
+import GenericValueInterop.MaterialPair
 import GenericValueInterop.IMarkedRecord
 import GenericValueInterop.IMarkedRecordTag
 import GenericValueInterop.IRichProjectedMark
@@ -341,6 +346,23 @@ class ConstrainedNullableBoundTests {
             var location: A = value
             return View(byref(location)).read
         }
+    }
+    private class JointWitnessStream<T> : ExactStream(), IIndependentWitness
+    private class IndependentWitnessRecord<A> : IRelatedWitnesses<A, A, PrimaryPair<A, A>>
+        where A : MemoryStream, A : IProjectedMark
+    private class JointWitnessRecord<A> : IRelatedWithIndependentWitness<A, A, MaterialPair<A, A>, A>
+        where A : MemoryStream, A : IProjectedMark, A : IIndependentWitness {
+        override fun Choose(primary: A, independent: A): A {
+            check(primary !== independent)
+            return primary
+        }
+    }
+    private class JointWitnessFactory<A> where A : MemoryStream, A : IProjectedMark, A : IIndependentWitness {
+        fun record() = JointWitnessRecord<A>()
+        fun dispatch(primary: A, independent: A): A = dispatchThroughInterface(record(), primary, independent)
+        private fun <B> dispatchThroughInterface(face: IRelatedWithIndependentWitness<B, B, MaterialPair<B, B>, B>,
+            primary: B, independent: B): B where B : MemoryStream, B : IProjectedMark, B : IIndependentWitness =
+            face.Choose(primary, independent)
     }
     private class JointTag<T> : GenericValueInterop.IJointTag<T>
         where T : MemoryStream, T : GenericValueInterop.ILeftMark, T : GenericValueInterop.IRightMark {
@@ -671,6 +693,12 @@ class ConstrainedNullableBoundTests {
         check(IndependentReferenceSlot<TaggedStream<*>, String>().isAvailable())
         val referenceItem = SharedBaseStream<Int>()
         check(ReferenceOuter<SharedBaseStream<*>>().construct(referenceItem) === referenceItem)
+        check(NativeBoxApi.HasIndependentWitnesses<MarkedStream<*>>(IndependentWitnessRecord<MarkedStream<*>>()))
+        val jointWitnessFactory = JointWitnessFactory<JointWitnessStream<*>>()
+        val jointPrimary = JointWitnessStream<Int>()
+        val jointIndependent = JointWitnessStream<String>()
+        check(NativeBoxApi.DispatchJointWitness<ExactStream, JointWitnessStream<*>>(jointWitnessFactory.record(), jointPrimary, jointIndependent))
+        check(jointWitnessFactory.dispatch(jointPrimary, jointIndependent) === jointPrimary)
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(NativeTag<MarkedStream<Long>>()))
         check(NativeBoxApi.HasRecordTag<PartialStream<String,*>>(NativeTag<PartialStream<String,*>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(IndependentNativeTag<MarkedStream<Long>,MarkedStream<*>>()))

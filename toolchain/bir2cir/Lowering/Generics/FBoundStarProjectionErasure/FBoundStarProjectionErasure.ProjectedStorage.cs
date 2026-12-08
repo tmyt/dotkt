@@ -98,6 +98,7 @@ static partial class FBoundStarProjectionErasure
             storageOwners.Add(p.Exact, p with { Slots = slots, Entry = ProjectedConstructorPlan.From(frame, p.Entry.Captured, slots) });
         }
         var implementations = new Dictionary<string, BirClassDefinition>(StringComparer.Ordinal);
+        var witnessHierarchy = new Lazy<Dictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(documents));
         var innerFactories = new List<(ProjectedStorageOwner Plan, string Id, BirFunctionDeclaration Factory, int Prefix, int Original)>();
         foreach (var plan in storageOwners.Values)
         {
@@ -153,7 +154,8 @@ static partial class FBoundStarProjectionErasure
             callables.CloseUpperOperations(storage, plan);
             callables.BindStorageOverrides(exact, storage, plan, carriers.LocalOwners);
             ProjectNativeInterfaceStorage(storage, plan, references, emittedTypes, referenceBuild,
-                owner => declarations[owner.Name].SingleOrDefault(row => TypeParameterFrame.Count(row.type) == (owner.Args?.Length ?? 0)).type);
+                owner => declarations[owner.Name].SingleOrDefault(row => TypeParameterFrame.Count(row.type) == (owner.Args?.Length ?? 0)).type,
+                () => witnessHierarchy.Value);
             storage.Attrs = storage.Attrs.OrEmpty().Where(a =>
                 a.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeClassifierAttribute }).ToArray();
             if (RoundtripMetadata.PublishesDefinitionIdentity(exact))

@@ -557,7 +557,7 @@ sealed partial class ProjectedCallableEntries
         return declarationPlans[method] = frame == null ? null : ProjectedMethodPlan.Declare(frame, method.Params.OrEmpty(), references,
             RepresentationsFor(method),
             method.Ret.OrDefault(), Nominal, values,
-            IndependentVirtualArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)));
+            IndependentVirtualArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)), classHierarchy.Value);
     }
 
     BirFunctionDeclaration[] Declare(BirFunctionDeclaration[] source, IBirTypeDeclaration owner, List<Body> bodies)
@@ -744,8 +744,8 @@ sealed partial class ProjectedCallableEntries
     void ApplyNativeSignature(BirFunctionDeclaration method, ProjectedMethodPlan plan)
     {
         if (plan.NativeIndices.Length == 0) return;
-        foreach (var parameter in method.Params.OrEmpty()) parameter.Type = plan.NativeUse(parameter.Type.Value, references);
-        method.Ret = plan.NativeUse(method.Ret.Value, references);
+        foreach (var parameter in method.Params.OrEmpty()) parameter.Type = plan.NativeUse(parameter.Type.Value, references, classHierarchy.Value);
+        method.Ret = plan.NativeUse(method.Ret.Value, references, classHierarchy.Value);
     }
 
     // There is only one virtual slot. The exact entry retains both constraints
@@ -821,6 +821,7 @@ sealed partial class ProjectedCallableEntries
         IReadOnlyDictionary<int, Scope.MaterialWitness> capturedNative = null, IReadOnlyDictionary<int, TypeNode.Tv> capturedStorage = null)
     {
         var ownerScope = new Scope(ownerParameters, ownerSlots, CapturedNullable: capturedNullable, CapturedNative: capturedNative, CapturedStorage: capturedStorage);
+        var ownerMaterial = ownerSlots.Any(slot => slot.MaterialFormal != null) || capturedNative != null;
         BirGraphValue Rewrite(BirGraphValue node, Scope methodScope, Dictionary<string, TypeNode> locations)
         {
             if (node is IBirExecutablePayload or BirMemberReference) return node;
@@ -850,13 +851,16 @@ sealed partial class ProjectedCallableEntries
             bool splitStorage = methodScope.Slots?.Length > 0 && methodScope.Representations?.StorageIndices.Count > 0
                 || capturedStorage != null;
             bool dependent = methodScope.Representations?.NullableIndices.Count > 0 || capturedNullable != null || material;
-            bool splitUse = node is BirGraphNode && (dependent || splitStorage)
+            bool splitUse = node is BirGraphNode && (dependent || splitStorage || ownerMaterial)
                 || (capturedNative != null || capturedStorage != null) && node is (BirFieldDeclaration or BirParameter or BirFunctionDeclaration);
+            TypeNode.Fqn Related(TypeNode.Fqn application) => FBoundStarProjectionErasure.SelectRelatedNativeApplication(
+                application, references, classHierarchy.Value, tv => Scope.MaterialFact(tv, ownerScope, methodScope)?.Variable);
             TypeNode Close(TypeNode type) {
                 var closed = dependent ? SourceDeclarationSignature.RewriteType(type,
                     f => CloseDependentOwner(f, ownerScope, methodScope)) : type;
-                return material || splitStorage ? ProjectedMethodPlan.NativeUses(closed, references,
-                    (v, row, args, _) => NativeBodyArgument(v, row, args, ownerScope, methodScope)) : closed;
+                return material || splitStorage || ownerMaterial ? ProjectedMethodPlan.NativeUses(closed, references,
+                    (v, row, args, _) => material || splitStorage ? NativeBodyArgument(v, row, args, ownerScope, methodScope) : null,
+                    Related) : closed;
             }
             if (splitUse) node.RewriteOwnTypeFieldsInPlace((field, role, t) =>
                 role == BirGenericFrameRole.Lexical && field is not ("calleeRet" or "calleeParams") ? Close(t) : t);
@@ -864,7 +868,17 @@ sealed partial class ProjectedCallableEntries
                 // The executable use supplies the owner. The parameter/result
                 // vectors and declaration-side override descriptors are foreign.
                 if (splitUse && slot.Value is BirMemberReference member && member.DeclaringType.HasValue)
-                    member.DeclaringType = Close(member.DeclaringType.Value);
+                {
+                    var declaringType = member.DeclaringType.Value;
+                    if ((material || ownerMaterial) && declaringType is TypeNode.Fqn { DeclarationAssembly: null } head
+                        && member.Assembly.HasValue)
+                    {
+                        // A MemberRef's scope is already selected. Its declaring
+                        // TypeSpec can omit that scope on the embedded name.
+                        member.DeclaringType = Related(head with { Assembly = member.Assembly.Value }) ?? Close(declaringType);
+                    }
+                    else member.DeclaringType = Close(declaringType);
+                }
                 else slot.Replace(Rewrite(slot.Value, methodScope, locations));
             });
             if (node is BirNew construction)
@@ -1303,11 +1317,11 @@ sealed partial class ProjectedCallableEntries
                 .Concat(target.Plan.UpperArguments((i, material) => Upper(i, material, material ? Material(i) : application.Arguments[i]))).ToArray();
             // The selected MethodDef has an open location variable here, even
             // when the exact entry used the primary method variable instead.
-            TypeNode[] Open(OptionalField<TypeNode[]> sig) => target.Plan.SelectedSignature(sig.OrDefault() ?? target.Signature, references);
+            TypeNode[] Open(OptionalField<TypeNode[]> sig) => target.Plan.SelectedSignature(sig.OrDefault() ?? target.Signature, references, classHierarchy.Value);
             OptionalField<TypeNode[]> Link(OptionalField<TypeNode[]> descriptor) =>
                 descriptor.HasValue ? OptionalField<TypeNode[]>.Of(Open(descriptor)) : descriptor;
             OptionalField<TypeNode> Result(OptionalField<TypeNode> ret) =>
-                ret.HasValue ? OptionalField<TypeNode>.Of(target.Plan.NativeUse(ret.Value, references)) : ret;
+                ret.HasValue ? OptionalField<TypeNode>.Of(target.Plan.NativeUse(ret.Value, references, classHierarchy.Value)) : ret;
             switch (node) {
                 case BirCallStatic c: c.Sig = Open(c.Sig); c.CalleeParams = Link(c.CalleeParams); c.CalleeRet = Result(c.CalleeRet); break;
                 case BirCallInstance c: c.Sig = Open(c.Sig); c.CalleeParams = Link(c.CalleeParams); c.CalleeRet = Result(c.CalleeRet); break;

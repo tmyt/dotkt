@@ -5,11 +5,28 @@ using DotKt.Bir.Lowering;
 
 sealed partial class ReferenceMetadataIndex
 {
-    internal bool IsInvariantForeignConstruction(TypeNode.Fqn type) =>
-        ResolveForeignProjectionType(type) is { IsGenericTypeDefinition: true } definition
-        && definition.GetGenericArguments().All(p =>
-            (p.GenericParameterAttributes & System.Reflection.GenericParameterAttributes.VarianceMask) == 0)
-        && type.Args?.Any(arg => arg is TypeNode.Projection or TypeNode.Star) != true;
+    Type ForeignConstraintDefinition(TypeNode.Fqn type) =>
+        type.Args?.Any(arg => arg is TypeNode.Projection or TypeNode.Star) != true
+        && ResolveForeignProjectionType(type) is { IsGenericTypeDefinition: true } definition ? definition : null;
+
+    internal bool IsInvariantForeignConstruction(TypeNode.Fqn type) => ForeignConstraintDefinition(type) is { } definition
+        && definition.GetGenericArguments().All(parameter =>
+            (parameter.GenericParameterAttributes & GenericParameterAttributes.VarianceMask) == 0);
+
+    internal bool CanCompareInvariantArguments(TypeNode.Fqn expected, TypeNode.Fqn actual)
+    {
+        if (ForeignConstraintDefinition(expected) is not { } definition
+            || expected.Args is not { } required || actual.Args is not { } supplied
+            || required.Length != supplied.Length) return false;
+        var formals = definition.GetGenericArguments();
+        if (formals.Length != required.Length) return false;
+        // Identical variant arguments need no proof. Only a differing
+        // invariant argument imposes an equality constraint.
+        for (var i = 0; i < formals.Length; ++i)
+            if ((formals[i].GenericParameterAttributes & GenericParameterAttributes.VarianceMask) != 0
+                && required[i] != supplied[i]) return false;
+        return true;
+    }
 
     readonly Dictionary<(MethodInfo Declaration, bool NativeNames), ProjectedConstructorPlan> constructorPlans = new();
     readonly Dictionary<System.Type, ProjectedConstructorPlan> ownerConstructorPlans = new();

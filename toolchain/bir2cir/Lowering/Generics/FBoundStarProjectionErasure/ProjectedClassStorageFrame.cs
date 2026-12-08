@@ -85,10 +85,11 @@ sealed class ProjectedClassStorageFrame
                 .Select(t => publish == null ? t : publish(t)).Distinct().ToArray()
         }).ToArray());
 
-    internal ProjectedClassStorageFrame ForBase(Func<InterfaceSlot, TypeNode[]> requiredOnPrimary)
+    internal ProjectedClassStorageFrame ForBase(Func<InterfaceSlot, TypeNode[]> requiredOnPrimary,
+        Func<InterfaceSlot, bool> requiredIndependently)
     {
         var split = Interfaces.Select(s => s with { PrimaryBounds = requiredOnPrimary(s) })
-            .Where(s => !s.PrimaryBounds.Contains(s.Bound)).ToArray();
+            .Where(s => !s.PrimaryBounds.Contains(s.Bound) || requiredIndependently(s)).ToArray();
         return split.Length == 0 ? null : new(original, split);
     }
 
