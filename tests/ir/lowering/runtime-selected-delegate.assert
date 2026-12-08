@@ -1,0 +1,4 @@
+# In runtime-stdlib builds an external delegate target may be bound only at the late linkage step.
+# The scoped target uses an Action over the selected void MethodDef, even beside a local namesake.
+?any(.[] | .. | objects; ir_matches({"k":"newDelegate","method":"WriteLine","funcType":{"t":"fn","clr":"System.Action","ret":{"name":"System.Void"}},"memberRef":{"kind":"method","assembly":"System.Console","name":"WriteLine","parameterTypes":[],"returnType":{"name":"System.Void"}}}))
+?any(.[] | .. | objects; ir_matches({"k":"newDelegate","method":"WriteLine","calleeOwner":{"name":"System.Console"},"funcType":{"t":"fn","clr":"System.Func","ret":{"name":"System.Int32"}}}) and (.memberRef? == null))

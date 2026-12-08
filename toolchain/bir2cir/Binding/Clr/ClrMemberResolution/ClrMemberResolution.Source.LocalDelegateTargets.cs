@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using static SelectedLocalStaticCallable;
 
 static partial class ClrMemberResolution
 {
@@ -99,16 +100,26 @@ static partial class ClrMemberResolution
     sealed record SourceLocalTargetView(TypeNode Owner, string Name, TypeNode[] Wanted, TypeNode[] MethodArguments,
         bool FunctionSignature, IBirExpression[] Arguments);
 
+    // The inventory groups current local MethodDefs by physical owner name.
+    // Establish that the use belongs to this module before consulting it.
     static SourceLocalTargetView SourceLocalTarget(BirGraphValue node) => node switch {
-        BirNewDelegate call => new(call.CalleeOwner.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
+        BirNewDelegate call when !call.MemberRef.HasValue && IsLocalOwner(call.CalleeOwner.OrDefault())
+            => new(call.CalleeOwner.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
             call.TypeArgs.OrEmpty(), false, null),
-        BirNewBoundDelegate call => new(call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
+        BirNewBoundDelegate call when !call.MemberRef.HasValue
+            && IsLocalOwner(call.CalleeOwner.OrDefault()) && IsLocalOwner(call.OwnerType.OrDefault())
+            => new(call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
             call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), false, null),
-        BirCallStatic call => new(call.CalleeOwner.OrDefault() ?? call.Owner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
+        BirCallStatic call when !call.MemberRef.HasValue && !call.ExternalMember.HasValue && !call.NativeMethodKey.HasValue
+            && IsLocalOwner(call.CalleeOwner.OrDefault()) && IsLocalOwner(call.Owner.OrDefault()) && IsLocalOwner(call.OwnerType.OrDefault())
+            => new(call.CalleeOwner.OrDefault() ?? call.Owner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(),
             call.FunctionCallSignature.OrDefault() ?? call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), call.FunctionCallSignature.HasValue, call.Args.OrDefault()),
-        BirCallInstance call => new(call.OwnerType.OrDefault(), call.Method.OrDefault(),
+        BirCallInstance call when !call.MemberRef.HasValue && !call.ExternalMember.HasValue && !call.NativeMethodKey.HasValue
+            && IsLocalOwner(call.OwnerType.OrDefault())
+            => new(call.OwnerType.OrDefault(), call.Method.OrDefault(),
             call.FunctionCallSignature.OrDefault() ?? call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), call.FunctionCallSignature.HasValue, call.Args.OrDefault()),
-        BirConstrainedCall call => new(call.Iface.OrDefault(), call.Method.OrDefault(),
+        BirConstrainedCall call when !call.MemberRef.HasValue && !call.NativeMethodKey.HasValue && IsLocalOwner(call.Iface.OrDefault())
+            => new(call.Iface.OrDefault(), call.Method.OrDefault(),
             call.FunctionCallSignature.OrDefault() ?? call.Sig.OrDefault(), call.TypeArgs.OrEmpty(), call.FunctionCallSignature.HasValue, call.Args.OrDefault()),
         // Initial binding deliberately excludes newClosure; physical delegate
         // adaptation runs later, after Unit/void and native slots are final.
