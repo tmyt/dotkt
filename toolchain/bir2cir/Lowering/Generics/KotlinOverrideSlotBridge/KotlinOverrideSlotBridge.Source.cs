@@ -21,9 +21,9 @@ static partial class KotlinOverrideSlotBridge
         if (!impl.ParamsPresent || declRet == null || declParams.Length != slotParams.Length) return null;
         var differingSuspendResult = impl.Suspend
             && !BirTypeLowering.SamePhysicalSlotType(slotRet,
-                SupertypeGraph.SubstOwnerTvs(declRet, ownArgs), refs.Aliases, isValue,
-                refs.PhysicalTypeNames, returnPosition: true, localTypeNames,
-                nullableFrames: refs.NullableTypeFrames);
+                SupertypeGraph.SubstOwnerTvs(declRet, ownArgs),
+                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+                returnPosition: true);
         if (phase == Phase.SuspendValueBridges
             && !(differingSuspendResult
                 || impl.Suspend && (unitValueReturn || !IsVoid(slotRet)) && IsUnit(declRet)
@@ -177,16 +177,15 @@ static partial class KotlinOverrideSlotBridge
             if (views.Owner(definition).Frame is { } frame) frames[definition.Name] = frame;
         var applications = new InnerApplicationFrames(roots, references).Project(frames, retainPhysicalOrder: true);
         var localNames = definitions.Keys.ToHashSet(StringComparer.Ordinal);
-        TypeNode[] AnnotationArguments(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type, references.Aliases, isValue,
-            references.PhysicalTypeNames, localNames, refBuild, references.NullableTypeFrames);
+        TypeNode[] AnnotationArguments(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
+            new BirTypeLowering.PhysicalTypeContext(references, refBuild: refBuild, isValue: isValue, localTypes: localNames));
         foreach (var definition in definitions.Values.Where(value => value.Kind is "class" or "interface").ToArray())
         {
             var owner = views.Owner(definition);
             if (!owner.HasMethods) continue;
             var ownArguments = ClassOwnArgs(definition);
             var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, isValue, policy: representations);
-            TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, references.Aliases, isValue,
-                references.PhysicalTypeNames, typeArg: false, localTypeNames: null, nullableFrames: references.NullableTypeFrames);
+            TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(references, isValue: isValue), typeArg: false);
             SelectSlots(owner, definitions, views, owner.Methods.ToArray(), ownArguments, isValue, references,
                 Phase.DeclarationMoves, refBuild, null, mapping, representations, (_, _) => false, slot => {
                     OwnerConstrainedMethodLowering.RecordOverride(slot.Implementation.Source, slot.TypeParameters, slot.SemanticSpec.Args ?? Array.Empty<TypeNode>(),

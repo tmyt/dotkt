@@ -111,11 +111,12 @@ static partial class SuspendColdLowering
             }
         }
 
-        List<IBirStatement> BridgePrelude(TypeNode tcs, TypeNode root) => new() {
+        List<IBirStatement> BridgePrelude(TypeNode tcs, TypeNode.Fqn root) => new() {
             new BirVariable { Name = TaskCompletionSourceLocal, Type = tcs,
                 Init = new BirNewClr { Type = tcs, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() } },
             new BirVariable { Name = RootContinuationLocal, Type = root,
-                Init = new BirNew { Type = root, ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(TaskCompletionSourceLocal) } } },
+                Init = new BirNew { Type = root, ConstructorDeclarationId = RootConstructorIdentity(root),
+                    ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(TaskCompletionSourceLocal) } } },
         };
 
         void FinishBridgeDeclaration(BirFunctionDeclaration method, TypeNode.Fqn taskReturn)
@@ -164,8 +165,8 @@ static partial class SuspendColdLowering
             if (_resultNullable && result is not TypeNode.Nullable) result = new TypeNode.Nullable(result);
             return NullableFlags.ComputeValues(new TypeNode.Fqn(taskReturn.Name, new[] { result }),
                 _isValueFqn, NullableFlags.Convention.ClrSignature,
-                type => BirTypeLowering.AnnotationArguments(type, _refs.Aliases, _isValueFqn,
-                    _refs.PhysicalTypeNames, _localTypeFqns, nullableFrames: _refs.NullableTypeFrames));
+                type => BirTypeLowering.AnnotationArguments(type,
+                    new BirTypeLowering.PhysicalTypeContext(_refs, isValue: _isValueFqn, localTypes: _localTypeFqns)));
         }
 
         IBirExpression BridgeColdCall(bool taskView = false)

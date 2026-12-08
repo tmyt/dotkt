@@ -117,7 +117,7 @@ static partial class CirDeclarationProjection
                 Init = new CirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new AttributeArgument.Float64Value(BitConverter.DoubleToInt64Bits(1.0)) },
             } },
         };
-        var metadataPlaceholders = RefBodySquash.LowerLiteralPlaceholders(metadataOnly, new BirTypeLowering.PhysicalTypeContext(refBuild: true));
+        var metadataPlaceholders = RefBodySquash.LowerLiteralPlaceholders(metadataOnly, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true));
         if (metadataPlaceholders.Fields[0].Init.Value is not CirConstant {
             Type: TypeNode.Fqn { Name: "System.Object" }, Value: AttributeArgument.NullValue })
             throw new InvalidOperationException("A metadata-only facade literal became a native runtime value");
@@ -153,8 +153,7 @@ static partial class CirDeclarationProjection
             var sourceFile = new BirFileDeclaration { Methods = new[] {
                 new BirFunctionDeclaration { Name = "probe", Body = new[] { statement } },
             } };
-            BirTypeLowering.Apply(sourceFile, new BirTypeLowering.PhysicalTypeContext(false,
-                new Dictionary<string, string> { ["kotlin.Nothing"] = "object" }));
+            BirTypeLowering.Apply(sourceFile, new BirTypeLowering.PhysicalTypeContext(null, aliases: new Dictionary<string, string> { ["kotlin.Nothing"] = "object" }));
             var lowered = owning.ToDom();
             var node = ReadCirNode(lowered);
             if (node.Tag != expression["k"]!.GetValue<string>()
@@ -197,7 +196,7 @@ static partial class CirDeclarationProjection
             };
             ClrMemberResolution.Apply(typedOperation, interopReferences, new HashSet<string>());
             ForeignNullableGenericCrossing.Check(typedOperation, "event-boundary");
-            var projectedEvent = (ICirExpression)new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(refBuild: true)).ProjectNode(typedOperation);
+            var projectedEvent = (ICirExpression)new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true)).ProjectNode(typedOperation);
             using var physicalEvent = JsonDocument.Parse(JsonSerializer.Serialize(projectedEvent, AttributeJson.Options));
             var value = physicalEvent.RootElement;
             if (value.GetProperty("accessor").GetString() != accessor
@@ -250,7 +249,7 @@ static partial class CirDeclarationProjection
         foreach (var referenceBuild in new[] { false, true })
         {
             var projection = new TypedCirProjection(new HashSet<string>(),
-                new BirTypeLowering.PhysicalTypeContext(refBuild: referenceBuild));
+                new BirTypeLowering.PhysicalTypeContext(null, refBuild: referenceBuild));
             var literal = new BirLiteral.NullLiteral();
             var presentNull = new BirConstant { Type = objectType, Value = OptionalField<BirLiteral>.Null };
             var semanticNull = new BirConstant { Type = objectType, Value = literal };

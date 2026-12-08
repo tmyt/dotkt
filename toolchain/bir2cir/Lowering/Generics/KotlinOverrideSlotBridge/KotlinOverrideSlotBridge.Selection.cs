@@ -130,9 +130,9 @@ static partial class KotlinOverrideSlotBridge
                 var explicitDescriptorMember = slot.ExplicitClrName;
                 var descriptorMember = explicitDescriptorMember ?? name;
                 var descriptorOwner = spec;
-                var loweredDescriptorOwner = refs == null ? null : BirTypeLowering.LowerPhysicalType(
-                    spec, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false, localTypeNames,
-                    nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                var loweredDescriptorOwner = refs == null ? null : BirTypeLowering.LowerPhysicalType(spec,
+                    new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+                    typeArg: false) as TypeNode.Fqn;
                 string aliasedPhysicalMember = null;
                 if (propertyName == null && refs != null)
                 {
@@ -163,9 +163,9 @@ static partial class KotlinOverrideSlotBridge
                     && refs.ResolveNetType(loweredDescriptorOwner) is { IsInterface: true }
                     && aliasedPhysicalMember != null)
                 {
-                    var comparableParams = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(
-                        parameter, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false,
-                        localTypeNames, nullableFrames: refs.NullableTypeFrames)).ToArray();
+                    var comparableParams = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(parameter,
+                        new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+                        typeArg: false)).ToArray();
                     if (!ClrMemberResolution.TryResolveAliasedInterfaceSlotByShape(
                             null, refs, loweredDescriptorOwner, aliasedPhysicalMember, methodArity, comparableParams,
                             MethodTypeParameterShapeKey(slot.TypeParameters, supArgs, refs.WitnessConstraintKey),
@@ -332,9 +332,9 @@ static partial class KotlinOverrideSlotBridge
                     // declaration in its own argument frame; do not turn aliases into general source identities.
                     if (!nativeAliases || !supIsInterface
                         || !refs.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name))) continue;
-                    var nativeDeclaration = BirTypeLowering.LowerPhysicalType(
-                        (TypeNode.Fqn)sourceMapping.Slot(owner), refs.Aliases, isValue, refs.PhysicalTypeNames,
-                        typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                    var nativeDeclaration = BirTypeLowering.LowerPhysicalType((TypeNode.Fqn)sourceMapping.Slot(owner),
+                        new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                        typeArg: false) as TypeNode.Fqn;
                     var reached = refs.ResolveNetType(spec);
                     if (nativeDeclaration == null || reached == null
                         || reached != refs.ResolveNetType(nativeDeclaration))
@@ -473,8 +473,10 @@ static partial class KotlinOverrideSlotBridge
                     slotRet0 = suspendDeclaration.Return;
                     if (suspendDeclaration.PhysicalReturn is TypeNode.Fqn { Args: [var completion] } task
                         && ReferenceMetadataReader.StripGenericArity(task.Name) == "System.Threading.Tasks.Task"
-                        && !BirTypeLowering.SamePhysicalSlotType(slotRet0, completion, refs.Aliases, isValue,
-                            refs.PhysicalTypeNames, returnPosition: false, nullableFrames: refs.NullableTypeFrames))
+                        && !BirTypeLowering.SamePhysicalSlotType(slotRet0,
+                            completion,
+                            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                            returnPosition: false))
                         slotRet0 = completion;
                     slotParams0 = suspendDeclaration.PhysicalParameters;
                     signatureParameters = suspendDeclaration.SignatureParameters;
@@ -560,8 +562,7 @@ static partial class KotlinOverrideSlotBridge
                     {
                         var projectedOwner = (TypeNode.Fqn)(metadataProjection != null && nativeOwner?.IsInterface == true
                             ? BirTypeLowering.LowerSlot(descriptorOwner, metadataProjection, BirTypeLowering.PhysicalSlotRole.Owner)
-                            : BirTypeLowering.LowerPhysicalType(descriptorOwner, refs.Aliases, isValue,
-                                refs.PhysicalTypeNames, typeArg: false, nullableFrames: refs.NullableTypeFrames));
+                            : BirTypeLowering.LowerPhysicalType(descriptorOwner, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false));
                         var currentPhysicalOwner = refs.ExactReflectedOwner(
                             selectedSpec.Name, projectedOwner.Args?.Length ?? 0);
                         if (physicalOwner != currentPhysicalOwner) continue;
@@ -570,9 +571,9 @@ static partial class KotlinOverrideSlotBridge
                         if (phase == Phase.PhysicalBridges && refs.TryResolveClrOwner(selectedSpec.Name, out _, out _)
                             && refs.UsesNativeInterfaceSlots(descriptorOwner))
                         {
+                            var slotProjection = new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue);
                             var comparable = slotParams.Select(parameter => BirTypeLowering.LowerPhysicalType(
-                                parameter, refs.Aliases, isValue, refs.PhysicalTypeNames, typeArg: false,
-                                nullableFrames: refs.NullableTypeFrames)).ToArray();
+                                parameter, slotProjection, typeArg: false)).ToArray();
                             selectedInterfaceMethod = ClrMemberResolution.ResolveAliasedInterfaceMethodByShape(null, refs,
                                 descriptorOwner, descriptorMember, methodArity, comparable, null, out descriptorOwner,
                                 out descriptorMember, out slotParams, out slotRet);
@@ -607,8 +608,7 @@ static partial class KotlinOverrideSlotBridge
                             NullableGenericErasure.EraseArgument(argument, isValue)).ToArray());
                         descriptorMember = markerBinding.Intrinsic;
                         selectionOwnerArgs = owner.Args?.Select(sourceMapping.Argument).Select(argument =>
-                            BirTypeLowering.LowerPhysicalType(argument, refs.Aliases, isValue,
-                                refs.PhysicalTypeNames, typeArg: true, nullableFrames: refs.NullableTypeFrames)).ToArray();
+                            BirTypeLowering.LowerPhysicalType(argument, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: true)).ToArray();
                     }
                     else if (refs.TryExactMemberIntrinsic(spec.Name, member, methodArity,
                             implementationSignature, spec.Args ?? Array.Empty<TypeNode>(), out var clrName))
@@ -634,9 +634,9 @@ static partial class KotlinOverrideSlotBridge
                         if (inheritedMembers.Length == 1) descriptorMember = inheritedMembers[0];
                     }
 
-                    var loweredOwner = BirTypeLowering.LowerPhysicalType(
-                        selectedDescriptorOwner, refs.Aliases, isValue, refs.PhysicalTypeNames,
-                        typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames) as TypeNode.Fqn;
+                    var loweredOwner = BirTypeLowering.LowerPhysicalType(selectedDescriptorOwner,
+                        new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                        typeArg: false) as TypeNode.Fqn;
                     // A scoped CLR name is not proof that the interface is native.
                     // For a Kotlin interface the selected declaration above already
                     // owns its semantic constraints and its emitted signature.
@@ -646,9 +646,7 @@ static partial class KotlinOverrideSlotBridge
                     {
                         var usesSelectionFrame = selectionOwnerArgs != null
                             && selectionOwnerArgs.Length == (loweredOwner.Args?.Length ?? 0);
-                        var comparableParams = (usesSelectionFrame ? implementationSignature : slotParams).Select(parameter => BirTypeLowering.LowerPhysicalType(
-                            parameter, refs.Aliases, isValue, refs.PhysicalTypeNames,
-                            typeArg: false, localTypeNames: null, nullableFrames: refs.NullableTypeFrames)).ToArray();
+                        var comparableParams = (usesSelectionFrame ? implementationSignature : slotParams).Select(parameter => BirTypeLowering.LowerPhysicalType(parameter, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false)).ToArray();
                         var metadataOwner = metadataProjection != null && loweredOwner.Args is { Length: > 0 }
                             && IsNativeSlotOwner(selectedDescriptorOwner.Name, defs, refs.HasDotKtOwner)
                             ? (TypeNode.Fqn)BirTypeLowering.LowerSlot(selectedDescriptorOwner, metadataProjection,

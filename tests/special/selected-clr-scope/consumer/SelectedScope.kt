@@ -18,6 +18,10 @@ import ScopeCase.readDefault
 import ScopeCase.readPayload
 import ScopeCase.scopeSelection
 import System.Runtime.CompilerServices.IteratorStateMachineAttribute
+import kotlin.clr.ClrPointer
+import kotlin.reflect.KClassifier
+import kotlin.reflect.KType
+import kotlin.reflect.typeOf
 
 private fun <T> captureWitness(input: Witness<T>): Any = input
 
@@ -76,7 +80,20 @@ fun <S : Slot<*>> constrainedProperty(value: S): String = value.Tag
 fun readSlot(values: Array<Slot<String>>): Slot<String> = values[0]
 fun writeSlot(values: Array<Slot<String>>, value: Slot<String>) { values[0] = value }
 
+fun selectedStdlibRange(first: Int): IntRange = first..(first + 1)
+fun selectedRangeNamesake() = Factory.MakeRangeNamesake()
+
+@Target(AnnotationTarget.FUNCTION)
+annotation class SelectedMarker
+
+@SelectedMarker
+fun selectedClassifier(type: KType): KClassifier? = type.classifier
+fun keepPointer(pointer: ClrPointer<Int>): ClrPointer<Int> = pointer
+
 fun main() {
+    check(listOf(selectedStdlibRange(41))[0].first == 41)
+    check(selectedRangeNamesake().Read() == -14)
+    check(selectedClassifier(typeOf<String>()) == String::class)
     val value = forward()
     check(Factory.MakeParcel().ReadParcel() == "public parcel")
     check(Factory.IsNodeType(Tokens().token()))

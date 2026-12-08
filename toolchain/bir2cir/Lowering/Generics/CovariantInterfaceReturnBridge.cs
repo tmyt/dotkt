@@ -19,8 +19,7 @@ static partial class CovariantInterfaceReturnBridge
 
     static string ReferencedPhysicalTypeKey(TypeNode type, ReferenceMetadataIndex refs, ValueTypeOracle isValue)
         => TypeKey(ClrMemberResolution.SelectedPhysicalSlotKey(
-            BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue, refs.PhysicalTypeNames,
-                typeArg: false, nullableFrames: refs.NullableTypeFrames), refs));
+            BirTypeLowering.LowerPhysicalType(type, new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue), typeArg: false), refs));
 
     static bool ParametersEqual(IReadOnlyList<TypeNode> implementation, IReadOnlyList<TypeNode> slots, TypeNode[] ownerArgs)
     {
@@ -38,8 +37,10 @@ static partial class CovariantInterfaceReturnBridge
         {
             if (parameters[index] == null) return false;
             var implementation = SupertypeGraph.SubstOwnerTvs(parameters[index], ownerArgs);
-            if (implementation != slots[index] && !BirTypeLowering.SamePhysicalSlotType(slots[index], implementation,
-                    refs.Aliases, isValue, refs.PhysicalTypeNames, returnPosition: false, nullableFrames: refs.NullableTypeFrames)) return false;
+            if (implementation != slots[index] && !BirTypeLowering.SamePhysicalSlotType(slots[index],
+                implementation,
+                new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue),
+                returnPosition: false)) return false;
         }
         return true;
     }

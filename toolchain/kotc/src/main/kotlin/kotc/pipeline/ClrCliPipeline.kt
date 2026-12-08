@@ -187,7 +187,6 @@ class ClrCommonFir2IrPipelinePhase(private val captureDeclarationAnnotations: Bo
 			with(fir2IrResult.components.typeConverter) { type.toIrType() }
 		}
 		kotc.frontend.SelectedCallDeclarations.convertDeclarations(fir2IrResult.components, fir2IrResult.irModuleFragment)
-		input.configuration.get(clrFirClassifierIdsKey)?.convertEnumDeclarations(fir2IrResult.components)
 		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration,
 			kotc.backend.TypeAliasDeclarations.collect(input, fir2IrResult, captureDeclarationAnnotations), sourceCapture)
 	}

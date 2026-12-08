@@ -107,6 +107,10 @@ static partial class FBoundStarProjectionErasure
         Walk(root);
     }
 
+    static bool ErasesProjectedAliasConstraint(TypeNode bound, ReferenceMetadataIndex refs)
+        => StripSourceNullability(bound) is TypeNode.Fqn named
+            && ContainsUseSiteProjection(named) && refs.IsAliasedOwner(named);
+
     internal static void EraseProjectedAliasConstraintsSource(BirFileDeclaration root, ReferenceMetadataIndex refs)
     {
         void Walk(BirGraphValue node)
@@ -117,8 +121,7 @@ static partial class FBoundStarProjectionErasure
                 // frames, member-owner snapshots or referenced signature rows.
                 if (field == "typeParams" && slot.Value is BirTypeParameter parameter && parameter.Constraints.HasValue)
                     for (var index = 0; index < parameter.Constraints.Value.Length; index++)
-                        if (StripSourceNullability(parameter.Constraints.Value[index]) is TypeNode.Fqn bound
-                            && ContainsUseSiteProjection(bound) && refs.TryResolveClrOwner(bound.Name, out _, out _))
+                        if (ErasesProjectedAliasConstraint(parameter.Constraints.Value[index], refs))
                             parameter.Constraints.Value[index] = new TypeNode.Fqn("kotlin.Any");
                 Walk(slot.Value);
             });

@@ -77,7 +77,7 @@ static partial class BirTypeLowering
             return new TypeNode.Mod(modifier.Name == FunctionPointerVocabulary.Required,
                 LowerType(marker, context, force, typeArg: false),
                 LowerNativeSlot(underlying, context, force, voidPosition));
-        return voidPosition && type is TypeNode.Fqn { Name: "kotlin.Unit", Args: null }
+        return voidPosition && IsKotlinUnitToken(type)
             ? VoidType : LowerType(type, context, force, typeArg: false);
     }
 

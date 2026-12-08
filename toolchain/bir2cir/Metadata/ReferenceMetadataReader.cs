@@ -349,6 +349,7 @@ static class ReferenceMetadataReader
                 }
             }
 
+            var representationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var type in types)
             {
                 try
@@ -520,6 +521,9 @@ static class ReferenceMetadataReader
                     var classAlias = ClrAliasOf(type.GetCustomAttributesData());
                     if (classAlias != null)
                     {
+                        metadata.AliasesByTypeDef.Add(exactPhysicalOwner, classAlias);
+                        if (representationSource != ownerFqn)
+                            representationAliases.Add(representationSource, classAlias);
                         metadata.Aliases[ownerFqn] = classAlias;
                         metadata.Aliases[DottedFqn(ownerFqn)] = classAlias;
                         metadata.AliasKinds[ownerFqn] = TypeKind(type);
@@ -845,8 +849,6 @@ static class ReferenceMetadataReader
                             if (exactPhysicalOwner != ownerFqn)
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
                         }
-                        if (dotKtAuthored && AliasConstructorAdapterOf(ctor) is { } adapter)
-                            metadata.AliasConstructorAdapters.Add(new(DottedFqn(ownerFqn), adapter));
                         // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
                         // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
                         // holds the pre-erasure `T?`.
@@ -869,6 +871,15 @@ static class ReferenceMetadataReader
                 {
                     metadata.Diagnostics.Add($"subst scan skip {type?.FullName}: {ex.GetType().Name}");
                 }
+            }
+            // An explicit value-representation binding can be declared on a carrier rather than
+            // on its source classifier. Link it inside the producer after indexing all declarations.
+            foreach (var (source, alias) in representationAliases)
+            {
+                if (!metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition)) continue;
+                if (!metadata.AliasesByTypeDef.TryAdd(definition, alias)
+                    && metadata.AliasesByTypeDef[definition] != alias)
+                    throw new InvalidDataException($"Conflicting CLR representation bindings for '{source}'");
             }
         }
         catch (MalformedTrustedStaticCarrierException) { throw; }
@@ -1122,7 +1133,7 @@ static class ReferenceMetadataReader
     static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
 
-    static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
+    internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
     {
         var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, KotlinConstructorAdapterAttr);
         if (carrier == null) return null;
@@ -1717,8 +1728,6 @@ static class ReferenceMetadataReader
         var a = attrs.FirstOrDefault(x => x.AttributeType.FullName is "kotlin.clr.ClrTypeAlias" or "kotlin.clr.ClrIntrinsic");
         return a != null && a.ConstructorArguments.Count > 0 ? a.ConstructorArguments[0].Value as string : null;
     }
-
-    internal static string SelectedClrTypeAlias(Type definition) => ClrAliasOf(definition.GetCustomAttributesData());
 
     // The member-level CLR binding: @ClrIntrinsic("Name"). Returns the BCL member name (the call is
     // rewritten to owner.Name), or null when the member carries no intrinsic (a rule-3 candidate).

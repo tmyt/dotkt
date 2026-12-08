@@ -41,16 +41,14 @@ static partial class ClrMemberResolution
     {
         if (attr.MemberRef.IsPresent) return;
         if (attr.Attr.OrDefault() is not TypeNode.Fqn attrFqn) return;
-        // Frontend stdlib meta-annotations are not CLR imports. Bind the
-        // actual stdlib constructor before publishing them on a marker type.
+        // Only the existing marker meta-annotations are published from the
+        // frontend stdlib surface. Their selected owner, not this retention
+        // policy, determines the constructor's declaring assembly.
         var stdlibMeta = !attr.AttrExternal.OrDefault()
-            && attrFqn.Name is "kotlin.annotation.Target" or "kotlin.RequiresOptIn"
-            && bindingLocalTypes?.Contains(attrFqn.Name) != true;
+            && attrFqn.KotlinAssembly != null
+            && attrFqn.Name is "kotlin.annotation.Target" or "kotlin.RequiresOptIn";
         if (!attr.AttrExternal.OrDefault() && !stdlibMeta) return;
         var assembly = attr.AttrAssembly.OrDefault();
-        if (stdlibMeta)
-            assembly = bindingReferences.CompileStdlibName
-                ?? throw new InvalidOperationException($"{attrFqn.Name} requires the stdlib in the compile references");
         var arguments = attr.ArgTypes.OrEmpty();
         if (ResolveAppliedAttributeCtor(bindingLocalTypes, bindingReferences, attrFqn, assembly, arguments,
             attr.ConstructorNativeKey.OrDefault(), out var constructor) is { } selected)
@@ -63,7 +61,7 @@ static partial class ClrMemberResolution
             bindingReferences.RecordBoundAttributeConstructor(attr, emitted);
         }
         else if (stdlibMeta)
-            throw new InvalidOperationException($"{attrFqn.Name} constructor not found in '{assembly}'");
+            throw new InvalidOperationException($"{attrFqn.Name} constructor not found in '{attrFqn.DeclarationAssembly}'");
     }
 
     private static void BindAnnotationTypeOperands(BirAttribute attribute, ConstructorInfo constructor)
@@ -140,7 +138,7 @@ static partial class ClrMemberResolution
         // The exact declaring scope when one is stated: a compiler-synthesized attribute can share its FQN with
         // a private lookalike, which is why that key exists at all.
         constructor = null;
-        var open = assembly != null
+        var open = attrFqn.DeclarationAssembly != null ? bindingReferences.ResolveSelectedType(attrFqn) : assembly != null
             ? bindingReferences.ResolveRefTypeIn(attrFqn.Name, assembly)
             : ResolveOwnerType(attrFqn, refs: bindingReferences);
         // An attribute type outside the reference set is already skipped downstream — a compile-time opt-in

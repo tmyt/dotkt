@@ -177,9 +177,9 @@ static partial class OpaqueCarrierTypeBinding
             ((BirOpaqueBytes)adapterAttribute.Args.Value[1]).Bytes.Value);
         BindImportedExecutablePayload(adapter, "Producer");
         Require(adapter.Arguments.Value[0] is BirEnumValue { Type.Value: TypeNode.Fqn { KotlinAssembly: "Producer" } adapterEnum }
-            && adapterEnum.Name == enumAlias.Name && TypeNodeDataEquality.Equal(adapter.Signature.Value[0], enumAlias)
-            && TypeNodeDataEquality.Equal(adapter.TerminalSignature.Value[0], enumAlias),
-            "constructor adapter did not bind the enum declaration or changed its source signatures");
+            && adapterEnum.Name == enumAlias.Name && TypeNodeDataEquality.Equal(adapter.Signature.Value[0], adapterEnum)
+            && TypeNodeDataEquality.Equal(adapter.TerminalSignature.Value[0], adapterEnum),
+            "constructor adapter did not preserve the same enum declaration in its body and signatures");
         SelfTestMetadataLeaves();
         Console.WriteLine("[typed opaque executable binding] self-test OK (inline/default codecs, parameter vectors, carried identities, spans and scalar boundary)");
     }

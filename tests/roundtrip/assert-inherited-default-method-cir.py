@@ -80,7 +80,7 @@ for name in ("ImportedGenericDefaultCollision", "ImportedIndirectGenericDefaultC
     assert calls[0]["memberRef"]["declaringType"] == exact_owner_spec, name
     assert calls[0]["memberRef"]["parameterTypes"] == [imported_carrier], name
 source_carrier = {"t": "fqn", "name": "NativeDefaultListSource$star"}
-exact_view = {"t": "fqn", "name": "System.IComparable`1", "args": [source_carrier]}
+exact_view = {**native, "args": [source_carrier]}
 source_interface = next(item for item in consumer["types"] if item["name"] == "NativeDefaultListSource")
 assert exact_view in source_interface["interfaces"]
 # The directly selected Kotlin declaration must retain its own operational

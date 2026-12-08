@@ -128,6 +128,17 @@ sealed partial class ReferenceMetadataIndex
         var nominal = new TypeNode.Fqn("probe.Box`2", [new TypeNode.Tv("type", 0), methodVariable]);
         var parameter = TypeNode.Array.General(nominal with { Assembly = "ClrOwner" }, 2);
         var result = TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner" }, 2);
+        var sourceReturn = new TypeNode.Fqn("probe.Box`2", [nominal, result]);
+        index._declarationById["producer-return"] = new(slotOwner, "Read", 0, null, false, true,
+            DeclarationSemanticReturn: sourceReturn) {
+            DeclaringReference = new("Producer", slotOwner, Guid.Empty),
+        };
+        var expectedReturn = sourceReturn with {
+            KotlinAssembly = "Producer", Args = [nominal with { KotlinAssembly = "Producer" }, result],
+        };
+        if (!TypeNodeDataEquality.Equal(index.DeclarationSourceReturn("producer-return"), expectedReturn)
+            || sourceReturn.KotlinAssembly != null || nominal.KotlinAssembly != null)
+            throw new InvalidOperationException("Imported source return lost its producer or rebound an explicit reference");
         index._referenceTypeShapesByPhysicalOwner[inheritedOwner] = index._referenceTypeShapes[new(inheritedOwner, 0)] =
             new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []);
         index._membersByPhysicalOwner[slotOwner] = index._membersByOwner["probe.Slots"] =

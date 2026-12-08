@@ -117,7 +117,7 @@ static partial class FBoundStarProjectionErasure
         // Physical type lowering keeps the original scalar hierarchy separate
         // from live current headers and explicit retired logical facts.
         var originalHierarchy = bindings.SourceSupertypes["Owned"].Base;
-        BirTypeLowering.Apply(file, new BirTypeLowering.PhysicalTypeContext(false, aliases));
+        BirTypeLowering.Apply(file, new BirTypeLowering.PhysicalTypeContext(null, aliases: aliases));
         Require(frameOwner.Base.Value is TypeNode.Fqn { Name: "System.Object" }
             && originalHierarchy is { Name: "kotlin.Any" }
             && ReferenceEquals(bindings.SourceSupertypes["Owned"].Base, originalHierarchy)
