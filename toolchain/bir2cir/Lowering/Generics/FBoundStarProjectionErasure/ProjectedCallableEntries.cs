@@ -1110,11 +1110,17 @@ sealed partial class ProjectedCallableEntries
 
     BirCallStatic ReferencedConstruction(BirNew creation, Scope owner, Scope method)
     {
-        if (creation.ReferencedProjectedFactoryId is not { } id ||
+        if (creation.ReferencedProjectedFactory is not { } factory ||
             creation.Type.OrDefault() is not TypeNode.Fqn { Args: { } actual }) return null;
-        var selected = references.SelectedPhysicalMethod(id);
-        var plan = references.ConstructorPlan(id, nativeNames: true) ?? throw new InvalidOperationException($"No projected constructor for '{id}'");
+        var plan = references.ConstructorPlan(factory, nativeNames: true);
         if (ForwardConstructor(plan, actual, owner, method) is not { } arguments) return null;
+        return CallReferencedFactory(creation, factory, arguments, references);
+    }
+
+    internal static BirCallStatic CallReferencedFactory(BirNew creation, ReferenceMetadataIndex.ProjectedConstructorFactory factory,
+        TypeNode[] arguments, ReferenceMetadataIndex references)
+    {
+        var selected = factory.Physical;
         var target = ClrMemberResolution.MemberRefOf(null, references, selected, "method", selected.DeclaringType, null);
         var signature = target.ParameterTypes.Select(t =>
             FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(t, [], arguments)).ToArray();

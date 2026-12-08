@@ -1235,7 +1235,7 @@ static class ReferenceMetadataReader
         MemberFacts(method)?.InvocationPlan is MemberInvocationPlan.Factory;
 
     internal static ProjectedConstructorPlan ReadConstructorPlan(MethodBase declaration, MethodBase factory,
-        Func<TypeNode, TypeNode> physical, bool nativeNames)
+        ReferenceMetadataIndex references, bool nativeNames)
     {
         if (MemberFacts(declaration)?.InvocationPlan is not MemberInvocationPlan.Factory payload)
             throw new InvalidDataException($"Missing constructor plan on {factory}");
@@ -1243,14 +1243,17 @@ static class ReferenceMetadataReader
         var formals = factory.GetGenericArguments();
         if (!factory.IsStatic || primary + payload.Facets.Length != formals.Length)
             throw new InvalidDataException($"Invalid constructor frame on {factory}");
+        TypeNode SelectedConstraint(Type constraint, bool native) =>
+            DeclarationTypeNode(constraint, nominalDelegates: native, preserveNestedIdentity: true,
+                nativeNames: native, references: references);
         var facets = payload.Facets.Select((row, i) =>
             ProjectedConstructorPlan.BindFacet(row.PrimaryIndex, row.Bound, row.NativeArgument,
-                formals[primary + i].GetGenericParameterConstraints().Select(c => {
-                    var native = GenericConstraintType(c, true);
-                    return (native, nativeNames ? native : GenericConstraintType(c, false));
-                }), physical)).ToArray();
+                // Use the carrier relation to locate its row *on this MethodDef*;
+                // publish the actual reflected constraint, with its defining scope.
+                formals[primary + i].GetGenericParameterConstraints().Select(c =>
+                    (GenericConstraintType(c, true), SelectedConstraint(c, nativeNames))), references.WitnessConstraintKey)).ToArray();
         BirTypeParameter[] Frame(bool native) => formals.Take(primary).Select(p => CapturedGenericInvocation.CloneParameter(
-            GenericParamDeclaration(p, native), t => CapturedGenericInvocation.Map(t,
+            GenericParamDeclaration(p, native, c => SelectedConstraint(c, native)), t => CapturedGenericInvocation.Map(t,
                 tv => tv.Scope == "method" ? new TypeNode.Tv("type", tv.I) : tv))).ToArray();
         var plan = ProjectedConstructorPlan.Bind(Frame(nativeNames), payload.Captured, facets);
         return nativeNames ? plan : plan with { PrimaryParameters = Frame(true) };

@@ -1,7 +1,7 @@
 using static ReferenceMetadataReader;
+using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
-using System.Reflection;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -11,8 +11,9 @@ sealed partial class ReferenceMetadataIndex
             (p.GenericParameterAttributes & System.Reflection.GenericParameterAttributes.VarianceMask) == 0)
         && type.Args?.Any(arg => arg is TypeNode.Projection or TypeNode.Star) != true;
 
-    readonly Dictionary<(string Id, bool NativeNames), ProjectedConstructorPlan> constructorPlans = new();
+    readonly Dictionary<(MethodInfo Declaration, bool NativeNames), ProjectedConstructorPlan> constructorPlans = new();
     readonly Dictionary<System.Type, ProjectedConstructorPlan> ownerConstructorPlans = new();
+    internal sealed record ProjectedConstructorFactory(MethodInfo Declaration, MethodInfo Physical);
     internal ProjectedMethodPlan ProjectedMethod(string id)
     {
         if (SelectedReferenceMethod(id) is not { } declaration) return null;
@@ -25,12 +26,27 @@ sealed partial class ReferenceMetadataIndex
     internal BirTypeParameter SelectedNativeTypeParameter(System.Type parameter) =>
         GenericParamDeclaration(parameter, native: true,
             projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true));
-    internal ProjectedConstructorPlan ConstructorPlan(string id, bool nativeNames)
+    internal ProjectedConstructorFactory SelectProjectedConstructor(TypeNode.Fqn owner, string id)
     {
-        if (constructorPlans.TryGetValue((id, nativeNames), out var plan)) return plan;
-        if (SelectedReferenceMethod(id) is not { } declaration) return null;
-        var shipped = ShippedMethod(declaration) ?? throw new InvalidOperationException($"No shipped constructor factory '{id}'");
-        return constructorPlans[(id, nativeNames)] = ReadConstructorPlan(declaration, shipped, WitnessConstraintKey, nativeNames);
+        // The Kotlin constructor selected its own TypeDef already. Only that
+        // TypeDef's carrier can publish the corresponding factory MethodDef.
+        if (id == null || owner.DeclarationAssembly == null || !TryReferenceExistentialCarrier(owner, out var carrier)
+            || !TryMembersOnExactOwner(carrier, out var declarations)
+            || declarations.SingleOrDefault(member => member.DeclarationId == id) is not { } binding) return null;
+        var declaration = SelectedReferenceMethod(binding)
+            ?? throw new InvalidOperationException($"No selected constructor factory '{id}'");
+        if (ShippedMethod(declaration) is not MethodInfo { IsStatic: true } shipped)
+            throw new InvalidOperationException($"No shipped static constructor factory '{id}'");
+        return new(declaration, shipped);
+    }
+
+    internal ProjectedConstructorPlan ConstructorPlan(ProjectedConstructorFactory factory, bool nativeNames)
+    {
+        if (factory == null) return null;
+        var key = (factory.Declaration, nativeNames);
+        if (!constructorPlans.TryGetValue(key, out var plan))
+            constructorPlans[key] = plan = ReadConstructorPlan(factory.Declaration, factory.Physical, this, nativeNames);
+        return plan;
     }
 
     internal ProjectedConstructorPlan OwnerConstructorPlan(TypeNode.Fqn owner)
@@ -45,7 +61,7 @@ sealed partial class ReferenceMetadataIndex
             | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
         {
             if (!IsProjectedConstructorEntry(method)) continue;
-            var next = ReadConstructorPlan(method, ShippedMethod(method) ?? method, WitnessConstraintKey, nativeNames: false);
+            var next = ReadConstructorPlan(method, ShippedMethod(method) ?? method, this, nativeNames: false);
             if (plan != null && !SameFrame(plan, next))
                 throw new InvalidOperationException($"Projected constructor entries for '{owner.Name}' disagree on their owner frame");
             plan = next;
