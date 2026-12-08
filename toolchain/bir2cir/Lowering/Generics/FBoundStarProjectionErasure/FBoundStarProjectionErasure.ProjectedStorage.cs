@@ -105,7 +105,7 @@ static partial class FBoundStarProjectionErasure
             var (file, type) = declarations[plan.Exact].Single();
             var carrier = declarations[plan.Carrier].Single().type;
             var exact = (BirClassDefinition)type;
-            var storage = RuntimeMethodDefinitions.CloneForNewDefinitions(exact);
+            var storage = RuntimeMethodDefinitions.CloneForNewDefinitions(exact, out var copiedMethods);
             foreach (var body in storage.Methods.OrEmpty())
                 if (body.RoundtripInvocationPlan is { } planPlacement)
                     body.RoundtripInvocationPlan = planPlacement with { Publish = false };
@@ -188,7 +188,7 @@ static partial class FBoundStarProjectionErasure
                     callables.RewriteBody(lexical, lexical, exactParameters, bodySlots, Allocate, generated, helpers);
                     if (helpers.Count != 0) lexical.Methods = lexical.Methods.OrEmpty().Concat(helpers).ToArray();
                 }
-                ProjectLexicalClosures(storage, plan.Exact, plan.Slots.Length, fullFrame, name => declarations[name].SingleOrDefault().type as BirClassDefinition,
+                ProjectLexicalClosures(storage, plan.Exact, copiedMethods, plan.Slots.Length, fullFrame, name => declarations[name].SingleOrDefault().type as BirClassDefinition,
                     Allocate, generated);
                 foreach (var closure in generated.OfType<BirClassDefinition>().ToArray()) CaptureBody(closure);
                 CaptureBody(storage);
@@ -203,7 +203,8 @@ static partial class FBoundStarProjectionErasure
                     BirCallInstance call => call.Recv.OrDefault(), _ => null,
                 };
                 if (receiver is BirThis) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
-                    field == "ownerType" && t is TypeNode.Fqn owner && owner.Name == plan.Exact ? Instance("type") : t);
+                    field == "ownerType" && t is TypeNode.Fqn { DeclarationAssembly: null } owner && owner.Name == plan.Exact
+                        ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, t, Instance("type"), copiedMethods) : t);
             });
             var slotAdapters = new List<IBirTypeDeclaration>();
             foreach (var method in storage.Methods.Value) callables.FinishFixedSlot(storage, method, emittedTypes, slotAdapters);
@@ -253,11 +254,18 @@ static partial class FBoundStarProjectionErasure
     // Closure placement has already captured the enclosing CLR frame. Its copy
     // under a different declaring type needs that type's frame, followed by the
     // original lambda/method slots. The original closure remains untouched.
-    internal static void ProjectLexicalClosures(BirClassDefinition storage, string originalName, int width, BirTypeParameter[] frame,
+    internal static void ProjectLexicalClosures(BirClassDefinition storage, string originalName,
+        IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> rootCopies, int width, BirTypeParameter[] frame,
         Func<string, BirClassDefinition> definition, Func<string, string> allocate, List<IBirTypeDeclaration> generated)
     {
         var prefix = frame.Length - width;
         var names = new Dictionary<string, string>(StringComparer.Ordinal) { [originalName] = storage.Name.Value };
+        var copies = new Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>>(StringComparer.Ordinal) {
+            [storage.Name.Value] = rootCopies,
+        };
+        TypeNode Retarget(BirGraphValue node, string field, TypeNode oldType, TypeNode newType) =>
+            newType is TypeNode.Fqn target && copies.TryGetValue(target.Name, out var declarations)
+                ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, oldType, newType, declarations) : newType;
         TypeNode[] Extend(TypeNode[] args) => args.Take(prefix)
             .Concat(Enumerable.Range(prefix, width).Select(i => (TypeNode)new TypeNode.Tv("type", i)))
             .Concat(args.Skip(prefix)).ToArray();
@@ -270,9 +278,10 @@ static partial class FBoundStarProjectionErasure
                     if (node is BirMemberReference && field != "declaringType") return type;
                     var shifted = CapturedGenericInvocation.Map(type, tv =>
                         tv.Scope == "type" && tv.I >= prefix ? new TypeNode.Tv("type", tv.I + width) : tv);
-                    return SourceDeclarationSignature.RewriteType(shifted, f =>
-                        OwnPrefix(f.Args) && names.TryGetValue(f.Name, out var name)
+                    var rewritten = SourceDeclarationSignature.RewriteType(shifted, f =>
+                        f.DeclarationAssembly == null && OwnPrefix(f.Args) && names.TryGetValue(f.Name, out var name)
                             ? new TypeNode.Fqn(name, Extend(f.Args)) : f);
+                    return Retarget(node, field, type, rewritten);
                 });
                 if (node is BirFunctionDeclaration method && method.ColdEntryMachine is { } machine
                     && Place(machine.Name) is { } projectedMachine)
@@ -289,7 +298,8 @@ static partial class FBoundStarProjectionErasure
                     creation.ApplicationTypeArguments.OrDefault() is not { } args || !OwnPrefix(args) ||
                     Place(target.Name) is not { } projected) return;
                 creation.ApplicationTypeArguments = Extend(args);
-                if (creation is BirNewClosure lambda) lambda.ClosureType = new TypeNode.Fqn(projected);
+                if (creation is BirNewClosure lambda)
+                    lambda.ClosureType = Retarget(lambda, "closureType", target, new TypeNode.Fqn(projected));
                 else ((BirNewSam)creation).SamType = new TypeNode.Fqn(projected);
             });
         }
@@ -300,7 +310,8 @@ static partial class FBoundStarProjectionErasure
             if (names.TryGetValue(name, out var projected)) return projected;
             projected = allocate("closure");
             names.Add(name, projected);
-            var closure = RuntimeMethodDefinitions.CloneForNewDefinitions(original);
+            var closure = RuntimeMethodDefinitions.CloneForNewDefinitions(original, out var methods);
+            copies.Add(projected, methods);
             closure.Name = projected;
             closure.NestedIn = projectedParent;
             closure.RoundtripTypeHeaderPending = default;

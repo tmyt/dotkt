@@ -24,6 +24,7 @@
               "name": "SelftestKt"
             },
             "method": "f$dotkt_suspend",
+            "localMethodDefinitionSlot": 0,
             "sig": [],
             "ret": {
               "t": "fqn",
@@ -33,6 +34,21 @@
           }
         }
       ]
+    },
+    {
+      "name": "f$dotkt_suspend",
+      "static": true,
+      "localMethodDefinitionSlot": 0,
+      "params": [],
+      "ret": { "t": "fqn", "name": "kotlin.Int" },
+      "body": [{
+        "k": "return",
+        "value": {
+          "k": "const",
+          "type": { "t": "fqn", "name": "kotlin.Int" },
+          "value": { "a": "i32", "value": 0 }
+        }
+      }]
     }
   ]
 }

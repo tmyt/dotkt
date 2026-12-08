@@ -64,15 +64,21 @@ static class RuntimeMethodDefinitions
 
     // A new declaration owns a fresh MethodDef. Copied operands still refer
     // to their selected targets unless the producing transformation retargets them.
-    internal static T CloneForNewDefinitions<T>(T source) where T : BirGraphValue
+    internal static T CloneForNewDefinitions<T>(T source) where T : BirGraphValue =>
+        CloneForNewDefinitions(source, out _);
+
+    internal static T CloneForNewDefinitions<T>(T source, out IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> copies)
+        where T : BirGraphValue
     {
         var result = (T)source.DeepClone();
         var owned = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
         var events = new List<BirClrEventBacking>();
         var properties = new List<BirPropertyDeclaration>();
+        var closures = new List<BirClassDefinition>();
         result.Visit(node => {
             if (node is BirClrEventBacking { SelectedEventAccessors: not null } declaration) events.Add(declaration);
             if (node is BirPropertyDeclaration { SelectedPropertyAccessors: not null } property) properties.Add(property);
+            if (node is BirClassDefinition { ClosureInvokeDefinition: not null } closure) closures.Add(closure);
             if (node is not BirFunctionDeclaration method) return;
             if (method.LocalMethodDefinition is { } identity) owned.Add(identity, method);
             method.LocalMethodDefinition = null;
@@ -90,11 +96,40 @@ static class RuntimeMethodDefinitions
             var accessors = property.SelectedPropertyAccessors;
             property.SelectedPropertyAccessors = new(Map(accessors.Get), Map(accessors.Set));
         }
+        foreach (var closure in closures)
+            closure.ClosureInvokeDefinition = Map(closure.ClosureInvokeDefinition);
+        copies = owned;
         return result;
 
         MethodDefinitionIdentity Map(MethodDefinitionIdentity identity) => identity == null ? null
             : owned.TryGetValue(identity, out var selected) ? IdentityOf(selected)
-                : throw new InvalidOperationException("bir2cir: a copied metadata declaration lost its owned accessor");
+                : throw new InvalidOperationException("bir2cir: a copied declaration lost its owned method");
+    }
+
+    // The projection owns the decision to replace a declaring application.
+    // Bind the corresponding emission occurrence from the copy operation,
+    // never from the rewritten type name plus a method spelling.
+    internal static TypeNode RelocateExecutableOwner(BirGraphValue use, string field, TypeNode before, TypeNode after,
+        IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> copies)
+    {
+        if (use.LocalMethodDefinition is not { } original
+            || before is not TypeNode.Fqn { DeclarationAssembly: null } source
+            || after is not TypeNode.Fqn { DeclarationAssembly: null } destination || source.Name == destination.Name)
+            return after;
+        var selectedField = use switch {
+            BirCallStatic call => call.Owner.HasValue ? "owner" : "calleeOwner",
+            BirCallInstance => "ownerType",
+            BirConstrainedCall => "iface",
+            BirNewDelegate => "calleeOwner",
+            BirNewBoundDelegate bound => bound.CalleeOwner.HasValue ? "calleeOwner" : "ownerType",
+            BirNewClosure => "closureType",
+            _ => null,
+        };
+        if (field != selectedField) return after;
+        if (!copies.TryGetValue(original, out var selected))
+            throw new InvalidOperationException($"bir2cir: projected executable owner '{destination.Name}' has no copy of the selected method");
+        use.LocalMethodDefinition = IdentityOf(selected);
+        return after;
     }
 
     internal static BirMethodDefinition SelectLocal(BirFunctionDeclaration method, ReferenceMetadataIndex refs)

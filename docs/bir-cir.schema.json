@@ -2398,7 +2398,8 @@
         "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "memberRef": { "$ref": "#/$defs/memberRef" }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "args": { "type": "array", "items": { "$ref": "#/$defs/cirExpressionNode" } }
-      }, "required": ["k", "method", "args"], "additionalProperties": false
+      }, "required": ["k", "method", "args"],
+      "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }], "additionalProperties": false
     },
     "cirCallInstanceNode": {
       "type": "object", "x-dotkt-model": { "name": "CirCallInstance", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["clrOwnerResolved", "super", "static", "sty", "_physicalDeclarationSignature", "prop", "_erasedValueVariable"], "sourceProperties": { "clrOwnerResolved": { "type": "boolean" }, "static": { "type": "boolean" }, "_physicalDeclarationSignature": { "type": "boolean" } }, "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },

@@ -849,15 +849,20 @@ sealed partial class ProjectedCallableEntries
                 if (entry != null && method.ColdEntryMachine is { } machine)
                 {
                     var scope = methodScope;
-                    TypeNode.Fqn target = null;
+                    ProjectedLexicalApplication target = null;
                     TypeNode.Fqn CloseMachine(TypeNode.Fqn f)
                     {
-                        if (f.Name != machine.Name || f.Args is not { } args) return f;
-                        return target ??= ProjectLexicalType(f, args, ownerScope, scope, allocate, generated) ?? f;
+                        if (f.DeclarationAssembly != null || f.Name != machine.Name || f.Args is not { } args) return f;
+                        target ??= ProjectLexicalType(f, args, ownerScope, scope, allocate, generated);
+                        return target?.Application ?? f;
                     }
                     foreach (var statement in method.Body.OrEmpty())
-                        ((BirGraphValue)statement).Visit(n => n.RewriteOwnTypeFieldsInPlace((_, role, t) =>
-                            role == BirGenericFrameRole.Lexical ? SourceDeclarationSignature.RewriteType(t, CloseMachine) : t));
+                        ((BirGraphValue)statement).Visit(n => n.RewriteOwnTypeFieldsInPlace((field, role, t) => {
+                            if (role != BirGenericFrameRole.Lexical) return t;
+                            var rewritten = SourceDeclarationSignature.RewriteType(t, CloseMachine);
+                            return target == null ? rewritten :
+                                RuntimeMethodDefinitions.RelocateExecutableOwner(n, field, t, rewritten, target.Methods);
+                        }));
                 }
             }
             bool material = methodScope.NativePlan?.NativeIndices.Length > 0 || capturedNative != null;
@@ -1162,14 +1167,18 @@ sealed partial class ProjectedCallableEntries
             method.Representations?.NullableIndices.Count is not > 0 && method.NativePlan?.NativeIndices.Length is not > 0 &&
             owner.CapturedNullable == null && owner.CapturedNative == null) return;
         var target = node is BirNewClosure c ? c.ClosureType.OrDefault() : ((BirNewSam)node).SamType.OrDefault();
-        if (target is not TypeNode.Fqn named || node.ApplicationTypeArguments.OrDefault() is not { } args) return;
+        if (target is not TypeNode.Fqn { DeclarationAssembly: null } named || node.ApplicationTypeArguments.OrDefault() is not { } args) return;
         if (ProjectLexicalType(named, args, owner, method, allocate, generated) is not { } projected) return;
-        node.ApplicationTypeArguments = projected.Args;
-        if (node is BirNewClosure lambda) lambda.ClosureType = new TypeNode.Fqn(projected.Name);
-        else ((BirNewSam)node).SamType = new TypeNode.Fqn(projected.Name);
+        node.ApplicationTypeArguments = projected.Application.Args;
+        var destination = new TypeNode.Fqn(projected.Application.Name);
+        if (node is BirNewClosure lambda)
+            lambda.ClosureType = RuntimeMethodDefinitions.RelocateExecutableOwner(lambda, "closureType", named, destination, projected.Methods);
+        else ((BirNewSam)node).SamType = destination;
     }
 
-    TypeNode.Fqn ProjectLexicalType(TypeNode.Fqn named, TypeNode[] args, Scope owner, Scope method,
+    sealed record ProjectedLexicalApplication(TypeNode.Fqn Application, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> Methods);
+
+    ProjectedLexicalApplication ProjectLexicalType(TypeNode.Fqn named, TypeNode[] args, Scope owner, Scope method,
         Func<string,string> allocate, List<IBirTypeDeclaration> generated)
     {
         BirClassDefinition Definition(string name) => classes.GetValueOrDefault(name)
@@ -1193,7 +1202,7 @@ sealed partial class ProjectedCallableEntries
         var split = frame.Interfaces.Where(s => s.OwnerIndex >= prefix && Proof(args[s.OwnerIndex],
             SupertypeGraph.SubstOwnerTvs(s.Bound, args), owner, method) != null).ToArray();
         if (split.Length == 0 && lost == null && material.Length == 0) return null;
-        var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(original);
+        var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(original, out var copiedMethods);
         copy.Name = allocate("closure");
         copy.RoundtripTypeHeaderPending = default;
         copy.RoundtripSupertypesPre = default;
@@ -1226,12 +1235,15 @@ sealed partial class ProjectedCallableEntries
             if (Scope.Storage(args[i], owner, method) is { } witness && Array.IndexOf(args, witness) is var j && j >= 0)
                 (storage ??= new())[i] = new TypeNode.Tv("type", j);
         var width = full.Length - parameters.Length;
-        FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, width, full, Definition, allocate, children);
-        copy.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, type) =>
-            n is BirMemberReference && field != "declaringType" ? type :
-            SourceDeclarationSignature.RewriteType(type, f => f.Name == named.Name && f.Args?.Length == args.Length
+        FBoundStarProjectionErasure.ProjectLexicalClosures(copy, named.Name, copiedMethods, width, full, Definition, allocate, children);
+        copy.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, type) => {
+            if (n is BirMemberReference && field != "declaringType") return type;
+            var rewritten = SourceDeclarationSignature.RewriteType(type, f => f.DeclarationAssembly == null
+                && f.Name == named.Name && f.Args?.Length == args.Length
                 ? new TypeNode.Fqn(copy.Name.Value, f.Args.Concat(Enumerable.Range(args.Length, width)
-                    .Select(i => (TypeNode)new TypeNode.Tv("type", i))).ToArray()) : f)));
+                    .Select(i => (TypeNode)new TypeNode.Tv("type", i))).ToArray()) : f);
+            return RuntimeMethodDefinitions.RelocateExecutableOwner(n, field, type, rewritten, copiedMethods);
+        }));
         foreach (var closure in children.Append(copy).OfType<BirClassDefinition>())
         {
             classes.Add(closure.Name.Value, closure);
@@ -1240,7 +1252,7 @@ sealed partial class ProjectedCallableEntries
             if (helpers.Count != 0) closure.Methods = closure.Methods.OrEmpty().Concat(helpers).ToArray();
             generated.Add(closure);
         }
-        return new TypeNode.Fqn(copy.Name.Value, arguments);
+        return new(new TypeNode.Fqn(copy.Name.Value, arguments), copiedMethods);
     }
 
     bool Bind(BirGraphValue node, Scope ownerScope, Scope methodScope, bool locationBody = false)

@@ -1290,7 +1290,7 @@ class V:
                     if required_key not in o:
                         self.err(f, path, f"{o['k']} must carry {required_key}: the operation emits that external member operand")
                 kind = o.get("k")
-                if kind in ("methodDefinition", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate"):
+                if kind in ("methodDefinition", "callStatic", "callInstance", "constrainedCall", "newDelegate", "newBoundDelegate"):
                     has_local = "localMethodDefinitionSlot" in o
                     if has_local == ("memberRef" in o):
                         self.err(f, path, f"{kind} must carry exactly one of localMethodDefinitionSlot or memberRef")

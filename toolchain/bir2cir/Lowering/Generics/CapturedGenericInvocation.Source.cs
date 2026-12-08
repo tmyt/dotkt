@@ -613,14 +613,15 @@ static partial class CapturedGenericInvocation
                 var superFrame = selectedFrame.Select(parameter => CloneParameter(parameter, CloseSuper)).ToArray();
                 var superParameters = declarationParameters.Select(CloseSuper).ToArray();
                 var superReturn = CloseSuper(declaredReturn);
-                var superName = LexicalForwarder(call, owner, lexicalOwner, superFrame, superParameters, superReturn, local).Name.Value;
+                var forwarder = LexicalForwarder(call, owner, lexicalOwner, superFrame, superParameters, superReturn, local);
                 owner = new TypeNode.Fqn(lexicalOwner, ownerFrame.Length == 0 ? null
                     : Enumerable.Range(0, ownerFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
                 declarationParameters = superParameters; declaredReturn = superReturn; selectedFrame = superFrame; local = true;
                 var replacement = call.Node is BirCallInstance ordinary ? (BirCallInstance)ordinary.DeepClone() : new BirCallInstance {
                     Recv = OptionalField<IBirExpression>.Of(Copy(call.Receiver)), Args = call.Arguments, TypeArgs = call.TypeArguments,
                 };
-                replacement.Method = superName; replacement.OwnerType = owner; replacement.Sig = superParameters;
+                replacement.Method = forwarder.Name; replacement.OwnerType = owner; replacement.Sig = superParameters;
+                replacement.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(forwarder);
                 replacement.Super = false; replacement.Virtual = false; replacement.MemberRef = default;
                 replacement.ResolvedMemberParams = default; replacement.ResolvedMemberReturn = default;
                 call = new Invocation(replacement);
