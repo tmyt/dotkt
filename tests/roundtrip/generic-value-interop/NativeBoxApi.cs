@@ -127,7 +127,7 @@ public interface IRelatedWitnesses<C, M, U>
     where C : System.IO.MemoryStream where M : IProjectedMark where U : NativeWitnessRoot<C> { }
 public interface IIndependentWitness { }
 public interface IRelatedWithIndependentWitness<C, M, U, W>
-    where C : System.IO.MemoryStream where M : IProjectedMark where U : NativeWitnessRoot<C> where W : IIndependentWitness
+    where C : System.IO.MemoryStream where M : C, IProjectedMark where U : NativeWitnessRoot<C> where W : IIndependentWitness
 {
     C Choose(C primary, W independent);
 }

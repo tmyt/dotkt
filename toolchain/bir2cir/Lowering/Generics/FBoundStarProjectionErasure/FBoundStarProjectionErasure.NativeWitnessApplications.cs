@@ -11,6 +11,29 @@ static partial class FBoundStarProjectionErasure
         return refs.SameNativeDeclaration(a, b);
     }
 
+    internal static TypeNode.Fqn SelectRelatedNativeApplication(TypeNode.Fqn application, ReferenceMetadataIndex refs,
+        IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy, Func<TypeNode.Tv, TypeNode.Tv> facet,
+        Action<TypeNode.Tv, TypeNode[]> requirePrimary = null)
+    {
+        if (application is not { Assembly: not null, Args.Length: > 0 }
+            || refs.ResolveForeignProjectionType(application) is not { IsGenericTypeDefinition: true }) return null;
+        BirTypeParameter[] Formals(TypeNode.Fqn head) => head.DeclarationAssembly != null &&
+            refs.ResolveForeignProjectionType(head) is { IsGenericTypeDefinition: true } definition
+            ? definition.GetGenericArguments().Select(refs.SelectedNativeTypeParameter).ToArray() : null;
+        var plan = new NativeWitnessApplication(application, refs, Formals,
+            type => StripSourceNullability(type) is TypeNode.Fqn bound
+                && !IsReferenceRoot(bound, refs, physicalTypes: true) && refs.IsClassType(bound),
+            tv => facet(tv) != null,
+            head => SupertypeGraph.ReachableFromClass(head, hierarchy, refs).Select(edge => edge.spec),
+            (a, b) => SameNativeWitnessDeclaration(a, b, refs, head => hierarchy.ContainsKey(head.Name)));
+        if (!plan.HasRelations) return null;
+        if (requirePrimary != null)
+            plan.VisitUses(Formals, (_, original, primary, bounds) => {
+                if (primary) requirePrimary(original, bounds);
+            });
+        return (TypeNode.Fqn)plan.Project(tv => facet(tv));
+    }
+
     // One native use can couple occurrences of a source variable while a
     // different argument or interface still uses its independent witness.
     sealed class NativeWitnessApplication
@@ -19,34 +42,44 @@ static partial class FBoundStarProjectionErasure
         readonly TypeNode.Fqn provisional;
         readonly List<TypeNode.Tv> variables = [];
         readonly HashSet<int> primary = [];
+        internal bool HasRelations { get; }
 
         internal NativeWitnessApplication(TypeNode.Fqn application, ReferenceMetadataIndex refs,
             Func<TypeNode.Fqn, BirTypeParameter[]> formals, Func<TypeNode, bool> isClass,
             Func<TypeNode.Tv, bool> canSplit,
-            Func<TypeNode.Fqn, IEnumerable<TypeNode.Fqn>> ancestors, Func<TypeNode.Fqn, TypeNode.Fqn, bool> sameDeclaration,
-            Func<int, TypeNode[], bool> usesPrimary = null)
+            Func<TypeNode.Fqn, IEnumerable<TypeNode.Fqn>> ancestors, Func<TypeNode.Fqn, TypeNode.Fqn, bool> sameDeclaration)
         {
             provisional = (TypeNode.Fqn)CapturedGenericInvocation.Map(application, tv => {
-                if (tv.Scope != "type" || !canSplit(tv)) return tv;
+                if (!canSplit(tv)) return tv;
                 variables.Add(tv);
                 return new TypeNode.Tv(Facet, variables.Count - 1);
-            }, (head, i) => StripSourceNullability(head.Args[i]) is TypeNode.Tv { Scope: "type" }
+            }, (head, i) => StripSourceNullability(head.Args[i]) is TypeNode.Tv
                 && formals(head) is { } rows && rows.Length == head.Args.Length
                 && RequiresClassWitness(rows, head.Args, i, isClass));
             if (variables.Count == 0) return;
 
             var required = new List<List<(int Left, int Right)[]>>();
             VisitApplications(provisional, formals, (head, index, row) => {
-                if (usesPrimary != null && StripSourceNullability(head.Args[index]) is TypeNode.Tv { Scope: Facet } occurrence
-                    && usesPrimary(Original(occurrence).I, ClosedBounds(head, row))) primary.Add(occurrence.I);
-                if (StripSourceNullability(head.Args[index]) is not TypeNode.Fqn { Args.Length: > 0 } actual) return;
+                var argument = StripSourceNullability(head.Args[index]);
                 foreach (var constraint in row.Constraints.OrEmpty())
                 {
-                    if (StripSourceNullability(SupertypeGraph.SubstOwnerTvs(constraint, head.Args)) is not TypeNode.Fqn { Args.Length: > 0 } expected
-                        || !refs.IsInvariantForeignConstruction(expected)) continue;
+                    var bound = StripSourceNullability(SupertypeGraph.SubstOwnerTvs(constraint, head.Args));
+                    // A dependent CLR formal can ask two occurrences of the same
+                    // Kotlin parameter for a subtype relation. Independently borrowed
+                    // witnesses have no such guarantee; use the same witness.
+                    if (argument is TypeNode.Tv && bound is TypeNode.Tv)
+                    {
+                        var dependent = new List<(int, int)>();
+                        if (Match(argument, bound, dependent) && dependent.Count != 0)
+                            required.Add([dependent.ToArray()]);
+                        continue;
+                    }
+                    if (argument is not TypeNode.Fqn { Args.Length: > 0 } actual
+                        || bound is not TypeNode.Fqn { Args.Length: > 0 } expected) continue;
                     var paths = new List<(int Left, int Right)[]>();
                     foreach (var ancestor in ancestors(actual))
                     {
+                        if (!sameDeclaration(ancestor, expected) || !refs.CanCompareInvariantArguments(expected, ancestor)) continue;
                         var equations = new List<(int, int)>();
                         if (!Match(ancestor, expected, equations)) continue;
                         paths.Add(equations.ToArray());
@@ -61,6 +94,7 @@ static partial class FBoundStarProjectionErasure
             // to the primary by a different bound.
             var relations = required.Select(paths => paths.MinBy(path =>
                 path.Count(pair => pair.Left < 0 || pair.Right < 0))).SelectMany(path => path).ToArray();
+            HasRelations = relations.Length != 0;
             bool changed;
             do
             {
@@ -82,6 +116,8 @@ static partial class FBoundStarProjectionErasure
                     equations.Add((l.Scope == Facet ? l.I : -1, r.Scope == Facet ? r.I : -1));
                     return true;
                 }
+                if (left is TypeNode.Array x && right is TypeNode.Array y)
+                    return x.Rank == y.Rank && x.SzArray == y.SzArray && Match(x.Elem, y.Elem, equations);
                 return left is TypeNode.Fqn a && right is TypeNode.Fqn b && sameDeclaration(a, b)
                     && (a.Args?.Length ?? 0) == (b.Args?.Length ?? 0)
                     && (a.Args ?? []).Zip(b.Args ?? []).All(pair => Match(pair.First, pair.Second, equations));
@@ -93,11 +129,11 @@ static partial class FBoundStarProjectionErasure
         internal TypeNode Project(Func<TypeNode.Tv, TypeNode> facet) => CapturedGenericInvocation.Map(provisional, tv =>
             tv.Scope != Facet ? tv : primary.Contains(tv.I) ? Original(tv) : facet(Original(tv)));
 
-        internal void VisitUses(Func<TypeNode.Fqn, BirTypeParameter[]> formals, Action<TypeNode.Fqn, int, bool, TypeNode[]> visit)
+        internal void VisitUses(Func<TypeNode.Fqn, BirTypeParameter[]> formals, Action<TypeNode.Fqn, TypeNode.Tv, bool, TypeNode[]> visit)
         {
             VisitApplications(provisional, formals, (head, index, row) => {
-                if (StripSourceNullability(head.Args[index]) is not TypeNode.Tv tv || tv.Scope is not ("type" or Facet)) return;
-                visit(head, Original(tv).I, tv.Scope == "type" || primary.Contains(tv.I), ClosedBounds(head, row));
+                if (StripSourceNullability(head.Args[index]) is not TypeNode.Tv tv || tv.Scope is not ("type" or "method" or Facet)) return;
+                visit(head, Original(tv), tv.Scope != Facet || primary.Contains(tv.I), ClosedBounds(head, row));
             });
         }
 

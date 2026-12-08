@@ -53,32 +53,54 @@ static partial class FBoundStarProjectionErasure
                 && rows.Length == head.Args.Length && RequiresClassWitness(rows, head.Args, index, IsClassBound));
         var interfaces = new Dictionary<TypeNode.Fqn, TypeNode>();
         IReadOnlyDictionary<string, SupertypeGraph.Def> Hierarchy() => currentHierarchy?.Invoke() ?? emptyWitnessHierarchy;
-        bool PrimaryProves(int i, TypeNode[] required)
-        {
-            bool Proves(int slot) => required.All(bound => frame[slot].Constraints.OrEmpty()
-                .Any(proof => ProjectedConstructorPlan.Proves(proof, bound, Hierarchy(), refs)));
-            return required.Length != 0 && !Proves(mappings[i].I) && Proves(i);
-        }
         TypeNode Interface(TypeNode t)
         {
             if (t is not TypeNode.Fqn face || !Native(face)) return t;
             if (interfaces.TryGetValue(face, out var selected)) return selected;
             var application = new NativeWitnessApplication(face, refs,
                 head => Formals(head, face.Name == head.Name && face.DeclarationAssembly == head.DeclarationAssembly),
-                IsClassBound, tv => mappings.ContainsKey(tv.I),
+                IsClassBound, tv => tv.Scope == "type" && mappings.ContainsKey(tv.I),
                 type => SupertypeGraph.ReachableFromClass(type, Hierarchy(), refs).Select(edge => edge.spec),
-                (a, b) => SameNativeWitnessDeclaration(a, b, refs, name => Local(name) != null), PrimaryProves);
+                (a, b) => SameNativeWitnessDeclaration(a, b, refs, name => Local(name) != null));
             return interfaces[face] = application.Project(Facet);
         }
-        storage.Interfaces = storage.Interfaces.OrEmpty().Select(Interface).ToArray();
+        var reached = new Dictionary<TypeNode, HashSet<TypeNode.Fqn>>();
+        void RecordInterfaces(TypeNode.Fqn source, TypeNode.Fqn projected)
+        {
+            var key = refs.WitnessConstraintKey(source);
+            if (!reached.TryGetValue(key, out var applications)) reached.Add(key, applications = []);
+            if (!applications.Add(projected)) return;
+            // The chosen root construction already fixed the argument mapping.
+            // Follow the same declared edge in the source and physical frames.
+            foreach (var (edge, isInterface) in refs.ReferencedSupertypes(source))
+            {
+                if (!isInterface) continue;
+                RecordInterfaces((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge, source.Args ?? []),
+                    (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge, projected.Args ?? []));
+            }
+        }
+        IEnumerable<TypeNode> SlotOwners(TypeNode owner)
+        {
+            if (owner is not TypeNode.Fqn face || !Native(face)) return [owner];
+            return reached.TryGetValue(refs.WitnessConstraintKey(face), out var applications)
+                ? applications : [Interface(owner)];
+        }
+        storage.Interfaces = storage.Interfaces.OrEmpty().Select(type => {
+            var projected = Interface(type);
+            if (type is TypeNode.Fqn source && projected is TypeNode.Fqn selected && Native(source))
+                RecordInterfaces(source, selected);
+            return projected;
+        }).ToArray();
         var bodies = storage.Methods.OrEmpty();
         var adapters = new List<BirFunctionDeclaration>();
         var names = bodies.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         foreach (var method in bodies)
         {
-            var slots = method.ClrInterfaceImpls.OrEmpty()
-                .Select(s => (Slot: s, Projected: Interface(s.Owner.OrDefault())))
-                .Where(r => r.Projected != r.Slot.Owner.OrDefault()).ToArray();
+            var slots = method.ClrInterfaceImpls.OrEmpty().SelectMany(s => {
+                var owners = SlotOwners(s.Owner.OrDefault()).ToArray();
+                return owners.Any(owner => owner != s.Owner.OrDefault())
+                    ? owners.Select(owner => (Slot: s, Projected: owner)) : [];
+            }).ToArray();
             if (slots.Length == 0) continue;
             if (slots.All(r => r.Slot.SelectedNativeInterface != null) && ProjectSelectedSlots(method, slots)) continue;
             // Slot bridge signatures and their boundary conversions are in
@@ -86,7 +108,7 @@ static partial class FBoundStarProjectionErasure
             // the other hand, is in the referenced declaration's own frame.
             method.Visit(n => n.RewriteOwnTypeFieldsInPlace((field, _, t) => {
                 if (n is BirMemberReference && field != "declaringType") return t;
-                if (n is BirMethodImpl && field == "owner") return Interface(t);
+                if (n is BirMethodImpl && field == "owner") return SlotOwners(t).Single();
                 if (n is BirCallInstance call && call.Recv.OrDefault() is BirThis ||
                     n is BirFieldGet get && get.Recv.OrDefault() is BirThis ||
                     n is BirSetField set && set.Recv.OrDefault() is BirThis) return t;
@@ -101,9 +123,15 @@ static partial class FBoundStarProjectionErasure
             string Signature(TypeNode[] parameters, TypeNode result, BirTypeParameter[] generics) =>
                 SupertypeGraph.TypeKey(Key(result)) + "(" + string.Join(",", parameters.Select(t => SupertypeGraph.TypeKey(Key(t)))) + ")"
                 + KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(generics, [], refs.WitnessConstraintKey);
-            var closures = new Dictionary<BirMethodImpl, BirMethodImpl>(ReferenceEqualityComparer.Instance);
+            var closures = new Dictionary<BirMethodImpl, List<BirMethodImpl>>(ReferenceEqualityComparer.Instance);
             foreach (var (slot, owner) in slots)
             {
+                if (!closures.TryGetValue(slot, out var implementations)) closures[slot] = implementations = [];
+                if (owner == slot.Owner.OrDefault())
+                {
+                    implementations.Add(slot);
+                    continue;
+                }
                 var reference = ClrMemberResolution.NativeInterfaceDeclarationReference(refs, emittedTypes,
                     slot.SelectedNativeInterface, (TypeNode.Fqn)owner, referenceBuild);
                 var args = (reference.DeclaringType as TypeNode.Fqn)?.Args ?? [];
@@ -119,11 +147,12 @@ static partial class FBoundStarProjectionErasure
                 if (slot.TypeParams.HasValue || reference.GenericArity != 0)
                     projected.TypeParams = slot.SelectedNativeInterface.GetGenericArguments()
                         .Select(refs.SelectedNativeTypeParameter).Select(p => CapturedGenericInvocation.CloneParameter(p, Close)).ToArray();
-                closures.Add(slot, projected);
+                implementations.Add(projected);
             }
             var current = Signature(body.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                 body.Ret.Value, body.TypeParams.OrDefault());
-            var attached = body.ClrInterfaceImpls.OrEmpty().Select(s => (Slot: closures.GetValueOrDefault(s) ?? s, Interface: true))
+            var attached = body.ClrInterfaceImpls.OrEmpty().SelectMany(s =>
+                    (closures.TryGetValue(s, out var implementations) ? implementations : [s]).Select(slot => (Slot: slot, Interface: true)))
                 .Concat(body.ClrBaseImpls.OrEmpty().Select(s => (Slot: s, Interface: false)));
             // A synthesized forwarding body may originally have shared a CLR
             // shape across independent slots. Once their TypeSpecs diverge,
