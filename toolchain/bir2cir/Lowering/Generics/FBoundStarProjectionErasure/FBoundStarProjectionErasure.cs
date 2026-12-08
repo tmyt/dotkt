@@ -43,14 +43,6 @@ static partial class FBoundStarProjectionErasure
     static bool IsTypeDefinition(string kind) => kind is "class" or "interface" or "enum" or "struct" or "delegate";
 
 
-    static bool IsNativeArrayOwner(TypeNode.Fqn owner, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, string> localClrAliases) =>
-        localClrAliases?.ContainsKey(owner.Name) == true
-        || refs?.TryResolveClrOwner(owner.Name, out _, out _) == true
-        || refs != null && !refs.HasDotKtOwner(owner.Name)
-            && refs.ResolveRefType(owner) != null;
-
-
     // The physical name is not an ABI oracle: the trusted type representation record carries the relation.
     // Allocate against every TypeDef in the emission unit so a user declaration (including a backtick identifier)
     // can never collide with the compiler carrier. The sorted walk makes the chosen suffix deterministic.
@@ -688,11 +680,10 @@ static partial class FBoundStarProjectionErasure
         var localClrAliases = context.LocalClrAliases;
         TypeNode[] Arguments(TypeNode.Fqn application)
         {
-            var nativeOwner = IsNativeArrayOwner(application, refs, localClrAliases);
+            var nativeOwner = context.UsesNativeOwner(application);
             // Imported native arguments are exact CLR witnesses. A trusted Kotlin binding alias instead
             // owns its storage projection, even when its physical head is a native generic definition.
-            var nativeArguments = nativeOwner && context.Values?.IsBindingAlias(application.Name) != true
-                && localClrAliases?.ContainsKey(application.Name) != true;
+            var nativeArguments = nativeOwner && !context.IsBindingAlias(application);
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
             // A retained generic head carries native witnesses as well as value
             // companions. Its recorded physical frame applies equally to a new,
@@ -766,18 +757,8 @@ static partial class FBoundStarProjectionErasure
             {
                 if (context.TryExistentialCarrier(f, out var carrier))
                     return carrier;
-                if (context.Values?.UsesLocalNativeSlots(f.Name) == true)
+                if (f.DeclarationAssembly == null && context.Values?.UsesLocalNativeSlots(f.Name) == true)
                     return new TypeNode.Fqn("kotlin.Any");
-                // A foreign CLR generic cannot be retrofitted to implement DotKt's nominal existential. Its value
-                // slot is object; classifier checks/casts/member dispatch were already authored explicitly by
-                // ForeignStarProjectionBinding above. Never manufacture the invariant fiction G<object>.
-                if (!refs.HasDotKtOwner(f.Name) && IsOpaqueForeignProjection(f, refs, localClrAliases))
-                {
-                    if (IsByRefLikeForeignProjection(f, refs, localClrAliases))
-                        throw new NotSupportedException(
-                            $"bir2cir: foreign byref-like generic star projection `{f.Name}<*>` has no boxable CLR existential representation");
-                    return new TypeNode.Fqn("kotlin.Any");
-                }
                 return f with { Args = Arguments(f) };
             }
             case TypeNode.Star:
@@ -839,7 +820,8 @@ static partial class FBoundStarProjectionErasure
     static bool IsOpaqueForeignProjection(TypeNode.Fqn type, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, string> localClrAliases)
     {
-        if (localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical))
+        if (type.DeclarationAssembly == null && localClrAliases != null
+            && localClrAliases.TryGetValue(type.Name, out var physical))
             return !BirTypeLowering.AliasHeadRequiresSourceIdentity(type.Name, physical)
                 || BirTypeLowering.ProjectedAliasHasReifiedGenericHead(type.Name, physical, type.Args, refs.Aliases, localClrAliases);
         return ForeignStarProjectionBinding.IsForeignStarType(type, refs);
@@ -848,6 +830,9 @@ static partial class FBoundStarProjectionErasure
     static bool IsByRefLikeForeignProjection(TypeNode.Fqn type, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, string> localClrAliases)
     {
+        if (type.DeclarationAssembly != null)
+            return refs.ResolveForeignProjectionType(type) is { } selected
+                && ReferenceMetadataReader.IsByRefLikeType(selected);
         if (refs.IsByRefLikeFqn(type)) return true;
         return localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical)
             && refs.IsByRefLikeFqn(new TypeNode.Fqn(physical, type.Args));

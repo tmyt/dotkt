@@ -94,6 +94,18 @@ static partial class FBoundStarProjectionErasure
 
         ProjectionDeclaration LocalDeclaration(string name) => declaration(name);
 
+        // A bound reference gets its representation from its TypeDef. The
+        // current local alias table is only evidence about unscoped owners.
+        internal bool UsesNativeOwner(TypeNode.Fqn owner, IReadOnlyDictionary<string, string> aliases = null) =>
+            owner.DeclarationAssembly != null ? Values.UsesNativeOwnerSlots(owner)
+            : (aliases ?? LocalClrAliases)?.ContainsKey(owner.Name) == true
+                || References.TryResolveClrOwner(owner.Name, out _, out _)
+                || !References.HasDotKtOwner(owner.Name) && References.ResolveRefType(owner) != null;
+
+        internal bool IsBindingAlias(TypeNode.Fqn owner, IReadOnlyDictionary<string, string> aliases = null) =>
+            Values.IsBindingAlias(owner) || owner.DeclarationAssembly == null
+                && (aliases ?? LocalClrAliases)?.ContainsKey(owner.Name) == true;
+
         // A late physical application must not consult a superseded source
         // occurrence, even if that occurrence has the same name and arity.
         IBirTypeDeclaration SelectLocalPhysicalClass(string name) => currentPhysical != null
@@ -771,14 +783,14 @@ static partial class FBoundStarProjectionErasure
     static bool PreservesNestedNativeWitnessHead(TypeNode type, CarrierProjectionContext context) =>
         StripSourceNullability(type) is TypeNode.Fqn { Args.Length: > 0 } nested
         && nested.Args.Any(ContainsExistentialProjection) && !nested.Args.Any(IsExistentialArgument)
-        && context.Values?.IsBindingAlias(nested.Name) != true && context.LocalClrAliases?.ContainsKey(nested.Name) != true
-        && IsNativeArrayOwner(nested, context.References, context.LocalClrAliases);
+        && !context.IsBindingAlias(nested) && context.UsesNativeOwner(nested);
 
     static TypeNode ProjectOrdinaryParameter(TypeNode type, CarrierProjectionContext context) => type switch {
         TypeNode.Nullable nullable => new TypeNode.Nullable(ProjectOrdinaryParameter(nullable.Of, context)),
         TypeNode.Oblivious oblivious => new TypeNode.Oblivious(ProjectOrdinaryParameter(oblivious.Of, context)),
         TypeNode.Fqn { Args: { Length: > 0 } } named
-            when (!context.Owners.TryGetValue(named.Name, out var local) || local.Kind is "class" or "interface")
+            when (named.DeclarationAssembly != null || !context.Owners.TryGetValue(named.Name, out var local)
+                || local.Kind is "class" or "interface")
                 && !context.References.IsValueType(named)
                 && context.TryExistentialCarrier(named, out var carrier) => carrier,
         _ => type,

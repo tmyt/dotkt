@@ -189,7 +189,7 @@ static partial class FBoundStarProjectionErasure
             if (field == "delegationSig" && node is BirConstructor constructor)
             {
                 var nativeBase = !constructor.ThisArgs.HasValue && constructor.BaseArgs.HasValue
-                    && scope.BaseType != null && IsNativeArrayOwner(scope.BaseType, state.References, state.LocalClrAliases);
+                    && scope.BaseType != null && state.Projection.UsesNativeOwner(scope.BaseType, state.LocalClrAliases);
                 return state.Projection.Rewrite(type, bound,
                     preserveConstructedHead: !sharedOuter && constructor.DelegationOuterSlot.HasValue && constructor.DelegationOuterSlot.Value == index
                         || nativeBase && IsExactNativeArrayWitness(type, state.Projection),
@@ -369,7 +369,7 @@ static partial class FBoundStarProjectionErasure
                 // the invariant CLR container inside that element.
                 if (core is TypeNode.Array array) return Uses(array.Elem, direction, nested, sourceFrame);
                 if (core is not TypeNode.Fqn { Args.Length: > 0 } head) return false;
-                var native = IsNativeArrayOwner(head, state.References, state.LocalClrAliases);
+                var native = state.Projection.UsesNativeOwner(head, state.LocalClrAliases);
                 for (int i = 0; i < head.Args.Length; i++)
                 {
                     var sign = native ? state.References.PhysicalOwnerTypeParameterVariance(head, head.Args.Length, i) switch {

@@ -152,11 +152,15 @@ sealed partial class ReferenceMetadataIndex
     {
         var directory = Directory.CreateTempSubdirectory("dotkt-scoped-variance-");
         const string owner = "VarianceScope.Source`1";
-        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true)
+        string Emit(string name, GenericParameterAttributes variance, bool isInterface = true, bool byRefLike = false)
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
             var definition = assembly.DefineDynamicModule(name).DefineType(owner,
-                TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0));
+                TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0)
+                    | (byRefLike ? TypeAttributes.Sealed : 0), byRefLike ? typeof(ValueType) : null);
+            if (byRefLike)
+                definition.SetCustomAttribute(new CustomAttributeBuilder(
+                    typeof(System.Runtime.CompilerServices.IsByRefLikeAttribute).GetConstructor(Type.EmptyTypes), []));
             definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
             definition.CreateType();
             var path = Path.Combine(directory.FullName, name + ".dll");
@@ -234,6 +238,8 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("Generic capture matched an argument against a different declaration with the same name");
             }
             var classPath = Emit("VarianceClass", GenericParameterAttributes.None, isInterface: false);
+            const string stackScope = "VarianceStack";
+            var stackPath = Emit(stackScope, GenericParameterAttributes.None, isInterface: false, byRefLike: true);
             var @class = unscoped with { Assembly = "VarianceClass" };
             foreach (var order in new[] { new[] { first, classPath }, new[] { classPath, first } })
             {
@@ -254,6 +260,13 @@ sealed partial class ReferenceMetadataIndex
                         || !policy.HasNativeMethodSignature(false, false, [covariant]))
                         throw new InvalidOperationException("Storage and slot facts disagreed with the selected type declarations");
                 }
+            }
+            foreach (var paths in new[] { new[] { classPath, stackPath },
+                new[] { kotlinFile, classPath, stackPath }, new[] { stackPath, classPath, kotlinFile } })
+            {
+                using var metadata = Build([typeof(object).Assembly.Location, .. paths]);
+                FBoundStarProjectionErasure.ScopedPhysicalProjectionSelfTest(metadata, @class,
+                    unscoped with { Assembly = stackScope }, paths.Contains(kotlinFile) ? kotlin : null);
             }
         }
         finally { directory.Delete(recursive: true); }

@@ -4,6 +4,37 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
+    internal static void ScopedPhysicalProjectionSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn box,
+        TypeNode.Fqn stack, TypeNode.Fqn kotlin)
+    {
+        static TypeNode.Fqn Star(TypeNode.Fqn owner) => owner with { Args = [new TypeNode.Star()] };
+        foreach (var localAlias in new[] { false, true })
+        {
+            var root = new BirFileDeclaration { FileClass = "ScopedProjection" };
+            if (localAlias)
+                root.Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = box.Name, Kind = "class",
+                    TypeParams = new BirTypeParameter[] { new() { Name = "T" } },
+                    Attrs = new BirAttribute[] { new() { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+                        Args = new IBirAttributeValue[] { new BirConstant {
+                            Value = new BirLiteral.TextLiteral("System.Span`1"),
+                        } },
+                    } },
+                } };
+            var projection = SourceSynthesisTestContext(root, refs).Projection;
+            if (projection.Rewrite(Star(box)) != new TypeNode.Fqn("kotlin.Any"))
+                throw new InvalidOperationException("A selected foreign TypeDef lost its opaque representation with a Kotlin namesake");
+            try
+            {
+                _ = projection.Rewrite(Star(stack));
+                throw new InvalidOperationException("A selected byref-like TypeDef bypassed the foreign projection restriction");
+            }
+            catch (NotSupportedException e) when (e.Message.Contains("no boxable CLR existential representation", StringComparison.Ordinal)) { }
+            if (kotlin != null && (projection.Rewrite(Star(kotlin)) is not TypeNode.Fqn projected
+                || projected.KotlinAssembly != kotlin.KotlinAssembly))
+                throw new InvalidOperationException("A selected Kotlin TypeDef acquired a foreign namesake's projection");
+        }
+    }
+
     internal static void ScopedCarrierNormalizationSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn left,
         TypeNode.Fqn right, TypeNode.Fqn stdlib)
     {

@@ -195,11 +195,9 @@ static partial class FBoundStarProjectionErasure
         IReadOnlySet<string> sharedOuters = null)
     {
         var kind = (node as BirGraphNode)?.Tag;
-        var refs = context.References;
         var aliases = currentAliases ?? context.Preparation.LocalClrAliases;
         bool NativeOwner(TypeNode owner) => owner is TypeNode.Fqn named
-            && context.Values?.IsBindingAlias(named.Name) != true && !aliases.ContainsKey(named.Name)
-            && IsNativeArrayOwner(named, refs, aliases);
+            && !context.IsBindingAlias(named, aliases) && context.UsesNativeOwner(named, aliases);
         var attrs = new List<BirAttribute>();
         BirGraphValue receiver = null;
         node.VisitOwnChildSlots((field, _, slot) => {
@@ -235,8 +233,8 @@ static partial class FBoundStarProjectionErasure
             ExactBridgeOwnerCall = node is BirCallInstance call && call._exactExistentialBridgeOwnerCall.OrDefault(),
             ClrBound = ClrBoundNode.IsAny(kind), ArrayFactory = attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrArrayFactory" }),
             Witness = KotlinTypeWitness.NeedsWitness(kind, reified),
-            NativeConstruction = node switch { BirNew value => value.Type.OrDefault() is TypeNode.Fqn named && IsNativeArrayOwner(named, refs, aliases),
-                BirNewClr value => value.Type.OrDefault() is TypeNode.Fqn named && IsNativeArrayOwner(named, refs, aliases), _ => false },
+            NativeConstruction = node switch { BirNew value => value.Type.OrDefault() is TypeNode.Fqn named && context.UsesNativeOwner(named, aliases),
+                BirNewClr value => value.Type.OrDefault() is TypeNode.Fqn named && context.UsesNativeOwner(named, aliases), _ => false },
             AttributeClass = node is IBirTypeDeclaration type && (type.Mods.OrDefault()?.Annotation.OrDefault() == true
                 || type.Base.OrDefault() is TypeNode.Fqn baseType && baseType.Name.EndsWith("System.Attribute", StringComparison.Ordinal)),
             PhysicalNativePropertyBridge = function?.PhysicalSlotBridge.OrDefault() == true
