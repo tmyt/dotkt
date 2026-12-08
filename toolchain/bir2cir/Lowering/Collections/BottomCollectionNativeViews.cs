@@ -40,7 +40,8 @@ static partial class BottomCollectionNativeViews
     static string ExportId(string role) => DeclarationIdentityBinding.PhysicalOnlyId(Runtime, "view-operation:" + role);
 
     static bool IsRuntimeExport(MemberRefNode reference) =>
-        reference.Assembly == "DotKt.Stdlib" && reference.DeclaringType is TypeNode.Fqn { Name: Runtime, Args: null };
+        DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(reference.Assembly) == "DotKt.Stdlib"
+        && reference.DeclaringType is TypeNode.Fqn { Name: Runtime, Args: null };
 
     internal static bool TryTarget(TypeNode target, out string helper, out TypeNode element)
     {

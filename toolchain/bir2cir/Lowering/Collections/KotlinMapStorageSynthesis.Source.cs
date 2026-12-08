@@ -25,13 +25,14 @@ static partial class KotlinMapStorageSynthesis
                 actual.Interfaces = actual.Interfaces.OrEmpty().Append((TypeNode)BirGraphValue.CopyType(face)).ToArray();
             }
         }
-        if (!defineCarrier) return Array.Empty<string>();
+        // Only the module that defines the map storage protocol owns its carrier.
+        if (!defineCarrier || !declarations.TryGetValue(KotlinCollectionSlotSynthesis.MapSlots, out var mapSlots))
+            return Array.Empty<string>();
         var host = roots.First();
         // These are fresh declarations; publish only the attached records, in
         // the same carrier-then-enumerator order as the physical definitions.
         var iterator = iteratorProtocol.Value;
-        var carrier = CarrierSource(refs, projectReferencedValueType,
-            declarations[KotlinCollectionSlotSynthesis.MapSlots], iterator.Carrier);
+        var carrier = CarrierSource(refs, projectReferencedValueType, mapSlots, iterator.Carrier);
         declarationsByIdentity.LinkAuthoredStdlibCalls(carrier, refs.OwnsStdlibRuntimeDeclaration);
         IBirTypeDeclaration[] appended = { carrier,
             ReverseEnumeratorBridgeSynthesis.AdapterSource(EnumeratorName, iterator,

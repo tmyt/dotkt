@@ -180,10 +180,22 @@ static class RuntimeMethodDefinitions
         }
 
         var slots = new Dictionary<MethodDefinitionIdentity, int>();
-        int SlotOf(MethodDefinitionIdentity selection)
+        int SlotOf(MethodDefinitionIdentity selection, BirGraphValue use)
         {
             if (!declarations.TryGetValue(selection, out var target))
-                throw new InvalidOperationException("bir2cir: selected local method definition is not emitted");
+            {
+                var detail = use switch {
+                    BirCallStatic call => $"{call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault()}.{call.Method.OrDefault()}",
+                    BirCallInstance call => $"{call.OwnerType.OrDefault()}.{call.Method.OrDefault()}",
+                    BirConstrainedCall call => $"{call.Iface.OrDefault()}.{call.Method.OrDefault()}",
+                    BirNewDelegate call => $"{call.CalleeOwner.OrDefault()}.{call.Method.OrDefault()}",
+                    BirNewBoundDelegate call => $"{call.CalleeOwner.OrDefault()}.{call.Method.OrDefault()}",
+                    BirPropertyDeclaration property => property.Name.OrDefault(),
+                    BirMethodImpl implementation => $"{implementation.Owner.OrDefault()}.{implementation.Member.OrDefault()}",
+                    _ => null,
+                };
+                throw new InvalidOperationException($"bir2cir: selected local method definition is not emitted for {use.GetType().Name} {detail}");
+            }
             if (!slots.TryGetValue(selection, out var slot))
             {
                 slot = firstSlot + slots.Count;
@@ -194,7 +206,7 @@ static class RuntimeMethodDefinitions
         }
         foreach (var operand in operands)
         {
-            var slot = SlotOf(operand.LocalMethodDefinition!);
+            var slot = SlotOf(operand.LocalMethodDefinition!, operand);
             switch (operand)
             {
                 case BirMethodDefinition definition: definition.LocalMethodDefinitionSlot = slot; break;
@@ -210,25 +222,25 @@ static class RuntimeMethodDefinitions
         {
             var selection = range.SelectedRangeAccessors
                 ?? throw new InvalidOperationException("bir2cir: materialized range has no selected accessors");
-            range.FirstSlot = SlotOf(selection.First);
-            range.LastSlot = SlotOf(selection.Last);
-            range.StepSlot = SlotOf(selection.Step);
+            range.FirstSlot = SlotOf(selection.First, range);
+            range.LastSlot = SlotOf(selection.Last, range);
+            range.StepSlot = SlotOf(selection.Step, range);
         }
         foreach (var declaration in events)
         {
             var accessors = declaration.SelectedEventAccessors
                 ?? throw new InvalidOperationException("bir2cir: emitted event has no selected accessors");
-            declaration.AddSlot = SlotOf(accessors.Add);
-            declaration.RemoveSlot = SlotOf(accessors.Remove);
-            if (accessors.Raise != null) declaration.RaiseSlot = SlotOf(accessors.Raise);
+            declaration.AddSlot = SlotOf(accessors.Add, declaration);
+            declaration.RemoveSlot = SlotOf(accessors.Remove, declaration);
+            if (accessors.Raise != null) declaration.RaiseSlot = SlotOf(accessors.Raise, declaration);
         }
         foreach (var property in properties)
         {
             var accessors = property.SelectedPropertyAccessors;
             if (accessors == null || (accessors.Get == null && accessors.Set == null))
                 throw new InvalidOperationException($"bir2cir: emitted property '{property.Name.OrDefault()}' has no selected accessors");
-            if (accessors.Get != null) property.GetSlot = SlotOf(accessors.Get);
-            if (accessors.Set != null) property.SetSlot = SlotOf(accessors.Set);
+            if (accessors.Get != null) property.GetSlot = SlotOf(accessors.Get, property);
+            if (accessors.Set != null) property.SetSlot = SlotOf(accessors.Set, property);
             property.IndexParameters = default;
         }
 
