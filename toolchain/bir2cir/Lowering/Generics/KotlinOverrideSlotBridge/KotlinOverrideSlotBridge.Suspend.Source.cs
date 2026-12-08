@@ -22,9 +22,10 @@ static partial class KotlinOverrideSlotBridge
         var applications = new InnerApplicationFrames(roots, refs).Project(frames, retainPhysicalOrder: true);
         var annotationNames = localTypeNames ?? index.Definitions.Keys.ToHashSet(StringComparer.Ordinal);
         TypeNode[] AnnotationArguments(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
-            refs.Aliases, isValue, refs.PhysicalTypeNames, annotationNames, refBuild, refs.NullableTypeFrames);
-        TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, refs.Aliases, isValue,
-            refs.PhysicalTypeNames, typeArg: false, localTypeNames, nullableFrames: refs.NullableTypeFrames);
+            new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue, localTypes: annotationNames));
+        TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
+            new BirTypeLowering.PhysicalTypeContext(refs, isValue: isValue, localTypes: localTypeNames),
+            typeArg: false);
         var originals = sourceParameters?.ToDictionary(pair => views.Method(pair.Key), pair => pair.Value);
         foreach (var definition in index.Definitions.Values.Where(definition => definition.Kind is "class" or "interface").ToArray())
         {
@@ -203,7 +204,7 @@ static partial class KotlinOverrideSlotBridge
 
     static BirMethodImpl SourceImplDescriptor(TypeNode.Fqn owner, string member, int arity, TypeNode[] parameters,
         TypeNode result, BirTypeParameter[] typeParameters, bool unitValueReturn, string localTarget = null) => new() {
-        LocalOverrideTargets = localTarget == null ? null : new[] { localTarget },
+        LocalOverrideTarget = localTarget,
         Owner = BirGraphValue.CopyType(owner), Member = member, Arity = arity,
         Params = parameters.Select(BirGraphValue.CopyType).ToArray(), Ret = BirGraphValue.CopyType(result),
         TypeParams = typeParameters == null ? default(OptionalField<BirTypeParameter[]>)
@@ -214,15 +215,16 @@ static partial class KotlinOverrideSlotBridge
     internal static BirMethodImpl AddSourceImpl(BirFunctionDeclaration method, BirMethodImpl descriptor, bool isInterface)
     {
         var existing = isInterface ? method.ClrInterfaceImpls : method.ClrBaseImpls;
-        if (existing.OrEmpty().FirstOrDefault(value => value.StructurallyEquals(descriptor)) is { } attached)
-        {
-            if (attached.LocalOverrideTargets is { } previous)
-                attached.LocalOverrideTargets = descriptor.LocalOverrideTargets is { } added
-                    ? previous.Union(added, StringComparer.Ordinal).ToArray() : null;
+        if (existing.OrEmpty().FirstOrDefault(value => SameSourceImpl(value, descriptor)) is { } attached)
             return attached;
-        }
         if (isInterface) method.ClrInterfaceImpls = existing.OrEmpty().Append(descriptor).ToArray();
         else method.ClrBaseImpls = existing.OrEmpty().Append(descriptor).ToArray();
         return descriptor;
     }
+
+    // A constructed signature can be shared by different selected MethodDefs.
+    internal static bool SameSourceImpl(BirMethodImpl left, BirMethodImpl right) =>
+        left.SelectedNativeInterface == right.SelectedNativeInterface
+        && ReferenceEquals(left.LocalMethodDefinition, right.LocalMethodDefinition)
+        && left.LocalOverrideTarget == right.LocalOverrideTarget && left.StructurallyEquals(right);
 }

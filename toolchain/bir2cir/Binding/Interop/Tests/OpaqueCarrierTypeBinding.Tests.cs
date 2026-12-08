@@ -131,14 +131,30 @@ static partial class OpaqueCarrierTypeBinding
         // helper: inline/default bytes and source metadata bind their exact
         // classifier facts while ordinary bodies remain unmodified.
         var alias = new TypeNode.Fqn("Carrier.Alias", [new TypeNode.Tv("method", 0)]);
-        var outgoingInline = inline with { Body = inline.Body.Value.Append<IBirStatement>(new BirVariable { Name = "alias", Type = alias }).ToArray() };
+        var enumAlias = new TypeNode.Fqn("Carrier.EnumAlias");
+        IBirStatement[] outgoingBody = [.. inline.Body.Value,
+            new BirVariable { Name = "alias", Type = alias },
+            new BirVariable { Name = "option", Type = enumAlias,
+                Init = new BirEnumValue { Type = enumAlias, Entry = "SECOND" } }];
+        var outgoingInline = inline with { Body = outgoingBody };
+        var adapterAttribute = ConstructorAdapterCarrier.Create(new BirConstructorAdapterPayload {
+            Parameters = new[] { "option" }, Signature = new TypeNode[] { enumAlias }, Statements = Array.Empty<IBirStatement>(),
+            Arguments = new IBirExpression[] { new BirEnumValue { Type = enumAlias, Entry = "SECOND" } },
+            TerminalSignature = new TypeNode[] { enumAlias },
+        });
         var root = new BirFileDeclaration { FileClass = "Carrier.File", Types = new IBirTypeDeclaration[] {
-            new BirClassDefinition { Name = "Carrier.Outer", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "O" } } },
+            new BirClassDefinition { Name = "Carrier.Outer", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "O" } },
+                Ctors = new[] { new BirConstructor { Attrs = new[] { adapterAttribute } } } },
             new BirClassDefinition { Name = source.Name, Kind = "class", NestedIn = "Carrier.Outer",
                 TypeParams = new[] { new BirTypeParameter { Name = "I" }, new BirTypeParameter { Name = "N" } } },
             new BirClassDefinition { Name = alias.Name, Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
                     Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("System.Collections.Generic.List`1") } } } } },
+            new BirEnumDefinition { Name = enumAlias.Name, Kind = "enum", BasicEnum = new BirBasicEnumCarrier {
+                Underlying = "System.Int32", Entries = new[] { new BirBasicEnumCarrierEntry { Name = "FIRST", Ordinal = 0, PhysicalValue = "4" },
+                    new BirBasicEnumCarrierEntry { Name = "SECOND", Ordinal = 1, PhysicalValue = "8" } },
+            }, Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+                Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("System.Environment+SpecialFolder") } } } } },
         }, Methods = new[] { new BirFunctionDeclaration { Name = "ordinary", Ret = source,
             InlineBir = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, outgoingInline), SuspendResult = source,
             Attrs = new[] { DefaultBirCarrier.Create(0, defaultSource) } } } };
@@ -149,12 +165,21 @@ static partial class OpaqueCarrierTypeBinding
         ApplyAll([root], refs, sourceAliases: local.CollisionAliases);
         var outgoing = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, outerMethod.InlineBir.Value);
         Require(TypeNodeDataEquality.Equal(outgoing.Ret.Value, frozen)
-            && TypeNodeDataEquality.Equal(((BirVariable)outgoing.Body.Value[^1]).Type.Value, alias)
+            && TypeNodeDataEquality.Equal(((BirVariable)outgoing.Body.Value[^2]).Type.Value, alias)
+            && ((BirVariable)outgoing.Body.Value[^1]).Init.Value is BirEnumValue { Type.Value: TypeNode.Fqn { ProducerRelative: true } selectedEnum }
+            && selectedEnum.Name == enumAlias.Name
             && TypeNodeDataEquality.Equal(outgoing.Params.Value[0].Type.Value, source)
             && TypeNodeDataEquality.Equal(outerMethod.SuspendResult.Value, physical)
             && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.Decode(defaultAttribute)).Type.Value, frozen)
             && TypeNodeDataEquality.Equal(outerMethod.Ret.Value, source),
             "outer carrier owner did not use typed payload binding or touched the live source declaration");
+        var adapter = ConstructorAdapterCarrier.Decode(ConstructorAdapterCarrier.Codec,
+            ((BirOpaqueBytes)adapterAttribute.Args.Value[1]).Bytes.Value);
+        BindImportedExecutablePayload(adapter, "Producer");
+        Require(adapter.Arguments.Value[0] is BirEnumValue { Type.Value: TypeNode.Fqn { KotlinAssembly: "Producer" } adapterEnum }
+            && adapterEnum.Name == enumAlias.Name && TypeNodeDataEquality.Equal(adapter.Signature.Value[0], adapterEnum)
+            && TypeNodeDataEquality.Equal(adapter.TerminalSignature.Value[0], adapterEnum),
+            "constructor adapter did not preserve the same enum declaration in its body and signatures");
         SelfTestMetadataLeaves();
         Console.WriteLine("[typed opaque executable binding] self-test OK (inline/default codecs, parameter vectors, carried identities, spans and scalar boundary)");
     }

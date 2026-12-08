@@ -24,7 +24,7 @@ static class ClrTypeVariance
                     : definition.CapturedTypeParams,
                 TypeParams = definition.TypeParams.HasValue ? parameters.Select((parameter, index) =>
                     parameter.Variance.OrDefault() is "in" or "out"
-                    && analysis.Get(definition.Name, offset + parameters.Length, offset + index) == null
+                    && analysis.Get(new TypeNode.Fqn(definition.Name), offset + parameters.Length, offset + index) == null
                         ? parameter with { Variance = default } : parameter).ToArray() : definition.TypeParams,
             };
         }
@@ -61,21 +61,24 @@ static class ClrTypeVariance
         }
 
         readonly Dictionary<(string, int), Candidate> candidates = new();
-        readonly Dictionary<(string, int, int), int> external = new();
+        readonly Dictionary<(string Name, string Assembly, int Arity, int Index), int> external = new();
         readonly Queue<Candidate> pending = new(), invalid = new();
 
-        int Declared(string name, int arity, int index)
+        ClrVarianceFacts.Declaration LocalDefinition(TypeNode.Fqn owner) =>
+            owner.DeclarationAssembly == null ? Definition(owner.Name) : null;
+
+        int Declared(TypeNode.Fqn owner, int arity, int index)
         {
-            if (Definition(name) is { } local)
+            if (LocalDefinition(owner) is { } local)
             {
                 var ownIndex = index - local.CapturedCount;
                 if (local.Kind is not ("interface" or "delegate")
                     || ownIndex < 0 || ownIndex >= local.Parameters.Count) return 0;
                 return local.Parameters[ownIndex] switch { "out" => 1, "in" => -1, _ => 0 };
             }
-            var key = (name, arity, index);
+            var key = (owner.Name, owner.DeclarationAssembly, arity, index);
             if (!external.TryGetValue(key, out var value))
-                external[key] = value = refs?.PhysicalOwnerTypeParameterVariance(name, arity, index) switch
+                external[key] = value = refs?.PhysicalOwnerTypeParameterVariance(owner, arity, index) switch
                 { "out" => 1, "in" => -1, _ => 0 };
             return value;
         }
@@ -98,13 +101,13 @@ static class ClrTypeVariance
             invalid.Enqueue(candidate);
         }
 
-        public string Get(string name, int arity, int index)
+        public string Get(TypeNode.Fqn owner, int arity, int index)
         {
-            var variance = Declared(name, arity, index);
+            var variance = Declared(owner, arity, index);
             if (variance == 0) return null;
-            if (Definition(name) != null)
+            if (LocalDefinition(owner) != null)
             {
-                var root = Require(name, index, variance);
+                var root = Require(owner.Name, index, variance);
                 while (pending.TryDequeue(out var candidate))
                     if (!candidate.Invalid && Conflicts(candidate)) Invalidate(candidate);
                 while (invalid.TryDequeue(out var candidate))
@@ -131,9 +134,9 @@ static class ClrTypeVariance
                     for (var index = 0; index < arguments.Length; index++)
                     {
                         if (!Mentions(arguments[index], candidate.Position)) continue;
-                        var variance = Declared(application.Name, arguments.Length, index);
+                        var variance = Declared(application, arguments.Length, index);
                         if (variance == 0 || Nested(arguments[index], context * variance)) return true;
-                        if (Definition(application.Name) != null)
+                        if (LocalDefinition(application) != null)
                         {
                             var dependency = Require(application.Name, index, variance);
                             dependency.Dependents.Add(candidate);
@@ -234,9 +237,9 @@ static class ClrTypeVariance
               {"name":"StaticAbstractInput","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
                "methods":[{"static":true,"abstract":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"DelegateInput","kind":"delegate","typeParams":[{"name":"T","variance":"in"}],
-               "params":[{"type":{"t":"tv","scope":"type","i":0}}]},
+               "methods":[{"virtual":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"DelegateConflict","kind":"delegate","typeParams":[{"name":"T","variance":"out"}],
-               "params":[{"type":{"t":"tv","scope":"type","i":0}}]}
+               "methods":[{"virtual":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]}
             ]}
             """;
         foreach (var reverse in new[] { false, true })
@@ -263,7 +266,8 @@ static class ClrTypeVariance
         source["methods"][0]["ret"] = TypeJson.Write(new TypeNode.Fqn("System.Int32"));
         var reads = 0;
         var snapshot = new Analysis(name => { reads++; return name == "SafeOutput" ? facts : null; }, null);
-        if (snapshot.Get("SafeOutput", 1, 0) != "out" || snapshot.Get("SafeOutput", 1, 0) != "out" || reads != 1)
+        var safeOutput = new TypeNode.Fqn("SafeOutput");
+        if (snapshot.Get(safeOutput, 1, 0) != "out" || snapshot.Get(safeOutput, 1, 0) != "out" || reads != 1)
             throw new InvalidOperationException("CLR variance facts were not independent, cached signature snapshots");
         // A dense, legal recursive graph must be checked as dependencies, not factorially many
         // simple paths. One invalid input in the same graph must invalidate every dependent.

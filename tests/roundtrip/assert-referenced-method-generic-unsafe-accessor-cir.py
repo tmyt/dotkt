@@ -27,7 +27,8 @@ assert target["ret"] == storage and [param["type"] for param in target["params"]
 string = {"t": "fqn", "name": "System.String"}
 call, = [node for node in objects(closure["methods"]) if node.get("k") == "callInstance"
          and node.get("method") == "snapshot"]
-assert call["ownerType"] == base and call["typeArgs"] == [string, string]
+assert call["ownerType"] == {**base, "assembly": "RoundtripProducer"}
+assert call["typeArgs"] == [string, string]
 referenced_storage = {**storage, "assembly": "System.Runtime"}
 assert call["sig"] == [referenced_storage] and len(call["args"]) == 1 and call["virtual"] is False
 member = call["memberRef"]

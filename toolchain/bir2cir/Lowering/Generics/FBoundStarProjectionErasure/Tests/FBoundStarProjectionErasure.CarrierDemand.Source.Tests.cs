@@ -67,6 +67,10 @@ static partial class FBoundStarProjectionErasure
         var proofs = PrepareNativeProofs(bindings, refs, values);
         var original = root.DeepClone();
         var plan = PrepareCarrierDemand(preparation, proofs, refs, values);
+        var localUse = Use("Unused", text);
+        foreach (var imported in new[] { localUse with { Assembly = "Foreign" }, localUse with { KotlinAssembly = "Foreign" } })
+            MarkNeededType(imported, plan.Owners, runtimeClassifier: true);
+        Require(!plan.Owners["Unused"].Needed, "imported classifier activated the local namesake's carrier");
         MarkNeededType(new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(),
             Ctx: new TypeNode[] { Use("ContextOnly", text) }), plan.Owners, false);
         Require(root.StructurallyEquals(original) && ReferenceEquals(plan.Preparation, preparation)
@@ -101,7 +105,8 @@ static partial class FBoundStarProjectionErasure
         var arrayValues = GenericRepresentationPolicy.CreateSource(new[] { arrays }, refs.Aliases, refs);
         PrepareCurrentDeclarations(new[] { arrays }, arrayValues, out var arrayPreparation);
         var context = CarrierTypeContext.ForSource(arrayPreparation, refs);
-        Require(context.Variance("CapturedFace", 2, 0) == null && context.Variance("CapturedFace", 2, 1) == "out"
+        var capturedOwner = new TypeNode.Fqn("CapturedFace");
+        Require(context.Variance(capturedOwner, 2, 0) == null && context.Variance(capturedOwner, 2, 1) == "out"
             && HasKotlinVariantParameter(Use("Face", text), new[] { "out" })
             && !HasKotlinVariantParameter(Use("Face", text), new[] { "out", "in" }),
             "captured physical positions or exact Kotlin variance arity changed");

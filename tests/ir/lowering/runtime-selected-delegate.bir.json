@@ -1,0 +1,34 @@
+{
+  "fileClass": "DelegateOrderProbe",
+  "fields": [],
+  "methods": [{
+    "name": "Create", "static": true, "virtual": false, "vis": "public",
+    "declarationId": "lowering:runtime-selected-delegate:create",
+    "params": [],
+    "ret": {"t": "fn", "suspend": false, "ret": {"t": "fqn", "name": "kotlin.Unit"}, "params": []},
+    "body": [{
+      "k": "return",
+      "value": {
+        "k": "newDelegate", "method": "WriteLine",
+        "calleeOwner": {"t": "fqn", "name": "System.Console", "assembly": "System.Console"},
+        "sig": [],
+        "funcType": {"t": "fn", "suspend": false, "ret": {"t": "fqn", "name": "kotlin.Unit"}, "params": []}
+      }
+    }]
+  }, {
+    "name": "CreateLocal", "static": true, "virtual": false, "vis": "public",
+    "declarationId": "lowering:runtime-selected-delegate:create-local", "params": [],
+    "ret": {"t":"fn","suspend":false,"ret":{"t":"fqn","name":"kotlin.Int"},"params":[]},
+    "body": [{"k":"return","value":{
+      "k":"newDelegate", "method":"WriteLine", "declarationId":"lowering:runtime-selected-delegate:local-console",
+      "calleeOwner":{"t":"fqn","name":"System.Console"}, "sig":[],
+      "funcType":{"t":"fn","suspend":false,"ret":{"t":"fqn","name":"kotlin.Int"},"params":[]}
+    }}]
+  }],
+  "types": [{"name":"System.Console", "kind":"class", "base":null, "fields":[], "ctors":[], "interfaces":[],
+    "properties":[], "attrs":[], "methods":[{"name":"WriteLine", "static":true, "virtual":false, "vis":"public",
+      "declarationId":"lowering:runtime-selected-delegate:local-console", "params":[], "ret":{"t":"fqn","name":"kotlin.Int"},
+      "body":[{"k":"return","value":{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":42}}]}]
+  }],
+  "refTypes": []
+}

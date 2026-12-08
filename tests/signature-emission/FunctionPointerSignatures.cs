@@ -20,7 +20,7 @@ internal static unsafe class FunctionPointerSignatures
         ["params"] = parameters, ["ret"] = result.DeepClone(), ["body"] = new JsonArray(body),
     };
 
-    internal static void Add(JsonObject document)
+    internal static void Add(JsonObject document, int pointerGetterSlot)
     {
         var typePointer = Pointer(0, Variable("type"), Variable("type"));
         var methodPointer = Pointer(0, Variable("method"), Variable("type"), Variable("method"));
@@ -53,12 +53,12 @@ internal static unsafe class FunctionPointerSignatures
             ["type"] = new JsonObject { ["t"] = "array", ["elem"] = typePointer.DeepClone() } });
         fields.Add(new JsonObject { ["name"] = "NestedPointer", ["vis"] = "public", ["static"] = true,
             ["type"] = new JsonObject { ["t"] = "ptr", ["of"] = typePointer.DeepClone() } });
+        methods.Single(method => method!["name"]!.GetValue<string>() == "GetPointer")!["localMethodDefinitionSlot"] = pointerGetterSlot;
         document["types"]!.AsArray().Add(new JsonObject {
             ["name"] = "FunctionPointerMethods", ["kind"] = "class", ["vis"] = "public", ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }),
             ["base"] = Named("System.Object"), ["interfaces"] = new JsonArray(), ["ctors"] = new JsonArray(),
             ["fields"] = fields, ["methods"] = methods, ["properties"] = new JsonArray(new JsonObject {
-                ["name"] = "Value", ["type"] = typePointer.DeepClone(), ["get"] = "GetPointer",
-                ["getSig"] = new JsonArray(), ["getRet"] = typePointer.DeepClone() }),
+                ["name"] = "Value", ["type"] = typePointer.DeepClone(), ["getSlot"] = pointerGetterSlot }),
         });
     }
 

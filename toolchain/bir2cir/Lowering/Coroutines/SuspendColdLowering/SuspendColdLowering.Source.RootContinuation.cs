@@ -6,6 +6,11 @@ static partial class SuspendColdLowering
 {
     const string TextRootFqn = "kotlin.coroutines.clr.internal.CharSequenceRootContinuation";
 
+    // The Task bridge and drain select the constructor that this synthesis owns.
+    // A projected result may carry a richer classifier key at one use site;
+    // that key must not turn the same local constructor into an overload search.
+    static string RootConstructorIdentity(TypeNode.Fqn root) => root.Name + "|task-root-constructor";
+
     // A cold success has CLR type object on both completion paths. Materialize the
     // selected destination view only after checking for suspension and failure.
     static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target) =>
@@ -60,7 +65,8 @@ static partial class SuspendColdLowering
             TypeParams = projectedResult != null ? Array.Empty<BirTypeParameter>() : new[] { new BirTypeParameter { Name = "T" } }, Base = OptionalField<TypeNode>.Null,
             Interfaces = new TypeNode[] { new TypeNode.Fqn("kotlin.coroutines.Continuation", new TypeNode[] { variable }) },
             Fields = new[] { new BirFieldDeclaration { Name = fieldName, Type = tcs, Vis = "private", Attrs = Array.Empty<BirAttribute>() } },
-            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "tcs", Type = tcs } },
+            Ctors = new[] { new BirConstructor { DeclarationId = RootConstructorIdentity(root),
+                Params = new[] { new BirParameter { Name = "tcs", Type = tcs } },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "internal",
                 Body = new IBirStatement[] { new BirSetField { OwnerType = root, Recv = new BirThis(), Name = fieldName, Value = Local("tcs") } } } },
             Methods = new[] {

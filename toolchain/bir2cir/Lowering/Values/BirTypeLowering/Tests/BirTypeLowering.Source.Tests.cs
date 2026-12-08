@@ -19,9 +19,9 @@ static partial class BirTypeLowering
             ["kotlin.collections.List"] = "System.Collections.Generic.IReadOnlyList",
         };
         var markers = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>> { ["Marker"] = new[] { Named("First"), Named("Second") } };
-        var app = new PhysicalTypeContext(false, aliases, interfaceMarkers: markers);
-        var reference = new PhysicalTypeContext(true, aliases, interfaceMarkers: markers);
-        var shadow = new PhysicalTypeContext(false, new Dictionary<string, string>(aliases) {
+        var app = new PhysicalTypeContext(null, aliases: aliases, interfaceMarkers: markers);
+        var reference = new PhysicalTypeContext(null, true, aliases, interfaceMarkers: markers);
+        var shadow = new PhysicalTypeContext(null, aliases: new Dictionary<string, string>(aliases) {
             ["kotlin.collections.List"] = "System.Collections.Generic.IList",
         });
 
@@ -38,7 +38,7 @@ static partial class BirTypeLowering
             SuspendFnType = OptionalField<TypeNode>.Null };
         var field = new BirFieldDeclaration { Name = "field", Type = suspend };
         var property = new BirPropertyDeclaration { Name = "property", Type = suspend,
-            GetSig = new TypeNode[] { integer }, GetRet = unit, SetRet = unit };
+            IndexParameters = new TypeNode[] { integer } };
         var descriptor = new BirMethodImpl { Owner = Named("kotlin.IntArray"), Params = new TypeNode[] { integer },
             Ret = unit };
         var literal = new BirConstant { Type = unit, Value = new BirLiteral.NullLiteral() };
@@ -80,8 +80,8 @@ static partial class BirTypeLowering
             "frozen source metadata or strict-bind transport was changed");
         Require(descriptor.Owner.Value == Named("kotlin.IntArray") && descriptor.Params.Value[0] == Named("System.Int32")
             && descriptor.Ret.Value == Named("void") && literal.Type.Value == Named("void")
-            && attempt.Type.Value == Named("void") && property.GetRet.Value == Named("void")
-            && property.GetSig.Value[0] == Named("System.Int32"),
+            && attempt.Type.Value == Named("void")
+            && property.IndexParameters.Value[0] == Named("System.Int32"),
             "descriptor/owner/return/Unit-value role changed");
 
         // Unclassified attr heads are logical. Their structured Fn/FnPtr/Array

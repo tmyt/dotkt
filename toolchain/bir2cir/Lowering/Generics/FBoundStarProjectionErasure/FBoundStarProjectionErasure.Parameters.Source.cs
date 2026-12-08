@@ -117,6 +117,5 @@ static partial class FBoundStarProjectionErasure
 
     static bool UsesProjectedValueCarrier(TypeNode type, TypeNode value, CarrierProjectionContext context) =>
         StripSourceNullability(type) is TypeNode.Fqn named && ContainsExistentialProjection(named)
-            && context.TryExistentialCarrier(named.Name, out var carrier)
-            && StripSourceNullability(value) is TypeNode.Fqn physical && physical.Name == carrier;
+            && StripSourceNullability(value) is TypeNode.Fqn physical && context.IsCarrierOf(named, physical);
 }

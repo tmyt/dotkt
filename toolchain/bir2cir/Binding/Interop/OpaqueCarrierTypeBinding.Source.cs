@@ -56,11 +56,16 @@ static partial class OpaqueCarrierTypeBinding
             .ToHashSet(StringComparer.Ordinal);
         var physical = placement.Where(pair => nested.Contains(pair.Key))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        // An alias or a compiler template redirected to a canonical runtime TypeDef is not owned by this producer.
-        var payloadTypes = placement.Where(pair => !refs.TryResolveClrOwner(pair.Key, out _, out _)
-                && sourceAliases?.ContainsKey(pair.Key) != true
+        // An alias normally needs only its CLR representation. An enum with a producer-authored value map also
+        // needs its semantic declaration: the alias target's fields and values are not that map. The compiler's
+        // reference assembly retains the enum TypeDef even if the runtime assembly substitutes a CLR type.
+        var enumDeclarations = roots.SelectMany(root => root.Types.OrEmpty()).OfType<BirEnumDefinition>()
+            .Where(type => type.BasicEnum.HasValue).Select(type => type.Name.Value).ToHashSet(StringComparer.Ordinal);
+        var payloadTypes = placement.Where(pair => (enumDeclarations.Contains(pair.Key)
+                || !refs.TryResolveClrOwner(pair.Key, out _, out _) && sourceAliases?.ContainsKey(pair.Key) != true)
                 && externalCanonicalTypes?.Contains(pair.Key) != true)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var facade in facades) payloadTypes[facade] = facade;
         // Opaque bodies still name the source companion even after its emitted
         // declaration moved. Use the association that performed that move.
         foreach (var companion in localCompanions ?? Array.Empty<CompanionRepresentationLowering.Association>())
@@ -84,12 +89,17 @@ static partial class OpaqueCarrierTypeBinding
                 }
                 if (physical.Count > 0) method.SuspendResult = Map(method.SuspendResult, Local);
             }
-            if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn { Name: DefaultBirCarrier.AttributeName })
-                DefaultBirCarrier.Rewrite(attribute, expression => {
-                    if (payloadTypes.Count > 0) BindExecutablePayload((BirGraphValue)expression, payloadTypes);
-                    MaterializedBirPayload.HideSourceSpans((BirGraphValue)expression);
-                    return expression;
-                });
+            if (node is BirAttribute attribute && attribute.Attr.OrDefault() is TypeNode.Fqn attributeType)
+            {
+                if (attributeType.Name == DefaultBirCarrier.AttributeName)
+                    DefaultBirCarrier.Rewrite(attribute, expression => {
+                        if (payloadTypes.Count > 0) BindExecutablePayload((BirGraphValue)expression, payloadTypes);
+                        MaterializedBirPayload.HideSourceSpans((BirGraphValue)expression);
+                        return expression;
+                    });
+                else if (attributeType.Name == ConstructorAdapterCarrier.AttributeName && payloadTypes.Count > 0)
+                    ConstructorAdapterCarrier.Rewrite(attribute, payload => BindExecutablePayload(payload, payloadTypes));
+            }
             RewriteSourceRecords(node, Source);
             node.VisitChildren(Walk);
         }

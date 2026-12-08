@@ -373,6 +373,7 @@ var phaseFacts = new BirFileDeclaration {
     Types = new IBirTypeDeclaration[] { new BirClassDefinition {
         Kind = "class", ClrEvents = new[] { new BirClrEventBacking {
             K = "clrEventDecl", Name = "Changed", DelegateType = new TypeNode.Fqn("System.Action"),
+            AddSlot = 0, RemoveSlot = 1,
         } },
     } },
 };
@@ -427,9 +428,10 @@ if (SuspendShapeAnalyzer.Analyze(enumMethods).FunctionCount != 1)
 var constantJson = "{\"fileClass\":\"Constant\",\"fields\":[{\"name\":\"value\",\"type\":{\"t\":\"fqn\",\"name\":\"System.Int32\"},\"constant\":42}]}";
 var constantRoot = BirGraphJson.ReadFile(Encoding.UTF8.GetBytes(constantJson));
 Same(constantJson, constantRoot);
+var constantProjection = new TypedCirProjection(new HashSet<string>(),
+    new BirTypeLowering.PhysicalTypeContext(references: null));
 if (constantRoot.Fields.Value[0].Constant.Value is not BirLiteral.IntegerLiteral { Value: 42 }
-    || new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(false))
-        .ProjectCirField(constantRoot.Fields.Value[0]).Constant.Value is not AttributeArgument.Int32Value { Value: 42 })
+    || constantProjection.ProjectCirField(constantRoot.Fields.Value[0]).Constant.Value is not AttributeArgument.Int32Value { Value: 42 })
     throw new Exception("An intermediate field constant was not projected from its source literal");
 foreach (var (type, literal, expected) in new (string, BirLiteral, AttributeArgument)[] {
     ("System.Int64", new BirLiteral.IntegerLiteral(long.MinValue), new AttributeArgument.Int64Value(long.MinValue)),
@@ -439,7 +441,7 @@ foreach (var (type, literal, expected) in new (string, BirLiteral, AttributeArgu
 })
 {
     var field = new BirFieldDeclaration { Name = "value", Type = new TypeNode.Fqn(type), Constant = literal };
-    var physical = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(false)).ProjectCirField(field);
+    var physical = constantProjection.ProjectCirField(field);
     if (!expected.Equals(physical.Constant.Value))
         throw new Exception("A typed intermediate field changed literal width, bits, or null during final projection");
 }

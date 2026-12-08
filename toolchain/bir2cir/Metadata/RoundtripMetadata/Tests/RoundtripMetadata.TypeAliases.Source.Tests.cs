@@ -85,9 +85,10 @@ static partial class RoundtripMetadata
 
     private static void NativeTypeAnnotationSelfTest()
     {
+        const string assembly = "AnnotationProducer";
         var parameterType = new TypeNode.Fqn("System.String");
         var authored = new TypeMetadata(KotlinTypeRole.Authored);
-        var classifier = new SourceClassifier("sample", [], "Label");
+        var classifier = new SourceClassifier("sample", [], "Label", assembly);
         var label = new BirClassDefinition {
             Name = "sample.Label", Base = new TypeNode.Fqn("System.Attribute"), RoundtripTypeFacts = authored,
             Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = parameterType } } } },
@@ -100,17 +101,23 @@ static partial class RoundtripMetadata
                 } },
             } },
         };
-        SourceDeclarationAnnotations Recorded(string owner, string value) => new(
-            [new SourceAnnotationSite("declaration", [new(classifier, [new("value", new SourceAnnotationValue.StringValue(false, value))])])],
+        SourceDeclarationAnnotations Recorded(string owner, string value, string authority = assembly) => new(
+            [new SourceAnnotationSite("declaration", [new(classifier with { DeclaringAssembly = authority },
+                [new("value", new SourceAnnotationValue.StringValue(false, value))])])],
             Classifier: new("sample", [], owner));
         var updated = Recorded("Changed", "before plugin");
+        var foreign = Recorded("Foreign", "emitted", "OtherProducer");
         var file = new BirFileDeclaration {
-            Types = new IBirTypeDeclaration[] { label, Owner("Same"), Owner("Changed"), Owner("Injected") },
-            DeclarationAnnotations = new[] { Recorded("Same", "emitted"), updated },
+            DeclarationAssembly = assembly,
+            Types = new IBirTypeDeclaration[] { label, Owner("Same"), Owner("Changed"), Owner("Injected"), Owner("Foreign") },
+            DeclarationAnnotations = new[] { Recorded("Same", "emitted"), updated, foreign },
         };
         PreferNativeAnnotations(new[] { file });
-        if (file.DeclarationAnnotations.Value is not [var kept, { Classifier.Name: "Injected", Sites: [{ Site: "declaration", Annotations.Length: 0 }] }]
-            || !SourceMetadataDataEquality.Equal(kept, updated))
+        if (file.DeclarationAssembly.IsPresent ||
+            file.DeclarationAnnotations.Value is not [var kept, var keptForeign,
+                { Classifier.Name: "Injected", Sites: [{ Site: "declaration", Annotations.Length: 0 }] }]
+            || !SourceMetadataDataEquality.Equal(kept, updated)
+            || !SourceMetadataDataEquality.Equal(keptForeign, foreign))
             throw new InvalidOperationException("Native annotation elision changed pre-plugin source semantics");
 
         var frame = new NullableRepresentationFrame(2, [0], [0, 2, 1]);
@@ -123,6 +130,7 @@ static partial class RoundtripMetadata
             },
         };
         var source = Recorded("Shuffled", "emitted");
+        file.DeclarationAssembly = assembly;
         file.Types = new IBirTypeDeclaration[] { label, shuffled };
         file.DeclarationAnnotations = new[] { source with {
             Sites = new[] { new SourceAnnotationSite("typeParameter", source.Sites[0].Annotations, Index: 1) },

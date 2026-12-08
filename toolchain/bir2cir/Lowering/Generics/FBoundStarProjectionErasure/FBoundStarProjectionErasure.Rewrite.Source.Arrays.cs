@@ -172,12 +172,12 @@ static partial class FBoundStarProjectionErasure
         if (expression is BirCast cast)
         {
             if (StripSourceNullability(SourceCarrierExpressionType(cast.E.OrDefault() as BirGraphValue)) is TypeNode.Fqn source
-                && state.ProjectArguments(source, semantic.Name) is { } arguments && !state.ClrVariance(semantic, arguments))
+                && state.ProjectArguments(source, semantic) is { } arguments && !state.ClrVariance(semantic, arguments))
                 cast.Type = BirGraphValue.CopyType(physical);
             return cast;
         }
         if (StripSourceNullability(SourceCarrierExpressionType((BirGraphValue)expression)) is TypeNode.Fqn value
-            && value.Name != physical.Name && state.ProjectArguments(value, semantic.Name) != null)
+            && !state.References.SameCarrierDefinition(physical, value) && state.ProjectArguments(value, semantic) != null)
             return new BirCast { Type = BirGraphValue.CopyType(physical), E = OptionalField<IBirExpression>.Of(expression), _exactBridgeCast = true };
         return expression;
     }

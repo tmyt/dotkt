@@ -42,12 +42,13 @@ static partial class UnsafeAccessorLowering
         if (edge.ExactBridge) return node;
         DropSourceMemberFacts(node);
         // Selected native owner is authoritative even after a value-view cast.
-        var selectedOwner = node switch {
-            BirCallInstance c => c.MemberRef.OrDefault()?.DeclaringType.OrDefault(),
-            BirCallStatic c => c.MemberRef.OrDefault()?.DeclaringType.OrDefault(),
-            BirConstrainedCall c => c.MemberRef.OrDefault()?.DeclaringType.OrDefault(),
+        var native = node switch {
+            BirCallInstance c => c.MemberRef.OrDefault(),
+            BirCallStatic c => c.MemberRef.OrDefault(),
+            BirConstrainedCall c => c.MemberRef.OrDefault(),
             _ => null,
         };
+        var selectedOwner = ClrMemberResolution.ExactDeclaringOwner(native);
         if (selectedOwner != null)
         {
             if (node is BirCallInstance instance) instance.OwnerType = CopySourceType(selectedOwner);
@@ -64,7 +65,7 @@ static partial class UnsafeAccessorLowering
         if (edge.Owner is not TypeNode.Fqn owner || edge.Method == null) return node;
         KotlinPropertyAccessors.TryCallIdentity(edge.PropertyName, edge.PropertyKind, edge.Method, edge.Prop,
             out var propertyName, out var propertyKind);
-        context.Hosts.TryGetValue(owner.Name, out var targetHost);
+        var targetHost = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (targetHost != null && SourcePrivateAccess(caller.Name, targetHost.Name, context.Hosts)) return node;
         var signature = edge.Signature;
         var arity = edge.TypeArgs.OrEmpty().Length;
@@ -92,33 +93,38 @@ static partial class UnsafeAccessorLowering
         var targetName = target == null ? edge.Method : target.Name.OrDefault()
             ?? throw new InvalidOperationException("private Kotlin accessor has no physical method name");
         id = target?.DeclarationId.OrDefault() ?? id;
-        var referenced = SourceReferencedMethod(target, id, owner, targetName, arity, edge.Static,
+        var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, targetName, arity, edge.Static,
             signature, edge.MemberReturn, edge.MethodParameters, propertyKind != null, context.References);
         var nativeKey = node switch { BirCallStatic s => s.NativeMethodKey.OrDefault(),
             BirCallInstance i => i.NativeMethodKey.OrDefault(), _ => null };
         BirMemberReference keyedReference = null;
-        if (nativeKey != null && targetHost == null)
+        if (nativeKey != null && native == null && targetHost == null)
         {
             var refs = context.References;
             var open = ClrMemberResolution.ResolveOwnerType(owner, refs);
             var method = ClrDeclarationMatching.MethodForNativeKey(refs, open, targetName, arity, !edge.Static, nativeKey);
             var physical = ClrMemberResolution.MemberRefOf(null, refs, method, "method", open, owner.Args);
-            keyedReference = BirMemberReference.FromPhysical(physical);
+            keyedReference = native = BirMemberReference.FromPhysical(physical);
+            owner = ClrMemberResolution.ExactDeclaringOwner(physical);
             referenced = new(method.Name, physical.ParameterTypes, physical.ReturnType,
                 ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity).OrDefault(), null, method.IsPublic);
         }
         if (referenced?.IsPublic == true) return node;
-        if (referenced != null) targetName = referenced.PhysicalMember;
-        var declaredReturn = referenced?.Return ?? target?.Ret.OrDefault() ?? edge.MemberReturn
+        if (native != null) targetName = native.Name.Value;
+        else if (referenced != null) targetName = referenced.PhysicalMember;
+        var declaredReturn = native?.ReturnType.OrDefault() ?? referenced?.Return ?? target?.Ret.OrDefault() ?? edge.MemberReturn
             ?? edge.DynamicReturn ?? edge.Stamp ?? edge.Return ?? new TypeNode.Fqn("kotlin.Unit");
         var result = edge.DynamicReturn ?? edge.Stamp ?? edge.Return
             ?? (owner.Args is { Length: > 0 } ? SubstituteOwnerSlots(declaredReturn, owner.Args) : declaredReturn);
-        if (referenced != null) signature = referenced.Parameters;
+        // The helper declares the selected method in its open owner frame.
+        // Keep the original closed signature for the use site only.
+        if (native != null) signature = native.ParameterTypes.Value;
+        else if (referenced != null) signature = referenced.Parameters;
         else if (target?.Params.HasValue == true) signature = target.Params.Value.Select(p => p.Type.OrDefault()
             ?? throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{targetName}' has an untyped parameter")).ToArray();
         if (context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             edge.Static, scope, signature.Append(declaredReturn))) return node;
-        var key = $"{caller.Name}|method|{owner.Name}|{targetName}|{edge.Static}|{arity}|"
+        var key = $"{caller.Name}|method|{owner.DeclarationAssembly}|{owner.Name}|{targetName}|{edge.Static}|{arity}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(declaredReturn) + "|declaration:" + id;
         var definition = EnsureSourceAccessor(caller, context, key, targetName, edge.Static ? 2 : 1, owner,
             SourceOwnerParameters(targetHost, edge.OwnerParameters, owner, context.References),
@@ -133,17 +139,13 @@ static partial class UnsafeAccessorLowering
             ClrMemberResolution.MarkFunctionParameters(replacement, new TypeNode[] { owner }.Concat(edge.Signature).ToArray());
         // The accessor changes how we reach the method, not which MethodDef
         // supplies its generic constraints at a projected call site.
-        var native = keyedReference ?? (node switch {
-            BirCallInstance i => i.MemberRef.OrDefault(), BirCallStatic s => s.MemberRef.OrDefault(),
-            BirConstrainedCall c => c.MemberRef.OrDefault(), _ => null,
-        });
         if (arity != 0 && targetHost == null && id == null)
         {
             if (native == null && context.References != null && edge.MemberSignature is { } selectedSignature &&
-                context.References.TryResolveStaticMemberSignature(owner.Name, targetName, arity, edge.Static, selectedSignature,
-                    owner.Args, out _, out var selected, out var declaring))
-                native = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, context.References,
-                    selected, "method", declaring, owner.Args));
+                context.References.TryResolveStaticMemberSignature(owner, targetName, arity, edge.Static, selectedSignature,
+                    out var selected, out var declaring))
+                native = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(context.References, null,
+                    selected, MemberRefNode.Kinds.Method, declaring, owner.Args, exactSignature: true, useSelectedDeclaringView: true));
             if (native != null) replacement.NativeAccessorTarget = (native, edge.Static);
         }
         if (edge.TypeArgs.HasValue) {

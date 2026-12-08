@@ -16,14 +16,16 @@ internal sealed partial class AssemblyScanner
         foreach (var annotation in MarkerMetaAnnotations)
         foreach (var (type, ctor, value) in _attrs.Applications(owner, annotation))
         {
-            if (!_publicTypeCatalog.TryResolveDefinition(_md, type, out var definition, _definitionPath))
+            if (!_publicTypeCatalog.TryResolveDefinition(_md, type, out var definition, _definitionPath, exactAssemblyIdentity: true))
                 continue;
             var optIn = annotation == OptInAnnotation;
             var enumHandle = EnumParameter(_md, ctor, optIn);
-            if (enumHandle.IsNil || !_publicTypeCatalog.TryResolveDefinition(_md, enumHandle, out var enumeration, _definitionPath)
+            if (enumHandle.IsNil || !_publicTypeCatalog.TryResolveDefinition(_md, enumHandle, out var enumeration,
+                    _definitionPath, exactAssemblyIdentity: true)
                 || definition.DefinitionPath != enumeration.DefinitionPath) continue;
             var entries = _publicTypeCatalog.KotlinMetaEnumEntries(definition, enumeration, optIn);
             if (entries is null) continue;
+            var authority = SignatureDecoderSeeds.ClassifierAssembly(definition.Reader);
             var blob = _md.GetBlobReader(value);
             if (blob.ReadUInt16() != 1) throw new BadImageFormatException($"Invalid {annotation} prolog");
             if (optIn)
@@ -33,11 +35,11 @@ internal sealed partial class AssemblyScanner
                 // a Kotlin annotation argument; other declarations remain importable.
                 if (!entries.TryGetValue(blob.ReadInt32(), out var level) || message is null) continue;
                 EnsureEnd(blob, annotation);
-                yield return new Annotation { Id = names.Class(annotation), Argument = {
+                yield return new Annotation { Id = names.Class(annotation, authority), Argument = {
                     new Annotation.Types.Argument { NameId = names.String("message"), Value = new Value {
                         Type = Value.Types.Type.String, StringValue = names.String(message) } },
                     new Annotation.Types.Argument { NameId = names.String("level"), Value = new Value {
-                        Type = Value.Types.Type.Enum, ClassId = names.Class("kotlin", ["RequiresOptIn", "Level"]),
+                        Type = Value.Types.Type.Enum, ClassId = names.Class("kotlin", ["RequiresOptIn", "Level"], authority),
                         EnumValueId = names.String(level) } } } };
                 continue;
             }
@@ -46,10 +48,10 @@ internal sealed partial class AssemblyScanner
                 throw new BadImageFormatException("Invalid Kotlin @Target array");
             var array = new Value { Type = Value.Types.Type.Array };
             for (var index = 0; index < count; ++index)
-                array.ArrayElement.Add(new Value { Type = Value.Types.Type.Enum, ClassId = names.Class(TargetEnum),
+                array.ArrayElement.Add(new Value { Type = Value.Types.Type.Enum, ClassId = names.Class(TargetEnum, authority),
                     EnumValueId = names.String(entries[blob.ReadInt32()]) });
             EnsureEnd(blob, annotation);
-            yield return new Annotation { Id = names.Class(TargetAnnotation), Argument = {
+            yield return new Annotation { Id = names.Class(TargetAnnotation, authority), Argument = {
                 new Annotation.Types.Argument { NameId = names.String("allowedTargets"), Value = array } } };
         }
     }

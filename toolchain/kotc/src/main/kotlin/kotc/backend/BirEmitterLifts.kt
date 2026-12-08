@@ -71,6 +71,7 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classFqName
 import org.jetbrains.kotlin.ir.types.classifierOrNull
+import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.isUnit
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isBoxedArray
@@ -105,7 +106,10 @@ private fun BirEmitter.liftedDelegate(
  * A same-module default is rendered in its caller's type scope: collect dependencies after that substitution,
  * just as birType renders the body, so the declaration and its construction edge describe the same frame.
  */
-internal fun BirEmitter.freeTypeParams(types: List<IrType>): List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter> {
+internal fun BirEmitter.freeTypeParams(types: List<IrType>): List<IrTypeParameter> =
+	typeParameterDependencies(types, defaultTypeFrame)
+
+private fun typeParameterDependencies(types: List<IrType>, frame: DefaultTypeFrame): List<IrTypeParameter> {
 	val acc = LinkedHashSet<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>()
 	fun walk(type: IrType, frame: DefaultTypeFrame) {
 		fun walkClosed(t: IrType) {
@@ -120,7 +124,7 @@ internal fun BirEmitter.freeTypeParams(types: List<IrType>): List<org.jetbrains.
 		}
 		walkClosed(frame.values?.invoke(type) ?: type)
 	}
-	types.forEach { walk(it, defaultTypeFrame) }
+	types.forEach { walk(it, frame) }
 	return acc.toList()
 }
 
@@ -173,34 +177,111 @@ internal fun BirEmitter.localFunctionTypeArgs(
 	else typeArgSubst[parameter] ?: tvOf(parameter)
 }
 
-/** Type operands USED in a function body (e.g. `x is R` / `x as R` / `R::class` / `check<R>(x)`).
- *  These are lexical type dependencies even when the body's parameters, return type and captured values do not
- *  mention R. Preserve them on a lifted declaration; bir2cir chooses their physical generic representation.
- *
- *  NOT included: the declared type of a body-LOCAL. Making the lift generic over it is not enough on its own — the
- *  lift's body would still name every `tv` in the ENCLOSING frame, which strict ilemit resolution correctly rejects.
- *  A local whose type is an enclosing variable therefore needs the whole body re-expressed in the lift's own frame (the
- *  treatment bir2cir's ClosureSynthesis.RebindSyntheticTypeVariables gives a lifted closure class). Adding the type
- *  here alone converts bir2cir's loud refusal into invalid IL, so the refusal stands until that lands. */
-internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> {
+/** Type operands used in a body, including the arguments needed to construct nested lambdas
+ *  and call selected local declarations.
+ *  Keep these in their authored IR frame until the caller applies [freeTypeParams]; a default's
+ *  substitution can permute type variables and must apply only once. A local declaration's type
+ *  alone is not an operand, but can be needed when constructing a lambda that captures that local. */
+internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): List<IrType> =
+	bodyTypeOperands(fn, LocalOperandScan().also { it.active.add(fn) })
+
+private class LocalOperandScan {
+	val active = newCycleGuard()
+	val lexicalOperands = java.util.IdentityHashMap<IrSimpleFunction, List<IrType>>()
+	var cutEdges = 0
+}
+
+private fun BirEmitter.bodyTypeOperands(
+	fn: org.jetbrains.kotlin.ir.declarations.IrFunction,
+	scan: LocalOperandScan,
+): List<IrType> {
 	val out = ArrayList<IrType>()
 	val scannedAccessors = newCycleGuard()
+	val scannedLocals = newCycleGuard()
+	fun collectLocalOperands(target: IrSimpleFunction?) {
+		if (target == null || target === fn || !isLocalDeclaration(target) || !scannedLocals.add(target)) return
+		scan.lexicalOperands[target]?.let { out.addAll(it); return }
+		if (!scan.active.add(target)) {
+			scan.cutEdges++
+			return
+		}
+		val cutEdges = scan.cutEdges
+		try {
+			// The selected declaration's own parameters are supplied by the explicit IR type
+			// arguments. Its lexical ones are extra arguments on the local call/reference edge.
+			val operands = localFunctionTypeOperands(target, capturedVars(target, includeThis = true), bodyTypeOperands(target, scan))
+			val authored = typeParameterDependencies(operands, DefaultTypeFrame())
+			val lexical = authored.filter { it.parent !== target }.map { it.symbol.defaultType }
+			out.addAll(lexical)
+			// A completed subgraph can be reused along multiple selected edges. Do not
+			// memoize a partial result that omitted an ancestor currently being visited.
+			if (cutEdges == scan.cutEdges) scan.lexicalOperands[target] = lexical
+		} finally {
+			scan.active.remove(target)
+		}
+	}
 	fn.body?.acceptVoid(object : IrVisitorVoid() {
 		override fun visitElement(element: org.jetbrains.kotlin.ir.IrElement) {
-			// Don't descend into NESTED lambdas/local funs — each declaration computes its own free type parameters.
-			if (element is IrFunctionExpression || element is org.jetbrains.kotlin.ir.declarations.IrFunction) return
+			if (element is IrFunctionExpression) {
+				// The lambda owns its body, but its construction here must supply its free type arguments.
+				val nested = element.function
+				nested.parameters.mapTo(out) { it.type }
+				out.add(nested.returnType)
+				capturedVars(nested, includeThis = true).mapTo(out) { it.type }
+				nested.body?.acceptVoid(this)
+				return
+			}
+			// Named functions have separate declaration and call-site operand frames.
+			if (element is org.jetbrains.kotlin.ir.declarations.IrFunction) return
 			when (element) {
 				is IrTypeOperatorCall -> out.add(element.typeOperand)
 				is IrClassReference -> out.add(element.classType)
 				// The adapter can use a type argument absent from the containing lambda's signature and captures.
-				is IrFunctionReference -> out.add(element.type)
+				is IrFunctionReference -> {
+					out.add(element.type)
+					val target = element.symbol.owner as? IrSimpleFunction
+					if (target != null && isLocalDeclaration(target)) {
+						out.addAll(element.typeArguments.filterNotNull())
+						collectLocalOperands(target)
+					}
+				}
 				is IrFunctionAccessExpression -> {
 					out.addAll(element.typeArguments.filterNotNull())
 					if (element is IrConstructorCall) element.constructedOwnerFrame()?.let(out::add)
 					if (element is IrCall) {
 						val accessor = element.symbol.owner
-						if (accessor in localDelegates && scannedAccessors.add(accessor))
-							accessor.body?.acceptVoid(this)
+						if (accessor in localDelegates) {
+							if (scannedAccessors.add(accessor)) {
+								if (scan.active.add(accessor)) {
+									try { accessor.body?.acceptVoid(this) }
+									finally { scan.active.remove(accessor) }
+								} else scan.cutEdges++
+							}
+						} else if (isLocalDeclaration(accessor)) {
+							collectLocalOperands(accessor)
+							// The call has no child for an omitted argument. Its selected
+							// local declaration supplies that expression at the call site.
+							accessor.parameters.forEachIndexed { index, parameter ->
+								if (!isValueParameter(parameter) || element.arguments.getOrNull(index) != null)
+									return@forEachIndexed
+								val default = parameter.defaultValue?.expression ?: return@forEachIndexed
+								if (!scan.active.add(default)) {
+									scan.cutEdges++
+									return@forEachIndexed
+								}
+								try {
+									val first = out.size
+									default.acceptVoid(this)
+									if (out.size != first) {
+										val substitution = callSiteSubstitutor(element, accessor, allowCapturedArguments = true)
+										if (substitution != null)
+											for (i in first until out.size) out[i] = substitution.substitute(out[i])
+									}
+								} finally {
+									scan.active.remove(default)
+								}
+							}
+						}
 					}
 				}
 				else -> {}
@@ -210,6 +291,10 @@ internal fun BirEmitter.bodyTypeOperands(fn: org.jetbrains.kotlin.ir.declaration
 	})
 	return out
 }
+
+private fun BirEmitter.localFunctionTypeOperands(
+	fn: IrSimpleFunction, captures: List<IrValueDeclaration>, body: List<IrType>,
+): List<IrType> = captures.map { it.type } + localFunctionOwnParams(fn).map { it.type } + fn.returnType + body
 
 /**
  * A `suspend` lambda literal -> the `newSuspendLambda` BIR node (the dormant bir2cir SuspendLambdaLowering consumer).
@@ -533,6 +618,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		val klass = ctor.parent as? IrClass
 		if (klass != null && !isExternalNetType(klass)) {
 			val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
+			val constructorIdentity = declarationIdForPhysicalAllocation(ctor)
 			// A lifted local class constructor has hidden leading capture arguments. A delegate cannot target that
 			// constructor (or a same-arity static factory) directly: bind the captures into an ordinary closure whose
 			// invoke parameters remain exactly the Kotlin constructor-reference signature.
@@ -547,7 +633,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				} + ps.map { BirLocal(it.name.asString()) })
 				val ctorArgTypes = capPairs.map { (decl, _) -> captureFieldType(decl) } + ps.map { birType(it.type) }
 				val retT = birType(ctor.returnType)
-				val newE = kotc.bir.BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = ctorArgTypes, args = ctorArgs)
+				val newE = kotc.bir.BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = ctorArgTypes, args = ctorArgs,
+					constructorDeclarationId = constructorIdentity)
 				val freeTps = freeTypeParams(
 					captures.map { it.type } + ps.map { it.type } + listOf(ctor.returnType))
 				val synthClass = BirClosureDefinition(cname, fields, lambdaParameters(ps), retT, listOf(BirReturn(newE)),
@@ -566,7 +653,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val arguments = ps.map { BirLocal(it.name.asString()) }
 				val argTypes = ps.map { birType(it.type) }
 				val liftedRet = birType(ctor.returnType)
-				val newE = BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = argTypes, args = arguments)
+				val newE = BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = argTypes, args = arguments,
+					constructorDeclarationId = constructorIdentity)
 				liftedFunction(lift, freeTps, parameters, liftedRet, listOf(BirReturn(newE)))
 			}
 			liftedMethods.add(declaration)
@@ -722,7 +810,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
 			val ownerType = selectedOwner?.let(::birType)
 				?: importedTypeHead(ownerClass) ?: TypeNode.Fqn(clrOwner)
-			val callE = BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
+			val callE = enumApiInvocation(physicalIdentityDeclaration) { arguments }
+				?: BirCallStatic(ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
 				nativeMethodKey = nativeDeclarationKey(physicalIdentityDeclaration, "methodKey"),
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,
 				args = arguments, anySlot = anySlot, declarationId = memberDeclarationIdentity)
@@ -764,7 +853,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val arguments = valueParams.map { BirLocal(it.name.asString()) }
 				val liftedRefTa = functionReferenceTypeArgs(node, fn)
 					?: error("validated top-level function reference lost its type arguments in its lifted method frame")
-				val call = BirCallStatic(owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
+				val call = enumApiInvocation(physicalIdentityDeclaration) { arguments }
+					?: BirCallStatic(owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
 					typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret,
 					calleeOwner = calleeOwnerType(fn), companionReceiver = companionReceiver, declarationId = declarationIdentity)
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
@@ -1046,7 +1136,7 @@ internal fun BirEmitter.functionReferenceTypeArgs(
 	if (fn.typeParameters.isEmpty()) return emptyList()
 	val args = fn.typeParameters.indices.map { node.typeArguments.getOrNull(it) }
 	if (args.any { it == null }) return null
-	return args.map { birType(it!!) }
+	return args.filterNotNull().map(::birType)
 }
 
 /**
@@ -1372,7 +1462,7 @@ internal fun BirEmitter.adapterRef(node: IrFunctionReference, fn: IrSimpleFuncti
  * `propertyRef` lift below) is always correct for it. Replaces the retired `dotkt$KPropertyImpl` synthetic.
  */
 internal fun BirEmitter.kPropertyStub(name: String): BirNew =
-	BirNew(type = TypeNode.Fqn("kotlin.reflect.ClrPropertyStub", listOf(OBJ)), argTypes = listOf(TypeNode.Fqn("kotlin.String")),
+	BirNew(type = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(OBJ)), argTypes = listOf(TypeNode.Fqn("kotlin.String")),
 		args = listOf(BirConstant(type = TypeNode.Fqn("kotlin.String"), value = BirLiteral.TextLiteral(name))))
 
 /**
@@ -1515,8 +1605,8 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		(isExternalNetType(declClass) || hasStaticStorage)
 	val staticPropertyOwner = when {
 		!staticProperty -> null
-		isExternalNetType(declClass!!) -> clrName(declClass)
-		else -> typeName(storageClass ?: declClass!!)
+		isExternalNetType(declClass!!) -> importedTypeHead(declClass)
+		else -> classifierHead(storageClass ?: declClass!!)
 	}
 	if (staticProperty && staticPropertyOwner == null)
 		return unsupported(node, "this static property reference", "its declaring owner identity is missing")
@@ -1535,7 +1625,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	}
 	val memberOwner: TypeNode = when {
 		staticProperty -> kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, name, "get")
-			?.let(::birType) ?: TypeNode.Fqn(staticPropertyOwner!!)
+			?.let(::birType) ?: staticPropertyOwner!!
 		fieldBacked && !hasExtRecv && (bound || unbound) -> {
 			val receiverType = if (bound) boundRecv!!.type else
 				((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
@@ -1626,7 +1716,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			ret = ret, args = args, declarationId = declarationIdForPhysicalAllocation(fn))
 	}
 	fun companionExtensionAccess(isSetter: Boolean, valueArg: BirExpression?): BirExpression {
-		val owner = clrExternalOwner(prop) ?: fileClassOf(prop)
+		val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 		val targetAccessor = if (isSetter) setterFn!! else getterFn
 		// Deserialized properties can expose a synthetic backingField regardless of producer storage. Across a module
 		// boundary only dll2klib's explicit ClrField marker is authoritative; source IR retains the real field fact.
@@ -1634,14 +1724,14 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			else if (isSetter) writesAsStaticField(prop) else readsAsStaticField(prop)
 		if (storage) {
 			return if (isSetter)
-				BirStaticFieldSet(TypeNode.Fqn(owner), name, checkNotNull(valueArg), companionReceiver = companionReceiver)
+				BirStaticFieldSet(owner, name, checkNotNull(valueArg), companionReceiver = companionReceiver)
 			else if (isLateinitProperty(prop))
-				BirLateinitGet(ownerType = TypeNode.Fqn(owner), static = true, name = name, companionReceiver = companionReceiver)
-			else BirStaticFieldGet(TypeNode.Fqn(owner), name, companionReceiver = companionReceiver)
+				BirLateinitGet(ownerType = owner, static = true, name = name, companionReceiver = companionReceiver)
+			else BirStaticFieldGet(owner, name, companionReceiver = companionReceiver)
 		}
 		val fn = targetAccessor
 		val args = listOfNotNull(valueArg)
-		return BirCallStatic(owner = BirField.Value(TypeNode.Fqn(owner)), method = name, prop = if (isSetter) "set" else "get",
+		return BirCallStatic(owner = BirField.Value(owner), method = name, prop = if (isSetter) "set" else "get",
 			sig = overloadSignature(fn), args = args, companionReceiver = companionReceiver, declarationId = declarationIdForPhysicalAllocation(fn))
 	}
 
@@ -1656,10 +1746,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			// A property loaded from another module has no `IrFile` parent, so `fileClassOf` would fall back to the
 			// file being emitted and name THIS module's facade. dll2klib carries the real physical file class on the
 			// projected declaration; prefer it, exactly as the extension-property path above does.
-			val owner = clrExternalOwner(prop) ?: fileClassOf(prop)
+			val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 			if (readsAsStaticField(prop))
-				BirStaticFieldGet(TypeNode.Fqn(owner), name)
-			else BirCallStatic(owner = BirField.Value(TypeNode.Fqn(owner)), method = name, prop = "get",
+				BirStaticFieldGet(owner, name)
+			else BirCallStatic(owner = BirField.Value(owner), method = name, prop = "get",
 				sig = overloadSignature(getterFn), args = emptyList(), declarationId = declarationIdForPhysicalAllocation(getterFn))
 		}
 		else -> accessorCall(false, null)
@@ -1680,10 +1770,10 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 			staticProperty -> kotc.bir.BirExpressionStatement(expr = staticPropertyAccess(true, kotc.bir.BirLocal(name = "value")))
 			declClass != null && fieldBacked -> kotc.bir.BirExpressionStatement(expr = fieldAccess(true, kotc.bir.BirLocal(name = "value")))
 			declClass == null -> {
-				val owner = clrExternalOwner(prop) ?: fileClassOf(prop)
+				val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 				if (writesAsStaticField(prop))
-					kotc.bir.BirExpressionStatement(expr = kotc.bir.BirStaticFieldSet(ownerType = TypeNode.Fqn(owner), name = name, value = kotc.bir.BirLocal(name = "value")))
-				else BirExpressionStatement(BirCallStatic(owner = BirField.Value(TypeNode.Fqn(owner)), method = name, prop = "set",
+					kotc.bir.BirExpressionStatement(expr = kotc.bir.BirStaticFieldSet(ownerType = owner, name = name, value = kotc.bir.BirLocal(name = "value")))
+				else BirExpressionStatement(BirCallStatic(owner = BirField.Value(owner), method = name, prop = "set",
 					sig = overloadSignature(setterFn!!), args = listOf(BirLocal("value")), declarationId = declarationIdForPhysicalAllocation(setterFn!!)))
 			}
 			else -> kotc.bir.BirExpressionStatement(expr = accessorCall(true, kotc.bir.BirLocal(name = "value")))
@@ -1698,7 +1788,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// so it only implements the KProperty0/1 slots ClrPropertyStub lacks (get/set/invoke). Consolidates onto the
 	// stdlib impl instead of duplicating a bare-name `emptyList` call. The lift already implements KProperty<V> via
 	// its KProperty0/1 interface, so the ClrPropertyStub<V>:KProperty<V> base is a CLR-legal diamond.
-	val stubBase = TypeNode.Fqn("kotlin.reflect.ClrPropertyStub", listOf(vType))
+	val stubBase = compilerStdlibType("kotlin.reflect.ClrPropertyStub", listOf(vType))
 	val stubBaseArg = BirConstant(type = TypeNode.Fqn("kotlin.String"), value = BirLiteral.TextLiteral(name))
 
 	val recvFieldType = if (bound) birType(capturedRecv!!.type) else null
@@ -1736,7 +1826,9 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 
 /** Free value references in a lambda / local-fun body (referenced but not declared inside) = its captured vars. */
 internal fun BirEmitter.capturedVars(fn: IrSimpleFunction, includeThis: Boolean = false): List<IrValueDeclaration> =
-	captureScan(fn.body, fn.parameters, includeThis, newCycleGuard())
+	if (includeThis) functionCapturesWithThis.getOrPut(fn) {
+		captureScan(fn.body, fn.parameters, includeThis = true, guard = newCycleGuard())
+	} else captureScan(fn.body, fn.parameters, includeThis = false, guard = newCycleGuard())
 
 /**
  * A LOCAL declaration — a `fun` kotc lifts to a file-class static, or a class/object it lifts to a top-level
@@ -2130,8 +2222,7 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 	// a capturing closure class, which scans `bodyTypeOperands` for exactly the same reason. The call site (callStatic)
 	// passes the enclosing type params as type arguments. Missing a body-only operand here would also leave a `tv` this
 	// lift cannot name in its own frame (see `_syntheticTypeArgs` below).
-	val freeTps = freeTypeParams(
-		captures.map { it.type } + ownValueParams.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
+	val freeTps = freeTypeParams(localFunctionTypeOperands(fn, captures, bodyTypeOperands(fn)))
 	localFns[fn] = BirEmitter.LocalFunctionFact(localId, captures, freeTps)
 	// Preserve the declaration-to-enclosing-frame relation before giving the declaration an independent dense frame.
 	// These values are not declaration identities: nested functions can both legitimately own `method#0`.

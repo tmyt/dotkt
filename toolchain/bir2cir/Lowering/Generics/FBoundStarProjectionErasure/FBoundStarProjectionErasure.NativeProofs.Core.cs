@@ -13,7 +13,8 @@ static partial class FBoundStarProjectionErasure
         readonly IReadOnlyDictionary<string, SupertypeGraph.Def> sourceSupertypes;
         readonly Dictionary<DeclarationBinding, Dictionary<int, List<TypeNode>>> rows = new();
         readonly Dictionary<string, DeclarationBinding> methods;
-        readonly Dictionary<(string Name, string Assembly), Dictionary<int, List<TypeNode>>> foreignTypes = new();
+        readonly Dictionary<string, Dictionary<int, List<TypeNode>>> unscopedForeignTypes = new(StringComparer.Ordinal);
+        readonly Dictionary<(Type Definition, NullableRepresentationFrame Frame), Dictionary<int, List<TypeNode>>> selectedTypes = new();
         readonly Dictionary<string, Dictionary<int, List<TypeNode>>> foreignMethods = new(StringComparer.Ordinal);
         readonly Dictionary<string, Dictionary<int, List<TypeNode>>> lateLocalTypes = new(StringComparer.Ordinal);
 
@@ -33,6 +34,9 @@ static partial class FBoundStarProjectionErasure
                     is not (NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable)) continue;
                 var bounds = parameters[index].OfType<TypeNode.Fqn>()
                     .Where(bound => projectsBound?.Invoke(index, bound) != true)
+                    // Do not infer CLR constraints from a source bound whose
+                    // selected alias has no physical constraint in this view.
+                    .Where(bound => physicalDeclaration || !ErasesProjectedAliasConstraint(bound, references))
                     .SelectMany(bound => nativeAncestors
                         && OwnerConstrainedMethodLowering.HasConstructedDependency(bound, "type", index, frame, references)
                         ? NativeAncestors(bound) : (physicalDeclaration ? ExactPhysicalProof(bound) : ExactNative(bound))
@@ -43,12 +47,12 @@ static partial class FBoundStarProjectionErasure
             return result;
         }
 
-        bool ExactNative(TypeNode.Fqn bound) => !IsObjectish(bound) && !ContainsUseSiteProjection(bound)
-            && !definitions.ContainsKey(bound.Name) && !references.HasDotKtOwner(bound.Name)
+        bool ExactNative(TypeNode.Fqn bound) => !IsReferenceRoot(bound, references) && !ContainsUseSiteProjection(bound)
+            && (bound.DeclarationAssembly != null || !definitions.ContainsKey(bound.Name) && !references.HasDotKtOwner(bound.Name))
             && references.ResolveForeignProjectionType(bound) != null;
 
-        bool ExactPhysicalProof(TypeNode.Fqn bound) => !IsObjectish(bound) && !ContainsUseSiteProjection(bound)
-            && !references.IsExistentialPhysicalOwner(bound.Name) && ProofType(bound) != null;
+        bool ExactPhysicalProof(TypeNode.Fqn bound) => !IsReferenceRoot(bound, references, physicalTypes: true) && !ContainsUseSiteProjection(bound)
+            && !references.IsExistentialPhysicalOwner(bound) && ProofType(bound) != null;
 
         Type ProofType(TypeNode.Fqn bound) => references.ResolveForeignProjectionType(bound)
             ?? references.ResolveRefType(bound);
@@ -104,13 +108,22 @@ static partial class FBoundStarProjectionErasure
 
         IReadOnlyDictionary<int, List<TypeNode>> TypeRows(TypeNode.Fqn owner)
         {
-            if (owner.Assembly == null && lateLocalTypes.TryGetValue(owner.Name, out var physicalRows)) return physicalRows;
-            if (owner.Assembly == null && definitions.TryGetValue(owner.Name, out var local)) return Rows(local);
-            var key = (owner.Name, owner.Assembly);
-            if (!foreignTypes.TryGetValue(key, out var constraints))
-                foreignTypes[key] = constraints = ReadRows(references.SelectedOwnerTypeParametersInPhysicalFrame(owner), false,
-                    owner.Assembly == null ? references.NullableTypeFrames.GetValueOrDefault(owner.Name) : null,
-                    physicalDeclaration: true);
+            if (owner.DeclarationAssembly == null)
+            {
+                if (lateLocalTypes.TryGetValue(owner.Name, out var physicalRows)) return physicalRows;
+                if (definitions.TryGetValue(owner.Name, out var local)) return Rows(local);
+                if (!unscopedForeignTypes.TryGetValue(owner.Name, out var unscoped))
+                    unscopedForeignTypes[owner.Name] = unscoped = ReadRows(
+                        references.PhysicalOwnerTypeParametersInPhysicalFrame(owner.Name), false,
+                        references.OwnerRepresentationFrame(owner), physicalDeclaration: true);
+                return unscoped;
+            }
+            var definition = references.PhysicalTypeForProof(owner);
+            var frame = references.OwnerRepresentationFrame(owner);
+            var key = (definition, frame);
+            if (!selectedTypes.TryGetValue(key, out var constraints))
+                selectedTypes[key] = constraints = ReadRows(references.SelectedPhysicalOwnerTypeParameters(definition), false,
+                    frame, physicalDeclaration: true);
             return constraints;
         }
 

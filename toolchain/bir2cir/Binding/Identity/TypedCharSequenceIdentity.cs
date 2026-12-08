@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // This is the source identity selection, not CharSequence's later optional string representation.
 // Declaration names and frozen source facts stay Kotlin; all structured use-site references use the bridge.
@@ -23,7 +24,8 @@ static class TypedCharSequenceIdentity
                     NullableRepresentationViews.SetTypeFacts(node,
                         (NullableRepresentationViews.TypeFacts(node) ?? SourceTypeFacts.Empty).Merge(baseType, interfaces, null));
             }
-            if (node is BirCallInstance call && call.OwnerType.OrDefault() is TypeNode.Fqn { Name: "kotlin.CharSequence" })
+            if (node is BirCallInstance call && call.OwnerType.OrDefault() is TypeNode.Fqn ownerType
+                && IsKotlinCharSequence(ownerType))
                 call.DeclarationId = default;
             node.RewriteTypeFieldsInPlace(RewriteType);
             node.VisitChildren(Walk);
@@ -31,28 +33,20 @@ static class TypedCharSequenceIdentity
         foreach (var root in roots) Walk(root);
     }
 
-    internal static TypeNode RewriteType(TypeNode type) => type switch {
-        TypeNode.Fqn value => value with {
-            Name = value.Name == "kotlin.CharSequence" ? SharedSyntheticSynthesis.CharSeq : value.Name,
+    internal static bool IsKotlinCharSequence(TypeNode.Fqn type) =>
+        type.Name == "kotlin.CharSequence" && type.Assembly == null && IsStdlibScope(type.KotlinAssembly);
+
+    internal static bool IsPhysicalCharSequence(TypeNode.Fqn type) =>
+        type.Name == SharedSyntheticSynthesis.CharSeq && IsStdlibScope(type.DeclarationAssembly);
+
+    static bool IsStdlibScope(string scope) => scope == null || ManagedReferenceCatalog.PhysicalAssemblyName(scope)
+        == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false);
+
+    internal static TypeNode RewriteType(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
+        value => IsKotlinCharSequence(value) ? value with {
+            Name = SharedSyntheticSynthesis.CharSeq,
             // Inline type arguments can reach typeOf after the bridge has been selected.
             // The bridge is the binding name, not a new Kotlin classifier.
-            Classifier = value.Classifier ?? (value.Name == "kotlin.CharSequence"
-                ? new TypeNode.SourceClassifier("kotlin", [], "CharSequence") : null),
-            Args = value.Args?.Select(RewriteType).ToArray(),
-        },
-        TypeNode.Projection value => value with { Of = RewriteType(value.Of) },
-        TypeNode.Fn value => value with {
-            Ret = RewriteType(value.Ret), Params = value.Params.Select(RewriteType).ToArray(),
-            Recv = value.Recv == null ? null : RewriteType(value.Recv), Ctx = value.Ctx?.Select(RewriteType).ToArray(),
-        },
-        TypeNode.Nullable value => value with { Of = RewriteType(value.Of) },
-        TypeNode.Oblivious value => value with { Of = RewriteType(value.Of) },
-        TypeNode.Array value => value with { Elem = RewriteType(value.Elem) },
-        TypeNode.ByRef value => value with { Of = RewriteType(value.Of) },
-        TypeNode.Ptr value => value with { Of = RewriteType(value.Of) },
-        TypeNode.FnPtr value => value with { Ret = RewriteType(value.Ret), Params = value.Params.Select(RewriteType).ToArray() },
-        TypeNode.Mod value => value with { M = RewriteType(value.M), Of = RewriteType(value.Of) },
-        TypeNode.Tv or TypeNode.Star => type,
-        _ => throw new InvalidOperationException("Unaccounted CharSequence type reference: " + type.GetType().Name),
-    };
+            Classifier = value.Classifier ?? new TypeNode.SourceClassifier("kotlin", [], "CharSequence"),
+        } : value);
 }

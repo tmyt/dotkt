@@ -90,21 +90,6 @@ static partial class ExistentialReceiverBinding
                     Expression(conditional.Then, replacement => conditional.Then = replacement, result);
                     Expression(conditional.Else, replacement => conditional.Else = replacement, result);
                     return node;
-                case BirForEach loop:
-                    Expression(loop.Src, replacement => loop.Src = replacement);
-                    LoopBody(loop.Var, loop.Elem.OrDefault(), loop.Body);
-                    return node;
-                case BirRepeat repeat:
-                    Expression(repeat.Count, replacement => repeat.Count = replacement);
-                    LoopBody(repeat.Var, new TypeNode.Fqn("kotlin.Int"), repeat.Body);
-                    return node;
-            }
-            void LoopBody(OptionalField<string> variable, TypeNode element, OptionalField<IBirStatement[]> body)
-            {
-                if (!body.HasValue) return;
-                var scope = new Dictionary<string, TypeNode>(locals, StringComparer.Ordinal);
-                if (variable.HasValue) scope[variable.Value] = element;
-                Statements(body.Value, scope);
             }
             if (node is BirCallInstance or BirPropertyGet or BirPropertySet)
                 node = BindSourceCall(node, locals, index, refs, expected);
@@ -153,9 +138,8 @@ static partial class ExistentialReceiverBinding
             // When the base and subclass come from different compilations there need not be a
             // forwarding slot. The selected non-generic class is itself a valid receiver for
             // every instantiation of the Kotlin subclass; never guess a closed generic owner.
-            if (receiver == null || !refs.TryDeclarationIdentity(node.DeclarationIdentityFact.OrDefault(),
-                    out _, out var declaring, out _, out _)) return node;
-            var target = refs.SelectedReferenceMemberOwner(node.DeclarationIdentityFact.OrDefault()) ?? new TypeNode.Fqn(declaring);
+            if (receiver == null || refs.SelectedReferenceMemberOwner(node.DeclarationIdentityFact.OrDefault()) is not { } target)
+                return node;
             if (!refs.TryReferenceTypeShape(target, out var arity, out var shape, out _, out _)
                 || arity != 0 || shape != "class") return node;
             var semantic = (physicalReceiver.DeclarationAssembly == null

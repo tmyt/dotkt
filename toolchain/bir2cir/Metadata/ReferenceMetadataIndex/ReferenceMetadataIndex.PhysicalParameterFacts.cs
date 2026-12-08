@@ -41,9 +41,14 @@ sealed partial class ReferenceMetadataIndex
 
     internal BirTypeParameter[] SelectedOwnerTypeParametersInPhysicalFrame(TypeNode.Fqn owner, bool nativeNames = false,
         bool scopedConstraints = false)
-        => (owner.DeclarationAssembly == null ? PhysicalOwnerForParameterFacts(owner.Name)
-            : PhysicalProofOwner(ResolveSelectedType(owner)))?.GetGenericArguments()
-            .Select(p => scopedConstraints ? SelectedNativeTypeParameter(p) : GenericParamDeclaration(p, nativeNames)).ToArray();
+        => owner.DeclarationAssembly != null ? SelectedPhysicalOwnerTypeParameters(PhysicalTypeForProof(owner), nativeNames, scopedConstraints)
+            : PhysicalOwnerForParameterFacts(owner.Name)?.GetGenericArguments()
+                .Select(p => scopedConstraints ? SelectedNativeTypeParameter(p) : GenericParamDeclaration(p, nativeNames)).ToArray();
+
+    internal BirTypeParameter[] SelectedPhysicalOwnerTypeParameters(System.Type definition, bool nativeNames = false,
+        bool scopedConstraints = false) => definition?.GetGenericArguments()
+            .Select(p => scopedConstraints ? SelectedNativeTypeParameter(p) : GenericParamDeclaration(p, nativeNames,
+                projectConstraint: constraint => ClrDeclarationMatching.RefTypeOf(this, null, constraint, scoped: true))).ToArray();
 
     // The identity selects an exact reference MethodDef token, then the existing
     // twin resolver selects its shipped declaration. Do not reuse the owner's

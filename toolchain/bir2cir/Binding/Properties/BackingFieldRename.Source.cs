@@ -31,7 +31,8 @@ static partial class BackingFieldRename
         {
             if (rawName == null) return;
             var owner = ReferenceMetadataIndex.BareOwnerFqn(rawName);
-            if (baseType is TypeNode.Fqn parent) bases[owner] = ReferenceMetadataIndex.BareOwnerFqn(parent.Name);
+            if (baseType is TypeNode.Fqn { DeclarationAssembly: null } parent)
+                bases[owner] = ReferenceMetadataIndex.BareOwnerFqn(parent.Name);
             var propertyNames = new HashSet<string>(properties.Where(IsReceiverless)
                 .Select(property => property.Name.OrDefault()).Where(name => name != null), StringComparer.Ordinal);
             var declared = new HashSet<string>(fields.Select(field => field.Name.OrDefault())
@@ -72,7 +73,7 @@ static partial class BackingFieldRename
         {
             if (node is IBirExecutablePayload) return;
             string Renamed(TypeNode owner, string name, bool isStatic) =>
-                owner is TypeNode.Fqn fqn && name != null
+                owner is TypeNode.Fqn { DeclarationAssembly: null } fqn && name != null
                     ? Resolve(ReferenceMetadataIndex.BareOwnerFqn(fqn.Name), name,
                         isStatic ? staticRenames : renames, bases) : null;
             switch (node)
@@ -101,9 +102,6 @@ static partial class BackingFieldRename
         }
     }
 
-    // Getter descriptors take precedence, including an empty vector; only
-    // absence/null permits the setter's final value slot to prove ownership.
     static bool IsReceiverless(BirPropertyDeclaration property) =>
-        property.GetSig.HasValue ? property.GetSig.Value.Length == 0
-        : property.SetSig.HasValue && property.SetSig.Value.Length == 1;
+        property.IndexParameters.OrDefault() is { Length: 0 };
 }

@@ -29,8 +29,8 @@ static partial class CapturedGenericInvocation
             .Where(t => t is TypeNode.Tv v && lost.Contains(v)).Distinct();
 
     static FixedApplication BindFixedWitnesses(BirTypeParameter[] frame, TypeNode[] signature, TypeNode[] ownerArgs, TypeNode[] actual, BirMethodWitness[] explicitProofs,
-        int[] candidates, CallableWitnessScope owner, CallableWitnessScope method, Func<TypeNode.Fqn,bool> isInterface,
-        Dictionary<int, TypeNode> locations = null)
+        int[] candidates, CallableWitnessScope owner, CallableWitnessScope method, ReferenceMetadataIndex refs,
+        Dictionary<int, TypeNode> locations = null, IReadOnlyDictionary<string, ContainerBinding> locals = null)
     {
         var arguments = explicitProofs.Length != 0 || locations != null ? actual.ToArray() : actual;
         foreach (var proof in explicitProofs) arguments[proof.Argument.Value] = proof.Primary.Value;
@@ -42,8 +42,10 @@ static partial class CapturedGenericInvocation
             }
         // Reopen a lexical argument only for its own interface obligation
         // or a dependency on a recovered argument (Y : X).
+        bool IsInterface(TypeNode.Fqn bound) => LocalDeclaration(bound, locals) is { } declaration
+            ? declaration.Type.Kind.OrDefault() == "interface" : refs.IsInterfaceType(bound);
         var lost = explicitProofs.Select(p => p.Argument.Value).Concat(candidates.Where(i =>
-            frame[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(isInterface))).ToHashSet();
+            frame[i].Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(IsInterface))).ToHashSet();
         var dependent = new List<(int Slot, TypeNode Bound)>();
         foreach (var i in candidates)
         {
@@ -133,7 +135,7 @@ static partial class CapturedGenericInvocation
         var candidates = LexicalCandidates(arguments, ownerScope, methodScope);
         if ((candidates.Length == 0 && fixedAddresses == null) || !TrySelectedMethod(site, refs, out var selected)) return call;
         var methodFrame = AddressTarget.ReadFrame(selected.GetGenericArguments());
-        var application = BindFixedWitnesses(methodFrame, member.ParameterTypes.Value, owner.Args ?? [], arguments, [], candidates, ownerScope, methodScope, t => refs.IsInterfaceType(t), fixedAddresses);
+        var application = BindFixedWitnesses(methodFrame, member.ParameterTypes.Value, owner.Args ?? [], arguments, [], candidates, ownerScope, methodScope, refs, fixedAddresses);
         if (application.Facets.Length == 0 && fixedAddresses == null) return call;
         var target = AddressTarget.FromReference(selected, member, refs, methodFrame);
         bool typed = (receiver != null && target.ValueOwner) || target.TypedParameters.Contains(true) || target.TypedResult;
@@ -183,7 +185,7 @@ static partial class CapturedGenericInvocation
             new TypeNode.Array(runtimeType), new TypeNode.Fqn("kotlin.IntArray"),
             new TypeNode.Array(runtimeType), new TypeNode.Array(any), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
             new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")) };
-        if (!refs.TryResolveStaticMemberSignature(RuntimeOwner, name, 0, true, lookup, null, out _, out var helper, out var declaring))
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner), name, 0, true, lookup, out var helper, out var declaring))
             throw new InvalidOperationException($"Projected invocation has no runtime binding for '{name}'");
         var target = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, helper, "method", declaring, null));
         var invoke = new BirNativeStatic {

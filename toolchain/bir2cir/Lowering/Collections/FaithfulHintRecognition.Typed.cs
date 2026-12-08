@@ -62,30 +62,19 @@ static partial class FaithfulHintRecognition
 
     static BirCallStatic TextResult(BirCallStatic call) => call with { Ret = new TypeNode.Fqn("kotlin.String") };
 
-    static string ReinterpretElement(string method, TypeNode receiver, IReadOnlySet<string> localTopLevelFns)
-    {
-        var (source, element) = method switch {
-            "toByteArray" => ("kotlin.UByteArray", "kotlin.Byte"),
-            "toUByteArray" => ("kotlin.ByteArray", "kotlin.UByte"),
-            _ => ((string)null, null),
-        };
-        return source != null && !localTopLevelFns.Contains(method) && receiver is TypeNode.Fqn owner && owner.Name == source
-            ? element : null;
-    }
-
     static string CompareHelper(string method, TypeNode owner) => method == "compareTo" && owner is TypeNode.Fqn named
         ? ReferenceMetadataIndex.BareOwnerFqn(named.Name) switch {
             "kotlin.Double" => "clrDoubleCompare", "kotlin.Float" => "clrFloatCompare", _ => null,
         } : null;
 
-    internal static BirGraphValue Apply(BirGraphValue root, IReadOnlySet<string> localTopLevelFns,
+    internal static BirGraphValue Apply(BirGraphValue root,
         NumericTextOperands numericText = null, Func<BirCallStatic, bool> selectsConsolePrint = null)
         => SourceGraphRewrite.Rewrite(root, (node, scope) => node switch {
             BirObjectMethod value => Transform(value, scope, numericText),
             BirCallInstance value when AnySlotRebind.IsVirtualToString(value)
                 && value.Recv.HasValue && value.Args.OrEmpty().Length == 0 =>
                 Transform(new BirObjectMethod { Method = "ToString", Recv = value.Recv, Sty = value.Sty }, scope, numericText),
-            BirCallStatic value => Transform(value, scope, localTopLevelFns, selectsConsolePrint),
+            BirCallStatic value => Transform(value, scope, selectsConsolePrint),
             BirConcat value => Transform(value, scope),
             BirCallInstance value when CompareHelper(value.Method.OrDefault(), value.OwnerType.OrDefault()) is { } method
                 && value.Recv.HasValue && value.Args.HasValue && value.Args.Value.Length == 1 =>
@@ -103,11 +92,8 @@ static partial class FaithfulHintRecognition
     }
 
     static BirGraphValue Transform(BirCallStatic call, IReadOnlyDictionary<string, TypeNode> scope,
-        IReadOnlySet<string> localTopLevelFns, Func<BirCallStatic, bool> selectsConsolePrint)
+        Func<BirCallStatic, bool> selectsConsolePrint)
     {
-        if (call.Owner.OrDefault() == null && call.OwnerType.OrDefault() == null && call.Args.HasValue && call.Args.Value.Length == 1
-            && ReinterpretElement(call.Method.OrDefault(), BirGraphStaticType.Surface(call.Args.Value[0], scope), localTopLevelFns) is { } element)
-            return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(element)), E = OptionalField<IBirExpression>.Of(call.Args.Value[0]) };
         if (selectsConsolePrint?.Invoke(call) != true || !call.Args.HasValue) return call;
         for (var index = 0; index < call.Args.Value.Length; index++)
         {

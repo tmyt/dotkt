@@ -40,9 +40,29 @@ dotnet run --project "$ROOT/tests/special/dll2klib-e2e/signature-identity/Probe.
 	-- "$OUT/tools/dll2klib.dll" "$OUT/conversion-shapes"
 dotnet build "$ROOT/tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj" \
 	-c Release -o "$OUT/tools/metadata-inspector" -v:q --nologo
+dotnet build "$ROOT/tests/special/dll2klib-e2e/enumeration-namesakes/external/ExternalProtocols.csproj" \
+	-c Release -o "$OUT/enumeration-namesakes" -v:q --nologo
+printf '%s\n' "$OUT/enumeration-namesakes/EnumerationNamesakes.dll" "$OUT/enumeration-namesakes/ExternalProtocols.dll" \
+	"$DOTNET_REFPACK_DIR/System.Runtime.dll" \
+	> "$OUT/enumeration-namesakes/references.rsp"
+dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/enumeration-namesakes/klib" @"$OUT/enumeration-namesakes/references.rsp"
+namesake_klib="$OUT/enumeration-namesakes/klib/EnumerationNamesakes.klib"
+external_klib="$OUT/enumeration-namesakes/klib/ExternalProtocols.klib"
+metadata_inspector="$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll"
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" System.Collections.Generic.IEnumerable Read
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" Probe.FakeEnumeratorSource GetEnumerator
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" Probe.StructuralSource GetEnumerator,iterator
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" Probe.NonBooleanSource GetEnumerator
+dotnet "$metadata_inspector" --klib-class-functions "$namesake_klib" Probe.ClosedSource iterator
+dotnet "$metadata_inspector" --klib-class-functions "$external_klib" Probe.ForeignEnumerable Read
+dotnet "$metadata_inspector" --klib-class-functions "$external_klib" Probe.ForeignLegacyEnumerable ReadLegacy
+dotnet "$metadata_inspector" --klib-class-functions "$external_klib" Probe.ForeignEnumeratorSource GetEnumerator
+dotnet "$metadata_inspector" --klib-class-functions "$external_klib" Probe.CoreEnumerable GetEnumerator,GetEnumerator,iterator
 dotnet build "$ROOT/tests/special/dll2klib-e2e/pointer-inspector/PointerInspector.csproj" \
 	-c Release -o "$OUT/tools/pointer-inspector" -v:q --nologo
 dotnet build "$ROOT/tests/special/dll2klib-e2e/reference/Probe.csproj" -c Release -v:q --nologo
+dotnet build "$ROOT/tests/special/dll2klib-e2e/structural-enumeration/StructuralEnumeration.csproj" \
+	-c Release -o "$OUT/structural-enumeration" -v:q --nologo
 dotnet build "$ROOT/tests/special/dll2klib-e2e/transitive-reference/TransitiveReferenceGenerator.csproj" \
 	-c Release -o "$OUT/tools/transitive-reference" -v:q --nologo
 dotnet build "$ROOT/tests/special/csharp14-static-extensions/malformed/StaticExtensionMalformedGenerator.csproj" \
@@ -54,6 +74,7 @@ dotnet build "$ROOT/tests/special/dll2klib-e2e/forwarder/facade-v2/ForwarderFaca
 
 PROBE_REF="$ROOT/tests/special/dll2klib-e2e/reference/obj/Release/net10.0/ref/Probe.dll"
 PROBE_IMPL="$ROOT/tests/special/dll2klib-e2e/reference/bin/Release/net10.0/Probe.dll"
+STRUCTURAL_REF="$OUT/structural-enumeration/StructuralEnumeration.dll"
 CONTRACTS_REF="$ROOT/tests/special/dll2klib-e2e/reference/obj/Release/net10.0/ref/Probe.Contracts.dll"
 CONTRACTS_IMPL="$ROOT/tests/special/dll2klib-e2e/reference/bin/Release/net10.0/Probe.Contracts.dll"
 PROBE_KLIB="$OUT/klib/Probe.klib"
@@ -217,7 +238,8 @@ printf '%s\n%s\n' "$PROBE_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
 if catalog_remove="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp" 2>&1)"; then
 	die "dll2klib accepted Probe without its referenced Probe.Contracts assembly"
 fi
-grep -q "public-type catalog cannot resolve 'Probe.Contracts.IExternalDefaultSlot'" <<<"$catalog_remove" \
+# Either of these real supertype edges can be discovered first.
+grep -Eq "public-type catalog cannot resolve 'Probe\.Contracts\.(IExternalDefaultSlot|IIndependentFace)' from assembly 'Probe\.Contracts'" <<<"$catalog_remove" \
 	|| die "incomplete reference-catalog rejection did not identify the unresolved public supertype"
 printf '%s\n%s\n%s\n' "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
 catalog_restore="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
@@ -309,6 +331,7 @@ PY
 # are nominal SAM declarations, not structural function types supplied by stdlib.
 # Keep the small projection sets above for their targeted incremental-cache checks.
 printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" "$PROPERTY_SLOTS" \
+	"$STRUCTURAL_REF" \
 	> "$OUT/consumer-references.rsp"
 dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 0 @"$OUT/consumer-references.rsp"
 consumer_classpath="$FE_KLIB"
@@ -316,12 +339,10 @@ for consumer_klib in "$OUT/consumer-klib"/*.klib; do
 	consumer_classpath+="$KLIB_CP_SEP$consumer_klib"
 done
 
-# The only classpath metadata for Probe.Widget is the packed KLIB.
-"$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
-	-no-stdlib \
+"$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
+	"$ROOT/tests/special/dll2klib-e2e/invalid-open-structural-iterator.kt" \
+	"$ROOT/tests/special/dll2klib-e2e/invalid-abstract-super-iterator.kt" -no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/bir"
-grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
-	|| die "frontend did not preserve the projected ClrPointer<T> vocabulary in BIR"
 
 # KLIB upper bounds own Kotlin-nominal rows. CLR class/struct/new() flags and the implicit ValueType/Enum rows have
 # no faithful Kotlin nominal encoding, so kotc accepts these source shapes and bir2cir must reject the invalid physical
@@ -344,7 +365,20 @@ expect_constraint_failure() {
 		|| die "invalid $name generic constraint diagnostic did not state $requirement"
 }
 
-compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$PROBE_REF" "$CONTRACTS_REF")"
+compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
+
+expect_structural_failure() {
+	local invalid="$1" diagnostic="$2" structural_invalid="$OUT/$1.log"
+	if dotnet "$BIR2CIR_DLL" "$OUT/$invalid-cir" --compile-refs "$compile_refs" \
+		"$OUT/bir/$invalid.bir.json" >"$structural_invalid" 2>&1; then
+		die "$invalid unexpectedly reached CIR"
+	fi
+	grep -Fq "$diagnostic" "$structural_invalid" \
+		|| die "$invalid lacked its representation diagnostic"
+}
+expect_structural_failure invalid-structural-iterator 'yields a value that cannot be boxed by a Kotlin Iterator'
+expect_structural_failure invalid-open-structural-iterator 'yields a value that cannot be boxed by a Kotlin Iterator'
+expect_structural_failure invalid-abstract-super-iterator 'has no concrete selected CLR factory'
 
 pointer_fixture_bir="$OUT/invalid-pointer-bir"
 mkdir -p "$pointer_fixture_bir"
@@ -453,7 +487,7 @@ dotnet "$ILEMIT_DLL" "$OUT/default-il" DefaultInterfaceConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-	"$OUT/default-cir/default-interface-consumer.cir.json"
+	"$OUT/default-cir/"*.cir.json
 write_runtimeconfig "$OUT/default-il" DefaultInterfaceConsumer
 cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/default-il/"
 default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
@@ -465,8 +499,8 @@ default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
 	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/explicit-slot-il" ExplicitSlotProbe \
-	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$PROPERTY_SLOTS")" \
-	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS")" \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$PROPERTY_SLOTS" "$STRUCTURAL_REF")" \
+	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS" "$STRUCTURAL_REF")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
 	--reference-assembly "$OUT/explicit-slot-ref/ExplicitSlotProbe.dll" \
 	"$OUT/explicit-slot-cir/"*.cir.json
@@ -478,43 +512,64 @@ for view in explicit-slot-il explicit-slot-ref; do
 		"$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib"
 done
 write_runtimeconfig "$OUT/explicit-slot-il" ExplicitSlotProbe
-jq -e 'any(.types[]; (.name | endswith(".DerivedProperty")) and any(.properties[]?; .name == "Value" and .get == "Value"))' \
+jq -e 'any(.types[]; . as $owner | (.name | endswith(".DerivedProperty")) and any(.properties[]?;
+    .getSlot as $slot | .name == "Value" and $slot != null and any($owner.methods[]?; .localMethodDefinitionSlot == $slot and .name == "Value")))' \
     "$OUT/explicit-slot-cir/explicit-slot-probe.cir.json" >/dev/null || die "override lost its selected native accessor name"
-cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS" "$OUT/explicit-slot-il/"
+cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS" "$STRUCTURAL_REF" "$OUT/explicit-slot-il/"
 explicit_slot_actual="$(dotnet "$OUT/explicit-slot-il/ExplicitSlotProbe.dll")"
 [[ "$explicit_slot_actual" == "463" ]] \
 	|| die "explicit interface slot program returned '$explicit_slot_actual', expected '463'"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
+
+# Only the packed KLIB exposes the inline declaration to the consumer.
+explicit_ref="$OUT/explicit-slot-ref/ExplicitSlotProbe.dll"
+explicit_impl="$OUT/explicit-slot-il/ExplicitSlotProbe.dll"
+"$KOTC" "$ROOT/tests/special/dll2klib-e2e/consumer.kt" "$ROOT/tests/special/dll2klib-e2e/ClosedKotlinSlots.kt" \
+	-no-stdlib -classpath "$consumer_classpath$KLIB_CP_SEP$OUT/consumer-klib/ExplicitSlotProbe.klib" -d "$OUT/bir"
+jq -e 'any(.. | objects; .k? == "callInline" and .callee.name? == "explicitslotprobe.firstStructuralValue")' \
+	"$OUT/bir/consumer.bir.json" >/dev/null || die "structural iterator was not imported through the inline path"
+grep -q '"name":"kotlin.clr.ClrPointer"' "$OUT/bir/consumer.bir.json" \
+	|| die "frontend did not preserve the projected ClrPointer<T> vocabulary in BIR"
 
 # Return modifiers can distinguish two conversions with identical Kotlin
 # source/target types. Both explicit names must bind the actual selected return.
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/conversion-shapes.kt" -no-stdlib \
 	-classpath "$FE_KLIB$KLIB_CP_SEP$OUT/conversion-shapes/ConversionShapes.klib" -d "$OUT/conversion-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/conversion-cir" \
-	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
 	"$OUT/conversion-bir/conversion-shapes.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/conversion-il" ConversionShapesConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll")" \
-	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/conversion-cir/conversion-shapes.cir.json"
+	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$OUT/conversion-cir/"*.cir.json
 write_runtimeconfig "$OUT/conversion-il" ConversionShapesConsumer
 cp "$STDLIB_RT_DLL" "$OUT/conversion-shapes/ConversionShapes.dll" "$OUT/conversion-il/"
 [[ "$(dotnet "$OUT/conversion-il/ConversionShapesConsumer.dll")" == "CONVERSION_TARGET_SHAPES_OK" ]] \
 	|| die "return-only conversion selection changed"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/conversion-il/ConversionShapesConsumer.dll" "$OUT/conversion-il/ConversionShapes.dll"
 
-dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$compile_refs" \
+dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$(refset_join "$compile_refs" "$explicit_ref" "$PROPERTY_SLOTS")" \
 	"$OUT/bir/consumer.bir.json" "$OUT/bir/ClosedKotlinSlots.bir.json"
+jq -e 'all(.. | objects; (.method? // .name?) != "firstStructuralValue")' "$OUT/cir/consumer.cir.json" >/dev/null \
+	|| die "the consumer retained a call to the producer instead of splicing its structural iterator"
+jq -e 'any(.. | objects | select(.name? == "checkProgressionIdentity" and has("body"));
+    ([.. | objects | select(.k? == "for" and .step? == -1)] | length) == 1 and
+    ([.. | objects | select(.method? == "downTo" and .memberRef.assembly? == "ExplicitSlotProbe")] | length) == 1)' \
+    "$OUT/cir/consumer.cir.json" >/dev/null || die "the progression counter lost its selected stdlib/foreign boundary"
+jq -e 'any(.. | objects | select(.name? == "checkRangeMembershipIdentity" and has("body"));
+    ([.. | objects | select(.method? == "until") | .memberRef.assembly] == ["ExplicitSlotProbe"]) and
+    ([.. | objects | select(.method? == "contains")] | length) == 1 and
+    any(.. | objects; .k? == "binOp" and .op? == "<"))' \
+    "$OUT/cir/consumer.cir.json" >/dev/null || die "range membership replaced the foreign factory or lost the stdlib expansion"
 grep -q '"t": "ptr"' "$OUT/cir/consumer.cir.json" \
 	|| die "bir2cir did not lower ClrPointer<T> to an exact unmanaged-pointer CIR type"
 dotnet "$ILEMIT_DLL" "$OUT/il" Consumer \
-	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF")" \
-	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL")" \
+	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF" "$explicit_ref" "$PROPERTY_SLOTS")" \
+	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$STRUCTURAL_REF" "$explicit_impl" "$PROPERTY_SLOTS")" \
 	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-	"$OUT/cir/000-dotkt-roundtrip-attrs.cir.json" \
-	"$OUT/cir/consumer.cir.json" "$OUT/cir/ClosedKotlinSlots.cir.json"
+	"$OUT/cir/"*.cir.json
 write_runtimeconfig "$OUT/il" Consumer
-cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/il/"
+cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$STRUCTURAL_REF" "$explicit_impl" "$PROPERTY_SLOTS" "$OUT/il/"
 
 actual="$(dotnet "$OUT/il/Consumer.dll")"
 [[ "$actual" == "524" ]] || die "generated program returned '$actual', expected '524'"

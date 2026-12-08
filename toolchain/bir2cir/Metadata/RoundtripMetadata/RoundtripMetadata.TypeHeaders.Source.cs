@@ -91,6 +91,12 @@ static partial class RoundtripMetadata
     static BirAttribute TypeMetadataAttribute(TypeMetadata facts) =>
         PlacementCarrier(TypeMetadataCodec.AttributeName, TypeMetadataCodec.Encode(facts));
 
+    internal static bool PublishesDefinitionIdentity(IBirTypeDeclaration type) => type.Attrs.OrEmpty()
+        .Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: AKDeclarationIdentity });
+
+    internal static void PublishTypeDefinitionIdentity(IBirTypeDeclaration type, string sourceDeclaration, string role)
+        => AppendHeader(type, IdentityAttribute(new(DeclarationIdentityBinding.PhysicalOnlyId(sourceDeclaration, role), PhysicalOnly: true)));
+
     static void FinalizeTypeMetadata(IBirTypeDeclaration type, bool runtimeMode)
     {
         if (type.RoundtripTypeFacts is not { } value) return;
@@ -106,6 +112,8 @@ static partial class RoundtripMetadata
 
     static BirAttribute HeaderMarker(string name, string argumentType = null, int value = 0) => new() {
         Attr = new TypeNode.Fqn(name),
+        LocalCtorIndex = CompilerCarrierCatalog.Find(name) != null
+            ? OptionalField<int>.Of(CompilerCarrierConstructorIndex) : default,
         ArgTypes = argumentType == null ? Array.Empty<TypeNode>() : new TypeNode[] { new TypeNode.Fqn(argumentType) },
         Args = argumentType == null ? Array.Empty<IBirAttributeValue>() : new IBirAttributeValue[] {
             new BirAttributeLiteral { Type = new TypeNode.Fqn(argumentType), Value = new BirLiteral.IntegerLiteral(value) },
@@ -203,10 +211,13 @@ static partial class RoundtripMetadata
         // Runtime reflection needs only these four selected member names. Do not
         // introduce a runtime dependency on the compiler's BIR codec or inflater.
         var text = new TypeNode.Fqn("System.String");
+        var values = EnumIntrinsicLowering.RichEnumMethod(type, fact.Values.Value);
+        var parse = EnumIntrinsicLowering.RichEnumMethod(type, fact.ValueOf.Value);
         AppendHeader(type, new BirAttribute {
             Attr = new TypeNode.Fqn(AKEnumRuntimeApi),
+            LocalCtorIndex = CompilerCarrierConstructorIndex,
             ArgTypes = new TypeNode[] { text, text, text, text },
-            Args = new[] { fact.Name, fact.Ordinal, fact.Values, fact.ValueOf }.Select(s =>
+            Args = new[] { fact.Name, fact.Ordinal, values.Name, parse.Name }.Select(s =>
                 (IBirAttributeValue)new BirAttributeLiteral { Type = text, Value = new BirLiteral.TextLiteral(s.Value) }).ToArray(),
         });
     }
@@ -243,7 +254,7 @@ static partial class RoundtripMetadata
         if (type.Attrs.HasValue)
         {
             var kept = type.Attrs.Value.Where(attribute => (attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name is not string name
-                || !IsRuntimeStrippable(name)).ToArray();
+                || name == AKDeclarationIdentity || !IsRuntimeStrippable(name)).ToArray();
             type.Attrs = kept.Length == 0 ? default : OptionalField<BirAttribute[]>.Of(kept);
         }
         type.CompanionCarrier = default;

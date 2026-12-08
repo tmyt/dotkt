@@ -43,19 +43,23 @@ static partial class ClrMemberResolution
         Func<BirCallStatic, TypeNode[]> readSourceSignature) => node switch {
         BirCallStatic call => new(call.Tag, call.Owner.OrDefault() ?? call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(),
             call.Method.OrDefault(), call.Sig.OrDefault(), call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
-            call.MemberRef.HasValue && call.DotktDeclarationIdentityBound.OrDefault(), readSourceSignature(call),
+            call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
+                || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue), readSourceSignature(call),
             call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), false, call.NativeMethodKey.OrDefault()),
         BirCallInstance call => new(call.Tag, call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(), call.MemberRef.HasValue && call.DotktDeclarationIdentityBound.OrDefault(),
+            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(), call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault()
+                || !call.DeclarationId.HasValue && !call.NativeMethodKey.HasValue),
             null, call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), call.Super.OrDefault(), call.NativeMethodKey.OrDefault()),
         BirConstrainedCall call when call.DeclarationId.HasValue => new(call.Tag, call.Iface.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
             call.TypeArgs.OrEmpty().Length, call.DeclarationId.Value, call.MemberRef.HasValue && call.DotktDeclarationIdentityBound.OrDefault(),
             null, call.PropertyName.OrDefault(), call.PropertyAccessor.OrDefault(), call.Prop.OrDefault(), call.Super.OrDefault()),
         BirNewDelegate call => new(call.Tag, call.CalleeOwner.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(), call.MemberRef.HasValue && call.DotktDeclarationIdentityBound.OrDefault(),
+            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
+            call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault() || !call.DeclarationId.HasValue),
             null, null, null, null, false),
         BirNewBoundDelegate call => new(call.Tag, call.CalleeOwner.OrDefault() ?? call.OwnerType.OrDefault(), call.Method.OrDefault(), call.Sig.OrDefault(),
-            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(), call.MemberRef.HasValue && call.DotktDeclarationIdentityBound.OrDefault(),
+            call.TypeArgs.OrEmpty().Length, call.DeclarationId.OrDefault(),
+            call.MemberRef.HasValue && (call.DotktDeclarationIdentityBound.OrDefault() || !call.DeclarationId.HasValue),
             null, null, null, null, false),
         _ => null,
     };
@@ -137,8 +141,7 @@ static partial class ClrMemberResolution
                 call.Sig = signature; call.MemberRef = reference; call._resolvedMethodTypeParams = parameters;
                 call.ArgTypes = default;
                 if (plan.IdentityBound) call.DotktDeclarationIdentityBound = true;
-                if (plan.StampReturn) call.ResolvedMemberReturn = plan.Declaration.ReturnType == typeof(void)
-                    ? new TypeNode.Fqn("void") : ClrDeclarationMatching.MemberSigOf(bindingReferences, plan.Declaration.ReturnType);
+                if (plan.StampReturn) call.ResolvedMemberReturn = SignatureValueTypes.Of(plan.Reference.ReturnType);
                 StampSourceReferencedDelegateTargets(bindingLocalTypes, bindingReferences, call.Args.OrDefault(), call.TypeArgs.OrEmpty(), plan);
                 break;
             case BirNewDelegate call:

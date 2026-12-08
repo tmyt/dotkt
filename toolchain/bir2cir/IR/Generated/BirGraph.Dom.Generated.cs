@@ -294,6 +294,7 @@ internal static class BirGraphDom
                 case "typeAliases": break;
                 case "sourceCallables": break;
                 case "declarationAnnotations": break;
+                case "declarationAssembly": break;
                 case "roundtripMetadataPending": break;
                 case "assemblyAttrs": break;
                 case "attrs": break;
@@ -312,6 +313,7 @@ internal static class BirGraphDom
             TypeAliases = fields.ContainsKey("typeAliases") ? throw new FormatException() : default,
             SourceCallables = fields.ContainsKey("sourceCallables") ? throw new FormatException() : default,
             DeclarationAnnotations = fields.ContainsKey("declarationAnnotations") ? throw new FormatException() : default,
+            DeclarationAssembly = Field<string>(fields, "declarationAssembly", value => value!.GetValue<string>()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             AssemblyAttrs = Field<BirAttribute[]>(fields, "assemblyAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
@@ -926,6 +928,7 @@ internal static class BirGraphDom
                 case "pairedMember": break;
                 case "readonlyOperands": break;
                 case "conversionTarget": break;
+                case "iteratorProtocol": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirExternalMemberBinding at {source.GetPath()}");
             }
         return new BirExternalMemberBinding
@@ -935,6 +938,7 @@ internal static class BirGraphDom
             PairedMember = Field<string>(fields, "pairedMember", value => value!.GetValue<string>()),
             ReadonlyOperands = Field<int>(fields, "readonlyOperands", value => value!.GetValue<int>()),
             ConversionTarget = Field<bool>(fields, "conversionTarget", value => value!.GetValue<bool>()),
+            IteratorProtocol = Field<string>(fields, "iteratorProtocol", value => value!.GetValue<string>()),
         };
     }
 
@@ -1786,10 +1790,12 @@ internal static class BirGraphDom
                 case "argTypes": break;
                 case "args": break;
                 case "namedArgs": break;
+                case "constructorDeclarationId": break;
                 case "constructorNativeKey": break;
                 case "attrExternal": break;
                 case "attrAssembly": break;
                 case "memberRef": break;
+                case "localCtorIndex": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirAttribute at {source.GetPath()}");
             }
         return new BirAttribute
@@ -1799,10 +1805,12 @@ internal static class BirGraphDom
             ArgTypes = Field<TypeNode[]>(fields, "argTypes", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             Args = Field<IBirAttributeValue[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeValue(item0!)).ToArray()),
             NamedArgs = Field<BirAttributeNamedArgument[]>(fields, "namedArgs", value => ((JsonArray)value!).Select(item0 => ReadBirAttributeNamedArgument(item0!)).ToArray()),
+            ConstructorDeclarationId = Field<string>(fields, "constructorDeclarationId", value => value!.GetValue<string>()),
             ConstructorNativeKey = Field<string>(fields, "constructorNativeKey", value => value!.GetValue<string>()),
             AttrExternal = Field<bool>(fields, "attrExternal", value => value!.GetValue<bool>()),
             AttrAssembly = Field<string>(fields, "attrAssembly", value => value!.GetValue<string>()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            LocalCtorIndex = Field<int>(fields, "localCtorIndex", value => value!.GetValue<int>()),
         };
     }
 
@@ -2226,6 +2234,7 @@ internal static class BirGraphDom
                 case "name": break;
                 case "type": break;
                 case "static": break;
+                case "declarationId": break;
                 case "init": break;
                 case "vis": break;
                 case "readOnly": break;
@@ -2271,6 +2280,7 @@ internal static class BirGraphDom
             Name = Field<string>(fields, "name", value => value!.GetValue<string>()),
             Type = Field<TypeNode>(fields, "type", value => TypeNode.Read(value) ?? throw new FormatException()),
             Static = Field<bool>(fields, "static", value => value!.GetValue<bool>()),
+            DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             Init = Field<IBirExpression>(fields, "init", value => ReadBirExpression(value!)),
             Vis = Field<string>(fields, "vis", value => value!.GetValue<string>()),
             ReadOnly = Field<bool>(fields, "readOnly", value => value!.GetValue<bool>()),
@@ -2351,18 +2361,13 @@ internal static class BirGraphDom
                 case "overrides": break;
                 case "attrs": break;
                 case "suspendFnTypePre": break;
+                case "indexParameters": break;
                 case "roundtripMetadataPending": break;
                 case "roundtripSlot": break;
                 case "kotlinType": break;
                 case "nullableGeneric": break;
-                case "get": break;
-                case "getSig": break;
-                case "getRet": break;
-                case "getMethodArity": break;
-                case "set": break;
-                case "setSig": break;
-                case "setRet": break;
-                case "setMethodArity": break;
+                case "getSlot": break;
+                case "setSlot": break;
                 case "nullableFlags": break;
                 case "suspendFnType": break;
                 case "mods": break;
@@ -2381,18 +2386,13 @@ internal static class BirGraphDom
             Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
+            IndexParameters = Field<TypeNode[]>(fields, "indexParameters", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
-            Get = Field<string>(fields, "get", value => value!.GetValue<string>()),
-            GetSig = Field<TypeNode[]>(fields, "getSig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            GetRet = Field<TypeNode>(fields, "getRet", value => TypeNode.Read(value) ?? throw new FormatException()),
-            GetMethodArity = Field<int>(fields, "getMethodArity", value => value!.GetValue<int>()),
-            Set = Field<string>(fields, "set", value => value!.GetValue<string>()),
-            SetSig = Field<TypeNode[]>(fields, "setSig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            SetRet = Field<TypeNode>(fields, "setRet", value => TypeNode.Read(value) ?? throw new FormatException()),
-            SetMethodArity = Field<int>(fields, "setMethodArity", value => value!.GetValue<int>()),
+            GetSlot = Field<int>(fields, "getSlot", value => value!.GetValue<int>()),
+            SetSlot = Field<int>(fields, "setSlot", value => value!.GetValue<int>()),
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
@@ -2441,9 +2441,6 @@ internal static class BirGraphDom
                 case "clrEvents": break;
                 case "underlying": break;
                 case "entries": break;
-                case "params": break;
-                case "ret": break;
-                case "retAttrs": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirInterfaceDefinition at {source.GetPath()}");
             }
         return new BirInterfaceDefinition
@@ -2481,9 +2478,6 @@ internal static class BirGraphDom
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
-            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
-            Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            RetAttrs = Field<BirAttribute[]>(fields, "retAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
         };
     }
 
@@ -2584,9 +2578,6 @@ internal static class BirGraphDom
                 case "mods": break;
                 case "clrEvents": break;
                 case "underlying": break;
-                case "params": break;
-                case "ret": break;
-                case "retAttrs": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirEnumDefinition at {source.GetPath()}");
             }
         return new BirEnumDefinition
@@ -2621,9 +2612,6 @@ internal static class BirGraphDom
             Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),
             ClrEvents = Field<BirClrEventBacking[]>(fields, "clrEvents", value => ((JsonArray)value!).Select(item0 => ReadBirClrEventBacking(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
-            Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            RetAttrs = Field<BirAttribute[]>(fields, "retAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
         };
     }
 
@@ -2678,9 +2666,6 @@ internal static class BirGraphDom
                 case "capturedTypeParams": break;
                 case "underlying": break;
                 case "entries": break;
-                case "params": break;
-                case "ret": break;
-                case "retAttrs": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirClassDefinition at {source.GetPath()}");
             }
         return new BirClassDefinition
@@ -2730,9 +2715,6 @@ internal static class BirGraphDom
             CapturedTypeParams = Field<BirTypeParameter[]>(fields, "capturedTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             Underlying = Field<TypeNode>(fields, "underlying", value => TypeNode.Read(value) ?? throw new FormatException()),
             Entries = Field<BirEnumEntryDeclaration[]>(fields, "entries", value => ((JsonArray)value!).Select(item0 => ReadBirEnumEntryDeclaration(item0!)).ToArray()),
-            Params = Field<BirParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirParameter(item0!)).ToArray()),
-            Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
-            RetAttrs = Field<BirAttribute[]>(fields, "retAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
         };
     }
 
@@ -2914,6 +2896,9 @@ internal static class BirGraphDom
                 case "policyField": break;
                 case "eventRaiseDeclarationId": break;
                 case "delegateType": break;
+                case "addSlot": break;
+                case "removeSlot": break;
+                case "raiseSlot": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirClrEventBacking at {source.GetPath()}");
             }
         return new BirClrEventBacking
@@ -2928,6 +2913,9 @@ internal static class BirGraphDom
             PolicyField = Field<string>(fields, "policyField", value => value!.GetValue<string>()),
             EventRaiseDeclarationId = Field<string>(fields, "eventRaiseDeclarationId", value => value!.GetValue<string>()),
             DelegateType = Field<TypeNode>(fields, "delegateType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            AddSlot = Field<int>(fields, "addSlot", value => value!.GetValue<int>()),
+            RemoveSlot = Field<int>(fields, "removeSlot", value => value!.GetValue<int>()),
+            RaiseSlot = Field<int>(fields, "raiseSlot", value => value!.GetValue<int>()),
         };
     }
 
@@ -5557,44 +5545,6 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirForEach ReadBirForEach(JsonNode source)
-    {
-        var fields = source.AsObject();
-        foreach (var field in fields)
-            switch (field.Key)
-            {
-                case "k": if (field.Value?.GetValue<string>() != "forEachInline") throw new FormatException(); break;
-                case "elem": break;
-                case "src": break;
-                case "var": break;
-                case "body": break;
-                case "loopId": break;
-                case "enumerableGetRef": break;
-                case "enumerableGetErasedRef": break;
-                case "currentRef": break;
-                case "currentErasedRef": break;
-                case "moveNextRef": break;
-                case "label": break;
-                case "erasedEnumeration": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirForEach at {source.GetPath()}");
-            }
-        return new BirForEach
-        {
-            Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Src = Field<IBirExpression>(fields, "src", value => ReadBirExpression(value!)),
-            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
-            EnumerableGetRef = Field<BirMemberReference>(fields, "enumerableGetRef", value => ReadBirMemberReference(value!)),
-            EnumerableGetErasedRef = Field<BirMemberReference>(fields, "enumerableGetErasedRef", value => ReadBirMemberReference(value!)),
-            CurrentRef = Field<BirMemberReference>(fields, "currentRef", value => ReadBirMemberReference(value!)),
-            CurrentErasedRef = Field<BirMemberReference>(fields, "currentErasedRef", value => ReadBirMemberReference(value!)),
-            MoveNextRef = Field<BirMemberReference>(fields, "moveNextRef", value => ReadBirMemberReference(value!)),
-            Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
-            ErasedEnumeration = Field<bool>(fields, "erasedEnumeration", value => value!.GetValue<bool>()),
-        };
-    }
-
     internal static BirBoundClrDelegate ReadBirBoundClrDelegate(JsonNode source)
     {
         var fields = source.AsObject();
@@ -5691,28 +5641,6 @@ internal static class BirGraphDom
         };
     }
 
-    internal static BirRepeat ReadBirRepeat(JsonNode source)
-    {
-        var fields = source.AsObject();
-        foreach (var field in fields)
-            switch (field.Key)
-            {
-                case "k": if (field.Value?.GetValue<string>() != "repeatInline") throw new FormatException(); break;
-                case "var": break;
-                case "count": break;
-                case "body": break;
-                case "loopId": break;
-                default: throw new FormatException($"Unprojected {field.Key} on BirRepeat at {source.GetPath()}");
-            }
-        return new BirRepeat
-        {
-            Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
-            Count = Field<IBirExpression>(fields, "count", value => ReadBirExpression(value!)),
-            Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            LoopId = Field<int>(fields, "loopId", value => value!.GetValue<int>()),
-        };
-    }
-
     internal static BirConstructorDefinition ReadBirConstructorDefinition(JsonNode source)
     {
         var fields = source.AsObject();
@@ -5789,6 +5717,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "typeParams": break;
                 case "memberRef": break;
+                case "localMethodDefinitionSlot": break;
                 case "methodTypeParameterBoundsPre": break;
                 case "dotktValueReturn": break;
                 case "referenceMember": break;
@@ -5803,6 +5732,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),
             MemberRef = Field<BirMemberReference>(fields, "memberRef", value => ReadBirMemberReference(value!)),
+            LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
             MethodTypeParameterBoundsPre = Field<SourceBoundsSnapshot>(fields, "methodTypeParameterBoundsPre", value => SourceBoundsSnapshot.ReadFrozenText(value!.GetValue<string>())),
             DotktValueReturn = Field<bool>(fields, "dotktValueReturn", value => value!.GetValue<bool>()),
             ReferenceMember = Field<string>(fields, "referenceMember", value => value!.GetValue<string>()),
@@ -6019,10 +5949,8 @@ internal static class BirGraphDom
         "clrPropSet" => ReadBirPropertySet(source),
         "delegateInvoke" => ReadBirDelegateInvoke(source),
         "enumBits" => ReadBirEnumBits(source),
-        "forEachInline" => ReadBirForEach(source),
         "newBoundClrDelegate" => ReadBirBoundClrDelegate(source),
         "newClrStaticDelegate" => ReadBirClrStaticDelegate(source),
-        "repeatInline" => ReadBirRepeat(source),
         "constructorDefinition" => ReadBirConstructorDefinition(source),
         _ => throw new FormatException(),
     };

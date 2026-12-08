@@ -23,6 +23,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/tests/support/nunit/cohort.sh"
 # Invalidate even if feed setup, metadata checks, restore or a later build fails before a new cohort completes.
 nunit_discard_corpus "$ROOT"
+rm -f -- "$ROOT/build/nunit-ilverify.list"
 FEED="$ROOT/build/nuget-feed"
 CACHE="$ROOT/build/test-package-cache"
 CONFIGURATION="Debug"
@@ -56,12 +57,30 @@ PROJECTS=(
 	"tests/interop/consumer"
 )
 
+# Keep consumers that share ProjectReference outputs on the same runner. The
+# post-build IR/IL gate consumes both groups; a normal local run still checks all.
+shard="${DOTKT_NUNIT_SHARD:-all}"
+case "$shard" in
+	all) ;;
+	core|roundtrip)
+		selected=()
+		for proj in "${PROJECTS[@]}"; do
+			if [[ "$shard" == roundtrip && "$proj" == tests/roundtrip/* ||
+			      "$shard" == core && "$proj" != tests/roundtrip/* ]]; then
+				selected+=("$proj")
+			fi
+		done
+		PROJECTS=("${selected[@]}")
+		;;
+	*) echo "run-nunit-tests: unrecognized NUnit shard: $shard" >&2; exit 2 ;;
+esac
+
 # Reviewed on the v0.9.8 main baseline at the start of #227. Updating a suite requires updating this number in
 # the same change, making otherwise-silent test proliferation or accidental deletion an explicit review event.
 declare -A EXPECTED_DISCOVERED=(
-	["tests/basic"]=1082
+	["tests/basic"]=1083
 	["tests/coroutines"]=277
-	["tests/roundtrip/consumer"]=836
+	["tests/roundtrip/consumer"]=837
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=4
 	["tests/roundtrip/bidirectional/consumer"]=70
 	["tests/interop/consumer"]=547
@@ -101,7 +120,10 @@ echo "run-nunit-tests: local SDK version $VER  (feed: $FEED)"
 
 # Build the shared metadata inspector once. Individual artifact checks execute this exact binary so they neither
 # repeat MSBuild/restore work nor depend on the order in which the NUnit projects happen to run.
-if ! dotnet build "$METADATA_INSPECTOR_PROJECT" -c "$CONFIGURATION" --no-incremental -v:q --nologo \
+if [[ "${DOTKT_VERIFY_PREBUILT_TOOLS:-0}" == 1 ]]; then
+	export METADATA_INSPECTOR_DLL="$ROOT/build/nunit-metadata-inspector/CompanionMetadataInspector.dll"
+	[[ -s "$METADATA_INSPECTOR_DLL" ]] || { echo 'Missing prebuilt NUnit metadata inspector' >&2; exit 1; }
+elif ! dotnet build "$METADATA_INSPECTOR_PROJECT" -c "$CONFIGURATION" --no-incremental -v:q --nologo \
 	>"$ROOT/build/nunit-metadata-inspector.build.log" 2>&1; then
 	echo "run-nunit-tests: METADATA INSPECTOR BUILD FAIL — see build/nunit-metadata-inspector.build.log"
 	tail -25 "$ROOT/build/nunit-metadata-inspector.build.log"
@@ -109,21 +131,25 @@ if ! dotnet build "$METADATA_INSPECTOR_PROJECT" -c "$CONFIGURATION" --no-increme
 fi
 
 # Consumer verification does not inspect the bodies of referenced stdlib methods.
-python3 "$ROOT/tests/assert-charsequence-stdlib-il.py" \
-	"$ROOT/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll" \
-	"$ROOT/build/nunit-charsequence-stdlib-il.log"
-python3 "$ROOT/tests/assert-coroutine-lexical-self.py" \
-	"$ROOT/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll" \
-	"$ROOT/build/clr-stdlib-rt/cir" "$ROOT/build/clr-stdlib/cir" \
-	"$ROOT/build/nunit-coroutine-lexical-self-il.log"
-python3 "$ROOT/tests/assert-uuid-entropy.py" \
-	"$STDLIB_RT_DLL" "$ROOT/build/clr-stdlib-rt/cir" \
-	"$ROOT/build/nunit-uuid-entropy-il.log"
+if [[ "$shard" != roundtrip ]]; then
+	python3 "$ROOT/tests/assert-charsequence-stdlib-il.py" \
+		"$ROOT/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll" \
+		"$ROOT/build/nunit-charsequence-stdlib-il.log"
+	python3 "$ROOT/tests/assert-coroutine-lexical-self.py" \
+		"$ROOT/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll" \
+		"$ROOT/build/clr-stdlib-rt/cir" "$ROOT/build/clr-stdlib/cir" \
+		"$ROOT/build/nunit-coroutine-lexical-self-il.log"
+	python3 "$ROOT/tests/assert-uuid-entropy.py" \
+		"$STDLIB_RT_DLL" "$ROOT/build/clr-stdlib-rt/cir" \
+		"$ROOT/build/nunit-uuid-entropy-il.log"
+fi
 
 # Build the tiny local package used by PackageReferenceTests. It deliberately reaches the Kotlin consumer as a
 # NuGet package (not a ProjectReference), replacing the former Avalonia-specific surrogate with the exact contract
 # under test: a virtual member from a PackageReference can be overridden by Kotlin.
-dotnet pack "$ROOT/tests/interop/package-producer/PackageInterop.csproj" -o "$FEED" -v q --nologo >/dev/null
+if [[ "$shard" != roundtrip ]]; then
+	dotnet pack "$ROOT/tests/interop/package-producer/PackageInterop.csproj" -o "$FEED" -v q --nologo >/dev/null
+fi
 
 # A fresh SDK extraction and transitive clean form one cohort. NUnit/test-sdk packages stay cached.
 nunit_prepare_cohort "$ROOT" "$CACHE" "$CONFIGURATION" "${PROJECTS[@]}"
@@ -474,13 +500,15 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  CHARSEQUENCE INLINE METADATA FAIL"
 			tail -25 "$ROOT/build/nunit-$name.charsequence-boundary-inline.log"; rc=1
 		fi
-		if python3 "$ROOT/tests/roundtrip/assert-private-rich-inline-cir.py" \
+		if python3 "$ROOT/tests/roundtrip/assert-enum-declarations.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/PrivateRichEnumCollisionTests.cir.json" \
-			>"$ROOT/build/nunit-$name.private-rich-inline.log" 2>&1; then
-			echo "  private-enum metadata survives actual cross-DLL inline splicing"
+			"$dir/obj/$CONFIGURATION/net10.0/bir/PortableDurationUnitTests.bir.json" \
+			"$dir/obj/$CONFIGURATION/net10.0/cir/PortableDurationUnitTests.cir.json" \
+			>"$ROOT/build/nunit-$name.enum-declarations.log" 2>&1; then
+			echo "  enum operations retain the selected declarations across KLIB and DLL boundaries"
 		else
-			echo "  PRIVATE RICH INLINE METADATA FAIL"
-			tail -25 "$ROOT/build/nunit-$name.private-rich-inline.log"; rc=1
+			echo "  ENUM DECLARATIONS FAIL"
+			tail -25 "$ROOT/build/nunit-$name.enum-declarations.log"; rc=1
 		fi
 		producer_dll="$ROOT/tests/roundtrip/producer/bin/$CONFIGURATION/net10.0/RoundtripProducer.dll"
 		producer_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"
@@ -723,7 +751,7 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  SUSPEND WITNESS METADATA FAIL — see build/nunit-$name.suspend-witness-metadata.log"
 			tail -25 "$ROOT/build/nunit-$name.suspend-witness-metadata.log"; rc=1
 		fi
-		if bash "$ROOT/tests/roundtrip/run-flags-lookalike-negative.sh" \
+		if bash "$ROOT/tests/roundtrip/run-flags-lookalike-negative.sh" "$METADATA_INSPECTOR_DLL" \
 			>"$ROOT/build/nunit-$name.flags-lookalike.log" 2>&1; then
 			echo "  same-FQN System.Enum/FlagsAttribute lookalikes do not project flags operations"
 		else
@@ -1096,7 +1124,15 @@ for proj in "${PROJECTS[@]}"; do
 done
 
 # ilverify once per emitted suite assembly (design §5 order; baseline in tests/run-ilverify.sh).
-if (( ${#EMITTED[@]} )); then
+if [[ "$shard" != all ]]; then
+	# The complete audit (including dead baseline entries and the runtime stdlib)
+	# runs once after both parts are available, without rebuilding the test DLLs.
+	if (( rc == 0 && ${#EMITTED[@]} > 0 )); then
+		printf '%s\n' "${EMITTED[@]}" > "$ROOT/build/nunit-ilverify.list"
+	else
+		rc=1
+	fi
+elif (( ${#EMITTED[@]} )); then
 	echo "=========================================================="
 	echo "ilverify (once per emitted suite assembly)"
 	# The runtime dependency's bodies require their own whole-assembly check; -r only supplies resolution.

@@ -161,7 +161,7 @@ internal object BirMessagePack {
 
     private fun writeBirFileDeclaration(value: BirFileDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.sourceCallables == null) 0 else 1) + (if (value.declarationAnnotations == null) 0 else 1) + (if (value.declarationAssembly == null) 0 else 1))
         packer.packString("fileClass")
         MessagePackText.write(packer, value.fileClass)
         packer.packString("fields")
@@ -215,6 +215,10 @@ internal object BirMessagePack {
             for (item0 in child) {
                 SourceMetadataMessagePack.write(item0, packer, depth + 1 + 1)
             }
+        }
+        value.declarationAssembly?.let { child ->
+            packer.packString("declarationAssembly")
+            MessagePackText.write(packer, child)
         }
     }
 
@@ -606,7 +610,7 @@ internal object BirMessagePack {
 
     private fun writeBirExternalMemberBinding(value: BirExternalMemberBinding, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.pairedMember == null) 0 else 1) + (if (value.readonlyOperands == null) 0 else 1) + (if (value.conversionTarget == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.pairedMember == null) 0 else 1) + (if (value.readonlyOperands == null) 0 else 1) + (if (value.conversionTarget == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
         packer.packString("owner")
         MessagePackText.write(packer, value.owner)
         packer.packString("member")
@@ -622,6 +626,10 @@ internal object BirMessagePack {
         value.conversionTarget?.let { child ->
             packer.packString("conversionTarget")
             packer.packBoolean(child)
+        }
+        value.iteratorProtocol?.let { child ->
+            packer.packString("iteratorProtocol")
+            MessagePackText.write(packer, child)
         }
     }
 
@@ -1432,7 +1440,7 @@ internal object BirMessagePack {
 
     private fun writeBirAttribute(value: BirAttribute, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.attrClr == null) 0 else 1) + (if (value.namedArgs == null) 0 else 1) + (if (value.constructorNativeKey == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.attrClr == null) 0 else 1) + (if (value.namedArgs == null) 0 else 1) + (if (value.constructorDeclarationId == null) 0 else 1) + (if (value.constructorNativeKey == null) 0 else 1))
         packer.packString("attr")
         writeType(value.attr, packer, depth + 1)
         value.attrClr?.let { child ->
@@ -1458,6 +1466,10 @@ internal object BirMessagePack {
             for (item0 in child) {
                 writeBirAttributeNamedArgument(item0, packer, depth + 1 + 1)
             }
+        }
+        value.constructorDeclarationId?.let { child ->
+            packer.packString("constructorDeclarationId")
+            MessagePackText.write(packer, child)
         }
         value.constructorNativeKey?.let { child ->
             packer.packString("constructorNativeKey")
@@ -1840,7 +1852,7 @@ internal object BirMessagePack {
 
     private fun writeBirFieldDeclaration(value: BirFieldDeclaration, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.isStatic == null) 0 else 1) + (if (value.init == BirField.Absent) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.readOnly == null) 0 else 1) + (if (value.initOnly == null) 0 else 1) + (if (value.isConst == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.isLateinit == null) 0 else 1) + (if (value.lateinitDeclarationId == null) 0 else 1) + (if (value.isVolatile == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.companionPropertyMutable == null) 0 else 1) + (if (value.companionStorageReadOnly == null) 0 else 1) + (if (value.companionSetterVisibility == null) 0 else 1) + (if (value.companionGetterExplicitClrName == null) 0 else 1) + (if (value.companionSetterExplicitClrName == null) 0 else 1) + (if (value.companionGetterDeclarationId == null) 0 else 1) + (if (value.companionSetterDeclarationId == null) 0 else 1) + (if (value.companionPropertyAttrs == null) 0 else 1) + (if (value.annotationBackingGetter == null) 0 else 1) + (if (value.annotationBackingRole == null) 0 else 1) + (if (value.ctxFnType == null) 0 else 1))
+        packer.packMapHeader(2 + (if (value.isStatic == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.init == BirField.Absent) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.readOnly == null) 0 else 1) + (if (value.initOnly == null) 0 else 1) + (if (value.isConst == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.outer == null) 0 else 1) + (if (value.isLateinit == null) 0 else 1) + (if (value.lateinitDeclarationId == null) 0 else 1) + (if (value.isVolatile == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.companionPropertyMutable == null) 0 else 1) + (if (value.companionStorageReadOnly == null) 0 else 1) + (if (value.companionSetterVisibility == null) 0 else 1) + (if (value.companionGetterExplicitClrName == null) 0 else 1) + (if (value.companionSetterExplicitClrName == null) 0 else 1) + (if (value.companionGetterDeclarationId == null) 0 else 1) + (if (value.companionSetterDeclarationId == null) 0 else 1) + (if (value.companionPropertyAttrs == null) 0 else 1) + (if (value.annotationBackingGetter == null) 0 else 1) + (if (value.annotationBackingRole == null) 0 else 1) + (if (value.ctxFnType == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("type")
@@ -1848,6 +1860,10 @@ internal object BirMessagePack {
         value.isStatic?.let { child ->
             packer.packString("static")
             packer.packBoolean(child)
+        }
+        value.declarationId?.let { child ->
+            packer.packString("declarationId")
+            MessagePackText.write(packer, child)
         }
         when (val present = value.init) {
             BirField.Absent -> {}

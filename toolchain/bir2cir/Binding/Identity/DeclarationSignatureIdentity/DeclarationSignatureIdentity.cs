@@ -31,7 +31,7 @@ static partial class DeclarationSignatureIdentity
     {
         if (id == null) return;
         if (!PhysicalSlots.TryGetValue(id, out var slots)) PhysicalSlots[id] = slots = new();
-        if (!slots.Any(slot => slot.IsInterface == isInterface && slot.Descriptor.StructurallyEquals(descriptor)))
+        if (!slots.Any(slot => slot.IsInterface == isInterface && KotlinOverrideSlotBridge.SameSourceImpl(slot.Descriptor, descriptor)))
             slots.Add(((BirMethodImpl)descriptor.DeepClone(), isInterface));
     }
 
@@ -94,9 +94,6 @@ static partial class DeclarationSignatureIdentity
                         ? OverrideIds(method.Overrides.Value) : method.SignatureOverrideDeclarations,
                 },
                 BirConstructor constructor => constructor with { Params = CaptureParameters(constructor.Params, default) },
-                BirClassDefinition type => type with { Params = CaptureParameters(type.Params, type.TypeParams) },
-                BirInterfaceDefinition type => type with { Params = CaptureParameters(type.Params, type.TypeParams) },
-                BirEnumDefinition type => type with { Params = CaptureParameters(type.Params, type.TypeParams) },
                 BirInheritedClassMethod method => method with {
                     Params = CaptureParameters(method.Params, method.TypeParams),
                     SignatureOverrideDeclarations = method.Params.HasValue && method.Overrides.HasValue
@@ -225,7 +222,6 @@ static partial class DeclarationSignatureIdentity
             && type.GetProperty("Params")?.PropertyType is Type parameters
             && (parameters == typeof(OptionalField<BirParameter[]>) || parameters == typeof(OptionalField<BirLambdaParameter[]>)));
         if (!parameterOwners.ToHashSet().SetEquals(new[] { typeof(BirFunctionDeclaration), typeof(BirConstructor),
-                typeof(BirClassDefinition), typeof(BirInterfaceDefinition), typeof(BirEnumDefinition),
                 typeof(BirInheritedClassMethod), typeof(BirClosureDefinition), typeof(BirNewSuspendLambda), typeof(BirInlineLambda) })
             || !graphTypes.Where(type => type.GetProperty("Params") != null && type.GetProperty("Overrides") != null).ToHashSet()
                 .SetEquals(new[] { typeof(BirFunctionDeclaration), typeof(BirInheritedClassMethod),

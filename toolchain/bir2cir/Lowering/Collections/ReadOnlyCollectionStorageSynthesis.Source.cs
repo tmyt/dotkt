@@ -19,7 +19,8 @@ static partial class ReadOnlyCollectionStorageSynthesis
         foreach (var definition in definitions.Values)
         {
             if (definition.Kind != "class") continue;
-            var reached = SupertypeGraph.Reachable(definition, definitions, refs).Select(edge => edge.spec).ToArray();
+            var reached = SupertypeGraph.Reachable(definition, definitions, refs, linkedDefinitions: true)
+                .Select(edge => edge.spec).ToArray();
             foreach (var face in StorageFaces(reached, definitions, refs))
             {
                 var actual = declarations[definition.Name];

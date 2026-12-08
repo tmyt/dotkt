@@ -2,6 +2,6 @@
 +"name":"physicalMethodB"
 +"name":"physicalPropertyA","type":{"t":"fqn","name":"System.Int32"}
 +"name":"physicalPropertyB","type":{"t":"fqn","name":"System.Int32"}
-+"get":"physicalPropertyA"
-+"get":"physicalPropertyB"
+?any(.[]; . as $file | any(.properties[]?; .getSlot as $slot | .name == "physicalPropertyA" and $slot != null and any($file.methods[]?; .localMethodDefinitionSlot == $slot and .name == "physicalPropertyA")))
+?any(.[]; . as $file | any(.properties[]?; .getSlot as $slot | .name == "physicalPropertyB" and $slot != null and any($file.methods[]?; .localMethodDefinitionSlot == $slot and .name == "physicalPropertyB")))
 -explicitClrName

@@ -57,7 +57,8 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		val messageCollector = configuration?.get(
 			org.jetbrains.kotlin.config.CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY)
 		val bir = BirEmitter(messageCollector, result.irBuiltIns, moduleFragment.files.toSet(),
-			configuration.get(declarationModuleKey))
+			configuration.get(declarationModuleKey), configuration.get(kotc.pipeline.compilerStdlibKlibKey) == true)
+		bir.classifierIds = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)
 		val sourceDeclarations = pluginSources?.select(result)
 		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one

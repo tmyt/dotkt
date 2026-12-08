@@ -10,7 +10,7 @@ using DotKt.Toolchain;
 sealed partial class ReferenceMetadataUniverse : IDisposable
 {
     readonly ManagedReferenceCatalog catalog;
-    readonly Dictionary<(string Name, int Arity), Type> types = new();
+    readonly Dictionary<(string Name, int Arity, bool Exact), Type> types = new();
     readonly Dictionary<(string Name, string Assembly), Type> scopedTypes = new();
     readonly Dictionary<Module, (PEReader Image, MetadataReader Reader)> metadataImages = new();
     MetadataLoadContext referencesContext;
@@ -45,15 +45,21 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
     }
 
     internal Type ResolveType(string name, int arity, bool throwOnAmbiguity = true)
+        => ResolveType(name, arity, out _, throwOnAmbiguity);
+
+    internal Type ResolveExactType(string metadataName) => ResolveType(metadataName, 0, out _, true, exact: true);
+
+    internal Type ResolveType(string name, int arity, out bool ambiguous, bool throwOnAmbiguity, bool exact = false)
     {
         RequireActive();
-        var key = (name, arity);
+        ambiguous = false;
+        var key = (name, arity, exact);
         if (types.TryGetValue(key, out var cached)) return cached;
         if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(name))
             return types[key] = CoreType(name);
         EnsureReferences();
         Type found = null;
-        foreach (var candidate in TypeCandidates(name, arity))
+        foreach (var candidate in exact ? [name] : TypeCandidates(name, arity))
         {
             var matches = new Dictionary<string, Type>(StringComparer.Ordinal);
             foreach (var assembly in references)
@@ -66,6 +72,7 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
             }
             if (matches.Count > 1)
             {
+                ambiguous = true;
                 if (!throwOnAmbiguity) return null; // Optional proofs must not poison the exact lookup's cache.
                 throw new InvalidOperationException(
                     $"bir2cir: type '{candidate}' is defined by multiple compile references: " +
@@ -100,6 +107,13 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
         return scopedTypes[key] = referencesContext != null && catalog.TryGet(new AssemblyName(assemblySimpleName), out var entry)
             ? TryType(referencesContext.LoadFromAssemblyPath(entry.Path), name) : null;
     }
+
+    // An already selected physical declaration belongs to the exact-path
+    // context, not the source catalog that aliases the shipped image.
+    internal bool ScopeDenotes(Type definition, string name, string assemblySimpleName) =>
+        definition == (physicalStdlib != null && definition.Assembly == physicalStdlib
+            ? TryType(physicalContext.LoadFromAssemblyName(new AssemblyName(assemblySimpleName)), name)
+            : ResolveTypeIn(name, assemblySimpleName));
 
     internal Type CoreType(string name)
     {

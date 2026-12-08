@@ -96,11 +96,15 @@ static partial class RoundtripMetadata
             var decoded = DeclarationIdentityCodec.Decode(BirCarrier.MessagePackV1, bytes, 0, constructor: true);
             if (decoded != source) throw new InvalidOperationException("Text ID or explicit secondary constructor did not roundtrip");
         }
+        var physical = BuildIdentity(new BirRoundtripDeclarationIdentity { DeclarationId = "generated" },
+            runtimeMode: false, constructor: false, physicalArity: 0, physicalName: "generated");
+        if (IdentityPayload(IdentityAttribute(physical)) != new DeclarationIdentityMetadata("generated", PhysicalOnly: true))
+            throw new InvalidOperationException("A physical ID must survive the binary carrier without becoming a source declaration");
         foreach (var malformed in new byte[][] {
             [0x81, 0, 0xc4, 1, 0],                    // wrong bin length
             [0x82, 0, 0xa1, 0x61, 0, 0xa1, 0x62],   // duplicate identity
             [0x81, 0, 0xa1, 0x61, 0xc0],           // trailing value
-            [0x82, 0, 0xa1, 0x61, 9, 0xc3],         // unknown key
+            [0x82, 0, 0xa1, 0x61, 10, 0xc3],        // unknown key
         })
             MustReject(malformed, 0);
 
@@ -302,7 +306,16 @@ static partial class RoundtripMetadata
         original.NullableRepresentationFrame = frame;
         var constructor = new BirConstructor { DeclarationId = "ctor", DeclarationSourceName = "sourceCtor",
             DeclarationSignatureAllocation = true, Params = new[] { new BirParameter { Name = "p", Type = type } } };
-        var owner = new BirClassDefinition { Name = "Probe", Kind = "class", Methods = new[] { original }, Ctors = new[] { constructor } };
+        var inherited = new BirFunctionDeclaration { Name = "allocatedSlot", Abstract = true, FakeOverride = true,
+            Overrides = new[] { new BirOverride { DeclarationId = "selected-base" } },
+            Ret = new TypeNode.Fqn("System.Void"), Params = Array.Empty<BirParameter>() };
+        var owner = new BirClassDefinition { Name = "Probe", Kind = "class", Methods = new[] { inherited } };
+        BirTypeLowering.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } },
+            new BirTypeLowering.PhysicalTypeContext(references: null));
+        if (inherited.Overrides.IsPresent || inherited.FakeOverride.IsPresent)
+            throw new InvalidOperationException("Physical lowering did not consume the original selection evidence");
+        owner.Methods = new[] { original, inherited };
+        owner.Ctors = new[] { constructor };
         var nullIdentity = new BirFunctionDeclaration { Name = "nullIdentity", DeclarationId = OptionalField<string>.Null,
             DeclarationSourceName = OptionalField<string>.Null, DeclarationSignatureAllocation = OptionalField<bool>.Null,
             DeclarationSemanticSignature = OptionalField<SourceDeclarationSignature>.Null, SemanticReifiedIndices = OptionalField<int[]>.Null,
@@ -310,7 +323,12 @@ static partial class RoundtripMetadata
             MethodTypeParameterBoundsPre = OptionalField<SourceBoundsSnapshot>.Null };
         var absentIdentity = new BirFunctionDeclaration { Name = "absent" };
         var fileMethod = new BirFunctionDeclaration { Name = "file", DeclarationId = "file-id" };
-        var handoff = new BirFileDeclaration { Methods = new[] { fileMethod, nullIdentity, absentIdentity }, Types = new IBirTypeDeclaration[] { owner } };
+        var exported = new BirFunctionDeclaration { Name = "physicalExport", Static = true,
+            Ret = new TypeNode.Fqn("System.Void"), Params = Array.Empty<BirParameter>() };
+        var exportedId = DeclarationIdentityBinding.PhysicalOnlyId("owner", "export");
+        PublishPhysicalDeclaration(exported, exportedId);
+        exported.DeclarationId = default; // Already consumed by local allocation.
+        var handoff = new BirFileDeclaration { Methods = new[] { fileMethod, nullIdentity, absentIdentity, exported }, Types = new IBirTypeDeclaration[] { owner } };
         var bounds = original.MethodTypeParameterBoundsPre.Value;
         var methods = owner.Methods.Value;
         var calls = new List<BirFunctionDeclaration>();
@@ -350,6 +368,19 @@ static partial class RoundtripMetadata
         if (!transported.Methods.Value[1].RoundtripDeclarationIdentity.Value.StructurallyEquals(nulls)
             || transported.Methods.Value[2].RoundtripDeclarationIdentity.IsPresent)
             throw new InvalidOperationException("Metadata custody transport changed explicit-null versus absent identity fields");
+        var physicalExport = transported.Methods.Value[3];
+        var inheritedSlot = transported.Types.Value[0].Methods.Value[1];
+        var inheritedId = DeclarationIdentityBinding.InheritedProjectionId("Probe", new[] { "selected-base" });
+        if (physicalExport.RoundtripDeclarationIdentity.Value.DeclarationId.OrDefault() != exportedId)
+            throw new InvalidOperationException("Local allocation erased the producer's separately published physical declaration identity");
+        if (inheritedSlot.DeclarationId.IsPresent)
+            throw new InvalidOperationException("An inherited CLR slot acquired its own Kotlin declaration");
+        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { physicalExport, inheritedSlot } }, runtimeMode: false);
+        if (IdentityPayload(physicalExport.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))
+            != new DeclarationIdentityMetadata(exportedId, PhysicalOnly: true)
+            || IdentityPayload(inheritedSlot.Attrs.Value.Single(attribute => AttributeName(attribute) == AKDeclarationIdentity))
+            != new DeclarationIdentityMetadata(inheritedId, PhysicalOnly: true))
+            throw new InvalidOperationException("An exported physical ID acquired Kotlin source declaration metadata");
         var enumMethod = new BirFunctionDeclaration { Name = "enumMember", Static = true, DeclarationId = "enum-id",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, MethodTypeParameterBoundsPre = bounds };
         var enumFacts = SourceTypeFacts.Empty;
@@ -382,8 +413,10 @@ static partial class RoundtripMetadata
                 Name = "value", Kind = "get", Association = "value-source",
             },
         };
-        var property = new BirPropertyDeclaration { Name = "value", Get = "Read", GetSig = Array.Empty<TypeNode>(), GetRet = text };
-        var file = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { method }, Properties = new[] { property } };
+        var namesake = new BirFunctionDeclaration { Name = "Read", Ret = text };
+        var property = new BirPropertyDeclaration { Name = "value",
+            SelectedPropertyAccessors = new(RuntimeMethodDefinitions.IdentityOf(method), null) };
+        var file = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { namesake, method }, Properties = new[] { property } };
         var roots = new[] { file };
         if (!ShortenedPropertyAccessors(roots).TryGetValue(method, out var plain) || plain is not null)
             throw new InvalidOperationException("Exact native-only accessor should not carry metadata");
@@ -397,9 +430,9 @@ static partial class RoundtripMetadata
         if (ShortenedPropertyAccessors(roots)[method] != new MemberPropertyAccessor(Association: "value-source"))
             throw new InvalidOperationException("An interface MethodImpl must retain its selected source accessor association");
         method.ClrInterfaceImpls = default;
-        property.GetRet = new TypeNode.Fqn("System.Object");
+        property.SelectedPropertyAccessors = new(RuntimeMethodDefinitions.IdentityOf(namesake), null);
         if (ShortenedPropertyAccessors(roots).ContainsKey(method))
-            throw new InvalidOperationException("A differently typed accessor link cannot authorize metadata omission");
+            throw new InvalidOperationException("A different declaration with the same signature cannot authorize metadata omission");
     }
 
     static string AttributeName(BirAttribute attribute) => ((TypeNode.Fqn)attribute.Attr.Value).Name;

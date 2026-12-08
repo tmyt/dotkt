@@ -5,7 +5,8 @@ using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
-sealed record ValueRepresentationBinding(string Classifier, string ClassifierFactory, string ComponentClassifier, string InterfaceMarker, string CaptureMarker = null);
+sealed record ValueRepresentationBinding(string Classifier, string ClassifierFactory, string ComponentClassifier,
+    string InterfaceMarker, string CaptureMarker = null, string MarkerAssembly = null, string SourceTypeDef = null);
 
 // Declaration-owned Kotlin classifiers can be narrower than their CLR alias face.
 // The trusted stdlib supplies all type/member/classifier choices. No source name selects a rule.
@@ -55,13 +56,17 @@ sealed partial class ValueRepresentationLowering
 
     int Arity(string name) => sourceHierarchy.TryGetValue(name, out var declaration) ? declaration.Arity : refs?.OwnerArity(name) ?? 0;
 
+    ValueRepresentationBinding Representation(TypeNode.Fqn named) => named.DeclarationAssembly == null
+        ? bindings.GetValueOrDefault(named.Name) : refs?.ScopedValueRepresentation(named);
+
     internal TypeNode.Fqn CaptureConstruction(TypeNode type)
     {
         if (type is TypeNode.Nullable nullable) return CaptureConstruction(nullable.Of);
         if (type is TypeNode.Oblivious oblivious) return CaptureConstruction(oblivious.Of);
         if (type is not TypeNode.Fqn { Args: { Length: > 0 } arguments } named
-            || !bindings.TryGetValue(named.Name, out var binding) || binding.CaptureMarker == null) return null;
-        return new TypeNode.Fqn(binding.CaptureMarker, arguments);
+            || Representation(named) is not { CaptureMarker: { } marker } binding) return null;
+        return binding.MarkerAssembly == null ? new TypeNode.Fqn(marker, arguments)
+            : refs.LinkCaptureMarker(marker, binding.MarkerAssembly, arguments);
     }
 
     internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers
@@ -71,8 +76,9 @@ sealed partial class ValueRepresentationLowering
             if (interfaceMarkers != null) return interfaceMarkers;
             IEnumerable<TypeNode.Fqn> Markers(TypeNode.Fqn edge)
             {
-                if (!bindings.TryGetValue(edge.Name, out var binding)) yield break;
-                if (!string.IsNullOrEmpty(binding.InterfaceMarker)) yield return new TypeNode.Fqn(binding.InterfaceMarker);
+                if (Representation(edge) is not { } binding) yield break;
+                if (!string.IsNullOrEmpty(binding.InterfaceMarker))
+                    yield return new TypeNode.Fqn(binding.InterfaceMarker) { Assembly = binding.MarkerAssembly };
                 if (CaptureConstruction(edge) is { } witness) yield return witness;
             }
             var result = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);
@@ -333,8 +339,9 @@ sealed partial class ValueRepresentationLowering
             """);
         var markers = FixturePolicy(markerRoot, false).InterfaceMarkers;
         var markerSource = BirGraphDom.ReadBirFileDeclaration(markerRoot);
-        BirTypeLowering.Apply(markerSource, new BirTypeLowering.PhysicalTypeContext(false,
-            new Dictionary<string, string> { ["Tag"] = "System.Object" }, interfaceMarkers: markers));
+        BirTypeLowering.Apply(markerSource, new BirTypeLowering.PhysicalTypeContext(null,
+            aliases: new Dictionary<string, string> { ["Tag"] = "System.Object" },
+            interfaceMarkers: markers));
         var projectedMarker = markerSource.ToDom();
         if (TypeJson.OwnerName(projectedMarker["types"][1]["interfaces"][0]) != "Slots.Tag"
             || projectedMarker["types"][1]["interfaces"].AsArray().Count != 1
@@ -359,11 +366,12 @@ sealed partial class ValueRepresentationLowering
         if (!inheritedMarkers["DerivedTag"].Select(marker => marker.Name).SequenceEqual(new[] { "Slots.DerivedTag", "Slots.Tag" }))
             throw new InvalidOperationException("A mapped interface lost its source ancestor facets");
         var arguments = new TypeNode[] { new TypeNode.Fqn("kotlin.String") };
+        var context = new BirTypeLowering.PhysicalTypeContext(null);
         if (BirTypeLowering.PhysicalHead("Logical", "System.Object", arguments) != new TypeNode.Fqn("System.Object")
             || BirTypeLowering.ProjectedAliasHasReifiedGenericHead("Logical", "System.Object", null,
-                new Dictionary<string, string>())
+                context)
             || BirTypeLowering.ProjectedAliasHasReifiedGenericHead("Logical", "System.Object", arguments,
-                new Dictionary<string, string>())
+                context)
             || BirTypeLowering.PhysicalHead("Native", "System.Collections.Generic.List", arguments)
                 is not TypeNode.Fqn { Args.Length: 1 })
             throw new InvalidOperationException("Non-generic object alias retained semantic type arguments or erased a native construction");

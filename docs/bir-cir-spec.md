@@ -100,6 +100,16 @@ Opaque byte payloads use MessagePack binary, integral/floating-bit values retain
 their declared widths, and text uses the shared UTF-16-preserving string codec.
 Neither codec reconstructs semantics or changes the physical CIR contract.
 
+### File facade ownership
+
+BIR `fileClass` identifies the source file facade group. When the nominal
+facade name coincides with a Kotlin classifier, kotc uses the distinct
+`<file-facade>:<nominal-name>` owner in the root and its uses. Before capturing
+module scopes, bir2cir assigns that facade group an unused CLR name and
+rewrites its exact owner references, including uses in saved defaults. CLR
+owner slots in CIR contain the physical name. Executable carriers and projected properties
+retain the producing assembly when they refer to its facade across DLLs.
+
 ### Kotlin alias declarations
 
 BIR roots carry `typeAliases`, a list of this module's actualized Kotlin alias declarations. An alias-only
@@ -421,8 +431,10 @@ Notes:
 
 ### Physical CIR attributes and parameter constants
 
-CIR attribute applications carry `attr`, the exact constructor `argTypes`, and `args`, with optional
-`attrExternal`, `attrAssembly`, resolved constructor `memberRef`, and `namedArgs`. Each named argument
+CIR attribute applications carry `attr`, the constructor argument types and values, and exactly one
+selected constructor: an external `memberRef` or a `localCtorIndex` in the emitted attribute TypeDef.
+The local constructor declaration supplies the physical types for its encoded arguments;
+the argument types never select another MethodDef. Each named argument
 states `kind` (`field` or `property`), `name`, physical `type`, and `value`. Applications occur on
 assemblies, file/type declarations, methods, constructors, return positions, parameters, fields,
 properties, and enum entries; delegate declarations also carry parameter and return metadata.
@@ -558,7 +570,8 @@ the schema gate enforces those phase boundaries:
 
 Rich Kotlin enums are also phase-owned. kotc records `enumRich:true` on the root `types[]` class declaration beside
 one exact `richEnum` map: `entries` maps each non-empty Kotlin entry name to its non-empty physical singleton field,
-and `name`, `ordinal`, `values`, and `valueOf` name the four required physical members. The entry map may be empty.
+`name` and `ordinal` name the required fields, and `values` and `valueOf` identify the two generated methods by their
+declaration IDs. The entry map may be empty. The allocated physical method names are read from those definitions.
 bir2cir consumes the pair into TypeMetadata key 9 (source entry order and divergent field names) and the
 `[KotlinEnumRuntimeApi]` member link; neither staging fact may survive into CIR or appear on any
 non-declaration object.
@@ -570,10 +583,10 @@ because properties may be overloaded by context or extension receiver while shar
 it is limited to linking one Property record to its own accessors and is not a general declaration identity. kotc does
 not author CLR MethodDef names or Property getter/setter links.
 Property calls continue to use the bare Kotlin property name plus the existing `prop:get|set` role. bir2cir is the
-only layer that projects those facts to physical MethodDef/MethodRef names and exact Property links (physical name,
-method generic arity, parameter signature, and declared return type in `getRet` / `setRet`). The accessor return
-is taken from the selected MethodDef, not reconstructed from the Property row's type. ilemit consumes that descriptor
-one-to-one. An unconstrained accessor prefers `get_name` / `set_name`. Override and interface slots
+only layer that projects those facts to physical MethodDef/MethodRef names. CIR Property rows link to exact local
+MethodDef slots (`getSlot` / `setSlot`). ilemit attaches those MethodDefs without a name or signature search, and
+uses their declared index parameter signatures when emitting the Property row. An unconstrained accessor prefers
+`get_name` / `set_name`. Override and interface slots
 use their selected CLR declarations; explicit names reserve their physical signature. A colliding
 freely named declaration can instead receive a distinct physical name. Spelling is one-way output: no pass may parse it to
 recover Kotlin meaning. External CLR properties are read through Property/MethodSemantics metadata. The four BIR-only
@@ -628,6 +641,8 @@ Class-inherited methods and property accessors likewise retain their class-frame
 allocatable physical `name`, and contain no executable body, declaration attributes, or source positions. They are
 not additional method declarations; only inherited methods whose override closure reaches an interface declaration
 need this fact.
+The implementation owner on these inherited facts retains its selected declaration assembly. The reached supertype
+edge supplies its constructed generic arguments; its name alone cannot replace the selected owner.
 Accessor entries additionally carry `propertyName`, `propertyAccessor`, and their shared `propertyAssociation`; the backend must consume that explicit
 role rather than recover it from the accessor's physical method name.
 Inherited parameter facts retain declaration roles such as extension receiver, context parameter and vararg.
@@ -698,10 +713,16 @@ MethodDef. `sourceDeclaration` is never recovered from the CLR name.
 This association survives body stripping; neither consumer derives it from an erased signature, capitalization,
 a method-name table, or a body.
 
-The generated existential slot also retains its own derived physical-only ID in
-`KotlinDeclarationIdentity` in both stdlib twins. After selecting the reference slot, bir2cir uses that ID
-to select the shipped MethodDef and writes its exact name and signature to the external CIR MemberRef.
-The physical-only ID does not introduce an additional Kotlin declaration.
+Generated existential slots and other declarations shared by the stdlib twins carry their producer's
+declaration ID in `KotlinDeclarationIdentity`. After selecting a reference declaration, bir2cir uses
+the ID and metadata row kind to select the exact shipped TypeDef, MethodDef, or FieldDef in the runtime
+image. For a member, its shipped row supplies the declaring type, name, and open signature; the selected
+use supplies the type arguments. Neither the reference name nor a compatible signature is a fallback.
+A reference-only Kotlin classifier that has no shipped TypeDef supplies no physical proof. Its methods
+do not contribute candidates to CLR slot selection unless the runtime image carries their exact IDs
+on relocated MethodDefs. An application binding against the reference stdlib must also supply the
+runtime image when linking those declarations; producing a stdlib image is a separate build mode.
+A physical-only ID does not introduce an additional Kotlin declaration.
 
 A CLR Property signature has no method-generic parameter owner, so a method-generic extension accessor cannot be
 attached to a valid Property row when its receiver or context mentions `!!T`. bir2cir omits that unrepresentable row.
@@ -734,6 +755,8 @@ Control flow: the structured `for*` family and the CFG `label`/`brIf`/`goto` whi
 Every executable CIR `break`, `continue`, `goto`, and `brIf` states a mandatory Boolean `leave` fact.
 Structured loops and their `break`/`continue` edges carry the same exact integer `loopId`; bir2cir consumes
 Kotlin lexical loop labels into this identity, and ilemit binds only its physical continue/break anchors.
+The fixed-step `for` uses an Int32 counter and exits if the next step would overflow that counter.
+Its `continue` edge runs the same guarded increment as a body that completes normally.
 `bir2cir` assigns each destination its exact try-body/catch/finally region path after all physical operand
 normalization; an edge leaving that path uses `leave:true`, and one staying in the same region uses `false`.
 `ilemit` consumes this fact mechanically, including expanding conditional leave into an inverted branch over
@@ -927,13 +950,19 @@ member would be two members to it. The rules, all validator-enforced:
 Same-emission-unit members are NOT memberRefs: they have no assembly identity yet (their MethodDefs are being
 built by this compilation) and stay on the internal linkage (`localCtorIndex`, `localMethodDefinitionSlot`, or
 the emitted type's own signature table). The presence of a `memberRef` is therefore itself the external-vs-emitted
-discriminator.
+discriminator. A `memberRef` still names the declaring member when the use-site owner is a local derived type or
+has the same metadata name. For a qualified owner without a `memberRef`, only ilemit has the output assembly
+identity needed to distinguish an explicit reference to an emitted type from a foreign namesake.
 
 A `methodDefinition` operand reads the open MethodDef selected by bir2cir as a MethodInfo. Its external
 `memberRef` carries the declaring type's own identity vector; for an emitted declaration, the operand and
 method share a module-local `localMethodDefinitionSlot`. That slot is independent of CIR file merge order and
 metadata row numbers. ilemit emits the handle and the stated conversion. Runtime type arguments may close the
 selected definition but do not participate in declaration selection.
+A MethodImpl also carries exactly one selected declaration: the external
+`memberRef` or the emitted method's `localMethodDefinitionSlot`. The owner
+application closes that declaration only after it is selected. Equal closed
+signatures do not make distinct open MethodDefs interchangeable.
 An external `clrGenericInstance` additionally carries `receiverMode:"address"|"value"` and
 `dispatch:"call"|"callvirt"|"constrained"`, selected by bir2cir from that exact declaration and receiver type.
 ilemit consumes these physical edges without deciding value-type address-taking or virtual/base dispatch.
@@ -1018,11 +1047,16 @@ structural `TypeKey` / `SignatureKey` values. ilemit may render a `TypeNode` one
 but no reader parses such a key back into a type and no owner name is scanned for embedded generic arguments.
 
 In BIR, a selected native declaration carries its reference scope in
-`fqn.assembly`. An imported Kotlin declaration instead carries
-`fqn.kotlinAssembly` alongside its exact metadata name. Kotlin's classifier
-path is a separate fact: it does not identify which library supplied the
-declaration. The Kotlin origin must survive substitution and inheritance
-projection but does not select an ABI or appear in a physical CIR slot.
+`fqn.assembly`. An imported Kotlin declaration carries `fqn.kotlinAssembly`
+from the selected declaration, including when its frontend KLIB supplies a
+Kotlin classifier name rather than a CLR metadata name. bir2cir reads the
+metadata name, alias and parameter frame from that producer's selected
+definition. If the definition is absent, physical projection fails rather
+than consulting the unscoped indexes. Compiler vocabulary that does not name
+a declaration (for example, the unmanaged pointer form) remains unscoped.
+The Kotlin origin
+must survive substitution and inheritance projection but does not select an
+ABI or appear in a physical CIR slot.
 Retained `suspendFnType` and `retSuspendFnType` describe Kotlin source
 signatures for re-import, not CLR linking operands, and keep that origin.
 bir2cir selects the physical representation and declaring owner, then
@@ -1314,8 +1348,8 @@ the spot through `TypedCallEvalLowering.MaterialiseOwned`, sharing the call-eval
 every operand LEFT of the last suspension-bearing one is forced to a `var`, and so is that operand when the node is
 itself a suspend call — which is what lifts a nested suspension out of a suspending call's own argument list, where the
 state machine would otherwise write the outer resume label and let the inner suspension overwrite it. The last-position
-scan is loop-aware for `forEachInline`: its body is this frame's code and is flattened into this frame's CFG, so a
-suspension there is an operand boundary just like a directly nested call; genuine nested lambda frames stay opaque.
+scan follows the current frame's CFG, including the authored control flow of a suspending `for` body. Genuine nested
+lambda frames stay opaque.
 Operands to the RIGHT are left in their slots, because Kotlin evaluates them after the resume; forcing one would be the very reorder the
 plan prevents. So the plan's `force` input, when present, IS the ordering answer and the two general order rules above
 are skipped — they would only re-derive it, or contradict it.
@@ -1438,10 +1472,13 @@ signature-key canonicalization consume the resulting nodes rather than parsing w
 
 ## 5b. Reference declarations (dll2klib → kotc)
 
-CLR reference declarations are standard packed KLIB metadata. `dll2klib` projects one reference assembly to
-one KLIB; kotc resolves those declarations through the ordinary KLIB symbol provider. Physical CLR ownership
-that must survive frontend resolution is carried by the projected `kotlin.clr.ClrExternal` annotation and
-forwarded into BIR without reinterpretation.
+`dll2klib` projects one reference assembly to one packed metadata KLIB. The
+[declaration-scope extension](design-dll2klib.md#klib-representation) keeps
+already-bound type references distinct when assemblies export the same Kotlin
+spelling. `kotc` restores the scope at deserialization, independently of source
+name lookup and visibility. Physical CLR ownership on a projected declaration
+is carried by `kotlin.clr.ClrExternal` and forwarded into BIR without
+reinterpretation.
 
 The fixed `kotlin.clr` intrinsic vocabulary is declared in the CLR stdlib and loaded from its frontend KLIB.
 

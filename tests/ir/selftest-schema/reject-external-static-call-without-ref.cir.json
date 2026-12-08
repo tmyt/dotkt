@@ -1,0 +1,35 @@
+{
+  "fileClass": "demo.DemoKt",
+  "types": [
+    {
+      "name": "Probe",
+      "kind": "class",
+      "methods": [
+        {
+          "name": "probe",
+          "params": [],
+          "ret": {
+            "t": "fqn",
+            "name": "void"
+          },
+          "body": [
+            {
+              "k": "exprStmt",
+              "expr": {
+                "k": "callStatic",
+                "owner": {
+                  "t": "fqn",
+                  "name": "demo.External",
+                  "assembly": "OtherAssembly"
+                },
+                "method": "hello",
+                "sig": [],
+                "args": []
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -93,27 +93,31 @@ static partial class CompanionExtensionBinding
             root.Properties = root.Properties.Value.Where(property => !property.PropertyAssociation.HasValue
                 || !moved.Contains(property.PropertyAssociation.Value)).ToArray();
         }
-        var classifier = ReceiverClassifier(TypeNode.Parse(receiver))
+        var receiverType = ReceiverHead(TypeNode.Parse(receiver))
             ?? throw new InvalidOperationException("companion extension receiver is not a classifier type: " + receiver);
+        var classifier = receiverType.Name;
+        var scoped = receiverType.DeclarationAssembly != null;
+        var selected = scoped ? ReferenceMetadataIndex.ClrDefinitionType(refs.ResolveSelectedType(receiverType)) : null;
         var physicalClassifier = classifier;
-        if (!localTypes.ContainsKey(classifier) && !refs.Aliases.ContainsKey(classifier)
+        if (!scoped && !localTypes.ContainsKey(classifier) && !refs.Aliases.ContainsKey(classifier)
             && refs.TryExactPhysicalTypeName(classifier, refs.OwnerArity(classifier), out var exact))
             physicalClassifier = exact ?? throw new InvalidOperationException($"ambiguous CLR metadata identity for companion-extension receiver '{classifier}'");
-        var graphKey = semanticOwner + "\u001f" + classifier;
+        var graphKey = semanticOwner + "\u001f" + ReceiverIdentity(receiverType);
         var containerName = semanticOwner + "$extensions$" + StableId(graphKey).ToLowerInvariant();
         var groupSimple = "<G>$" + StableId("group\u001f" + graphKey);
         var markerSimple = "<M>$" + StableId("marker\u001f" + graphKey);
         var groupName = containerName + "." + groupSimple;
         var markerName = groupName + "." + markerSimple;
-        var parameters = ReceiverTypeParameters(classifier, localTypes, refs);
-        var frame = (localTypes.TryGetValue(classifier, out var definition)
+        var parameters = scoped ? refs.SelectedOwnerTypeParametersInPhysicalFrame(receiverType, scopedConstraints: true)
+            : ReceiverTypeParameters(classifier, localTypes, refs);
+        var frame = (scoped ? refs.OwnerRepresentationFrame(receiverType) : localTypes.TryGetValue(classifier, out var definition)
                 ? NullableRepresentationViews.TypeFacts((BirGraphValue)definition)?.NullableFrame
                 : refs.NullableTypeFrames.GetValueOrDefault(classifier))
             ?? new NullableRepresentationFrame(parameters.Length, Array.Empty<int>());
         var physicalParameters = PhysicalReceiverTypeParameters(parameters);
         var arity = parameters.Length;
         var arguments = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-        if (refs.Aliases.TryGetValue(classifier, out var alias))
+        if (!scoped && refs.Aliases.TryGetValue(classifier, out var alias))
         {
             arguments = refs.NullableTypeFrames.GetValueOrDefault(classifier)?.OrdinaryArguments(arguments) ?? arguments;
             physicalClassifier = refs.ResolveNetType(alias, arguments.Length)?.FullName
@@ -193,16 +197,9 @@ static partial class CompanionExtensionBinding
             var property = new BirPropertyDeclaration {
                 Name = parts.SourceName, PropertyAssociation = association,
                 KotlinAccessors = setterSignature == null ? new[] { "get" } : new[] { "get", "set" },
-                Type = BirGraphValue.CopyType(parts.Getter.Ret.Value), Get = getterName,
-                GetSig = AccessorSignature(getterSignature), GetRet = BirGraphValue.CopyType(getterSignature.Ret.Value),
-                GetMethodArity = getterSignature.TypeParams.OrEmpty().Length,
-                Set = setterSignature == null ? OptionalField<string>.Null : setterName,
+                Type = BirGraphValue.CopyType(parts.Getter.Ret.Value),
                 Attrs = sourceAttributes.Append(ExtensionMarker(markerSimple)).ToArray(),
             };
-            if (setterSignature != null) {
-                property.SetSig = AccessorSignature(setterSignature); property.SetRet = BirGraphValue.CopyType(setterSignature.Ret.Value);
-                property.SetMethodArity = setterSignature.TypeParams.OrEmpty().Length;
-            }
             properties.Add(property);
         }
         var container = Shell(containerName, abstractType: true);
@@ -216,7 +213,9 @@ static partial class CompanionExtensionBinding
         marker.Methods = new[] { new BirFunctionDeclaration {
             Name = "<Extension>$", Static = true, Override = false, Virtual = false, Abstract = false,
             SpecialName = true, Generated = true, _physicalDeclarationSignature = true, Vis = "public",
-            Params = new[] { new BirParameter { Name = "", Type = arity == 0 ? TypeNode.Parse(receiver) : new TypeNode.Fqn(physicalClassifier, arguments) } },
+            Params = new[] { new BirParameter { Name = "", Type = selected != null
+                ? selected with { Args = arity == 0 ? null : arguments }
+                : arity == 0 ? TypeNode.Parse(receiver) : new TypeNode.Fqn(physicalClassifier, arguments) } },
             Ret = new TypeNode.Fqn("void"), Body = Array.Empty<IBirStatement>(), Attrs = Array.Empty<BirAttribute>(),
         } };
         if (arity != 0) marker.CapturedTypeParams = physicalParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();

@@ -16,10 +16,10 @@ static partial class CirDeclarationProjection
         RoundtripMetadata.CompleteMetadata(graph, runtimeMode);
         RoundtripMetadata.FinalizeDeclarationRecords(graph, runtimeMode);
         var emitted = graph.Types.OrEmpty().Select(TypedCirProjection.TypeName).ToHashSet(StringComparer.Ordinal);
-        return new TypedCirProjection(emitted, new BirTypeLowering.PhysicalTypeContext(refBuild: true)).ProjectCirFileDeclaration(graph);
+        return new TypedCirProjection(emitted, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true)).ProjectCirFileDeclaration(graph);
     }
 
-    static CirNode ReadCirNode(JsonNode source) => new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(refBuild: true))
+    static CirNode ReadCirNode(JsonNode source) => new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true))
         .ProjectNode(BirGraphDom.ReadNode(source));
 
     internal static void SelfTest()
@@ -31,15 +31,17 @@ static partial class CirDeclarationProjection
             [new TypeNode.Fqn("int")])]);
         var method = new BirFunctionDeclaration { Name = "M", Static = true, Override = false, Virtual = false,
             Params = new[] { new BirParameter { Name = "value", Type = physicalSlot, KotlinType = nested } },
-            Ret = physicalSlot, RetKotlinType = nested, Body = Array.Empty<IBirStatement>() };
+            Ret = physicalSlot, RetKotlinType = nested, Body = Array.Empty<IBirStatement>(), LocalMethodDefinitionSlot = 0 };
         var source = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { method },
             Fields = new[] { new BirFieldDeclaration { Name = "F", Type = physicalSlot, KotlinType = nested } },
-            Properties = new[] { new BirPropertyDeclaration { Name = "P", Type = physicalSlot, KotlinType = nested } },
+            Properties = new[] { new BirPropertyDeclaration { Name = "P", Type = physicalSlot, KotlinType = nested, GetSlot = 0 } },
             Types = Array.Empty<IBirTypeDeclaration>() };
         RoundtripMetadata.PrepareMetadata(source, runtimeMode: false, (_, _, _, _) =>
             throw new InvalidOperationException("Exact slot fixture has no raw method identity to transfer"));
         AddCarrierDefinition(source, "KotlinSlotMetadataAttribute");
         var declarations = ReadCirFileDeclaration(source);
+        if (declarations.Properties.Value[0].GetSlot.Value != declarations.Methods[0].LocalMethodDefinitionSlot.Value)
+            throw new Exception("Property projection did not preserve the exact accessor slot");
         (AttributeApplication[] Site, SlotMetadataTarget Target)[] sites = [
             (declarations.Methods[0].RetAttrs.Value, SlotMetadataTarget.Return),
             (declarations.Methods[0].Params[0].Attrs.Value, SlotMetadataTarget.Parameter),

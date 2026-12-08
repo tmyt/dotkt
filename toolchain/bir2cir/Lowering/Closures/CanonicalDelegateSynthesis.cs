@@ -12,15 +12,15 @@ static class CanonicalDelegateSynthesis
     // preserving that metadata order avoids turning an ownership move into unrelated stdlib token churn.
     public const string OutputName = "zzz-dotkt-wide-delegates.cir.json";
 
-    public static CirFileDeclaration SynthDefsFile()
+    public static CirFileDeclaration SynthDefsFile(bool release = false)
     {
         var types = new List<CirTypeDeclaration>();
         for (var arity = BirTypeLowering.CanonicalDelegateMinArity;
              arity <= BirTypeLowering.CanonicalDelegateMaxArity;
              arity++)
         {
-            types.Add(Delegate("KAction", arity, returnsValue: false));
-            types.Add(Delegate("KFunc", arity, returnsValue: true));
+            types.Add(Delegate("KAction", arity, returnsValue: false, release));
+            types.Add(Delegate("KFunc", arity, returnsValue: true, release));
         }
 
         return new CirFileDeclaration
@@ -29,7 +29,7 @@ static class CanonicalDelegateSynthesis
         };
     }
 
-    static CirTypeDeclaration Delegate(string family, int kotlinArity, bool returnsValue)
+    static CirTypeDeclaration Delegate(string family, int kotlinArity, bool returnsValue, bool release)
     {
         var genericArity = kotlinArity + (returnsValue ? 1 : 0);
         var typeParams = new List<CirTypeParameter>();
@@ -44,15 +44,8 @@ static class CanonicalDelegateSynthesis
         }
         if (returnsValue) typeParams.Add(new CirTypeParameter { Name = "TResult", Variance = "out" });
 
-        return new CirTypeDeclaration
-        {
-            // This is an exact CLR metadata identity, including arity. Unlike Kotlin classifiers, the CLR permits
-            // KFunc`18 ... KFunc`23 to share one unsuffixed source name, so the physical CIR name stays explicit.
-            Name = Ns + family + "`" + genericArity, Kind = CirTypeKind.Delegate,
-            Vis = "public", Generated = true, TypeParams = typeParams.ToArray(), Params = parameters.ToArray(),
-            Ret = returnsValue ? new TypeNode.Tv("type", genericArity - 1) : new TypeNode.Fqn("System.Void"),
-            Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(),
-            Ctors = Array.Empty<CirConstructor>(), Methods = Array.Empty<CirMethod>(),
-        };
+        return PhysicalDelegateDeclarations.Define(Ns + family + "`" + genericArity, "public", typeParams.ToArray(),
+            parameters.ToArray(), returnsValue ? new TypeNode.Tv("type", genericArity - 1) : new TypeNode.Fqn("System.Void"),
+            shared: true, release: release);
     }
 }

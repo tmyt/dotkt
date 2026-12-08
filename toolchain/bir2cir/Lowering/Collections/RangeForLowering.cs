@@ -7,7 +7,7 @@ using DotKt.Cir;
 static class RangeForLowering
 {
     static int _tmp;
-    public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild)
+    public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, System.Func<TypeNode.Fqn> selectedProgression)
     {
         Walk(root);
         return root;
@@ -18,22 +18,22 @@ static class RangeForLowering
             {
                 if (stdlibBuild) {
                     loop.RangeType = default;
-                    loop.AccessOwner = new TypeNode.Fqn("kotlin.ranges.IntProgression");
+                    loop.AccessOwner = new TypeNode.Fqn(ForInLowering.IntProgressionFqn);
                     loop.FirstM = KotlinPropertyAccessors.PhysicalName("first", "get");
                     loop.LastM = KotlinPropertyAccessors.PhysicalName("last", "get");
                     loop.StepM = KotlinPropertyAccessors.PhysicalName("step", "get");
-                } else node = AppForm(loop);
+                } else node = AppForm(loop, selectedProgression());
             }
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value)));
             return node;
         }
     }
 
-    static BirBlock AppForm(BirForRange loop)
+    static BirBlock AppForm(BirForRange loop, TypeNode.Fqn selectedProgression)
     {
         var name = "__rng$" + System.Threading.Interlocked.Increment(ref _tmp);
         IBirExpression Access(string property) => new BirCallInstance {
-            OwnerType = new TypeNode.Fqn("kotlin.ranges.IntProgression"), Virtual = true,
+            OwnerType = selectedProgression, Virtual = true,
             Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = name }),
             Method = property, Prop = "get", Args = System.Array.Empty<IBirExpression>(),
         };

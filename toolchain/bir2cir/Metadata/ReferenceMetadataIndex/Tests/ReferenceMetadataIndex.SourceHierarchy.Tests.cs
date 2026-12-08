@@ -72,6 +72,15 @@ sealed partial class ReferenceMetadataIndex
         if (!order.DeclarationArguments(scoped).SequenceEqual(new[] { 5, 3, 4, 0, 1, 2 }.Select(i => wideArguments[i]))
             || !order.DeclarationArguments(scoped with { KotlinAssembly = null, Assembly = "Selected" }).SequenceEqual(wideArguments))
             throw new InvalidOperationException("Inner application used a namesake's enclosing frame or reordered a CLR TypeSpec");
+        selected.PhysicalTypeShapes[scoped.Name] = new(6, "class", null, []);
+        selected.NullableFrames[scoped.Name] = new(6, []);
+        selected.NullableFrames["probe.Wide.Middle"] = new(3, []);
+        selected.NullableFrames["probe.Wide"] = new(1, []);
+        var captureTypes = index.CaptureParameterTypes(new MemberBinding("Producer", "Capture", 1, null, false, true),
+            new Dictionary<string, NullableRepresentationFrame>());
+        var witnessArguments = ((TypeNode.Fqn)captureTypes.Slot(scoped)).Args;
+        if (!witnessArguments.SequenceEqual(order.DeclarationArguments(scoped)))
+            throw new InvalidOperationException("Captured parameter type is not in the selected TypeDef's declaration order");
         Declare("probe.NullableOuter", "probe.NullableOuter`1", 1);
         Declare("probe.NullableOuter.Inner", "probe.NullableOuter`1+Inner`2", 3, "probe.NullableOuter", 1);
         const string nullableName = "probe.NullableOuter`1+Inner`2";
@@ -120,5 +129,39 @@ sealed partial class ReferenceMetadataIndex
                 new TypeNode.Nullable(new TypeNode.Tv("type", 0)),
             }))
             throw new InvalidOperationException("Source carrier retained declaration order instead of application order");
+
+        const string inheritedOwner = "probe.InheritedSlots";
+        const string slotOwner = "probe.Slots`1";
+        var closed = new TypeNode.Fqn("System.String");
+        var methodVariable = new TypeNode.Tv("method", 0);
+        var nominal = new TypeNode.Fqn("probe.Box`2", [new TypeNode.Tv("type", 0), methodVariable]);
+        var parameter = TypeNode.Array.General(nominal with { Assembly = "ClrOwner" }, 2);
+        var result = TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner" }, 2);
+        var sourceReturn = new TypeNode.Fqn("probe.Box`2", [nominal, result]);
+        index._declarationById["producer-return"] = new(slotOwner, "Read", 0, null, false, true,
+            DeclarationSemanticReturn: sourceReturn) {
+            DeclaringReference = new("Producer", slotOwner, Guid.Empty),
+        };
+        var expectedReturn = sourceReturn with {
+            KotlinAssembly = "Producer", Args = [nominal with { KotlinAssembly = "Producer" }, result],
+        };
+        if (!TypeNodeDataEquality.Equal(index.DeclarationSourceReturn("producer-return"), expectedReturn)
+            || sourceReturn.KotlinAssembly != null || nominal.KotlinAssembly != null)
+            throw new InvalidOperationException("Imported source return lost its producer or rebound an explicit reference");
+        index._referenceTypeShapesByPhysicalOwner[inheritedOwner] = index._referenceTypeShapes[new(inheritedOwner, 0)] =
+            new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []);
+        index._membersByPhysicalOwner[slotOwner] = index._membersByOwner["probe.Slots"] =
+            [new("probe.Slots", "Read", 1, null, false, false, MethodArity: 1, ParamTypeNodes: [parameter],
+                ReturnTypeNode: result, DeclarationPhysicalOwner: slotOwner) { SignatureParameters = [parameter] }];
+        if (!index.TryNullableGenericSlot(inheritedOwner, "Read", false, 1, 1, out var returned, out var parameters,
+                out var refusals, includeUnchanged: true)
+            || !TypeNodeDataEquality.Equal(returned, TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner", Args = [closed, methodVariable] }, 2))
+            || parameters is not [var input]
+            || !TypeNodeDataEquality.Equal(input, TypeNode.Array.General(nominal with { Assembly = "ClrOwner", Args = [closed, methodVariable] }, 2))
+            || refusals is not [false])
+            throw new InvalidOperationException("Inheritance substitution lost declaration scope, array shape or the method frame");
+        var reflective = new TypeNode.Fn(false, new TypeNode.Tv("type", 0), [methodVariable]) { Reflective = true };
+        if (!TypeNodeDataEquality.Equal(SupertypeGraph.SubstOwnerTvs(reflective, [closed]), reflective with { Ret = closed }))
+            throw new InvalidOperationException("Owner substitution lost reflective function identity");
     }
 }

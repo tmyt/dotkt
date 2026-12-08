@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using static SelectedLocalStaticCallable;
 
 static partial class ClrMemberResolution
 {
@@ -18,14 +19,11 @@ static partial class ClrMemberResolution
             var closure = node as BirNewClosure;
             var direct = node as BirNewDelegate;
             if (closure == null && direct == null) return;
-            var ownerType = closure?.ClosureType.OrDefault() ?? direct?.CalleeOwner.OrDefault();
-            if (ownerType is not TypeNode.Fqn owner) return;
-            if (!owners.TryGetValue(owner.Name, out var methods))
+            if (direct?.MemberRef.OrDefault() is BirMemberReference reference)
             {
                 // The reference is already selected; close its exact physical
-                // slots rather than resolve the requested function type again.
-                if (direct?.MemberRef.OrDefault() is BirMemberReference reference
-                    && reference.ParameterTypes.HasValue && reference.ReturnType.HasValue
+                // slots without consulting declarations on a same-named type.
+                if (reference.ParameterTypes.HasValue && reference.ReturnType.HasValue
                     && direct.FuncType.OrDefault() is TypeNode.Fn { Suspend: false } requested)
                 {
                     var ownerArguments = (reference.DeclaringType.OrDefault() as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
@@ -38,6 +36,9 @@ static partial class ClrMemberResolution
                 }
                 return;
             }
+            var ownerType = closure?.ClosureType.OrDefault() ?? direct?.CalleeOwner.OrDefault();
+            if (ownerType is not TypeNode.Fqn owner || !IsLocalOwner(owner)
+                || !owners.TryGetValue(owner.Name, out var methods)) return;
             var name = closure?.Method.OrDefault() ?? direct?.Method.OrDefault();
             if (name == null) return;
             var wanted = closure != null ? (closure.FuncType.OrDefault() as TypeNode.Fn)?.DelegateParams : direct.Sig.OrDefault();
@@ -63,7 +64,7 @@ static partial class ClrMemberResolution
             var desired = closure != null ? closure.FuncType.OrDefault() : direct.FuncType.OrDefault();
             if (desired is TypeNode.Fn { Suspend: false } target && declaration.Ret.HasValue)
             {
-                TypeNode Close(TypeNode type) => SubstituteLocalDelegateMethodType(SupertypeGraph.SubstOwnerTvs(type, ownerArgs), methodArgs);
+                TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, ownerArgs, methodArgs);
                 var natural = BirTypeLowering.PhysicalDelegate(Close(declaration.Ret.Value), chosen.Parameters.Select(Close).ToArray());
                 Reconcile(node, natural, target);
             }
@@ -90,5 +91,5 @@ static partial class ClrMemberResolution
 
     static TypeNode PhysicalReferencedDelegateSlot(TypeNode type, TypeNode[] ownerArguments, TypeNode[] methodArguments)
         => type is TypeNode.Mod modifier ? PhysicalReferencedDelegateSlot(modifier.Of, ownerArguments, methodArguments)
-            : SubstituteLocalDelegateMethodType(SupertypeGraph.SubstOwnerTvs(type, ownerArguments), methodArguments);
+            : CloseDelegateArgumentSlot(type, ownerArguments, methodArguments);
 }

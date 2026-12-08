@@ -202,7 +202,7 @@ static partial class RoundtripMetadata
 
     internal static void FinalizeDeclarationRecords(BirFileDeclaration file, bool runtimeMode,
         IReadOnlyDictionary<BirFunctionDeclaration, MemberPropertyAccessor> shortenedAccessors = null,
-        PendingTypeVariance typeVariance = null)
+        PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false)
     {
         Methods(file.Methods.OrEmpty(), [], 0);
         Fields(file.Fields.OrEmpty());
@@ -244,6 +244,9 @@ static partial class RoundtripMetadata
         {
             foreach (var field in fields)
             {
+                if (publishPhysicalFieldIdentities && field.DeclarationId.HasValue)
+                    field.Attrs = Add(field.Attrs, IdentityAttribute(new(field.DeclarationId.Value, PhysicalOnly: true)));
+                field.DeclarationId = default;
                 if (!runtimeMode)
                     field.Attrs = Add(field.Attrs, MemberAttribute(MemberMetadataTarget.Field,
                         new MemberMetadata((MemberFlags)field.RoundtripMemberFlags.OrDefault(),
@@ -274,8 +277,10 @@ static partial class RoundtripMetadata
             if (identity.NullableRepresentationFrame.Value.PhysicalArity != physicalArity)
                 throw new InvalidOperationException("Nullable representation frame does not match emitted declaration arity");
         }
+        if (!constructor && !identity.DeclarationSourceName.HasValue)
+            return new DeclarationIdentityMetadata(identity.DeclarationId.Value, PhysicalOnly: true);
         var source = !runtimeMode && !constructor;
-        var name = !runtimeMode && constructor ? ".ctor" : identity.DeclarationSourceName.Value;
+        var name = !runtimeMode && constructor ? ".ctor" : identity.DeclarationSourceName.OrDefault();
         var signature = source ? identity.DeclarationSemanticSignature.OrDefault() : null;
         return new DeclarationIdentityMetadata(identity.DeclarationId.Value, name != physicalName ? name : null,
             identity.DeclarationSignatureAllocation.OrDefault(),

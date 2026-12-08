@@ -46,7 +46,7 @@ static partial class FBoundStarProjectionErasure
         internal IBirTypeDeclaration Definition(string name) => currentPhysical != null
             ? currentPhysical.Definitions.GetValueOrDefault(name)
             : Demand.Preparation.Bindings.SourceDefinitions.TryGetValue(name, out var binding) ? (IBirTypeDeclaration)binding.Source : null;
-        internal IReadOnlyList<TypeNode> ProjectArguments(TypeNode.Fqn source, string target)
+        internal IReadOnlyList<TypeNode> ProjectArguments(TypeNode.Fqn source, TypeNode.Fqn target)
             => ProjectConstructedArguments(source, target, types);
         internal bool ClrVariance(TypeNode.Fqn target, IReadOnlyList<TypeNode> arguments, bool physical = false)
             => CanUseClrVariance(target, arguments, types, physical);
@@ -195,11 +195,9 @@ static partial class FBoundStarProjectionErasure
         IReadOnlySet<string> sharedOuters = null)
     {
         var kind = (node as BirGraphNode)?.Tag;
-        var refs = context.References;
         var aliases = currentAliases ?? context.Preparation.LocalClrAliases;
         bool NativeOwner(TypeNode owner) => owner is TypeNode.Fqn named
-            && context.Values?.IsBindingAlias(named.Name) != true && !aliases.ContainsKey(named.Name)
-            && IsNativeArrayOwner(named, refs, aliases);
+            && !context.IsBindingAlias(named, aliases) && context.UsesNativeOwner(named, aliases);
         var attrs = new List<BirAttribute>();
         BirGraphValue receiver = null;
         node.VisitOwnChildSlots((field, _, slot) => {
@@ -221,7 +219,7 @@ static partial class FBoundStarProjectionErasure
             BirFunctionDeclaration value => value.Params.HasValue, BirConstructor value => value.Params.HasValue,
             BirInlineLambda value => value.Params.HasValue, BirClosureDefinition value => value.Params.HasValue,
             BirNewSuspendLambda value => value.Params.HasValue, BirMethodImpl value => value.Params.HasValue,
-            IBirTypeDeclaration value => value.Params.HasValue, _ => false,
+            _ => false,
         };
         var function = node as BirFunctionDeclaration;
         var nativeMethod = function != null ? context.Values?.HasNativeMethodSignature(function) == true
@@ -235,8 +233,8 @@ static partial class FBoundStarProjectionErasure
             ExactBridgeOwnerCall = node is BirCallInstance call && call._exactExistentialBridgeOwnerCall.OrDefault(),
             ClrBound = ClrBoundNode.IsAny(kind), ArrayFactory = attrs.Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrArrayFactory" }),
             Witness = KotlinTypeWitness.NeedsWitness(kind, reified),
-            NativeConstruction = node switch { BirNew value => value.Type.OrDefault() is TypeNode.Fqn named && IsNativeArrayOwner(named, refs, aliases),
-                BirNewClr value => value.Type.OrDefault() is TypeNode.Fqn named && IsNativeArrayOwner(named, refs, aliases), _ => false },
+            NativeConstruction = node switch { BirNew value => value.Type.OrDefault() is TypeNode.Fqn named && context.UsesNativeOwner(named, aliases),
+                BirNewClr value => value.Type.OrDefault() is TypeNode.Fqn named && context.UsesNativeOwner(named, aliases), _ => false },
             AttributeClass = node is IBirTypeDeclaration type && (type.Mods.OrDefault()?.Annotation.OrDefault() == true
                 || type.Base.OrDefault() is TypeNode.Fqn baseType && baseType.Name.EndsWith("System.Attribute", StringComparison.Ordinal)),
             PhysicalNativePropertyBridge = function?.PhysicalSlotBridge.OrDefault() == true

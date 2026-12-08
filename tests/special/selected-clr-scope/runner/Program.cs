@@ -1,18 +1,44 @@
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 
+using (var pe = new PEReader(File.OpenRead(args[5])))
+{
+    var metadata = pe.GetMetadataReader();
+    if (!metadata.TypeDefinitions.Select(metadata.GetTypeDefinition).Any(type =>
+            metadata.GetString(type.Namespace) == "ScopeCase" && metadata.GetString(type.Name) == "ScopeSelector$selection`1"))
+        throw new InvalidOperationException("The alternate assembly must define the same constructed dispatch TypeDef");
+}
+
 using (var pe = new PEReader(File.OpenRead(args[0])))
 {
     var metadata = pe.GetMetadataReader();
-    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "CallablesKt", "Factory", "Callback", "Mode", "Authored`2", "Payload"]);
+    var expected = new HashSet<string>(["Node", "Slot`1", "IValue", "ISource`1", "CallablesKt", "Factory", "Callback",
+        "Mode", "Authored`2", "Payload", "KotlinPeer`1", "KotlinPeer$star", "ScopeSelector$selection`1",
+        "SuspendReceiver", "ForeignSuspendReceiver", "RestrictedReceiver"]);
+    var expectedRangeScopes = new HashSet<string>(["DotKt.Stdlib", "ScopePublic"]);
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
+        if (metadata.GetString(type.Namespace) == "kotlin.ranges" && metadata.GetString(type.Name) == "IntRange")
+        {
+            if (type.ResolutionScope.Kind != HandleKind.AssemblyReference || !expectedRangeScopes.Remove(
+                    metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name)))
+                throw new InvalidOperationException("The selected range has the wrong assembly scope");
+            continue;
+        }
         if (metadata.GetString(type.Namespace) != "ScopeCase")
             continue;
         var name = metadata.GetString(type.Name);
-        var assembly = name is "CallablesKt" or "Authored`2" or "Authored$star" or "Payload" ? "ScopeLibrary" : "ScopePublic";
+        var assembly = name switch
+        {
+            "CallablesKt" or "Authored`2" or "Authored$star" or "Payload" or "SuspendReceiver"
+                or "KotlinPeer`1" or "KotlinPeer$star" or "ScopeSelector`1" or "ScopeSelector$star"
+                or "ScopeSelector$selection`1" => "ScopeLibrary",
+            "ForeignSuspendReceiver" => "ScopeShadow",
+            _ => "ScopePublic",
+        };
         if (type.ResolutionScope.Kind != HandleKind.AssemblyReference ||
             metadata.GetString(metadata.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name) != assembly)
             throw new InvalidOperationException($"Wrong assembly scope for {name}");
@@ -20,10 +46,26 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
     }
     if (expected.Count != 0)
         throw new InvalidOperationException($"Missing TypeRefs: {string.Join(", ", expected)}");
+    if (expectedRangeScopes.Count != 0)
+        throw new InvalidOperationException("Both selected IntRange TypeRefs must be emitted");
+
+    var relay = metadata.TypeDefinitions.Select(metadata.GetTypeDefinition)
+        .Single(type => metadata.GetString(type.Namespace) == "scope.consumer"
+            && metadata.GetString(type.Name) == "VarianceRelay`1");
+    var parameter = metadata.GetGenericParameter(relay.GetGenericParameters().Single());
+    if ((parameter.Attributes & GenericParameterAttributes.VarianceMask) != GenericParameterAttributes.Covariant)
+        throw new InvalidOperationException("The selected CLR base interface must preserve covariance on VarianceRelay<T>");
 }
 
 var loader = AssemblyLoadContext.Default;
-foreach (var dependency in args.Skip(1))
+foreach (var dependency in args[1..^1])
     loader.LoadFromAssemblyPath(dependency);
-var main = loader.LoadFromAssemblyPath(args[0]).EntryPoint!;
+var consumer = loader.LoadFromAssemblyPath(args[0]);
+var builder = new System.Text.StringBuilder("selected");
+var alias = loader.LoadFromAssemblyPath(args[^1]);
+var relayBuilder = alias.GetType("System.Text.BuilderNamesakeKt", throwOnError: true)!.GetMethod("selectedBuilder")!;
+if (alias.GetType("System.Text.StringBuilder", throwOnError: true) == builder.GetType()
+    || relayBuilder.ReturnType != builder.GetType() || !ReferenceEquals(relayBuilder.Invoke(null, [builder]), builder))
+    throw new InvalidOperationException("The selected stdlib alias signature linked the local CLR namesake");
+var main = consumer.EntryPoint!;
 main.Invoke(null, main.GetParameters().Length == 0 ? null : [Array.Empty<string>()]);

@@ -6,23 +6,39 @@ using DotKt.Cir;
 // methods and type attributes participate; expression IDs are uses, not definitions.
 sealed class SourceModuleIndex
 {
+    internal readonly record struct Declaration(string Owner, string Name, int ParameterCount, bool Static);
+
     internal IReadOnlySet<string> DeclarationIds { get; }
     internal IReadOnlyDictionary<string, string> CollisionAliases { get; }
     internal IReadOnlySet<string> ValueTypes { get; }
+    readonly Dictionary<string, Declaration?> declarations;
 
-    internal SourceModuleIndex(IReadOnlyList<BirFileDeclaration> roots, IReadOnlyDictionary<string, string> referencedAliases)
+    internal Declaration? SelectedDeclaration(string id) =>
+        id != null ? declarations?.GetValueOrDefault(id) : null;
+
+    internal SourceModuleIndex(IReadOnlyList<BirFileDeclaration> roots, IReadOnlyDictionary<string, string> referencedAliases,
+        bool captureDeclarations = false)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var aliases = new Dictionary<string, string>(referencedAliases, StringComparer.Ordinal);
         var values = new HashSet<string>(StringComparer.Ordinal);
-        void Methods(IEnumerable<BirFunctionDeclaration> methods)
+        if (captureDeclarations) declarations = new(StringComparer.Ordinal);
+        void Methods(string owner, IEnumerable<BirFunctionDeclaration> methods)
         {
             foreach (var method in methods)
-                if (method.DeclarationId.HasValue) ids.Add(method.DeclarationId.Value);
+                if (method.DeclarationId.OrDefault() is { } id)
+                {
+                    ids.Add(id);
+                    if (declarations == null) continue;
+                    var declaration = new Declaration(owner, method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault(),
+                        method.Params.OrEmpty().Length, method.Static.OrDefault());
+                    if (!declarations.TryAdd(id, declaration) && declarations[id] != declaration)
+                        declarations[id] = null; // an ambiguous declaration is not optimization proof
+                }
         }
         foreach (var root in roots)
         {
-            Methods(root.Methods.OrEmpty());
+            Methods(root.FileClass.OrDefault(), root.Methods.OrEmpty());
             foreach (var declaration in root.Types.OrEmpty())
             {
                 var (name, kind, methods, attributes) = declaration switch {
@@ -31,7 +47,7 @@ sealed class SourceModuleIndex
                     BirEnumDefinition type => (type.Name, type.Kind, type.Methods, type.Attrs),
                     _ => throw new InvalidOperationException("Unaccounted source module owner: " + declaration.GetType().Name),
                 };
-                Methods(methods.OrEmpty());
+                Methods(name.OrDefault(), methods.OrEmpty());
                 if (!name.HasValue) continue;
                 if (kind.OrDefault() is "enum" or "struct") values.Add(name.Value);
                 foreach (var attribute in attributes.OrEmpty())
@@ -68,12 +84,15 @@ sealed class SourceModuleIndex
                 new BirClassDefinition { Name = "LocalAlias", Kind = "class", Attrs = new[] { Alias("System.Int32") } },
             } }, new BirFileDeclaration { FileClass = "Other", Methods = new[] { Method("other-method") } } };
         var references = new Dictionary<string, string>(StringComparer.Ordinal) { ["External"] = "System.String", ["Alias"] = "System.Object" };
-        var index = new SourceModuleIndex(roots, references);
+        var index = new SourceModuleIndex(roots, references, captureDeclarations: true);
         var expectedAliases = new Dictionary<string, string>(StringComparer.Ordinal) {
             ["External"] = "System.String", ["Alias"] = "System.Object", ["LocalAlias"] = "System.Int32",
         };
         if (!index.DeclarationIds.SetEquals(new[] { "file-method", "class-method", "interface-method", "enum-method", "other-method" })
             || !index.ValueTypes.SetEquals(new[] { "NativeEnum", "Value" })
+            || index.SelectedDeclaration("file-method") is not { Owner: "File" }
+            || index.SelectedDeclaration("class-method") is not { Owner: "Alias" }
+            || index.SelectedDeclaration("external-use-only") != null
             || index.CollisionAliases.Count != expectedAliases.Count
             || expectedAliases.Any(pair => index.CollisionAliases.GetValueOrDefault(pair.Key) != pair.Value))
             throw new InvalidOperationException("Typed module index changed declaration ownership, aliases or physical value kinds");

@@ -7,10 +7,34 @@ sealed partial class InlineExpansion
     internal static void SelfTestHygiene()
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
+        var file = new BirFileDeclaration { FileClass = "Facade", Methods = new[] {
+            new BirFunctionDeclaration { Name = "helper", DeclarationId = "local", Static = true },
+        } };
         var engine = new InlineExpansion(new InlinePassContext {
-            File = new BirFileDeclaration(), References = null, Bodies = null, Dispatch = null,
-            CompanionExtensions = null, NextSpliceIdentity = () => 1, AppLocalMethods = new(StringComparer.Ordinal), NextLabelId = 40,
+            File = file, References = null, Bodies = null, Dispatch = null,
+            CompanionExtensions = null, NextSpliceIdentity = () => 1,
+            AppLocalMethodIds = InlineSplice.CollectAppLocalMethodIds([file]), NextLabelId = 40,
         });
+        var localOwner = new TypeNode.Fqn("Facade");
+        var foreignOwner = localOwner with { KotlinAssembly = "OtherModule" };
+        var local = new BirNewDelegate { Method = "other-spelling", CalleeOwner = localOwner, DeclarationId = "local" };
+        var unrelated = local with { Method = "helper", DeclarationId = "other-id" };
+        var foreign = unrelated with { CalleeOwner = foreignOwner };
+        var sameId = foreign with { DeclarationId = "local" };
+        var pending = local with { DeclarationId = "pending" };
+        var linked = local with { MemberRef = new BirMemberReference {
+            Kind = "method", Assembly = "OtherModule", DeclaringType = localOwner, Name = "helper",
+            CallingConvention = "static", GenericArity = 0, ParameterTypes = Array.Empty<TypeNode>(), ReturnType = integer,
+        } };
+        engine.Pass.PendingHelpers.Add(new BirFunctionDeclaration { Name = "helper", DeclarationId = "pending", Static = true });
+        if (engine.HasUnmaterializableNested(local) || engine.HasNonAppLocalDelegate(pending)
+            || !engine.HasUnmaterializableNested(unrelated) || !engine.HasNonAppLocalDelegate(foreign)
+            || !engine.HasUnmaterializableNested(sameId) || !engine.HasNonAppLocalDelegate(sameId)
+            || engine.IsAppLocalDelegate(local with { CalleeOwner = localOwner with { ProducerRelative = true } })
+            || engine.IsAppLocalDelegate(local with { CalleeOwner = localOwner with { Assembly = "OtherModule" } })
+            || engine.IsAppLocalDelegate(linked))
+            throw new InvalidOperationException("Inline delegate admission substituted a spelling match for the selected local declaration");
+        engine.Pass.PendingHelpers.Clear();
         var label = new BirLabel { Id = 2 };
         var jump = new BirGoto { Id = 2 };
         var external = new BirGoto { Id = 99 };
@@ -105,6 +129,25 @@ sealed partial class InlineExpansion
         if (call.TypeArgs.Value[0] != new TypeNode.Tv("type", 0) || call.Ret.Value != new TypeNode.Tv("type", 1)
             || call.ResolvedMemberReturn.Value != new TypeNode.Tv("method", 10) || call.Sig.Value[0] != new TypeNode.Tv("method", 9))
             throw new InvalidOperationException("Inline caller TV remap changed a selected declaration's independent frame");
+
+        var samType = new TypeNode.Fqn("OwnedSam");
+        var foreignType = samType with { KotlinAssembly = "ForeignProducer" };
+        var operandTypes = new BirCallStatic { TypeArgs = new TypeNode[] { samType, foreignType } };
+        var ownedSam = new BirNewSam { SamType = samType, SynthClass = new BirClassDefinition {
+            Name = samType.Name, SemanticOwner = "SourceClass",
+        } };
+        var ownedClosure = new BirNewClosure { ClosureType = new TypeNode.Fqn("OwnedClosure"), SynthClass = new BirClosureDefinition {
+            Name = "OwnedClosure", SemanticOwner = "SourceClass", Body = new IBirStatement[] { new BirReturn { Value = ownedSam } },
+        } };
+        var detached = new BirValueBlock { Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = operandTypes } }, Result = ownedClosure };
+        FreshenOwnedSyntheticTypes(detached, "$copy");
+        if (ownedClosure.ClosureType.Value is not TypeNode.Fqn { Name: "OwnedClosure$copy" }
+            || ownedClosure.SynthClass.Value is not { Name.Value: "OwnedClosure$copy", SemanticOwner.Value: "SourceClass" }
+            || ownedSam.SamType.Value is not TypeNode.Fqn { Name: "OwnedSam$copy" }
+            || ownedSam.SynthClass.Value is not { Name.Value: "OwnedSam$copy", SemanticOwner.Value: "SourceClass" }
+            || operandTypes.TypeArgs.Value[0] != ownedSam.SamType.Value || operandTypes.TypeArgs.Value[1] != foreignType)
+            throw new InvalidOperationException("Synthetic clone did not freshen the owned definitions and only their local uses");
+
         var cell = new TypeNode.Fqn("Cell");
         var request = new InlineBoxRequest("storage", cell.Name, cell, integer, false, new(StringComparer.Ordinal) { "storage" });
         var suspendCapture = new BirNewSuspendLambda {
@@ -125,13 +168,12 @@ sealed partial class InlineExpansion
         var normalizer = new InlineExpansion(new InlinePassContext {
             File = new BirFileDeclaration(), References = ReferenceMetadataIndex.Build(Array.Empty<string>()),
             Bodies = null, Dispatch = null, CompanionExtensions = null,
-            NextSpliceIdentity = () => 1, AppLocalMethods = new(StringComparer.Ordinal),
+            NextSpliceIdentity = () => 1, AppLocalMethodIds = new(StringComparer.Ordinal),
         });
         foreach (var makeBody in new Func<IBirStatement[], BirGraphValue>[] {
             body => new BirBlock { Body = body }, body => new BirForArray { Body = body },
             body => new BirForIn { Body = body }, body => new BirFor { Body = body },
-            body => new BirForRange { Body = body }, body => new BirForEach { Body = body },
-            body => new BirRepeat { Body = body },
+            body => new BirForRange { Body = body }, body => new BirWhile { Body = body },
         })
         {
             var destination = new BirVariable {

@@ -6,6 +6,31 @@ using DotKt.Cir;
 
 sealed partial class ReferenceMetadataIndex
 {
+    static void SelectedReflectedDeclaringOwnerSelfTest()
+    {
+        var core = typeof(object).Assembly;
+        var collection = typeof(System.Collections.ObjectModel.Collection<>);
+        var keyed = typeof(System.Collections.ObjectModel.KeyedCollection<,>);
+        var facade = System.Reflection.Assembly.Load("System.Runtime");
+        using var index = Build([core.Location, collection.Assembly.Location, keyed.Assembly.Location, facade.Location]);
+        var methodOwner = index.ResolveRefTypeIn(collection.FullName, collection.Assembly.GetName().Name);
+        var receiver = index.ResolveRefTypeIn(keyed.FullName, keyed.Assembly.GetName().Name);
+        var fieldOwner = index.ResolveRefTypeIn("System.DateTime", core.GetName().Name);
+        // The source alias table may contain a spelling also present in a
+        // foreign TypeDef. It must not affect already selected metadata rows.
+        index._ownerAlias.Add("System.Collections.ObjectModel.Collection", "System.Collections.Generic.List");
+        index._ownerAlias.Add(fieldOwner.FullName, "System.Object");
+        // KeyedCollection<TKey,TItem> uses its second slot for Collection<TItem>.
+        var method = ClrMemberReferences.MemberRefOf(index, null, methodOwner.GetMethod("get_Item"),
+            MemberRefNode.Kinds.Method, receiver, [new TypeNode.Fqn("System.String"), new TypeNode.Fqn("System.Int32")],
+            exactSignature: true);
+        var field = ClrMemberReferences.FieldRefOf(index, null, fieldOwner.GetField("MinValue"), fieldOwner, null);
+        if (method.Assembly != collection.Assembly.GetName().Name || method.DeclaringType is not TypeNode.Fqn {
+                Name: "System.Collections.ObjectModel.Collection`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }
+            || field.Assembly != core.GetName().Name || field.DeclaringType is not TypeNode.Fqn { Name: "System.DateTime" })
+            throw new InvalidOperationException("Selected reflected members lost their declaring TypeDefs to a source alias");
+    }
+
     static void NativePropertyAssociationSelfTest()
     {
         var index = Build(Array.Empty<string>());
@@ -34,7 +59,10 @@ sealed partial class ReferenceMetadataIndex
 
     static void SelectedSourceConstraintShapeSelfTest()
     {
-        var index = Build(Array.Empty<string>());
+        var nested = typeof(List<>).GetNestedType("Enumerator");
+        using var index = Build([nested.Assembly.Location]);
+        var definition = index.ResolveRefTypeIn(nested.FullName, nested.Assembly.GetName().Name);
+        index._exactPhysicalTypeByDottedName[ReferenceMetadataReader.OwnerIdentity("ShapeOwner", 1)] = nested.FullName;
         var bound = new TypeNode.Fqn("Bound");
         var ownerVariable = new TypeNode.Tv("type", 0);
         var result = new TypeNode.Fqn("object");
@@ -42,27 +70,41 @@ sealed partial class ReferenceMetadataIndex
             Name = "T", Constraints = new TypeNode[] { ownerVariable },
         } };
         index._membersByOwner["ShapeOwner"] = new List<MemberBinding> {
-            new("ShapeOwner", "get_physical", 0, null, false, false, MethodArity: 1,
+            new(nested.FullName, "get_physical", 0, null, false, false, MethodArity: 1,
                 ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: result,
                 KotlinReturnType: new TypeNode.Tv("method", 0),
                 SourcePropertyName: "value", AccessorKind: "get", DeclarationId: "shape-selected",
-                MethodTypeParams: metadataParameters, SemanticMethodTypeParams: metadataParameters),
+                MethodTypeParams: metadataParameters, SemanticMethodTypeParams: metadataParameters) {
+                DeclaringReference = DeclaringReference.Of(definition),
+            },
         };
+        var binding = index._membersByOwner["ShapeOwner"].Single();
+        index._declarationById.Add(binding.DeclarationId, binding);
+        index._membersByOwner["ShapeOwner"].Add(binding with {
+            Name = "get_namesake", DeclarationId = "shape-namesake",
+        });
         var selected = new[] { new BirTypeParameter {
             Name = "T", Constraints = new TypeNode[] { new TypeNode.Tv("type", 1) },
         } };
         var declaringArgs = new TypeNode[] { bound };
         var implementationArgs = new TypeNode[] { new TypeNode.Fqn("Other"), bound };
-        if (!index.TrySelectedSourceOverrideDeclaration("ShapeOwner", "value", 1,
+        var selectedOwner = new TypeNode.Fqn(definition.FullName) { Assembly = definition.Assembly.GetName().Name };
+        if (!index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
                 Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
                 out var declaration, accessorKind: "get", selectedDeclarationId: "shape-selected")
             || declaration.PhysicalMember != "get_physical"
-            || index.TrySelectedSourceOverrideDeclaration("ShapeOwner", "value", 1,
+            || index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
                 Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
                 out _, accessorKind: "set", selectedDeclarationId: "shape-selected")
-            || index.TrySelectedSourceOverrideDeclaration("ShapeOwner", "value", 1,
+            || index.TrySelectedSourceOverrideDeclaration(selectedOwner, "value", 1,
                 Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
-                out _, accessorKind: "get", selectedDeclarationId: "not-selected"))
+                out _, accessorKind: "get", selectedDeclarationId: "not-selected")
+            || !index.TrySelectedSourceOverrideDeclaration(new TypeNode.Fqn(ReferenceMetadataReader.DottedFqn(BareOwnerFqn(selectedOwner.Name))), "value", 1,
+                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
+                out _, accessorKind: "get", selectedDeclarationId: "shape-selected")
+            || index.TrySelectedSourceOverrideDeclaration(new TypeNode.Fqn("Intermediate"), "value", 1,
+                Array.Empty<TypeNode>(), declaringArgs, selected, implementationArgs, false,
+                out _, accessorKind: "get", selectedDeclarationId: "shape-selected"))
             throw new InvalidOperationException("Typed override selection lost accessor, exact identity, or separate owner constraint frames");
 
         var selectedShape = KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(selected, implementationArgs);

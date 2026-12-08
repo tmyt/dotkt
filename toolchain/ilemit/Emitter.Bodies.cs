@@ -112,11 +112,7 @@ sealed partial class Emitter
         _ctxType = ti.TB?.Name; _ctxMethod = "?"; _ctxNode = null; _ctxPos = PosOf(m.Pos.OrDefault()); _curTi = ti;
         var mname = PhysicalMethodName(m);
         _ctxMethod = mname;
-        // Pick THIS def's own MethodBuilder by signature (overloads share `mname`; the name-keyed map holds only the
-        // last, so emitting by name alone routes a body into the wrong overload — the WinUI `text(String)` /
-        // `text(()->String)` bug).
-        if (!ti.MethodsBySig.TryGetValue(DefinitionSigKey(mname, m), out var mb))
-            throw new InvalidOperationException($"ilemit: method body {ti.TB.FullName}.{mname} has no exact declared signature match");
+        var mb = ti.DeclaredMethods[m];
         // Abstract-slot body invariant (#92): a MethodBuilder DECLARED Abstract has NO IL body — GetILGenerator would
         // throw "Method body should not exist". Trust the DECLARED attribute (mb.IsAbstract, the single source of
         // truth), NOT the CIR `abstract` flag: a def that DEFEATS the declare/body pairing (an abstract slot that still

@@ -54,22 +54,8 @@ static partial class StringCharSequenceBridge
         return true;
     }
 
-    static TypeNode SubstCallTvs(TypeNode type, TypeNode[] ownerArgs, TypeNode[] methodArgs) => type switch
-    {
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < ownerArgs.Length => ownerArgs[tv.I],
-        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < methodArgs.Length => methodArgs[tv.I],
-        TypeNode.Fqn { Args: { } args } f =>
-            f with { Args = args.Select(a => SubstCallTvs(a, ownerArgs, methodArgs)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstCallTvs(n.Of, ownerArgs, methodArgs)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstCallTvs(o.Of, ownerArgs, methodArgs)),
-        TypeNode.Array a => new TypeNode.Array(SubstCallTvs(a.Elem, ownerArgs, methodArgs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstCallTvs(b.Of, ownerArgs, methodArgs)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, SubstCallTvs(fn.Ret, ownerArgs, methodArgs),
-            fn.Params.Select(p => SubstCallTvs(p, ownerArgs, methodArgs)).ToArray(),
-            fn.Recv == null ? null : SubstCallTvs(fn.Recv, ownerArgs, methodArgs),
-            fn.Clr, fn.Ctx?.Select(c => SubstCallTvs(c, ownerArgs, methodArgs)).ToArray()),
-        _ => type,
-    };
+    static TypeNode SubstCallTvs(TypeNode type, TypeNode[] ownerArgs, TypeNode[] methodArgs) =>
+        TypedExecutableFrames.SubstituteType(type, methodArgs, methodArgs.Length, ownerArgs, typeScope: true);
 
     static void CollectTvs(TypeNode type, List<TypeNode.Tv> result)
     {
@@ -115,20 +101,20 @@ static partial class StringCharSequenceBridge
     // A structured Type is (nullable/array of) the CharSequence synthetic.
     static bool IsCharSeqT(TypeNode t) => t switch
     {
-        TypeNode.Fqn f => f.Name == CharSeq,
+        TypeNode.Fqn f => TypedCharSequenceIdentity.IsPhysicalCharSequence(f),
         TypeNode.Nullable n => IsCharSeqT(n.Of),
         TypeNode.Array a => IsCharSeqT(a.Elem),
         _ => false,
     };
     static bool IsSourceCharSeqT(TypeNode t) => t switch
     {
-        TypeNode.Fqn f => f.Name == "kotlin.CharSequence",
+        TypeNode.Fqn f => TypedCharSequenceIdentity.IsKotlinCharSequence(f),
         TypeNode.Nullable n => IsSourceCharSeqT(n.Of),
         _ => false,
     };
     static bool IsScalarCharSequence(TypeNode type) => type switch
     {
-        TypeNode.Fqn { Name: CharSeq } => true,
+        TypeNode.Fqn f => TypedCharSequenceIdentity.IsPhysicalCharSequence(f),
         TypeNode.Nullable nullable => IsScalarCharSequence(nullable.Of),
         TypeNode.Oblivious platform => IsScalarCharSequence(platform.Of),
         _ => false,

@@ -65,6 +65,18 @@ static partial class SuspendColdLowering
             return method;
         }
 
+        void PublishInheritedSuspendEntries(BirFunctionDeclaration task, BirFunctionDeclaration cold)
+        {
+            if (_declarationId != null || task.RoundtripDeclarationIdentity.HasValue || !_m.FakeOverride.OrDefault()) return;
+            // Publish the physical pair without making the inherited projection
+            // a source declaration participating in local override binding.
+            var selected = _overrideMarkers.Where(marker => marker.DeclarationId.HasValue)
+                .Select(marker => marker.DeclarationId.Value);
+            var id = DeclarationIdentityBinding.InheritedProjectionId(_ownerClass, selected);
+            task.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
+            cold.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id + "|cold" };
+        }
+
         BirFunctionDeclaration ColdEntryStub(string reason) => ColdMethod(UnsupportedThrowBody(
             $"{(_ownerClass ?? _fileClass)}.{_name}: {reason} — this suspend fun is not supported by bir2cir's cold-lowering."));
 
@@ -76,6 +88,8 @@ static partial class SuspendColdLowering
 
         void FinishColdDeclaration(BirFunctionDeclaration method)
         {
+            if (_m.LocalMethodDefinition is { } selected)
+                method.LocalMethodDefinition = _module.ColdDefinitionOf(selected);
             if (_typeParams.Count > 0) method.TypeParams = _methodTypeParamDecls.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
             CarrySourceDeclaration(method);
             CarryOverrideMarkers(method, true);
@@ -162,6 +176,10 @@ static partial class SuspendColdLowering
         void CarryPhysicalSlotFacts(BirFunctionDeclaration method, bool coldEntry)
         {
             method.ExistentialCallable = _m.ExistentialCallable;
+            // A published synthetic MethodDef has no source ID to copy. Its
+            // two physical entries still belong to the same selected slot.
+            if (_declarationId == null && _m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } published)
+                RoundtripMetadata.PublishPhysicalMethodDefinition(method, coldEntry ? published + "|cold" : published);
             if (_m.MaterialFrameOrigin is { } origin) method.MaterialFrameOrigin = coldEntry ? origin + "|cold" : origin;
             // Generated forwarding methods carry physical slot IDs rather than FIR
             // override markers. Both entries must implement their corresponding slots.
@@ -188,9 +206,27 @@ static partial class SuspendColdLowering
                 {
                     if (coldEntry)
                     {
-                        if (descriptor.LocalOverrideTargets is { } targets)
-                            descriptor.LocalOverrideTargets = targets.Select(id => id + "|cold").ToArray();
-                        descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
+                        if (descriptor.LocalOverrideTarget is { } target)
+                            descriptor.LocalOverrideTarget = target + "|cold";
+                        if (descriptor.LocalMethodDefinition is { } selected)
+                            descriptor.LocalMethodDefinition = _module.ColdDefinitionOf(selected);
+                        if (descriptor.SelectedNativeInterface is { } taskSlot)
+                        {
+                            // This is a different MethodDef in the same selected
+                            // declaration family, not a renamed Task entry.
+                            var id = ReferenceMetadataReader.ReadMethodDefinitionId(taskSlot)
+                                ?? throw new InvalidOperationException($"bir2cir: selected suspend slot '{taskSlot.DeclaringType?.FullName}::{taskSlot}' "
+                                    + $"(0x{taskSlot.MetadataToken:x8}) has no declaration identity");
+                            var coldSlot = ReferenceMetadataIndex.SelectDeclarationTwin(
+                                taskSlot.DeclaringType.GetMethods(System.Reflection.BindingFlags.DeclaredOnly |
+                                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
+                                    System.Reflection.BindingFlags.NonPublic),
+                                ReferenceMetadataReader.ReadMethodDefinitionId, id + "|cold");
+                            descriptor.SelectedNativeInterface = coldSlot;
+                            descriptor.Member = coldSlot.Name;
+                            descriptor.MemberRef = default; // A frozen Task operand cannot select the cold entry.
+                        }
+                        else descriptor.Member = (descriptor.Member.OrDefault() ?? _name) + "$dotkt_suspend";
                         descriptor.Params = descriptor.Params.OrEmpty().Append(ContAny()).ToArray();
                         descriptor.Ret = AnyTn;
                     }

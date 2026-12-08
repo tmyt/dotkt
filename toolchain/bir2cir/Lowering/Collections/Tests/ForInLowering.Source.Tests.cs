@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -9,12 +8,10 @@ static partial class ForInLowering
 {
     internal static void SelfTestTypedRangePrefix()
     {
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
-        var locals = new HashSet<string>(StringComparer.Ordinal);
-        var supers = new Dictionary<string, List<string>>(StringComparer.Ordinal) {
-            ["ConcreteSequence"] = new() { "IntermediateSequence" },
-            ["IntermediateSequence"] = new() { "kotlin.sequences.Sequence" },
-        };
+        bool SelectsStdlibRanges(string id) => id == "stdlib-range-overload";
+        TypeNode.Fqn SelectsStdlibType(TypeNode.Fqn type) => type.DeclarationAssembly is null or "DotKt.Private.Stdlib"
+            ? type with { KotlinAssembly = "DotKt.Private.Stdlib" } : null;
+        TypeNode.Fqn SelectedProgression() => new(IntProgressionFqn) { KotlinAssembly = "DotKt.Private.Stdlib" };
         BirForIn Loop(string type) => new() {
             SrcType = new TypeNode.Fqn(type), Src = Read("source"), Var = "item",
             Elem = new TypeNode.Fqn("kotlin.Int"), Body = Array.Empty<IBirStatement>(),
@@ -31,21 +28,22 @@ static partial class ForInLowering
         var method = file.Methods.Value[0];
         var originalBody = method.Body.Value;
         var fallback = user.Fallback.Value;
-        if (!ReferenceEquals(Apply(file, true, supers, locals, refs), file)
+        if (!ReferenceEquals(Apply(file, true, SelectsStdlibRanges, SelectsStdlibType), file)
             || !ReferenceEquals(file.Methods.Value[0], method) || !ReferenceEquals(method.Body.Value, originalBody)
             || method.Body.Value[0] is not BirForRange { RangeType.Value: TypeNode.Fqn { Name: "kotlin.ranges.IntRange" } }
             || method.Body.Value[1] is not BirForRange
-            || method.Body.Value[2] is not BirForEach { ErasedEnumeration.Value: false }
-            || method.Body.Value[3] is not BirForEach || !ReferenceEquals(method.Body.Value[4], fallback))
-            throw new InvalidOperationException("forIn source classification changed declaration ownership or hierarchy selection");
+            || !ReferenceEquals(method.Body.Value[2], sequence.Fallback.Value)
+            || !ReferenceEquals(method.Body.Value[3], concrete.Fallback.Value)
+            || !ReferenceEquals(method.Body.Value[4], fallback))
+            throw new InvalidOperationException("forIn rewrote an iterator without a selected native protocol or changed declaration ownership");
         var appConcrete = Loop("ConcreteSequence");
         var appFile = File(appConcrete);
-        Apply(appFile, false, supers, locals, refs);
+        Apply(appFile, false, SelectsStdlibRanges, SelectsStdlibType);
         if (!ReferenceEquals(appFile.Methods.Value[0].Body.Value[0], appConcrete.Fallback.Value))
             throw new InvalidOperationException("App forIn unexpectedly used the stdlib-only subtype fast path");
 
         // The retained stdlib form states its exact physical accessor contract.
-        RangeForLowering.Apply(file, true);
+        RangeForLowering.Apply(file, true, SelectedProgression);
         var stdlibRange = (BirForRange)method.Body.Value[0];
         if (stdlibRange.RangeType.IsPresent || stdlibRange.AccessOwner.Value is not TypeNode.Fqn { Name: "kotlin.ranges.IntProgression" }
             || stdlibRange.FirstM.Value != KotlinPropertyAccessors.PhysicalName("first", "get")
@@ -57,22 +55,26 @@ static partial class ForInLowering
         appRange.Src = source;
         appRange.Label = "loop";
         var appRangeFile = File(appRange);
-        Apply(appRangeFile, false, supers, locals, refs);
-        RangeForLowering.Apply(appRangeFile, false);
+        Apply(appRangeFile, false, SelectsStdlibRanges, SelectsStdlibType);
+        RangeForLowering.Apply(appRangeFile, false, SelectedProgression);
         var block = (BirBlock)appRangeFile.Methods.Value[0].Body.Value[0];
         var captured = (BirVariable)block.Body.Value[0];
         var counted = (BirFor)block.Body.Value[1];
-        if (!ReferenceEquals(captured.Init.Value, source) || captured.Type.Value is not TypeNode.Fqn { Name: "kotlin.ranges.IntRange" }
+        if (!ReferenceEquals(captured.Init.Value, source)
+            || captured.Type.Value is not TypeNode.Fqn { Name: "kotlin.ranges.IntRange", KotlinAssembly: "DotKt.Private.Stdlib" }
             || counted.Label.Value != "loop" || counted.Cmp.Value != "<=" || counted.Step.Value != 1
             || counted.From.Value is not BirCallInstance { Prop.Value: "get", Method.Value: "first", Recv.Value: BirLocal from }
             || counted.To.Value is not BirCallInstance { Prop.Value: "get", Method.Value: "last", Recv.Value: BirLocal to }
+            || ((BirCallInstance)counted.From.Value).OwnerType.Value != SelectedProgression()
+            || ((BirCallInstance)counted.To.Value).OwnerType.Value != SelectedProgression()
             || from.Name.Value != captured.Name.Value || to.Name.Value != captured.Name.Value)
             throw new InvalidOperationException("App range did not capture its source exactly once for the two accessors");
 
         // Classification is preorder, including the shared deterministic allocator.
-        BirForIn DownTo(string variable) => new() {
+        BirForIn DownTo(string variable, string declaration = "stdlib-range-overload") => new() {
             SrcType = new TypeNode.Fqn("kotlin.ranges.IntProgression"), Var = variable,
             Src = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "downTo",
+                DeclarationId = declaration,
                 Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
                 Args = new IBirExpression[] { Read("from"), Read("to") } },
             Body = Array.Empty<IBirStatement>(), Fallback = new BirBlock { Body = Array.Empty<IBirStatement>() },
@@ -81,7 +83,7 @@ static partial class ForInLowering
         outer.Body = new IBirStatement[] { DownTo("inner") };
         var before = _tmp;
         var descendingFile = File(outer);
-        Apply(descendingFile, false, supers, locals, refs);
+        Apply(descendingFile, false, SelectsStdlibRanges, SelectsStdlibType);
         var outerBlock = (BirBlock)descendingFile.Methods.Value[0].Body.Value[0];
         var outerFor = (BirFor)outerBlock.Body.Value[2];
         var innerBlock = (BirBlock)outerFor.Body.Value[0];
@@ -89,11 +91,18 @@ static partial class ForInLowering
             || ((BirVariable)innerBlock.Body.Value[0]).Name.Value != "$downTo$" + (before + 2) + "$from"
             || outerFor.Cmp.Value != ">=" || outerFor.Step.Value != -1)
             throw new InvalidOperationException("Descending loop order or deterministic temporary allocation changed");
-        var shadowed = DownTo("shadowed");
+        var shadowed = DownTo("shadowed", "external-range-overload");
         var shadowedFile = File(shadowed);
-        Apply(shadowedFile, false, supers, new HashSet<string> { "downTo" }, refs);
+        Apply(shadowedFile, false, SelectsStdlibRanges, SelectsStdlibType);
         if (!ReferenceEquals(shadowedFile.Methods.Value[0].Body.Value[0], shadowed.Fallback.Value))
-            throw new InvalidOperationException("A local downTo shadow lost its authored iterator path");
+            throw new InvalidOperationException("A same-named external progression factory lost its authored iterator path");
+
+        var namesake = Loop(IntRangeFqn);
+        namesake.SrcType = new TypeNode.Fqn(IntRangeFqn) { Assembly = "Namesake" };
+        var namesakeFile = File(namesake);
+        Apply(namesakeFile, false, SelectsStdlibRanges, SelectsStdlibType);
+        if (!ReferenceEquals(namesakeFile.Methods.Value[0].Body.Value[0], namesake.Fallback.Value))
+            throw new InvalidOperationException("A scoped range namesake lost its authored iterator path");
 
         MembershipAndConstruction();
         Console.WriteLine("[typed range prefix] self-test OK (source classification, ordering, slots, width, and ownership)");
@@ -103,13 +112,15 @@ static partial class ForInLowering
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
         var longType = new TypeNode.Fqn("kotlin.Long");
-        var locals = new HashSet<string>(StringComparer.Ordinal);
+        bool SelectsMember(string id, string owner) => id == "stdlib-member:" + owner;
+        bool SelectsType(TypeNode.Fqn owner) => owner.DeclarationAssembly is null or "DotKt.Private.Stdlib";
         BirCallInstance Bounds(string method, TypeNode primitive, IBirExpression lo, IBirExpression hi) => new() {
             OwnerType = primitive, Method = method, Sig = new[] { primitive },
             Recv = OptionalField<IBirExpression>.Of(lo), Args = new[] { hi },
         };
         BirCallInstance Membership(IBirExpression range, IBirExpression subject, TypeNode primitive, string rangeName) => new() {
             OwnerType = new TypeNode.Fqn(rangeName), Method = "contains", Sig = new[] { primitive },
+            DeclarationId = "stdlib-member:" + rangeName,
             Recv = OptionalField<IBirExpression>.Of(range), Args = new[] { subject },
         };
         var lo = new BirCallStatic { Method = "lo", Owner = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>() };
@@ -118,7 +129,7 @@ static partial class ForInLowering
         var contains = Membership(Bounds("rangeUntil", longType, lo, hi), subject, longType, "kotlin.ranges.LongRange");
         var statement = new BirExpressionStatement { Expr = contains };
         var file = File(statement);
-        RangeMembershipLowering.Apply(file, locals, true);
+        RangeMembershipLowering.Apply(file, SelectsMember, SelectsType);
         var block = (BirValueBlock)statement.Expr.Value;
         var variables = block.Stmts.Value.Cast<BirVariable>().ToArray();
         if (variables.Length != 3 || !ReferenceEquals(variables[0].Init.Value, lo)
@@ -129,27 +140,63 @@ static partial class ForInLowering
             throw new InvalidOperationException("Membership failed lo/hi/subject evaluation order or declared Long slot widths");
         var literal = new BirExpressionStatement { Expr = Membership(Bounds("rangeTo", integer, Integer(1), Integer(3)),
             Integer(2), integer, "kotlin.ranges.IntRange") };
-        RangeMembershipLowering.Apply(File(literal), locals, true);
+        RangeMembershipLowering.Apply(File(literal), SelectsMember, SelectsType);
         if (literal.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
             throw new InvalidOperationException("Stable range operands unnecessarily changed their fast-path form");
+        var declaredBounds = Bounds("rangeTo", integer, Integer(1), Integer(3));
+        var declaredMembership = Membership(declaredBounds, Integer(2), integer, IntRangeFqn);
+        var declaredStatement = new BirExpressionStatement { Expr = declaredMembership };
+        declaredBounds.DeclarationId = "different-selected-declaration";
+        RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
+        if (!ReferenceEquals(declaredStatement.Expr.Value, declaredMembership))
+            throw new InvalidOperationException("A different selected primitive rangeTo was treated as a stdlib member");
+        declaredBounds.DeclarationId = "stdlib-member:kotlin.Int";
+        RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
+        if (declaredStatement.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
+            throw new InvalidOperationException("A rangeTo with its stdlib source declaration ID did not expand");
         var until = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "until",
+            DeclarationId = "not-stdlib",
             Sig = new TypeNode[] { integer, integer }, Args = new IBirExpression[] { Integer(1), Integer(3) } };
         var shadowedContains = Membership(until, Integer(2), integer, "kotlin.ranges.IntRange");
         var shadowedStatement = new BirExpressionStatement { Expr = shadowedContains };
-        RangeMembershipLowering.Apply(File(shadowedStatement), new HashSet<string> { "until" }, true);
+        RangeMembershipLowering.Apply(File(shadowedStatement), SelectsMember, SelectsType);
         if (!ReferenceEquals(shadowedStatement.Expr.Value, shadowedContains))
-            throw new InvalidOperationException("Local until shadow was treated as a range intrinsic");
+            throw new InvalidOperationException("A different selected until was treated as a range intrinsic");
+        until.DeclarationId = "stdlib-member:" + RangesFacade;
+        var selectedUntil = new BirExpressionStatement { Expr = shadowedContains };
+        RangeMembershipLowering.Apply(File(selectedUntil), SelectsMember, SelectsType);
+        if (selectedUntil.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<" } })
+            throw new InvalidOperationException("A selected stdlib until was not expanded as a half-open interval");
+        var foreignRange = Membership(until, Integer(2), integer, IntRangeFqn);
+        foreignRange.OwnerType = new TypeNode.Fqn(IntRangeFqn) { Assembly = "Namesake" };
+        var foreignRangeStatement = new BirExpressionStatement { Expr = foreignRange };
+        var foreignPrimitive = Bounds("rangeTo", integer with { Assembly = "Namesake" }, Integer(1), Integer(3));
+        var foreignBounds = Membership(foreignPrimitive, Integer(2), integer, IntRangeFqn);
+        var foreignBoundsStatement = new BirExpressionStatement { Expr = foreignBounds };
+        RangeMembershipLowering.Apply(File(foreignRangeStatement, foreignBoundsStatement), SelectsMember, SelectsType);
+        if (!ReferenceEquals(foreignRangeStatement.Expr.Value, foreignRange)
+            || !ReferenceEquals(foreignBoundsStatement.Expr.Value, foreignBounds))
+            throw new InvalidOperationException("A foreign classifier with an intrinsic spelling enabled membership lowering");
+        var namedLikeContains = Membership(until, Integer(2), integer, IntRangeFqn);
+        namedLikeContains.DeclarationId = "not-stdlib";
+        var unresolvedMembership = new BirExpressionStatement { Expr = namedLikeContains };
+        RangeMembershipLowering.Apply(File(unresolvedMembership), SelectsMember, SelectsType);
+        if (!ReferenceEquals(unresolvedMembership.Expr.Value, namedLikeContains))
+            throw new InvalidOperationException("A different selected contains was treated as a range intrinsic");
 
         var construction = new BirExpressionStatement { Expr = Bounds("rangeUntil", longType, lo, hi) };
         var user = Bounds("rangeTo", new TypeNode.Fqn("UserRange"), Integer(0), Integer(1));
         var userStatement = new BirExpressionStatement { Expr = user };
-        RangeConstructionLowering.Apply(File(construction, userStatement));
-        if (construction.Expr.Value is not BirNew { Type.Value: TypeNode.Fqn { Name: "kotlin.ranges.LongRange" },
+        var decoy = Bounds("rangeTo", new TypeNode.Fqn("kotlin.Long") { Assembly = "Foreign" }, lo, hi);
+        var decoyStatement = new BirExpressionStatement { Expr = decoy };
+        RangeConstructionLowering.Apply(File(construction, userStatement, decoyStatement),
+            name => new TypeNode.Fqn(name) { KotlinAssembly = "DotKt.Private.Stdlib" });
+        if (construction.Expr.Value is not BirNew { Type.Value: TypeNode.Fqn { Name: "kotlin.ranges.LongRange", KotlinAssembly: "DotKt.Private.Stdlib" },
                 Args.Value: [var start, BirBinaryOperation { Op.Value: "-", Lhs.Value: var end,
                     Rhs.Value: BirConstant { Type.Value: TypeNode.Fqn { Name: "kotlin.Long" }, Value.Value: BirLiteral.IntegerLiteral { Value: 1 } } }] } created
             || !ReferenceEquals(start, lo) || !ReferenceEquals(end, hi)
             || created.ArgTypes.Value.Any(type => type is not TypeNode.Fqn { Name: "kotlin.Long" })
-            || !ReferenceEquals(userStatement.Expr.Value, user))
+            || !ReferenceEquals(userStatement.Expr.Value, user) || !ReferenceEquals(decoyStatement.Expr.Value, decoy))
             throw new InvalidOperationException("Range construction lost endpoint evaluation, width or user-operator identity");
     }
 

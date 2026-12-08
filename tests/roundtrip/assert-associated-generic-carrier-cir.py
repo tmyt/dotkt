@@ -51,8 +51,8 @@ calls = [node for node in nodes(consumer) if node.get("k") == "callInstance"
          and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]
 assert len(calls) == 1
 call = calls[0]
-assert call["memberRef"]["declaringType"] == call["ownerType"]
 assert call["memberRef"]["assembly"] == "RoundtripProducer"
+assert call["ownerType"] == {**call["memberRef"]["declaringType"], "assembly": "RoundtripProducer"}
 assert call["memberRef"]["genericArity"] == len(call["typeArgs"]) == 2
 context, element, value = call["calleeParams"]
 assert call["memberRef"]["parameterTypes"] == [
@@ -65,7 +65,9 @@ def physical_type(value):
     if isinstance(value, list):
         return [physical_type(child) for child in value]
     return value
-assert physical_type(call["calleeParams"]) == physical_type([parameter["type"] for parameter in slot["params"]])
+# The producer declares scoped parameters. Compare the selected MemberRef's
+# declaration signature, not the caller's auxiliary callee parameter view.
+assert physical_type(call["memberRef"]["parameterTypes"]) == physical_type([parameter["type"] for parameter in slot["params"]])
 assert call["memberRef"]["parameterTypes"][-1].get("name") in ("object", "System.Object")
 selected_descriptor = {key: call.get(key) for key in
                        ("ownerType", "memberRef", "sig", "calleeParams", "typeArgs", "ret", "dynRet", "sty")}

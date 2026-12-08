@@ -42,7 +42,14 @@ static partial class CapturedGenericInvocation
             if (name.HasValue) locals[name.Value] = parameters.OrDefault();
         }
         IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null;
-        string OwnerIdentity(string name) => locals.ContainsKey(name) ? name : refs?.RecordedPhysicalTypeName(name) ?? name;
+        // A source signature and a reconstructed source edge may carry
+        // different spellings of the same selected producer declaration.
+        // Canonicalize within that producer, without consulting namesakes.
+        (string Name, string Scope, bool Physical) OwnerIdentity(TypeNode.Fqn type) =>
+            type.KotlinAssembly is { } kotlin
+                ? (refs?.SelectedKotlinType(type).MetadataName ?? type.Name, kotlin, false)
+                : type.Assembly is { } clr ? (type.Name, clr, true)
+                : (locals.ContainsKey(type.Name) ? type.Name : refs?.RecordedPhysicalTypeName(type.Name) ?? type.Name, null, false);
         BirFileDeclaration currentFile = null;
         Dictionary<string, BirFunctionDeclaration> lexical = null;
         return roots.Select(root => {
@@ -66,7 +73,9 @@ static partial class CapturedGenericInvocation
             // neither an out bound nor an in bound is the CLR construction.
             bool NeedsCapture(TypeNode type) => type is TypeNode.Star or TypeNode.Projection ||
                 CaptureOwner(type) is { Args.Length: > 0 } component && refs != null &&
-                !refs.HasDotKtOwner(component.Name) && refs.ResolveNetType(component) is { } native &&
+                (component.DeclarationAssembly == null ? !refs.HasDotKtOwner(component.Name)
+                    : component.Assembly != null && !refs.DescribeSelectedType(component).KotlinAbi)
+                && refs.ResolveNetType(component) is { } native &&
                 !native.IsValueType && FBoundStarProjectionErasure.ContainsExistentialProjection(component);
             // An NRT-oblivious T! still denotes the same CLR generic slot as T.
             // Do not look through nullable or constructed types: their storage need not be T.
@@ -79,14 +88,12 @@ static partial class CapturedGenericInvocation
                     || !formalArgs.Any(IsMethodSlot)
                     || CaptureOwner(BirNodeType.Of(arguments[index] as BirGraphNode)) is not { Args: { } actualArgs } actual
                     || !actualArgs.Any(NeedsCapture)) continue;
-                var formalOwner = OwnerIdentity(formal.Name);
+                var formalOwner = OwnerIdentity(formal);
                 actualArgs = View(actual, formalOwner);
                 if (actualArgs == null) continue;
                 if (actualArgs.Length != formalArgs.Length) continue;
-                var local = locals.TryGetValue(formal.Name, out var localParameters);
-                var parameters = local ? localParameters : refs.OwnerTypeParametersInPhysicalFrame(formal.Name);
-                var frame = !local && refs.NullableTypeFrames.TryGetValue(formal.Name, out var referencedFrame)
-                    ? referencedFrame : null;
+                var (parameters, frame) = formal.DeclarationAssembly == null && locals.TryGetValue(formal.Name, out var local)
+                    ? new ReferenceMetadataIndex.SourceOwnerParameterFacts(local, null) : refs.SourceOwnerParameters(formal);
                 if (parameters == null || (frame?.SourceArity ?? parameters.Count) != formalArgs.Length) continue;
                 var positions = Enumerable.Range(0, formalArgs.Length).Where(slot =>
                         IsMethodSlot(formalArgs[slot])
@@ -106,7 +113,7 @@ static partial class CapturedGenericInvocation
         // A generic producer returning List<T> applies its invocation's T. It
         // does not discover T from the resulting list. Keep an existential
         // return (List<*>) and a call which itself recovered T as real evidence.
-        int[] AppliedPositions(IBirExpression operand, string formalOwner, int[] positions)
+        int[] AppliedPositions(IBirExpression operand, (string Name, string Scope, bool Physical) formalOwner, int[] positions)
         {
             if (operand is BirThrowExpression) return positions; // no value reaches the call
             if (operand is BirValueBlock block)
@@ -180,14 +187,18 @@ static partial class CapturedGenericInvocation
                 t.I < typeArgs.Length && typeArgs[t.I] is not (TypeNode.Star or TypeNode.Projection) && !Recovered(t.I)).ToArray();
         }
 
-        TypeNode[] View(TypeNode.Fqn type, string owner)
+        TypeNode[] View(TypeNode.Fqn type, (string Name, string Scope, bool Physical) owner)
         {
-            if (OwnerIdentity(type.Name) == owner) return type.Args;
+            if (OwnerIdentity(type) == owner) return type.Args;
             hierarchy ??= SupertypeGraph.CollectSource(roots);
             var seed = new SupertypeGraph.Def { Interfaces = new[] { type } };
             var views = SupertypeGraph.Reachable(seed, hierarchy, refs, sourceFrames: true)
-                .Where(edge => OwnerIdentity(edge.spec.Name) == owner)
-                .Select(edge => edge.spec with { Name = owner }).DistinctBy(SupertypeGraph.TypeKey).Take(2).ToArray();
+                .Where(edge => OwnerIdentity(edge.spec) == owner)
+                .Select(edge => new TypeNode.Fqn(owner.Name, edge.spec.Args) {
+                    Assembly = owner.Physical ? owner.Scope : null,
+                    KotlinAssembly = owner.Physical ? null : owner.Scope,
+                })
+                .DistinctBy(SupertypeGraph.TypeKey).Take(2).ToArray();
             return views.Length == 1 ? views[0].Args : null;
         }
 
@@ -316,19 +327,25 @@ static partial class CapturedGenericInvocation
         if (clone.Constraints.HasValue) clone.Constraints = clone.Constraints.Value.Select(map).ToArray();
         return clone;
     }
-    internal static TypeNode Map(TypeNode type, Func<TypeNode.Tv, TypeNode> tv) => type switch
+    internal static TypeNode Map(TypeNode type, Func<TypeNode.Tv, TypeNode> tv,
+        Func<TypeNode.Fqn, int, bool> keepArgument = null)
     {
-        TypeNode.Tv variable => tv(variable),
-        TypeNode.Fqn f => f with { Args = f.Args?.Select(arg => Map(arg, tv)).ToArray() },
-        TypeNode.Nullable n => new TypeNode.Nullable(Map(n.Of, tv)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(Map(o.Of, tv)),
-        TypeNode.Fn f => new TypeNode.Fn(f.Suspend, Map(f.Ret, tv), f.Params.Select(type => Map(type, tv)).ToArray(),
-            f.Recv == null ? null : Map(f.Recv, tv), f.Clr, f.Ctx?.Select(type => Map(type, tv)).ToArray()),
-        TypeNode.Array a => new TypeNode.Array(Map(a.Elem, tv), a.Rank, a.SzArray),
-        TypeNode.ByRef r => new TypeNode.ByRef(Map(r.Of, tv)),
-        TypeNode.Ptr p => new TypeNode.Ptr(Map(p.Of, tv)),
-        TypeNode.FnPtr f => f with { Ret = Map(f.Ret, tv), Params = f.Params.Select(p => Map(p, tv)).ToArray() },
-        TypeNode.Mod m => new TypeNode.Mod(m.Req, Map(m.M, tv), Map(m.Of, tv)),
-        _ => type,
-    };
+        TypeNode Rewrite(TypeNode current) => current switch
+        {
+            TypeNode.Tv variable => tv(variable),
+            TypeNode.Fqn f => f with { Args = f.Args?.Select((arg, i) =>
+                keepArgument?.Invoke(f, i) == true ? arg : Rewrite(arg)).ToArray() },
+            TypeNode.Nullable n => new TypeNode.Nullable(Rewrite(n.Of)),
+            TypeNode.Oblivious o => new TypeNode.Oblivious(Rewrite(o.Of)),
+            TypeNode.Fn f => new TypeNode.Fn(f.Suspend, Rewrite(f.Ret), f.Params.Select(Rewrite).ToArray(),
+                Rewrite(f.Recv), f.Clr, f.Ctx?.Select(Rewrite).ToArray()),
+            TypeNode.Array a => new TypeNode.Array(Rewrite(a.Elem), a.Rank, a.SzArray),
+            TypeNode.ByRef r => new TypeNode.ByRef(Rewrite(r.Of)),
+            TypeNode.Ptr p => new TypeNode.Ptr(Rewrite(p.Of)),
+            TypeNode.FnPtr f => f with { Ret = Rewrite(f.Ret), Params = f.Params.Select(Rewrite).ToArray() },
+            TypeNode.Mod m => new TypeNode.Mod(m.Req, Rewrite(m.M), Rewrite(m.Of)),
+            _ => current,
+        };
+        return Rewrite(type);
+    }
 }

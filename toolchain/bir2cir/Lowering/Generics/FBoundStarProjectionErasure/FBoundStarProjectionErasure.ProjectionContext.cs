@@ -42,7 +42,7 @@ static partial class FBoundStarProjectionErasure
             ProjectionDeclaration Read(string name)
             {
                 if (preparation.Bindings.SourceDefinitions.TryGetValue(name, out var current))
-                    return ReadSource(AliasDeclarationTransitions.ReadLogicalHeaderFacts((IBirTypeDeclaration)current.Source));
+                    return ReadSource(LogicalHeader((IBirTypeDeclaration)current.Source, aliases));
                 return aliases != null && aliases.TryRetiredLogicalHeader(name, out var retired) ? ReadSource(retired) : null;
             }
             return new(preparation, demand.Owners, references, demand.Values, demand.NativeProofs,
@@ -77,9 +77,13 @@ static partial class FBoundStarProjectionErasure
         {
             var original = ForSource(realization.Demand, realization.References, aliases);
             return name => current.Definitions.TryGetValue(name, out var actual)
-                ? ReadSource(AliasDeclarationTransitions.ReadLogicalHeaderFacts(actual))
+                ? ReadSource(LogicalHeader(actual, aliases))
                 : original.LocalDeclaration(name);
         }
+
+        static AliasDeclarationTransitions.LogicalHeaderFacts LogicalHeader(IBirTypeDeclaration occurrence,
+            AliasDeclarationTransitions aliases) => aliases?.ReadSelectedLogicalHeader(occurrence)
+                ?? AliasDeclarationTransitions.ReadLogicalHeaderFacts(occurrence);
 
         static ProjectionDeclaration ReadSource(AliasDeclarationTransitions.LogicalHeaderFacts header) => new(
             header.Kind.OrDefault(), IsSourceGeneric(header), header.NamedLocal,
@@ -93,6 +97,18 @@ static partial class FBoundStarProjectionErasure
         }
 
         ProjectionDeclaration LocalDeclaration(string name) => declaration(name);
+
+        // A bound reference gets its representation from its TypeDef. The
+        // current local alias table is only evidence about unscoped owners.
+        internal bool UsesNativeOwner(TypeNode.Fqn owner, IReadOnlyDictionary<string, string> aliases = null) =>
+            owner.DeclarationAssembly != null ? Values.UsesNativeOwnerSlots(owner)
+            : (aliases ?? LocalClrAliases)?.ContainsKey(owner.Name) == true
+                || References.TryResolveClrOwner(owner.Name, out _, out _)
+                || !References.HasDotKtOwner(owner.Name) && References.ResolveRefType(owner) != null;
+
+        internal bool IsBindingAlias(TypeNode.Fqn owner, IReadOnlyDictionary<string, string> aliases = null) =>
+            Values.IsBindingAlias(owner) || owner.DeclarationAssembly == null
+                && (aliases ?? LocalClrAliases)?.ContainsKey(owner.Name) == true;
 
         // A late physical application must not consult a superseded source
         // occurrence, even if that occurrence has the same name and arity.
@@ -132,9 +148,9 @@ static partial class FBoundStarProjectionErasure
 
         internal bool NeedsClassWitness(TypeNode original, TypeNode projected) =>
             StripSourceNullability(original) is TypeNode.Fqn { Args.Length: > 0 } application
-                && TryExistentialCarrier(application.Name, out var carrier)
+                && TryExistentialCarrier(application, out var carrier)
                 && StripSourceNullability(projected) is TypeNode.Fqn p
-                && (p.Name == carrier || ContainsExistentialProjection(application));
+                && (References.SameCarrierDefinition(carrier, p) || ContainsExistentialProjection(application));
 
         internal TypeNode ClassConstrainedArgument(WitnessSlot slot,
             TypeNode projected, Func<int, TypeNode> closeArgument, TypeNode[] nativeArguments = null)
@@ -272,14 +288,19 @@ static partial class FBoundStarProjectionErasure
             return parameters;
         }
 
-        TypeNode ConstraintKey(TypeNode bound) => bound is TypeNode.Fqn f && !Preparation.SourceSupertypes.ContainsKey(f.Name)
+        TypeNode ConstraintKey(TypeNode bound) => bound is TypeNode.Fqn f
+            && (f.DeclarationAssembly != null || !Preparation.SourceSupertypes.ContainsKey(f.Name))
             ? References.WitnessConstraintKey(bound) : bound;
+
+        bool IsTrivialBound(TypeNode bound) => IsReferenceRoot(bound, References, physicalTypes: true);
 
         string BoundKind(TypeNode.Fqn bound)
         {
-            if (Preparation.SourceSupertypes.TryGetValue(bound.Name, out var def)) return def.Kind;
+            if (IsTrivialBound(bound)) return null;
+            if (bound.DeclarationAssembly == null && Preparation.SourceSupertypes.TryGetValue(bound.Name, out var def))
+                return def.Kind;
             if (References.PhysicalConstraintType(bound) is not TypeNode.Fqn exact) return null;
-            var native = References.PhysicalTypeForProof(exact.Name, exact.Args?.Length ?? 0);
+            var native = References.PhysicalTypeForProof(exact);
             return native?.IsInterface == true ? "interface" : native?.IsClass == true ? "class" : null;
         }
 
@@ -288,8 +309,7 @@ static partial class FBoundStarProjectionErasure
             // The carrier preserves Kotlin membership, not the fact that its
             // source upper bound is a class. Keep that independent CLR proof.
             if (StripSourceNullability(bound) is TypeNode.Fqn { Args.Length: > 0 } f && BoundKind(f) == "class"
-                && TryExistentialCarrier(f.Name, out var carrier)
-                && StripSourceNullability(projected) is TypeNode.Fqn p && p.Name == carrier
+                && StripSourceNullability(projected) is TypeNode.Fqn p && IsCarrierOf(f, p)
                 && !row.SpecialConstraints.OrEmpty().Contains("class"))
                 row.SpecialConstraints = row.SpecialConstraints.OrEmpty().Append("class").ToArray();
             return projected;
@@ -329,7 +349,8 @@ static partial class FBoundStarProjectionErasure
                         continue;
                     }
                     ProjectedConstructorPlan entry = null;
-                    if (Preparation.Bindings.SourceDefinitions.TryGetValue(use.Application.Name, out var local))
+                    if (use.Application.DeclarationAssembly == null
+                        && Preparation.Bindings.SourceDefinitions.TryGetValue(use.Application.Name, out var local))
                     {
                         if (!((IBirTypeDeclaration)local.Source).Ctors.OrEmpty().Any(c => c.DeclarationId.OrDefault() == use.Id)) continue;
                         Admit(use.Application.Name);
@@ -337,9 +358,9 @@ static partial class FBoundStarProjectionErasure
                     else
                     {
                         entry = References.ConstructorPlan(StorageFactoryId(use.Id), nativeNames: false);
-                        if (entry == null && !References.HasDotKtOwner(use.Application.Name)) continue;
+                        if (entry == null && !Values.OwnsValueSlots(use.Application)) continue;
                     }
-                    calls.Add((use, entry, NativeSupertypeConstraints(use.Application.Name, use.Application.Args.Length).Fixed));
+                    calls.Add((use, entry, NativeSupertypeConstraints(use.Application, use.Application.Args.Length).Fixed));
                 }
             }
             bool changed;
@@ -399,15 +420,15 @@ static partial class FBoundStarProjectionErasure
                 // the Kotlin value interface. Classify the actual physical bound.
                 var type = declaration == null ? bound :
                     Rewrite(bound, NativeProofs.IsPhysicalConstraint(declaration, index, bound)) as TypeNode.Fqn;
-                if (type == null || IsObjectish(type)) return (type, null);
-                if (type.Name != bound.Name && TryExistentialCarrier(bound.Name, out var carrier) && type.Name == carrier)
+                if (type == null || IsTrivialBound(type)) return (type, null);
+                if (IsCarrierOf(bound, type))
                     return (type, "interface");
                 return (type, BoundKind(type));
             }, splitInterfaceConjunction: index =>
                 (layout == null || layout.PhysicalSlot(index).Representation == NullableRepresentationFrame.Role.Ordinary) &&
                 parameters[index].Constraints.OrEmpty().All(b => b is TypeNode.Fqn f && BoundKind(f) == "interface"));
             if (frame == null) return null;
-            var (required, nativeArguments) = NativeSupertypeConstraints(owner, parameters.Length);
+            var (required, nativeArguments) = NativeSupertypeConstraints(new TypeNode.Fqn(owner), parameters.Length);
             bool Required(ProjectedClassStorageFrame.InterfaceSlot slot, FixedSupertypeConstraint r) =>
                 r.Index == slot.OwnerIndex && ProjectedConstructorPlan.Proves(slot.Bound, r.Bound,
                     Preparation.SourceSupertypes, References);
@@ -420,30 +441,33 @@ static partial class FBoundStarProjectionErasure
                 .Select(r => PrimaryConstraint(s, r.Bound)).Distinct().ToArray());
         }
 
-        (FixedSupertypeConstraint[] Fixed, HashSet<int> Native) NativeSupertypeConstraints(string owner, int arity)
+        (FixedSupertypeConstraint[] Fixed, HashSet<int> Native) NativeSupertypeConstraints(TypeNode.Fqn owner, int arity)
         {
             // A derived TypeDef must be legal for *all* its instantiations, even
             // if no one constructs its projected form. A constraint used by its
             // exact base construction cannot be moved onto another CLR slot.
             IEnumerable<(TypeNode.Fqn spec, bool isInterface)> parents =
-                Preparation.SourceSupertypes.TryGetValue(owner, out var def)
+                owner.DeclarationAssembly == null && Preparation.SourceSupertypes.TryGetValue(owner.Name, out var def)
                 ? def.Interfaces.Select(f => (f, true)).Append((def.Base, false))
-                : References.ReferencedSupertypes(new TypeNode.Fqn(owner, Enumerable.Range(0, arity)
-                    .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray()));
+                : References.ReferencedSupertypes(owner with { Args = Enumerable.Range(0, arity)
+                    .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray() });
             var required = new List<FixedSupertypeConstraint>();
             var nativeArguments = new HashSet<int>();
             foreach (var (parent, isInterface) in parents)
             {
-                if (parent?.Args == null || isInterface && (Preparation.SourceSupertypes.ContainsKey(parent.Name)
-                    || References.HasDotKtOwner(parent.Name))) continue;
+                if (parent?.Args == null || isInterface && (parent.DeclarationAssembly == null
+                    ? Preparation.SourceSupertypes.ContainsKey(parent.Name) || References.HasDotKtOwner(parent.Name)
+                    : !References.UsesNativeInterfaceSlots(parent))) continue;
                 BirGraphNameFields.VisitTypeNodes(parent, node => {
-                    if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } head ||
-                        ConstraintParameters(head.Name, nativeNames: true) is not { } formal || formal.Length != args.Length) return;
+                    if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } head) return;
+                    var formal = head.DeclarationAssembly == null ? ConstraintParameters(head.Name, nativeNames: true)
+                        : ReferencedConstraintParameters(head, nativeNames: true);
+                    if (formal == null || formal.Length != args.Length) return;
                     for (int i = 0; i < args.Length; i++)
                     {
                         if (args[i] is not TypeNode.Tv { Scope: "type" } actual) continue;
                         var bounds = formal[i].Constraints.OrEmpty();
-                        if (isInterface && !bounds.OfType<TypeNode.Fqn>().Any(b => !IsObjectish(b) && BoundKind(b) == "class"))
+                        if (isInterface && !bounds.OfType<TypeNode.Fqn>().Any(b => BoundKind(b) == "class"))
                         {
                             nativeArguments.Add(actual.I);
                             continue;
@@ -462,7 +486,7 @@ static partial class FBoundStarProjectionErasure
         IEnumerable<FixedSupertypeConstraint> JointPrimaryConstraints(BirTypeParameter[] primary, string owner) =>
             (primary ?? []).SelectMany((p, i) => {
                 var bounds = p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().ToArray();
-                return bounds.Any(b => !IsObjectish(b) && BoundKind(b) == "class")
+                return bounds.Any(b => BoundKind(b) == "class")
                     ? bounds.Where(b => BoundKind(b) == "interface").Select(b => new FixedSupertypeConstraint(i, b, owner))
                     : [];
             });
@@ -474,7 +498,7 @@ static partial class FBoundStarProjectionErasure
             // a captured inner type's exact declaration may have weakened constraints.
             if (plan != null) application = new(WitnessBinder.Owner, owner, null, null,
                 application.Layout, plan.WitnessParameters, application.Arguments);
-            var fixedSlots = NativeSupertypeConstraints(owner.Name, application.Arguments.Length).Fixed.AsEnumerable()
+            var fixedSlots = NativeSupertypeConstraints(owner, application.Arguments.Length).Fixed.AsEnumerable()
                 .Concat(plan != null ? JointPrimaryConstraints(plan.PrimaryParameters, owner.Name) : [])
                 .Where(r => BoundKind(r.Bound) == "interface").ToArray();
             if (plan == null && fixedSlots.Length == 0) return null;
@@ -539,7 +563,7 @@ static partial class FBoundStarProjectionErasure
         internal TypeNode.Fqn InterfaceCarrierConstruction(TypeNode.Fqn owner)
         {
             RequireSourceClock();
-            if (!TryExistentialCarrier(owner.Name, out _)) return null;
+            if (!TryExistentialCarrier(owner, out _)) return null;
             var application = SelectPhysicalClassApplication(owner);
             if (application.Parameters == null) return null;
             var proposed = (TypeNode[])owner.Args.Clone();
@@ -547,16 +571,16 @@ static partial class FBoundStarProjectionErasure
             for (int i = 0; i < proposed.Length; i++)
             {
                 if (!ContainsExistentialProjection(proposed[i])) continue;
-                if (StripSourceNullability(proposed[i]) is not TypeNode.Fqn arg || !TryExistentialCarrier(arg.Name, out var name)
+                if (StripSourceNullability(proposed[i]) is not TypeNode.Fqn arg || !TryExistentialCarrier(arg, out var carrier)
                     || application.Parameters[i].SpecialConstraints.OrEmpty().Any(s => s != "class")) return null;
-                proposed[i] = new TypeNode.Fqn(name);
-                constrained |= application.Parameters[i].Constraints.OrEmpty().Any(b => b is TypeNode.Fqn f && !IsObjectish(f));
+                proposed[i] = carrier;
+                constrained |= application.Parameters[i].Constraints.OrEmpty().Any(b => b is TypeNode.Fqn && !IsTrivialBound(b));
             }
             if (!constrained) return null;
             // Only a native obligation needs the carrier as the CLR primary
             // argument. Pure Kotlin bounds keep their established witness and
             // value slots; replacing a usable witness can erase a use-site bound.
-            var native = NativeSupertypeConstraints(owner.Name, proposed.Length);
+            var native = NativeSupertypeConstraints(owner, proposed.Length);
             if (!Enumerable.Range(0, proposed.Length).Any(i => proposed[i] != owner.Args[i]
                 && (NativeProofs.ExactTypeArgument(owner, i) || native.Native.Contains(i)
                     || native.Fixed.Any(row => row.Index == i)))) return null;
@@ -566,7 +590,7 @@ static partial class FBoundStarProjectionErasure
             var selected = owner with { Args = proposed };
             var physical = ((TypeNode.Fqn)Rewrite(selected, preserveConstructedHead: true)).Args;
             synthesizedHierarchy ??= SupertypeGraph.CollectSource(Preparation.Bindings.SourceRoots.Select(r => (BirFileDeclaration)r.Source));
-            Preparation.Bindings.SourceDefinitions.TryGetValue(owner.Name, out var local);
+            var local = owner.DeclarationAssembly == null ? Preparation.Bindings.SourceDefinitions.GetValueOrDefault(owner.Name) : null;
             for (int i = 0; i < physical.Length; i++)
                 foreach (var constraint in application.Parameters[i].Constraints.OrEmpty())
                 {
@@ -578,7 +602,7 @@ static partial class FBoundStarProjectionErasure
                     if (!changed) continue;
                     var bound = local == null ? constraint : Rewrite(constraint, NativeProofs.IsPhysicalConstraint(local, i, constraint));
                     var closed = SupertypeGraph.SubstOwnerTvs(bound, physical);
-                    if (!IsObjectish(closed) && !ProjectedConstructorPlan.Proves(physical[i], closed, synthesizedHierarchy, References)) return null;
+                    if (!IsTrivialBound(closed) && !ProjectedConstructorPlan.Proves(physical[i], closed, synthesizedHierarchy, References)) return null;
                 }
             return selected;
         }
@@ -657,15 +681,14 @@ static partial class FBoundStarProjectionErasure
                 frame.StorageIndices.Contains(role.SourceIndex));
             if (bounds.Length == 0 && (!separateMaterial || keepUnboundedMaterial != null && linked.Any(keepUnboundedMaterial))) return null;
             TypeNode Identity(TypeNode type) => ConstraintKey(type);
-            var classBound = bounds.OfType<TypeNode.Fqn>().Any(bound => !IsObjectish(bound) && BoundKind(bound) == "class");
+            var classBound = bounds.OfType<TypeNode.Fqn>().Any(bound => BoundKind(bound) == "class");
             if (!classBound && !separateMaterial) return null;
 
             // A nominal Kotlin value interface cannot witness a CLR class bound. Use a real
             // shared base of the possible constructions only if it proves every constraint.
             // Prove the ancestor independently of hidden or variant Kotlin arguments. A
             // Mid<object> inferred from the static view need not be a base of Mid<string>.
-            var variances = LocalDeclaration(application.Name)?.Variances ?? References.OwnerTypeParametersInPhysicalFrame(application.Name)
-                ?.Select(p => p.Variance.OrDefault()).ToArray();
+            var variances = OwnerVariances(application);
             var partiallyOpen = ContainsExistentialProjection(application);
             var common = application with { Args = application.Args.Select((arg, i) =>
                 !partiallyOpen || ContainsExistentialProjection(arg) ||
@@ -677,14 +700,14 @@ static partial class FBoundStarProjectionErasure
                 if (isInterface || ContainsExistentialProjection(ancestor) || acceptsPrimary?.Invoke(ancestor) == false) continue;
                 var nominal = SupertypeGraph.ReachableFromClass(ancestor, Preparation.SourceSupertypes, References)
                     .Select(edge => Identity(edge.spec)).ToHashSet();
-                var missing = bounds.Where(bound => !IsObjectish(bound) && !nominal.Contains(Identity(bound))).ToArray();
+                var missing = bounds.Where(bound => !IsTrivialBound(bound) && !nominal.Contains(Identity(bound))).ToArray();
                 if (missing.Length == 0) return new(ancestor, []);
                 // The value, not its common base, must implement each additional interface.
                 // Only a projected implementation with independent slots may use this proof.
                 if (classBound && allowIntersection && split == null && missing.All(bound => bound is TypeNode.Fqn required
                     && !ContainsExistentialProjection(required) && (supers.Any(edge => edge.isInterface
-                        && Identity(edge.spec) == Identity(required)) || TryExistentialCarrier(application.Name, out var carrier)
-                        && HasPhysicalSupertype(new TypeNode.Fqn(carrier), required))))
+                        && Identity(edge.spec) == Identity(required)) || TryExistentialCarrier(application, out var carrier)
+                        && HasPhysicalSupertype(carrier, required))))
                     split = new(ancestor, declared.Where(r => missing.Contains(r.Bound))
                         .Select(r => (r.Index, (TypeNode.Fqn)r.Bound)).ToArray());
             }
@@ -697,14 +720,18 @@ static partial class FBoundStarProjectionErasure
             return FBoundStarProjectionErasure.IsCapturedInner(type, Owners, References);
         }
 
+        IReadOnlyList<string> OwnerVariances(TypeNode.Fqn application) =>
+            application.DeclarationAssembly == null && LocalDeclaration(application.Name) is { } local
+                ? local.Variances : References.SourceOwnerParameters(application).Rows
+                    ?.Select(parameter => parameter.Variance.OrDefault()).ToArray();
+
         internal bool ProjectionCanChangeConstruction(TypeNode.Fqn application) =>
-            LocalDeclaration(application.Name) is { } local
-                ? HasKotlinVariantParameter(application, local.Variances)
-                : HasKotlinVariantParameter(application, References.OwnerTypeParametersInPhysicalFrame(application.Name)
-                    ?.Select(parameter => parameter.Variance.OrDefault()).ToArray());
+            HasKotlinVariantParameter(application, OwnerVariances(application));
 
         internal bool RequiresOpaqueVariantAlias(TypeNode.Fqn application)
         {
+            if (application.DeclarationAssembly != null)
+                return AliasVarianceRepresentation.RequiresErasure(application, References);
             var local = LocalDeclaration(application.Name);
             return AliasVarianceRepresentation.RequiresErasureFromSource(application, References, local?.Variances,
                 Values?.BindingAlias(application.Name) ?? LocalClrAliases?.GetValueOrDefault(application.Name), local?.Frame);
@@ -712,33 +739,42 @@ static partial class FBoundStarProjectionErasure
 
         internal bool RequiresKotlinValueCarrier(TypeNode.Fqn application)
         {
-            if (application.Args is not { Length: > 0 } || Values?.IsBindingAlias(application.Name) == true) return false;
-            if (application.DeclarationAssembly == null && LocalDeclaration(application.Name) is { } local)
+            if (application.Args is not { Length: > 0 } || application.Assembly != null) return false;
+            if (application.KotlinAssembly != null)
+            {
+                var selected = References.DescribeSelectedType(application);
+                return selected.KotlinAbi && selected.ClrAlias == null
+                    && (IsCapturedInner(application) || CanUseCarrier(selected.Definition));
+            }
+            if (Values?.IsBindingAlias(application.Name) == true) return false;
+            if (LocalDeclaration(application.Name) is { } local)
                 return local.Kind is "class" or "interface" && local.SourceGeneric && Values.OwnsValueSlots(application.Name)
-                    && (!local.NamedLocal || TryExistentialCarrier(application.Name, out _));
+                    && (!local.NamedLocal || TryExistentialCarrier(application, out _));
             if (IsCapturedInner(application)) return true;
             if (!References.HasDotKtOwner(application.Name) || !Values.OwnsValueSlots(application.Name)) return false;
             var physicalOwner = References.TryExactPhysicalTypeName(application.Name, application.Args.Length, out var exact)
                 && exact != null ? exact : application.Name;
-            var reflected = application.KotlinAssembly != null ? References.ResolveSelectedType(application)
-                : References.ResolveRefType(physicalOwner,
-                physicalOwner.Contains('`') || physicalOwner.Contains('+') ? 0 : application.Args.Length);
-            return reflected != null && !reflected.IsValueType && !typeof(MulticastDelegate).IsAssignableFrom(reflected);
-        }
+            return CanUseCarrier(References.ResolveRefType(physicalOwner,
+                physicalOwner.Contains('`') || physicalOwner.Contains('+') ? 0 : application.Args.Length));
 
-        internal bool TryExistentialCarrier(string name, out string physicalOwner)
-        {
-            if (Owners.TryGetValue(name, out var local)) { physicalOwner = local.ErasedName; return local.Needed; }
-            if (LocalDeclaration(name) != null) { physicalOwner = null; return false; }
-            return References.TryExistentialPhysicalOwner(name, out physicalOwner);
+            static bool CanUseCarrier(Type reflected) => reflected != null && !reflected.IsValueType
+                && !typeof(MulticastDelegate).IsAssignableFrom(reflected);
         }
 
         internal bool TryExistentialCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
         {
             if (owner.DeclarationAssembly != null) return References.TryReferenceExistentialCarrier(owner, out carrier);
-            carrier = TryExistentialCarrier(owner.Name, out var physicalOwner) ? new TypeNode.Fqn(physicalOwner) : null;
-            return carrier != null;
+            if (Owners.TryGetValue(owner.Name, out var local))
+            {
+                carrier = local.Needed ? new TypeNode.Fqn(local.ErasedName) : null;
+                return carrier != null;
+            }
+            if (LocalDeclaration(owner.Name) != null) { carrier = null; return false; }
+            return References.TryReferenceExistentialCarrier(owner, out carrier);
         }
+
+        internal bool IsCarrierOf(TypeNode.Fqn owner, TypeNode.Fqn candidate) =>
+            TryExistentialCarrier(owner, out var selected) && References.SameCarrierDefinition(selected, candidate);
     }
 
     static bool PreservesNativeWitnessHead(TypeNode type, CarrierProjectionContext context) =>
@@ -754,14 +790,14 @@ static partial class FBoundStarProjectionErasure
     static bool PreservesNestedNativeWitnessHead(TypeNode type, CarrierProjectionContext context) =>
         StripSourceNullability(type) is TypeNode.Fqn { Args.Length: > 0 } nested
         && nested.Args.Any(ContainsExistentialProjection) && !nested.Args.Any(IsExistentialArgument)
-        && context.Values?.IsBindingAlias(nested.Name) != true && context.LocalClrAliases?.ContainsKey(nested.Name) != true
-        && IsNativeArrayOwner(nested, context.References, context.LocalClrAliases);
+        && !context.IsBindingAlias(nested) && context.UsesNativeOwner(nested);
 
     static TypeNode ProjectOrdinaryParameter(TypeNode type, CarrierProjectionContext context) => type switch {
         TypeNode.Nullable nullable => new TypeNode.Nullable(ProjectOrdinaryParameter(nullable.Of, context)),
         TypeNode.Oblivious oblivious => new TypeNode.Oblivious(ProjectOrdinaryParameter(oblivious.Of, context)),
         TypeNode.Fqn { Args: { Length: > 0 } } named
-            when (!context.Owners.TryGetValue(named.Name, out var local) || local.Kind is "class" or "interface")
+            when (named.DeclarationAssembly != null || !context.Owners.TryGetValue(named.Name, out var local)
+                || local.Kind is "class" or "interface")
                 && !context.References.IsValueType(named)
                 && context.TryExistentialCarrier(named, out var carrier) => carrier,
         _ => type,

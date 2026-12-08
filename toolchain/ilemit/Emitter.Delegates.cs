@@ -174,16 +174,19 @@ sealed partial class Emitter
 
     void DefineDelegateMembers(TypeInfo ti)
     {
-        var parameters = ti.TypeDeclaration.Params.Value.Select(p => MapSignatureSlot(p.Type)).ToArray();
-        var result = MapSignatureSlot(ti.TypeDeclaration.Ret.Value);
+        var constructor = ti.TypeDeclaration.Ctors.Value.Single();
+        var method = ti.TypeDeclaration.Methods.Value.Single();
+        var parameters = method.Params.Select(p => MapSignatureSlot(p.Type)).ToArray();
+        var result = MapSignatureSlot(method.Ret);
+        var constructorSlots = constructor.Params.Select(p => MapSignatureSlot(p.Type)).ToArray();
         var ctor = ti.TB.DefineConstructor(
-            MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.RTSpecialName | MethodAttributes.SpecialName,
-            CallingConventions.Standard,
-            new[] { Bcl("System.Object"), Bcl("System.IntPtr") });
+            AccessOf(constructor.Vis) | MethodAttributes.HideBySig | MethodAttributes.RTSpecialName | MethodAttributes.SpecialName,
+            CallingConventions.Standard, constructorSlots.Select(p => p.Type).ToArray(),
+            constructorSlots.Select(p => p.Required).ToArray(), constructorSlots.Select(p => p.Optional).ToArray());
         ctor.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
         var invoke = ti.TB.DefineMethod(
-            "Invoke",
-            MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.NewSlot | MethodAttributes.Virtual);
+            method.Name,
+            AccessOf(method.Vis) | MethodAttributes.HideBySig | MethodAttributes.NewSlot | MethodAttributes.Virtual);
         invoke.SetSignature(result.Type, result.Required, result.Optional, parameters.Select(p => p.Type).ToArray(),
             parameters.Select(p => p.Required).ToArray(), parameters.Select(p => p.Optional).ToArray());
         if (result.HasModifiers || parameters.Any(p => p.HasModifiers))
@@ -191,6 +194,8 @@ sealed partial class Emitter
         invoke.SetImplementationFlags(MethodImplAttributes.Runtime | MethodImplAttributes.Managed);
         _declaredDelegateCtors[ti.TB] = ctor;
         _declaredDelegateInvokes[ti.TB] = invoke;
+        RecordMethodDefinition(ti, method, invoke);
+        ti.MethodsBySig.Add(DefinitionSigKey(method.Name, method), invoke);
     }
 
 }

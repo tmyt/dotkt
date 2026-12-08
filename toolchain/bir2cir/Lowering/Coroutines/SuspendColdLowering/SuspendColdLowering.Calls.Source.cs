@@ -6,7 +6,7 @@ static partial class SuspendColdLowering
 {
     internal static string SuspendedCalleeInSource(BirGraphValue node)
     {
-        if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node) || IsSourceInlineLoop(node)) return null;
+        if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return null;
         // This query consumes order only; location/address flags are immaterial.
         if (SourceEvalOrderOf(node, _ => false) is { } order)
             foreach (var operand in order.Operands)

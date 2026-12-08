@@ -19,6 +19,7 @@ static class ReferenceMetadataReader
     sealed record ModuleMetadata(IReadOnlyDictionary<int, SlotMetadata> Slots, IReadOnlyDictionary<int, MemberMetadata> Members,
         IReadOnlyDictionary<int, TypeMetadata> Types, IReadOnlyDictionary<int, MetadataAttributes.CompanionAssociation> Companions,
         IReadOnlyDictionary<int, MetadataAttributes.RichEnumAssociation> RichEnums,
+        IReadOnlyDictionary<int, BasicEnumMetadata> BasicEnums,
         IReadOnlyDictionary<int, DeclarationIdentityMetadata> Identities,
         IReadOnlyDictionary<(int Token, string Name), MetadataAttributes.Attr> ExecutableCarriers)
     {
@@ -26,6 +27,7 @@ static class ReferenceMetadataReader
             ImmutableDictionary<int, MemberMetadata>.Empty, ImmutableDictionary<int, TypeMetadata>.Empty,
             ImmutableDictionary<int, MetadataAttributes.CompanionAssociation>.Empty,
             ImmutableDictionary<int, MetadataAttributes.RichEnumAssociation>.Empty,
+            ImmutableDictionary<int, BasicEnumMetadata>.Empty,
             ImmutableDictionary<int, DeclarationIdentityMetadata>.Empty,
             ImmutableDictionary<(int, string), MetadataAttributes.Attr>.Empty);
     }
@@ -82,16 +84,6 @@ static class ReferenceMetadataReader
     public readonly record struct DefaultKey(
         string Owner, string Method, int ParamCount, SignatureKey Signature = null, bool Relaxed = false);
 
-    public sealed record RichEnumDeclaration(string Assembly, string Owner, Guid ModuleVersion, int ValuesToken, int ValueOfToken);
-
-    public sealed record RichEnumMetadata(
-        IReadOnlyDictionary<string, string> EntryFields,
-        string Name,
-        string Ordinal,
-        string Values,
-        string ValueOf,
-        RichEnumDeclaration Declaration = null);
-
     sealed class MalformedTrustedStaticCarrierException : Exception
     {
         public MalformedTrustedStaticCarrierException(string message, Exception inner = null) : base(message, inner) { }
@@ -103,7 +95,6 @@ static class ReferenceMetadataReader
     internal const string DotKtAssemblyMarkerKey = "DotKt.Compiler";
     internal const string DotKtAssemblyMarkerValue = "metadata-v1";
     const string CompilerGeneratedAttr = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
-    const string RestrictsSuspensionAttr = "kotlin.coroutines.RestrictsSuspension";
 
     /// The `method` component of a CONSTRUCTOR's @KotlinDefault key (#235). `.ctor` is the CLR's own constructor name and
     /// is unspeakable in Kotlin, so it can never collide with a real method a `new`'s owner declares.
@@ -115,11 +106,15 @@ static class ReferenceMetadataReader
     // CLR metadata arity punctuation, which is the only decoration normalized here.
     public static string BareOwnerFqn(string fqnName) => StripGenericArity(fqnName);
 
-    internal static TypeNode.Fqn ExactDeclaringView(Type type)
+    internal static TypeNode.Fqn ExactDeclaringView(Type type) => ExactDeclaringView(type, null);
+
+    internal static TypeNode.Fqn ExactDeclaringView(Type type, ReferenceMetadataIndex references)
     {
-        if (HierarchyView(type) is not TypeNode.Fqn view) return null;
+        var projected = references == null ? HierarchyView(type)
+            : DeclarationTypeNode(type, nominalDelegates: true, preserveNestedIdentity: true, references: references);
+        if (projected is not TypeNode.Fqn view) return null;
         var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
-        return new TypeNode.Fqn(ExactPhysicalMetadataName(definition), view.Args);
+        return view with { Name = ExactPhysicalMetadataName(definition) };
     }
 
     // Total arity disambiguates a top-level hierarchy edge, not a nested one:
@@ -263,7 +258,7 @@ static class ReferenceMetadataReader
         var metadata = new ReferenceDotKtMetadata();
         try
         {
-            var basicEnums = ValidateDeclarationMetadata(reference, out var moduleFacts, out var moduleVersion);
+            var moduleFacts = ReadDeclarationMetadata(reference, out var moduleVersion);
             IndexMethodImplMetadata(reference, metadata);
             var asm = mlc.LoadFromAssemblyPath(Path.GetFullPath(reference));
             // A load context can return an existing assembly. Never seed
@@ -354,6 +349,7 @@ static class ReferenceMetadataReader
                 }
             }
 
+            var representationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var type in types)
             {
                 try
@@ -367,6 +363,7 @@ static class ReferenceMetadataReader
                     var representationSource = valueRepresentation == null ? ownerFqn
                         : (string)valueRepresentation.ConstructorArguments[4].Value;
                     if (representationSource == "") representationSource = ownerFqn;
+                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
                     if (valueRepresentation != null)
                         metadata.ValueRepresentations.Add(representationSource, new ValueRepresentationBinding(
                             (string)valueRepresentation.ConstructorArguments[0].Value,
@@ -374,8 +371,8 @@ static class ReferenceMetadataReader
                             (string)valueRepresentation.ConstructorArguments[2].Value,
                             (string)valueRepresentation.ConstructorArguments[3].Value,
                             (string)type.GetCustomAttributesData().SingleOrDefault(attribute =>
-                                attribute.AttributeType.FullName == ValueRepresentationLowering.CaptureAttribute)?.ConstructorArguments[0].Value));
-                    var exactPhysicalOwner = ExactPhysicalMetadataName(type);
+                                attribute.AttributeType.FullName == ValueRepresentationLowering.CaptureAttribute)?.ConstructorArguments[0].Value,
+                            SourceTypeDef: representationSource == ownerFqn ? exactPhysicalOwner : null));
                     // A dedicated carrier describes operational dispatch, not a Kotlin supertype or value view.
                     // Its slot vector explicitly maps the interface's physical frame into the source owner frame.
                     if (dotKtAuthored && TypeFacts(type)?.ManagedReference is { } referenceContract)
@@ -447,29 +444,8 @@ static class ReferenceMetadataReader
                             metadata.InnerSemanticOwner[innerName] = StripGenericArity(DottedFqn(
                                 declaringType.FullName ?? declaringType.Name));
                     }
-                    if (dotKtAuthored && ModuleFacts.GetValue(type.Module, ReadModuleFacts).RichEnums
-                            .TryGetValue(type.MetadataToken, out var richEnum))
-                    {
-                        var semanticOwner = StripGenericArity(DottedFqn(ownerFqn));
-                        if (!metadata.RichEnums.TryAdd(semanticOwner, new RichEnumMetadata(
-                                richEnum.Entries.ToDictionary(row => row.Entry.Name, row => row.Entry.PhysicalField,
-                                    StringComparer.Ordinal),
-                                richEnum.Name, richEnum.Ordinal, richEnum.Values, richEnum.ValueOf,
-                                new(asm.GetName().Name, ExactPhysicalMetadataName(type), type.Module.ModuleVersionId,
-                                    MetadataTokens.GetToken(richEnum.ValuesMethod), MetadataTokens.GetToken(richEnum.ValueOfMethod)))))
-                            throw new InvalidDataException(
-                                $"duplicate rich enum declaration for '{semanticOwner}'");
-                    }
-                    if (dotKtAuthored && type.Module == asm.ManifestModule &&
-                        basicEnums.TryGetValue(type.MetadataToken, out var basicEnum))
-                    {
-                        if (!type.IsEnum)
-                            throw new InvalidDataException("[KotlinBasicEnum] must annotate a CLR enum declaration");
-                        var semanticOwner = StripGenericArity(DottedFqn(ownerFqn));
-                        if (!metadata.BasicEnums.TryAdd(semanticOwner, basicEnum))
-                            throw new InvalidDataException(
-                                $"duplicate trusted [KotlinBasicEnum] for '{semanticOwner}'");
-                    }
+                    if (dotKtAuthored && BasicEnumFacts(type) != null && !type.IsEnum)
+                        throw new InvalidDataException("[KotlinBasicEnum] must annotate a CLR enum declaration");
                     if (companionRepresentations.TryGetValue(type, out var companionIsStatic))
                         metadata.CompanionStaticByPhysicalOwner.Add(
                             StripGenericArity(DottedFqn(ownerFqn)), companionIsStatic);
@@ -530,6 +506,7 @@ static class ReferenceMetadataReader
                         metadata.TypeParamNames[DottedFqn(ownerFqn)] = gargs.Select(g => g.Name).ToArray();
                         var declarations = gargs.Select(GenericParamSourceDeclaration).ToArray();
                         RestoreKotlinTypeParameterVariances(sourceFacts, declarations);
+                        metadata.TypeParamDeclarationsByTypeDef.Add(exactPhysicalOwner, declarations);
                         metadata.TypeParamDeclarations[ownerFqn] = declarations;
                         metadata.TypeParamDeclarations[DottedFqn(ownerFqn)] = declarations;
                         if (dotKtAuthored && !HasAttribute(type.GetCustomAttributesData(), CompilerGeneratedAttr))
@@ -537,14 +514,13 @@ static class ReferenceMetadataReader
                         // The struct-ness ORACLE for a TYPE VARIABLE (#37/#48): record each type-param's CLR constraint
                         // class from GenericParameterAttributes so a `T?` on a struct-constrained param stays Nullable<T>.
                         metadata.TypeParamConstraints[ownerFqn] = gargs.Select(GenericParamConstraintClass).ToArray();
-                        // The declared type-BOUND of each type param (`E : Element` -> Element), keyed by the DOTTED FQN
-                        // (nested `+` -> `.`) so bir2cir's dotted lookup (StarProjectionBoundLowering) matches. A star
-                        // projection `Key<*>` erased to `Key<object>` violates this bound and is repointed to `Key<Element>`.
-                        metadata.TypeParamBounds[DottedFqn(ownerFqn)] = gargs.Select(GenericParamBound).ToArray();
                     }
                     var classAlias = ClrAliasOf(type.GetCustomAttributesData());
                     if (classAlias != null)
                     {
+                        metadata.AliasesByTypeDef.Add(exactPhysicalOwner, classAlias);
+                        if (representationSource != ownerFqn)
+                            representationAliases.Add(representationSource, classAlias);
                         metadata.Aliases[ownerFqn] = classAlias;
                         metadata.Aliases[DottedFqn(ownerFqn)] = classAlias;
                         metadata.AliasKinds[ownerFqn] = TypeKind(type);
@@ -571,7 +547,6 @@ static class ReferenceMetadataReader
                         }
                     }
                     if (ownerFqn.StartsWith("dotkt$ClrH_", StringComparison.Ordinal)) metadata.HelperTypes.Add(ownerFqn);
-                    if (HasAttribute(type.GetCustomAttributesData(), RestrictsSuspensionAttr)) metadata.RestrictsSuspensionTypes.Add(ownerFqn);
                     var typeFacts = dotKtAuthored ? TypeFacts(type) : null;
                     var isFileClass = typeFacts?.Role == KotlinTypeRole.FileFacade;
                     if (isFileClass)
@@ -741,6 +716,8 @@ static class ReferenceMetadataReader
                             innerConstructorFactory?.TypeArguments,
                             SemanticMethodTypeParameters(method, dotKtAuthored, declarationIdentity?.NullableFrame), declarationIdentity?.NullableFrame)
                         {
+                            PublishedPhysicalId = dotKtAuthored && DeclarationIdentityRecord(method) is { PhysicalOnly: true } published
+                                ? published.Id : null,
                             SourceMethodDeclaration = sourceMethod?.SourceDeclaration,
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             IsFinal = method.IsFinal,
@@ -869,8 +846,6 @@ static class ReferenceMetadataReader
                             if (exactPhysicalOwner != ownerFqn)
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
                         }
-                        if (dotKtAuthored && AliasConstructorAdapterOf(ctor) is { } adapter)
-                            metadata.AliasConstructorAdapters.Add(new(DottedFqn(ownerFqn), adapter));
                         // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
                         // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
                         // holds the pre-erasure `T?`.
@@ -894,6 +869,18 @@ static class ReferenceMetadataReader
                     metadata.Diagnostics.Add($"subst scan skip {type?.FullName}: {ex.GetType().Name}");
                 }
             }
+            // An explicit value-representation binding can be declared on a carrier rather than
+            // on its source classifier. Link it inside the producer after indexing all declarations.
+            foreach (var (source, binding) in metadata.ValueRepresentations.ToArray())
+                if (binding.SourceTypeDef == null && metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition))
+                    metadata.ValueRepresentations[source] = binding with { SourceTypeDef = definition };
+            foreach (var (source, alias) in representationAliases)
+            {
+                if (!metadata.PhysicalTypeBySemanticName.TryGetValue(source, out var definition)) continue;
+                if (!metadata.AliasesByTypeDef.TryAdd(definition, alias)
+                    && metadata.AliasesByTypeDef[definition] != alias)
+                    throw new InvalidDataException($"Conflicting CLR representation bindings for '{source}'");
+            }
         }
         catch (MalformedTrustedStaticCarrierException) { throw; }
         catch (InvalidDataException) { throw; }
@@ -909,28 +896,17 @@ static class ReferenceMetadataReader
     // table before MLC projects the assembly. The shared raw reader also validates the exact constructor blobs
     // (including zero named arguments), so bir2cir and dll2klib accept precisely the same carrier envelopes rather than
     // two reflection-dependent subsets.
-    static Dictionary<int, BasicEnumMetadata> ValidateDeclarationMetadata(string reference,
-        out ModuleMetadata moduleFacts, out Guid moduleVersion)
+    static ModuleMetadata ReadDeclarationMetadata(string reference, out Guid moduleVersion)
     {
-        var enums = new Dictionary<int, BasicEnumMetadata>();
-        moduleFacts = ModuleMetadata.Empty;
         moduleVersion = Guid.Empty;
         using var stream = File.OpenRead(reference);
         using var pe = new PEReader(stream, PEStreamOptions.PrefetchMetadata);
-        if (!pe.HasMetadata) return enums;
+        if (!pe.HasMetadata) return ModuleMetadata.Empty;
         var reader = pe.GetMetadataReader();
         var attrs = new MetadataAttributes(reader);
-        if (!attrs.IsDotKtAssembly) return enums;
+        if (!attrs.IsDotKtAssembly) return ModuleMetadata.Empty;
         moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
-
-        moduleFacts = ReadModuleFacts(attrs);
-        foreach (var typeHandle in reader.TypeDefinitions)
-        {
-            if (attrs.ReadBasicEnum(typeHandle) is { } basicEnum)
-                enums.Add(MetadataTokens.GetToken(typeHandle), new BasicEnumMetadata(basicEnum.Underlying,
-                    basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
-        }
-        return enums;
+        return ReadModuleFacts(attrs, reader.TypeDefinitions);
     }
 
     static void IndexMethodImplMetadata(string reference, ReferenceDotKtMetadata metadata)
@@ -940,26 +916,32 @@ static class ReferenceMetadataReader
         if (!pe.HasMetadata) return;
         var reader = pe.GetMetadataReader();
         if (!new MetadataAttributes(reader).IsDotKtAssembly) return;
-        var provider = new MethodImplOwnerTypeProvider();
+        var assembly = reader.GetString(reader.GetAssemblyDefinition().Name);
+        var moduleVersion = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         foreach (var typeHandle in reader.TypeDefinitions)
         {
             var type = reader.GetTypeDefinition(typeHandle);
-            var bodyOwner = MetadataDefinitionName(reader, typeHandle);
             foreach (var implementationHandle in type.GetMethodImplementations())
             {
                 var implementation = reader.GetMethodImplementation(implementationHandle);
                 if (implementation.MethodBody.Kind != HandleKind.MethodDefinition) continue;
-                if (!TryMethodImplDeclaration(reader, provider, implementation.MethodDeclaration,
-                        out var declarationOwner, out var declarationMember))
+                if (!TryMethodImplMember(reader, implementation.MethodDeclaration, out var parent, out var declarationMember))
                     continue;
+                if (NativeSignatureReader.Type(reader, parent, nominal: (scope, name) =>
+                        new TypeNode.Fqn(name) { Assembly = new AssemblyName(scope).Name }) is not TypeNode.Fqn declarationOwner)
+                    throw new InvalidDataException("MethodImpl declaration owner is not a nominal type");
                 metadata.MethodImplBindings.Add(new MethodImplBinding(
-                    bodyOwner,
-                    MetadataTokens.GetToken(implementation.MethodBody),
+                    new MethodDefOrigin(assembly, moduleVersion, MetadataTokens.GetToken(implementation.MethodBody)),
                     declarationOwner,
-                    declarationMember));
+                    declarationMember,
+                    MetadataTokens.GetToken(implementation.MethodDeclaration)));
             }
         }
     }
+
+    internal static string MethodImplReferenceKey(MetadataReader reader, MemberReferenceHandle declaration) =>
+        RawSignatureTypeProvider<object>.MethodKey(reader, declaration,
+            NominalMetadataOwner(reader, reader.GetMemberReference(declaration).Parent));
 
     internal sealed class NativeImplementationDeclaration(MetadataReader reader, EntityHandle parent, string member,
         EntityHandle declaration, EntityHandle body)
@@ -1028,95 +1010,6 @@ static class ReferenceMetadataReader
                 return false;
         }
         return true;
-    }
-
-    static bool TryMethodImplDeclaration(MetadataReader reader, MethodImplOwnerTypeProvider provider,
-        EntityHandle declaration, out TypeNode.Fqn owner, out string member)
-    {
-        owner = null;
-        if (!TryMethodImplMember(reader, declaration, out var parent, out member)) return false;
-        TypeNode decoded = parent.Kind switch
-        {
-            HandleKind.TypeDefinition => provider.GetTypeFromDefinition(
-                reader, (TypeDefinitionHandle)parent, (byte)SignatureTypeKind.Class),
-            HandleKind.TypeReference => provider.GetTypeFromReference(
-                reader, (TypeReferenceHandle)parent, (byte)SignatureTypeKind.Class),
-            HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)parent)
-                .DecodeSignature(provider, default(MethodImplGenericContext)),
-            _ => null,
-        };
-        owner = decoded as TypeNode.Fqn;
-        return owner != null && !string.IsNullOrEmpty(member);
-    }
-
-    static string MetadataDefinitionName(MetadataReader reader, TypeDefinitionHandle handle)
-    {
-        var definition = reader.GetTypeDefinition(handle);
-        var simple = StripGenericArity(reader.GetString(definition.Name));
-        var parent = definition.GetDeclaringType();
-        if (!parent.IsNil) return MetadataDefinitionName(reader, parent) + "." + simple;
-        var ns = reader.GetString(definition.Namespace);
-        return string.IsNullOrEmpty(ns) ? simple : ns + "." + simple;
-    }
-
-    readonly record struct MethodImplGenericContext;
-
-    sealed class MethodImplOwnerTypeProvider : ISignatureTypeProvider<TypeNode, MethodImplGenericContext>
-    {
-        public TypeNode GetArrayType(TypeNode elementType, ArrayShape shape) => new TypeNode.Array(elementType);
-        public TypeNode GetByReferenceType(TypeNode elementType) => new TypeNode.ByRef(elementType);
-        public TypeNode GetFunctionPointerType(MethodSignature<TypeNode> signature) =>
-            new TypeNode.FnPtr(signature.Header.RawValue, signature.GenericParameterCount,
-                signature.RequiredParameterCount, signature.ReturnType, signature.ParameterTypes.ToArray());
-        public TypeNode GetGenericInstantiation(TypeNode genericType, ImmutableArray<TypeNode> typeArguments) =>
-            genericType is TypeNode.Fqn f ? new TypeNode.Fqn(f.Name, typeArguments.ToArray()) : genericType;
-        public TypeNode GetGenericMethodParameter(MethodImplGenericContext genericContext, int index) =>
-            new TypeNode.Tv("method", index);
-        public TypeNode GetGenericTypeParameter(MethodImplGenericContext genericContext, int index) =>
-            new TypeNode.Tv("type", index);
-        public TypeNode GetModifiedType(TypeNode modifier, TypeNode unmodifiedType, bool isRequired) => unmodifiedType;
-        public TypeNode GetPinnedType(TypeNode elementType) => elementType;
-        public TypeNode GetPointerType(TypeNode elementType) => new TypeNode.Ptr(elementType);
-        public TypeNode GetPrimitiveType(PrimitiveTypeCode typeCode) => new TypeNode.Fqn(typeCode switch
-        {
-            PrimitiveTypeCode.Boolean => "System.Boolean",
-            PrimitiveTypeCode.Byte => "System.Byte",
-            PrimitiveTypeCode.SByte => "System.SByte",
-            PrimitiveTypeCode.Int16 => "System.Int16",
-            PrimitiveTypeCode.UInt16 => "System.UInt16",
-            PrimitiveTypeCode.Int32 => "System.Int32",
-            PrimitiveTypeCode.UInt32 => "System.UInt32",
-            PrimitiveTypeCode.Int64 => "System.Int64",
-            PrimitiveTypeCode.UInt64 => "System.UInt64",
-            PrimitiveTypeCode.Single => "System.Single",
-            PrimitiveTypeCode.Double => "System.Double",
-            PrimitiveTypeCode.Char => "System.Char",
-            PrimitiveTypeCode.String => "System.String",
-            PrimitiveTypeCode.Object => "System.Object",
-            PrimitiveTypeCode.IntPtr => "System.IntPtr",
-            PrimitiveTypeCode.UIntPtr => "System.UIntPtr",
-            PrimitiveTypeCode.Void => "System.Void",
-            PrimitiveTypeCode.TypedReference => "System.TypedReference",
-            _ => throw new InvalidDataException($"unsupported primitive in MethodImpl owner: {typeCode}"),
-        });
-        public TypeNode GetSZArrayType(TypeNode elementType) => new TypeNode.Array(elementType);
-        public TypeNode GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) =>
-            new TypeNode.Fqn(MetadataDefinitionName(reader, handle));
-        public TypeNode GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) =>
-            new TypeNode.Fqn(MetadataReferenceName(reader, handle));
-        public TypeNode GetTypeFromSpecification(MetadataReader reader, MethodImplGenericContext genericContext,
-            TypeSpecificationHandle handle, byte rawTypeKind) =>
-            reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
-
-        static string MetadataReferenceName(MetadataReader reader, TypeReferenceHandle handle)
-        {
-            var reference = reader.GetTypeReference(handle);
-            var simple = StripGenericArity(reader.GetString(reference.Name));
-            if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
-                return MetadataReferenceName(reader, (TypeReferenceHandle)reference.ResolutionScope) + "." + simple;
-            var ns = reader.GetString(reference.Namespace);
-            return string.IsNullOrEmpty(ns) ? simple : ns + "." + simple;
-        }
     }
 
     sealed record AssemblyProvenance(bool DotKtEmitted);
@@ -1225,7 +1118,7 @@ static class ReferenceMetadataReader
         }
     }
 
-    static bool OwnsKotlinAbi(Type type) =>
+    internal static bool OwnsKotlinAbi(Type type) =>
         TypeFacts(type) is { } facts && (facts.Role is KotlinTypeRole.Authored or KotlinTypeRole.FileFacade
             || facts.HasFlag(KotlinTypeFlags.ConstructedDispatch) || facts.Representation != null
             || facts.Companion is not null || facts.Statics is not null);
@@ -1240,13 +1133,15 @@ static class ReferenceMetadataReader
     static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
 
-    static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
+    internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
     {
         var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, KotlinConstructorAdapterAttr);
         if (carrier == null) return null;
         try
         {
-            return ConstructorAdapterCarrier.Decode(carrier.StringValue!, carrier.BytesValue!);
+            var adapter = ConstructorAdapterCarrier.Decode(carrier.StringValue!, carrier.BytesValue!);
+            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(adapter, ctor.Module.Assembly.GetName().Name!);
+            return adapter;
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
@@ -1276,11 +1171,24 @@ static class ReferenceMetadataReader
     internal static TypeMetadata TypeFacts(Type type) =>
         ModuleFacts.GetValue(type.Module, ReadModuleFacts).Types.GetValueOrDefault(type.MetadataToken);
 
-    static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes) =>
-        new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
+    internal static MetadataAttributes.RichEnumAssociation RichEnumFacts(Type type) =>
+        ModuleFacts.GetValue(type.Module, ReadModuleFacts).RichEnums.GetValueOrDefault(type.MetadataToken);
+
+    internal static BasicEnumMetadata BasicEnumFacts(Type type) =>
+        ModuleFacts.GetValue(type.Module, ReadModuleFacts).BasicEnums.GetValueOrDefault(type.MetadataToken);
+
+    static ModuleMetadata ReadModuleFacts(MetadataAttributes attributes, IEnumerable<TypeDefinitionHandle> definitions)
+    {
+        var enums = new Dictionary<int, BasicEnumMetadata>();
+        foreach (var handle in definitions)
+            if (attributes.ReadBasicEnum(handle) is { } basicEnum)
+                enums.Add(MetadataTokens.GetToken(handle), new BasicEnumMetadata(basicEnum.Underlying,
+                    basicEnum.Entries.Select(entry => new BasicEnumEntry(entry.Name, entry.Ordinal, entry.PhysicalValue)).ToArray()));
+        return new(attributes.ReadSlotTable(), attributes.ReadMemberTable(), attributes.ReadTypeTable(),
             attributes.CompanionAssociations.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
             attributes.RichEnums.ToDictionary(pair => MetadataTokens.GetToken(pair.Key), pair => pair.Value),
-            attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
+            enums, attributes.ReadIdentityTable(), attributes.ReadExecutableCarrierTable());
+    }
 
     // Most modules were seeded by reference admission. A later exact
     // lookup can arrive via a resolved declaration outside that scan.
@@ -1292,7 +1200,7 @@ static class ReferenceMetadataReader
         var md = pe.GetMetadataReader();
         if (md.GetGuid(md.GetModuleDefinition().Mvid) != module.ModuleVersionId)
             throw new InvalidDataException("The declaring module's metadata image does not match the loaded module");
-        return ReadModuleFacts(new MetadataAttributes(md));
+        return ReadModuleFacts(new MetadataAttributes(md), md.TypeDefinitions);
     }
 
     internal static ProjectedMethodPlan ReadProjectedMethodPlan(MethodBase declaration, BirTypeParameter[] physical,
@@ -1721,10 +1629,20 @@ static class ReferenceMetadataReader
         int[] NullableWitnessTypeParameterIndices, NullableRepresentationFrame NullableFrame, bool SignatureAllocated,
         int[] ReflectedWitnessIndices = null);
 
-    internal static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
+    internal static string ReadMethodDefinitionId(MethodBase declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static string ReadMemberDefinitionId(MemberInfo declaration) => DeclarationIdentityRecord(declaration)?.Id;
+
+    internal static ILookup<(HandleKind Kind, string Id), int> IndexDefinitionTokens(Module module) =>
+        ModuleFacts.GetValue(module, ReadModuleFacts).Identities
+            .ToLookup(pair => (MetadataTokens.EntityHandle(pair.Key).Kind, pair.Value.Id), pair => pair.Key);
+
+    static DeclarationIdentityMetadata DeclarationIdentityRecord(MemberInfo declaration) =>
+        ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities.GetValueOrDefault(declaration.MetadataToken);
+
+    static DeclarationIdentityPayloadInfo KotlinDeclarationIdentityPayload(MethodBase declaration)
     {
-        if (!ModuleFacts.GetValue(declaration.Module, ReadModuleFacts).Identities
-                .TryGetValue(declaration.MetadataToken, out var identity)) return null;
+        if (DeclarationIdentityRecord(declaration) is not { PhysicalOnly: false } identity) return null;
         return new(identity.Id, identity.DistinctName ?? declaration.Name, identity.Signature?.Parameters,
             identity.Signature?.ReturnType, identity.Reified ?? [], identity.NullableWitness ?? [],
             identity.NullableFrame, identity.SignatureAllocated, identity.ReflectedWitness);
@@ -2515,25 +2433,6 @@ static class ReferenceMetadataReader
     // (`kotlin.coroutines.CoroutineContext+Key`), while kotc/bir2cir speak dots everywhere. Converge onto dots so a
     // bound-index lookup keyed by kotc's `kotlin.coroutines.CoroutineContext.Key` matches.
     internal static string DottedFqn(string value) => value.Replace('+', '.');
-
-    // The declared type-BOUND of a generic parameter as a structured TypeNode (`E : Element` -> Fqn(Element)), or null
-    // when unconstrained / the sole bound is objectish (System.Object -> no useful restriction) / the bound is a
-    // self-referential F-bound. A gp-dependent constraint (`E : Enum<E>`, or a sibling-var bound) has no valid closed
-    // generic to substitute a `<*>` arg to, so it returns null — the objectish arg is left unchanged (symmetric with
-    // StarProjectionBoundLowering's local ContainsTypeVar skip). The special class/struct/new() constraints are
-    // irrelevant here (not a type identity a `<*>` arg can be repointed to). Nested `+` separators are normalized to dots.
-    static TypeNode GenericParamBound(Type gp)
-    {
-        foreach (var c in gp.GetGenericParameterConstraints())
-        {
-            if (c.IsGenericParameter) continue;                       // a bare sibling type-var bound: no type identity
-            if (c.IsConstructedGenericType && c.GetGenericArguments().Any(a => a.IsGenericParameter)) continue;  // F-bound / gp-dependent: no closed form
-            if (TypeNodeOf(c) is not TypeNode node) continue;
-            if (node is TypeNode.Fqn { Args: null } f && (f.Name is "object" or "System.Object" || DottedFqn(f.Name) == "kotlin.Any")) continue;
-            return NormalizeNestedNames(node);
-        }
-        return null;
-    }
 
     internal static BirTypeParameter GenericParamSourceDeclaration(Type gp) => GenericParamDeclaration(gp, native: false);
 

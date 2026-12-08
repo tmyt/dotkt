@@ -20,13 +20,14 @@ static partial class ClrMemberResolution
             var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
             var localTypes = new HashSet<string>(StringComparer.Ordinal);
             void Resolve(BirGraphValue node) => Apply(node, references, localTypes);
-            var text = Type("System.String"); var integer = Type("System.Int32"); var foreignVoid = Type("System.Void");
+            var text = Type("System.String"); var integer = Type("System.Int32");
             var list = Type("System.Collections.Generic.IReadOnlyList", text);
             var receiver = new BirLocal { Name = "actual", Sty = list };
             var read = new BirPropertyGet { Type = list, Name = "Count", Recv = receiver, Ret = integer,
                 DeclarationId = "selected-before-physical-storage" };
             Resolve(read);
-            Need(read.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlyCollection", Args: [var argument] }
+            Need(read.Type.Value is TypeNode.Fqn { Name: "System.Collections.Generic.IReadOnlyCollection`1", Args: [var argument] } target
+                && target.Assembly == read.MemberRef.Value.Assembly.Value
                 && argument == text && read.Member.Value == "accessor" && read.Accessor.Value == "get_Count"
                 && read.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.PropertyAccessor
                 && read.MemberRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var referenceArgument] } && referenceArgument == text
@@ -41,7 +42,8 @@ static partial class ClrMemberResolution
             Resolve(setter);
             Need(setter.Accessor.Value == "set_Capacity" && setter.Member.Value == "accessor"
                 && setter.MemberRef.Value.ParameterTypes.Value.Single() == integer
-                && setter.ResolvedMemberReturn.Value == foreignVoid && !setter.DeclarationId.IsPresent
+                && setter.ResolvedMemberReturn.Value == MemberRefNode.Void
+                && setter.ResolvedMemberReturn.Value == setter.MemberRef.Value.ReturnType.Value && !setter.DeclarationId.IsPresent
                 && ReferenceEquals(setter.Value.Value, capacity), "property setter physical slot or value ownership changed");
 
             var now = new BirPropertyGet { Type = Type("System.DateTime"), Name = "Now", Static = true, Dispatch = "authored" };
@@ -59,7 +61,8 @@ static partial class ClrMemberResolution
             var fieldValue = new BirLocal { Name = "value", Sty = integer };
             var fieldWrite = new BirFieldSetExpression { OwnerType = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
             var statementWrite = new BirSetField { OwnerType = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
-            foreach (var node in new BirGraphValue[] { directProperty, field, fieldWrite, statementWrite }) Resolve(node);
+            var directPropertySet = new BirPropertySet { Type = tuple, Name = "Item1", Recv = tupleReceiver, Value = fieldValue };
+            foreach (var node in new BirGraphValue[] { directProperty, directPropertySet, field, fieldWrite, statementWrite }) Resolve(node);
             Need(directProperty.Member.Value == "field" && directProperty.MemberRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
                 && field.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.Field && !field.Member.IsPresent
                 && field.ResolvedMemberReturn.Value is TypeNode.Tv { Scope: "type", I: 0 }
@@ -67,11 +70,29 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(fieldWrite.Value.Value, fieldValue) && ReferenceEquals(statementWrite.Value.Value, fieldValue)
                 && ReferenceEquals(field.Recv.Value, tupleReceiver), "field spelling, open declaration slots or actual operands changed");
 
+            var getReference = directProperty.MemberRef.Value;
+            var setReference = directPropertySet.MemberRef.Value;
+            directProperty.Name = directPropertySet.Name = "Item2";
+            Resolve(directProperty);
+            Resolve(directPropertySet);
+            Need(ReferenceEquals(directProperty.MemberRef.Value, getReference)
+                && ReferenceEquals(directPropertySet.MemberRef.Value, setReference)
+                && directProperty.Member.Value == "field" && directPropertySet.Member.Value == "field"
+                && ReferenceEquals(directPropertySet.Value.Value, fieldValue),
+                "a surviving descriptor replaced the exact field of a bound CLR property");
+
             var accessorField = new BirFieldGet { OwnerType = listClass, Name = "Count", Recv = receiver };
             Resolve(accessorField);
             Need(accessorField.Member.Value == "accessor" && accessorField.Accessor.Value == "get_Count"
                 && accessorField.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.PropertyAccessor,
                 "external backing storage bypassed its actual accessor");
+            var accessorReference = accessorField.MemberRef.Value;
+            var accessorOwner = accessorField.OwnerType.Value;
+            accessorField.Name = "Capacity";
+            Resolve(accessorField);
+            Need(ReferenceEquals(accessorField.MemberRef.Value, accessorReference)
+                && accessorField.Accessor.Value == "get_Count" && accessorField.OwnerType.Value == accessorOwner,
+                "a bound backing-storage accessor re-entered the name selector");
             var exactField = field.MemberRef.Value;
             var exact = new BirFieldSetExpression { OwnerType = Type("NotAReferenceType"), Name = "not-looked-up",
                 MemberRef = exactField, Value = fieldValue, ResolvedMemberReturn = OptionalField<TypeNode>.Null };
@@ -108,7 +129,9 @@ static partial class ClrMemberResolution
             Resolve(add); Resolve(remove);
             Need(add.Accessor.Value == "add_AssemblyLoad" && remove.Accessor.Value == "remove_AssemblyLoad"
                 && add.MemberRef.Value.Kind.Value == MemberRefNode.Kinds.EventAccessor
-                && add.ResolvedMemberReturn.Value == foreignVoid && remove.ResolvedMemberReturn.Value == foreignVoid
+                && add.ResolvedMemberReturn.Value == MemberRefNode.Void && remove.ResolvedMemberReturn.Value == MemberRefNode.Void
+                && add.ResolvedMemberReturn.Value == add.MemberRef.Value.ReturnType.Value
+                && remove.ResolvedMemberReturn.Value == remove.MemberRef.Value.ReturnType.Value
                 && add.Handler.Value is BirCast addCast && ReferenceEquals(addCast.E.Value, handler)
                 && remove.Handler.Value is BirCast removeCast && ReferenceEquals(removeCast.E.Value, handler)
                 && ReferenceEquals(add.Recv.Value, receiver), "event accessor, foreign void or actual handler MOVE changed");
@@ -145,6 +168,78 @@ static partial class ClrMemberResolution
                 "nearest field/property precedence or protected accessor visibility changed");
             Reject(() => FindEventAccessor(typeof(INativeStorageAmbiguousEvents), "Changed", true,
                 BindingFlags.Public | BindingFlags.Instance));
+            var eventAssembly = typeof(NativeStorageEventChild).Assembly;
+            var eventScope = eventAssembly.GetName().Name;
+            using var eventRefs = ReferenceMetadataIndex.Build(
+                [typeof(object).Assembly.Location, Assembly.Load("System.Runtime").Location, eventAssembly.Location]);
+            var eventOwner = Type(nameof(NativeStorageEventChild)) with { Assembly = eventScope };
+            var eventReceiver = new BirLocal { Name = "derived", Sty = eventOwner };
+            foreach (var (call, name) in new[] {
+                (RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "add_Changed"),
+                (RestrictedEventCall(new BirEventRemove { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler }, eventRefs), "remove_Changed"),
+            })
+                Need(call is BirCallInstance instance && instance.DotktDeclarationIdentityBound.OrDefault()
+                    && instance.MemberRef.OrDefault() is { } selected
+                    && selected.Assembly.Value == eventScope && selected.Name.Value == name
+                    && selected.DeclaringType.Value is TypeNode.Fqn {
+                        Name: "NativeStorageEventBase`1", Args: [TypeNode.Fqn { Name: "System.Int32" }] }
+                    && selected.ParameterTypes.Value is [TypeNode.Fqn { Args: [TypeNode.Tv { I: 0 }] }]
+                    && instance.Sig.Value is [TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Int32" }] }]
+                    && ReferenceEquals(instance.Recv.Value, eventReceiver) && ReferenceEquals(instance.Args.Value[0], handler),
+                    "restricted event lost the selected accessor, closed frame or actual operands");
+
+            // Both the result stamp and the supplied value must follow the
+            // exact MemberRef, rather than independently walking reflection.
+            ReferenceMetadataIndex.AddNativeStorageTestAlias(eventRefs, nameof(NativeStorageEventChild), "System.String");
+            var valueOwner = Type(nameof(NativeStorageValueOwner)) with { Assembly = eventScope };
+            var readValue = new BirPropertyGet { Type = valueOwner, Name = "Value", Ret = text };
+            var readField = new BirFieldGet { OwnerType = valueOwner, Name = "Stored" };
+            var readMethod = new BirNativeInstance { Type = valueOwner, Method = "Read",
+                Recv = new BirLocal { Name = "owner", Sty = valueOwner }, Ret = text,
+                Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() };
+            Apply(readValue, eventRefs, localTypes);
+            Apply(readField, eventRefs, localTypes);
+            Apply(readMethod, eventRefs, localTypes);
+            Need(readValue.ResolvedMemberReturn.Value == readValue.MemberRef.Value.ReturnType.Value
+                && readValue.ResolvedMemberReturn.Value is TypeNode.Fqn { Name: nameof(NativeStorageEventChild), Assembly: var scope }
+                && scope == eventScope && readValue.Ret.Value == text
+                && readField.ResolvedMemberReturn.Value == readValue.ResolvedMemberReturn.Value
+                && readMethod.ResolvedMemberReturn.Value == readMethod.MemberRef.Value.ReturnType.Value
+                && readMethod.ResolvedMemberReturn.Value == readValue.ResolvedMemberReturn.Value,
+                "native result stamp aliased the selected value TypeDef or changed the caller view");
+
+            var open = ResolveOwnerType(valueOwner, refs: eventRefs);
+            var declaration = open.GetMethod(nameof(NativeStorageValueOwner.Read));
+            var selectedReference = ClrMemberReferences.MemberRefOf(eventRefs, localTypes, declaration,
+                MemberRefNode.Kinds.Method, open, Array.Empty<TypeNode>());
+            var constrained = new BirConstrainedCall { Ret = text };
+            WriteSourceReferencedCall(localTypes, eventRefs, constrained, new ReferencedCallPlan(
+                Signature: selectedReference.ParameterTypes, Reference: selectedReference, Declaration: declaration,
+                IdentityBound: true, StampReturn: true));
+            Need(constrained.ResolvedMemberReturn.Value == constrained.MemberRef.Value.ReturnType.Value
+                && constrained.ResolvedMemberReturn.Value == readMethod.ResolvedMemberReturn.Value
+                && constrained.Ret.Value == text,
+                "referenced constrained result stamp reinterpreted the selected declaration type");
+
+            var storage = Type("NativeStorageValueDerived`2", text, Type("System.Action`1", integer)) with { Assembly = eventScope };
+            var writeValue = SelectNativePropertyStorage(localTypes, eventRefs, storage, "Value", true, false, false);
+            Need(writeValue.Reference.ParameterTypes is [TypeNode.Tv { Scope: "type", I: 0 }]
+                && writeValue.Reference.DeclaringType is TypeNode.Fqn { Name: "NativeStorageValueBase`1", Args: [var closed] }
+                && writeValue.WrittenSlot == closed && closed is TypeNode.Fqn { Name: "System.Action`1", Args: [var argumentType] }
+                && argumentType == integer,
+                "inherited native write used the receiver frame instead of the selected declaring frame");
+            var callback = new BirNewDelegate { Method = "fresh",
+                FuncType = new TypeNode.Fn(false, MemberRefNode.Void, [integer], Clr: "System.Action") };
+            var boundWrite = new BirPropertySet {
+                Type = storage, Name = "Value", Value = callback, Recv = new BirLocal { Name = "storage", Sty = storage },
+            };
+            WriteNativeStorage(boundWrite, writeValue);
+            var setterReference = boundWrite.MemberRef.Value;
+            boundWrite.Name = "not-looked-up";
+            Apply(boundWrite, eventRefs, localTypes);
+            Need(ReferenceEquals(boundWrite.MemberRef.Value, setterReference)
+                && ReferenceEquals(boundWrite.Value.Value, callback) && callback.DotktDelegateSlot.Value == writeValue.WrittenSlot,
+                "consuming a selected setter lost its closed delegate slot");
             Console.WriteLine("[native storage binding] self-test OK (properties, fields, events, exact overrides, presence and owning operands)");
         }
     }
@@ -155,6 +250,22 @@ class NativeStorageNearestField : NativeStoragePropertyBase { public new object 
 class NativeStorageFieldBase { public object Slot = null; }
 class NativeStorageNearestProperty : NativeStorageFieldBase { public new object Slot { get; set; } }
 class NativeStorageProtected { public object Slot { get; protected set; } }
+class NativeStorageEventBase<T> { protected event Action<T> Changed { add { } remove { } } }
+sealed class NativeStorageEventChild : NativeStorageEventBase<int> { }
+class NativeStorageValueOwner
+{
+    public NativeStorageEventChild Value { get; set; }
+    public NativeStorageEventChild Stored = null;
+    public NativeStorageEventChild Read() => Value;
+}
+interface NativeStorageValueBase<T> { T Value { set; } }
+interface NativeStorageValueDerived<TIgnored, TValue> : NativeStorageValueBase<TValue> { }
 interface INativeStorageEventLeft { event Action Changed; }
 interface INativeStorageEventRight { event Action Changed; }
 interface INativeStorageAmbiguousEvents : INativeStorageEventLeft, INativeStorageEventRight { }
+
+sealed partial class ReferenceMetadataIndex
+{
+    internal static void AddNativeStorageTestAlias(ReferenceMetadataIndex index, string source, string alias) =>
+        index._ownerAlias.Add(source, alias);
+}

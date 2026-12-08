@@ -30,13 +30,37 @@ sealed partial class ReferenceMetadataIndex
             && _assembliesByName.TryGetValue(selected.Identity.Name, out reference) ? reference.DotKt : null;
     }
 
+    internal readonly record struct SourceOwnerParameterFacts(IReadOnlyList<BirTypeParameter> Rows, NullableRepresentationFrame Frame);
+    readonly Dictionary<(Type Definition, bool Kotlin), SourceOwnerParameterFacts> _selectedSourceOwnerParameters = new();
+
+    internal SourceOwnerParameterFacts SourceOwnerParameters(TypeNode.Fqn owner)
+    {
+        if (owner.DeclarationAssembly == null)
+            return new(OwnerTypeParametersInPhysicalFrame(owner.Name), OwnerRepresentationFrame(owner));
+        var kotlin = owner.KotlinAssembly != null;
+        // A source TypeDef owns Kotlin's parameter facts. A CLR type token
+        // instead owns the actual emitted GenericParam rows, including for
+        // the stdlib whose source surface lives in a different assembly.
+        var definition = kotlin ? ResolveSelectedType(owner)
+            : ResolvePhysicalMemberOwner(owner, owner.Assembly)
+                ?? throw new InvalidOperationException($"Selected CLR type '{owner.Name}' has no definition in '{owner.Assembly}'");
+        var key = (definition, kotlin);
+        if (_selectedSourceOwnerParameters.TryGetValue(key, out var found)) return found;
+        var metadata = kotlin ? ScopedOwnerMetadata(definition.Assembly.GetName().Name) : null;
+        var exact = ReferenceMetadataReader.ExactPhysicalMetadataName(definition);
+        var rows = kotlin
+            ? metadata?.TypeParamDeclarationsByTypeDef.GetValueOrDefault(exact) ?? []
+            : definition.GetGenericArguments().Select(SelectedNativeTypeParameter).ToArray();
+        return _selectedSourceOwnerParameters[key] = new(Array.AsReadOnly(rows), metadata?.NullableFrames.GetValueOrDefault(exact));
+    }
+
     internal NullableRepresentationFrame OwnerRepresentationFrame(TypeNode.Fqn owner, bool constructor = false)
     {
         if (owner.KotlinAssembly is { } scope)
         {
             var metadata = ScopedOwnerMetadata(scope);
             var frames = constructor ? metadata?.KotlinConstructorOwnerFrames : metadata?.NullableFrames;
-            return frames?.GetValueOrDefault(owner.Name);
+            return KotlinMetadataName(metadata, owner) is { } exact ? frames?.GetValueOrDefault(exact) : null;
         }
         // An already-physical CLR head does not acquire a Kotlin frame from a
         // namesake declaration. That head already has its physical arguments.
@@ -44,21 +68,28 @@ sealed partial class ReferenceMetadataIndex
         return (constructor ? _kotlinConstructorOwnerFrames : _ownerNullableFrames).GetValueOrDefault(owner.Name);
     }
 
+    // The physical construction witness may come from a Kotlin producer.
+    // Read its source-to-physical coordinates through that exact TypeDef.
+    internal NullableRepresentationFrame CapturedWitnessOwnerFrame(TypeNode.Fqn owner) =>
+        owner.Assembly is { } scope
+            ? ScopedOwnerMetadata(scope)?.NullableFrames.GetValueOrDefault(owner.Name)
+            : OwnerRepresentationFrame(owner);
+
     internal NullableRepresentationFrame ScopedApplicationFrame(TypeNode.Fqn owner, bool retainPhysicalOrder = false,
         bool constructor = false)
     {
         if (owner.KotlinAssembly is not { } scope || ScopedOwnerMetadata(scope) is not { } metadata) return null;
         var declarations = constructor ? metadata.KotlinConstructorOwnerFrames : metadata.NullableFrames;
-        if (!declarations.TryGetValue(owner.Name, out var frame)) return null;
-        var key = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(owner.Name));
+        if (KotlinMetadataName(metadata, owner) is not { } exact || !declarations.TryGetValue(exact, out var frame)) return null;
+        var key = ReferenceMetadataReader.StripGenericArity(ReferenceMetadataReader.DottedFqn(exact));
         if (!metadata.InnerSemanticOwner.ContainsKey(key)) return frame;
         return new InnerApplicationFrames(Array.Empty<BirFileDeclaration>(), this)
-            .Project(declarations, retainPhysicalOrder, owner.Name, metadata)[owner.Name];
+            .Project(declarations, retainPhysicalOrder, exact, metadata)[exact];
     }
 
     internal NullableRepresentationFrame SelectedOrdinaryOwnerFrame(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope && ScopedOwnerMetadata(scope) is { } metadata
-            && metadata.PhysicalTypeShapes.TryGetValue(owner.Name, out var shape)
+            && KotlinMetadataName(metadata, owner) is { } exact && metadata.PhysicalTypeShapes.TryGetValue(exact, out var shape)
             ? new NullableRepresentationFrame(shape.TypeParamCount, Array.Empty<int>()) : null;
 
     internal TypeNode[] SelectedNullableGenericConstructorSlots(TypeNode.Fqn owner, string identity)

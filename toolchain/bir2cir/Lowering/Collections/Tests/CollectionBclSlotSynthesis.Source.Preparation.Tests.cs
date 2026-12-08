@@ -47,13 +47,13 @@ static partial class CollectionBclSlotSynthesis
         var localNames = new HashSet<string>(StringComparer.Ordinal) { "Snapshot.CollectionBase", "Snapshot.CollectionChild" };
         // Continue the actual late owners with their explicit alias facts. No
         // test-local type projector or duplicate native-slot renderer is used.
-        var physicalContext = new BirTypeLowering.PhysicalTypeContext(false, aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, localNames);
+        var physicalContext = new BirTypeLowering.PhysicalTypeContext(refs, aliases: aliases, localTypes: localNames, includeFrames: false);
         BirTypeLowering.Apply(first, physicalContext);
         BirTypeLowering.Apply(second, physicalContext);
         var publications = 0;
-        ApplyAll(new[] { first, second }, refs, type => BirTypeLowering.LowerPhysicalType(type, aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, typeArg: true, localTypeNames: localNames), (file, owner, appended) => {
+        ApplyAll(new[] { first, second }, refs, type => BirTypeLowering.LowerPhysicalType(type,
+            new BirTypeLowering.PhysicalTypeContext(refs, aliases: aliases, localTypes: localNames, includeFrames: false),
+            typeArg: true), (file, owner, appended) => {
                 Check(ReferenceEquals(file, second) && ReferenceEquals(owner, baseType)
                     && appended.Count == 3 && appended.All(method => owner.Methods.Value.Any(actual => ReferenceEquals(actual, method))),
                     "publication did not report the actual attached native methods");

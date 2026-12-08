@@ -32,31 +32,12 @@ sealed partial class AliasConstructorDelegationExpansion
                     if (!definitions.TryAdd(owner, (BirClassDefinition)type.DeepClone()))
                         throw new InvalidOperationException($"Duplicate alias constructor owner '{owner}'");
             }
-        bool IsAlias(string owner) => owner != null && (definitions.ContainsKey(owner) || refs.Aliases.ContainsKey(owner));
         var expansion = new AliasConstructorDelegationExpansion(definitions, refs);
-        void Consume(BirGraphValue node, string owner = null, string baseOwner = null)
-        {
-            if (node is BirClassDefinition type)
-            {
-                owner = type.Name.OrDefault();
-                baseOwner = (type.Base.OrDefault() as TypeNode.Fqn)?.Name;
-            }
-            if (node is BirNew construction && IsAlias((construction.Type.OrDefault() as TypeNode.Fqn)?.Name))
-            {
-                expansion.PreserveCollectionCopy(construction);
-                if (!carryForReference) construction.ConstructorDeclarationId = default;
-            }
-            if (!carryForReference && node is BirConstructor constructor && IsAlias(constructor.ThisArgs.HasValue ? owner : baseOwner))
-                constructor.DelegationDeclarationId = default;
-            node.VisitChildren(child => Consume(child, owner, baseOwner));
-        }
-        // Capture the same selected fact for outgoing runtime payloads in both
-        // modes. The final reference boundary consumes only its remaining IR.
-        // A metadata prologue can materialize a planned/default/inline expression
-        // after this walk. Keep its selected source declaration through those
-        // snapshots until the actual metadata binder consumes it. Runtime alias
-        // expansion still consumes the identity at its original source clock.
-        foreach (var file in files) Consume(file);
+        foreach (var file in files)
+            file.Visit(node => {
+                if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn owner && expansion.IsAlias(owner))
+                    expansion.PreserveCollectionCopy(construction);
+            });
         foreach (var alias in definitions.Values) TypedCallEvalLowering.Apply(alias, isValue);
         if (carryForReference)
             foreach (var file in files)
@@ -82,7 +63,7 @@ sealed partial class AliasConstructorDelegationExpansion
         if (construction.ConstructorDeclarationId.OrDefault() is not string id
             || construction.Type.OrDefault() is not TypeNode.Fqn { Args.Length: 1 } owner) return;
         TypeNode[] signature;
-        if (aliases.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(owner.Name), out var local))
+        if (LocalAlias(owner) is { } local)
         {
             var selected = local.Ctors.OrEmpty().Single(c => c.DeclarationId.OrDefault() == id);
             signature = Parameters(selected).Types;
@@ -94,6 +75,11 @@ sealed partial class AliasConstructorDelegationExpansion
     static bool IsCollectionCopy(TypeNode[] signature) => signature is [TypeNode.Fqn {
         Name: "kotlin.collections.Collection", Args: [var parameter],
     }] && parameter == new TypeNode.Tv("type", 0);
+
+    BirClassDefinition LocalAlias(TypeNode.Fqn owner) => owner.DeclarationAssembly == null
+        ? aliases.GetValueOrDefault(ReferenceMetadataIndex.BareOwnerFqn(owner.Name)) : null;
+
+    bool IsAlias(TypeNode.Fqn owner) => LocalAlias(owner) != null || references?.IsAliasedOwner(owner) == true;
 
     public void Apply(BirFileDeclaration root)
     {
@@ -110,48 +96,48 @@ sealed partial class AliasConstructorDelegationExpansion
     BirGraphValue RewriteConstructions(BirGraphValue node)
     {
         node.VisitChildSlots(slot => slot.Replace(RewriteConstructions(slot.Value)));
-        if (node is BirNew construction)
+        if (node is BirNew construction && construction.Type.OrDefault() is TypeNode.Fqn owner && IsAlias(owner)
+            && !terminalConstructions.Contains(construction))
         {
             // Defaults can be materialized after the initial owning walk. Their
             // exact selected source ID is still available at this same boundary.
-            if (construction.Type.OrDefault() is TypeNode.Fqn owner
-                && (aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name))
-                    || references?.Aliases.ContainsKey(ReferenceMetadataIndex.BareOwnerFqn(owner.Name)) == true))
-            {
-                PreserveCollectionCopy(construction);
-                construction.ConstructorDeclarationId = default;
-            }
-            if (!terminalConstructions.Contains(construction) && ExpandConstruction(construction) is { } expanded)
-                return RewriteConstructions(expanded);
+            PreserveCollectionCopy(construction);
+            var expanded = ExpandConstruction(construction);
+            // A terminal CLR construction no longer names the Kotlin constructor.
+            construction.ConstructorDeclarationId = default;
+            if (expanded == null) return construction;
+            return RewriteConstructions(expanded);
         }
         return node;
     }
 
     internal BirGraphValue ApplyMaterialized(BirGraphValue source) => RewriteConstructions(source);
 
-    BirConstructorAdapterPayload SelectAdapter(string owner, TypeNode[] signature, TypeNode[] ownerArguments)
+    BirConstructorAdapterPayload SelectAdapter(TypeNode.Fqn owner, string identity, TypeNode[] signature, TypeNode[] ownerArguments)
     {
-        if (aliases.TryGetValue(owner, out var alias))
+        if (LocalAlias(owner) is { } alias)
         {
-            var index = SelectConstructor(owner, alias, signature, ownerArguments);
-            return Specialize(Expand(owner, alias, index, new()), ownerArguments);
+            var name = ReferenceMetadataIndex.BareOwnerFqn(owner.Name);
+            var index = SelectConstructor(name, alias, signature, ownerArguments, identity);
+            return Specialize(Expand(name, alias, index, new()), ownerArguments);
         }
-        return references?.TryAliasConstructorAdapter(owner, signature, ownerArguments, out var adapter) == true ? adapter : null;
+        return identity != null && references?.SelectedAliasConstructorAdapter(owner, identity) is { } adapter
+            ? Specialize(adapter, ownerArguments) : null;
     }
 
     BirValueBlock ExpandConstruction(BirNew construction)
     {
         if (construction.Type.OrDefault() is not TypeNode.Fqn type || !construction.Args.HasValue || !construction.ArgTypes.HasValue) return null;
-        var owner = ReferenceMetadataIndex.BareOwnerFqn(type.Name);
         var ownerArguments = type.Args ?? Array.Empty<TypeNode>();
         var signature = construction.ArgTypes.Value.Select(slot => SupertypeGraph.SubstOwnerTvs(slot, ownerArguments)).ToArray();
-        var adapter = SelectAdapter(owner, signature, ownerArguments);
+        var adapter = SelectAdapter(type, construction.ConstructorDeclarationId.OrDefault(), signature, ownerArguments);
         if (adapter == null || SameSignature(signature, adapter.TerminalSignature.Value) && IsIdentity(adapter)) return null;
         var host = new BirConstructor();
         var replacements = MaterializeArguments(host, construction.Args.Value, adapter);
         var materialized = Materialize(adapter, replacements);
         FreshenLocals(materialized, construction, host);
-        var terminal = construction with { Args = materialized.Arguments.Value, ArgTypes = adapter.TerminalSignature.Value.ToArray() };
+        var terminal = construction with { Args = materialized.Arguments.Value,
+            ArgTypes = adapter.TerminalSignature.Value.ToArray(), ConstructorDeclarationId = default };
         // Adapter signatures come from the selected terminal source declaration.
         // A wrapper constructor may copy a collection even when its own input
         // does not, or delegate to capacity construction instead of copying.
@@ -162,14 +148,14 @@ sealed partial class AliasConstructorDelegationExpansion
 
     void ExpandType(BirClassDefinition type)
     {
-        if (type.Base.OrDefault() is not TypeNode.Fqn baseType) return;
-        var owner = ReferenceMetadataIndex.BareOwnerFqn(baseType.Name);
+        if (type.Base.OrDefault() is not TypeNode.Fqn baseType || !IsAlias(baseType)) return;
         var ownerArguments = baseType.Args ?? Array.Empty<TypeNode>();
         foreach (var constructor in type.Ctors.OrEmpty())
         {
             if (constructor.ThisArgs.HasValue || !constructor.BaseArgs.HasValue) continue;
             var signature = constructor.DelegationSig.Value.Select(slot => SupertypeGraph.SubstOwnerTvs(slot, ownerArguments)).ToArray();
-            var adapter = SelectAdapter(owner, signature, ownerArguments);
+            var adapter = SelectAdapter(baseType, constructor.DelegationDeclarationId.OrDefault(), signature, ownerArguments);
+            constructor.DelegationDeclarationId = default;
             if (adapter == null || SameSignature(signature, adapter.TerminalSignature.Value) && IsIdentity(adapter)) continue;
             // Complete nested arguments before reserving names for the outer call.
             for (var index = 0; index < constructor.BaseArgs.Value.Length; index++)
@@ -193,15 +179,15 @@ sealed partial class AliasConstructorDelegationExpansion
         BirConstructorAdapterPayload result;
         if (constructor.ThisArgs.HasValue)
         {
-            var target = SelectConstructor(owner, alias, constructor.DelegationSig.Value, OwnArgs(alias));
+            var target = SelectConstructor(owner, alias, constructor.DelegationSig.Value, OwnArgs(alias), constructor.DelegationDeclarationId.OrDefault());
             result = Compose(parameters, constructor.PreStmts.OrEmpty(), constructor.ThisArgs.Value, Expand(owner, alias, target, active));
         }
         else if (constructor.BaseArgs.HasValue && alias.Base.OrDefault() is TypeNode.Fqn baseType
-            && aliases.TryGetValue(ReferenceMetadataIndex.BareOwnerFqn(baseType.Name), out var baseAlias))
+            && LocalAlias(baseType) is { } baseAlias)
         {
             var baseOwner = ReferenceMetadataIndex.BareOwnerFqn(baseType.Name);
             var baseArguments = baseType.Args ?? Array.Empty<TypeNode>();
-            var target = SelectConstructor(baseOwner, baseAlias, constructor.DelegationSig.Value, baseArguments);
+            var target = SelectConstructor(baseOwner, baseAlias, constructor.DelegationSig.Value, baseArguments, constructor.DelegationDeclarationId.OrDefault());
             result = Compose(parameters, constructor.PreStmts.OrEmpty(), constructor.BaseArgs.Value,
                 Specialize(Expand(baseOwner, baseAlias, target, active), baseArguments));
         }
@@ -237,10 +223,11 @@ sealed partial class AliasConstructorDelegationExpansion
             TerminalCollectionCopy = tail.TerminalCollectionCopy };
     }
 
-    static int SelectConstructor(string owner, BirClassDefinition type, TypeNode[] signature, TypeNode[] ownerArguments)
+    static int SelectConstructor(string owner, BirClassDefinition type, TypeNode[] signature, TypeNode[] ownerArguments, string identity)
     {
         var matches = type.Ctors.Value.Select((constructor, index) => (constructor, index))
-            .Where(candidate => SameSignature(Parameters(candidate.constructor).Types
+            .Where(candidate => identity != null ? candidate.constructor.DeclarationId.OrDefault() == identity
+                : SameSignature(Parameters(candidate.constructor).Types
                 .Select(slot => SupertypeGraph.SubstOwnerTvs(slot, ownerArguments)).ToArray(), signature)).ToArray();
         if (matches.Length != 1) throw new InvalidOperationException($"Alias constructor '{owner}' matched {matches.Length} declarations");
         return matches[0].index;
@@ -300,7 +287,7 @@ sealed partial class AliasConstructorDelegationExpansion
             BirFieldGet value => value.Name.OrDefault(), BirFunctionDeclaration value => value.Name.OrDefault(), BirParameter value => value.Name.OrDefault(),
             BirLambdaParameter value => value.Name.OrDefault(), BirCatch value => value.Var.OrDefault(), BirForArray value => value.Var.OrDefault(),
             BirForIn value => value.Var.OrDefault(), BirForRange value => value.Var.OrDefault(), BirFor value => value.Var.OrDefault(),
-            BirForEach value => value.Var.OrDefault(), BirRepeat value => value.Var.OrDefault(), _ => null,
+            _ => null,
         };
         if (name != null) names.Add(name);
     });

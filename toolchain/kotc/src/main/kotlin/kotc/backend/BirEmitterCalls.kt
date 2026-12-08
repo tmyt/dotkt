@@ -828,9 +828,8 @@ private fun BirEmitter.projectedMemberExtensionPropertyAccess(call: IrCall):
 internal fun BirEmitter.call(call: IrCall): BirExpression {
 	localDelegates[call.symbol.owner]?.let { return localDelegateAccess(call, it) }
 	var rendered = callWithoutDeclarationIdentity(call)
-	// A dedicated semantic lowering may deliberately materialize a different physical declaration while retaining
-	// the source spelling (rich-enum `values()` is the canonical example). Such a lowering explicitly consumes the
-	// frontend selection; do not attach that source declaration's identity to the replacement MethodDef.
+	// A dedicated semantic lowering may consume a frontend declaration while retaining the source spelling.
+	// Do not attach that declaration's identity to the replacement operation.
 	when (val node = rendered) {
 		is BirCallStatic -> if (node.dotktFrontendDeclarationConsumed == true)
 			return node.copy(dotktFrontendDeclarationConsumed = null)
@@ -852,10 +851,6 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	// annotation is the exact selected MethodDef and there need not be an overridden-symbol edge to resolve. Prefer
 	// that carried identity; resolve an ordinary fake override only when the view itself has no physical identity.
 	val selectedTarget = call.symbol.owner
-	// Enum-class API declarations synthesized by FIR are consumed inside callWithoutDeclarationIdentity. Their
-	// physical methods are authored later by bir2cir rather than emitted from these IrFunctions, so there is no
-	// frontend declaration identity to carry into physical allocation. In particular, rich-enum `values()` keeps
-	// the same surface spelling after lowering; comparing only the rendered method name cannot detect consumption.
 	val selectedId = declarationIdForPhysicalAllocation(selectedTarget)
 	val identityTarget = if (selectedTarget.isFakeOverride && selectedId == null)
 		selectedTarget.resolveFakeOverride() else selectedTarget
@@ -966,6 +961,18 @@ private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {
 	val visibility = visOf(property)
 	return if (visibility == "private" || visibility == "protected" || visibility == "internal")
 		visibility else null
+}
+
+internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, arguments: () -> List<BirExpression>): BirExpression? {
+	val owner = declaration.parent as? IrClass ?: return null
+	if (owner.kind != ClassKind.ENUM_CLASS || declaration.origin != IrDeclarationOrigin.ENUM_CLASS_SPECIAL_MEMBER &&
+		!kotc.frontend.SelectedCallDeclarations.isLibraryEnumOperation(declaration)) return null
+	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
+	return when (declaration.name.asString()) {
+		"values" -> BirEnumValues(classifierHead(owner))
+		"valueOf" -> BirEnumParse(type = classifierHead(owner), arg = arguments().single())
+		else -> null
+	}
 }
 
 private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpression {
@@ -1273,7 +1280,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val propKind = if (isSetter) "set" else "get"
 			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset,
 				staticProperty.name.asString(), propKind)?.let(::birType)
-				?: importedTypeHead(staticOwner) ?: TypeNode.Fqn(typeName(staticOwner))
+				?: classifierHead(staticOwner)
 			if (!isSetter && isClrEventProperty(staticProperty))
 				return BirEventGet(selectedOwner, staticProperty.name.asString(), true, sty = birType(call.type),
 					memberVisibility = eventVisibilityFact(staticProperty))
@@ -1306,8 +1313,11 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val recv = dispatchReceiver(call)
 		val arg = regularArgs(call).firstOrNull()
 		val ec = recv?.type?.classifierOrNull?.owner as? IrClass
-		if (recv != null && arg != null && ec?.kind == ClassKind.ENUM_CLASS) {
-			val enumType = birType(ec.defaultType)
+		val declaration = kotc.frontend.SelectedCallDeclarations.forCall(call, sourcePathOf(call))
+			?: (if (callee.isFakeOverride) callee.resolveFakeOverride() else callee)
+		val isEnumCompare = irBuiltIns != null && (declaration?.parent as? IrClass)?.symbol == irBuiltIns.enumClass
+		if (recv != null && arg != null && ec?.kind == ClassKind.ENUM_CLASS && isEnumCompare) {
+			val enumType = classifierHead(ec)
 			fun ord(e: IrExpression): BirExpression = kotc.bir.BirEnumOrdinal(e = expr(e), type = enumType)
 			return kotc.bir.BirBinaryOperation(op = "-", lhs = ord(recv), rhs = ord(arg))
 		}
@@ -1345,16 +1355,13 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// `repeat(n) { i -> body }` is NOT special-cased (#75 — the dedicated inlineRepeat splicer is retired). It flows
 	// through the general inline gates like any other inline+lambda fn: a LITERAL lambda (AXIS ①) hits the owner-less
 	// `callInline` gate below (payload `kotlin.repeat` off the ref.dll — bir2cir wraps the counted loop), and a
-	// callable-ref / non-lambda action (`repeat(n, ::fn)` — not an IrFunctionExpression) falls through to the plain
-	// `callStatic kotlin.repeat`, which bir2cir's RepeatInlineLowering re-emits as a delegate counter loop.
+	// callable reference (`repeat(n, ::fn)`) uses the ordinary selected Kotlin call.
 
 	// Collection factories keep their ordinary Kotlin bodies. Array factories also arrive as ordinary
 	// Kotlin calls; only bir2cir interprets the selected declaration's ClrArrayFactory binding.
 
-	// Unsigned<->signed byte-array reinterpret (#76) — `UByteArray.toByteArray()` / `ByteArray.toUByteArray()` — is
-	// NOT lowered here: it is a CLR-representation fact ("UByteArray IS byte[]"), so kotc emits the FAITHFUL top-level
-	// extension call and bir2cir re-emits the reinterpret `cast` keyed on the resolved receiver identity
-	// (FaithfulHintRecognition, M9). The Kotlin<->CLR relation lives there, not in kotc.
+	// Signed/unsigned array conversions keep the selected Kotlin declaration, including
+	// the difference between copying (to*Array) and sharing storage (as*Array).
 
 	// `e!!` (not-null assertion). Kotlin `x!!` throws NullPointerException IMMEDIATELY when x is null,
 	// regardless of how the result is used (stored, discarded, or dereferenced). Both operand kinds bind
@@ -1362,8 +1369,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// on null; the non-null value is yielded otherwise. A value-type-nullable operand (`Int?` = `Nullable<T>`)
 	// tests via HasValue and unwraps .Value — a bare pass-through would leave a `Nullable<T>` STRUCT where the
 	// use site consumes the bare value (`n!! + 1` -> InvalidProgram; `n!!.toLong()` reads garbage). A
-	// reference-nullable operand tests via objEq-null (mirrors the requireNotNull/checkNotNull reference path
-	// in bir2cir's PreconditionLowering) — a bare pass-through would let a null surface only as a later
+	// reference-nullable operand tests via objEq-null — a bare pass-through would let a null surface only as a later
 	// NullReferenceException at a deref (wrong exception type + site) and NEVER throw for a stored/discarded
 	// `x!!`. `!!` throws kotlin.NullPointerException; the precondition helpers throw IllegalArgument/State.
 	if (name == "CHECK_NOT_NULL") {
@@ -1380,7 +1386,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			)
 		}
 		// reference (or objEq-testable: generic `T?`) operand: bind once, `(t != null) ? t : throw` (value in
-		// `then`, mirroring the value-type path above and bir2cir's PreconditionLowering reference shape). objEq
+		// `then`, mirroring the value-type path above). objEq
 		// boxes a generic local before the null-test, so a HasValue==false `Nullable<T>` reads as a genuine null
 		// and throws. (Unsigned `UInt?`/`UByte?`/... take the value-type HasValue/Value branch ABOVE: #118 -- they
 		// ARE value types on the CLR (`Nullable<uint>`), so `nullableElem` includes them via `isPrimitiveOrUnsigned`;
@@ -1402,42 +1408,18 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// range receiver (`callInstance <range>.contains(x)`) by identity — NO comparison synthesis and NO FQN gate,
 	// so a USER type with `operator fun rangeTo`+`contains` stays a real method dispatch (the bare-name lowering
 	// here MISCOMPILED it to primitive comparisons). bir2cir (RangeMembershipLowering) lowers `x in a..b` /
-	// `x in a until b` to the short-circuit `(x >= a && x <op> b)` fast path FQN-keyed — only when the range is an
-	// un-materialized primitive `kotlin.<Prim>.rangeTo/rangeUntil` — binding the two bounds and the subject ONCE
-	// EACH, in that (Kotlin) order, so the short circuit neither skips a bound nor reads the subject early.
+	// `x in a until b` only for the selected stdlib `contains` and a proven stdlib `until` or primitive range
+	// intrinsic. It binds both bounds and the subject ONCE EACH, in that (Kotlin) order, so the short circuit
+	// neither skips a bound nor reads the subject early.
 	// The Kotlin<->CLR range relation lives in bir2cir.
 
 	// Enum entries already uses the selected static-property accessor path above. Ordinary same-named
 	// functions and properties must retain their declarations, regardless of their result's type arguments.
-	val enumDeclarationOwner = (callee.parent as? IrClass)
-		?: (callee.correspondingPropertySymbol?.owner?.parent as? IrClass)
-	val enumApiOwner = enumDeclarationOwner?.let { owner ->
-		when {
-			owner.kind == ClassKind.ENUM_CLASS -> owner
-			owner.isCompanion -> (owner.parent as? IrClass)?.takeIf { it.kind == ClassKind.ENUM_CLASS }
-			else -> null
-		}
-	}
-	enumApiOwner?.let { ec ->
-		val enumTypeNode = birType(ec.defaultType)
-		val enumType = enumTypeNode
-		// Rich enum -> the synthesized static values()/valueOf() methods on the class.
-		if (ec.origin.toString() == "DEFINED" && isRichEnum(ec)) {
-			if (name == "values")
-				return kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(enumType), method = "values", args = listOf(), dotktFrontendDeclarationConsumed = true)
-			if (name == "valueOf") return kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(enumType), method = "valueOf", sig = listOf(TypeNode.Fqn("kotlin.String")), args = listOf(expr(regularArgs(call).first())), dotktFrontendDeclarationConsumed = true)
-		}
-		// Basic enum -> the semantic enumValues/enumParse node carrying the enum's FAITHFUL FQN identity (a
-		// structured Type, never the banned `@Name` type-token). bir2cir/ilemit resolve it to the local enum type,
-		// exactly as the reified `enumValues<T>()` path does (EnumIntrinsicLowering re-emits the same node shape).
-		if (name == "values")
-			return BirEnumValues(enumTypeNode)
-		if (name == "valueOf") return kotc.bir.BirEnumParse(type = enumType, arg = expr(regularArgs(call).first()))
-	}
+	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return it }
 	// The top-level reified enum intrinsics `enumValues<T>()` / `enumValueOf<T>(name)` / `enumEntries<T>()`
-	// / `enumEntriesIntrinsic<T>()` are NOT recognized here: kotc emits the FAITHFUL top-level call
-	// `callStatic owner:null method:<the callee's bare name> typeArgs:[T] args:[…]` (the plain Kotlin fact) via the
-	// general call path. bir2cir's EnumIntrinsicLowering re-emits the same BIR vocabulary — a rich enum's synthesized static
+	// / `enumEntriesIntrinsic<T>()` are NOT recognized here: kotc emits the selected top-level declaration
+	// and its type arguments through the general call path. bir2cir classifies that selected stdlib declaration
+	// and re-emits the same BIR vocabulary — a rich enum's synthesized static
 	// `values()`/`valueOf()`, or the semantic `enumValues`/`enumParse` node for a basic/generic-param T — deriving
 	// rich-vs-basic from explicit producer facts (local `enumRich:true`, referenced trusted carrier). "This call is
 	// enumValues" is a Kotlin<->CLR relation, so it lives in bir2cir. (The `.name`/`.ordinal` handling below asks
@@ -1452,8 +1434,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	dispatchReceiver(call)?.takeIf { (it.type.classifierOrNull?.owner as? IrClass)?.kind == ClassKind.ENUM_CLASS }?.let { rc ->
 		val rec = (rc.type.classifierOrNull?.owner as? IrClass)
 		when (callee.correspondingPropertySymbol?.owner?.name?.asString()) {
-			"name" -> return kotc.bir.BirEnumName(e = expr(rc), type = birType(rec!!.defaultType))
-			"ordinal" -> return kotc.bir.BirEnumOrdinal(e = expr(rc), type = birType(rec!!.defaultType))
+			"name" -> return kotc.bir.BirEnumName(e = expr(rc), type = classifierHead(rec!!))
+			"ordinal" -> return kotc.bir.BirEnumOrdinal(e = expr(rc), type = classifierHead(rec!!))
 		}
 	}
 
@@ -1761,13 +1743,13 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		// method on the file class — reading/writing the raw field would SKIP it (a silent cross-module miscompile).
 		// (body==null = external declaration.)
 		(callee.correspondingPropertySymbol?.owner)?.let { p ->
-			val externalPropertyOwner = clrExternalOwner(p)
+			val externalPropertyOwner = clrExternalOwnerType(p)
 			if (declaringClass == null) externalPropertyOwner?.let { fileClass ->
 				val companionReceiver = companionReceiverCallType(p, call)
 				val setter = callee === p.setter
 				// Operand types belong to the caller; only the selected accessor defines its signature.
 				fun accessor(operands: List<IrExpression>, result: TypeNode, companion: TypeNode? = null) =
-					BirCallStatic(ownerType = TypeNode.Fqn(fileClass), method = p.name.asString(),
+					BirCallStatic(ownerType = fileClass, method = p.name.asString(),
 						prop = if (setter) "set" else "get", sig = overloadSignature(callee), typeArgs = typeArguments(call),
 						ret = result, args = operands.map { expr(it) }, companionReceiver = companion)
 				// A projected companion extension has no runtime receiver. Keep its Kotlin source identity in BIR;
@@ -1784,8 +1766,8 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					} else positional
 					if (isClrField(p)) {
 						return if (setter)
-							BirStaticFieldSet(TypeNode.Fqn(fileClass), p.name.asString(), expr(values.first()), companionReceiver = companionReceiver)
-						else BirStaticFieldGet(TypeNode.Fqn(fileClass), p.name.asString(), companionReceiver = companionReceiver)
+							BirStaticFieldSet(fileClass, p.name.asString(), expr(values.first()), companionReceiver = companionReceiver)
+						else BirStaticFieldGet(fileClass, p.name.asString(), companionReceiver = companionReceiver)
 					}
 					val ret = if (setter) TypeNode.Fqn("kotlin.Unit") else birType(callee.returnType)
 					return accessor(values, ret, companionReceiver)
@@ -1801,11 +1783,11 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 					if (setter) {
 						return if (methodSurface || !hasDefaultSetter(p))
 							accessor(regularArgs(call), TypeNode.Fqn("kotlin.Unit"))
-						else kotc.bir.BirStaticFieldSet(ownerType = TypeNode.Fqn(fileClass), name = p.name.asString(), value = expr(regularArgs(call).first()))
+						else kotc.bir.BirStaticFieldSet(ownerType = fileClass, name = p.name.asString(), value = expr(regularArgs(call).first()))
 					}
 					return if (methodSurface || !hasDefaultGetter(p))
 						accessor(emptyList(), birType(callee.returnType))
-					else kotc.bir.BirStaticFieldGet(ownerType = TypeNode.Fqn(fileClass), name = p.name.asString())
+					else kotc.bir.BirStaticFieldGet(ownerType = fileClass, name = p.name.asString())
 				}
 				val recv = extensionReceiver(call)
 				// A2 (#61 / step 3): a top-level extension property accessor is a static method receiving `__self`
@@ -2084,22 +2066,14 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			val a = regularArgs(call)
 			return kotc.bir.BirCallStatic(owner = kotc.bir.BirField.Value(TypeNode.Fqn("kotlin.internal.ir")), method = "ieee754equals", args = listOf(expr(a[0]), expr(a[1])))
 		}
-		// The top-level precondition / error helpers (`kotlin.TODO`/`error`/`require`/`check`/`requireNotNull`/
-		// `checkNotNull`) are NOT special-cased here. The no-lambda overloads fall through to the general top-level
-		// call path (`callStatic owner:null method:<name> args:[...]`); bir2cir recognizes them by callee name and
-		// synthesizes the throw / condition. The lambda-taking overloads (`require(c){msg}` etc.) route through the
-		// owner-less `callInline` node below (AXIS ①: any lambda arg splices), and bir2cir splices the real body.
-		// Either way the Kotlin-semantic lowering lives in bir2cir, not kotc.
+		// Precondition helpers and repeat use their selected Kotlin declarations. Inline-literal
+		// calls splice the selected body; ordinary and callable-reference calls use normal dispatch.
 		// `coerceAtMost`/`coerceAtLeast`/`coerceIn` are NOT lowered here (layer purity).
 		// System.Math.Min/Max/Clamp would be a BCL name in kotc (a layer violation). The stdlib
 		// `_Ranges.kt` funcs are pure Kotlin with correct bodies (`if (this < min) min else this`), so kotc now emits a
 		// plain call and the real stdlib body runs. This is also MORE correct than Math.Min for floats: Kotlin's coerce
 		// uses `<`/`>` (total-ordering / NaN-propagating) semantics that differ from System.Math.Min/Max on NaN.
 		// (No @ClrIntrinsic needed: the pure body IS the binding — the top-preferred "emit the real body" outcome.)
-		// `repeat(n) { i -> body }` is NOT special-cased here (#75): a LITERAL lambda (AXIS ①) rides the general
-		// owner-less `callInline` gate (bir2cir splices `kotlin.repeat` off the ref.dll and wraps the counted loop);
-		// a callable-ref / non-lambda action falls through to the plain top-level call, which bir2cir's
-		// RepeatInlineLowering re-emits as a delegate counter loop.
 		// `kotlin.math.*` is NOT lowered here. kotc emits a plain call to the stdlib fun (owner=null callStatic /
 		// an extension instance for Double.pow); bir2cir's MemberCallSubstitution reads MathClr.kt's @ClrIntrinsic
 		// bindings off the ref.dll and substitutes System.Math.* / System.MathF.* — the CLR relation lives there, not
@@ -2175,8 +2149,7 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 			awaitResult = suspension.awaitResult)
 	}
 	// #199 DESIGN B — TWO-AXIS top-level call encoding. `owner:null` is LOAD-BEARING BIR vocabulary meaning "this is
-	// a top-level call": ~12 bir2cir recognizers key on it (@ClrIntrinsic/@ClrArrayFactory
-	// substitution, Precondition/Repeat/Enum/ForIn/CharSeq lowerings, …). So a same-module top-level call KEEPS
+	// a top-level call": bir2cir bindings such as @ClrIntrinsic/@ClrArrayFactory use that shape. A same-module top-level call KEEPS
 	// `owner:null` (the substitution/recognition axis — UNTOUCHED) and instead carries `calleeOwner`, the
 	// FIR-resolved callee file-class (the mandatory DISPATCH axis — the owner-null recognition machinery IGNORES it, while
 	// ilemit's dispatch consults it, mirroring `sty`). That disambiguates two same-simple-name top-level funcs in
@@ -2335,14 +2308,11 @@ internal fun BirEmitter.clrFlagsOperation(callee: org.jetbrains.kotlin.ir.declar
 }
 
 /** The mandatory file-owner dispatch identity on a top-level `callStatic` whose `owner` stays
- *  `null`. `owner:null` is the load-bearing "top-level call" axis ~12 bir2cir owner-null recognizers key on
- *  (@ClrIntrinsic/@ClrArrayFactory substitution, Precondition/Repeat/Enum/ForIn/CharSeq
- *  lowerings, …); calleeOwner is a SEPARATE axis those passes ignore (they carry it through DeepClone or
- *  legitimately drop it when replacing a recognized call). ONLY ilemit's callStatic dispatch consults it — mirroring
- *  `sty`, a frontend-resolved per-node fact consumed downstream without re-resolution. Same-module declarations use
- *  their real IrFile; reference-KLIB cross-module functions use their projected file class. Other cross-module calls
- *  may omit it only while still BIR owner:null: bir2cir must replace them with an explicit owner before the CIR sanity
- *  boundary. `decl` is the callee function (or, for a top-level
+ *  `null`. `owner:null` describes the top-level call shape used by bindings such as
+ *  @ClrIntrinsic/@ClrArrayFactory; calleeOwner preserves the frontend-selected file class independently of that shape.
+ *  Same-module declarations use their real IrFile; reference-KLIB cross-module functions use their projected file
+ *  class. When no file class is projected, bir2cir resolves the physical owner from the selected declaration.
+ *  `decl` is the callee function (or, for a top-level
  *  extension property accessor, the property itself — its file class holds the static accessor). */
 internal fun BirEmitter.calleeOwnerType(decl: org.jetbrains.kotlin.ir.declarations.IrDeclaration): TypeNode? {
 	val owner = (decl as? org.jetbrains.kotlin.ir.declarations.IrAnnotationContainer)?.let { clrExternalOwner(it) }
@@ -2357,7 +2327,7 @@ internal fun BirEmitter.typeArguments(call: IrCall): List<TypeNode>? {
 	// TYPE_ARG entries. Gating on the wrapper declaration therefore silently dropped method instantiation facts.
 	val args = call.typeArguments
 	if (args.isEmpty() || args.any { it == null }) return null
-	return args.map { birType(it!!) }
+	return args.filterNotNull().map(::birType)
 }
 
 /** The `byref(x)` marker intrinsic wrapping an arg -> the inner lvalue `x`; else null. Matched by FULL name

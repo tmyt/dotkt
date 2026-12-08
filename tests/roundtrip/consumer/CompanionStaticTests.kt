@@ -51,6 +51,7 @@ import roundtrip.companionstatics.constrainedBoxInitializations
 import roundtrip.companionstatics.companionExtensionDefaults
 import roundtrip.companionstatics.localCompanionSuspendReference
 import roundtrip.companionstatics.localGenericCompanionInline
+import roundtrip.companionstatics.localNestedCompanionInline
 import roundtrip.companionstatics.TOP_TAG
 
 const val importedCompanionTag: String = Counter.TAG
@@ -116,6 +117,16 @@ class CompanionStaticRoundtripTests {
         assertEquals(43, Box.localClassValue())
         assertEquals("generic-box", importedGenericBoxCode)
         assertEquals(41, Box.runInline { 40 })
+        val calls = mutableListOf<String>()
+        val make = Box.nestedInline { calls.add("call") }
+        assertEquals(listOf("call"), calls)
+        assertEquals(43, make()())
+        assertEquals(listOf("call"), calls)
+        assertEquals(44, Box.nestedInitializer()())
+        assertEquals(45, Box.nestedGetter()())
+        assertEquals(null, Box.genericLambda<String>()())
+        assertEquals(43, localNestedCompanionInline(false))
+        assertEquals(46, localNestedCompanionInline(true))
         assertEquals(21, localGenericCompanionInline())
         assertEquals("box-default", Box.withDefault())
         assertEquals("nested-generic", GenericOuter.Nested.label())

@@ -38,6 +38,20 @@ static partial class ClrMemberResolution
         return definitions;
     }
 
+    static int SelectedLocalConstructorIndex(IBirTypeDeclaration owner, string identity)
+    {
+        var constructors = owner.Ctors.OrEmpty();
+        var selected = -1;
+        for (var index = 0; index < constructors.Length; index++)
+        {
+            if (constructors[index].DeclarationId.OrDefault() != identity) continue;
+            if (selected >= 0) throw new InvalidOperationException($"bir2cir: duplicate selected constructor '{identity}' on '{owner.Name.OrDefault()}'");
+            selected = index;
+        }
+        return selected >= 0 ? selected : throw new InvalidOperationException(
+            $"bir2cir: selected constructor '{identity}' is not declared on '{owner.Name.OrDefault()}'");
+    }
+
     internal static void ResolveLocalConstructors(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, IReadOnlyList<BirFileDeclaration> roots,
         bool metadataBuild = false)
     {
@@ -140,16 +154,21 @@ static partial class ClrMemberResolution
                 Bind(construction, owner, construction.Args.Value, construction.ArgTypes.OrDefault(),
                     construction.MemberSignature.OrDefault(), construction.ConstructorDeclarationId.OrDefault(), false,
                     $"new {owner.Name}");
+            if (node is BirAttribute { ConstructorDeclarationId.HasValue: true } attribute
+                && attribute.Attr.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } attributeOwner
+                && !attribute.MemberRef.IsPresent && !attribute.AttrAssembly.IsPresent
+                && definitions.TryGetValue(attributeOwner.Name, out var attributeDeclaration))
+            {
+                attribute.LocalCtorIndex = SelectedLocalConstructorIndex(attributeDeclaration, attribute.ConstructorDeclarationId.Value);
+                attribute.ConstructorDeclarationId = default;
+                attribute.AttrClr = default;
+            }
             if (node is BirConstructorDefinition { ConstructorDeclarationId.HasValue: true } token)
             {
                 if (token.Owner.OrDefault() is not TypeNode.Fqn { Args: null, DeclarationAssembly: null } tokenOwner
                     || !definitions.TryGetValue(tokenOwner.Name, out var definition))
                     throw new InvalidOperationException("bir2cir: projected constructor token lacks a local declaration owner");
-                var matches = definition.Ctors.OrEmpty().Select((ctor, index) => (ctor, index))
-                    .Where(entry => entry.ctor.DeclarationId.OrDefault() == token.ConstructorDeclarationId.Value).ToArray();
-                if (matches.Length != 1)
-                    throw new InvalidOperationException($"bir2cir: projected constructor token resolves to {matches.Length} local declarations on '{tokenOwner.Name}'");
-                token.LocalCtorIndex = matches[0].index;
+                token.LocalCtorIndex = SelectedLocalConstructorIndex(definition, token.ConstructorDeclarationId.Value);
                 token.ConstructorDeclarationId = default;
             }
         }

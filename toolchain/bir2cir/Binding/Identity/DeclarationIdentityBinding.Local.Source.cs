@@ -97,6 +97,9 @@ static partial class DeclarationIdentityBinding
         {
             if (node is IBirExecutablePayload) return;
             node.VisitChildSlots(slot => Rewrite(slot.Value));
+            if (node is BirMethodImpl { LocalMethodDefinition: null, LocalOverrideTarget: { } target }
+                implementation && declarationsById.TryGetValue(target, out var selectedDefinition))
+                implementation.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedDefinition);
             if (node is BirFunctionDeclaration method && method.UnsafeTargetDeclarationId.OrDefault() is string targetId)
             {
                 if (!physicalById.TryGetValue(targetId, out var targetPhysical)

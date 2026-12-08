@@ -41,6 +41,8 @@ import org.jetbrains.kotlin.ir.expressions.IrInstanceInitializerCall
 import org.jetbrains.kotlin.ir.expressions.IrSetField
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
 import org.jetbrains.kotlin.ir.expressions.IrStringConcatenation
+import org.jetbrains.kotlin.ir.expressions.IrSyntheticBody
+import org.jetbrains.kotlin.ir.expressions.IrSyntheticBodyKind
 import org.jetbrains.kotlin.ir.expressions.IrThrow
 import org.jetbrains.kotlin.ir.expressions.IrTry
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
@@ -164,6 +166,7 @@ internal fun BirEmitter.sourceStaticPropertyFields(klass: IrClass): List<BirFiel
 			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
 			val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
+				declarationId = if (!routed && v != "private") storageDeclarationId(p, "property") else null,
 				kotlinStatic = true.takeIf { isKotlinStaticProperty(p) }, init = init?.let { BirField.Value(it) } ?: BirField.Null,
 				vis = v.takeUnless { it == "public" }, readOnly = readOnly, isConst = true.takeIf { p.isConst },
 				isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
@@ -257,7 +260,7 @@ private fun BirEmitter.inheritedImplementationOwner(
 	source: IrSimpleFunction,
 	target: IrSimpleFunction,
 	targetOwner: IrClass
-): String? {
+): TypeNode.Fqn? {
 	val targetSemanticOwner = targetOwner.fqNameWhenAvailable?.asString()
 	val targetProperty = target.correspondingPropertySymbol?.owner
 	val targetMember = targetProperty?.name?.asString() ?: target.name.asString()
@@ -266,7 +269,30 @@ private fun BirEmitter.inheritedImplementationOwner(
 		target === targetProperty.getter -> "getter"
 		else -> "setter"
 	}
-	val exactOwners = linkedSetOf<String>()
+	val nativeKey = nativeDeclarationKey(target, "methodKey")
+	val declarationId = declarationIdForPhysicalAllocation(target)
+	fun matchesDeclaration(candidate: IrSimpleFunction): Boolean = candidate === target || when {
+		nativeKey != null -> nativeDeclarationKey(candidate, "methodKey") == nativeKey
+		declarationId != null -> declarationIdForPhysicalAllocation(candidate) == declarationId
+		else -> true
+	}
+	fun head(candidate: IrSimpleFunction, candidateOwner: IrClass): TypeNode.Fqn? {
+		val projected = overrideOwnerType(source, candidateOwner) as? TypeNode.Fqn
+		val imported = importedTypeHead(candidateOwner)
+		val assembly = nativeDeclarationKey(candidate, "declaringAssembly")
+		val kotlinAssembly = nativeDeclarationKey(candidate, "kotlinAssembly")
+		val name = clrExternalOwner(candidate)
+		// Prefer the selected callable's declared owner. The projected type may
+		// be a constructed supertype; that application's arguments are owned by
+		// the reached hierarchy edge, not by this declaration descriptor.
+		val exact = if (name != null && (assembly != null || kotlinAssembly != null))
+			TypeNode.Fqn(name, assembly = assembly, kotlinAssembly = kotlinAssembly) else null
+		return (exact ?: imported?.takeIf { it.assembly != null || it.kotlinAssembly != null }
+			?: projected ?: imported ?: name?.let { TypeNode.Fqn(it) }
+			?: candidateOwner.fqNameWhenAvailable?.asString()?.let { TypeNode.Fqn(it) })
+			?.copy(args = null, classifier = null)
+	}
+	val exactOwners = linkedSetOf<TypeNode.Fqn>()
 	val visitedFunctions = hashSetOf<IrSimpleFunction>()
 	fun consider(candidate: IrSimpleFunction) {
 		if (!visitedFunctions.add(candidate)) return
@@ -278,11 +304,9 @@ private fun BirEmitter.inheritedImplementationOwner(
 			candidate === candidateProperty.getter -> "getter"
 			else -> "setter"
 		}
-		if (candidateOwner?.fqNameWhenAvailable?.asString() == targetSemanticOwner
-			&& candidateMember == targetMember && candidateKind == targetKind) {
-			val projectedOwner = candidateOwner?.let { overrideOwnerType(source, it) as? TypeNode.Fqn }?.name
-			(projectedOwner ?: clrExternalOwner(candidate) ?: candidateOwner?.let(::clrExternalOwner))
-				?.let(exactOwners::add)
+		if (candidateOwner != null && candidateOwner.fqNameWhenAvailable?.asString() == targetSemanticOwner
+			&& candidateMember == targetMember && candidateKind == targetKind && matchesDeclaration(candidate)) {
+			head(candidate, candidateOwner)?.let(exactOwners::add)
 		}
 		candidate.overriddenSymbols.forEach { consider(it.owner) }
 	}
@@ -297,12 +321,11 @@ private fun BirEmitter.inheritedImplementationOwner(
 		}
 		considerProperty(sourceProperty)
 	}
-	if (exactOwners.size > 1)
-		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has multiple exact CLR owners: ${exactOwners.joinToString()}")
-	return exactOwners.singleOrNull()
-		?: clrExternalOwner(target)
-		?: clrExternalOwner(targetOwner)
-		?: targetSemanticOwner
+	head(target, targetOwner)?.let(exactOwners::add)
+	val selected = exactOwners.filter { it.assembly != null || it.kotlinAssembly != null }.ifEmpty { exactOwners.toList() }
+	if (selected.size > 1)
+		error("selected inherited implementation '$targetSemanticOwner.$targetMember' has multiple exact owners: ${selected.joinToString()}")
+	return selected.singleOrNull()
 }
 
 /** Preserve the frontend-selected implementation identity instead of rediscovering it from ancestor bodies. */
@@ -317,7 +340,7 @@ private fun BirEmitter.inheritedImplementation(fn: IrSimpleFunction): BirInherit
 		target === property.getter -> "getter"
 		else -> "setter"
 	}
-	return BirInheritedImplementation(TypeNode.Fqn(owner), member, kind, target.typeParameters.size,
+	return BirInheritedImplementation(owner, member, kind, target.typeParameters.size,
 		typeParams = typeParameterDeclarations(target.typeParameters), sig = overloadSignature(target),
 		declarationId = declarationIdForPhysicalAllocation(target), nativeMethodKey = nativeDeclarationKey(target, "methodKey"))
 }
@@ -334,12 +357,12 @@ private fun BirEmitter.sourceInheritedDefaultAccessor(property: IrProperty, acce
 	if (targetOwner.kind != ClassKind.INTERFACE) return null
 	val targetProperty = target.correspondingPropertySymbol?.owner ?: return null
 	val targetKind = if (target === targetProperty.getter) "getter" else "setter"
-	val targetOwnerName = inheritedImplementationOwner(accessor, target, targetOwner) ?: return null
+	val implementationOwner = inheritedImplementationOwner(accessor, target, targetOwner) ?: return null
 	val extRecv = extensionReceiverParam(accessor)
 	val parameterTypes = (listOfNotNull(extRecv) + accessor.parameters.filter { isValueParameter(it) })
 		.map { birValueParameterType(it) }
 	val ret = if (kind == "get") birType(accessor.returnType) else TypeNode.Fqn("kotlin.Unit")
-	val implementation = BirInheritedImplementation(TypeNode.Fqn(targetOwnerName), targetProperty.name.asString(), targetKind,
+	val implementation = BirInheritedImplementation(implementationOwner, targetProperty.name.asString(), targetKind,
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
 		declarationId = declarationIdForPhysicalAllocation(target))
 	return BirInheritedDefaultAccessor(property.name.asString(), kind, parameterTypes, ret, implementation,
@@ -352,13 +375,13 @@ private fun BirEmitter.sourceInheritedDefaultMethod(fn: IrSimpleFunction): BirIn
 	val target = selectedInheritedImplementation(fn) ?: return null
 	val targetOwner = target.parent as? IrClass ?: return null
 	if (targetOwner.kind != ClassKind.INTERFACE) return null
-	val targetOwnerName = inheritedImplementationOwner(fn, target, targetOwner) ?: return null
+	val implementationOwner = inheritedImplementationOwner(fn, target, targetOwner) ?: return null
 	val extRecv = extensionReceiverParam(fn)
 	val parameterTypes = (listOfNotNull(extRecv) + fn.parameters.filter { isValueParameter(it) })
 		.map { birValueParameterType(it) }
-	val implementation = BirInheritedImplementation(TypeNode.Fqn(targetOwnerName), target.name.asString(), "method",
+	val implementation = BirInheritedImplementation(implementationOwner, target.name.asString(), "method",
 		target.typeParameters.size, typeParams = typeParameterDeclarations(target.typeParameters),
-		declarationId = declarationIdForPhysicalAllocation(target))
+		declarationId = declarationIdForPhysicalAllocation(target), nativeMethodKey = nativeDeclarationKey(target, "methodKey"))
 	return BirInheritedDefaultMethod(fn.name.asString(), parameterTypes, birType(fn.returnType), implementation,
 		overrides = overrideDeclarations(fn))
 }
@@ -895,8 +918,10 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val ctors = listOf(ctor) + enumCtors.filter { !it.isPrimary }.map(::secondaryCtor)
 	// instance fields: metadata + user props.
 	val fields = (listOf(
-		BirFieldDeclaration("__name", TypeNode.Fqn("kotlin.String"), initOnly = true),
-		BirFieldDeclaration("__ordinal", TypeNode.Fqn("kotlin.Int"), initOnly = true)) + userFields).toMutableList()
+		BirFieldDeclaration("__name", TypeNode.Fqn("kotlin.String"), initOnly = true,
+			declarationId = storageDeclarationId(ec, "enum-name")),
+		BirFieldDeclaration("__ordinal", TypeNode.Fqn("kotlin.Int"), initOnly = true,
+			declarationId = storageDeclarationId(ec, "enum-ordinal"))) + userFields).toMutableList()
 	// per-entry static singleton, init = new <Enum-or-entry-subclass>("NAME", ordinal, <entry ctor args>).
 	val subDefs = ArrayList<BirClassDefinition>()
 	val nameOrd = { i: Int, ent: IrEnumEntry -> listOf(BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString())),
@@ -912,7 +937,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 			subDefs.add(sourceEnumEntrySubclass(sub, name, cc, enumSuperCall(cc)))
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
 				init = BirField.Value(BirNew(TypeNode.Fqn(sub), nameOrd(i, ent), argTypes = listOf(TypeNode.Fqn("kotlin.String"), TypeNode.Fqn("kotlin.Int")))),
-				attrs = attrs))
+				attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry")))
 		} else {
 			val site = (ent.initializerExpression as? IrExpressionBody)?.expression?.enumEntrySite()
 			if (site == null) {
@@ -934,7 +959,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 				constructorDeclarationId = declarationIdForPhysicalAllocation(selectedCtor))
 			val init = entryPlan.wrap(newEntry, TypeNode.Fqn(name))
 			fields.add(BirFieldDeclaration(ent.name.asString(), TypeNode.Fqn(name), isStatic = true, initOnly = true,
-				init = BirField.Value(init), attrs = attrs))
+				init = BirField.Value(init), attrs = attrs, declarationId = storageDeclarationId(ent, "enum-entry")))
 		}
 	}
 	// methods: concrete user methods + abstract member decls + toString + values() + valueOf().
@@ -953,9 +978,15 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val toStr = BirFunctionDeclaration(emptyList(), TypeNode.Fqn("kotlin.String"),
 		listOf(BirReturn(BirFieldGet(TypeNode.Fqn(name), BirThis(), "__name"))), name = "toString", isStatic = false,
 		isOverride = true, isVirtual = true, objectOverride = true, vis = "public")
+	fun enumApi(kind: IrSyntheticBodyKind, params: List<BirParameter>, ret: TypeNode, body: List<BirStatement>): BirFunctionDeclaration {
+		val declaration = ec.declarations.filterIsInstance<IrSimpleFunction>()
+			.single { (it.body as? IrSyntheticBody)?.kind == kind }
+		val sourceName = declaration.name.asString()
+		return BirFunctionDeclaration(params, ret, body, name = sourceName, generated = true, isStatic = true,
+			isOverride = false, isVirtual = false, vis = "public", declarationId = declarationId(declaration))
+	}
 	val valuesArr = kotc.bir.BirNewArray(elem = TypeNode.Fqn(name), elems = entries.map { sf(it) })
-	val valuesM = BirFunctionDeclaration(emptyList(), TypeNode.Array(TypeNode.Fqn(name)), listOf(BirReturn(valuesArr)),
-		name = "values", generated = true, isStatic = true, isOverride = false, isVirtual = false, vis = "public")
+	val valuesM = enumApi(IrSyntheticBodyKind.ENUM_VALUES, emptyList(), TypeNode.Array(TypeNode.Fqn(name)), listOf(BirReturn(valuesArr)))
 	val voBranches = entries.map { ent ->
 		BirConditionalBranch(BirObjectEquals(BirLocal("name"), BirConstant(TypeNode.Fqn("kotlin.String"), BirLiteral.TextLiteral(ent.name.asString()))),
 			listOf(BirReturn(sf(ent))))
@@ -970,8 +1001,8 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	} else {
 		BirIf(voBranches + BirElseBranch(listOf(BirExpressionStatement(voThrow))))
 	}
-	val valueOfM = BirFunctionDeclaration(listOf(BirParameter("name", TypeNode.Fqn("kotlin.String"))), TypeNode.Fqn(name), listOf(voBody),
-		name = "valueOf", generated = true, isStatic = true, isOverride = false, isVirtual = false, vis = "public")
+	val valueOfM = enumApi(IrSyntheticBodyKind.ENUM_VALUEOF, listOf(BirParameter("name", TypeNode.Fqn("kotlin.String"))),
+		TypeNode.Fqn(name), listOf(voBody))
 	// A `companion { }` property of an enum: static storage (initialized in the type initializer, after the entry
 	// singletons declared above, which is the order Kotlin specifies) plus its own static accessors and CLR property.
 	val staticProps = ec.declarations.filterIsInstance<IrProperty>().filter { isKotlinStaticProperty(it) }
@@ -1011,7 +1042,8 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	val richEnumEntries = entries.map { ent ->
 		BirRichEnumEntry(ent.name.asString(), ent.name.asString())
 	}
-	val richEnum = BirRichEnumDeclaration(richEnumEntries, "__name", "__ordinal", "values", "valueOf")
+	val richEnum = BirRichEnumDeclaration(richEnumEntries, "__name", "__ordinal",
+		checkNotNull(valuesM.declarationId), checkNotNull(valueOfM.declarationId))
 	val baseDef = BirClassDefinition(name, null, ifaces, fields.toList(), ctors, methods, enumRich = true,
 		isAbstract = baseAbstract, vis = sourceVisOf(ec), semanticOwner = semanticTypeOwner(ec), properties = allPropsList,
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },
@@ -1074,6 +1106,7 @@ internal fun BirEmitter.sourceInstanceStorageFields(klass: IrClass): List<BirFie
 			else bf.annotations + propertyBindingAnnotations(p))
 		val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 		BirFieldDeclaration(bf.name.asString(), birType(bf.type), vis = visibility.takeUnless { it == "public" }, readOnly = readOnly,
+			declarationId = if (!routed && visibility != "private" && !klass.declaresClrClassAbi()) storageDeclarationId(p, "property") else null,
 			isLateinit = true.takeIf { p.isLateinit }, lateinitDeclarationId = if (p.isLateinit) declarationId(p.getter!!) else null,
 			isVolatile = true.takeIf { isVolatile(p) }, attrs = attrs,
 			ctxFnType = fieldContextFunctionCount(p),
@@ -1753,8 +1786,8 @@ internal fun IrConstructorCall.isSourceOnlyAnnotation(): Boolean {
 }
 
 /** The `attrs` JSON for a declaration: each annotation -> a .NET custom attribute application. The `attr` type is a
- *  structured `{t:fqn}` identity node (#48). A Kotlin-authored annotation is named by its plain Kotlin FQN (#46) —
- *  bir2cir derives its `: System.Attribute` base from the `"annotation":true` flag on the class def. An imported .NET
+ *  structured `{t:fqn}` identity node (#48), projected from the selected classifier just as in a signature.
+ *  bir2cir derives a local annotation's `: System.Attribute` base from the `"annotation":true` flag on the class def. An imported .NET
  *  attribute (a dll2klib-projected annotation class) is named by its real .NET FQN and flagged `"attrClr":true` (a
  *  frontend origin fact carried by KLIB, via clrName); bir2cir consumes that flag into the
  *  `attrExternal` bit so ilemit binds the existing .NET constructor (#54/#48). kotc emits no `clr:` marker.
@@ -1812,9 +1845,10 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 			}
 			types += birType(parameter.type)
 		}
-		BirAttribute(attr = importedTypeHead(ac) ?: TypeNode.Fqn(typeName(ac)), attrClr = attrClr,
+		BirAttribute(attr = birType(ac.defaultType), attrClr = attrClr,
 			argTypes = types, args = args,
 			namedArgs = named.takeIf { it.isNotEmpty() }?.toList(),
+			constructorDeclarationId = declarationIdForPhysicalAllocation(ann.symbol.owner),
 			constructorNativeKey = nativeConstructorKey(ann.symbol.owner))
 	}
 }
@@ -1962,6 +1996,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	// as an enum entry. `IrGetObjectValue` loads it; member access then routes as normal instance access.
 	val instanceField = if (isObject && !klass.isCompanion)
 		listOf(BirFieldDeclaration("INSTANCE", TypeNode.Fqn(typeName(klass)), isStatic = true,
+			declarationId = storageDeclarationId(klass, "object-instance"),
 			init = BirField.Value(BirNew(TypeNode.Fqn(typeName(klass)), emptyList(), argTypes = emptyList()))))
 	else emptyList()
 	val fields = instStorageFields + staticPropFields + capFields + instanceField
@@ -2518,8 +2553,13 @@ internal fun BirEmitter.typeParameterDeclarations(
 internal fun BirEmitter.typeParamDeclarationsJson(tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>): String =
 	typeParameterDeclarations(tps).joinToString(",", "[", "]") { it.toJson() }
 
-internal fun BirEmitter.typeParamsJson(tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>): String =
-	if (tps.isEmpty()) "" else ""","typeParams":${typeParamDeclarationsJson(tps)}"""
+internal fun BirEmitter.typeParamsJson(
+	tps: List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>,
+	mapBound: (TypeNode) -> TypeNode,
+): String = if (tps.isEmpty()) "" else typeParameterDeclarations(tps)
+	.joinToString(",", ""","typeParams":[""", "]") {
+		it.copy(constraints = it.constraints?.map(mapBound)).toJson()
+	}
 
 /** THE single projection predicate: a parameter that occupies a POSITIONAL slot in the emitted method. Kotlin has four
  *  `IrParameterKind`s and DotKt gives each exactly one physical form:

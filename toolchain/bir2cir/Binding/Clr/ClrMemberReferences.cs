@@ -14,8 +14,8 @@ static class ClrMemberReferences
     internal static MemberRefNode FromMethodHandle(ReferenceMetadataIndex refs)
     {
         TypeNode[] parameters = [new TypeNode.Fqn("System.RuntimeMethodHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")];
-        if (!refs.TryResolveStaticMemberSignature("System.Reflection.MethodBase", "GetMethodFromHandle",
-                0, true, parameters, null, out _, out var member, out var owner))
+        if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn("System.Reflection.MethodBase"), "GetMethodFromHandle",
+                0, true, parameters, out var member, out var owner))
             throw new InvalidOperationException("bir2cir: missing MethodBase.GetMethodFromHandle(RuntimeMethodHandle, RuntimeTypeHandle)");
         return MemberRefOf(refs, null, member, MemberRefNode.Kinds.Method, owner, null);
     }
@@ -70,30 +70,36 @@ static class ClrMemberReferences
     }
 
     internal static MemberRefNode MemberRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MethodBase member, string kind, Type openOwner, TypeNode[] ownerArgs,
-        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null, bool exactSignature = false)
+        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null, bool exactSignature = false,
+        bool useSelectedDeclaringView = false)
     {
+        var selectedView = useSelectedDeclaringView && member.DeclaringType is { IsConstructedGenericType: true } view
+            ? view : null;
         member = OpenDeclarationOf(member);
         // The SHIPPED declaration when the member's assembly has a separate one; otherwise the member itself.
         // Both the name and signature belong to that MethodDef. The declaring head, its instantiation and
         // the physical assembly are already decided from the resolved member.
-        var shipped = references.PhysicalTwinOf(member, DeclaringDefOf(references, member)) ?? member;
+        var twin = references.PhysicalTwinOf(member);
+        var shipped = twin ?? member;
         var ctor = member as ConstructorInfo;
         var method = shipped as MethodInfo ?? member as MethodInfo;
         if (ctor == null && member as MethodInfo == null)
             throw new InvalidOperationException($"bir2cir: cannot reference '{member}' — neither a method nor a constructor");
-        var exact = references.LinkMethodSignature(shipped, required: exactSignature);
+        var exact = references.LinkMethodSignature(shipped, required: exactSignature || twin != null);
+        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, member, openOwner, ownerArgs,
+            ownerArgumentsAreMethodSlots, selectedMetadataEdge, selectedView);
         var node = new MemberRefNode(
             Kind: kind,
-            Assembly: PhysicalAssemblyOf(references, member),
-            DeclaringType: DeclaringTypeRef(references, localTypes, member, openOwner, ownerArgs, ownerArgumentsAreMethodSlots, selectedMetadataEdge),
+            Assembly: PhysicalAssemblyOf(references, shipped),
+            DeclaringType: declaration with { Name = ClrDeclarationMatching.PhysicalTypeName(DeclaringDefOf(shipped)) },
             Name: ctor != null ? MemberRefNode.CtorName : shipped.Name,
-            GenericArity: member.IsGenericMethod ? member.GetGenericArguments().Length : 0,
+            GenericArity: shipped.IsGenericMethod ? shipped.GetGenericArguments().Length : 0,
             ReturnType: ctor != null
                 ? MemberRefNode.Void
                 : exact?.Return ?? RefReturnOf(references, localTypes, method, scoped: true),
-            CallingConvention: ConventionOf(member),
+            CallingConvention: ConventionOf(shipped),
             ParameterTypes: exact?.Parameters ?? RefParamsOf(references, localTypes, shipped, scoped: true));
-        ValidateDeclaringArity(references, member, node.DeclaringType);
+        ValidateDeclaringArity(shipped, node.DeclaringType);
         node.Validate();
         if (node.ParameterTypes.Any(t => SignatureValueTypes.Of(t) is TypeNode.ByRef))
             references.RecordOutputOnlyArguments(node, shipped);
@@ -134,7 +140,7 @@ static class ClrMemberReferences
         var field = OpenFieldDeclarationOf(selected);
         var reference = new MemberRefNode(MemberRefNode.Kinds.Field,
             field.Module.Assembly.GetName().Name, owner, field.Name, 0, refs.LinkFieldSignature(field, required: true));
-        ValidateDeclaringArity(refs, field, owner);
+        ValidateDeclaringArity(field, owner);
         reference.Validate();
         return reference;
     }
@@ -142,15 +148,17 @@ static class ClrMemberReferences
     internal static MemberRefNode FieldRefOf(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field, Type openOwner, TypeNode[] ownerArgs)
     {
         field = OpenFieldDeclarationOf(field);
+        var shipped = references.PhysicalTwinOf(field) ?? field;
+        var declaration = (TypeNode.Fqn)DeclaringTypeRef(references, localTypes, field, openOwner, ownerArgs);
         var node = new MemberRefNode(
             Kind: MemberRefNode.Kinds.Field,
-            Assembly: PhysicalAssemblyOf(references, field),
-            DeclaringType: DeclaringTypeRef(references, localTypes, field, openOwner, ownerArgs),
-            Name: field.Name,
+            Assembly: PhysicalAssemblyOf(references, shipped),
+            DeclaringType: declaration with { Name = ClrDeclarationMatching.PhysicalTypeName(DeclaringDefOf(shipped)) },
+            Name: shipped.Name,
             GenericArity: 0,
             // A field's "return" is its declared type — the same crossing a parameter of that type would be.
-            ReturnType: ShippedFieldType(references, localTypes, field));
-        ValidateDeclaringArity(references, field, node.DeclaringType);
+            ReturnType: references.LinkFieldSignature(shipped, required: true));
+        ValidateDeclaringArity(shipped, node.DeclaringType);
         node.Validate();
         return node;
     }
@@ -159,23 +167,15 @@ static class ClrMemberReferences
     // nested declaration (`Outer`1+Inner`1` has two arguments), while a static Kotlin nested declaration may
     // introduce an independent set (`MutableMap`2+MutableEntry`2` has only two). The producer has the resolved
     // TypeDef, so validate against that fact here instead of asking the wire validator to infer it from a name.
-    static void ValidateDeclaringArity(ReferenceMetadataIndex references, MemberInfo member, TypeNode declaringType)
+    static void ValidateDeclaringArity(MemberInfo member, TypeNode declaringType)
     {
         if (declaringType is not TypeNode.Fqn f) return;
-        var expected = DeclaringDefOf(references, member).GetGenericArguments().Length;
+        var expected = DeclaringDefOf(member).GetGenericArguments().Length;
         var actual = f.Args?.Length ?? 0;
         if (expected != actual)
             throw new InvalidOperationException(
                 $"bir2cir: declaring type '{f.Name}' of '{DescribeMember(member)}' has {expected} metadata "
                 + $"parameter(s), but its memberRef carries {actual} argument(s)");
-    }
-
-    static TypeNode ShippedFieldType(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, FieldInfo field)
-    {
-        var shipped = references.PhysicalTwinOf(field, DeclaringDefOf(references, field)) ?? field;
-        return references.LinkFieldSignature(shipped, required: false) ?? Modified(references, localTypes,
-            ClrDeclarationMatching.RefTypeOf(references, localTypes, shipped.FieldType, scoped: true),
-            shipped.GetRequiredCustomModifiers(), shipped.GetOptionalCustomModifiers(), scoped: true);
     }
 
     // ---- the identity's three parts -----------------------------------------------------------------
@@ -188,9 +188,9 @@ static class ClrMemberReferences
             ? (member.IsStatic ? MemberRefNode.VarargStatic : MemberRefNode.VarargInstance)
             : (member.IsStatic ? MemberRefNode.Static : MemberRefNode.Instance);
 
-    // The DEFINITION of the type that declares the member, alias-resolved once. Both the assembly and the
-    // declaring head are facts about this one type, and computing it twice is how the two drift apart.
-    static Type DeclaringDefOf(ReferenceMetadataIndex references, MemberInfo member) => ClrDeclarationMatching.SafeDef(ClrDeclarationMatching.AliasResolve(references, DeclaringTypeOf(member)));
+    // The member has been selected. Its TypeDef supplies the name, scope and
+    // frame; a source alias is a selection rule, not a new declaring type.
+    static Type DeclaringDefOf(MemberInfo member) => ClrDeclarationMatching.SafeDef(DeclaringTypeOf(member));
 
     // The assembly the EMITTED reference must be scoped to. Resolution reads whichever file this tool was
     // given; the program loads whatever ships. ManagedReferenceCatalog owns the one place those differ.
@@ -201,7 +201,7 @@ static class ClrMemberReferences
     // is a TypeDef", because only the emitter knows what it is building.
     static string PhysicalAssemblyOf(ReferenceMetadataIndex references, MemberInfo member)
     {
-        var declaring = DeclaringDefOf(references, member);
+        var declaring = DeclaringDefOf(member);
         var name = declaring.Assembly?.GetName()?.Name;
         if (string.IsNullOrEmpty(name))
             throw new InvalidOperationException(
@@ -224,8 +224,7 @@ static class ClrMemberReferences
     // the owner; nested function nodes remain valid signature types and ilemit maps them through their carried clr.
     internal static TypeNode PhysicalOwnerArg(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, TypeNode arg, bool typeArg)
     {
-        var lowered = BirTypeLowering.LowerPhysicalType(arg, references.Aliases, references.IsValueType,
-            references.PhysicalTypeNames, typeArg, localTypes, nullableFrames: references.NullableTypeFrames);
+        var lowered = BirTypeLowering.LowerPhysicalType(arg, new BirTypeLowering.PhysicalTypeContext(references, localTypes: localTypes), typeArg: typeArg);
         return lowered is TypeNode.Fn fn
             ? BirTypeLowering.DelegateFqnOf(fn)
                 ?? throw new InvalidOperationException("bir2cir: a lowered owner function argument has no CLR delegate family")
@@ -242,9 +241,9 @@ static class ClrMemberReferences
     }
 
     internal static TypeNode DeclaringTypeRef(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, MemberInfo member, Type openOwner, TypeNode[] ownerArgs,
-        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null)
+        bool? ownerArgumentsAreMethodSlots = null, TypeNode.Fqn selectedMetadataEdge = null, Type selectedView = null)
     {
-        var declaring = DeclaringDefOf(references, member);
+        var declaring = DeclaringDefOf(member);
         var head = ClrDeclarationMatching.PhysicalTypeName(declaring);
         // A type ARGUMENT has to be stated physically like everything else in a reference. Owner arguments may reach
         // here straight off the pre-lowering call node; the carrier itself is not rewritten downstream.
@@ -264,7 +263,7 @@ static class ClrMemberReferences
             return new TypeNode.Fqn(head, selectedMetadataEdge.Args?.Select(a => SupertypeGraph.SubstOwnerTvs(a, args)).ToArray());
         // Otherwise recover HOW the declarer's parameters relate to the receiver's from the receiver's own
         // graph. The member alone identifies WHICH type declares it; only the graph says how it is instantiated.
-        var edge = DeclarationEdge(references, openDefinition, declaring);
+        var edge = selectedView ?? DeclarationEdge(openDefinition, declaring);
         if (edge != null && edge.IsGenericType)
         {
             var projected = edge.GetGenericArguments().Select(a => SubstOwnerParamsPhysical(references, localTypes, a, args)).ToArray();
@@ -283,24 +282,22 @@ static class ClrMemberReferences
 
     // The constructed ancestor of <paramref name="openOwner"/> whose definition is the declarer, with its
     // arguments still expressed over the owner definition's own parameters.
-    // Both sides are alias-resolved before comparison: an @ClrTypeAlias'd base or interface resolves to its BCL
-    // twin exactly as the declaring type did, and comparing a resolved declarer against an unresolved graph
-    // would find no edge and silently fall back to naming the declarer over its own parameters.
-    static Type DeclarationEdge(ReferenceMetadataIndex references, Type openOwner, Type declaringDef)
+    // Compare the TypeDefs in the selected receiver's metadata graph.
+    static Type DeclarationEdge(Type openOwner, Type declaringDef)
     {
         if (openOwner == null) return null;
         for (var b = openOwner; b != null; b = SafeBase(b))
-            if (ClrDeclarationMatching.SafeDef(ClrDeclarationMatching.AliasResolve(references, b)) == declaringDef) return b;
+            if (ClrDeclarationMatching.SafeDef(b) == declaringDef) return b;
         foreach (var iface in ClrDeclarationMatching.SafeInterfaces(openOwner))
-            if (ClrDeclarationMatching.SafeDef(ClrDeclarationMatching.AliasResolve(references, iface)) == declaringDef) return iface;
+            if (ClrDeclarationMatching.SafeDef(iface) == declaringDef) return iface;
         return null;
     }
 
     // `SubstOwnerParams`'s projection in the reference's own spelling: an owner-definition generic parameter
-    // becomes the receiver's argument at that position, everything else keeps the target's verbatim name.
-    // The declaring edge's own arguments, projected onto the receiver's. A storage slot, so the collapse applies.
+    // becomes the receiver's argument at that position. Physical TypeDefs keep their exact scope, and
+    // semantic reference-twin TypeDefs are converted by the owning type lowering.
     static TypeNode SubstOwnerParamsPhysical(ReferenceMetadataIndex references, IReadOnlySet<string> localTypes, Type t, TypeNode[] ownerArgs) =>
-        ClrDeclarationMatching.PhysicalTypeOf(references, localTypes, t, ownerArgs ?? Array.Empty<TypeNode>(), typeArg: true);
+        ClrDeclarationMatching.PhysicalTypeOf(references, localTypes, t, ownerArgs ?? Array.Empty<TypeNode>(), scoped: true);
 
     static Type SafeBase(Type t) { try { return t.BaseType; } catch { return null; } }
 

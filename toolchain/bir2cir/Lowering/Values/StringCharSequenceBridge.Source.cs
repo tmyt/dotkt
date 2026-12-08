@@ -19,7 +19,8 @@ static partial class StringCharSequenceBridge
     }
 
     internal static bool IsGenericCharSequenceBound(TypeNode bound) => bound switch {
-        TypeNode.Fqn { Name: "kotlin.CharSequence" or CharSeq } => true,
+        TypeNode.Fqn named => TypedCharSequenceIdentity.IsKotlinCharSequence(named)
+            || TypedCharSequenceIdentity.IsPhysicalCharSequence(named),
         TypeNode.Nullable optional => IsGenericCharSequenceBound(optional.Of),
         _ => false,
     };

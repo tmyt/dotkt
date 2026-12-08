@@ -95,8 +95,8 @@ static partial class NullableTvErasureCallRealign
         var storage = new BirFieldDeclaration { Name = "value", Type = sourceField, _nativeLocation = true };
         var poisoned = new BirFieldDeclaration { Name = "poisoned", Type = integer };
         var fields = new BirClassDefinition { Kind = "class", Name = "Fields", Fields = new[] { storage, poisoned }, Properties = new[] {
-            new BirPropertyDeclaration { Name = "value", Type = sourceField, GetSig = Array.Empty<TypeNode>() },
-            new BirPropertyDeclaration { Name = "poisoned", Type = erased, GetSig = Array.Empty<TypeNode>() },
+            new BirPropertyDeclaration { Name = "value", Type = sourceField, IndexParameters = Array.Empty<TypeNode>() },
+            new BirPropertyDeclaration { Name = "poisoned", Type = erased, IndexParameters = Array.Empty<TypeNode>() },
         } };
         fields.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
         var fieldFile = new BirFileDeclaration { FileClass = "FieldsFile", Types = new IBirTypeDeclaration[] { fields } };
@@ -110,7 +110,7 @@ static partial class NullableTvErasureCallRealign
             && storage._nativeLocation.Value, "field rename recaptured physical storage or repaired poisoned logical snapshots");
         var born = new BirFieldDeclaration { Name = "born", Type = integer };
         var bornOwner = new BirClassDefinition { Kind = "class", Name = "Born", Fields = new[] { born },
-            Properties = new[] { new BirPropertyDeclaration { Name = "born", Type = integer, GetSig = Array.Empty<TypeNode>() } } };
+            Properties = new[] { new BirPropertyDeclaration { Name = "born", Type = integer, IndexParameters = Array.Empty<TypeNode>() } } };
         ApplyFieldRenames(fieldIndex, BackingFieldRename.ApplyAll(new[] { new BirFileDeclaration {
             Types = new IBirTypeDeclaration[] { bornOwner } } }));
         Need(fieldIndex.Slots["Born"][BackingFieldRename.Mangle("born")] == integer && !fieldIndex.ByOwner.ContainsKey("Born"),

@@ -43,14 +43,6 @@ static partial class FBoundStarProjectionErasure
     static bool IsTypeDefinition(string kind) => kind is "class" or "interface" or "enum" or "struct" or "delegate";
 
 
-    static bool IsNativeArrayOwner(TypeNode.Fqn owner, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, string> localClrAliases) =>
-        localClrAliases?.ContainsKey(owner.Name) == true
-        || refs?.TryResolveClrOwner(owner.Name, out _, out _) == true
-        || refs != null && !refs.HasDotKtOwner(owner.Name)
-            && refs.ResolveRefType(owner) != null;
-
-
     // The physical name is not an ABI oracle: the trusted type representation record carries the relation.
     // Allocate against every TypeDef in the emission unit so a user declaration (including a backtick identifier)
     // can never collide with the compiler carrier. The sorted walk makes the chosen suffix deterministic.
@@ -219,15 +211,39 @@ static partial class FBoundStarProjectionErasure
         bool allowBoxing = false)
         => IsClrAssignable(source, target, CarrierTypeContext.ForSource(defs, refs), physicalTypes, allowBoxing);
 
+    static Type ResolveOpenReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes,
+        out TypeNode[] arguments)
+    {
+        arguments = type.Args;
+        if (physicalTypes) return refs.PhysicalTypeForProof(type);
+        if (type.KotlinAssembly != null)
+        {
+            var selected = refs.DescribeSelectedType(type);
+            if (selected.ClrAlias == null) return selected.Definition;
+            // Consume the same physical application as the CIR descriptor:
+            // neither an alias's implementation companions nor a local CLR
+            // namesake can supply its runtime type.
+            var target = (TypeNode.Fqn)BirTypeLowering.LowerPhysicalType(type,
+                new BirTypeLowering.PhysicalTypeContext(refs), typeArg: false);
+            arguments = target.Args;
+            return refs.CallerDefinition(target);
+        }
+        return type.Assembly != null ? refs.ResolveNetType(type)
+            : refs.ResolveNetType(refs.Aliases.GetValueOrDefault(type.Name, type.Name), type.Args?.Length ?? 0);
+    }
+
+    internal static bool IsReferenceRoot(TypeNode type, ReferenceMetadataIndex refs, bool physicalTypes = false) =>
+        StripSourceNullability(type) is TypeNode.Fqn named && IsObjectish(named) && (named.DeclarationAssembly == null
+            || ResolveOpenReferenceType(named, refs, physicalTypes, out _) is { FullName: "System.Object" } root
+                && refs.IsCoreSignaturePrimitive(root));
+
     internal static Type ResolveClosedReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false)
     {
-        var arity = type.Args?.Length ?? 0;
-        var name = !physicalTypes && refs.Aliases.TryGetValue(type.Name, out var alias) ? alias : type.Name;
-        var open = physicalTypes ? refs.PhysicalTypeForProof(name, arity) : refs.ResolveNetType(name, arity);
+        var open = ResolveOpenReferenceType(type, refs, physicalTypes, out var applied);
         if (open == null) return null;
-        if (arity == 0) return open;
+        if (applied is not { Length: > 0 }) return open;
         if (!open.IsGenericTypeDefinition) return null;
-        var arguments = type.Args.Select(argument =>
+        var arguments = applied.Select(argument =>
             StripSourceNullability(argument) is TypeNode.Fqn f ? ResolveClosedReferenceType(f, refs, physicalTypes) : null).ToArray();
         if (arguments.Any(argument => argument == null)) return null;
         try { return open.MakeGenericType(arguments); }
@@ -242,6 +258,8 @@ static partial class FBoundStarProjectionErasure
     static bool IsCapturedInner(TypeNode type, IReadOnlyDictionary<string, Owner> owners,
         ReferenceMetadataIndex refs) => type switch
     {
+        TypeNode.Fqn { Args.Length: > 0, DeclarationAssembly: not null } selected =>
+            refs.TryInnerCapturedOwner(selected, out var count, out _) && count > 0,
         TypeNode.Fqn { Args: { Length: > 0 } } named =>
             owners.TryGetValue(named.Name, out var local) && local.Inner && local.OuterCount > 0
             || refs.TryInnerCapturedCount(named.Name, out var captured) && captured > 0,
@@ -253,10 +271,12 @@ static partial class FBoundStarProjectionErasure
 
     static void MarkNeededType(TypeNode type, IReadOnlyDictionary<string, Owner> owners, bool runtimeClassifier)
     {
+        Owner LocalOwner(TypeNode.Fqn application) => application.DeclarationAssembly == null
+            ? owners.GetValueOrDefault(application.Name) : null;
         switch (type)
         {
             case TypeNode.Fqn { Args: { } args } f:
-                if (owners.TryGetValue(f.Name, out var owner)
+                if (LocalOwner(f) is { } owner
                     && (runtimeClassifier || args.Any(IsExistentialArgument)
                         || owner.Kind is "class" or "interface"
                             && !owner.NamedLocal && (owner.SourceGeneric || owner.Inner && owner.OuterCount > 0)))
@@ -265,7 +285,7 @@ static partial class FBoundStarProjectionErasure
                 break;
             case TypeNode.Projection p:
                 if (StripProjectionShell(p.Of) is TypeNode.Fqn projected
-                    && owners.TryGetValue(projected.Name, out var projectedOwner))
+                    && LocalOwner(projected) is { } projectedOwner)
                     projectedOwner.Needed |= HasKotlinVariantParameter(
                         projected, projectedOwner.Variances);
                 MarkNeededType(p.Of, owners, false);
@@ -274,7 +294,7 @@ static partial class FBoundStarProjectionErasure
             case TypeNode.Oblivious o: MarkNeededType(o.Of, owners, runtimeClassifier); break;
             case TypeNode.Array a:
                 if (StripSourceNullability(a.Elem) is TypeNode.Fqn element
-                    && owners.TryGetValue(element.Name, out var arrayOwner) && arrayOwner.HasDefinition
+                    && LocalOwner(element) is { HasDefinition: true } arrayOwner
                     && HasKotlinVariantParameter(element, arrayOwner.Variances))
                     arrayOwner.Needed = true;
                 MarkNeededType(a.Elem, owners, runtimeClassifier);
@@ -415,7 +435,7 @@ static partial class FBoundStarProjectionErasure
 
     static TypeNode PhysicalBoundClassifier(TypeNode bound, CarrierProjectionContext context) =>
         StripSourceNullability(bound) is TypeNode.Fqn { Args: { Length: > 0 } } named
-            && !context.References.TryResolveClrOwner(named.Name, out _, out _)
+            && !context.Values.IsBindingAlias(named)
             && context.TryExistentialCarrier(named, out var carrier)
                 ? carrier : null;
 
@@ -458,8 +478,7 @@ static partial class FBoundStarProjectionErasure
         while (argument is TypeNode.Nullable nullable) argument = nullable.Of;
         while (argument is TypeNode.Oblivious oblivious) argument = oblivious.Of;
         if (ContainsExistentialProjection(argument)) argument = new TypeNode.Fqn("kotlin.Any");
-        var physical = BirTypeLowering.LowerPhysicalType(argument, refs.Aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, typeArg: true, localTypeNames: localNames, nullableFrames: refs.NullableTypeFrames);
+        var physical = BirTypeLowering.LowerPhysicalType(argument, new BirTypeLowering.PhysicalTypeContext(refs, localTypes: localNames), typeArg: true);
         return physical is TypeNode.Fn function
             ? BirTypeLowering.DelegateFqnOf(function)
                 ?? throw new InvalidOperationException("projected constructor fallback has no CLR delegate family")
@@ -533,11 +552,18 @@ static partial class FBoundStarProjectionErasure
     // even though they intentionally do not own a public existential ABI; referenced edges come only from trusted
     // metadata. A unique nearest construction is required, matching local slot binding's ambiguity rule.
 
-    // Current-format referenced BIR can carry the exact CLR TypeDef spelling while reflection-derived inheritance
-    // edges use the semantic Kotlin spelling. They identify the same declaration after arity/nesting normalization.
-    // Keep two distinct exact CLR spellings distinct: flattened semantic names cannot disambiguate their ownership.
-    static bool SameDeclarationOwner(string left, string right)
+    static bool SameDeclarationOwner(TypeNode.Fqn a, TypeNode.Fqn b, CarrierTypeContext context)
     {
+        var refs = context.References;
+        if (a.DeclarationAssembly != null && b.DeclarationAssembly != null)
+            return refs.SameNominalTypeDefinition(a, b);
+        if (a.DeclarationAssembly != null)
+            return context.Definition(b.Name) == null && refs.IsSelectedStdlibVocabulary(b, a);
+        if (b.DeclarationAssembly != null)
+            return context.Definition(a.Name) == null && refs.IsSelectedStdlibVocabulary(a, b);
+        // Only local spelling may be normalized without a reference TypeDef.
+        // Two exact CLR spellings can still denote two different declarations.
+        var (left, right) = (a.Name, b.Name);
         if (string.Equals(left, right, StringComparison.Ordinal)) return true;
         var leftExact = left.Contains('`') || left.Contains('+');
         var rightExact = right.Contains('`') || right.Contains('+');
@@ -678,11 +704,10 @@ static partial class FBoundStarProjectionErasure
         var localClrAliases = context.LocalClrAliases;
         TypeNode[] Arguments(TypeNode.Fqn application)
         {
-            var nativeOwner = IsNativeArrayOwner(application, refs, localClrAliases);
+            var nativeOwner = context.UsesNativeOwner(application);
             // Imported native arguments are exact CLR witnesses. A trusted Kotlin binding alias instead
             // owns its storage projection, even when its physical head is a native generic definition.
-            var nativeArguments = nativeOwner && context.Values?.IsBindingAlias(application.Name) != true
-                && localClrAliases?.ContainsKey(application.Name) != true;
+            var nativeArguments = nativeOwner && !context.IsBindingAlias(application);
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
             // A retained generic head carries native witnesses as well as value
             // companions. Its recorded physical frame applies equally to a new,
@@ -756,18 +781,8 @@ static partial class FBoundStarProjectionErasure
             {
                 if (context.TryExistentialCarrier(f, out var carrier))
                     return carrier;
-                if (context.Values?.UsesLocalNativeSlots(f.Name) == true)
+                if (f.DeclarationAssembly == null && context.Values?.UsesLocalNativeSlots(f.Name) == true)
                     return new TypeNode.Fqn("kotlin.Any");
-                // A foreign CLR generic cannot be retrofitted to implement DotKt's nominal existential. Its value
-                // slot is object; classifier checks/casts/member dispatch were already authored explicitly by
-                // ForeignStarProjectionBinding above. Never manufacture the invariant fiction G<object>.
-                if (!refs.HasDotKtOwner(f.Name) && IsOpaqueForeignProjection(f, refs, localClrAliases))
-                {
-                    if (IsByRefLikeForeignProjection(f, refs, localClrAliases))
-                        throw new NotSupportedException(
-                            $"bir2cir: foreign byref-like generic star projection `{f.Name}<*>` has no boxable CLR existential representation");
-                    return new TypeNode.Fqn("kotlin.Any");
-                }
                 return f with { Args = Arguments(f) };
             }
             case TypeNode.Star:
@@ -829,15 +844,24 @@ static partial class FBoundStarProjectionErasure
     static bool IsOpaqueForeignProjection(TypeNode.Fqn type, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, string> localClrAliases)
     {
-        if (localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical))
-            return !BirTypeLowering.AliasHeadRequiresSourceIdentity(type.Name, physical)
-                || BirTypeLowering.ProjectedAliasHasReifiedGenericHead(type.Name, physical, type.Args, refs.Aliases, localClrAliases);
+        if (type.Assembly == null && type.KotlinAssembly == null
+            && localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical))
+        {
+            if (!BirTypeLowering.AliasHeadRequiresSourceIdentity(type.Name, physical)) return true;
+            var aliases = new Dictionary<string, string>(refs.Aliases, StringComparer.Ordinal);
+            foreach (var (name, target) in localClrAliases) aliases[name] = target;
+            return BirTypeLowering.ProjectedAliasHasReifiedGenericHead(type.Name, physical, type.Args,
+                new BirTypeLowering.PhysicalTypeContext(refs, aliases: aliases, includeFrames: false));
+        }
         return ForeignStarProjectionBinding.IsForeignStarType(type, refs);
     }
 
     static bool IsByRefLikeForeignProjection(TypeNode.Fqn type, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, string> localClrAliases)
     {
+        if (type.DeclarationAssembly != null)
+            return refs.ResolveForeignProjectionType(type) is { } selected
+                && ReferenceMetadataReader.IsByRefLikeType(selected);
         if (refs.IsByRefLikeFqn(type)) return true;
         return localClrAliases != null && localClrAliases.TryGetValue(type.Name, out var physical)
             && refs.IsByRefLikeFqn(new TypeNode.Fqn(physical, type.Args));
@@ -870,7 +894,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Array a => ContainsOwnerTv(a.Elem),
         TypeNode.ByRef b => ContainsOwnerTv(b.Of),
         TypeNode.Fn fn => ContainsOwnerTv(fn.Ret) || fn.Params.Any(ContainsOwnerTv)
-            || (fn.Recv != null && ContainsOwnerTv(fn.Recv)),
+            || (fn.Recv != null && ContainsOwnerTv(fn.Recv)) || (fn.Ctx?.Any(ContainsOwnerTv) ?? false),
         _ => false,
     };
 
@@ -974,16 +998,10 @@ static partial class FBoundStarProjectionErasure
             => new TypeNode.Fqn("kotlin.Any"),
         TypeNode.Fn fn when ContainsOwnerTv(fn)
             => new TypeNode.Fqn("kotlin.Any"),
-        TypeNode.Fqn { Args: { } args } f => f with {
-            Args = args.Select(a => EraseOwnerTv(a, owners, refs)).ToArray(),
-        },
         TypeNode.Nullable n => new TypeNode.Nullable(EraseOwnerTv(n.Of, owners, refs)),
         TypeNode.Oblivious o => new TypeNode.Oblivious(EraseOwnerTv(o.Of, owners, refs)),
-        TypeNode.Array a => new TypeNode.Array(EraseOwnerTv(a.Elem, owners, refs)),
-        TypeNode.ByRef b => new TypeNode.ByRef(EraseOwnerTv(b.Of, owners, refs)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend, EraseOwnerTv(fn.Ret, owners, refs),
-            fn.Params.Select(p => EraseOwnerTv(p, owners, refs)).ToArray(),
-            fn.Recv == null ? null : EraseOwnerTv(fn.Recv, owners, refs)),
+        // These constructions do not depend on the erased owner frame. Keep the selected
+        // CLR signature intact, including array rank and nested delegate representation.
         _ => t,
     };
 

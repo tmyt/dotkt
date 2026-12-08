@@ -108,6 +108,7 @@ static partial class ReadOnlyCollectionViewInterfaces
 {
     internal static void SourceSelfTest()
     {
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         static TypeNode.Fqn Face(string name, string element) => new(name, new TypeNode[] { new TypeNode.Fqn(element) });
         var list = Face(CollectionViewFaces.IList, "System.String");
         var collection = Face(CollectionViewFaces.ICollection, "System.Int32");
@@ -117,13 +118,18 @@ static partial class ReadOnlyCollectionViewInterfaces
         var existing = Face(CollectionViewFaces.IReadOnlyList, "System.String");
         var iface = new BirInterfaceDefinition { Kind = "interface", Interfaces = new TypeNode[] { list, existing } };
         var absent = new BirClassDefinition { Kind = "class" };
-        Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { cls, iface, absent } });
+        var scoped = new BirInterfaceDefinition { Kind = "interface", Interfaces = new TypeNode[] {
+            ReferenceMetadataIndex.ClrDefinitionType(typeof(ICollection<>)) with { Args = collection.Args },
+        } };
+        Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { cls, iface, absent, scoped } }, refs);
         if (cls.Interfaces.Value.Length != 6 || !ReferenceEquals(cls.Interfaces.Value[0], unrelated)
             || !ReferenceEquals(cls.Interfaces.Value[1], list) || !ReferenceEquals(cls.Interfaces.Value[2], collection)
             || !ReferenceEquals(cls.Interfaces.Value[3], set)
             || !cls.Interfaces.Value[4].Equals(Face(CollectionViewFaces.IReadOnlyList, "System.String"))
             || !cls.Interfaces.Value[5].Equals(Face(CollectionViewFaces.IReadOnlyCollection, "System.Int32"))
             || iface.Interfaces.Value.Length != 2 || !ReferenceEquals(iface.Interfaces.Value[1], existing)
+            || scoped.Interfaces.Value is not [_, TypeNode.Fqn readOnly]
+            || readOnly != ReferenceMetadataIndex.ClrDefinitionType(typeof(IReadOnlyCollection<>)) with { Args = collection.Args }
             || absent.Interfaces.IsPresent || cls.Methods.IsPresent || iface.Methods.IsPresent)
             throw new InvalidOperationException("Typed read-only siblings lost exact original order, interface coverage or first-sibling dedup");
         Console.WriteLine("[source read-only collection faces] self-test OK (class/interface order and first-sibling dedup)");

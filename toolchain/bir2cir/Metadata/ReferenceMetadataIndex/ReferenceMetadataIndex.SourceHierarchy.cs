@@ -41,7 +41,7 @@ sealed partial class ReferenceMetadataIndex
         typeParamCount = 0;
         baseType = null;
         interfaces = Array.Empty<TypeNode.Fqn>();
-        if (owner == null || IsAliasedOwner(owner.Name)) return false;
+        if (owner == null || IsAliasedOwner(owner)) return false;
         var lookup = owner with { Name = SourceHierarchyName(owner) };
         if (!TryReferenceTypeShapeValue(lookup, out var physical)) return false;
         var ownerFrame = SourceHierarchyFrame(lookup);
@@ -100,8 +100,38 @@ sealed partial class ReferenceMetadataIndex
 
     string SourceHierarchyName(TypeNode.Fqn owner) =>
         owner.KotlinAssembly is { } scope
-            ? ScopedOwnerMetadata(scope)?.PhysicalTypeBySemanticName.GetValueOrDefault(owner.Name) ?? owner.Name
+            ? KotlinMetadataName(ScopedOwnerMetadata(scope), owner) ?? owner.Name
             : owner.Assembly == null ? SourceHierarchyName(owner.Name) : owner.Name;
+
+    // Each index belongs to the selected producer. Public definitions that do not carry a
+    // Kotlin ABI shape still have a producer TypeDef entry, including nested classifier names.
+    static string KotlinMetadataName(ReferenceDotKtMetadata metadata, TypeNode.Fqn owner) =>
+        metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(owner.Name)
+        ?? (metadata?.PhysicalTypeShapes.ContainsKey(owner.Name) == true ? owner.Name
+            : metadata?.ExactPhysicalTypeByDottedName.GetValueOrDefault(
+                ReferenceMetadataReader.OwnerIdentity(owner.Name, owner.Args?.Length ?? 0)));
+
+    internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(TypeNode.Fqn owner)
+    {
+        if (owner.KotlinAssembly is not { } scope)
+            throw new ArgumentException("An imported Kotlin classifier must have a selected authority", nameof(owner));
+        var metadata = ScopedOwnerMetadata(scope);
+        var exact = KotlinMetadataName(metadata, owner);
+        if (exact == null)
+            throw new InvalidOperationException($"No definition for selected Kotlin classifier '{owner.Name}' in '{scope}'");
+        return RepresentationOf(metadata, exact);
+    }
+
+    internal BirTypeLowering.SelectedKotlinRepresentation SelectedKotlinType(Type definition)
+    {
+        var exact = ReferenceMetadataReader.ExactPhysicalMetadataName(definition);
+        return RepresentationOf(ScopedOwnerMetadata(definition.Assembly.GetName().Name), exact);
+    }
+
+    static BirTypeLowering.SelectedKotlinRepresentation RepresentationOf(ReferenceDotKtMetadata metadata, string exact) =>
+        new(exact,
+            metadata?.AliasesByTypeDef.GetValueOrDefault(exact),
+            metadata?.NullableFrames.GetValueOrDefault(exact));
 
     NullableRepresentationFrame SourceHierarchyFrame(string name)
     {

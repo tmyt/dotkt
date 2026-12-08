@@ -67,7 +67,7 @@ static partial class CovariantInterfaceReturnBridge
             Ensure(parent);
             if (providers.TryGetValue(parent.Name, out var provider)) return provider with { Owner = application };
             return parent.Declaration.Base.OrDefault() is TypeNode.Fqn next
-                ? Parent((TypeNode.Fqn)SubstOwnerTvs(next, application.Args ?? []), out referencedBase) : null;
+                ? Parent((TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(next, application.Args ?? []), out referencedBase) : null;
         }
 
         void Ensure(SourceDefinition owner)
@@ -96,7 +96,8 @@ static partial class CovariantInterfaceReturnBridge
             var inherited = parent == null && referencedBase != null && refs != null
                 ? refs.CompilerInterfaceBaseTarget(referencedBase, ListGetContract, ListGetMatches) : null;
             IBirExpression baseCall = parent != null ? new BirCallInstance {
-                OwnerType = parent.Owner, Method = parent.Matches.Name, Recv = new BirThis(), Virtual = false, Super = true,
+                OwnerType = parent.Owner, Method = parent.Matches.Name, DeclarationId = parent.Matches.DeclarationId,
+                Recv = new BirThis(), Virtual = false, Super = true,
                 Sig = new TypeNode[] { matchesInput }, Ret = matchesResult,
                 Args = new IBirExpression[] { new BirLocal { Name = "face" } },
             } : inherited is { } baseTarget ? new BirCallInstance {
@@ -182,6 +183,8 @@ static partial class CovariantInterfaceReturnBridge
 
             void Publish(BirFunctionDeclaration method, string member, TypeNode parameter, TypeNode result)
             {
+                RoundtripMetadata.PublishPhysicalDeclaration(method,
+                    DeclarationIdentityBinding.PhysicalOnlyId(owner.Name, "list-source-get:" + member));
                 PublishSourceBridge(owner, method, publish);
                 KotlinOverrideSlotBridge.AddSourceImpl(method, SourceDescriptor(new TypeNode.Fqn(ListGetContract), member,
                     0, new[] { parameter }, result, null, false), true);

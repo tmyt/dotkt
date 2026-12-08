@@ -20,6 +20,14 @@ static partial class SuspendColdLowering
         internal SourceDeclarationTransitions Transitions { get; }
         internal Action<BirCallStatic, BirCallStatic, TypeNode> ProjectCallSignature { get; }
         internal IReadOnlyList<SourceNamedEntry> NamedEntries { get; private set; }
+        readonly Dictionary<MethodDefinitionIdentity, MethodDefinitionIdentity> coldDefinitions = new();
+        internal MethodDefinitionIdentity ColdDefinitionOf(MethodDefinitionIdentity selected)
+        {
+            // Selection may be projected before its declaring type has been lowered.
+            if (!coldDefinitions.TryGetValue(selected, out var cold))
+                coldDefinitions.Add(selected, cold = new MethodDefinitionIdentity());
+            return cold;
+        }
         ILookup<string, SourceNamedEntry> suspendInterfaces;
         IReadOnlyDictionary<string,SupertypeGraph.Def> taskHierarchy;
         internal SourceNamedEntry TaskSlot(string id) => (suspendInterfaces ??= NamedEntries.Where(e =>

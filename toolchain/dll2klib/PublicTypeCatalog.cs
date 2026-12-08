@@ -16,6 +16,10 @@ internal sealed record ResolvedTypeDefinition(
     TypeDefinitionHandle Handle,
     string? DefinitionPath = null);
 
+internal sealed record ResolvedTypeApplication(
+    ResolvedTypeDefinition Definition,
+    ImmutableArray<ResolvedTypeApplication?> Arguments = default);
+
 internal readonly record struct PublicTypeSurface(
     bool IsPublic,
     bool IsInterface,
@@ -208,7 +212,7 @@ internal sealed partial class PublicTypeCatalog : IDisposable
                 ? ResolveExactReference(reader, (TypeReferenceHandle)handle)
                 : ResolveDefinition(reader, (TypeReferenceHandle)handle),
             HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)handle)
-                .DecodeSignature(new DefinitionProvider(this, definitionPath), genericContext: null),
+                .DecodeSignature(new DefinitionProvider(this, definitionPath, exactAssemblyIdentity), genericContext: default)?.Definition,
             _ => null,
         };
         resolved = value!;
@@ -223,10 +227,32 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     {
         // Resolve the signature's scoped nominal identity, before Kotlin naming or substitution.
         var value = reader.GetMethodDefinition(method)
-            .DecodeSignature(new DefinitionProvider(this, definitionPath), genericContext: null)
-            .ReturnType;
+            .DecodeSignature(new DefinitionProvider(this, definitionPath), genericContext: default)
+            .ReturnType?.Definition;
         resolved = value!;
         return value is not null;
+    }
+
+    internal ResolvedTypeApplication? ResolveExactApplication(ResolvedTypeApplication owner, EntityHandle handle)
+    {
+        var (reader, _, path) = owner.Definition;
+        var provider = new DefinitionProvider(this, path, exactAssemblyIdentity: true);
+        return handle.Kind switch
+        {
+            HandleKind.TypeDefinition => provider.GetTypeFromDefinition(reader, (TypeDefinitionHandle)handle, 0),
+            HandleKind.TypeReference => provider.GetTypeFromReference(reader, (TypeReferenceHandle)handle, 0),
+            HandleKind.TypeSpecification => reader.GetTypeSpecification((TypeSpecificationHandle)handle)
+                .DecodeSignature(provider, owner.Arguments),
+            _ => null,
+        };
+    }
+
+    internal ResolvedTypeApplication? ResolveExactMethodReturn(ResolvedTypeApplication owner, MethodDefinitionHandle method)
+    {
+        var (reader, _, path) = owner.Definition;
+        return reader.GetMethodDefinition(method)
+            .DecodeSignature(new DefinitionProvider(this, path, exactAssemblyIdentity: true), owner.Arguments)
+            .ReturnType;
     }
 
     internal ResolvedTypeDefinition? ResolveScopedDefinition(string assemblyName, string name) =>
@@ -373,44 +399,51 @@ internal sealed partial class PublicTypeCatalog : IDisposable
             byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
     }
 
-    private sealed class DefinitionProvider : ISignatureTypeProvider<ResolvedTypeDefinition?, object?>
+    private sealed class DefinitionProvider :
+        ISignatureTypeProvider<ResolvedTypeApplication?, ImmutableArray<ResolvedTypeApplication?>>
     {
         private readonly PublicTypeCatalog _catalog;
         private readonly string? _definitionPath;
+        private readonly bool _exactAssemblyIdentity;
 
-        internal DefinitionProvider(PublicTypeCatalog catalog, string? definitionPath)
+        internal DefinitionProvider(PublicTypeCatalog catalog, string? definitionPath, bool exactAssemblyIdentity = false)
         {
             _catalog = catalog;
             _definitionPath = definitionPath;
+            _exactAssemblyIdentity = exactAssemblyIdentity;
         }
 
-        public ResolvedTypeDefinition? GetArrayType(ResolvedTypeDefinition? elementType, ArrayShape shape) => null;
-        public ResolvedTypeDefinition? GetByReferenceType(ResolvedTypeDefinition? elementType) => null;
-        public ResolvedTypeDefinition? GetFunctionPointerType(MethodSignature<ResolvedTypeDefinition?> signature) => null;
-        public ResolvedTypeDefinition? GetGenericInstantiation(
-            ResolvedTypeDefinition? genericType,
-            ImmutableArray<ResolvedTypeDefinition?> typeArguments) => genericType;
-        public ResolvedTypeDefinition? GetGenericMethodParameter(object? genericContext, int index) => null;
-        public ResolvedTypeDefinition? GetGenericTypeParameter(object? genericContext, int index) => null;
-        public ResolvedTypeDefinition? GetModifiedType(
-            ResolvedTypeDefinition? modifier,
-            ResolvedTypeDefinition? unmodifiedType,
+        public ResolvedTypeApplication? GetArrayType(ResolvedTypeApplication? elementType, ArrayShape shape) => null;
+        public ResolvedTypeApplication? GetByReferenceType(ResolvedTypeApplication? elementType) => null;
+        public ResolvedTypeApplication? GetFunctionPointerType(MethodSignature<ResolvedTypeApplication?> signature) => null;
+        public ResolvedTypeApplication? GetGenericInstantiation(
+            ResolvedTypeApplication? genericType,
+            ImmutableArray<ResolvedTypeApplication?> typeArguments) => genericType is null ? null :
+            genericType with { Arguments = typeArguments };
+        public ResolvedTypeApplication? GetGenericMethodParameter(ImmutableArray<ResolvedTypeApplication?> genericContext, int index) => null;
+        public ResolvedTypeApplication? GetGenericTypeParameter(ImmutableArray<ResolvedTypeApplication?> genericContext, int index) =>
+            !genericContext.IsDefault && index >= 0 && index < genericContext.Length ? genericContext[index] : null;
+        public ResolvedTypeApplication? GetModifiedType(
+            ResolvedTypeApplication? modifier,
+            ResolvedTypeApplication? unmodifiedType,
             bool isRequired) => unmodifiedType;
-        public ResolvedTypeDefinition? GetPinnedType(ResolvedTypeDefinition? elementType) => elementType;
-        public ResolvedTypeDefinition? GetPointerType(ResolvedTypeDefinition? elementType) => null;
-        public ResolvedTypeDefinition? GetPrimitiveType(PrimitiveTypeCode typeCode) => null;
-        public ResolvedTypeDefinition? GetSZArrayType(ResolvedTypeDefinition? elementType) => null;
-        public ResolvedTypeDefinition? GetTypeFromDefinition(
+        public ResolvedTypeApplication? GetPinnedType(ResolvedTypeApplication? elementType) => elementType;
+        public ResolvedTypeApplication? GetPointerType(ResolvedTypeApplication? elementType) => null;
+        public ResolvedTypeApplication? GetPrimitiveType(PrimitiveTypeCode typeCode) => null;
+        public ResolvedTypeApplication? GetSZArrayType(ResolvedTypeApplication? elementType) => null;
+        public ResolvedTypeApplication? GetTypeFromDefinition(
             MetadataReader reader,
             TypeDefinitionHandle handle,
-            byte rawTypeKind) => new(reader, handle, _definitionPath);
-        public ResolvedTypeDefinition? GetTypeFromReference(
+            byte rawTypeKind) => new(new(reader, handle, _definitionPath));
+        public ResolvedTypeApplication? GetTypeFromReference(
             MetadataReader reader,
             TypeReferenceHandle handle,
-            byte rawTypeKind) => _catalog.ResolveDefinition(reader, handle);
-        public ResolvedTypeDefinition? GetTypeFromSpecification(
+            byte rawTypeKind) => (_exactAssemblyIdentity
+                ? _catalog.ResolveExactReference(reader, handle)
+                : _catalog.ResolveDefinition(reader, handle)) is { } definition ? new(definition) : null;
+        public ResolvedTypeApplication? GetTypeFromSpecification(
             MetadataReader reader,
-            object? genericContext,
+            ImmutableArray<ResolvedTypeApplication?> genericContext,
             TypeSpecificationHandle handle,
             byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
     }
@@ -483,7 +516,7 @@ internal sealed partial class PublicTypeCatalog : IDisposable
     private static string AssemblyName(MetadataReader md) =>
         md.GetString(md.GetAssemblyDefinition().Name);
 
-    private static string? ReferenceAssemblyName(MetadataReader md, TypeReferenceHandle handle)
+    internal static string? ReferenceAssemblyName(MetadataReader md, TypeReferenceHandle handle)
     {
         var scope = md.GetTypeReference(handle).ResolutionScope;
         return scope.Kind switch

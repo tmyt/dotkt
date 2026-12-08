@@ -7,7 +7,7 @@
 #      (fqn/tv/star/fn/nullable/oblivious/array/byRef), NEVER a bare string. This is enforced
 #      by an INVERSE allow-list — the finite set of keys that MAY carry a bare string is
 #      fixed (STR_OK / STRARR_OK); a bare string at ANY other key is a type-token leak.
-#   2. CANONICAL NODE KINDS (§2.5/§2.6): every {k:...} is in the frozen KINDS set and every
+#   2. CANONICAL NODE KINDS (§2.5/§2.6): every {k:...} belongs to its document phase and every
 #      type tag {t:...} is in TYPE_TAGS — both lowerCamel; an unknown/typo'd/retired spelling reds.
 #   3. WELL-FORMED TYPES (§1): each {t} carries its required fields with the right value shapes.
 #   4. mods keys ⊆ MOD_KEYS, vis ∈ VIS (§2.1), and `mods.suspend` — Kotlin vocabulary bir2cir consumes —
@@ -32,15 +32,18 @@ CIR_SCALAR_SHAPES = {shape["properties"]["a"]["const"]: shape for shape in _scal
 FLOAT_LITERAL_SHAPES = {shape["properties"]["encoding"]["const"]: shape
                         for shape in _definitions.values() if isinstance(shape, dict)
                         and shape.get("x-dotkt-model", {}).get("domain") == "birFloatingLiteral"}
+CIR_NODE_SHAPES = {kind: shape for shape in _definitions.values()
+                   if isinstance(shape, dict)
+                   and shape.get("x-dotkt-model", {}).get("domain") in {"cirExecutable", "cirDeclarations"}
+                   and (kind := shape.get("properties", {}).get("k", {}).get("const")) is not None}
 
 TYPE_TAGS = {"fqn", "tv", "star", "projection", "fn", "nullable", "oblivious", "array", "byRef", "ptr", "fnPtr", "mod"}
 
 # #370: the document keys that carry a scalar `memberRef` — ONE complete, already-resolved reference to a
-# member of another assembly. Frozen like KINDS/TYPE_TAGS, so a new carrier key is a deliberate vocabulary
+# member of another assembly. Frozen like the node/type tags, so a new carrier key is a deliberate vocabulary
 # change. `declaringType` is the shape's discriminator (no other document shape has it), which is what
 # catches a parallel member-identity spelling invented under some other key.
 MEMBER_REF_KEYS = {"memberRef", "baseCtorRef", "clrOverrideRef", "ctorRef", "addRef", "addRangeRef", "toArrayRef",
-                    "enumerableGetRef", "enumerableGetErasedRef", "currentRef", "currentErasedRef", "moveNextRef",
                     "combineRef", "removeRef", "compareExchangeRef", "hasValueRef", "valueRef", "invokeRef", "delegateCtorRef",
                     "fieldRef", "attributeCtorRef", "fromHandleRef"}
 
@@ -55,11 +58,6 @@ MEMBER_REF_KIND_BY_CARRIER = {
     "addRef": {"method"},
     "addRangeRef": {"method"},
     "toArrayRef": {"method"},
-    "enumerableGetRef": {"method"},
-    "enumerableGetErasedRef": {"method"},
-    "currentRef": {"method", "propertyAccessor"},
-    "currentErasedRef": {"method", "propertyAccessor"},
-    "moveNextRef": {"method"},
     "combineRef": {"method"},
     "removeRef": {"method"},
     "compareExchangeRef": {"method"},
@@ -76,16 +74,13 @@ MEMBER_REF_KIND_BY_CARRIER = {
 COLLECTION_TEMPLATE_REFS = {
     # A spread argument accumulates into a list and hands over its array: four members, same rule.
     "spreadConcat": ("ctorRef", "addRef", "addRangeRef", "toArrayRef"),
-    # An inlined `for` walks the enumerator protocol; both arms are named because which one the emitter can
-    # speak is a Reflection.Emit fact, not a choice about which member is meant.
-    "forEachInline": ("enumerableGetRef", "enumerableGetErasedRef", "currentRef", "currentErasedRef", "moveNextRef"),
 }
 
 # Other operation-local roles whose consumer emits an external operand. These live on the operation rather than
 # on a child expression: a child can be a plain local/field value and therefore has no invocation role of its own.
 REQUIRED_OPERATION_REFS = {
-    "methodDefinition": ("fromHandleRef",),
-    "constructorDefinition": ("fromHandleRef",),
+    **{kind: ("fromHandleRef",) for kind, shape in CIR_NODE_SHAPES.items()
+       if "fromHandleRef" in shape.get("required", ())},
     "newArrayInit": ("invokeRef",),
     "clrStaticField": ("fieldRef",),
 }
@@ -143,6 +138,12 @@ MEMBER_REF_CONVENTIONS = {"static", "instance", "varargStatic", "varargInstance"
 def arity_of_name(full_name):
     """The generic arity encoded by a non-nested metadata FullName."""
     return sum(int(n) for n in re.findall(r"`(\d+)", full_name))
+
+
+def is_nominal_owner(owner):
+    return (isinstance(owner, dict) and owner.get("t") == "fqn"
+            and isinstance(owner.get("name"), str))
+
 
 # #370: the CIR node kinds that EXIST only because a member of another assembly was resolved. bir2cir mints
 # them nowhere else (its own ResolvedOnlyKinds), and ilemit already refuses one that arrives without a
@@ -309,11 +310,8 @@ MOD_KEYS = {
 }
 VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 
-# The frozen node-kind set (§2.5) — the union of every kind the current toolchain emits across
-# a full fresh build (stdlib + apps), post-m5 canonical spellings. An unknown k (a typo, or a
-# retired spelling such as bin/un/isinst/isinstRef/setFieldExpr/staticFieldSet) reds the gate.
-# Regenerate deliberately with:  scripts/verify-schema.py --dump-kinds <files...>
-KINDS = {
+# BIR vocabulary (§2.5). CIR tags instead come from the same phase-specific model used by the codecs.
+BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
     "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "delegateInvoke",
@@ -330,7 +328,7 @@ KINDS = {
     "nullableWrap", "nullableValue", "nullableHasValue", "nullableNull",
     "localFun", "block", "valueBlock", "sourcePoint", "exprStmt", "return", "returnExpr", "throw", "throwExpr",
     "if", "cond2", "while", "label", "goto", "brIf", "break", "continue",
-    "for", "forRange", "forArray", "forEachInline", "forIn", "repeatInline", "callInline", "inlineLambda", "try",
+    "for", "forRange", "forArray", "forIn", "callInline", "inlineLambda", "try",
     # field-write family — the setField/setFieldExpr/staticFieldSet merge (§2.5) is "[finalize in impl]", so all
     # three remain LIVE kinds until that lands.
     "setFieldExpr", "staticFieldSet",
@@ -454,7 +452,8 @@ class V:
             self.err(f, where, "richEnum must contain exactly entries/name/ordinal/values/valueOf")
         for key in ("name", "ordinal", "values", "valueOf"):
             if not isinstance(carrier.get(key), str) or not carrier[key]:
-                self.err(f, where + "/" + key, f"richEnum.{key} must be a non-empty physical member name")
+                role = "declaration ID" if key in ("values", "valueOf") else "physical field name"
+                self.err(f, where + "/" + key, f"richEnum.{key} must be a non-empty {role}")
         entries = carrier.get("entries")
         if not isinstance(entries, list):
             self.err(f, where + "/entries", "richEnum.entries must be an array")
@@ -707,18 +706,7 @@ class V:
                 self.err(f, path, "a ctor memberRef must return void")
 
     def check_whole_assembly_member_refs(self, files):
-        """Check member-reference rules that require the complete emitted-type set.
-
-        An unqualified call must not be rebound to an external namesake of a local type (#15, #370).
-
-        A reference carries an assembly, so naming a locally-emitted type points the call at some other
-        assembly's copy of it — the precedence bug #15 exists to prevent, and the shape a regression fixture in
-        this repo was written to catch. It stayed invisible while the mis-binding produced only a signature;
-        once it produces a named member, an emitter that resolves the reference exactly emits the wrong call.
-
-        This is a WHOLE-ASSEMBLY question, so it runs over the file set rather than per document: a type
-        declared in one file is local to a call in any other file of the same output directory.
-        """
+        """Check operand ownership across all documents in the current emission unit."""
         from collections import defaultdict
         by_dir = defaultdict(list)
         for f in files:
@@ -739,29 +727,33 @@ class V:
                     local.add(d["fileClass"])
                 self.collect_declared(d.get("types"), local)
             for f, d in docs:
-                self.walk_local_refs(f, d, "", local)
                 self.walk_external_base_ctor_refs(f, d, "", local)
-                self.walk_external_member_nodes(f, d, "", local)
+                self.walk_member_operands(f, d, "", local)
                 self.walk_external_base_method_impls(f, d, "", local)
 
-    def walk_external_member_nodes(self, f, o, path, local):
-        """Require identity from an owner fact that cannot disappear with memberRef."""
+    def walk_member_operands(self, f, o, path, local):
+        """Require a reference when the operand has no possible emitted owner.
+
+        A CIR file does not state the output assembly, so a qualified name in the emitted set
+        might name that output or a foreign namesake. ilemit checks the explicit output scope.
+        A present reference names the declaring member, even on a different type from the use site.
+        """
         if isinstance(o, dict):
             kind = o.get("k")
             owner = o.get("type") if kind == "new" else o.get("ownerType")
             reference_key = MEMBER_REF_CONDITIONAL_KEYS.get(kind)
-            if (reference_key is not None and isinstance(owner, dict)
-                    and owner.get("t") == "fqn" and isinstance(owner.get("name"), str)
+            if kind == "callStatic":
+                owner = o.get("owner") or o.get("calleeOwner")
+                reference_key = "memberRef"
+            if (reference_key is not None and is_nominal_owner(owner)
                     and owner["name"] not in local and not isinstance(o.get(reference_key), dict)):
-                self.err(
-                    f, path,
-                    f"{kind} targeting external owner {owner['name']!r} must carry a resolved {reference_key}"
-                )
+                self.err(f, path,
+                         f"{kind} targeting external owner {owner['name']!r} must carry a resolved {reference_key}")
             for key, val in o.items():
-                self.walk_external_member_nodes(f, val, path + "/" + key, local)
+                self.walk_member_operands(f, val, path + "/" + key, local)
         elif isinstance(o, list):
             for i, x in enumerate(o):
-                self.walk_external_member_nodes(f, x, path + f"[{i}]", local)
+                self.walk_member_operands(f, x, path + f"[{i}]", local)
 
     def walk_external_base_method_impls(self, f, o, path, local):
         if isinstance(o, dict):
@@ -769,8 +761,7 @@ class V:
             if isinstance(descriptors, list):
                 for i, descriptor in enumerate(descriptors):
                     owner = descriptor.get("owner") if isinstance(descriptor, dict) else None
-                    if (isinstance(owner, dict) and owner.get("t") == "fqn"
-                            and isinstance(owner.get("name"), str) and owner["name"] not in local
+                    if (is_nominal_owner(owner) and owner["name"] not in local
                             and not isinstance(descriptor.get("memberRef"), dict)):
                         self.err(
                             f, path + f"/clrBaseImpls[{i}]",
@@ -785,15 +776,13 @@ class V:
     def walk_external_base_ctor_refs(self, f, o, path, local):
         """Every direct constructor delegation to a non-local base carries its selected constructor.
 
-        The type's lowered base plus the whole compilation's declared-type set is the durable discriminator;
-        it does not duplicate the constructor identity and cannot disappear together with baseCtorRef in the
-        pass that authors the reference.
+        If the lowered base is absent from the emitted types, this can be checked independently of baseCtorRef.
+        A namesake needs the actual output assembly to resolve.
         """
         if isinstance(o, dict):
             base = o.get("base")
             ctors = o.get("ctors")
-            if (isinstance(o.get("kind"), str) and isinstance(base, dict)
-                    and base.get("t") == "fqn" and isinstance(base.get("name"), str)
+            if (isinstance(o.get("kind"), str) and is_nominal_owner(base)
                     and base["name"] not in local and isinstance(ctors, list)):
                 for i, ctor in enumerate(ctors):
                     if (isinstance(ctor, dict) and not isinstance(ctor.get("thisArgs"), list)
@@ -817,31 +806,6 @@ class V:
         elif isinstance(node, list):
             for x in node:
                 self.collect_declared(x, into)
-
-    def walk_local_refs(self, f, o, path, local):
-        if isinstance(o, dict):
-            for key in MEMBER_REF_KEYS & set(o):
-                ref = o[key]
-                if isinstance(ref, dict) and isinstance(ref.get("declaringType"), dict):
-                    name = ref["declaringType"].get("name")
-                    # An explicitly assembly-qualified attribute names its external constructor
-                    # even when this compilation also declares a type with the same name.
-                    external_attribute = (key == "memberRef" and o.get("attrExternal") is True
-                                          and isinstance(o.get("attr"), dict) and o["attr"].get("name") == name
-                                          and bool(o.get("attrAssembly")) and o["attrAssembly"] == ref.get("assembly"))
-                    # A MethodImpl carries the same explicitly scoped owner in its directive and reference.
-                    external_interface_slot = (key == "memberRef" and path.rsplit("/", 1)[-1].startswith("clrInterfaceImpls[")
-                                               and isinstance(o.get("owner"), dict) and o["owner"].get("name") == name
-                                               and bool(o["owner"].get("assembly")) and o["owner"]["assembly"] == ref.get("assembly"))
-                    if name in local and not (external_attribute or external_interface_slot):
-                        self.err(f, path + "/" + key,
-                                 f"{key} names `{name}`, which this compilation emits — a reference scoped to "
-                                 f"`{ref.get('assembly')}` would call another assembly's copy of it")
-            for key, val in o.items():
-                self.walk_local_refs(f, val, path + "/" + key, local)
-        elif isinstance(o, list):
-            for i, x in enumerate(o):
-                self.walk_local_refs(f, x, path + f"[{i}]", local)
 
     def plan_scope(self, f, o, path, bound):
         """§2.7 NESTING RULE: every `bindRef` resolves OUTWARD to an enclosing plan's binding.
@@ -1005,7 +969,8 @@ class V:
                 self.kinds_seen.add(k)
                 default_payload = (f.endswith(".bir.json") and "/defaultBir/body" in path
                                    and k in ("defaultCarrier", "defaultArgReceiver", "defaultArgParam"))
-                if k not in KINDS and not default_payload:
+                kinds = CIR_NODE_SHAPES if f.endswith(".cir.json") else BIR_KINDS
+                if k not in kinds and not default_payload:
                     self.err(f, path, f"unknown node kind k={k!r}")
                 for required in REQUIRED_NODE_FIELDS.get(k, ()):
                     if required not in o:
@@ -1184,14 +1149,14 @@ class V:
                 self.err(f, path, "leave must be a Boolean CIR-only physical control-transfer fact")
             if f.endswith(".cir.json") and o.get("k") in ("break", "continue", "goto", "brIf") and "leave" not in o:
                 self.err(f, path, "CIR control transfer must state its physical leave fact")
-            loop_kinds = ("for", "forArray", "forRange", "forEachInline", "repeatInline", "while", "dowhile", "break", "continue")
+            loop_kinds = ("for", "forArray", "forRange", "while", "dowhile", "break", "continue")
             if "loopId" in o and (f.endswith(".bir.json") or o.get("k") not in loop_kinds
                                   or not isinstance(o["loopId"], int) or isinstance(o["loopId"], bool)):
                 self.err(f, path, "loopId must be an integer CIR-only physical loop identity")
             if f.endswith(".cir.json") and o.get("k") in loop_kinds and "loopId" not in o:
                 self.err(f, path, "CIR loop and loop transfer must state their physical loopId")
             if f.endswith(".bir.json"):
-                for property_descriptor in ("getSig", "setSig", "getMethodArity", "setMethodArity"):
+                for property_descriptor in ("indexParameters", "getSlot", "setSlot"):
                     if property_descriptor in o:
                         self.err(
                             f, path,
@@ -1252,9 +1217,9 @@ class V:
                         self.err(f, descriptor_path, "MethodImpl descriptor must be an object")
                         continue
                     required = {"owner", "member", "arity", "params", "ret"}
-                    allowed = required | {"typeParams", "memberRef"}
+                    allowed = required | {"typeParams", "memberRef", "localMethodDefinitionSlot"}
                     if not required.issubset(descriptor) or not set(descriptor).issubset(allowed):
-                        self.err(f, descriptor_path, "MethodImpl descriptor must contain owner/member/arity/params/ret and optional typeParams/memberRef")
+                        self.err(f, descriptor_path, "MethodImpl descriptor has an incomplete or invalid shape")
                     if not isinstance(descriptor.get("owner"), dict) or descriptor["owner"].get("t") != "fqn":
                         self.err(f, descriptor_path, "MethodImpl descriptor owner must be an fqn Type node")
                     if not isinstance(descriptor.get("member"), str) or not descriptor["member"]:
@@ -1272,6 +1237,11 @@ class V:
                     if ("memberRef" in descriptor and (not isinstance(descriptor.get("memberRef"), dict)
                             or descriptor["memberRef"].get("kind") != "method")):
                         self.err(f, descriptor_path, "MethodImpl descriptor memberRef must name a method")
+                    has_local_slot = "localMethodDefinitionSlot" in descriptor
+                    if f.endswith(".cir.json") and has_local_slot == ("memberRef" in descriptor):
+                        self.err(f, descriptor_path, "MethodImpl must carry exactly one selected declaration")
+                    if has_local_slot and (type(slot := descriptor["localMethodDefinitionSlot"]) is not int or slot < 0):
+                        self.err(f, descriptor_path, "MethodImpl localMethodDefinitionSlot must be a non-negative integer")
             if o.get("k") == "newClrStaticDelegate" and f.endswith(".cir.json"):
                 if not isinstance(o.get("memberRef"), dict):
                     self.err(f, path, "newClrStaticDelegate must carry the resolved memberRef of the method it binds")
@@ -1291,6 +1261,8 @@ class V:
                 # looked complete.
                 if o.get("attrExternal") is True:
                     ref = o.get("memberRef")
+                    if "localCtorIndex" in o:
+                        self.err(f, path, "an applied attribute must not carry two constructor operands")
                     if not isinstance(ref, dict):
                         self.err(f, path, "an external applied attribute must carry the resolved memberRef of the constructor it invokes")
                     else:
@@ -1303,6 +1275,10 @@ class V:
                         declared = o.get("argTypes")
                         if isinstance(declared, list) and len(declared) != len(ref.get("parameterTypes") or []):
                             self.err(f, path, "an applied attribute's memberRef takes a different number of arguments than the application states")
+                elif "attr" in o and "argTypes" in o and "args" in o:
+                    index = o.get("localCtorIndex")
+                    if "memberRef" in o or type(index) is not int or index < 0:
+                        self.err(f, path, "a local applied attribute must carry its selected localCtorIndex")
             if f.endswith(".cir.json"):
                 if o.get("k") == "clrGenericInstance":
                     if o.get("receiverMode") not in ("address", "value"):
@@ -1398,6 +1374,10 @@ class V:
                         self.err(f, p, f"{key} are a BIR root declaration fact and must be consumed before CIR")
                     validate_source_declarations(key, val, p, lambda where, message: self.err(f, where, message))
                     continue
+                if key == "declarationAssembly":
+                    if path != "" or not f.endswith(".bir.json") or not isinstance(val, str) or not val:
+                        self.err(f, p, "declarationAssembly must be a nonempty BIR root assembly authority")
+                    continue
                 if key in ("annotationBackingGetter", "annotationBackingRole"):
                     getter = o.get("annotationBackingGetter")
                     site = o.get("annotationBackingRole")
@@ -1414,8 +1394,6 @@ class V:
                     child_role = "property"
                 elif key == "fields" and (path == "" or is_type_decl):
                     child_role = "field"
-                elif role == "property" and key in ("getSig", "setSig"):
-                    child_role = "signature"
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
                     # The delegate TypeDef carries its Invoke MethodDef signature here.
                     child_role = "parameter" if key == "params" else "signature"

@@ -104,7 +104,7 @@ static partial class FBoundStarProjectionErasure
             var (file, type) = declarations[plan.Exact].Single();
             var carrier = declarations[plan.Carrier].Single().type;
             var exact = (BirClassDefinition)type;
-            var storage = (BirClassDefinition)exact.DeepClone();
+            var storage = RuntimeMethodDefinitions.CloneForNewDefinitions(exact);
             foreach (var body in storage.Methods.OrEmpty())
                 if (body.RoundtripInvocationPlan is { } planPlacement)
                     body.RoundtripInvocationPlan = planPlacement with { Publish = false };
@@ -152,11 +152,15 @@ static partial class FBoundStarProjectionErasure
             storage.Interfaces = storage.Interfaces.OrEmpty().Select(ProjectInterface).DistinctBy(SupertypeGraph.TypeKey).ToArray();
             callables.CloseUpperOperations(storage, plan);
             callables.BindStorageOverrides(exact, storage, plan, carriers.LocalOwners);
-            ProjectNativeInterfaceStorage(storage, plan, references);
+            ProjectNativeInterfaceStorage(storage, plan, references, emittedTypes, referenceBuild,
+                owner => declarations[owner.Name].SingleOrDefault(row => TypeParameterFrame.Count(row.type) == (owner.Args?.Length ?? 0)).type);
             storage.Attrs = storage.Attrs.OrEmpty().Where(a =>
                 a.Attr.OrDefault() is TypeNode.Fqn { Name: RoundtripMetadata.RuntimeClassifierAttribute }).ToArray();
+            if (RoundtripMetadata.PublishesDefinitionIdentity(exact))
+                RoundtripMetadata.PublishTypeDefinitionIdentity(storage, plan.Exact, "stdlib-projected-storage");
             storage.Methods = storage.Methods.OrEmpty().Where(m => !m.Static.OrDefault()).ToArray();
             storage.Fields = storage.Fields.OrEmpty().Where(f => !f.Static.OrDefault()).ToArray();
+            foreach (var field in storage.Fields.Value) field.DeclarationId = default;
             var count = fullFrame.Length;
             var exactParameters = TypeParameterFrame.Declarations(exact).ToArray();
             TypeNode.Fqn Instance(string scope) => new(plan.Implementation,
@@ -291,7 +295,7 @@ static partial class FBoundStarProjectionErasure
             if (names.TryGetValue(name, out var projected)) return projected;
             projected = allocate("closure");
             names.Add(name, projected);
-            var closure = (BirClassDefinition)original.DeepClone();
+            var closure = RuntimeMethodDefinitions.CloneForNewDefinitions(original);
             closure.Name = projected;
             closure.NestedIn = projectedParent;
             closure.RoundtripTypeHeaderPending = default;

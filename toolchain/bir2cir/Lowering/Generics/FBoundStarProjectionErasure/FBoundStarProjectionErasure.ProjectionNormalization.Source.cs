@@ -20,11 +20,12 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Fqn Normalize(TypeNode.Fqn type)
         {
             if (type.Args is not { Length: > 0 } arguments) return type;
-            IReadOnlyList<BirTypeParameter> parameters = declarations.TryGetValue(type.Name, out var local)
-                ? local.TypeParams.OrDefault() : refs.OwnerTypeParametersInPhysicalFrame(type.Name);
-            if (parameters?.Count != arguments.Length) return type;
+            var facts = type.DeclarationAssembly == null && declarations.TryGetValue(type.Name, out var local)
+                ? new ReferenceMetadataIndex.SourceOwnerParameterFacts(local.TypeParams.OrDefault(), null)
+                : refs.SourceOwnerParameters(type);
+            if (facts.Rows?.Count != arguments.Length) return type;
             return type with { Args = arguments.Select((argument, index) =>
-                NormalizeProjectionArgument(argument, parameters[index]?.Variance.OrDefault())).ToArray() };
+                NormalizeProjectionArgument(argument, facts.Rows[index]?.Variance.OrDefault())).ToArray() };
         }
         void Rewrite(BirGraphValue node)
         {

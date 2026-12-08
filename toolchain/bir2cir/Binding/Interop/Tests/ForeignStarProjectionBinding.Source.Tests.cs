@@ -97,7 +97,7 @@ static partial class ForeignStarProjectionBinding
             && pointer.Init.Value is BirByRefOf address && ReferenceEquals(address.Inner.Value, fieldReceiver)
             && box.Init.Value is BirCallStatic { Method.Value: "starProjectionCloneValue" }
             && write.Expr.Value is BirCallStatic set && set.Method.Value == "starProjectionSetField"
-            && ReferenceEquals(set.Args.Value[5], fieldValue) && store.Expr.Value is BirByRefStore,
+            && ReferenceEquals(set.Args.Value[3], fieldValue) && store.Expr.Value is BirByRefStore,
             "value receiver field-set lost address capture/clone/mutate/write-back order or operand identity");
 
         // Adapter builder operands and their enclosing frame stay owned. The

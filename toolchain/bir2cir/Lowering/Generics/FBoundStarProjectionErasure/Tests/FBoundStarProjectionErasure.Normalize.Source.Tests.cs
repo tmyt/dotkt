@@ -4,6 +4,143 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
+    internal static void ScopedPhysicalProjectionSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn box,
+        TypeNode.Fqn stack, TypeNode.Fqn kotlin, TypeNode.Fqn objectNamesake)
+    {
+        static TypeNode.Fqn Star(TypeNode.Fqn owner) => owner with { Args = [new TypeNode.Star()] };
+        foreach (var localAlias in new[] { false, true })
+        {
+            var root = new BirFileDeclaration { FileClass = "ScopedProjection" };
+            if (localAlias)
+                root.Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = box.Name, Kind = "class",
+                    TypeParams = new BirTypeParameter[] { new() { Name = "T" } },
+                    Attrs = new BirAttribute[] { new() { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
+                        Args = new IBirAttributeValue[] { new BirConstant {
+                            Value = new BirLiteral.TextLiteral("System.Span`1"),
+                        } },
+                    } },
+                } };
+            var projection = SourceSynthesisTestContext(root, refs).Projection;
+            if (projection.Rewrite(Star(box)) != new TypeNode.Fqn("kotlin.Any"))
+                throw new InvalidOperationException("A selected foreign TypeDef lost its opaque representation with a Kotlin namesake");
+            try
+            {
+                _ = projection.Rewrite(Star(stack));
+                throw new InvalidOperationException("A selected byref-like TypeDef bypassed the foreign projection restriction");
+            }
+            catch (NotSupportedException e) when (e.Message.Contains("no boxable CLR existential representation", StringComparison.Ordinal)) { }
+            if (kotlin != null && (projection.Rewrite(Star(kotlin)) is not TypeNode.Fqn projected
+                || projected.KotlinAssembly != kotlin.KotlinAssembly))
+                throw new InvalidOperationException("A selected Kotlin TypeDef acquired a foreign namesake's projection");
+            if (kotlin != null)
+            {
+                TypeNode[] args = [ReferenceMetadataIndex.ClrDefinitionType(typeof(string))];
+                var source = kotlin with { Args = args };
+                var native = box with { Args = args };
+                var definitions = root.Types.OrEmpty().ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
+                var coreObject = ReferenceMetadataIndex.ClrDefinitionType(typeof(object));
+                if (!IsClrAssignable(source, coreObject, definitions, refs))
+                    throw new InvalidOperationException("The selected Kotlin class did not widen to its CLR root");
+                if (IsClrAssignable(source, native, definitions, refs))
+                    throw new InvalidOperationException("An unrelated same-named CLR TypeDef was assignable");
+                if (IsClrAssignable(native, objectNamesake, definitions, refs))
+                    throw new InvalidOperationException("A selected namesake acquired CLR root assignability");
+            }
+        }
+        var disposable = ReferenceMetadataIndex.ClrDefinitionType(typeof(IDisposable));
+        var unrestricted = ReferenceMetadataIndex.ClrDefinitionType(typeof(object));
+        BirClassDefinition Constrained(string name, TypeNode bound) => new() {
+            Name = name, Kind = "class", TypeParams = new BirTypeParameter[] {
+                new() { Name = "T", Constraints = new TypeNode[] { bound, disposable } },
+            },
+        };
+        var split = Constrained("SplitClassBound", objectNamesake);
+        var retained = Constrained("RetainedNativeClassBound", objectNamesake);
+        retained.Interfaces = new TypeNode[] {
+            new TypeNode.Fqn("VarianceScope.RootContract`1", [new TypeNode.Tv("type", 0)]) { Assembly = objectNamesake.Assembly },
+        };
+        var coreRoot = Constrained("CoreRootBound", unrestricted);
+        var constraintProjection = SourceSynthesisTestContext(
+            new BirFileDeclaration { FileClass = "ScopedClassBounds", Types = new IBirTypeDeclaration[] { split, retained, coreRoot } },
+            refs).Projection;
+        if (constraintProjection.StorageFrame(split.Name.Value)?.Interfaces.Length != 1)
+            throw new InvalidOperationException("A scoped CLR class constraint was mistaken for the core root");
+        if (constraintProjection.StorageFrame(retained.Name.Value) != null)
+            throw new InvalidOperationException("A scoped native class bound did not keep interface proofs on the primary slot");
+        if (constraintProjection.StorageFrame(coreRoot.Name.Value) != null)
+            throw new InvalidOperationException("The actual core root introduced a class-bound storage facet");
+
+        var ordinary = new TypeNode.Tv("type", 0);
+        var witness = new TypeNode.Tv("type", 1);
+        var classBound = (TypeNode.Fqn)retained.Interfaces.Value.Single();
+        var unbounded = ReferenceMetadataIndex.ClrDefinitionType(typeof(IEnumerable<>)) with { Args = [ordinary] };
+        var storage = new BirClassDefinition { Name = "SplitStorage", Kind = "class",
+            TypeParams = new BirTypeParameter[] { new() { Name = "T" }, new() { Name = "Witness" } },
+            Interfaces = new TypeNode[] { classBound, unbounded } };
+        var plan = new ProjectedStorageOwner(null, null, null, null, null,
+            [new(0, 1, disposable, NativeArgument: true)], null, null, []);
+        ProjectNativeInterfaceStorage(storage, plan, refs, new HashSet<string>(), false, _ => null);
+        var material = new TypeNode.Tv("method", 1);
+        var interfaceRetainsBound = storage.Interfaces.Value[0] == classBound
+            && storage.Interfaces.Value[1] == unbounded with { Args = [witness] };
+        var methodRetainsBound = ProjectedMethodPlan.NativeUses(classBound, refs, (_, _, _, _) => material) == classBound
+            && ProjectedMethodPlan.NativeUses(unbounded, refs, (_, _, _, _) => material) == unbounded with { Args = [material] };
+        if (!interfaceRetainsBound || !methodRetainsBound)
+            throw new InvalidOperationException($"Selected nominal class bound was discarded (interface={interfaceRetainsBound}, method={methodRetainsBound})");
+    }
+
+    internal static void ScopedCarrierNormalizationSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn left,
+        TypeNode.Fqn right, TypeNode.Fqn stdlib)
+    {
+        if (!refs.TryReferenceExistentialCarrier(left, out var leftPhysical)
+            || !refs.TryReferenceExistentialCarrier(right, out var rightPhysical)
+            || leftPhysical.Name != rightPhysical.Name || leftPhysical.Assembly != left.KotlinAssembly
+            || rightPhysical.Assembly != right.KotlinAssembly || refs.IsReferenceExistentialCarrierOf(left, rightPhysical)
+            || refs.IsReferenceExistentialCarrierOf(left, new TypeNode.Fqn(leftPhysical.Name)))
+            throw new InvalidOperationException("The selected carrier relation collapsed two TypeDefs with the same spelling");
+
+        BirCast Cast(TypeNode.Fqn operand, string name) => new() {
+            Type = left, Sty = left, E = OptionalField<IBirExpression>.Of(new BirLocal { Name = name, Sty = operand }),
+        };
+        var matching = Cast(leftPhysical, "left");
+        var namesake = Cast(rightPhysical, "right");
+        var method = new BirFunctionDeclaration {
+            Name = "check", Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = matching }, new BirExpressionStatement { Expr = namesake } },
+        };
+        var root = new BirFileDeclaration { FileClass = "CarrierUse", Methods = new[] { method } };
+        var context = SourceSynthesisTestContext(root, refs);
+        var types = CarrierTypeContext.ForSource(context.Demand.Preparation, refs);
+        if (ProjectConstructedArguments(left, left, types) is not { Count: 1 }
+            || ProjectConstructedArguments(left, right, types) != null)
+            throw new InvalidOperationException("Constructed argument projection crossed a same-named declaration boundary");
+        NormalizeInnerFactoryLocalsSource(method, new SourceRewriteState(context, (_, _) => null));
+        if (matching.Type.Value != leftPhysical || namesake.Type.Value != left)
+            throw new InvalidOperationException("Carrier cast normalization lost the selected assembly or used the operand's namesake");
+
+        var constrainedView = left with { Args = [new TypeNode.Star()] };
+        var constrainedReceiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Tv("method", 0) };
+        var constrained = new BirCallInstance { OwnerType = left, Recv = constrainedReceiver };
+        BindProjectedConstraintMemberSource(constrained, null, [new BirTypeParameter {
+            Constraints = new TypeNode[] { right with { Args = constrainedView.Args }, constrainedView },
+        }], new SourceRewriteState(context, (_, _) => null));
+        if (constrained.OwnerType.Value != constrainedView)
+            throw new InvalidOperationException("Projected constraint dispatch discarded the selected declaration scope");
+
+        var vocabulary = new TypeNode.Fqn("CarrierScope.Box", [new TypeNode.Fqn("kotlin.Any")]);
+        var child = new TypeNode.Fqn("Child");
+        var declarations = new Dictionary<string, IBirTypeDeclaration> {
+            [child.Name] = new BirClassDefinition { Name = child.Name, Kind = "class", Base = stdlib },
+        };
+        var withStdlib = CarrierTypeContext.ForSource(declarations, refs);
+        if (ProjectConstructedArguments(child, vocabulary, withStdlib) is not [TypeNode.Fqn { Name: "kotlin.String" }]
+            || ProjectConstructedArguments(left, vocabulary, withStdlib) != null)
+            throw new InvalidOperationException("Scope-free stdlib vocabulary did not select the stdlib TypeDef exclusively");
+        declarations[vocabulary.Name] = new BirClassDefinition { Name = vocabulary.Name, Kind = "class" };
+        if (ProjectConstructedArguments(child, vocabulary, withStdlib) != null)
+            throw new InvalidOperationException("A local type with the same spelling was mistaken for the stdlib TypeDef");
+    }
+
     internal static void NormalizationSourceSelfTest()
     {
         static void Require(bool value, string message)

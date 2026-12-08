@@ -189,7 +189,7 @@ static partial class FBoundStarProjectionErasure
             if (field == "delegationSig" && node is BirConstructor constructor)
             {
                 var nativeBase = !constructor.ThisArgs.HasValue && constructor.BaseArgs.HasValue
-                    && scope.BaseType != null && IsNativeArrayOwner(scope.BaseType, state.References, state.LocalClrAliases);
+                    && scope.BaseType != null && state.Projection.UsesNativeOwner(scope.BaseType, state.LocalClrAliases);
                 return state.Projection.Rewrite(type, bound,
                     preserveConstructedHead: !sharedOuter && constructor.DelegationOuterSlot.HasValue && constructor.DelegationOuterSlot.Value == index
                         || nativeBase && IsExactNativeArrayWitness(type, state.Projection),
@@ -252,8 +252,10 @@ static partial class FBoundStarProjectionErasure
                 type => type is TypeNode.Fqn { Args: { Length: > 0 } } application
                     && state.Projection.TryExistentialCarrier(application, out var carrier)
                     ? carrier : state.Projection.Rewrite(type),
-                type => type is TypeNode.Fqn named && (state.Definition(named.Name) is { } definition
-                    ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
+                type => type is TypeNode.Fqn named && (named.DeclarationAssembly != null
+                    ? state.References.PhysicalTypeForProof(named)?.IsInterface == true
+                    : state.Definition(named.Name) is { } definition
+                        ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
                 state.Projection.RequiresOpaqueVariantAlias, names, state.ComponentPredicate);
         node = TypedGenericArrayStorageLowering.LowerOperation(node, state.References, names);
         if (node is BirNewArray or BirNewArrayInit or BirNewArraySized or BirSpreadConcat &&
@@ -367,10 +369,10 @@ static partial class FBoundStarProjectionErasure
                 // the invariant CLR container inside that element.
                 if (core is TypeNode.Array array) return Uses(array.Elem, direction, nested, sourceFrame);
                 if (core is not TypeNode.Fqn { Args.Length: > 0 } head) return false;
-                var native = IsNativeArrayOwner(head, state.References, state.LocalClrAliases);
+                var native = state.Projection.UsesNativeOwner(head, state.LocalClrAliases);
                 for (int i = 0; i < head.Args.Length; i++)
                 {
-                    var sign = native ? state.References.PhysicalOwnerTypeParameterVariance(head.Name, head.Args.Length, i) switch {
+                    var sign = native ? state.References.PhysicalOwnerTypeParameterVariance(head, head.Args.Length, i) switch {
                         "out" => direction, "in" => -direction, _ => 0
                     } : nested ? 0 : direction;
                     if (Uses(head.Args[i], sign, nested || native, sourceFrame)) return true;
@@ -492,10 +494,7 @@ static partial class FBoundStarProjectionErasure
         };
         if (target.Args is not { } arguments || arguments.Any(ContainsExplicitExistential)
             || StripSourceNullability(source) is not TypeNode.Fqn application) return false;
-        var values = application.Args ?? Array.Empty<TypeNode>();
-        if (SameDeclarationOwner(application.Name, target.Name))
-            return values.Length == arguments.Length && values.Select(SupertypeGraph.TypeKey).SequenceEqual(arguments.Select(SupertypeGraph.TypeKey));
-        var projected = state.ProjectArguments(application, target.Name);
+        var projected = state.ProjectArguments(application, target);
         return projected != null && projected.Count == arguments.Length
             && projected.Select(SupertypeGraph.TypeKey).SequenceEqual(arguments.Select(SupertypeGraph.TypeKey));
     }

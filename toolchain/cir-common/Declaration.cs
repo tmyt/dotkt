@@ -66,13 +66,15 @@ public sealed partial record CirMethodImpl
 {
     public bool Equals(CirMethodImpl? other) => other != null && Owner.Equals(other.Owner) && Member == other.Member
         && Arity == other.Arity && Params.SequenceEqual(other.Params) && Ret.Equals(other.Ret)
-        && DeclarationArrays.Equal(TypeParams, other.TypeParams) && MemberRef.Equals(other.MemberRef);
+        && DeclarationArrays.Equal(TypeParams, other.TypeParams) && MemberRef.Equals(other.MemberRef)
+        && LocalMethodDefinitionSlot.Equals(other.LocalMethodDefinitionSlot);
     public override int GetHashCode()
     {
         var hash = new HashCode();
         hash.Add(Owner); hash.Add(Member); hash.Add(Arity);
         foreach (var parameter in Params) hash.Add(parameter);
         hash.Add(Ret); hash.Add(DeclarationArrays.Hash(TypeParams)); hash.Add(MemberRef);
+        hash.Add(LocalMethodDefinitionSlot);
         return hash.ToHashCode();
     }
 }

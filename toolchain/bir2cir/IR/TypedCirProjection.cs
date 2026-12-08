@@ -47,13 +47,14 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
     }
 
     bool AdmitAttribute(BirAttribute attribute) => attribute.AttrExternal.OrDefault()
-        || emitted.Contains((attribute.Attr.OrDefault() as TypeNode.Fqn)?.Name ?? "");
+        || attribute.Attr.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null } owner && emitted.Contains(owner.Name);
 
     AttributeApplication ProjectAttribute(BirAttribute attribute) => RoundtripMetadata.SelectCarrierTransport(new(
         Require(attribute.Attr), Require(attribute.ArgTypes), Require(attribute.Args).Select(ProjectAttributeArgument).ToArray(),
         attribute.AttrExternal.HasValue ? attribute.AttrExternal.Value : null, attribute.AttrAssembly.OrDefault(),
         attribute.MemberRef.HasValue ? ProjectMemberReference(attribute.MemberRef.Value) : null,
-        attribute.NamedArgs.HasValue ? ProjectNamedAttributeArguments(attribute) : null), release);
+        attribute.NamedArgs.HasValue ? ProjectNamedAttributeArguments(attribute) : null,
+        attribute.LocalCtorIndex.HasValue ? attribute.LocalCtorIndex.Value : null), release);
 
     static NamedAttributeArgument[] ProjectNamedAttributeArguments(BirAttribute attribute)
     {

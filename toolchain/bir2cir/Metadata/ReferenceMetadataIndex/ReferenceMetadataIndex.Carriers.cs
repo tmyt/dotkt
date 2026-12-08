@@ -1,4 +1,5 @@
 using DotKt.Bir;
+using DotKt.Toolchain;
 using System.Reflection;
 using static ReferenceMetadataReader;
 
@@ -8,13 +9,40 @@ sealed partial class ReferenceMetadataIndex
 
     internal TypeNode.Fqn SelectedStdlibKotlinType(string sourceName, TypeNode[] arguments)
     {
-        var scope = CompileStdlibName;
-        var reference = _assemblies.SingleOrDefault(assembly => assembly.Name == scope);
-        if (reference == null || !reference.DotKt.ExactPhysicalTypeByDottedName.TryGetValue(
-                OwnerIdentity(sourceName, arguments.Length), out var definition) || definition == null)
-            throw new InvalidOperationException($"The selected stdlib does not uniquely declare '{sourceName}'/{arguments.Length}");
-        return new(definition, arguments) { KotlinAssembly = reference.Name };
+        return FindSelectedStdlibKotlinType(new(sourceName, arguments))
+            ?? throw new InvalidOperationException($"The selected stdlib does not uniquely declare '{sourceName}'/{arguments.Length}");
     }
+
+    TypeNode.Fqn FindSelectedStdlibKotlinType(TypeNode.Fqn type)
+    {
+        var scope = CompileStdlibName;
+        if (scope == null || !_assembliesByName.TryGetValue(scope, out var reference)
+            || !reference.DotKt.ExactPhysicalTypeByDottedName.TryGetValue(
+                OwnerIdentity(type.Name, type.Args?.Length ?? 0), out var definition) || definition == null)
+            return null;
+        return type with { Name = definition, KotlinAssembly = reference.Name };
+    }
+
+    // Kotlin's built-in surface can be scope-free in BIR. A reflected edge
+    // has a scope; bridge the two only through the selected stdlib TypeDef.
+    internal bool IsSelectedStdlibVocabulary(TypeNode.Fqn vocabulary, TypeNode.Fqn scoped) =>
+        vocabulary.DeclarationAssembly == null && scoped.DeclarationAssembly is { } scope
+        && string.Equals(ManagedReferenceCatalog.PhysicalAssemblyName(scope),
+            ManagedReferenceCatalog.PhysicalAssemblyName(CompileStdlibName), StringComparison.OrdinalIgnoreCase)
+        && !IsLocalEmittedType(vocabulary.Name)
+        && FindSelectedStdlibKotlinType(vocabulary) is { } selected
+        && SameNominalTypeDefinition(selected, scoped);
+
+    internal TypeNode.Fqn TrySelectStdlibType(TypeNode.Fqn type) =>
+        type.ProducerRelative != true &&
+        FindSelectedStdlibKotlinType(type with { Assembly = null, KotlinAssembly = null }) is { } selected
+        && (type.DeclarationAssembly == null ? !IsLocalEmittedType(type.Name) : SameNominalTypeDefinition(selected, type))
+            ? selected : null;
+
+    internal SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) =>
+        id != null && _declarationById.TryGetValue(id, out var binding) && binding.DeclaringReference is { } source
+        && string.Equals(source.AssemblyName, CompileStdlibName, StringComparison.OrdinalIgnoreCase)
+            ? new(source.MetadataName, binding.DeclarationSourceName, binding.ParamCount, binding.IsStatic) : null;
 
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.

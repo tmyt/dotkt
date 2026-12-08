@@ -20,7 +20,7 @@ static partial class FBoundStarProjectionErasure
         foreach (var row in rows)
         {
             var source = row.Declaration;
-            var slot = (BirFunctionDeclaration)row.EmittedSlot.DeepClone();
+            var slot = RuntimeMethodDefinitions.CloneForNewDefinitions(row.EmittedSlot);
             var id = source.DeclarationId.Value;
             slot.DeclarationId = ConstructionSlotId(id);
             methods.Add(slot);
@@ -28,6 +28,7 @@ static partial class FBoundStarProjectionErasure
             var bridge = row.InterfaceForwarder;
             var selected = (BirMethodImpl)bridge.ClrInterfaceImpls.Value.Single().DeepClone();
             selected.Owner = open;
+            selected.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
             context.Declarations.ConstructedDispatch.Add(id, (name, selected.Member.Value, source.Params.OrEmpty().Select(p => p.Type.Value).ToArray()));
             bridge.ClrInterfaceImpls = bridge.ClrInterfaceImpls.Value.Append(selected).ToArray();
             DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, slot);
@@ -39,6 +40,8 @@ static partial class FBoundStarProjectionErasure
             RoundtripTypeFacts = new TypeMetadata(Flags: KotlinTypeFlags.ConstructedDispatch),
             Interfaces = Array.Empty<TypeNode>(), Ctors = Array.Empty<BirConstructor>(), Fields = Array.Empty<BirFieldDeclaration>(),
             Properties = Array.Empty<BirPropertyDeclaration>() };
+        if (RoundtripMetadata.PublishesDefinitionIdentity(definition))
+            RoundtripMetadata.PublishTypeDefinitionIdentity(view, owner.Name, "stdlib-constructed-dispatch");
         context.AttachType(context.Root(owner), view);
         definition.Interfaces = definition.Interfaces.OrEmpty().Append(open).ToArray();
     }
@@ -52,24 +55,36 @@ static partial class FBoundStarProjectionErasure
             call._exactExistentialBridgeOwnerCall.OrDefault() || !call.Recv.HasValue || !call.DeclarationId.HasValue ||
             call.OwnerType.OrDefault() is not TypeNode.Fqn { Args.Length: > 0 } owner ||
             owner.Args.Any(ContainsExistentialProjection) ||
-            !(state.Definition(owner.Name)?.Kind.OrDefault() == "interface" || state.References.IsInterfaceType(owner)) ||
-            !state.Projection.TryExistentialCarrier(owner.Name, out var carrier)) return null;
+            !(owner.DeclarationAssembly == null && state.Definition(owner.Name)?.Kind.OrDefault() == "interface"
+                || state.References.IsInterfaceType(owner)) ||
+            !state.Projection.TryExistentialCarrier(owner, out var carrier)) return null;
         var id = call.DeclarationId.Value;
-        if (!state.Declarations.ConstructedDispatch.TryGetValue(id, out var selectedSlot))
+        TypeNode.Fqn target;
+        string member;
+        TypeNode[] parameters;
+        if (owner.DeclarationAssembly == null && state.Declarations.ConstructedDispatch.TryGetValue(id, out var local))
         {
-            if (!state.References.TryDeclarationSignatureSlot(ConstructionSlotId(id), out var imported)) return null;
-            selectedSlot = (imported.Owner, imported.Name, imported.Parameters);
+            target = new TypeNode.Fqn(local.Owner, owner.Args);
+            (member, parameters) = (local.Member, local.Parameters);
         }
-        var target = new TypeNode.Fqn(selectedSlot.Owner, owner.Args);
+        else
+        {
+            var slotId = ConstructionSlotId(id);
+            if (!state.References.TryDeclarationSignatureSlot(slotId, out var imported)
+                || state.References.SelectedReferenceMemberOwner(slotId) is not { KotlinAssembly: { } scope } selected) return null;
+            target = new TypeNode.Fqn(selected.Name, owner.Args) { Assembly = state.References.LinkAssemblyName(scope) };
+            (member, parameters) = (imported.Name, imported.Parameters);
+        }
         var result = call.Sty.OrDefault() ?? call.Ret.OrDefault();
         var args = call.Args.OrEmpty();
-        var formals = call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault() ?? call.ResolvedMemberParams.OrDefault() ?? selectedSlot.Parameters;
+        var formals = call.Sig.OrDefault() ?? call.ShapeTypes.OrDefault() ?? call.ResolvedMemberParams.OrDefault() ?? parameters;
         if (formals.Length != args.Length) throw new InvalidOperationException("Constructed dispatch has no matching invocation parameter frame");
         var types = formals.Select(p => SignatureValueTypes.Of(SubstituteDeclarationTypeArguments(p, owner.Args, call.TypeArgs.OrEmpty()))).ToArray();
         if (result == null) return null;
         var receiver = call.Recv.Value;
         return (fallback, names) => {
-            if (names == null || call.OwnerType.OrDefault() is not TypeNode.Fqn erased || erased.Name != carrier) return fallback;
+            if (names == null || call.OwnerType.OrDefault() is not TypeNode.Fqn erased
+                || !state.References.SameCarrierDefinition(carrier, erased)) return fallback;
             var statements = new List<IBirStatement>();
             BirLocal Save(IBirExpression input, TypeNode type)
             {
@@ -88,7 +103,7 @@ static partial class FBoundStarProjectionErasure
             call.Recv = recv;
             call.Args = locals.Cast<IBirExpression>().ToArray();
             exact.OwnerType = target;
-            exact.Method = selectedSlot.Member;
+            exact.Method = member;
             exact.DeclarationId = ConstructionSlotId(id);
             exact.Recv = new BirCast { Type = target, E = recv with { }, Sty = target, _exactBridgeCast = true, _physicalDeclarationSignature = true };
             exact.Args = locals.Select(a => (IBirExpression)(a with { })).ToArray();

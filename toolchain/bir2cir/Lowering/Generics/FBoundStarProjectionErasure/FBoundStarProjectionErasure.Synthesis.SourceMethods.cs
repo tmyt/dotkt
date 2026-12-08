@@ -20,11 +20,17 @@ static partial class FBoundStarProjectionErasure
         if (method.TypeParams.OrEmpty().Length > 0)
             slot.TypeParams = EraseOwnerTypeParamConstraintsSource(method, semanticOwner, context);
         if (replacement == null && method.ExplicitClrName.HasValue) slot.ExplicitClrName = method.ExplicitClrName;
-        if (method.DeclarationId.OrDefault() is string identity)
+        var sourceIdentity = method.DeclarationId.OrDefault();
+        if (sourceIdentity != null)
         {
-            slot.DeclarationId = ExistentialSlotIdentity(identity, semanticOwner);
+            slot.DeclarationId = ExistentialSlotIdentity(sourceIdentity, semanticOwner);
             slot.DeclarationSourceName = method.DeclarationSourceName.HasValue
                 ? method.DeclarationSourceName : SourceSemanticMemberName(method);
+        }
+        else if (RoundtripMetadata.SelectedOverrideIds(method) is { Length: > 0 } selected)
+        {
+            sourceIdentity = DeclarationIdentityBinding.InheritedProjectionId(semanticOwner, selected);
+            RoundtripMetadata.PublishPhysicalMethodDefinition(slot, ExistentialSlotIdentity(sourceIdentity, semanticOwner));
         }
         if (KotlinPropertyAccessors.TryIdentity(method, out var property, out var accessor))
         {
@@ -33,11 +39,11 @@ static partial class FBoundStarProjectionErasure
             slot.PropertyName = property; slot.PropertyAccessor = accessor; slot.PropertyAssociation = association;
             slot.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts { Name = property, Kind = accessor, Association = association };
         }
-        else if (replacement != null || method.DeclarationId.HasValue)
+        else if (replacement != null || sourceIdentity != null)
         {
             slot.ExistentialSourceMember = SourceSemanticMemberName(method);
             RoundtripMetadata.AddSourceMethodIdentity(slot, method.DeclarationSourceName.OrDefault() ?? SourceSemanticMemberName(method)
-                ?? throw new InvalidOperationException("existential interface slot has no source method name"), method.DeclarationId.OrDefault());
+                ?? throw new InvalidOperationException("existential interface slot has no source method name"), sourceIdentity);
         }
         if (method.Mods.HasValue) slot.Mods = (BirModifiers)method.Mods.Value.DeepClone();
         CopyResultFactsSource(method, slot, context);
@@ -45,8 +51,8 @@ static partial class FBoundStarProjectionErasure
     }
 
     static BirFunctionDeclaration BridgeMethodSource(Owner owner, BirFunctionDeclaration method,
-        CarrierRealizationContext context, string bridgeName = null, TypeNode.Fqn callOwner = null,
-        string slotMemberName = null, BirTypeParameter[] slotTypeParams = null, SourceReferenceContract referenceContract = null)
+        BirFunctionDeclaration selectedSlot, CarrierRealizationContext context, string bridgeName = null,
+        TypeNode.Fqn callOwner = null, string slotMemberName = null, SourceReferenceContract referenceContract = null)
     {
         var originalParams = method.Params.OrEmpty();
         var display = owner.Name + "." + (method.Name.OrDefault() ?? "<unnamed>");
@@ -89,15 +95,18 @@ static partial class FBoundStarProjectionErasure
                 : new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } },
             Attrs = Array.Empty<BirAttribute>(), Generated = true, PhysicalSlotBridge = true,
         };
-        if (slotTypeParams is { Length: > 0 }) bridge.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
+        var slotTypeParams = selectedSlot.TypeParams.OrEmpty();
+        if (slotTypeParams.Length > 0) bridge.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         else if (method.TypeParams.OrEmpty().Length > 0) bridge.TypeParams = method.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         var implementation = new BirMethodImpl {
             Owner = BirGraphValue.CopyType(referenceContract?.Owner ?? new TypeNode.Fqn(owner.ErasedName)),
             Member = slotMemberName ?? bridge.Name.OrDefault(), Arity = method.TypeParams.OrEmpty().Length,
             Params = parameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), Ret = BirGraphValue.CopyType(result),
+            LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(selectedSlot),
         };
-        if (slotTypeParams is { Length: > 0 }) implementation.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
+        if (slotTypeParams.Length > 0) implementation.TypeParams = slotTypeParams.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         bridge.ClrInterfaceImpls = new[] { implementation };
+        DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, selectedSlot);
         if (context.Definition(owner).Kind.OrDefault() == "interface") bridge.ClrInterfaceSlotBridge = true;
         if (method.Mods.HasValue) bridge.Mods = (BirModifiers)method.Mods.Value.DeepClone();
         CopyResultFactsSource(method, bridge, context);
@@ -146,11 +155,11 @@ static partial class FBoundStarProjectionErasure
                         erased.Add(ProjectBound(original, classifier));
                     foreach (var consequence in ContainsOwnerTv(bound)
                         ? OwnerConstrainedMethodLowering.IndependentBounds(bound, ownerParameters) : Enumerable.Empty<TypeNode>())
-                        if (!IsObjectish(consequence) && !erased.Contains(consequence)) erased.Add(consequence);
+                        if (!IsReferenceRoot(consequence, context.References) && !erased.Contains(consequence)) erased.Add(consequence);
                     continue;
                 }
                 var result = physical ? bound : EraseOwnerTv(bound, context.Owners, context.References);
-                if (!IsObjectish(result)) erased.Add(ProjectBound(original, result));
+                if (!IsReferenceRoot(result, context.References, physicalTypes: physical)) erased.Add(ProjectBound(original, result));
             }
             foreach (var proof in context.NativeProofs.Bounds(binding, index).Where(proof => !ContainsOwnerTv(proof)))
                 if (!erased.Any(row => context.References.PhysicalConstraintType(row) == context.References.PhysicalConstraintType(proof))) erased.Add(proof);

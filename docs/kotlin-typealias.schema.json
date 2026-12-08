@@ -109,7 +109,8 @@
     "classifier": {
       "x-dotkt-model": {"name": "SourceClassifier"},
       "type": "object", "required": ["packageName", "ownerPath", "name"], "additionalProperties": false,
-      "properties": {"packageName": {"type": "string"}, "ownerPath": {"$ref": "#/$defs/path"}, "name": {"type": "string", "minLength": 1}}
+      "properties": {"packageName": {"type": "string"}, "ownerPath": {"$ref": "#/$defs/path"}, "name": {"type": "string", "minLength": 1},
+        "declaringAssembly": {"type": "string", "minLength": 1, "description": "Assembly of an already bound source classifier; separate from the Kotlin classifier spelling."}}
     },
     "parameter": {
       "x-dotkt-model": {"name": "SourceTypeParameter"},

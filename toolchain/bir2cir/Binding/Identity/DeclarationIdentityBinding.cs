@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // #395 — frontend-selected Kotlin callable identity -> one physical CLR MethodDef.
 //
@@ -55,7 +57,8 @@ static partial class DeclarationIdentityBinding
     // the actual final emission unit as a whole so a generated bridge can neither duplicate another generated bridge
     // nor silently collide with an explicitly named user declaration. This is validation only: no late renaming is
     // allowed because every call/MethodImpl/property association has already been physically bound.
-    internal static void ValidateFinalPhysicalNames(IEnumerable<BirFileDeclaration> roots)
+    internal static void ValidateFinalPhysicalNames(IEnumerable<BirFileDeclaration> roots,
+        ReferenceMetadataIndex refs = null)
     {
         var rootList = roots.ToArray();
         var declarations = new List<(string Owner, string Name, string Sig,
@@ -66,19 +69,18 @@ static partial class DeclarationIdentityBinding
         {
             foreach (var constructor in constructors)
                 declarations.Add((owner, ".ctor", PhysicalSignature(0,
-                    constructor.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()), null), generated, false));
+                    constructor.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()), null, refs), generated, false));
             foreach (var method in methods)
                 if (method.Name.HasValue)
                     declarations.Add((owner, method.Name.Value, PhysicalSignature(method.TypeParams.OrEmpty().Length,
-                        method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()), method.Ret.OrDefault()),
+                        method.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()), method.Ret.OrDefault(), refs),
                         generated, method.Generated.OrDefault()));
             foreach (var property in rows)
                 if (property.Name.HasValue)
                 {
-                    var indexes = property.GetSig.HasValue ? property.GetSig.Value
-                        : property.SetSig.HasValue ? property.SetSig.Value.Take(Math.Max(0, property.SetSig.Value.Length - 1))
-                        : throw new InvalidOperationException("bir2cir: final PropertyDef has no accessor signature");
-                    properties.Add((owner, property.Name.Value, PhysicalPropertySignature(property.Type.OrDefault(), indexes)));
+                    var indexes = property.IndexParameters.OrDefault()
+                        ?? throw new InvalidOperationException("bir2cir: final PropertyDef has no index signature");
+                    properties.Add((owner, property.Name.Value, PhysicalPropertySignature(property.Type.OrDefault(), indexes, refs)));
                 }
         }
         foreach (var root in rootList)
@@ -180,7 +182,7 @@ static partial class DeclarationIdentityBinding
         var integer = new TypeNode.Fqn("System.Int32");
         var method = new BirFunctionDeclaration { Name = "probe", Ret = integer,
             Params = new[] { new BirParameter { Name = "value", Type = integer } } };
-        var property = new BirPropertyDeclaration { Name = "Item", Type = integer, GetSig = new TypeNode[] { integer } };
+        var property = new BirPropertyDeclaration { Name = "Item", Type = integer, IndexParameters = new TypeNode[] { integer } };
         string Failure(Action action)
         {
             try { action(); return null; }
@@ -206,77 +208,105 @@ static partial class DeclarationIdentityBinding
             TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "S" } } };
         var second = first with { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 1) } } };
         Check(new[] { new BirFileDeclaration { FileClass = "Facade", Methods = new[] { first, second } } });
+        TypeNode Payload(string name) => new TypeNode.Fqn(name) { Assembly = "Scoped" };
+        if (PhysicalSignature(0, [Payload("N.Payload"), integer], null)
+            == PhysicalSignature(0, [Payload("N.Payload;System.Int32")], null))
+            throw new InvalidOperationException("A metadata identifier absorbed the physical parameter separator");
         Console.WriteLine("[typed final declarations] self-test OK (facades, generated owners, exact generics, properties)");
     }
 
 
-    internal static string PhysicalSignature(int arity, IEnumerable<TypeNode> parameters, TypeNode result) =>
+    internal static string PhysicalSignature(int arity, IEnumerable<TypeNode> parameters, TypeNode result,
+        ReferenceMetadataIndex refs = null) =>
         arity + "|" + string.Join(";", parameters.Select(type => PhysicalTypeSignature(type
-            ?? throw new InvalidOperationException("bir2cir: declaration identity has an untyped physical parameter"))))
-        + " -> " + (result == null ? "System.Void" : PhysicalTypeSignature(result));
+            ?? throw new InvalidOperationException("bir2cir: declaration identity has an untyped physical parameter"), refs)))
+        + " -> " + (result == null ? "System.Void" : PhysicalTypeSignature(result, refs));
 
-    static string PhysicalPropertySignature(TypeNode type, IEnumerable<TypeNode> indexes) =>
-        PhysicalPropertyTypeSignature(type ?? throw new InvalidOperationException("bir2cir: final PropertyDef has no physical type"))
+    static string PhysicalPropertySignature(TypeNode type, IEnumerable<TypeNode> indexes, ReferenceMetadataIndex refs) =>
+        PhysicalPropertyTypeSignature(type ?? throw new InvalidOperationException("bir2cir: final PropertyDef has no physical type"), refs)
         + "|" + string.Join(";", indexes.Select(parameter =>
             PhysicalPropertyTypeSignature(parameter
                 ?? throw new InvalidOperationException(
-                    "bir2cir: final PropertyDef has an untyped physical index parameter"))));
+                    "bir2cir: final PropertyDef has an untyped physical index parameter"), refs)));
 
     // A declaration is allocated only after BirTypeLowering, so this key describes the actual CLI parameter types,
     // not their remaining JSON spellings. In particular, suspend-function values erase to the shorthand `object`
     // while an Any parameter normally arrives as `System.Object`; raw JSON comparison would miss that collision and
     // leave two MethodDefs with one CLR signature. Keep this nominal projection aligned with ilemit's MapType rules.
-    internal static string PhysicalTypeSignature(TypeNode type) => type switch
+    internal static string PhysicalTypeSignature(TypeNode type) => PhysicalTypeSignature(type, null);
+
+    internal static string PhysicalTypeSignature(TypeNode type, ReferenceMetadataIndex refs) => type switch
     {
-        TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + PhysicalTypeSignature(m.M) + ":" + PhysicalTypeSignature(m.Of),
-        TypeNode.Fqn { Name: "System.Nullable" or "System.Nullable`1", Args: [var value] } =>
-            "System.Nullable[" + PhysicalTypeSignature(value) + "]",
-        TypeNode.Fqn { Args: null } f => PhysicalTypeName(f.Name),
-        TypeNode.Fqn f => PhysicalTypeName(f.Name) + "[" +
-            string.Join(",", f.Args!.Select(PhysicalTypeSignature)) + "]",
+        TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + PhysicalTypeSignature(m.M, refs) + ":" + PhysicalTypeSignature(m.Of, refs),
+        TypeNode.Fqn f => PhysicalNominalSignature(f, refs),
         // Generic-parameter scope and index are part of an open CLR MethodDef signature (`!0` and `!1`, or `!0` and
         // `!!0`, are distinct). Constructing an owner with equal arguments does not merge its MethodDef rows.
         TypeNode.Tv tv => "gp:" + tv.Scope + ":" + tv.I,
-        TypeNode.Fn fn => PhysicalDelegateSignature(fn),
-        TypeNode.Nullable n => "System.Nullable[" + PhysicalTypeSignature(n.Of) + "]",
-        TypeNode.Oblivious o => PhysicalTypeSignature(o.Of),
-        TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + PhysicalTypeSignature(a.Elem),
-        TypeNode.ByRef b => "byref:" + PhysicalTypeSignature(b.Of),
-        TypeNode.Ptr pointer => "ptr:" + PhysicalTypeSignature(pointer.Of),
+        TypeNode.Fn fn => PhysicalDelegateSignature(fn, refs),
+        TypeNode.Nullable n => "System.Nullable[" + PhysicalTypeSignature(n.Of, refs) + "]",
+        TypeNode.Oblivious o => PhysicalTypeSignature(o.Of, refs),
+        TypeNode.Array a => "array:" + a.Rank + ":" + a.SzArray + ":" + PhysicalTypeSignature(a.Elem, refs),
+        TypeNode.ByRef b => "byref:" + PhysicalTypeSignature(b.Of, refs),
+        TypeNode.Ptr pointer => "ptr:" + PhysicalTypeSignature(pointer.Of, refs),
         TypeNode.FnPtr pointer => "fnPtr:" + pointer.CallingConvention + ":" + pointer.GenericArity
-            + ":" + pointer.RequiredParams + "[" + string.Join(";", pointer.Params.Select(PhysicalTypeSignature))
-            + "]->" + PhysicalTypeSignature(pointer.Ret),
+            + ":" + pointer.RequiredParams + "[" + string.Join(";", pointer.Params.Select(parameter => PhysicalTypeSignature(parameter, refs)))
+            + "]->" + PhysicalTypeSignature(pointer.Ret, refs),
         TypeNode.Star => throw new InvalidOperationException(
             "bir2cir: unresolved star projection reached final CLR MethodDef signature allocation"),
         _ => throw new InvalidOperationException(
             $"bir2cir: unsupported type node '{type.GetType().Name}' reached final CLR MethodDef signature allocation"),
     };
 
+    static string PhysicalNominalSignature(TypeNode.Fqn type, ReferenceMetadataIndex refs)
+    {
+        var scope = type.DeclarationAssembly;
+        var name = scope == null ? PhysicalTypeName(type.Name) : type.Name;
+        if (scope == null && type.Args == null && name != type.Name) return name;
+
+        // A TypeRef can reach a forwarded TypeDef. Normalize the actual
+        // definition, not the referring assembly's name. Genuine primitive
+        // signatures agree with the emitter's canonical stack/CLI tokens.
+        if (refs?.CallerDefinition(type) is { } definition)
+        {
+            if (type.Args == null && refs.IsCoreSignaturePrimitive(definition)) return definition.FullName;
+            var definingAssembly = definition.Assembly.GetName().Name;
+            scope = refs.LinkAssemblyName(definingAssembly);
+            name = ReferenceMetadataIndex.ClrDefinitionType(definition).Name;
+            if (name == "System.Nullable`1" && refs.ResolvesToCoreType(name, definingAssembly))
+                scope = null;
+        }
+        if (scope == null && type.Args is [var value] && name is "System.Nullable" or "System.Nullable`1")
+            return "System.Nullable[" + PhysicalTypeSignature(value, refs) + "]";
+        if (scope == null && type.Args == null && ExactReferenceTypeName.IsPrimitiveName(name)) return name;
+        // Metadata identifiers may themselves contain signature separators.
+        var leaf = JsonSerializer.Serialize(name);
+        var head = scope == null ? leaf : "[" + JsonSerializer.Serialize(scope.ToUpperInvariant()) + "]" + leaf;
+        return type.Args == null ? head : head + "[" +
+            string.Join(",", type.Args.Select(argument => PhysicalTypeSignature(argument, refs))) + "]";
+    }
+
     // A PropertyDef signature retains the declaring type-parameter scope and index (`!0` vs `!1`). Unlike a
     // call-side MethodDef key, it must not collapse those slots merely because a closed owner could substitute the
     // same concrete type for both. The associated accessor MethodDefs already have independently allocated names,
     // and MethodSemantics binds the Property row to that exact declaration.
-    internal static string PhysicalPropertyTypeSignature(TypeNode type) => PhysicalTypeSignature(type);
+    internal static string PhysicalPropertyTypeSignature(TypeNode type, ReferenceMetadataIndex refs = null) =>
+        PhysicalTypeSignature(type, refs);
 
-    static string PhysicalDelegateSignature(TypeNode.Fn fn)
+    static string PhysicalDelegateSignature(TypeNode.Fn fn, ReferenceMetadataIndex refs)
     {
-        var args = fn.DelegateParams.Select(PhysicalTypeSignature).ToList();
-        var returnsVoid = PhysicalTypeSignature(fn.Ret) == "System.Void";
+        var args = fn.DelegateParams.ToList();
+        var returnsVoid = PhysicalTypeSignature(fn.Ret, refs) == "System.Void";
         var family = fn.Clr ?? throw new InvalidOperationException(
             "bir2cir: declaration identity physical signature contains an unresolved function type");
-        if (!returnsVoid) args.Add(PhysicalTypeSignature(fn.Ret));
-        return family switch
+        if (!returnsVoid) args.Add(fn.Ret);
+        var type = family switch
         {
-            "System.Action" when returnsVoid && args.Count == 0 => "System.Action",
-            "System.Action" when returnsVoid => "System.Action[" + string.Join(",", args) + "]",
-            "System.Func" when !returnsVoid => "System.Func[" + string.Join(",", args) + "]",
-            "DotKt.Runtime.CompilerServices.KAction" when returnsVoid =>
-                "DotKt.Runtime.CompilerServices.KAction[" + string.Join(",", args) + "]",
-            "DotKt.Runtime.CompilerServices.KFunc" when !returnsVoid =>
-                "DotKt.Runtime.CompilerServices.KFunc[" + string.Join(",", args) + "]",
+            "System.Action" or "DotKt.Runtime.CompilerServices.KAction" when returnsVoid => family,
+            "System.Func" or "DotKt.Runtime.CompilerServices.KFunc" when !returnsVoid => family,
             _ => throw new InvalidOperationException(
                 $"bir2cir: declaration identity physical signature has invalid delegate family '{family}'"),
         };
+        return PhysicalNominalSignature(new TypeNode.Fqn(type, args.Count == 0 && type == "System.Action" ? null : args.ToArray()), refs);
     }
 
     static string PhysicalTypeName(string name) => name switch

@@ -57,28 +57,8 @@ static partial class ClrMemberResolution
     const string DelegateSlotKey = "dotktDelegateSlot";
 
     static TypeNode CloseDelegateArgumentSlot(TypeNode parameter, TypeNode[] ownerArgs, TypeNode[] methodArgs)
-        => PhysicalValueCoercion.Close(parameter, ownerArgs, methodArgs);
-
-    static TypeNode SubstituteMethodTypeArgs(TypeNode type, TypeNode[] args) => type switch
-    {
-        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Length => args[tv.I],
-        TypeNode.Fqn { Args: { } nested } f => f with {
-            Args = nested.Select(a => SubstituteMethodTypeArgs(a, args)).ToArray(),
-        },
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstituteMethodTypeArgs(n.Of, args)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteMethodTypeArgs(o.Of, args)),
-        TypeNode.Array a => new TypeNode.Array(SubstituteMethodTypeArgs(a.Elem, args), a.Rank, a.SzArray),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstituteMethodTypeArgs(b.Of, args)),
-        TypeNode.Ptr p => new TypeNode.Ptr(SubstituteMethodTypeArgs(p.Of, args)),
-        TypeNode.Mod m => new TypeNode.Mod(m.Req, SubstituteMethodTypeArgs(m.M, args),
-            SubstituteMethodTypeArgs(m.Of, args)),
-        TypeNode.Fn fn => new TypeNode.Fn(fn.Suspend,
-            SubstituteMethodTypeArgs(fn.Ret, args),
-            fn.Params.Select(p => SubstituteMethodTypeArgs(p, args)).ToArray(),
-            fn.Recv == null ? null : SubstituteMethodTypeArgs(fn.Recv, args), fn.Clr,
-            fn.Ctx?.Select(c => SubstituteMethodTypeArgs(c, args)).ToArray()),
-        _ => type,
-    };
+        => TypedExecutableFrames.SubstituteType(parameter, methodArgs ?? [], methodArgs?.Length ?? 0,
+            ownerArgs, typeScope: true);
 
     // The physical delegate a declaration slot IS, or null when the slot is not a delegate.
     //
@@ -97,8 +77,9 @@ static partial class ClrMemberResolution
         var shape = slotType;
         while (shape is TypeNode.Nullable nullable) shape = nullable.Of;
         while (shape is TypeNode.Oblivious oblivious) shape = oblivious.Of;
-        var physical = BirTypeLowering.LowerPhysicalType(shape, refs.Aliases, refs.IsValueType,
-            refs.PhysicalTypeNames, typeArg: false, localTypes, nullableFrames: refs.NullableTypeFrames, refBuild: metadataBuild);
+        var physical = BirTypeLowering.LowerPhysicalType(shape,
+            new BirTypeLowering.PhysicalTypeContext(refs, refBuild: metadataBuild, localTypes: localTypes),
+            typeArg: false);
         if (physical is TypeNode.Fn fn) physical = BirTypeLowering.DelegateFqnOf(fn);
         if (physical is not TypeNode.Fqn named) return null;
         var open = ResolveOwnerType(named, refs);

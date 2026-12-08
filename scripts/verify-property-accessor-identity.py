@@ -24,8 +24,9 @@ SEMANTIC_KEYS = {
     "inheritedDefaultAccessors",
     "inheritedDefaultMethods",
     "inheritedClassMethods",
+    "indexParameters",
 }
-PHYSICAL_PROPERTY_DESCRIPTOR_KEYS = {"getSig", "setSig", "getMethodArity", "setMethodArity"}
+PHYSICAL_PROPERTY_DESCRIPTOR_KEYS = {"indexParameters", "getSlot", "setSlot"}
 
 
 def walk(value: Any, path: str = "$") -> Iterable[tuple[str, dict[str, Any]]]:
@@ -81,8 +82,6 @@ def validate_bir(file: Path, root: Any) -> list[str]:
                 or len(roles) != len(set(roles))
             ):
                 errors.append(f"{file}:{path}: kotlinAccessors must be a non-empty unique get/set list")
-            if "get" in node or "set" in node:
-                errors.append(f"{file}:{path}: kotc must not author physical Property accessor links")
             if not isinstance(node.get("propertyAssociation"), str) or not node["propertyAssociation"]:
                 errors.append(f"{file}:{path}: Property record has no propertyAssociation")
 
@@ -126,61 +125,37 @@ def validate_cir(file: Path, root: Any) -> list[str]:
         # legitimate call-origin fact in CIR; only an unresolved Kotlin Property getter/setter crosses this boundary.
         if node.get("prop") in ROLES:
             errors.append(f"{file}:{path}: unresolved Kotlin property call reached CIR")
-        for role in ROLES:
-            physical_name = node.get(role)
-            signature_key = f"{role}Sig"
-            arity_key = f"{role}MethodArity"
-            if isinstance(physical_name, str):
-                if not isinstance(node.get(signature_key), list):
-                    errors.append(
-                        f"{file}:{path}: physical {role} accessor has no exact {signature_key}"
-                    )
-                arity = node.get(arity_key)
-                if not isinstance(arity, int) or isinstance(arity, bool) or arity < 0:
-                    errors.append(
-                        f"{file}:{path}: physical {role} accessor has no valid {arity_key}"
-                    )
-            elif node.get(signature_key) is not None or node.get(arity_key) is not None:
-                errors.append(
-                    f"{file}:{path}: {signature_key}/{arity_key} exist without a physical {role} accessor"
-                )
-        # A member property's CLR signature excludes the implicit `this`: an empty getter signature (or a setter
-        # containing only its value) therefore owns receiverless storage on this TypeDef. BackingFieldRename must have
-        # moved that storage to its compiler-generated name before CIR is persisted. Indexed extension properties have
-        # an explicit receiver in getSig/setSig and may legally coexist with a same-source-name field.
-        if isinstance(node.get("fields"), list) and isinstance(node.get("properties"), list):
-            fields_by_name = {
-                field.get("name"): field
-                for field in node.get("fields", [])
-                if isinstance(field, dict) and isinstance(field.get("name"), str)
-            }
-            methods = [method for method in node.get("methods", []) if isinstance(method, dict)]
-            for index, prop in enumerate(node.get("properties", [])):
-                if not isinstance(prop, dict) or prop.get("name") not in fields_by_name:
+        properties = node.get("properties")
+        if not isinstance(properties, list):
+            continue
+        methods_by_slot: dict[int, list[dict[str, Any]]] = {}
+        for method in node.get("methods", []):
+            if isinstance(method, dict) and type(slot := method.get("localMethodDefinitionSlot")) is int:
+                methods_by_slot.setdefault(slot, []).append(method)
+        fields_by_name = {
+            field.get("name"): field for field in node.get("fields", []) if isinstance(field, dict)
+        }
+        for index, prop in enumerate(properties):
+            if not isinstance(prop, dict):
+                continue
+            where = f"{file}:{path}.properties[{index}]"
+            accessors = [role for role in ("get", "set") if f"{role}Slot" in prop]
+            if not accessors:
+                errors.append(f"{where}: CLR Property has no selected MethodDef")
+            for role in accessors:
+                slot = prop[f"{role}Slot"]
+                selected = methods_by_slot.get(slot, []) if type(slot) is int and slot >= 0 else []
+                if len(selected) != 1:
+                    errors.append(f"{where}: {role}Slot does not name exactly one owning MethodDef")
                     continue
-                getter = prop.get("getSig")
-                setter = prop.get("setSig")
-                if not (getter == [] or isinstance(setter, list) and len(setter) == 1):
-                    continue
-                role = "get" if getter == [] else "set"
-                signature = getter if role == "get" else setter
-                physical_name = prop.get(role)
-                arity = prop.get(f"{role}MethodArity")
-                accessors = [
-                    method
-                    for method in methods
-                    if method.get("name") == physical_name
-                    and len(method.get("params", [])) == len(signature)
-                    and len(method.get("typeParams", [])) == arity
-                ]
-                field = fields_by_name[prop["name"]]
-                # A reserved static singleton field may legally share its name with an unrelated instance property.
-                # The collision BackingFieldRename owns is storage in the same static/instance domain as the accessor.
-                if len(accessors) == 1 and bool(accessors[0].get("static")) == bool(field.get("static")):
-                    errors.append(
-                        f"{file}:{path}.properties[{index}]: receiverless CLR Property and field share "
-                        f"metadata name {prop['name']!r}"
-                    )
+                accessor, = selected
+                field = fields_by_name.get(prop.get("name"))
+                # Indexers have explicit index parameters, including an extension receiver.
+                if field is not None and len(accessor.get("params", [])) == (role == "set") and (
+                    bool(accessor.get("static")) == bool(field.get("static"))
+                ):
+                    errors.append(f"{where}: receiverless CLR Property and field share metadata name {prop['name']!r}")
+                    break
     return errors
 
 

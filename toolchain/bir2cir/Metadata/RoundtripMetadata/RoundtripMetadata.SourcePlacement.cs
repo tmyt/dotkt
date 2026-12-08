@@ -6,6 +6,7 @@ static partial class RoundtripMetadata
 {
     static BirAttribute PlacementCarrier(string name, byte[] content, string codec = BirCarrier.MessagePackV1) => new() {
         Attr = new TypeNode.Fqn(name),
+        LocalCtorIndex = CompilerCarrierConstructorIndex,
         ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
         Args = new IBirAttributeValue[] {
             new BirAttributeLiteral { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(codec) },
@@ -70,6 +71,23 @@ static partial class RoundtripMetadata
 
     internal static void StampExtensionCore(BirFunctionDeclaration wrapper, string core)
         => PropertyPlacement(wrapper).ExtensionCore = core;
+
+    // Shared physical declarations have two consumers: local allocation and
+    // the other stdlib image. The latter needs the same ID after allocation
+    // has consumed the former's temporary handle.
+    internal static void PublishPhysicalDeclaration(BirFunctionDeclaration method, string id)
+    {
+        method.DeclarationId = id;
+        PublishPhysicalMethodDefinition(method, id);
+    }
+
+    // A generated MethodDef can be shared across images without introducing
+    // another declaration for Kotlin binding or local name allocation.
+    internal static void PublishPhysicalMethodDefinition(BirFunctionDeclaration method, string id)
+        => method.RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity { DeclarationId = id };
+
+    internal static string[] SelectedOverrideIds(BirFunctionDeclaration method) => method.Overrides.OrEmpty()
+        .Where(edge => edge.DeclarationId.HasValue).Select(edge => edge.DeclarationId.Value).ToArray();
 
     internal static void AddSourceMethodIdentity(BirFunctionDeclaration method, string sourceName,
         string sourceDeclaration = null)

@@ -5,9 +5,12 @@ SCRIPT_NAME=selected-clr-scope
 source "$ROOT/scripts/lib.sh"
 OUT="$ROOT/build/tests-selected-clr-scope"
 mkdir -p "$OUT"
-dotnet build "$ROOT/tests/special/selected-clr-scope/public/Public.csproj" -c Release -o "$OUT/public" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/public/Public.csproj" -c Release -o "$OUT/public" -v:q \
+    -p:ScopeMarkerAssembly="$STDLIB_RT_DLL"
 dotnet build "$ROOT/tests/special/selected-clr-scope/shadow/Shadow.csproj" -c Release -o "$OUT/shadow" -v:q
 dotnet build "$ROOT/tests/special/selected-clr-scope/library/ScopeLibrary.ktproj" -c Release -o "$OUT/library" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/shadow-kotlin/ScopeTagShadow.ktproj" -c Release -o "$OUT/shadow-kotlin" -v:q
+dotnet build "$ROOT/tests/special/selected-clr-scope/alias/AliasNamesake.ktproj" -c Release -o "$OUT/alias" -v:q
 dotnet build "$ROOT/tests/special/selected-clr-scope/runner/Runner.csproj" -c Release -o "$OUT/runner" -v:q
 project="$ROOT/tests/special/selected-clr-scope/consumer/Consumer.ktproj"
 for codec in json msgpack; do
@@ -19,6 +22,65 @@ for codec in json msgpack; do
             -p:DotKtBirFormat="$codec" -p:DotKtCirFormat="$codec" \
             -p:BaseIntermediateOutputPath="$output/obj/" -p:BaseOutputPath="$output/bin/"
         if [[ "$codec" == json ]]; then
+            jq -e '.methods | any(.[]; .name == "selectedStdlibRange"
+                and .ret.name == "kotlin.ranges.IntRange" and .ret.kotlinAssembly == "DotKt.Stdlib")' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '([.methods[] | select(.name == "selectedStdlibRange" or .name == "selectedRangeNamesake")
+                | select(.ret.name == "kotlin.ranges.IntRange") | .ret.assembly] | sort) == ["DotKt.Stdlib", "ScopePublic"]
+                and any(.. | objects | .memberRef?; .name == "get_first" and .assembly == "DotKt.Stdlib"
+                    and .declaringType.name == "kotlin.ranges.IntProgression")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '[.methods[] | select(.name == "selectedClassifier" or .name == "keepPointer") | .ret]
+                | any(.[]; .name == "System.Object" and .assembly == null)
+                    and any(.[]; .t == "ptr" and .of.name == "System.Int32")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.SelectedMarker")
+                | any(.attrs[]; .attr.name == "kotlin.annotation.Target" and .attr.kotlinAssembly == "DotKt.Stdlib")' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.SelectedMarker")
+                | any(.attrs[]; .memberRef.declaringType.name == "kotlin.annotation.Target"
+                    and .memberRef.assembly == "DotKt.Stdlib")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '[.types[] | select(.name | endswith("$sm")) | .base.name] == [
+                "kotlin.coroutines.clr.internal.SuspendLambda",
+                "kotlin.coroutines.clr.internal.SuspendLambda",
+                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
+                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda"]' \
+                "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
+            jq -e '.methods[] | select(.name == "readCapturedWitness")
+                | [.. | objects | select(.k? == "classRef" and .type.name? == "ScopeCase.Witness`1") | .type.assembly]
+                == ["ScopePublic"]' "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '[.. | objects | select(.k? == "callInstance") | .memberRef?
+                | select(.declaringType.name? == "ScopeCase.ScopeSelector$selection`1") | .assembly] == ["ScopeLibrary"]' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '[.. | objects | .memberRef? | select(.name? == "ReadParcel" or .name? == "MakeParcel")]
+                | length == 2 and all(.[]; .assembly == "ScopePublic")
+                    and any(.[]; .name == "MakeParcel" and .returnType.assembly == "ScopePublic"
+                        and .returnType.name == "ScopeCase.NativeParcel`1")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.InheritedText")
+                | [.inheritedClassMethods[] | select(.member == "ReadText" or .member == "ReadValue")
+                    | .inheritedImplementation.owner | .assembly == "ScopePublic" and .args == null] == [true, true]' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
+                | [.inheritedDefaultAccessors[].implementation, .inheritedDefaultMethods[].implementation]
+                | length == 2 and all(.[]; .owner.assembly == "ScopePublic" and .owner.args == null)' \
+                "$output/obj/Release/net10.0/bir/SelectedScope.bir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.DefaultWithCollision")
+                | [.methods[].clrInterfaceImpls[]? | select(.member == "get_Value")]
+                | length == 1 and all(.[]; .memberRef.assembly == "ScopePublic"
+                    and .memberRef.declaringType.name == "ScopeCase.ISelectedDefault")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.types[] | select(.name == "scope.consumer.NativeTag$projected")
+                | [.interfaces[] | select(.assembly == "ScopeLibrary" and .name == "ScopeCase.KotlinPeer`1") | .args]
+                == [[{"t": "tv", "scope": "type", "i": 0}]]' \
+                "$output/obj/Release/net10.0/cir/NativeTag.cir.json" >/dev/null
+            jq -e '.methods[] | select(.name == "keepNativeSource")
+                | any(.typeParams[].constraints[]?; .name == "ScopeCase.ISource`1" and .assembly == "ScopePublic")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
+            jq -e '.methods[] | select(.name == "listOfWitnessProjected")
+                | any(.typeParams[]; .name == "$native$0")' \
+                "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
             # MemberRef carries the scope beside its declaring type, but a
             # standalone carrier operand must carry its own selected scope.
             jq -e '
@@ -34,6 +96,8 @@ for codec in json msgpack; do
         # Run with the same dependencies in both cases: CopyLocal above only changes the compilation's runtime refs.
         runtime="$output/bin/Release/net10.0"
         dotnet "$OUT/runner/Runner.dll" "$runtime/Consumer.dll" "$runtime/DotKt.Stdlib.dll" \
-            "$OUT/public/ScopePublic.dll" "$OUT/shadow/ScopeShadow.dll" "$OUT/library/ScopeLibrary.dll"
+            "$OUT/public/ScopePublic.dll" "$OUT/shadow/ScopeShadow.dll" "$OUT/library/ScopeLibrary.dll" \
+            "$OUT/shadow-kotlin/ScopeTagShadow.dll" "$OUT/alias/AliasNamesake.dll"
     done
 done
+bash "$ROOT/tests/special/selected-clr-scope/visibility/run.sh" "$OUT"

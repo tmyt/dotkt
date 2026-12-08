@@ -185,7 +185,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirFileDeclaration", "domain": "birCoreValues", "physicalProjection": {
         "$comment": "The existing physical type owner's exact field domain. Unlisted structured TypeNode fields retain structural traversal, not blanket type lowering. Encoded codecs/facts remain opaque. params is a value vector only when the maintained field is TypeNode[]; declaration parameter records remain children. memberSignature is the exact constructor declaration vector, not a source-name inference.",
         "valueFields": ["type", "ownerType", "calleeOwner", "ret", "suspendRet", "base", "interfaces", "argTypes", "delegationSig", "memberSignature", "calleeParams", "functionSignatureType", "dynRet", "funcType", "typeArgs", "constraints", "recvType", "iface", "excType", "_capturedGenericResult", "iterType", "accessOwner", "accessorOwner", "elem", "samType", "closureType", "resolvedMemberParams", "elemType", "accType", "clrType", "tupleType", "parameterTypes", "delegateType", "params"],
-        "returnFields": ["ret", "dynRet", "suspendRet", "getRet", "setRet"],
+        "returnFields": ["ret", "dynRet", "suspendRet"],
         "consumedFields": ["kotlinSourceMember", "dotktValueReturn", "functionValueRestoration", "overrides", "fakeOverride", "inheritedImplementation", "inheritedDefaultAccessors", "inheritedDefaultMethods", "inheritedClassMethods", "suspendSourceParams", "suspendSourceRet", "suspendTaskResult", "existentialSourceMember", "sty", "suspendFnTypePre", "retSuspendFnTypePre"]
       }, "loweringProperties": {
         "roundtripMetadataPending": { "type": "boolean" },
@@ -203,7 +203,8 @@
         "refTypes": { "type": "array", "items": { "$ref": "#/$defs/birRefTypeDeclaration" } },
         "typeAliases": { "type": "array", "items": { "$ref": "#/$defs/birSourceTypeAlias" } },
         "sourceCallables": { "type": "array", "items": { "$ref": "#/$defs/birSourceCallable" } },
-        "declarationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/birSourceDeclarationAnnotations" } }
+        "declarationAnnotations": { "type": "array", "items": { "$ref": "#/$defs/birSourceDeclarationAnnotations" } },
+        "declarationAssembly": { "type": "string", "description": "Assembly authority of declarations owned by this source module, used to compare selected classifiers with the native rows emitted for them." }
       },
       "required": ["fileClass", "fields", "methods", "properties", "types", "refTypes", "typeAliases"], "additionalProperties": false
     },
@@ -428,7 +429,8 @@
         "member": { "type": "string" },
         "pairedMember": { "type": "string", "description": "Second native operator selected for this comparison view; same declaring frame and operand signature." },
         "readonlyOperands": { "type": "integer", "minimum": 0, "maximum": 3, "description": "For a binary comparison view, bit i identifies a Kotlin value operand passed to both selected predicates by readonly managed reference." },
-        "conversionTarget": { "type": "boolean", "description": "The selected conversion view has a trailing source-level target selector. bir2cir evaluates it in argument order, then binds only the real source operand using the exact native method key." }
+        "conversionTarget": { "type": "boolean", "description": "The selected conversion view has a trailing source-level target selector. bir2cir evaluates it in argument order, then binds only the real source operand using the exact native method key." },
+        "iteratorProtocol": { "type": "string", "description": "Opaque compiler metadata for a CLR enumeration view: the selected factory and cursor declarations in the projected declaration's open frame. kotc forwards it and bir2cir consumes it." }
       },
       "required": ["owner", "member"], "additionalProperties": false
     },
@@ -648,12 +650,14 @@
     },
     "birAttribute": {
       "type": "object", "x-dotkt-model": { "name": "BirAttribute", "domain": "birCoreValues", "loweringProperties": {
-        "attrExternal": { "type": "boolean" }, "attrAssembly": { "type": "string" }, "memberRef": { "$ref": "#/$defs/memberRef" }
+        "attrExternal": { "type": "boolean" }, "attrAssembly": { "type": "string" }, "memberRef": { "$ref": "#/$defs/memberRef" },
+        "localCtorIndex": { "type": "integer" }
       } },
       "properties": {
         "attr": { "$ref": "#/$defs/type" }, "attrClr": { "type": "boolean" },
         "argTypes": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "args": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "namedArgs": { "type": "array", "items": { "$ref": "#/$defs/birAttributeNamedArgument" } },
+        "constructorDeclarationId": { "type": "string", "description": "Kotlin declaration identity of the selected attribute constructor." },
         "constructorNativeKey": { "type": "string", "description": "Native declaration identity of the constructor selected for a projected CLR annotation application." }
       },
       "required": ["attr", "argTypes", "args"], "additionalProperties": false
@@ -802,6 +806,7 @@
       } },
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "static": { "type": "boolean", "x-dotkt-kotlin-name": "isStatic" },
+        "declarationId": { "type": "string", "$comment": "Producer identity for exposed field storage. Used for exact declaration correspondence, not for Kotlin member projection." },
         "init": { "oneOf": [{ "$ref": "#/$defs/birExpressionNode" }, { "type": "null" }] }, "vis": { "type": "string" },
         "readOnly": { "type": "boolean" }, "initOnly": { "type": "boolean" }, "const": { "type": "boolean", "x-dotkt-kotlin-name": "isConst" },
         "kotlinStatic": { "type": "boolean" }, "outer": { "type": "boolean" }, "lateinit": { "type": "boolean", "x-dotkt-kotlin-name": "isLateinit" },
@@ -825,6 +830,7 @@
     },
     "birPropertyDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirPropertyDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
+        "indexParameters": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "roundtripMetadataPending": { "type": "boolean" },
         "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
@@ -1838,8 +1844,6 @@
         "clrEvents": { "type": "array", "items": { "$ref": "#/$defs/cirEvent" } },
         "underlying": { "$ref": "#/$defs/type" },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/cirEnumEntry" } },
-        "params": { "type": "array", "items": { "$ref": "#/$defs/cirParameter" } }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
-        "retAttrs": { "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "implementationOnly": { "type": "boolean", "x-dotkt-cir-only": true }
       }, "required": ["name", "kind"], "additionalProperties": false
     },
@@ -1917,14 +1921,11 @@
       "type": "object", "x-dotkt-model": { "name": "CirProperty", "domain": "cirDeclarations" },
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
-        "get": { "oneOf": [{ "type": "string" }, { "type": "null" }] }, "getSig": { "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "getRet": { "$ref": "#/$defs/type" }, "getMethodArity": { "type": "integer" },
-        "set": { "oneOf": [{ "type": "string" }, { "type": "null" }] }, "setSig": { "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "setRet": { "$ref": "#/$defs/type" }, "setMethodArity": { "type": "integer" },
+        "getSlot": { "type": "integer" }, "setSlot": { "type": "integer" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "nullableFlags": { "type": "array", "items": { "type": "integer" } }, "suspendFnType": { "$ref": "#/$defs/type" },
         "mods": { "$ref": "#/$defs/mods" }, "vis": { "type": "string" }, "recv": { "$ref": "#/$defs/type" }, "pos": { "$ref": "#/$defs/pos" }
-      }, "required": ["name", "type"], "additionalProperties": false
+      }, "required": ["name", "type"], "anyOf": [{ "required": ["getSlot"] }, { "required": ["setSlot"] }], "additionalProperties": false
     },
     "cirEnumEntry": {
       "type": "object", "x-dotkt-model": { "name": "CirEnumEntry", "domain": "cirDeclarations" },
@@ -1938,13 +1939,18 @@
       "properties": {
         "owner": { "$ref": "#/$defs/type" }, "member": { "type": "string" }, "arity": { "type": "integer" },
         "params": { "type": "array", "items": { "$ref": "#/$defs/type" } }, "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
-        "typeParams": { "type": "array", "items": { "$ref": "#/$defs/cirTypeParameter" } }, "memberRef": { "$ref": "#/$defs/memberRef" }
-      }, "required": ["owner", "member", "arity", "params", "ret"], "additionalProperties": false
+        "typeParams": { "type": "array", "items": { "$ref": "#/$defs/cirTypeParameter" } }, "memberRef": { "$ref": "#/$defs/memberRef" },
+        "localMethodDefinitionSlot": { "type": "integer" }
+      }, "required": ["owner", "member", "arity", "params", "ret"],
+      "oneOf": [{ "required": ["memberRef"] }, { "required": ["localMethodDefinitionSlot"] }], "additionalProperties": false
     },
     "cirEvent": {
       "type": "object", "x-dotkt-model": { "name": "CirEvent", "domain": "cirDeclarations" },
-      "properties": { "k": { "type": "string", "const": "clrEventDecl" }, "name": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" } },
-      "required": ["k", "name", "delegateType"], "additionalProperties": false
+      "properties": {
+        "k": { "type": "string", "const": "clrEventDecl" }, "name": { "type": "string" }, "delegateType": { "$ref": "#/$defs/type" },
+        "addSlot": { "type": "integer" }, "removeSlot": { "type": "integer" }, "raiseSlot": { "type": "integer" }
+      },
+      "required": ["k", "name", "delegateType", "addSlot", "removeSlot"], "additionalProperties": false
     },
     "cirExecutable": {
       "type": "object", "required": ["k"],
@@ -1984,11 +1990,11 @@
         { "$ref": "#/$defs/cirPropertyGetNode" }, { "$ref": "#/$defs/cirPropertySetNode" },
         { "$ref": "#/$defs/cirConcatNode" }, { "$ref": "#/$defs/cirDelegateInvokeNode" },
         { "$ref": "#/$defs/cirEnumBitsNode" }, { "$ref": "#/$defs/cirEnumOrdinalNode" }, { "$ref": "#/$defs/cirEnumParseNode" },
-        { "$ref": "#/$defs/cirEnumValueNode" }, { "$ref": "#/$defs/cirEnumValuesNode" }, { "$ref": "#/$defs/cirForEachNode" },
+        { "$ref": "#/$defs/cirEnumValueNode" }, { "$ref": "#/$defs/cirEnumValuesNode" },
         { "$ref": "#/$defs/cirBoundClrDelegateNode" }, { "$ref": "#/$defs/cirBoundDelegateNode" },
         { "$ref": "#/$defs/cirClosureNode" }, { "$ref": "#/$defs/cirClrStaticDelegateNode" },
         { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirSamNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
-        { "$ref": "#/$defs/cirRepeatNode" }, { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
+        { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
         { "$ref": "#/$defs/cirStackGetNode" }, { "$ref": "#/$defs/cirStackSetNode" }, { "$ref": "#/$defs/cirUnsupportedExpressionNode" }
       ],
       "$comment": "Closed physical executable union. Each cirExecutable-domain definition states its tag, roles and exact typed children; source BIR uses a separate vocabulary."
@@ -2002,8 +2008,7 @@
         { "$ref": "#/$defs/cirFor" }, { "$ref": "#/$defs/cirForArray" }, { "$ref": "#/$defs/cirForRange" },
         { "$ref": "#/$defs/cirBlock" }, { "$ref": "#/$defs/cirBreak" }, { "$ref": "#/$defs/cirContinue" },
         { "$ref": "#/$defs/cirLabel" }, { "$ref": "#/$defs/cirGoto" }, { "$ref": "#/$defs/cirBranchIf" },
-        { "$ref": "#/$defs/cirSetFieldNode" }, { "$ref": "#/$defs/cirEventAccessorNode" },
-        { "$ref": "#/$defs/cirForEachNode" }, { "$ref": "#/$defs/cirRepeatNode" }
+        { "$ref": "#/$defs/cirSetFieldNode" }, { "$ref": "#/$defs/cirEventAccessorNode" }
       ]
     },
     "cirExpressionNode": {
@@ -2037,11 +2042,11 @@
         { "$ref": "#/$defs/cirPropertyGetNode" }, { "$ref": "#/$defs/cirPropertySetNode" },
         { "$ref": "#/$defs/cirConcatNode" }, { "$ref": "#/$defs/cirDelegateInvokeNode" },
         { "$ref": "#/$defs/cirEnumBitsNode" }, { "$ref": "#/$defs/cirEnumOrdinalNode" }, { "$ref": "#/$defs/cirEnumParseNode" },
-        { "$ref": "#/$defs/cirEnumValueNode" }, { "$ref": "#/$defs/cirEnumValuesNode" }, { "$ref": "#/$defs/cirForEachNode" },
+        { "$ref": "#/$defs/cirEnumValueNode" }, { "$ref": "#/$defs/cirEnumValuesNode" },
         { "$ref": "#/$defs/cirBoundClrDelegateNode" }, { "$ref": "#/$defs/cirBoundDelegateNode" },
         { "$ref": "#/$defs/cirClosureNode" }, { "$ref": "#/$defs/cirClrStaticDelegateNode" },
         { "$ref": "#/$defs/cirDelegateNode" }, { "$ref": "#/$defs/cirSamNode" }, { "$ref": "#/$defs/cirObjectMethodNode" },
-        { "$ref": "#/$defs/cirRepeatNode" }, { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
+        { "$ref": "#/$defs/cirStackAllocateNode" }, { "$ref": "#/$defs/cirStackSpanNode" },
         { "$ref": "#/$defs/cirStackGetNode" }, { "$ref": "#/$defs/cirStackSetNode" }, { "$ref": "#/$defs/cirUnsupportedExpressionNode" }
       ]
     },
@@ -2331,7 +2336,7 @@
     },
     "cirFieldInfo": {
       "type": "object", "x-dotkt-model": { "name": "CirFieldInfo", "domain": "cirExecutable", "roles": ["expression"] },
-      "description": "Read the FieldInfo of a selected field in a constructed TypeDef or of an exact external field.",
+      "description": "Read the FieldInfo of a selected field. Without fieldType, the external memberRef names the open FieldDef in its own declaring frame.",
       "properties": {
         "k": { "const": "fieldInfo" },
         "owner": { "$ref": "#/$defs/type", "x-dotkt-physical-role": "Structural" },
@@ -2340,8 +2345,8 @@
         "memberRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" },
         "fromHandleRef": { "$ref": "#/$defs/memberRef", "type": "object", "x-dotkt-csharp-type": "MemberRefNode", "x-dotkt-csharp-codec": "PhysicalMemberReferenceCodec" }
       },
-      "required": ["k", "fieldType", "fromHandleRef"],
-      "oneOf": [{ "required": ["owner", "name"] }, { "required": ["memberRef"] }],
+      "required": ["k", "fromHandleRef"],
+      "oneOf": [{ "required": ["owner", "name", "fieldType"] }, { "required": ["memberRef"] }],
       "additionalProperties": false
     },
     "cirGetTypeNode": {
@@ -2612,11 +2617,6 @@
       "type": "object", "x-dotkt-model": { "name": "CirEnumValues", "domain": "cirExecutable", "roles": ["expression"] },
       "properties": { "k": { "const": "enumValues" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" }, "values": { "type": "array", "items": { "$ref": "#/$defs/cirPhysicalEnumValue" } } }, "required": ["k", "type"], "additionalProperties": false
     },
-    "cirForEachNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirForEach", "domain": "cirExecutable", "roles": ["statement", "expression"], "loweringProperties": { "label": { "type": "string" }, "erasedEnumeration": { "type": "boolean" } } },
-      "properties": { "k": { "const": "forEachInline" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "src": { "$ref": "#/$defs/cirExpressionNode" }, "var": { "type": "string" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" }, "enumerableGetRef": { "$ref": "#/$defs/memberRef" }, "enumerableGetErasedRef": { "$ref": "#/$defs/memberRef" }, "currentRef": { "$ref": "#/$defs/memberRef" }, "currentErasedRef": { "$ref": "#/$defs/memberRef" }, "moveNextRef": { "$ref": "#/$defs/memberRef" } },
-      "required": ["k", "elem", "src", "var", "body", "loopId", "enumerableGetRef", "enumerableGetErasedRef", "currentRef", "currentErasedRef", "moveNextRef"], "additionalProperties": false
-    },
     "cirBoundClrDelegateNode": {
       "type": "object", "x-dotkt-model": { "name": "CirBoundClrDelegate", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": {
         "_resolvedMethodTypeParams": { "x-dotkt-frame-role": "ResolvedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
@@ -2655,10 +2655,6 @@
     "cirObjectMethodNode": {
       "type": "object", "x-dotkt-model": { "name": "CirObjectMethod", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["anySlot"], "sourceProperties": { "anySlot": { "type": "boolean" } } },
       "properties": { "k": { "const": "objMethod" }, "method": { "type": "string", "enum": ["GetHashCode", "ToString", "Equals"] }, "recv": { "$ref": "#/$defs/cirExpressionNode" }, "arg": { "$ref": "#/$defs/cirExpressionNode" } }, "required": ["k", "method", "recv"], "additionalProperties": false
-    },
-    "cirRepeatNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirRepeat", "domain": "cirExecutable", "roles": ["statement", "expression"] },
-      "properties": { "k": { "const": "repeatInline" }, "var": { "type": "string" }, "count": { "$ref": "#/$defs/cirExpressionNode" }, "body": { "type": "array", "items": { "$ref": "#/$defs/cirStatementNode" } }, "loopId": { "type": "integer" } }, "required": ["k", "var", "count", "body", "loopId"], "additionalProperties": false
     },
     "cirStackAllocateNode": {
       "type": "object", "x-dotkt-model": { "name": "CirStackAllocate", "domain": "cirExecutable", "roles": ["expression"] },
@@ -3075,14 +3071,7 @@
         "name": { "type": "string" }, "type": { "$ref": "#/$defs/type" },
         "mods": { "$ref": "#/$defs/mods" }, "vis": { "$ref": "#/$defs/vis" },
         "recv": { "$ref": "#/$defs/type", "description": "extension receiver (ext property)" },
-        "get":  { "type": ["string", "null"] }, "set": { "type": ["string", "null"] },
-        "getRet": { "$ref": "#/$defs/type", "$comment": "CIR-only exact getter MethodDef return type, in its declaration frame." },
-        "setRet": { "$ref": "#/$defs/type", "$comment": "CIR-only exact setter MethodDef return type, in its declaration frame." },
-        "getSig": { "type": "array", "items": { "$ref": "#/$defs/type" }, "$comment": "CIR-only bir2cir-resolved CLR getter parameter signature. ilemit uses it with get/getMethodArity/getRet as an exact MethodDef link rather than selecting by name." },
-        "setSig": { "type": "array", "items": { "$ref": "#/$defs/type" }, "$comment": "CIR-only bir2cir-resolved CLR setter parameter signature, including the value parameter." },
-        "getMethodArity": { "type": "integer", "minimum": 0 },
-        "setMethodArity": { "type": "integer", "minimum": 0 },
-        "kotlinAccessors": { "type": "array", "items": { "enum": ["get", "set"] }, "$comment": "#397 BIR-only accessor-presence facts for a Kotlin Property declaration. bir2cir consumes them into physical get/set MethodDef links; kotc does not choose those CLR names." },
+        "kotlinAccessors": { "type": "array", "items": { "enum": ["get", "set"] }, "$comment": "#397 BIR-only accessor roles. bir2cir consumes the association into selected MethodDef slots." },
         "propertyAssociation": { "type": "string", "$comment": "#397 BIR-only exact association with this Property record's accessor declarations. Required whenever kotlinAccessors is present and removed at the CIR boundary." },
         "kotlinStatic": { "type": "boolean", "$comment": "BIR-only frontend fact identifying a Kotlin 2.4 companion-block property. GenericStaticOwnerBinding consumes it when moving the property and its accessors to a non-generic physical carrier." },
         "nullableFlags": { "type": "array", "items": { "type": "integer", "enum": [0, 1, 2] }, "$comment": "#48: bir2cir-derived flattened NullableAttribute bytes for the slot's reference-nullable positions (replaces the retired scalar `nullable` flag)." }
@@ -3155,7 +3144,7 @@
         "nullableWrap", "nullableValue", "nullableHasValue", "nullableNull",
         "localFun", "block", "valueBlock", "sourcePoint", "exprStmt", "return", "returnExpr", "throw", "throwExpr",
         "if", "cond2", "label", "goto", "brIf", "break", "continue",
-        "forRange", "forArray", "forEachInline", "forIn", "try"
+        "forRange", "forArray", "forIn", "try"
       ],
       "$comment": "Representative kotc-emit set. The AUTHORITATIVE frozen kind set (the union of every kind the toolchain emits across a full fresh build, incl. the CLR-lowered `clr*`, coroutine-lowered `co*`, structured `for`, and the not-yet-merged `setFieldExpr`/`staticFieldSet` field-write variants) lives in the m6 validator's KINDS (scripts/verify-schema.py; regenerate with --dump-kinds). The validator rejects any k outside it. (cond = ternary expression; if = statement.)"
     },
@@ -3272,7 +3261,6 @@
         { "properties": { "k": { "const": "brIf" }, "cond": { "$ref": "#/$defs/node" }, "label": { "type": "string" } }, "required": ["cond", "label"] },
         { "properties": { "k": { "const": "forRange" }, "var": { "type": "string" }, "from": { "$ref": "#/$defs/node" }, "to": { "$ref": "#/$defs/node" }, "step": { "$ref": "#/$defs/node" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["var", "from", "to", "body"] },
         { "properties": { "k": { "const": "forArray" }, "var": { "type": "string" }, "array": { "$ref": "#/$defs/node" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["var", "array", "body"] },
-        { "properties": { "k": { "const": "forEachInline" }, "elem": { "$ref": "#/$defs/type" }, "src": { "$ref": "#/$defs/node" }, "var": { "type": "string" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["elem", "src", "var", "body"] },
         { "properties": { "k": { "const": "try" }, "body": { "type": "array", "items": { "$ref": "#/$defs/node" } }, "catches": { "type": "array" }, "finally": { "type": "array", "items": { "$ref": "#/$defs/node" } } }, "required": ["body"] },
         { "properties": { "k": { "const": "defaultArg" } }, "$comment": "§2.7: a reservation for an omitted default. In executable code it belongs to the expr of a default-phase plan binding. In an applied attribute it occupies a fixed constructor slot, not a named argument; bir2cir fills it from the referenced constructor's default metadata. Never in CIR." },
         { "properties": { "k": { "const": "defaultCarrier" }, "expr": { "$ref": "#/$defs/node" }, "lifted": { "type": "array", "items": { "$ref": "#/$defs/decl" } } }, "required": ["expr", "lifted"], "$comment": "Only inside a BIR parameter's defaultBir.body: a closed default expression plus its lifted declarations. Frozen before ordinary lowering." },
@@ -3311,9 +3299,11 @@
         "attrExternal": { "type": "boolean" },
         "attrAssembly": { "type": "string" },
         "memberRef": { "$ref": "#/$defs/memberRef" },
-        "namedArgs": { "type": "array", "items": { "$ref": "#/$defs/cirNamedAttributeArgument" } }
+        "namedArgs": { "type": "array", "items": { "$ref": "#/$defs/cirNamedAttributeArgument" } },
+        "localCtorIndex": { "type": "integer" }
       },
       "required": ["attr", "argTypes", "args"],
+      "oneOf": [{ "required": ["memberRef"] }, { "required": ["localCtorIndex"] }],
       "additionalProperties": false
     },
     "cirNamedAttributeArgument": {

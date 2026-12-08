@@ -42,13 +42,24 @@ static partial class SuspendColdLowering
         RoundtripMetadata.AddSourceMethodIdentity(source, "sourceVisit");
         var sibling = (BirFunctionDeclaration)source.DeepClone();
         sibling.DeclarationId = "second-source"; sibling.ExplicitClrName = "secondVisit";
+        var target = (BirFunctionDeclaration)source.DeepClone();
+        target.DeclarationId = "contract-visit";
+        target.ExplicitClrName = default;
+        target.ClrInterfaceImpls = default;
+        target.PhysicalSlotBridge = false;
+        target.ClrInterfaceSlotBridge = false;
+        var selected = RuntimeMethodDefinitions.IdentityOf(target);
+        source.ClrInterfaceImpls.Value[0].LocalMethodDefinition = selected;
+        sibling.ClrInterfaceImpls.Value[0].LocalMethodDefinition = selected;
+        var contract = new BirInterfaceDefinition { Name = "SourceContract", Kind = "interface", Methods = new[] { target } };
         var owner = new BirClassDefinition { Name = "SourceOwner", Kind = "class", Abstract = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { source, sibling } };
         var file = new BirFileDeclaration { FileClass = "SourceFile", Methods = Array.Empty<BirFunctionDeclaration>(),
-            Types = new IBirTypeDeclaration[] { owner } };
+            Types = new IBirTypeDeclaration[] { owner, contract } };
         var signatures = new SourceDeclarationSignatures();
         file = signatures.Capture([file]).Single();
-        owner = (BirClassDefinition)file.Types.Value.Single();
+        owner = (BirClassDefinition)file.Types.Value[0];
+        contract = (BirInterfaceDefinition)file.Types.Value[1];
         (source, sibling) = (owner.Methods.Value[0], owner.Methods.Value[1]);
         // At this point the physical lowering has already selected the erased return.
         source.Ret = any;
@@ -59,15 +70,15 @@ static partial class SuspendColdLowering
         var context = new SuspendModuleContext(new[] { file }, references, new HashSet<string>(), false,
             new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
             _ => false, null, positions, identities, transitions, callSignatures.ProjectColdCall);
-        Require(context.NamedEntries.Count == 2 && ReferenceEquals(context.NamedEntries[0].Method, source)
+        Require(context.NamedEntries.Count == 3 && ReferenceEquals(context.NamedEntries[0].Method, source)
             && ReferenceEquals(context.NamedEntries[1].Method, sibling), "physical signature equality collapsed actual declarations");
         ApplyNamedSource(context);
         var methods = owner.Methods.Value;
         Require(methods.Length == 4 && methods[0].Name.Value == "selectedVisit$dotkt_suspend"
             && methods[1].Name.Value == "visit" && methods[2].Name.Value == "secondVisit$dotkt_suspend"
             && methods[3].Name.Value == "visit", "cold/Task output or source-vector order changed");
-        Require(transitions.Retired.Count == 2 && ReferenceEquals(transitions.Retired[0], source)
-            && transitions.Published.Count == 4 && ReferenceEquals(file.Types.Value[0], owner),
+        Require(transitions.Retired.Count == 3 && ReferenceEquals(transitions.Retired[0], source)
+            && transitions.Published.Count == 6 && ReferenceEquals(file.Types.Value[0], owner),
             "actual declaration retirement/append identity changed");
         Require(ReferenceEquals(positions["visit-source"], positions["visit-source|cold"])
             && identities["visit-source|cold"] == "original-source|cold", "physical projection maps were rebuilt or lost");
@@ -93,6 +104,13 @@ static partial class SuspendColdLowering
             && task.ClrInterfaceImpls.Value[0].Ret.Value is TypeNode.Fqn { Name: TaskBclFqn, Args.Length: 1 }
             && !cold.ClrBaseImpls.IsPresent && !task.ClrBaseImpls.IsPresent,
             "physical MethodImpl descriptor projection/presence changed");
+        var selectedCold = contract.Methods.Value[0].LocalMethodDefinition;
+        Require(selectedCold != null && !ReferenceEquals(selectedCold, selected)
+            && ReferenceEquals(cold.ClrInterfaceImpls.Value[0].LocalMethodDefinition, selectedCold)
+            && ReferenceEquals(methods[2].ClrInterfaceImpls.Value[0].LocalMethodDefinition, selectedCold)
+            && ReferenceEquals(contract.Methods.Value[1].LocalMethodDefinition, selected)
+            && ReferenceEquals(task.ClrInterfaceImpls.Value[0].LocalMethodDefinition, selected),
+            "selected MethodImpl did not follow its distinct cold and Task declarations");
 
         var bodyStatement = new BirExpressionStatement { Expr = new BirLocal { Name = "value" } };
         var movable = new BirFunctionDeclaration { Body = new IBirStatement[] { bodyStatement } };
@@ -120,6 +138,33 @@ static partial class SuspendColdLowering
         var facts = MemberMetadataCodec.Decode(TypeNodeCarrier.Codec,
             ((BirOpaqueBytes)member.Args.Value[1]).Bytes.Value, MemberMetadataTarget.Method, sourceArity: 1);
         Require(facts.SuspendResult is MemberSuspendResult.SourceReturn, "the source-facing Task bridge lost its logical return occurrence");
+
+        var inherited = new BirFunctionDeclaration {
+            Name = "visit", FakeOverride = true, Abstract = true, Virtual = true, Static = false,
+            Mods = new BirModifiers { Suspend = true }, Ret = any, SuspendRet = any, SuspendResult = any,
+            Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>(),
+            Overrides = new[] { new BirOverride { DeclarationId = "selected-base" } },
+        };
+        var inheritedId = DeclarationIdentityBinding.InheritedProjectionId("InheritedOwner", new[] { "selected-base" });
+        var carrierId = FBoundStarProjectionErasure.ExistentialSlotIdentity(inheritedId, "InheritedOwner");
+        var carrier = (BirFunctionDeclaration)inherited.DeepClone();
+        carrier.Name = "projectedVisit";
+        carrier.FakeOverride = false;
+        carrier.Overrides = default;
+        carrier.ExistentialCallable = ExistentialCallableRole.Slot;
+        RoundtripMetadata.PublishPhysicalMethodDefinition(carrier, carrierId);
+        RoundtripMetadata.AddSourceMethodIdentity(carrier, "visit", inheritedId);
+        var inheritedOwner = new BirInterfaceDefinition { Name = "InheritedOwner", Methods = new[] { inherited, carrier } };
+        var inheritedFile = new BirFileDeclaration { FileClass = "InheritedFile", Types = new IBirTypeDeclaration[] { inheritedOwner } };
+        ApplyNamedSource(new SuspendModuleContext(new[] { inheritedFile }, references, new HashSet<string>(), false,
+            new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
+            _ => false, null, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall));
+        RoundtripMetadata.PrepareMetadata(inheritedFile, runtimeMode: false,
+            (_, _, _, _) => throw new InvalidOperationException("An inherited projection acquired a source declaration ID"));
+        Require(inheritedOwner.Methods.OrEmpty().Select(method => method.RoundtripDeclarationIdentity.Value.DeclarationId.Value)
+            .SequenceEqual(new[] { inheritedId + "|cold", inheritedId, carrierId + "|cold", carrierId }),
+            "the selected inherited entries must have binary IDs without creating source declarations");
+        RoundtripMetadata.FinalizeDeclarationRecords(inheritedFile, runtimeMode: false);
         Console.WriteLine("[typed suspend declarations] self-test OK (actual registry, cold/Task source identities, MethodImpls, order, explicit births and body moves)");
     }
 

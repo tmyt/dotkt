@@ -231,8 +231,8 @@ static partial class ForeignNullableGenericCrossing
                 .Select(impl => impl.MemberRef.OrDefault()).Prepend(method.ClrOverrideRef.OrDefault());
             if (exact.Any(reference => reference != null && ExplicitlyOverrides(reference, selected, refs))) return true;
             if (method.SelectedNativeOverrides is { } overrides && overrides.Any(edge =>
-                edge.Member == selected.Method.Name && MatchingOwner(edge.Owner, selected, refs)
-                && refs.MatchesNativeMethod(selected.Method, edge.Key))) return true;
+                refs.MatchesNativeMethod(selected.Method, edge.Member, edge.Key)
+                && MatchingOwner(edge.Owner, selected, refs))) return true;
         }
         return false;
     }
@@ -318,11 +318,14 @@ static partial class ForeignNullableGenericCrossing
         // The RETURN is read off the stamped FOREIGN declaration, never off the node's own `ret`: that one is the
         // caller's Kotlin view and has already been erased as a Kotlin slot, so it says `List<object>` for a member
         // declaring `List<int?>` and the crossing would be invisible.
-        if (declaration.DeclaredReturn is TypeNode ret
-            && NullableGenericErasure.ErasureWouldMove(ret)
-            && !(BottomCollectionNativeViews.TryNullableTarget(ret, out _)
-                && BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult)))
-            throw Refuse(file, declaration.Owner, declaration.Member, "return", ret);
+        if (declaration.DeclaredReturn is TypeNode ret)
+        {
+            var documentType = AsDocumentNullable(ret);
+            if (NullableGenericErasure.ErasureWouldMove(documentType)
+                && !(BottomCollectionNativeViews.TryNullableTarget(ret, out _)
+                    && BottomCollectionNativeViews.SameView(ret, node.OpaqueCollectionResult)))
+                throw Refuse(file, declaration.Owner, declaration.Member, "return", documentType);
+        }
     }
 
     // One declaration-parameter policy for the DOM member lane and owning

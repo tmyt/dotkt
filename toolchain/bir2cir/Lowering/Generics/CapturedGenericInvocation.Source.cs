@@ -61,7 +61,7 @@ static partial class CapturedGenericInvocation
                 var scope = incoming;
                 var parameters = node switch {
                     BirFunctionDeclaration method => method.Params.OrEmpty(), BirConstructor ctor => ctor.Params.OrEmpty(),
-                    IBirTypeDeclaration type => type.Params.OrEmpty(), _ => Array.Empty<BirParameter>(),
+                    _ => Array.Empty<BirParameter>(),
                 };
                 if (parameters.Length != 0)
                 {
@@ -70,7 +70,7 @@ static partial class CapturedGenericInvocation
                         if (parameter.Name.HasValue && parameter.Type.HasValue) scope[parameter.Name.Value] = parameter.Type.Value;
                 }
                 if (!resultFrame && node is (BirFunctionDeclaration or BirConstructor or BirBlock or BirBranch or BirValueBlock or BirCatch or BirTry or BirFor or BirForArray or
-                    BirForRange or BirForEach or BirRepeat or BirWhile))
+                    BirForRange or BirWhile))
                     node.VisitSourceChildren((_, _, _) => {}, nested => {
                         if (nested.ReplaceStatements == null) return;
                         var statements = nested.Statements;
@@ -255,12 +255,13 @@ static partial class CapturedGenericInvocation
                 return frame[i].SpecialConstraints.OrEmpty().Except(material.Formal.SpecialConstraints.OrEmpty())
                     .Any(s => s != "allowsRefStruct") || frame[i].Constraints.OrEmpty().Select(c =>
                     FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(c, ownerArgs, closed)).Any(c =>
-                        c != closed[i] && !FBoundStarProjectionErasure.IsObjectish(c) && !material.Formal.Constraints.OrEmpty().Contains(c));
+                        c != closed[i] && !FBoundStarProjectionErasure.IsReferenceRoot(c, refs, physicalTypes: true)
+                        && !material.Formal.Constraints.OrEmpty().Contains(c));
             });
         }
 
         internal bool NeedsNullableRecovery(BirGraphValue node, CallableWitnessScope owner, CallableWitnessScope method,
-            ReferenceMetadataIndex references)
+            ReferenceMetadataIndex references, Func<TypeNode.Fqn, bool> provesReference)
         {
             if (method.Representations == null && owner.CapturedNullable == null || !Invocation.Admits(node) ||
                 node.ApplicationTypeArguments.OrDefault() is not { Length: > 0 } actual ||
@@ -281,7 +282,8 @@ static partial class CapturedGenericInvocation
             {
                 var lost = CallableWitnessScope.LostNullableBounds(actual[i], owner, method);
                 if (LostDependencies(frame[i], ownerArgs, actual, lost).FirstOrDefault() is not { } nullable) continue;
-                var bounds = frame[i].Constraints.OrEmpty().Where(c => !FBoundStarProjectionErasure.IsObjectish(c)).ToArray();
+                var bounds = frame[i].Constraints.OrEmpty().Where(c =>
+                    !FBoundStarProjectionErasure.IsReferenceRoot(c, references, physicalTypes: true)).ToArray();
                 var operands = local != null ? local.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType)
                     : site.Member?.ParameterTypes.OrEmpty();
                 var result = local?.Ret.OrDefault() ?? site.Member?.ReturnType.OrDefault();
@@ -289,13 +291,11 @@ static partial class CapturedGenericInvocation
                 // constructed with the value representation of X. For a
                 // class-bounded source its own nullable witness is that same
                 // representation; a nullable witness of a supertype is not.
-                bool IsClass(TypeNode.Fqn b) => definitions.TryGetValue(b.Name, out var definition)
-                    ? definition.Type.Kind.OrDefault() == "class" : references.IsClassType(b);
                 // Only an erased, otherwise free argument can collapse onto the
                 // upper witness. An invariant operand can fix it independently.
                 if (bounds.Length != 1 || frame[i].SpecialConstraints.OrEmpty().Length != 0 || operands == null || result == null ||
                     operands.Any(t => ContainsCapturedSlot(t, [i])) ||
-                    ContainsCapturedSlot(result, [i]) && CallableWitnessScope.ReferenceValue(actual[i], owner, method, IsClass) != nullable ||
+                    ContainsCapturedSlot(result, [i]) && CallableWitnessScope.ReferenceValue(actual[i], owner, method, provesReference) != nullable ||
                     frame.Any(p => p.Constraints.OrEmpty().Any(t => ContainsCapturedSlot(t, [i]))))
                 {
                     needsRecovery = true;
@@ -374,8 +374,7 @@ static partial class CapturedGenericInvocation
             var proofs = occurrence.MethodWitnessFacts.OrEmpty();
             var fixedAddresses = FixedAddresses(signature, call.Arguments.OrDefault(), locations);
             var application = BindFixedWitnesses(target.MethodFrame, signature, owner.Args ?? [], actual, proofs, LexicalCandidates(actual, classScope, methodScope),
-                classScope, methodScope, t => definitions.TryGetValue(t.Name, out var declaration)
-                    ? declaration.Type.Kind.OrDefault() == "interface" : refs.IsInterfaceType(t), fixedAddresses);
+                classScope, methodScope, refs, fixedAddresses, definitions);
             var unit = IsVoid(ret);
             var typed = target.ValueOwner && call.Instance || target.TypedParameters.Contains(true) || target.TypedResult;
             LexicalTarget lexical = null;
@@ -445,9 +444,8 @@ static partial class CapturedGenericInvocation
             var (id, type) = owner switch {
                 BirCatch c => (c.Var.OrDefault(), c.ExcType.OrDefault()),
                 BirForArray f => (f.Var.OrDefault(), f.Elem.OrDefault()),
-                BirForEach f => (f.Var.OrDefault(), f.Elem.OrDefault()),
                 BirFor f => (f.Var.OrDefault(), Int), BirForRange f => (f.Var.OrDefault(), Int),
-                BirRepeat r => (r.Var.OrDefault(), Int), _ => (null, null),
+                _ => (null, null),
             };
             if (id != null && type != null) inner[id] = type;
             return inner;
@@ -458,8 +456,8 @@ static partial class CapturedGenericInvocation
             (TypeNode Construction, bool StorageOnly)[] witnesses = capture.Target != null && _parameterWitnesses.TryGetValue(capture.Target, out var source)
                 ? source.Select((t, i) => {
                     var marker = captureConstruction?.Invoke(t);
-                    return (BirTypeLowering.LowerPhysicalType(marker ?? t, refs.Aliases, refs.IsValueType,
-                        refs.PhysicalTypeNames, typeArg: false), marker == null && FBoundStarProjectionErasure.IsObjectish(declarationParameters[i]));
+                    return (BirTypeLowering.LowerPhysicalType(marker ?? t, new BirTypeLowering.PhysicalTypeContext(refs, includeFrames: false), typeArg: false),
+                        marker == null && FBoundStarProjectionErasure.IsReferenceRoot(declarationParameters[i], refs, physicalTypes: true));
                 }).ToArray()
                 : refs.CapturedParameterWitnesses(capture.Target, declarationParameters, captureConstruction);
             var frame = capture.Target != null && _methodWitnessFrames.TryGetValue(capture.Target, out var localFrame)
@@ -470,11 +468,13 @@ static partial class CapturedGenericInvocation
                 var index = entry.Argument.Value;
                 if (CaptureOwner(SignatureValueTypes.Of(witnesses[index].Construction)) is not { Args: { } parts } owner)
                     throw new InvalidOperationException("Captured argument has no declaration-owned construction witness");
-                var localOwner = definitions.GetValueOrDefault(owner.Name);
-                var head = new TypeNode.Fqn(localOwner != null ? owner.Name : PhysicalName(owner, refs));
+                var localOwner = LocalDeclaration(owner, definitions);
+                var head = owner.DeclarationAssembly is { } scope
+                    ? new TypeNode.Fqn(owner.Name) { Assembly = refs.LinkAssemblyName(scope) }
+                    : new TypeNode.Fqn(localOwner != null ? owner.Name : PhysicalName(owner, refs));
                 var ownerFrame = localOwner != null
                     ? NullableRepresentationViews.TypeFacts((BirGraphValue)localOwner.Type)?.NullableFrame
-                    : refs.NullableTypeFrames.GetValueOrDefault(owner.Name);
+                    : refs.CapturedWitnessOwnerFrame(owner);
                 foreach (var position in entry.OwnerPositions.Value)
                 {
                     // Other occurrences of this method variable need not be invariant.
@@ -557,19 +557,11 @@ static partial class CapturedGenericInvocation
             // default(T) for a non-nullable value type.
             static bool IsNullLiteral(IBirExpression operand) => operand is BirConstant c
                 && (c.Value.IsNull || c.Value.OrDefault() is BirLiteral.NullLiteral);
-            bool AcceptsNullConstruction(TypeNode formal) => formal switch {
-                TypeNode.Oblivious o => AcceptsNullConstruction(o.Of),
-                TypeNode.Nullable n => n.Of is TypeNode.Fqn || AcceptsNullConstruction(n.Of),
-                TypeNode.Array or TypeNode.Fn => true,
-                TypeNode.Fqn f => !(definitions.TryGetValue(f.Name, out var d)
-                    ? d.Type.Kind.OrDefault() is "struct" or "enum" : refs.IsValueType(f)),
-                _ => false,
-            };
             List<int> scalarNulls = null;
             for (var i = 0; i < arguments.Length; i++)
             {
                 if (!captureIndices.Contains(i) && ContainsCapturedSlot(declarationParameters[i], closedSlots)
-                    && !(IsNullLiteral(arguments[i]) && AcceptsNullConstruction(declarationParameters[i])))
+                    && !(IsNullLiteral(arguments[i]) && AcceptsNullConstruction(declarationParameters[i], refs, definitions)))
                 {
                     if (local || !IsNullLiteral(arguments[i]) || declarationParameters[i] is not TypeNode.Tv { Scope: "method" })
                         return call.Node;
@@ -705,7 +697,7 @@ static partial class CapturedGenericInvocation
             var signature = new TypeNode[] { RuntimeMethodAlias,
                 new TypeNode.Array(runtimeType), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
                 new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))) };
-            if (!refs.TryResolveStaticMemberSignature(RuntimeOwner, name, 0, true, signature, null, out _, out var declaration, out var declaringType))
+            if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner), name, 0, true, signature, out var declaration, out var declaringType))
                 throw new InvalidOperationException("Captured invocation runtime helper has no exact declaration");
             var member = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, declaration, "method", declaringType, null));
             return new BirNativeStatic { Type = new TypeNode.Fqn(RuntimeOwner), Method = name, Args = arguments, Ret = result,
@@ -730,6 +722,20 @@ static partial class CapturedGenericInvocation
             return metadataNames[name] = parent == null ? physical : LocalMetadataName(parent) + "+" + physical;
         }
     }
+
+    // A scoped operand already names a reference declaration; the current
+    // module's inventory may contain a distinct TypeDef of the same name.
+    static ContainerBinding LocalDeclaration(TypeNode.Fqn type, IReadOnlyDictionary<string, ContainerBinding> locals) =>
+        type.DeclarationAssembly == null ? locals?.GetValueOrDefault(type.Name) : null;
+
+    static bool AcceptsNullConstruction(TypeNode type, ReferenceMetadataIndex refs, IReadOnlyDictionary<string, ContainerBinding> locals) => type switch {
+        TypeNode.Oblivious o => AcceptsNullConstruction(o.Of, refs, locals),
+        TypeNode.Nullable n => n.Of is TypeNode.Fqn || AcceptsNullConstruction(n.Of, refs, locals),
+        TypeNode.Array or TypeNode.Fn => true,
+        TypeNode.Fqn f => !(LocalDeclaration(f, locals) is { } declaration
+            ? declaration.Type.Kind.OrDefault() is "struct" or "enum" : refs.IsValueType(f)),
+        _ => false,
+    };
 
     static bool IsVoid(TypeNode type) => type is TypeNode.Fqn { Name: "void" or "System.Void" };
     static IBirStatement[] Body(BirGraphValue call, bool unit, bool objectResult) => unit

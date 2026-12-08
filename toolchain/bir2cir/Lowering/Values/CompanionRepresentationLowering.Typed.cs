@@ -87,6 +87,7 @@ static partial class CompanionRepresentationLowering
 
     static BirAttribute CompanionLink(string name, params string[] types) => new() {
         Attr = new TypeNode.Fqn(name),
+        LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
         ArgTypes = types.Select(_ => (TypeNode)new TypeNode.Fqn("System.Type")).ToArray(),
         Args = types.Select(type => (IBirAttributeValue)new BirClassReference {
             Type = new TypeNode.Fqn(type), DefinitionToken = true,
@@ -114,6 +115,7 @@ static partial class CompanionRepresentationLowering
         companion.Mods.Value.Object = true;
         companion.Fields = new[] { new BirFieldDeclaration {
             Name = "$INSTANCE", Type = new TypeNode.Fqn(association.PhysicalName), Static = true,
+            DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(association.SemanticName, "companion-singleton"),
             ReadOnly = true, InitOnly = true, Init = new BirNew {
                 Type = new TypeNode.Fqn(association.PhysicalName), ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
             },
@@ -127,6 +129,7 @@ static partial class CompanionRepresentationLowering
             throw new InvalidOperationException($"companion value accessor '{association.OwnerName}.{association.SourceName}' collides with an existing field");
         owner.Fields = owner.Fields.OrEmpty().Append(new BirFieldDeclaration {
             Name = association.SourceName, Type = new TypeNode.Fqn(association.PhysicalName), Static = true,
+            DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(association.SemanticName, "companion-value"),
             ReadOnly = true, InitOnly = true, Vis = association.Visibility,
             Init = SingletonLoad(association.PhysicalName),
         }).ToArray();

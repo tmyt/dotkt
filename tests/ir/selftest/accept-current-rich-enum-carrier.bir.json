@@ -7,8 +7,8 @@
       "entries": [],
       "name": "__name",
       "ordinal": "__ordinal",
-      "values": "values",
-      "valueOf": "valueOf"
+      "values": "enum:values",
+      "valueOf": "enum:parse"
     }
   }]
 }

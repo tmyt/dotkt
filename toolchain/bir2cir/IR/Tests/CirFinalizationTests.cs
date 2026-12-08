@@ -17,18 +17,34 @@ static class CirFinalizationTests
                 var genericArity = arity + (returnsValue ? 1 : 0);
                 var family = returnsValue ? "KFunc" : "KAction";
                 var type = delegates.Types.Single(type => type.Name == $"DotKt.Runtime.CompilerServices.{family}`{genericArity}");
+                var invoke = type.Methods.Value.Single();
+                var delegateConstructor = type.Ctors.Value.Single();
                 if (type.Kind != CirTypeKind.Delegate || type.Vis.Value != "public" || type.Generated.Value != true
-                    || type.Params.Value.Length != arity || type.TypeParams.Value.Length != genericArity)
+                    || invoke.Name != "Invoke" || !invoke.Virtual || invoke.Params.Length != arity
+                    || type.TypeParams.Value.Length != genericArity
+                    || !delegateConstructor.Params.Select(p => p.Type).SequenceEqual(new[] {
+                        new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("System.IntPtr"),
+                    }))
                     throw new InvalidOperationException("A synthesized delegate lost physical declaration facts");
+                string Identity(AttributeApplication carrier) => DeclarationIdentityCodec.Decode(
+                    ((AttributeArgument.TextValue)carrier.Args[0]).Value,
+                    ((AttributeArgument.BytesValue)carrier.Args[1]).Bytes, 0, false).Id;
+                if (Identity(delegateConstructor.Attrs.Value.Single()) != DeclarationIdentityBinding.PhysicalOnlyId(type.Name, "delegate-constructor")
+                    || Identity(invoke.Attrs.Value.Single()) != DeclarationIdentityBinding.PhysicalOnlyId(type.Name, "delegate-invoke"))
+                    throw new InvalidOperationException("A declaration shared by both stdlib images lost its producer-owned identity");
                 for (var index = 0; index < arity; index++)
-                    if (type.Params.Value[index].Type != new TypeNode.Tv("type", index)
+                    if (invoke.Params[index].Type != new TypeNode.Tv("type", index)
                         || type.TypeParams.Value[index].Variance.Value != "in")
                         throw new InvalidOperationException("A delegate parameter lost its declaration frame or variance");
-                if (returnsValue ? type.Ret.Value != new TypeNode.Tv("type", genericArity - 1)
+                if (returnsValue ? invoke.Ret != new TypeNode.Tv("type", genericArity - 1)
                     || type.TypeParams.Value[^1].Variance.Value != "out"
-                    : type.Ret.Value != new TypeNode.Fqn("System.Void"))
+                    : invoke.Ret != new TypeNode.Fqn("System.Void"))
                     throw new InvalidOperationException("A delegate return lost its frame or void representation");
             }
+        var localDelegate = PhysicalDelegateDeclarations.Define("ByRefDispatch", "internal", [],
+            [new CirParameter { Type = new TypeNode.ByRef(new TypeNode.Fqn("System.Int32")) }], new TypeNode.Fqn("System.Void"));
+        if (localDelegate.Methods.Value.Single().Attrs.IsPresent || localDelegate.Ctors.Value.Single().Attrs.IsPresent)
+            throw new InvalidOperationException("A local dispatch delegate must not publish a twin identity");
 
         // Exercise the production projection seam before the reference-only
         // rewrite, including source numeric tokens rather than prebuilt scalars.
@@ -41,7 +57,7 @@ static class CirFinalizationTests
                   "init":{"k":"const","type":{"t":"fqn","name":"{{{sourceType}}}"},"value":{{{literal}}}}}]}
                 """)!;
             var projected = CirDeclarationProjection.ReadCirFileDeclaration(source);
-            var reference = RefBodySquash.LowerLiteralPlaceholders(projected, new BirTypeLowering.PhysicalTypeContext(refBuild: true));
+            var reference = RefBodySquash.LowerLiteralPlaceholders(projected, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true));
             if (reference.Fields[0].Init.Value is not CirConstant {
                 Type: TypeNode.Fqn { Name: "System.Object" }, Value: AttributeArgument.NullValue })
                 throw new InvalidOperationException("A reference numeric token did not reach placeholder lowering");
@@ -72,7 +88,7 @@ static class CirFinalizationTests
                 Fields = new[] { field }, Ctors = new[] { constructor,
                     constructor with { BaseArgs = OptionalField<ICirExpression[]>.Null, ThisArgs = new ICirExpression[] { Literal() } } },
                 Methods = new[] { method }, Attrs = new[] { attribute } }] };
-        var lowered = RefBodySquash.LowerLiteralPlaceholders(file, new BirTypeLowering.PhysicalTypeContext(refBuild: true));
+        var lowered = RefBodySquash.LowerLiteralPlaceholders(file, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true));
         if (lowered.Fields[0].Init.Value is not CirConstant { Type: TypeNode.Fqn { Name: "System.Object" }, Value: AttributeArgument.NullValue }
             || file.Fields[0].Init.Value is not CirConstant { Type: TypeNode.Fqn { Name: "kotlin.Int" }, Value: AttributeArgument.Int32Value { Value: 42 } })
             throw new InvalidOperationException("Typed reference placeholders changed their source graph or failed to lower a field initializer");
@@ -187,7 +203,7 @@ static class CirFinalizationTests
                 new CirConstructor { Params = [], Body = [], DelegationSig = new[] { physical },
                     ThisArgs = new ICirExpression[] { Literal() } },
             } }] };
-        var output = RefBodySquash.LowerLiteralPlaceholders(input, new BirTypeLowering.PhysicalTypeContext(refBuild: true));
+        var output = RefBodySquash.LowerLiteralPlaceholders(input, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true));
         var constructors = output.Types[0].Ctors.Value;
         void Native(ICirExpression expression)
         {

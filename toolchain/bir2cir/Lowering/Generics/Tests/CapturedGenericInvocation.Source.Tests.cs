@@ -4,6 +4,32 @@ using DotKt.Cir;
 
 static partial class CapturedGenericInvocation
 {
+    internal static void ScopedFixedFactsSelfTest(ReferenceMetadataIndex refs)
+    {
+        var iface = ReferenceMetadataIndex.ClrDefinitionType(typeof(IDisposable));
+        var @class = ReferenceMetadataIndex.ClrDefinitionType(typeof(Exception));
+        var @struct = ReferenceMetadataIndex.ClrDefinitionType(typeof(DateTime));
+        var files = new[] { new BirFileDeclaration { FileClass = "Shadow", Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Name = iface.Name, Kind = "class" },
+            new BirInterfaceDefinition { Name = @class.Name, Kind = "interface" },
+            new BirClassDefinition { Name = @struct.Name, Kind = "class" },
+        } } };
+        var pending = PrepareLocalDeclarations(files, false);
+        _ = BindPhysicalDeclarations(pending, files);
+        var source = new TypeNode.Tv("type", 0);
+        var scope = new CallableWitnessScope([new BirTypeParameter { Name = "T" }], [new(0, iface, false)]);
+        bool Reopens(TypeNode.Fqn bound, IReadOnlyDictionary<string, ContainerBinding> locals) =>
+            BindFixedWitnesses([new BirTypeParameter { Constraints = new TypeNode[] { bound } }], [], [], [source], [], [0],
+                scope, default, refs, locals: locals).Facets.Length != 0;
+        var fixedCall = Reopens(iface, null) && !Reopens(@class, null)
+            && Reopens(iface, pending.Types) && !Reopens(@class, pending.Types)
+            && !Reopens(iface with { Assembly = null }, pending.Types) && Reopens(@class with { Assembly = null }, pending.Types);
+        var nullOperand = !AcceptsNullConstruction(@struct, refs, null) && !AcceptsNullConstruction(@struct, refs, pending.Types)
+            && AcceptsNullConstruction(@struct with { Assembly = null }, refs, pending.Types)
+            && AcceptsNullConstruction(new TypeNode.Nullable(@struct), refs, pending.Types);
+        Require(fixedCall && nullOperand, $"a local namesake changed selected fixed-call witnesses ({fixedCall}) or null operand admission ({nullOperand})");
+    }
+
     internal static void SelfTestPhysicalInvocation()
     {
         SourceParameterWitnessSelfTest();

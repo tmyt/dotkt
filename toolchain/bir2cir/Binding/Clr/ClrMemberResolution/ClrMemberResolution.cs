@@ -74,9 +74,9 @@ static partial class ClrMemberResolution
         // binding, not to the Kotlin operator spelling of an indexed property.
         if (propertyKind is "index-get" or "index-set")
             name = NetInteropBinding.DefaultIndexerAccessor(open, propertyKind == "index-set") ?? name;
+        var projection = new BirTypeLowering.PhysicalTypeContext(refs);
         TypeNode Physical(TypeNode type, bool typeArg) => BirTypeLowering.CanonicalPhysicalSlotType(
-            BirTypeLowering.LowerPhysicalType(
-                type, refs.Aliases, refs.IsValueType, refs.PhysicalTypeNames, typeArg, nullableFrames: refs.NullableTypeFrames));
+            BirTypeLowering.LowerPhysicalType(type, projection, typeArg: typeArg));
         var argNodes = NetInteropBinding.NormalizeSignature(callSignature, open)
             .Select(type => Physical(type, typeArg: false)).ToList();
         var ownerArgs = ownerFqn.Args?.Select(type => Physical(type, typeArg: true)).ToArray();
@@ -115,14 +115,6 @@ static partial class ClrMemberResolution
                 m.GetParameters().Length == argNodes.Count && IsPublicOrProtected(m))); } catch { }
         return withInterfaces;
     }
-    internal static string DeclaringTypeIdentity(ReferenceMetadataIndex bindingReferences, MethodBase member)
-    {
-        var declaring = member?.DeclaringType
-            ?? throw new InvalidOperationException($"bir2cir: resolved member '{member}' has no declaring type");
-        declaring = ClrDeclarationMatching.SafeDef(ClrDeclarationMatching.AliasResolve(bindingReferences, declaring));
-        return declaring.FullName ?? declaring.Name;
-    }
-
     // dispatch (clrInstance): mirrors ilemit EmitInstanceCall (Bodies.cs). All facts are MLC-readable off the resolved
     // MethodInfo + the owner value-type-ness. constraintType is redundant (== the owner `type` slot), so NOT carried.
     // INVARIANT: IsVirtual/IsFinal are read off the REF.dll member while ilemit links the RT member (same-source builds

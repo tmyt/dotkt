@@ -283,12 +283,7 @@ sealed partial class Emitter
             if (!ti.IsFileClass)
             {
                 foreach (var declaration in ti.TypeDeclaration.ClrEvents.OrEmpty())
-                {
-                    var @event = ti.TB.DefineEvent(declaration.Name, EventAttributes.None, MapType(declaration.DelegateType));
-                    if (ti.Methods.TryGetValue("add_" + declaration.Name, out var add)) @event.SetAddOnMethod(add);
-                    if (ti.Methods.TryGetValue("remove_" + declaration.Name, out var remove)) @event.SetRemoveOnMethod(remove);
-                    if (ti.Methods.TryGetValue("raise_" + declaration.Name, out var raise)) @event.SetRaiseMethod(raise);
-                }
+                    DeclareEvent(ti, declaration);
                 EnsureCtorsDefined(ti);
             }
         }
@@ -309,10 +304,7 @@ sealed partial class Emitter
             foreach (var m in ti.Def.DeclaredMethods)
             {
                 if (!m.ClrBaseImpls.HasValue) continue;
-                var bridgeName = PhysicalMethodName(m);
-                if (!ti.MethodsBySig.TryGetValue(DefinitionSigKey(bridgeName, m), out var bridge))
-                    throw new InvalidOperationException(
-                        $"ilemit: resolved base MethodImpl body {ti.TB.Name}.{SigKey(bridgeName, m)} is absent");
+                var bridge = ti.DeclaredMethods[m];
                 // A GENERIC slot's descriptor states its parameter vector in the BRIDGE's own vocabulary, so a
                 // method-scope `tv` in it names one of the bridge's own type parameters. Install that exact method
                 // frame while consuming the descriptor; resolving it against the enclosing type would cross ownership.
@@ -323,44 +315,14 @@ sealed partial class Emitter
                         ?? throw new InvalidOperationException("Base MethodImpl owner must be an FQN");
                     if (impl.MemberRef.HasValue)
                     {
+                        if (impl.LocalMethodDefinitionSlot.IsPresent)
+                            throw new InvalidOperationException("ilemit: base MethodImpl selects two declarations");
                         var externalSlot = RequiredRef<MethodInfo>(impl.MemberRef.Value, MemberRefNode.Kinds.Method);
                         WireMethodOverride(ti.TB, bridge, externalSlot);
                         continue;
                     }
-                    if (ownerFqn.DeclarationAssembly != null || !_types.TryGetValue(ownerFqn.Name, out var baseTi))
-                        throw new InvalidOperationException(
-                            $"ilemit: {ti.TB.Name}.{bridgeName}: external base MethodImpl for '{ownerFqn.Name}' has no selected slot");
-                    var (open, constructed) = ParseOwnerT(ownerFqn);
-                    // THE DESCRIPTOR IS THE CONSTRUCTED SLOT; THE BUILDER IS KEYED BY THE DECLARATION. `Base<T>`'s
-                    // `take(T, T?)` is emitted once, keyed `(gp:T, object)`, while the descriptor for `Base<Int>`
-                    // states `(int32, object)` — so the constructed signature never finds it directly, and matching on
-                    // it would refuse a program whose only sin is a generic base with a non-erased parameter. Find the
-                    // DECLARATION whose own parameters, substituted at this base's type arguments, ARE the descriptor,
-                    // then re-anchor its builder onto the constructed base — the same two steps the emitted-interface
-                    // wiring takes (`subSig` there, `TypeBuilder.GetMethod` here).
-                    var member = impl.Member;
-                    var describedArity = DescribedArity(impl);
-                    var slotSig = SigKey(member, describedArity, impl.Params);
-                    var describedRet = impl.Ret;
-                    MethodBuilder slot = null;
-                        foreach (var bm in baseTi.Def.DeclaredMethods)
-                        {
-                            var physicalDeclarationName = PhysicalMethodName(bm);
-                            if (physicalDeclarationName != member || DeclaredMethodArity(bm) != describedArity
-                                || !DescriptorTypeParamsMatch(impl, bm, ownerFqn.Args)) continue;
-                            var declared = DefinitionSigKey(physicalDeclarationName, bm);
-                            var substituted = SigKey(member, DeclaredMethodArity(bm),
-                                bm.Params.Select(p => SubstTv(p.Type, ownerFqn.Args)));
-                            if (substituted != slotSig) continue;
-                            if (!SubstTv(bm.Ret, ownerFqn.Args).Equals(describedRet))
-                                continue;
-                            if (baseTi.MethodsBySig.TryGetValue(declared, out var found)) { slot = found; break; }
-                        }
-                    if (slot == null)
-                        throw new InvalidOperationException(
-                            $"ilemit: {ti.TB.Name}.{bridgeName}: clrBaseImpls names {open}.{slotSig}, "
-                            + "which that type declares no member for at any instantiation — bir2cir resolved a base-class "
-                            + "MethodImpl against a missing slot");
+                    var slot = SelectedLocalMethodImpl(impl, ownerFqn, isInterface: false);
+                    var (_, constructed) = ParseOwnerT(ownerFqn);
                     WireMethodOverride(ti.TB, bridge,
                         constructed != null ? AnchorMethod(constructed, slot) : (MethodInfo)slot);
                 }
@@ -402,6 +364,8 @@ sealed partial class Emitter
             // none (the pass is skipped there), so there is nothing to strip.
             if (ti.TB != null)
                 StampMemberAttrs(ti.TB.SetCustomAttribute, ti.Def.Attrs);
+            if (ti.IsDelegate)
+                StampMemberAttrs(_declaredDelegateCtors[ti.TB].SetCustomAttribute, ti.TypeDeclaration.Ctors.Value.Single().Attrs);
             // Enum fields are allocated before local attribute type constructors. Stamp their CIR attributes
             // here with the other declaration metadata, after all constructor targets are available.
             if (ti.IsEnum && ti.Def is CirTypeDeclaration enumDeclaration)
@@ -414,15 +378,7 @@ sealed partial class Emitter
                     bool hasA = mattrs.Length > 0;
                     bool hasR = rattrs.Length > 0;
                     if (!hasA && !hasR) continue;
-                    // Resolve the target MethodBuilder by SIGNATURE first (MethodsBySig), name-only second — overloaded
-                    // methods (sin(Double)+sin(Float), append(...), println(...)) share a name, so a name-only lookup
-                    // collides on the last-declared overload: every def's attrs land on that ONE builder while the other
-                    // overloads get NONE (this dropped @ClrIntrinsic from all-but-last overloads in the ref.dll, which
-                    // bir2cir reads as its binding source).
-                    var mname = PhysicalMethodName(m);
-                    if (!ti.MethodsBySig.TryGetValue(DefinitionSigKey(mname, m), out var mb))
-                        throw new InvalidOperationException(
-                            $"ilemit: attributed MethodDef {ti.TB.FullName}.{SigKey(mname, m)} is absent");
+                    var mb = ti.DeclaredMethods[m];
                     if (hasA)
                         StampMemberAttrs(mb.SetCustomAttribute, m.Attrs);
                     // Return-position attrs ride the return parameter (position 0), defined once.
@@ -604,30 +560,54 @@ sealed partial class Emitter
         owner.Fields[field.Name] = builder;
     }
 
+    LocalMethodDefinition RequiredMetadataAccessor(TypeInfo owner, int slot, string role)
+    {
+        if (!_localMethodDefinitions.TryGetValue(slot, out var selected) || !ReferenceEquals(selected.Owner, owner))
+            throw new InvalidOperationException($"ilemit: '{owner.TB.Name}' has no selected {role} accessor at slot {slot}");
+        return selected;
+    }
+
+    void DeclareEvent(TypeInfo owner, CirEvent declaration)
+    {
+        var add = RequiredMetadataAccessor(owner, declaration.AddSlot, "event add");
+        var remove = RequiredMetadataAccessor(owner, declaration.RemoveSlot, "event remove");
+        var raise = declaration.RaiseSlot.HasValue
+            ? RequiredMetadataAccessor(owner, declaration.RaiseSlot.Value, "event raise").Builder : null;
+        var handler = MapType(declaration.DelegateType);
+        bool AcceptsHandler(LocalMethodDefinition accessor) =>
+            _mparams[accessor.Builder] is [var parameter] && SlotParamMatches(parameter, handler)
+            && accessor.Builder.ReturnType == Bcl("System.Void");
+        if (ReferenceEquals(add.Builder, remove.Builder) || add.Builder.IsStatic != remove.Builder.IsStatic
+            || !AcceptsHandler(add) || !AcceptsHandler(remove)
+            || (raise != null && (ReferenceEquals(raise, add.Builder) || ReferenceEquals(raise, remove.Builder)
+                || raise.IsStatic != add.Builder.IsStatic)))
+            throw new InvalidOperationException($"ilemit: event '{owner.TB.Name}.{declaration.Name}' has inconsistent accessor signatures");
+        var row = owner.TB.DefineEvent(declaration.Name, EventAttributes.None, handler);
+        row.SetAddOnMethod(add.Builder);
+        row.SetRemoveOnMethod(remove.Builder);
+        if (raise != null) row.SetRaiseMethod(raise);
+    }
+
     // Real CLR properties over already-declared accessor methods. Both ordinary types and file facades use the same
-    // CIR declaration record; a top-level delegated property especially needs this explicit link because its physical
-    // storage is `<name>$delegate`, not a field from which dll2klib could reconstruct the source property name.
+    // CIR declaration record; a top-level delegated property's physical storage is `<name>$delegate`.
     void DeclareProperties(TypeInfo ti)
     {
         foreach (var p in ti.Def.DeclaredProperties)
         {
-            MethodBuilder gm = null;
-            MethodBuilder sm = null;
-            if (p.Get.HasValue)
-                gm = ResolvePropertyAccessor(ti, p.Get.Value, p.GetSig, p.GetRet, p.GetMethodArity.OrDefault());
-            if (p.Set.HasValue)
-                sm = ResolvePropertyAccessor(ti, p.Set.Value, p.SetSig, p.SetRet, p.SetMethodArity.OrDefault());
+            var gm = p.GetSlot.HasValue ? RequiredMetadataAccessor(ti, p.GetSlot.Value, "property get").Builder : null;
+            var sm = p.SetSlot.HasValue ? RequiredMetadataAccessor(ti, p.SetSlot.Value, "property set").Builder : null;
+            var accessor = gm ?? sm ?? throw new InvalidOperationException($"ilemit: property '{ti.TB.Name}.{p.Name}' has no selected accessor");
             // ECMA-335 requires the Property signature to describe the accessor's index parameters. Most Kotlin
             // properties have none, but a context/extension property's getter physically receives those arguments.
             // A setter's final parameter is the value, not an index parameter.
-            var propertySlots = gm != null
-                ? p.GetSig.Value.Select(MapSignatureSlot).ToArray()
-                : sm != null ? p.SetSig.Value.SkipLast(1).Select(MapSignatureSlot).ToArray()
-                : Array.Empty<DeclaredSignatureSlot>();
+            var accessorSlots = _declaredMethodSignatures.TryGetValue(accessor, out var signature)
+                ? signature.Parameters
+                : _mparams[accessor].Select(type => new DeclaredSignatureSlot(type, [], [])).ToArray();
+            var propertySlots = gm != null ? accessorSlots : accessorSlots[..^1];
             var propertyType = MapSignatureSlot(p.Type);
             // The Property signature must carry the same instance/static convention as its linked accessor.
             // Omitting HASTHIS makes an instance override's signature differ from its inherited Property row.
-            var convention = (gm ?? sm).IsStatic
+            var convention = accessor.IsStatic
                 ? CallingConventions.Standard
                 : CallingConventions.Standard | CallingConventions.HasThis;
             var pb = ti.TB.DefineProperty(
@@ -641,19 +621,6 @@ sealed partial class Emitter
             if (sm != null) pb.SetSetMethod(sm);
             StampMemberAttrs(pb.SetCustomAttribute, p.Attrs);   // [KotlinSuspendFunctionType]/… (bir2cir-generated)
         }
-    }
-
-    MethodBuilder ResolvePropertyAccessor(TypeInfo ti, string name, OptionalField<DotKt.Bir.TypeNode[]> signature,
-        OptionalField<DotKt.Bir.TypeNode> returnType, int methodArity)
-    {
-        if (!signature.HasValue)
-            throw new InvalidOperationException(
-                $"ilemit: Property accessor {ti.TB.FullName}.{name} has no resolved signature descriptor");
-        var parameterTypes = signature.Value;
-        if (ti.MethodsBySig.TryGetValue(DefinitionSigKey(name, methodArity, parameterTypes, returnType.Value), out var exact))
-            return exact;
-        throw new InvalidOperationException(
-            $"ilemit: resolved Property accessor descriptor {ti.TB.FullName}.{DefinitionSigKey(name, methodArity, parameterTypes)} does not link exactly");
     }
 
     // Method-level generic params, keyed by MethodInfo, so call sites can MakeGenericMethod.
@@ -778,28 +745,25 @@ sealed partial class Emitter
         // out of the re-imported Kotlin surface. This is a direct CIR flag -> metadata mapping, not name inference.
         if (m.Generated.OrDefault())
             StampCompilerGenerated(mb);
-        if (m.LocalMethodDefinitionSlot.HasValue
-            && (m.LocalMethodDefinitionSlot.Value < 0
-                || !_localMethodDefinitions.TryAdd(m.LocalMethodDefinitionSlot.Value, mb)))
-            throw new InvalidOperationException("ilemit: invalid or duplicate local method definition slot");
+        RecordMethodDefinition(ti, m, mb);
         ti.Methods[name] = mb;
         if (ti.IsFileClass && m.EntryPoint.OrDefault())
         {
             ti.EntryPointTarget = mb;
             ti.EntryPointAttrs = m.EntryPointAttrs;
         }
-        ti.MethodsBySig[DefinitionSigKey(name, m)] = mb;
-        ti.MethodDeclarationReturns[mb] = DefinitionSigKey(name, m).Return;
+        ti.MethodsBySig[dupKey] = mb;
+        ti.MethodDeclarationReturns[mb] = dupKey.Return;
         // Keep a partial call-side alias only while it is unique. Return-distinct definitions must never
         // acquire an order-dependent first-wins binding.
-        AddMethodAlias(ti, DefinitionSigKey(name, m) with { Return = null }, mb);
+        AddMethodAlias(ti, dupKey with { Return = null }, mb);
         AddMethodAlias(ti, SigKey(name, m), mb);
         // Calls whose frontend declaration identity is not yet transported through an erased overload set remain #395.
         // Preserve the first declaration's logical lookup without changing the emitted MethodDef name; exact bir2cir-
-        // authored calls and all MethodImpl descriptors use the physical key above.
+        // authored calls and local declaration descriptors use the physical key above.
         ti.Methods.TryAdd(logicalName, mb);
-        ti.MethodsBySig.TryAdd(DefinitionSigKey(logicalName, m), mb);
-        AddMethodAlias(ti, DefinitionSigKey(logicalName, m) with { Return = null }, mb);
+        ti.MethodsBySig.TryAdd(dupKey with { Name = logicalName }, mb);
+        AddMethodAlias(ti, dupKey with { Name = logicalName, Return = null }, mb);
         AddMethodAlias(ti, SigKey(logicalName, m), mb);
         ti.MethodNameCounts[name] = ti.MethodNameCounts.TryGetValue(name, out var nameCount) ? nameCount + 1 : 1;
         _mparams[mb] = ps;   // MethodBuilder.GetParameters() throws pre-bake; record param types for call-site boxing
@@ -831,6 +795,15 @@ sealed partial class Emitter
             mb.SetImplementationFlags(mb.GetMethodImplementationFlags() | MethodImplAttributes.AggressiveInlining);
     }
 
+    void RecordMethodDefinition(TypeInfo owner, CirMethod declaration, MethodBuilder builder)
+    {
+        owner.DeclaredMethods.Add(declaration, builder);
+        if (declaration.LocalMethodDefinitionSlot.HasValue
+            && (declaration.LocalMethodDefinitionSlot.Value < 0
+                || !_localMethodDefinitions.TryAdd(declaration.LocalMethodDefinitionSlot.Value, new(owner, declaration, builder))))
+            throw new InvalidOperationException("ilemit: invalid or duplicate local method definition slot");
+    }
+
     // Define a type's constructors from its CIR (idempotent). Normally runs in pass 3, but BuildAttribute pulls it EARLY when
     // stamping a param/method attribute whose attribute type is emitted in THIS assembly (e.g. the generated
     // `KotlinDefaultAttribute(int,string,byte[])` on a defaulted parameter). Pass 3 declares members type-by-type,
@@ -850,12 +823,19 @@ sealed partial class Emitter
             var cb = ti.TB.DefineConstructor(AccessOf(c.Vis), CallingConventions.Standard, ps,
                 slots.Select(slot => slot.Required).ToArray(), slots.Select(slot => slot.Optional).ToArray());
             if (slots.Any(slot => slot.HasModifiers)) _declaredConstructorSignatures[cb] = slots;
-            DefineParamNames(cb, c);   // ctor param NAMES + [Optional]/DefaultParameterValue (named-arg ctor calls)
-            StampMemberAttrs(cb.SetCustomAttribute, c.Attrs); // declaration carriers/annotations belong to the ctor row
             ti.Ctors.Add(cb);
             ti.CtorDefs.Add(c);
         }
         if (ti.Ctors.Count > 0) { ti.Ctor = ti.Ctors[0]; ti.CtorDef = ti.CtorDefs[0]; }
+        // A ctor or its parameter can carry an attribute selecting this very
+        // constructor, another one in this type, or one on a mutually annotated type.
+        for (var i = 0; i < ti.Ctors.Count; i++)
+        {
+            var cb = ti.Ctors[i];
+            var c = ti.CtorDefs[i];
+            DefineParamNames(cb, c);
+            StampMemberAttrs(cb.SetCustomAttribute, c.Attrs);
+        }
         _curTypeParams = saved;
     }
 

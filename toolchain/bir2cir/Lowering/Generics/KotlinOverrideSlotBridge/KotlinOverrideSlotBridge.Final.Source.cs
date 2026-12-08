@@ -36,8 +36,7 @@ static partial class KotlinOverrideSlotBridge
         {
             Index = CreateSourceSelection(roots); Views = new(Index.Declarations);
             References = references; IsValue = isValue; LocalNames = localNames; ReferenceBuild = referenceBuild;
-            if (referenceBuild) MetadataProjection = new(true, references.Aliases, isValue,
-                references.PhysicalTypeNames, localNames, references.NullableTypeFrames);
+            if (referenceBuild) MetadataProjection = new(references, refBuild: true, isValue: isValue, localTypes: localNames);
             Representations = representations; Covariant = covariant; this.carriers = carriers;
             HasClassifier = hasClassifier ?? throw new ArgumentNullException(nameof(hasClassifier));
             this.materialized = materialized;
@@ -57,11 +56,13 @@ static partial class KotlinOverrideSlotBridge
         internal NullableRepresentationTypes Mapping(Def definition, NullableRepresentationFrame method = null) => new(Views.Owner(definition).Frame,
             method, applications, IsValue, policy: Representations);
         internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
-            References.Aliases, IsValue, References.PhysicalTypeNames, typeArg: false, LocalNames,
-            nullableFrames: References.NullableTypeFrames);
+            new BirTypeLowering.PhysicalTypeContext(References, isValue: IsValue, localTypes: LocalNames),
+            typeArg: false);
         internal TypeNode[] Annotation(TypeNode.Fqn type) => BirTypeLowering.AnnotationArguments(type,
-            References.Aliases, IsValue, References.PhysicalTypeNames,
-            LocalNames ?? Index.Definitions.Keys.ToHashSet(StringComparer.Ordinal), ReferenceBuild, References.NullableTypeFrames);
+            new BirTypeLowering.PhysicalTypeContext(References,
+            refBuild: ReferenceBuild,
+            isValue: IsValue,
+            localTypes: LocalNames ?? Index.Definitions.Keys.ToHashSet(StringComparer.Ordinal)));
         internal bool Assignable(TypeNode source, TypeNode target, bool boxing = false) =>
             FBoundStarProjectionErasure.IsClrAssignable(source, target, Index.Declarations, References,
                 physicalTypes: true, allowBoxing: boxing);
@@ -197,9 +198,20 @@ static partial class KotlinOverrideSlotBridge
             context.CarrierSeam, Fill, signatures, metadataProjection: context.MetadataProjection,
             physicalSlotType: context.Physical, inheritedOwner: method => inherited[method].Owner);
 
+        // A fake override may name a descendant as the slot owner although its selected MethodDef
+        // belongs to the constructed provider. That path is not another abstract sibling obligation.
+        bool IsInheritedDefaultAlias(SelectedInheritedSourceMethod selected, TypeNode.Fqn provider, SelectedSlot slot) =>
+            SourceDeclarationId(selected.DeclarationId) is { } id
+            && SourceDeclarationId(slot.SelectedReferencedDeclarationId ?? slot.SelectedLocal?.DeclarationId) == id
+            && ReachesFromDeclaredPhysicalInterface(new Def { Interfaces = [slot.DescriptorSpec] }, provider,
+                defs, refs, isValue, context.LocalNames);
+
         void Fill(SelectedSlot slot)
         {
             var implementation = slot.Implementation;
+            System.Reflection.MethodInfo SelectedPhysicalInterfaceSlot() => slot.NativeInterfaceMethod
+                ?? refs.SelectedReferenceMethod(slot.SelectedReferenceOverride?.PhysicalDeclarationId
+                    ?? slot.SelectedReferencedDeclarationId);
             if (slot.IsInterface && enumeration?.Owns(slot.DescriptorSpec, slot.DescriptorMember,
                     implementation.Arity, slot.Parameters, slot.Return, context.Physical, refs) == true) return;
             inherited.TryGetValue(implementation, out var selectedBody);
@@ -207,6 +219,7 @@ static partial class KotlinOverrideSlotBridge
             // A DIM supplies its own interface chain, but cannot supply a distinct
             // abstract slot declared on a sibling that the class also implements.
             if (selectedBody?.DefaultProvider is { } provider && (slot.HasDefault
+                || IsInheritedDefaultAlias(selectedBody, provider, slot)
                 || SupertypeGraph.Reaches(provider, slot.SemanticSpec, defs, refs)
                 || slot.Referenced && ReachesFromDeclaredPhysicalInterface(new Def { Interfaces = [provider] },
                     slot.DescriptorSpec, defs, refs, isValue, context.LocalNames))) return;
@@ -222,10 +235,50 @@ static partial class KotlinOverrideSlotBridge
                 && slot.HasDefault && (selectedBody?.IsDefault != false || slot.Referenced
                     && refs.IntroducesBodyOutsideInterfaceMap(selectedBody.Owner, selectedBody.MetadataToken, slot.DescriptorSpec));
             if (inheritedDefault && slot.Referenced && HasNativeBaseMapping(definition, defs, refs,
-                    context.Physical, slot.DescriptorSpec, slot.DescriptorMember, implementation.Arity,
-                    slot.Signature ?? slot.Parameters, slot.Return, slot.NativeInterfaceMethod))
+                    context.Physical, slot.DescriptorSpec, SelectedPhysicalInterfaceSlot()))
                 inheritedDefault = false;
             if (slot.IsInterface && definition.Kind == "class" && !reimplements && !inheritedDefault) return;
+            bool HasSlotName(OverrideMethod method)
+            {
+                if ((method.ExplicitClrName ?? method.Name) == slot.DescriptorMember) return true;
+                return method.Property(out var property, out var accessor) && property != null && accessor != null
+                    && KotlinPropertyAccessors.PhysicalName(property, accessor) == slot.DescriptorMember;
+            }
+            if (slot.IsInterface && reimplements && slot.Referenced && !BaseHas(slot.DescriptorSpec)
+                && slot.NativeInterfaceMethod is { } declaredSlot
+                && selectedBody is { IsDefault: false, MetadataToken: not 0 } && definition.Base is { } firstBase
+                && context.Physical(selectedBody.Owner) is TypeNode.Fqn selectedDeclaring
+                && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn application)
+            {
+                TypeNode ParameterKey(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(
+                    SignatureValueTypes.Of(BirTypeLowering.CanonicalPhysicalSlotType(context.Physical(type))), refs);
+                var slotParameters = slot.Parameters.Select(ParameterKey).ToArray();
+                var slotKey = slot.SelectedReferenceOverride?.Row?.NativeMethodKey.OrDefault();
+                bool OwnsCandidate(OverrideOwner candidate, TypeNode[] arguments) => candidate.Methods.Any(method => {
+                    if (method.Static || method.Arity != implementation.Arity) return false;
+                    if (slotKey != null && method.Overrides.Any(edge => edge.Row?.NativeMethodKey.OrDefault() == slotKey))
+                        return true;
+                    if (!HasSlotName(method)) return false;
+                    var parameters = method.Parameters;
+                    return parameters.Length == slotParameters.Length && parameters.Zip(slotParameters).All(pair =>
+                        pair.First.Type == null || Equals(ParameterKey(SupertypeGraph.SubstOwnerTvs(pair.First.Type, arguments)), pair.Second));
+                });
+                if (!OwnsCandidate(owner, ownArguments))
+                foreach (var (baseSpec, _) in SupertypeGraph.ReachableFromClass(firstBase, defs, refs).Where(edge => !edge.isInterface))
+                {
+                    if (baseSpec.DeclarationAssembly == null && defs.TryGetValue(baseSpec.Name, out var localBase))
+                    {
+                        if (OwnsCandidate(context.Views.Owner(localBase), baseSpec.Args ?? [])) break;
+                        continue;
+                    }
+                    // An exact inherited native body needs no forwarding call
+                    // and no conversion through Kotlin's representation.
+                    if (context.Physical(baseSpec) is TypeNode.Fqn native
+                        && refs.UsesInheritedNativeBodyForNewInterface(native, selectedDeclaring, selectedBody.MetadataToken,
+                            application, declaredSlot)) return;
+                    break;
+                }
+            }
             var typeParameters = SubstituteParameters(slot.TypeParameters, slot.SemanticSpec.Args ?? []);
             var nativeMethodFrame = slot.NativeInterfaceMethod != null
                 && slot.SelectedReferenceOverride?.Row?.NativeMethodKey.HasValue == true
@@ -247,17 +300,14 @@ static partial class KotlinOverrideSlotBridge
                 Phase.PhysicalBridges, isValue, context.Annotation);
             var needsSignature = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
             if (!needsSignature && selectedBody is { IsDefault: false, MetadataToken: not 0 } && reimplements
-                && slot.Referenced && definition.Base is {} parent && !defs.ContainsKey(parent.Name)
-                && !owner.Methods.Any(m => {
-                    m.Property(out var property, out var accessor);
-                    return !m.Static && m.Arity == implementation.Arity && m.Parameters.Length == slot.Parameters.Length
-                        && ((m.ExplicitClrName ?? m.Name) == slot.DescriptorMember || property != null && accessor != null
-                            && KotlinPropertyAccessors.PhysicalName(property, accessor) == slot.DescriptorMember);
-                })
+                && slot.Referenced && definition.Base is {} parent
+                && (parent.DeclarationAssembly != null || !defs.ContainsKey(parent.Name))
+                && !owner.Methods.Any(method => !method.Static && method.Arity == implementation.Arity
+                    && method.Parameters.Length == slot.Parameters.Length && HasSlotName(method))
                 && context.Physical(parent) is TypeNode.Fqn nativeBase && context.Physical(selectedBody.Owner) is TypeNode.Fqn bodyOwner
                 && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn face
-                && refs.InheritsNativeInterfaceBody(nativeBase, bodyOwner, selectedBody.MetadataToken, face, slot.DescriptorMember, implementation.Arity,
-                    (slot.Signature ?? slot.Parameters).Select(context.Physical).ToArray(), context.Physical(slot.Return))) return;
+                && refs.BindNativeInterfaceSlot(face, SelectedPhysicalInterfaceSlot()) is { } selectedSlot
+                && refs.InheritsNativeInterfaceBody(nativeBase, bodyOwner, selectedBody.MetadataToken, selectedSlot)) return;
             var needsProperty = slot.IsInterface && slot.PropertyAccessor != null && slot.DescriptorMember != implementation.Name
                 && (definition.Kind != "class" || reimplements || inheritedDefault);
             var needsInterface = slot.IsInterface && (selectedBody != null
@@ -274,6 +324,7 @@ static partial class KotlinOverrideSlotBridge
             {
                 var descriptor = SourceImplDescriptor(slot.DescriptorSpec,slot.DescriptorMember,implementation.Arity,
                     slot.Signature ?? slot.Parameters,slot.Return,typeParameters,slot.UnitValueReturn,local);
+                descriptor.SelectedNativeInterface = slot.NativeInterfaceMethod;
                 if (slot.NativeBaseMethod is { } selected && context.Physical(slot.DescriptorSpec) is TypeNode.Fqn reached)
                     descriptor.MemberRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs,
                         context.LocalNames, selected, MemberRefNode.Kinds.Method, selected.DeclaringType, reached.Args ?? []));
@@ -430,8 +481,10 @@ static partial class KotlinOverrideSlotBridge
             foreach (var descriptor in (slot.IsInterface ? method.ClrInterfaceImpls : method.ClrBaseImpls).OrEmpty())
                 if (descriptor.Owner.OrDefault() is {} owner && descriptor.Member.OrDefault()==slot.DescriptorMember
                     && descriptor.Arity.HasValue && descriptor.Arity.Value==arity && descriptor.Params.HasValue && descriptor.Ret.HasValue
-                    && BirTypeLowering.SamePhysicalSlotType(owner,slot.DescriptorSpec,context.References.Aliases,
-                        context.IsValue,context.References.PhysicalTypeNames,false,nullableFrames:context.References.NullableTypeFrames)
+                    && BirTypeLowering.SamePhysicalSlotType(owner,
+                        slot.DescriptorSpec,
+                        new BirTypeLowering.PhysicalTypeContext(context.References, isValue: context.IsValue),
+                        returnPosition: false)
                     && SameSourceMethodTypeParameterShape(descriptor.TypeParams.OrDefault(),parameters,[],[])
                     && SamePhysicalSignature(descriptor.Params.Value,descriptor.Ret.Value,slot.Signature ?? slot.Parameters,slot.Return,
                         context.References,context.IsValue,context.HasClassifier)) return true;

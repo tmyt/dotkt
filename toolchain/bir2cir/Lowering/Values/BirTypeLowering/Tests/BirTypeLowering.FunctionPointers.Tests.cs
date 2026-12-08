@@ -11,7 +11,8 @@ static partial class BirTypeLowering
         var convention = Named(FunctionPointerVocabulary.Conventions[0]);
         var callback = Named(FunctionPointerVocabulary.Pointer, convention,
             new TypeNode.Fn(false, methodVariable, [typeVariable, methodVariable]));
-        TypeNode Lower(TypeNode type) => LowerPhysicalType(type, new Dictionary<string, string>(), _ => false, null, false);
+        var context = new PhysicalTypeContext(null);
+        TypeNode Lower(TypeNode type) => LowerPhysicalType(type, context, false);
         void Validate(TypeNode type, string file)
         {
             var field = new BirFieldDeclaration { Name = "pointer", Type = type };

@@ -31,8 +31,10 @@ assert Counter(tuple(arg["name"] for arg in call["ownerType"]["args"]) for call 
 for call in calls:
     assert call["sig"] == [referenced_storage] and call["ret"] == storage and len(call["args"]) == 1
     assert call["virtual"] == (call["method"] == "openSnapshot")
+    assert call["ownerType"]["assembly"] == "RoundtripProducer"
+    declaring_type = {key: value for key, value in call["ownerType"].items() if key != "assembly"}
     assert call["memberRef"] == {"kind": "method", "assembly": "RoundtripProducer",
-        "declaringType": call["ownerType"], "name": call["method"], "genericArity": 0,
+        "declaringType": declaring_type, "name": call["method"], "genericArity": 0,
         "returnType": referenced_storage, "callingConvention": "instance", "parameterTypes": [referenced_storage]}
     concrete = {"t": "array", "elem": call["ownerType"]["args"][1]}
     assert any(node.get("k") == "cast" and node.get("type") == concrete and result_value(node["e"]) is call
@@ -63,7 +65,7 @@ assert slot["vis"] == "public" and slot["ret"] == {"t": "fqn", "name": "System.O
 assert [p["type"] for p in slot["params"]] == [storage]
 selected, = [node for node in objects(root) if node.get("k") == "callInstance"
              and node.get("ownerType", {}).get("name") == carrier["name"] and node.get("method") == slot["name"]]
-assert selected["sig"] == [storage] and selected["ret"] == slot["ret"]
+assert selected["sig"] == [referenced_storage] and selected["ret"] == slot["ret"]
 assert selected["memberRef"]["assembly"] == "RoundtripProducer"
 assert selected["memberRef"]["declaringType"] == {"t": "fqn", "name": carrier["name"]}
 assert selected["memberRef"]["parameterTypes"] == [referenced_storage]

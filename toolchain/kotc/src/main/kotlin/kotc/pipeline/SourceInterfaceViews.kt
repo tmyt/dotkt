@@ -2,6 +2,7 @@
 
 package kotc.pipeline
 
+import org.jetbrains.kotlin.cli.common.SessionWithSources
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.FirElement
@@ -42,6 +43,7 @@ import org.jetbrains.kotlin.fir.visitors.FirDefaultVisitorVoid
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.psi.KtFile
 
 private val externalClassId = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
 private val sourceViewName = Name.identifier("sourceView")
@@ -54,9 +56,38 @@ internal fun <T> withSourceInterfaceViewLookup(enabled: Boolean, action: () -> T
     return try { action() } finally { sourceViewLookup.set(previous) }
 }
 
+internal fun prepareClrSourceModules(classifierIds: ClrFirClassifierIds,
+    createSessions: () -> List<SessionWithSources<KtFile>>): Sequence<ClrFirModuleResolution> {
+    while (true) {
+        val sources = createSessions()
+        val reservations = sources.map { it.session.generatedClassifierReservation(classifierIds) }
+        val modules = sources.asSequence().map { (session, files) ->
+            installKotlinJvmDefaultImport(session)
+            ClrFirModuleResolution(session, session.buildClrFirFromKtFiles(files))
+        }
+        if (reservations.all { it == null }) {
+            check(classifierIds.finishSourceRootPlanning())
+            return modules
+        }
+        // Dependency readers and their cached types are shared by the source
+        // sessions. Settle generated source claims in every fragment before any
+        // fragment resolves ordinary types.
+        val prepared = modules.toList()
+        withSourceInterfaceViewLookup(true) {
+            for (module in prepared) module.resolveCompilerAnnotations()
+            for (reserve in reservations) reserve?.invoke()
+        }
+        if (classifierIds.finishSourceRootPlanning()) return prepared.asSequence()
+        // A retry is made only when a newly reserved root was read with a
+        // different meaning in the annotation prefix. Do not run the ordinary
+        // resolver or reuse cached FIR from that provisional attempt.
+    }
+}
+
 /** The stock resolve/check pipeline, with protocol vocabulary available only during expression resolution. */
-internal fun resolveAndCheckClrFir(session: FirSession, files: List<FirFile>, reporter: BaseDiagnosticsCollector): SingleModuleFrontendOutput {
-    val (scopeSession, resolved) = withSourceInterfaceViewLookup(true) { session.resolveWithClrArrayRelations(files) }
+internal fun resolveAndCheckClrFir(module: ClrFirModuleResolution, reporter: BaseDiagnosticsCollector): SingleModuleFrontendOutput {
+    val session = module.session
+    val (scopeSession, resolved) = withSourceInterfaceViewLookup(true) { module.resolveWithClrArrayRelations() }
     NativeEquality.materialize(resolved)
     if (!session.languageVersionSettings.getFlag(AnalysisFlags.headerMode))
         session.runClrArrayCheckers(scopeSession, resolved, reporter, MppCheckerKind.Common)

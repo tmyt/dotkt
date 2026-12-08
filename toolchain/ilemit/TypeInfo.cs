@@ -30,7 +30,8 @@ sealed class TypeInfo
     public Type ClrBase;   // set when the base is a REFERENCED .NET type; resolved by reflection, not in _types
     public readonly Dictionary<string, FieldBuilder> Fields = new();
     public readonly Dictionary<string, MethodBuilder> Methods = new();
-    // Bodies and MethodImpls use the exact declaration key, including return and generic scope/index.
+    // Bodies and attributes attach to the same CIR occurrence that declared the MethodDef.
+    public readonly Dictionary<CirMethod, MethodBuilder> DeclaredMethods = new(ReferenceEqualityComparer.Instance);
     // Partial call-side aliases are removed when multiple declarations would share them.
     public readonly Dictionary<MethodSigKey, MethodBuilder> MethodsBySig = new();
     public readonly HashSet<MethodSigKey> AmbiguousMethodAliases = new();

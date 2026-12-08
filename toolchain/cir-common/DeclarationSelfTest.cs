@@ -39,6 +39,7 @@ public static class DeclarationSelfTest
             NullableFlags = new[] { 1, 2 }, SuspendFnType = owner, CtxFnType = 2 };
         var descriptor = new CirMethodImpl { Owner = owner, Member = "M", Arity = 1, Params = [integer],
             Ret = integer, TypeParams = new[] { generic }, MemberRef = reference };
+        var localDescriptor = descriptor with { MemberRef = default, LocalMethodDefinitionSlot = 3 };
         var import = new CirPInvoke { Module = "physical", EntryPoint = "entry", CallingConvention = "cdecl",
             CallingConventionType = integer, CharSet = "unicode", CharSetType = integer, ExactSpelling = false,
             SetLastError = true, PreserveSig = false, BestFitMapping = false, ThrowOnUnmappableChar = true,
@@ -50,7 +51,7 @@ public static class DeclarationSelfTest
             TypeParams = new[] { generic }, Attrs = attributes, EntryPoint = true, EntryPointAttrs = attributes, RetAttrs = attributes, Mods = modifiers,
             Pos = position, Generated = true, ObjectOverride = true, ClrFinal = false, SpecialName = false,
             ClrInterfaceSlotBridge = true, RequiresClrOverride = true, ClrOverrideRef = reference, SuspendBridge = false,
-            ClrInterfaceImpls = new[] { descriptor }, ClrBaseImpls = new[] { descriptor }, Extern = false,
+            ClrInterfaceImpls = new[] { descriptor, localDescriptor }, ClrBaseImpls = new[] { descriptor }, Extern = false,
             Pinvoke = import, BodyTerminates = true, IndependentAliasSlot = false, PhysicalSlotBridge = true,
             InlineBir = new byte[] { 0, 1, 128, 255 }, RetNothing = false, RetNullableFlags = new[] { 1, 2 },
             RetSuspendFnType = owner, SuspendRet = integer, RetCtxFnType = 1,
@@ -64,20 +65,20 @@ public static class DeclarationSelfTest
             Vis = "private", Init = new CirConstant { Type = integer, Value = new AttributeArgument.Int32Value(42) },
             Constant = new AttributeArgument.Int32Value(42), Volatile = false, Const = false, Lateinit = false,
             Attrs = attributes, NullableFlags = new[] { 2 }, SuspendFnType = owner, Pos = position };
-        var property = new CirProperty { Name = "P", Type = integer, Get = "get_P", GetSig = Array.Empty<TypeNode>(),
-            GetRet = integer, GetMethodArity = 0, Set = "set_P", SetSig = new TypeNode[] { integer },
-            SetRet = MemberRefNode.Void, SetMethodArity = 0, Attrs = attributes, NullableFlags = new[] { 1 },
+        var property = new CirProperty { Name = "P", Type = integer, GetSlot = 2, SetSlot = 3,
+            Attrs = attributes, NullableFlags = new[] { 1 },
             SuspendFnType = owner, Mods = modifiers, Vis = "public", Recv = owner, Pos = position };
         var entry = new CirEnumEntry { Name = "Entry", Ordinal = 0, Underlying = "System.Int32",
             PhysicalValue = "-19", Attrs = attributes };
-        var @event = new CirEvent { K = "clrEventDecl", Name = "Changed", DelegateType = new TypeNode.Fqn("Physical.Handler") };
+        var @event = new CirEvent { K = "clrEventDecl", Name = "Changed", DelegateType = new TypeNode.Fqn("Physical.Handler"),
+            AddSlot = 0, RemoveSlot = 1, RaiseSlot = 2 };
         var type = new CirTypeDeclaration { Name = "Nested", Kind = CirTypeKind.Class, Vis = "internal",
             Generated = false, Abstract = false, Final = false, SpecialName = false, BeforeFieldInit = false,
             NestedIn = "Parent", Base = owner, Interfaces = new TypeNode[] { owner }, TypeParams = new[] { generic },
             CapturedTypeParams = new[] { generic }, Fields = new[] { field }, Ctors = new[] { ctor },
             Methods = new[] { method }, Properties = new[] { property }, Attrs = attributes, Mods = modifiers,
             Pos = position, ClrEvents = new[] { @event }, Underlying = integer,
-            Entries = new[] { entry }, Params = new[] { parameter }, Ret = integer, RetAttrs = attributes,
+            Entries = new[] { entry },
             ImplementationOnly = true };
         var file = new CirFileDeclaration { FileClass = "Facade", Methods = [method],
             Fields = [field], Types = [type], Properties = new[] { property }, AssemblyAttrs = attributes,
@@ -98,14 +99,19 @@ public static class DeclarationSelfTest
                 throw new Exception("CIR MessagePack declaration kind changed");
         }
         // Record schema coverage uses actual serialized values, not reflection over the declarations alone.
-        object[] records = [import, modifiers, file, type, generic, parameter, method, ctor, field, property, entry, descriptor, @event, position];
+        object[] records = [import, modifiers, file, type, generic, parameter, method, ctor, field, property,
+            entry, descriptor, localDescriptor, @event, position];
         foreach (var (name, fields) in DeclarationWireContract.Properties)
         {
-            var record = records.Single(value => value.GetType().Name == name);
-            using var encoded = JsonDocument.Parse(JsonSerializer.Serialize(record, record.GetType(), AttributeJson.Options));
-            if (!encoded.RootElement.EnumerateObject().Select(pair => pair.Name).ToHashSet().SetEquals(fields))
+            var observed = new HashSet<string>();
+            foreach (var record in records.Where(value => value.GetType().Name == name))
+            {
+                using var encoded = JsonDocument.Parse(JsonSerializer.Serialize(record, record.GetType(), AttributeJson.Options));
+                observed.UnionWith(encoded.RootElement.EnumerateObject().Select(pair => pair.Name));
+                CheckNullFields(record);
+            }
+            if (!observed.SetEquals(fields))
                 throw new Exception("CIR declaration schema field coverage mismatch: " + name);
-            CheckNullFields(record);
         }
         Presence(file, field);
         var malformed = file with { Fields = [field with { Static = OptionalField<bool>.Null }] };
@@ -119,7 +125,9 @@ public static class DeclarationSelfTest
         // Descriptor consumption keys must survive an independent parse, including arrays and constraints.
         var independent = read.Methods[0].ClrInterfaceImpls.Value[0];
         if (!descriptor.Equals(independent) || descriptor.GetHashCode() != independent.GetHashCode()
-            || descriptor.Equals(independent with { Arity = 2 }))
+            || descriptor.Equals(independent with { Arity = 2 })
+            || !localDescriptor.Equals(read.Methods[0].ClrInterfaceImpls.Value[1])
+            || localDescriptor.Equals(localDescriptor with { LocalMethodDefinitionSlot = 4 }))
             throw new Exception("CIR MethodImpl structural bookkeeping key changed");
         Console.WriteLine($"[CIR declarations] self-test OK ({records.Length} record shapes, presence, bodies, opaque bytes, structural descriptor keys)");
     }
@@ -137,11 +145,11 @@ public static class DeclarationSelfTest
             throw new Exception("CIR absent/null/value distinction changed");
         CheckNullFields(sample.Fields[1]);
         CheckNullFields(file.Types[0] with { Base = OptionalField<TypeNode>.Null });
-        var accessor = file.Properties.Value[0] with { Set = OptionalField<string>.Null };
+        var accessor = file.Properties.Value[0] with { SetSlot = default };
         var propertyFile = file with { Properties = new[] { accessor } };
-        CheckNullFields(accessor);
-        if (!CirFileCodec.Decode(CirFileCodec.Encode(propertyFile)).Properties.Value[0].Set.IsNull)
-            throw new Exception("CIR MessagePack lost the explicit no-setter property record");
+        var property = CirFileCodec.Decode(CirFileCodec.Encode(propertyFile)).Properties.Value[0];
+        if (property.GetSlot.Value != accessor.GetSlot.Value || property.SetSlot.IsPresent)
+            throw new Exception("CIR MessagePack changed the getter-only Property link");
     }
 
     static void CheckNullFields(object record)

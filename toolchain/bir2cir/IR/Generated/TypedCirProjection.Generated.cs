@@ -90,7 +90,6 @@ sealed partial class TypedCirProjection
         BirEnumParse node => ProjectCirEnumParse(node),
         BirEnumValue node => ProjectCirEnumValue(node),
         BirEnumValues node => ProjectCirEnumValues(node),
-        BirForEach node => ProjectCirForEach(node),
         BirBoundClrDelegate node => ProjectCirBoundClrDelegate(node),
         BirNewBoundDelegate node => ProjectCirBoundDelegate(node),
         BirNewClosure node => ProjectCirClosure(node),
@@ -98,7 +97,6 @@ sealed partial class TypedCirProjection
         BirNewDelegate node => ProjectCirDelegate(node),
         BirNewSam node => ProjectCirSam(node),
         BirObjectMethod node => ProjectCirObjectMethod(node),
-        BirRepeat node => ProjectCirRepeat(node),
         BirStackAllocation node => ProjectCirStackAllocate(node),
         BirStackAsSpan node => ProjectCirStackSpan(node),
         BirStackGet node => ProjectCirStackGet(node),
@@ -166,7 +164,7 @@ sealed partial class TypedCirProjection
 
     internal CirFileDeclaration ProjectCirFileDeclaration(BirFileDeclaration value)
     {
-        if (value.DeclarationAnnotations.IsPresent || value.RefTypes.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SourceCallables.IsPresent || value.TypeAliases.IsPresent)
+        if (value.DeclarationAnnotations.IsPresent || value.DeclarationAssembly.IsPresent || value.RefTypes.IsPresent || value.RoundtripMetadataPending.IsPresent || value.SourceCallables.IsPresent || value.TypeAliases.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFileDeclaration");
         return new CirFileDeclaration
         {
@@ -230,9 +228,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -265,9 +260,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -300,9 +292,6 @@ sealed partial class TypedCirProjection
             ClrEvents = ProjectOptional(value.ClrEvents, item => item.Select(item0 => ProjectCirEvent(item0)).ToArray(), allowNull: false),
             Underlying = ProjectOptional(value.Underlying, item => item, allowNull: false),
             Entries = ProjectOptional(value.Entries, item => item.Select(item0 => ProjectCirEnumEntry(item0)).ToArray(), allowNull: false),
-            Params = ProjectOptional(value.Params, item => item.Select(item0 => ProjectCirParameter(item0)).ToArray(), allowNull: false),
-            Ret = ProjectOptional(value.Ret, item => item, allowNull: false),
-            RetAttrs = ProjectOptional(value.RetAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
         };
     }
 
@@ -406,7 +395,7 @@ sealed partial class TypedCirProjection
 
     internal CirField ProjectCirField(BirFieldDeclaration value)
     {
-        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value._nativeLocation.IsPresent || value.AnnotationBackingGetter.IsPresent || value.AnnotationBackingRole.IsPresent || value.CompanionGetterDeclarationId.IsPresent || value.CompanionGetterExplicitClrName.IsPresent || value.CompanionMemberKind.IsPresent || value.CompanionPropertyAttrs.IsPresent || value.CompanionPropertyMutable.IsPresent || value.CompanionReceiver.IsPresent || value.CompanionSetterDeclarationId.IsPresent || value.CompanionSetterExplicitClrName.IsPresent || value.CompanionSetterVisibility.IsPresent || value.CompanionSourceName.IsPresent || value.CompanionStorageReadOnly.IsPresent || value.CtxFnType.IsPresent || value.DeclarationId.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.LateinitDeclarationId.IsPresent || value.NullableGeneric.IsPresent || value.Outer.IsPresent || value.RoundtripCallableVisibility.IsPresent || value.RoundtripCompanionExtension.IsPresent || value.RoundtripMemberFlags.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirFieldDeclaration");
         return new CirField
         {
@@ -430,20 +419,14 @@ sealed partial class TypedCirProjection
 
     internal CirProperty ProjectCirProperty(BirPropertyDeclaration value)
     {
-        if (value.KotlinAccessors.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.NullableGeneric.IsPresent || value.Overrides.IsPresent || value.PropertyAssociation.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value.IndexParameters.IsPresent || value.KotlinAccessors.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.NullableGeneric.IsPresent || value.Overrides.IsPresent || value.PropertyAssociation.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirPropertyDeclaration");
         return new CirProperty
         {
             Name = Require(value.Name),
             Type = Require(value.Type),
-            Get = ProjectOptional(value.Get, item => item, allowNull: true),
-            GetSig = ProjectOptional(value.GetSig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
-            GetRet = ProjectOptional(value.GetRet, item => item, allowNull: false),
-            GetMethodArity = ProjectOptional(value.GetMethodArity, item => item, allowNull: false),
-            Set = ProjectOptional(value.Set, item => item, allowNull: true),
-            SetSig = ProjectOptional(value.SetSig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
-            SetRet = ProjectOptional(value.SetRet, item => item, allowNull: false),
-            SetMethodArity = ProjectOptional(value.SetMethodArity, item => item, allowNull: false),
+            GetSlot = ProjectOptional(value.GetSlot, item => item, allowNull: false),
+            SetSlot = ProjectOptional(value.SetSlot, item => item, allowNull: false),
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             NullableFlags = ProjectOptional(value.NullableFlags, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             SuspendFnType = ProjectOptional(value.SuspendFnType, item => item, allowNull: false),
@@ -481,6 +464,7 @@ sealed partial class TypedCirProjection
             Ret = Require(value.Ret),
             TypeParams = ProjectOptional(value.TypeParams, item => item.Select(item0 => ProjectCirTypeParameter(item0)).ToArray(), allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => ProjectMemberReference(item), allowNull: false),
+            LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
         };
     }
 
@@ -493,6 +477,9 @@ sealed partial class TypedCirProjection
             K = Require(value.K),
             Name = Require(value.Name),
             DelegateType = Require(value.DelegateType),
+            AddSlot = Require(value.AddSlot),
+            RemoveSlot = Require(value.RemoveSlot),
+            RaiseSlot = ProjectOptional(value.RaiseSlot, item => item, allowNull: false),
         };
     }
 
@@ -1036,7 +1023,7 @@ sealed partial class TypedCirProjection
         {
             Owner = ProjectOptional(value.Owner, item => item, allowNull: false),
             Name = ProjectOptional(value.Name, item => item, allowNull: false),
-            FieldType = Require(value.FieldType),
+            FieldType = ProjectOptional(value.FieldType, item => item, allowNull: false),
             MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
             FromHandleRef = Require(value.FromHandleRef),
         };
@@ -1584,25 +1571,6 @@ sealed partial class TypedCirProjection
         };
     }
 
-    internal CirForEach ProjectCirForEach(BirForEach value)
-    {
-        if (value.ErasedEnumeration.IsPresent || value.Label.IsPresent)
-            throw new InvalidOperationException("Unconsumed lowering fact on BirForEach");
-        return new CirForEach
-        {
-            Elem = Require(value.Elem),
-            Src = ProjectExpression(Require(value.Src)),
-            Var = Require(value.Var),
-            Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
-            LoopId = Require(value.LoopId),
-            EnumerableGetRef = ProjectMemberReference(Require(value.EnumerableGetRef)),
-            EnumerableGetErasedRef = ProjectMemberReference(Require(value.EnumerableGetErasedRef)),
-            CurrentRef = ProjectMemberReference(Require(value.CurrentRef)),
-            CurrentErasedRef = ProjectMemberReference(Require(value.CurrentErasedRef)),
-            MoveNextRef = ProjectMemberReference(Require(value.MoveNextRef)),
-        };
-    }
-
     internal CirBoundClrDelegate ProjectCirBoundClrDelegate(BirBoundClrDelegate value)
     {
         if (value._resolvedMethodTypeParams.IsPresent || value.DotktDelegateSlot.IsPresent || value.ResolvedMemberParams.IsPresent || value.ResolvedMemberReturn.IsPresent)
@@ -1720,17 +1688,6 @@ sealed partial class TypedCirProjection
             Method = Require(value.Method),
             Recv = ProjectExpression(Require(value.Recv)),
             Arg = ProjectOptional(value.Arg, item => ProjectExpression(item), allowNull: false),
-        };
-    }
-
-    internal CirRepeat ProjectCirRepeat(BirRepeat value)
-    {
-        return new CirRepeat
-        {
-            Var = Require(value.Var),
-            Count = ProjectExpression(Require(value.Count)),
-            Body = Require(value.Body).Select(item0 => ProjectStatement(item0)).ToArray(),
-            LoopId = Require(value.LoopId),
         };
     }
 

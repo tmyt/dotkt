@@ -47,6 +47,15 @@ public sealed class ExplicitSource : ISource {
     public void Fire(int value) => changed?.Invoke(value);
 }
 
+public class ProtectedEventSource<T> {
+    protected event Action<T> Changed;
+    protected void Raise(T value) => Changed?.Invoke(value);
+}
+
+public class ProtectedIntEventSource : ProtectedEventSource<int> {
+    public void Fire(int value) => Raise(value);
+}
+
 public static class Concurrency {
     public static void CloseMany(Action close) => Parallel.For(0, 64, _ => close());
     public static void DeliverAndClose(Source source, Action close) => Parallel.Invoke(

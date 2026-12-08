@@ -29,8 +29,9 @@ static partial class BottomCollectionNativeViews
         Require(clone.ExactNativeCollectionTarget.Value == cast.ExactNativeCollectionTarget.Value
             && !ReferenceEquals(((TypeNode.Fqn)clone.ExactNativeCollectionTarget.Value).Args,
                 ((TypeNode.Fqn)cast.ExactNativeCollectionTarget.Value).Args), "target did not participate in deep cloning");
-        var context = new BirTypeLowering.PhysicalTypeContext(false,
-            aliases: new Dictionary<string, string> { ["kotlin.Int"] = "System.Int32" }, isValue: Value);
+        var context = new BirTypeLowering.PhysicalTypeContext(null,
+            aliases: new Dictionary<string, string> { ["kotlin.Int"] = "System.Int32" },
+            isValue: Value);
         BirTypeLowering.Apply(root, context);
         Require(cast.ExactNativeCollectionTarget.Value == Face(Collection, Face("System.Nullable`1", Face("System.Int32")))
             && !cast.Type.Value.Equals(cast.ExactNativeCollectionTarget.Value), "native and source faces were conflated");
@@ -38,7 +39,7 @@ static partial class BottomCollectionNativeViews
         var local = new BirCast { Type = Face(Collection, new TypeNode.Nullable(Face("External.Inner"))), E = new BirLocal { Name = "otherSource" } };
         CaptureNullableTargets(local, type => type.Name == "External.Inner");
         var localRoot = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "view", Type = Obj, Init = local } } };
-        BirTypeLowering.Apply(localRoot, new BirTypeLowering.PhysicalTypeContext(false,
+        BirTypeLowering.Apply(localRoot, new BirTypeLowering.PhysicalTypeContext(null,
             physicalNames: new Dictionary<string, string> { ["External.Inner"] = "External`1+Inner" },
             localTypes: new HashSet<string> { "Local" }));
         Require(local.ExactNativeCollectionTarget.Value == Face(Collection, Face("System.Nullable`1", Face("External`1+Inner"))),
@@ -52,8 +53,26 @@ static partial class BottomCollectionNativeViews
             Require(!ordinary.ExactNativeCollectionTarget.IsPresent, "an unproved or mutable target acquired a native-view fact");
         }
 
-        var definitions = SynthDefsFile(ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
-        foreach (var method in definitions.Types.Single(type => type.Name == Runtime).Methods.Value.Where(method => method.Name.StartsWith("TrySource", StringComparison.Ordinal)))
+        using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        var definitions = SynthDefsFile(refs, release: true, sourceViewSlot: 4);
+        var capability = definitions.Types.Single(type => type.Name == Capability).Methods.Value.Single();
+        var implementations = definitions.Types.SelectMany(type => type.Methods.OrEmpty())
+            .SelectMany(method => method.ClrInterfaceImpls.OrEmpty())
+            .Where(slot => slot.Owner == Face(Capability)).ToArray();
+        Require(implementations.Length > 0 && implementations.All(slot =>
+            slot.LocalMethodDefinitionSlot == capability.LocalMethodDefinitionSlot), "source views lost their selected capability MethodDef");
+        var exports = definitions.Types.Single(type => type.Name == Runtime).Methods.Value;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var method in exports)
+        {
+            var identity = method.Attrs.Value.Single();
+            Require(identity.Attr == Face(DeclarationIdentityCodec.AttributeName)
+                && identity.Args is [AttributeArgument.TextValue codec, AttributeArgument.BytesValue payload]
+                && ids.Add(DeclarationIdentityCodec.Decode(codec.Value, payload.Bytes,
+                    method.TypeParams.OrEmpty().Length, constructor: false).Id),
+                "a synthetic runtime export has no unique physical declaration identity");
+        }
+        foreach (var method in exports.Where(method => method.Name.StartsWith("TrySource", StringComparison.Ordinal)))
             Require(method.Body.Value.Last() is CirReturn { Value.Value: CirIsInstanceReference },
                 "a safe canonical cast returned a Boolean test instead of its reference");
         foreach (var name in new[] { CollectionStorage, ListStorage })
