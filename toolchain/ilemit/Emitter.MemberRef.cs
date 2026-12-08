@@ -357,7 +357,11 @@ sealed partial class Emitter
         // A declaration in a reference cannot name the current output by
         // an unscoped leaf. In particular primitive nodes from ECMA have
         // no assembly qualifier; they cannot pick a local namesake.
-        var name = type.Name == "void" ? "System.Void" : type.Name;
+        var name = type.Name switch
+        {
+            "void" => "System.Void",
+            var nominalName => nominalName,
+        };
         if (type.Args is { Length: > 0 } args && !name.Contains('`')) name += "`" + args.Length;
         return type.Assembly is { } assembly ? _target.ResolveType(name, assembly) : _target.ResolveType(name);
     }
