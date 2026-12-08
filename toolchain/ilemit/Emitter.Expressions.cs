@@ -579,12 +579,10 @@ sealed partial class Emitter
             {
                 // Non-capturing lambda: bind the lifted static method into a Func/Action delegate.
                 var ft = MapType(e.FuncType);
-                var arity = MethodTypeArguments(e.TypeArgs).Length;
-                var mb = e.LocalMethodDefinitionSlot.IsPresent
-                    ? LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.CalleeOwner, arity, isStatic: true, "newDelegate")
-                    : e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
-                    : FindCalleeOwnedStatic(e.CalleeOwner, "newDelegate", e.Method, CallSignature(e.CalleeParams, e.Sig),
-                        arity, e.CalleeRet.OrDefault());
+                var mb = e.MemberRef.HasValue && !e.LocalMethodDefinitionSlot.IsPresent
+                    ? RequiredRef<MethodInfo>(e.MemberRef.Value, "method")
+                    : LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef, e.CalleeOwner,
+                        MethodTypeArguments(e.TypeArgs).Length, isStatic: true, "newDelegate");
                 // A GENERIC lifted lambda (e.g. the comparator inside a generic `sort<T>`) MUST be instantiated with its
                 // typeArgs before Ldftn -- loading the open generic-method-DEFINITION's ftn throws "the method itself or
                 // the containing type is not fully instantiated" at runtime.

@@ -2639,7 +2639,9 @@
     "cirDelegateNode": {
       "type": "object", "x-dotkt-model": { "name": "CirDelegate", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": { "resolvedMemberParams": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "resolvedMemberReturn": { "x-dotkt-representation-role": "Foreign", "x-dotkt-frame-role": "ResolvedDeclaration", "$ref": "#/$defs/type" } } },
       "properties": { "k": { "const": "newDelegate" }, "funcType": { "$ref": "#/$defs/type" }, "calleeOwner": { "$ref": "#/$defs/type" }, "method": { "type": "string" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } }, "delegateCtorRef": { "$ref": "#/$defs/memberRef" }, "memberRef": { "$ref": "#/$defs/memberRef" }, "localMethodDefinitionSlot": { "type": "integer", "minimum": 0 }, "calleeRet": { "$ref": "#/$defs/type" }, "sig": { "x-dotkt-ownership-role": "ForeignVector", "x-dotkt-representation-role": "Declaration", "x-dotkt-frame-role": "ReferencedDeclaration", "type": "array", "items": { "$ref": "#/$defs/type" } }, "calleeParams": { "type": "array", "items": { "$ref": "#/$defs/type" } } },
-      "required": ["k", "funcType", "calleeOwner", "method", "delegateCtorRef"], "additionalProperties": false
+      "required": ["k", "funcType", "calleeOwner", "method", "delegateCtorRef"],
+      "oneOf": [{ "required": ["localMethodDefinitionSlot"] }, { "required": ["memberRef"] }],
+      "additionalProperties": false
     },
     "cirSamNode": {
       "type": "object", "x-dotkt-model": { "name": "CirSam", "domain": "cirExecutable", "roles": ["expression"] },

@@ -1281,12 +1281,12 @@ class V:
                     if required_key not in o:
                         self.err(f, path, f"{o['k']} must carry {required_key}: the operation emits that external member operand")
                 kind = o.get("k")
-                if kind == "methodDefinition":
+                if kind in ("methodDefinition", "newDelegate"):
                     has_local = "localMethodDefinitionSlot" in o
                     if has_local == ("memberRef" in o):
-                        self.err(f, path, "methodDefinition must carry exactly one of localMethodDefinitionSlot or memberRef")
+                        self.err(f, path, f"{kind} must carry exactly one of localMethodDefinitionSlot or memberRef")
                     if has_local and (type(o["localMethodDefinitionSlot"]) is not int or o["localMethodDefinitionSlot"] < 0):
-                        self.err(f, path, "methodDefinition localMethodDefinitionSlot must be a nonnegative integer")
+                        self.err(f, path, f"{kind} localMethodDefinitionSlot must be a nonnegative integer")
                 if kind in ("clrEventAdd", "clrEventRemove") and o.get("handlerExact") is not True:
                     self.err(f, path, f"{kind} must carry handlerExact:true: bir2cir must state that the handler already has the event's exact nominal delegate type")
                 if kind in ("clrEventAdd", "clrEventRemove") and "localAccessor" in o:
