@@ -197,16 +197,9 @@ static partial class CompanionExtensionBinding
             var property = new BirPropertyDeclaration {
                 Name = parts.SourceName, PropertyAssociation = association,
                 KotlinAccessors = setterSignature == null ? new[] { "get" } : new[] { "get", "set" },
-                Type = BirGraphValue.CopyType(parts.Getter.Ret.Value), Get = getterName,
-                GetSig = AccessorSignature(getterSignature), GetRet = BirGraphValue.CopyType(getterSignature.Ret.Value),
-                GetMethodArity = getterSignature.TypeParams.OrEmpty().Length,
-                Set = setterSignature == null ? OptionalField<string>.Null : setterName,
+                Type = BirGraphValue.CopyType(parts.Getter.Ret.Value),
                 Attrs = sourceAttributes.Append(ExtensionMarker(markerSimple)).ToArray(),
             };
-            if (setterSignature != null) {
-                property.SetSig = AccessorSignature(setterSignature); property.SetRet = BirGraphValue.CopyType(setterSignature.Ret.Value);
-                property.SetMethodArity = setterSignature.TypeParams.OrEmpty().Length;
-            }
             properties.Add(property);
         }
         var container = Shell(containerName, abstractType: true);

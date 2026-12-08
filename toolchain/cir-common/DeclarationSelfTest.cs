@@ -65,9 +65,8 @@ public static class DeclarationSelfTest
             Vis = "private", Init = new CirConstant { Type = integer, Value = new AttributeArgument.Int32Value(42) },
             Constant = new AttributeArgument.Int32Value(42), Volatile = false, Const = false, Lateinit = false,
             Attrs = attributes, NullableFlags = new[] { 2 }, SuspendFnType = owner, Pos = position };
-        var property = new CirProperty { Name = "P", Type = integer, Get = "get_P", GetSig = Array.Empty<TypeNode>(),
-            GetRet = integer, GetMethodArity = 0, Set = "set_P", SetSig = new TypeNode[] { integer },
-            SetRet = MemberRefNode.Void, SetMethodArity = 0, Attrs = attributes, NullableFlags = new[] { 1 },
+        var property = new CirProperty { Name = "P", Type = integer, GetSlot = 2, SetSlot = 3,
+            Attrs = attributes, NullableFlags = new[] { 1 },
             SuspendFnType = owner, Mods = modifiers, Vis = "public", Recv = owner, Pos = position };
         var entry = new CirEnumEntry { Name = "Entry", Ordinal = 0, Underlying = "System.Int32",
             PhysicalValue = "-19", Attrs = attributes };
@@ -146,11 +145,11 @@ public static class DeclarationSelfTest
             throw new Exception("CIR absent/null/value distinction changed");
         CheckNullFields(sample.Fields[1]);
         CheckNullFields(file.Types[0] with { Base = OptionalField<TypeNode>.Null });
-        var accessor = file.Properties.Value[0] with { Set = OptionalField<string>.Null };
+        var accessor = file.Properties.Value[0] with { SetSlot = default };
         var propertyFile = file with { Properties = new[] { accessor } };
-        CheckNullFields(accessor);
-        if (!CirFileCodec.Decode(CirFileCodec.Encode(propertyFile)).Properties.Value[0].Set.IsNull)
-            throw new Exception("CIR MessagePack lost the explicit no-setter property record");
+        var property = CirFileCodec.Decode(CirFileCodec.Encode(propertyFile)).Properties.Value[0];
+        if (property.GetSlot.Value != accessor.GetSlot.Value || property.SetSlot.IsPresent)
+            throw new Exception("CIR MessagePack changed the getter-only Property link");
     }
 
     static void CheckNullFields(object record)

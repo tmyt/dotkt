@@ -1,4 +1,7 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json.Nodes;
 
 // Isolate physical signature emission from Kotlin representation decisions.
@@ -27,6 +30,7 @@ if (args[0] == "generate")
     var overloads = root["methods"]!.AsArray().Where(m => m!["name"]!.GetValue<string>() == "Select").ToArray();
     var constructorRows = new JsonArray();
     var ownerGenericMethods = new JsonArray();
+    var nextMethodSlot = 0;
     JsonObject Marker(string name, string? message = null)
     {
         var type = Named(name);
@@ -69,6 +73,8 @@ if (args[0] == "generate")
         root["methods"]!.AsArray().Add(Call("CallOwner" + i, constructedOwner, ownerGeneric));
         var returnOverload = original.DeepClone();
         returnOverload["name"] = "ReturnSelect";
+        var getterSlot = nextMethodSlot++;
+        returnOverload["localMethodDefinitionSlot"] = getterSlot;
         returnOverload["params"] = new JsonArray();
         returnOverload["ret"] = new JsonObject {
             ["t"] = "mod", ["req"] = false, ["m"] = original["params"]![0]!["type"]!["m"]!.DeepClone(),
@@ -80,9 +86,20 @@ if (args[0] == "generate")
         root["methods"]!.AsArray().Add(returnOverload);
         root["properties"]!.AsArray().Add(new JsonObject {
             ["name"] = "Selected", ["type"] = returnOverload["ret"]!.DeepClone(),
-            ["get"] = "ReturnSelect", ["getSig"] = new JsonArray(), ["getRet"] = returnOverload["ret"]!.DeepClone()
+            ["getSlot"] = getterSlot,
         });
     }
+    var indexedSetterSlot = nextMethodSlot++;
+    root["methods"]!.AsArray().Add(new JsonObject {
+        ["name"] = "Write", ["static"] = true, ["vis"] = "public", ["ret"] = Named("void"),
+        ["override"] = false, ["virtual"] = false,
+        ["params"] = new JsonArray(overloads[0]!["params"]![0]!.DeepClone(),
+            new JsonObject { ["name"] = "value", ["type"] = Named("System.Int32") }),
+        ["body"] = new JsonArray(), ["localMethodDefinitionSlot"] = indexedSetterSlot,
+    });
+    root["properties"]!.AsArray().Add(new JsonObject {
+        ["name"] = "WriteOnly", ["type"] = Named("System.Int32"), ["setSlot"] = indexedSetterSlot,
+    });
     foreach (var isVolatile in new[] { false, true })
         root["fields"]!.AsArray().Add(new JsonObject {
             ["name"] = isVolatile ? "VolatileMarked" : "Marked", ["vis"] = "public", ["volatile"] = isVolatile,
@@ -161,7 +178,6 @@ if (args[0] == "generate")
     });
     var contractMethods = new JsonArray();
     var implementationMethods = new JsonArray();
-    var nextMethodSlot = 0;
     var contractEdge = Named("ModifierContract");
     contractEdge["args"] = new JsonArray(new JsonObject { ["t"] = "tv", ["scope"] = "type", ["i"] = 1 });
     foreach (var original in ownerGenericMethods.Where(m => m!["name"]!.GetValue<string>() == "GenericSelect"))
@@ -201,7 +217,7 @@ if (args[0] == "generate")
             ["baseCtorRef"] = source["wellKnownRefs"]!["Object.ctor"]!.DeepClone()
         })
     });
-    FunctionPointerSignatures.Add(root.AsObject());
+    FunctionPointerSignatures.Add(root.AsObject(), nextMethodSlot++);
     // Distinct same-owner interface declarations must retain distinct MethodImpl rows before tokens are assigned.
     var slots = new JsonArray();
     var slotBodies = new JsonArray();
@@ -361,10 +377,23 @@ if (constructors.Length != 2
     || !constructors.Select(c => c.GetParameters()[0].GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))
     throw new Exception("Constructor custom modifiers were not preserved");
 foreach (var constructor in constructors) _ = constructor.Invoke([null]);
-var properties = emitted.GetProperties();
+var properties = emitted.GetProperties().Where(p => p.Name == "Selected").ToArray();
 if (properties.Length != 2 || properties.Sum(p => (int)p.GetValue(null)!) != 3
     || !properties.Select(p => p.GetOptionalCustomModifiers().Single()).ToHashSet().SetEquals(modifiers))
     throw new Exception("PropertyDef modifiers or accessor identities were not preserved");
+var writeOnly = emitted.GetProperty("WriteOnly")!;
+if (writeOnly.GetMethod != null || writeOnly.SetMethod != emitted.GetMethod("Write")
+    || writeOnly.GetIndexParameters() is not [var index] || index.GetOptionalCustomModifiers().Single() != typeof(Action<int>))
+    throw new Exception("A setter-only PropertyDef lost its exact accessor or index signature");
+using (var reader = new PEReader(File.OpenRead(emitted.Assembly.Location)))
+{
+    var metadata = reader.GetMetadataReader();
+    var property = metadata.GetPropertyDefinition((PropertyDefinitionHandle)MetadataTokens.Handle(writeOnly.MetadataToken));
+    var signature = metadata.GetBlobReader(property.Signature);
+    _ = signature.ReadSignatureHeader();
+    if (signature.ReadCompressedInteger() != 1)
+        throw new Exception("A setter-only PropertyDef included the setter value in its CLR index signature");
+}
 foreach (var name in new[] { "Marked", "VolatileMarked" })
 {
     var field = emitted.GetField(name)!;

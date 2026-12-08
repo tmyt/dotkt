@@ -24,7 +24,7 @@ static partial class KotlinPropertyAccessors
         var getter1 = Accessor("get", "left-get", "local", "left-get-id", "left-get");
         var setter1 = Accessor("set", "left-set", "local", "left-set-id", "left-set");
         var getter2 = Accessor("get", "right-get", "local", "right-get-id", "right-get");
-        var setter2 = Accessor("set", "right-set", "local", "right-set-id", "right-set");
+        var unrelatedSetter = Accessor("set", "right-set", "local", "right-set-id", "right-set");
         getter1.PhysicalSlotBridge = false;
         getter1.KotlinPropertyAccessorCarrier = new EventPropertySourceFacts {
             Name = "value", Kind = "get", Association = "local", SourceAssociation = "source", Event = "event", Inherited = true,
@@ -34,7 +34,8 @@ static partial class KotlinPropertyAccessors
             PropertyName = "value", PropertyAccessor = "get", DeclarationId = "selected-id" };
         getter1.Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } };
         var property1 = Property("local"); var property2 = Property("local");
-        var methods1 = new[] { setter1, getter1 }; var methods2 = new[] { getter2, setter2 };
+        property2.KotlinAccessors = new[] { "get" };
+        var methods1 = new[] { setter1, getter1 }; var methods2 = new[] { getter2, unrelatedSetter };
         var roots = new[] {
             new BirFileDeclaration { FileClass = "Shared", Methods = methods1, Properties = new[] { property1 } },
             new BirFileDeclaration { FileClass = "Shared", Methods = methods2, Properties = new[] { property2 } },
@@ -42,12 +43,12 @@ static partial class KotlinPropertyAccessors
         var propertyVector1 = roots[0].Properties.Value; var parameters = getter1.Params.Value;
         FinalizePhysicalProperties(roots);
         Need(property1.Name.Value == "left-get" && property2.Name.Value == "right-get"
-            && property1.Get.Value == "left-get" && property1.Set.Value == "left-set"
-            && property2.Get.Value == "right-get" && property2.Set.Value == "right-set",
+            && property1.SelectedPropertyAccessors == new LocalPropertyAccessors(getter1.LocalMethodDefinition, setter1.LocalMethodDefinition)
+            && property2.SelectedPropertyAccessors == new LocalPropertyAccessors(getter2.LocalMethodDefinition, null)
+            && !unrelatedSetter.KotlinPropertyAccessorCarrier.IsPresent,
             "own-file association or role-based getter naming changed across a shared facade");
-        Need(property1.GetSig.Value.Length == 1 && property1.SetSig.Value.Length == 2
-            && TypeNodeDataEquality.Equal(property1.GetSig.Value[0], integer)
-            && TypeNodeDataEquality.Equal(property1.GetRet.Value, getter1.Ret.Value), "final accessor signatures were not refreshed from actual methods");
+        Need(property1.IndexParameters.Value.Length == 1 && TypeNodeDataEquality.Equal(property1.IndexParameters.Value[0], integer),
+            "the Property index signature did not come from the selected declaration");
         Need(!property1.KotlinAccessors.IsPresent && !property1.PropertyAssociation.IsPresent
             && !getter1.PropertyName.IsPresent && !getter1.PropertyAccessor.IsPresent && !getter1.PropertyAssociation.IsPresent
             && !getter1.ExplicitClrName.IsPresent && !getter1.PhysicalSlotBridge.IsPresent
@@ -61,6 +62,14 @@ static partial class KotlinPropertyAccessors
             && ReferenceEquals(roots[0].Properties.Value, propertyVector1) && ReferenceEquals(getter1.Params.Value, parameters)
             && ReferenceEquals(call.Recv.Value, receiver) && call.Method.Value == "selected" && call.DeclarationId.Value == "selected-id",
             "finalization copied declarations/operands or changed unrelated selected identities");
+
+        RuntimeMethodDefinitions.BindLocalSlots(roots);
+        Need(property1.GetSlot.Value == getter1.LocalMethodDefinitionSlot.Value
+            && property1.SetSlot.Value == setter1.LocalMethodDefinitionSlot.Value
+            && property2.GetSlot.Value == getter2.LocalMethodDefinitionSlot.Value
+            && !property2.SetSlot.IsPresent && !unrelatedSetter.LocalMethodDefinitionSlot.IsPresent
+            && property1.GetSlot.Value != property2.GetSlot.Value,
+            "properties sharing a facade did not retain their own selected MethodDef slots");
 
         // A genuine authored bridge can collide with the source Property shape.
         // Only its exact bridge association authorizes a stable physical suffix.
@@ -93,8 +102,8 @@ static partial class KotlinPropertyAccessors
             PropertyAssociation = "generic", KotlinAccessors = new[] { "get" } };
         var lateRoot = new BirFileDeclaration { Methods = new[] { generic }, Properties = new[] { lateProperty } };
         FinalizePhysicalProperties(new[] { lateRoot });
-        Need(ReferenceEquals(lateRoot.Properties.Value.Single(), lateProperty) && lateProperty.GetMethodArity.Value == 1
-            && lateProperty.Set.IsNull && !lateProperty.SetSig.IsPresent
+        Need(ReferenceEquals(lateRoot.Properties.Value.Single(), lateProperty)
+            && lateProperty.SelectedPropertyAccessors == new LocalPropertyAccessors(generic.LocalMethodDefinition, null)
             && generic.KotlinPropertyAccessorCarrier.Value.SourceAssociation.Value == "origin"
             && generic.KotlinPropertyAccessorCarrier.Value.Event.Value == "event" && generic.KotlinPropertyAccessorCarrier.Value.Inherited.Value,
             "late refresh dropped a row or changed shared generic/carrier mutation policy");

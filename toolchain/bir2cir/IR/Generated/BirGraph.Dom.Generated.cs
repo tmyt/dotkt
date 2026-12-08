@@ -2357,18 +2357,13 @@ internal static class BirGraphDom
                 case "overrides": break;
                 case "attrs": break;
                 case "suspendFnTypePre": break;
+                case "indexParameters": break;
                 case "roundtripMetadataPending": break;
                 case "roundtripSlot": break;
                 case "kotlinType": break;
                 case "nullableGeneric": break;
-                case "get": break;
-                case "getSig": break;
-                case "getRet": break;
-                case "getMethodArity": break;
-                case "set": break;
-                case "setSig": break;
-                case "setRet": break;
-                case "setMethodArity": break;
+                case "getSlot": break;
+                case "setSlot": break;
                 case "nullableFlags": break;
                 case "suspendFnType": break;
                 case "mods": break;
@@ -2387,18 +2382,13 @@ internal static class BirGraphDom
             Overrides = Field<BirOverride[]>(fields, "overrides", value => ((JsonArray)value!).Select(item0 => ReadBirOverride(item0!)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!)).ToArray()),
             SuspendFnTypePre = Field<TypeNode>(fields, "suspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
+            IndexParameters = Field<TypeNode[]>(fields, "indexParameters", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             RoundtripMetadataPending = Field<bool>(fields, "roundtripMetadataPending", value => value!.GetValue<bool>()),
             RoundtripSlot = Field<BirPendingSlotMetadata>(fields, "roundtripSlot", value => ReadBirPendingSlotMetadata(value!)),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             NullableGeneric = Field<TypeNode>(fields, "nullableGeneric", value => TypeNode.Parse(value!.GetValue<string>())),
-            Get = Field<string>(fields, "get", value => value!.GetValue<string>()),
-            GetSig = Field<TypeNode[]>(fields, "getSig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            GetRet = Field<TypeNode>(fields, "getRet", value => TypeNode.Read(value) ?? throw new FormatException()),
-            GetMethodArity = Field<int>(fields, "getMethodArity", value => value!.GetValue<int>()),
-            Set = Field<string>(fields, "set", value => value!.GetValue<string>()),
-            SetSig = Field<TypeNode[]>(fields, "setSig", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
-            SetRet = Field<TypeNode>(fields, "setRet", value => TypeNode.Read(value) ?? throw new FormatException()),
-            SetMethodArity = Field<int>(fields, "setMethodArity", value => value!.GetValue<int>()),
+            GetSlot = Field<int>(fields, "getSlot", value => value!.GetValue<int>()),
+            SetSlot = Field<int>(fields, "setSlot", value => value!.GetValue<int>()),
             NullableFlags = Field<int[]>(fields, "nullableFlags", value => ((JsonArray)value!).Select(item0 => item0!.GetValue<int>()).ToArray()),
             SuspendFnType = Field<TypeNode>(fields, "suspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             Mods = Field<BirModifiers>(fields, "mods", value => ReadBirModifiers(value!)),

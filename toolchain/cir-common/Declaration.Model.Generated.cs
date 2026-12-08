@@ -356,22 +356,10 @@ public sealed partial record CirProperty
     public required string Name { get; init; }
     [JsonPropertyName("type"), JsonRequired]
     public required TypeNode Type { get; init; }
-    [JsonPropertyName("get"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<string> Get { get; init; }
-    [JsonPropertyName("getSig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<TypeNode[]> GetSig { get; init; }
-    [JsonPropertyName("getRet"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<TypeNode> GetRet { get; init; }
-    [JsonPropertyName("getMethodArity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<int> GetMethodArity { get; init; }
-    [JsonPropertyName("set"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<string> Set { get; init; }
-    [JsonPropertyName("setSig"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<TypeNode[]> SetSig { get; init; }
-    [JsonPropertyName("setRet"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<TypeNode> SetRet { get; init; }
-    [JsonPropertyName("setMethodArity"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<int> SetMethodArity { get; init; }
+    [JsonPropertyName("getSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> GetSlot { get; init; }
+    [JsonPropertyName("setSlot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> SetSlot { get; init; }
     [JsonPropertyName("attrs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<AttributeApplication[]> Attrs { get; init; }
     [JsonPropertyName("nullableFlags"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -462,7 +450,7 @@ internal static class DeclarationWireContract
         ("CirMethod", ["name", "static", "override", "virtual", "abstract", "vis", "params", "ret", "body", "typeParams", "attrs", "retAttrs", "mods", "pos", "generated", "objectOverride", "clrFinal", "specialName", "suspendBridge", "clrInterfaceSlotBridge", "requiresClrOverride", "clrOverrideRef", "clrInterfaceImpls", "clrBaseImpls", "extern", "pinvoke", "bodyTerminates", "independentAliasSlot", "physicalSlotBridge", "inlineBir", "retNothing", "retNullableFlags", "retSuspendFnType", "suspendRet", "retCtxFnType", "entryPoint", "entryPointAttrs", "localMethodDefinitionSlot"]),
         ("CirConstructor", ["vis", "params", "baseArgs", "thisArgs", "delegationSig", "body", "baseCtorRef", "localCtorIndex", "attrs", "preStmts", "pos"]),
         ("CirField", ["name", "type", "static", "readOnly", "initOnly", "vis", "init", "constant", "volatile", "const", "lateinit", "attrs", "nullableFlags", "suspendFnType", "pos"]),
-        ("CirProperty", ["name", "type", "get", "getSig", "getRet", "getMethodArity", "set", "setSig", "setRet", "setMethodArity", "attrs", "nullableFlags", "suspendFnType", "mods", "vis", "recv", "pos"]),
+        ("CirProperty", ["name", "type", "getSlot", "setSlot", "attrs", "nullableFlags", "suspendFnType", "mods", "vis", "recv", "pos"]),
         ("CirEnumEntry", ["name", "ordinal", "underlying", "physicalValue", "attrs"]),
         ("CirMethodImpl", ["owner", "member", "arity", "params", "ret", "typeParams", "memberRef", "localMethodDefinitionSlot"]),
         ("CirEvent", ["k", "name", "delegateType", "addSlot", "removeSlot", "raiseSlot"]),
@@ -479,7 +467,7 @@ internal static class DeclarationWireContract
         ("CirMethod", []),
         ("CirConstructor", ["baseArgs", "thisArgs"]),
         ("CirField", ["init"]),
-        ("CirProperty", ["get", "set"]),
+        ("CirProperty", []),
         ("CirEnumEntry", []),
         ("CirMethodImpl", []),
         ("CirEvent", []),

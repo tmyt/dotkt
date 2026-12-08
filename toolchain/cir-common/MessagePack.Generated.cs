@@ -1099,14 +1099,8 @@ public static class CirMessagePack
         ulong seen = 0;
         string field_name = default!;
         TypeNode field_type = default!;
-        OptionalField<string> field_get = default!;
-        OptionalField<TypeNode[]> field_getSig = default!;
-        OptionalField<TypeNode> field_getRet = default!;
-        OptionalField<int> field_getMethodArity = default!;
-        OptionalField<string> field_set = default!;
-        OptionalField<TypeNode[]> field_setSig = default!;
-        OptionalField<TypeNode> field_setRet = default!;
-        OptionalField<int> field_setMethodArity = default!;
+        OptionalField<int> field_getSlot = default!;
+        OptionalField<int> field_setSlot = default!;
         OptionalField<AttributeApplication[]> field_attrs = default!;
         OptionalField<int[]> field_nullableFlags = default!;
         OptionalField<TypeNode> field_suspendFnType = default!;
@@ -1126,64 +1120,40 @@ public static class CirMessagePack
                     Seen(ref seen, 2UL);
                     field_type = Read_type(ref reader);
                     break;
-                case "get":
+                case "getSlot":
                     Seen(ref seen, 4UL);
-                    field_get = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(Read_value1(ref reader));
+                    field_getSlot = OptionalField<int>.Of(Read_value28(ref reader));
                     break;
-                case "getSig":
+                case "setSlot":
                     Seen(ref seen, 8UL);
-                    field_getSig = OptionalField<TypeNode[]>.Of(Read_value33(ref reader));
-                    break;
-                case "getRet":
-                    Seen(ref seen, 16UL);
-                    field_getRet = OptionalField<TypeNode>.Of(Read_type(ref reader));
-                    break;
-                case "getMethodArity":
-                    Seen(ref seen, 32UL);
-                    field_getMethodArity = OptionalField<int>.Of(Read_value28(ref reader));
-                    break;
-                case "set":
-                    Seen(ref seen, 64UL);
-                    field_set = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(Read_value1(ref reader));
-                    break;
-                case "setSig":
-                    Seen(ref seen, 128UL);
-                    field_setSig = OptionalField<TypeNode[]>.Of(Read_value33(ref reader));
-                    break;
-                case "setRet":
-                    Seen(ref seen, 256UL);
-                    field_setRet = OptionalField<TypeNode>.Of(Read_type(ref reader));
-                    break;
-                case "setMethodArity":
-                    Seen(ref seen, 512UL);
-                    field_setMethodArity = OptionalField<int>.Of(Read_value28(ref reader));
+                    field_setSlot = OptionalField<int>.Of(Read_value28(ref reader));
                     break;
                 case "attrs":
-                    Seen(ref seen, 1024UL);
+                    Seen(ref seen, 16UL);
                     field_attrs = OptionalField<AttributeApplication[]>.Of(Read_value6(ref reader));
                     break;
                 case "nullableFlags":
-                    Seen(ref seen, 2048UL);
+                    Seen(ref seen, 32UL);
                     field_nullableFlags = OptionalField<int[]>.Of(Read_value27(ref reader));
                     break;
                 case "suspendFnType":
-                    Seen(ref seen, 4096UL);
+                    Seen(ref seen, 64UL);
                     field_suspendFnType = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "mods":
-                    Seen(ref seen, 8192UL);
+                    Seen(ref seen, 128UL);
                     field_mods = OptionalField<CirModifiers>.Of(Read_mods(ref reader));
                     break;
                 case "vis":
-                    Seen(ref seen, 16384UL);
+                    Seen(ref seen, 256UL);
                     field_vis = OptionalField<string>.Of(Read_value1(ref reader));
                     break;
                 case "recv":
-                    Seen(ref seen, 32768UL);
+                    Seen(ref seen, 512UL);
                     field_recv = OptionalField<TypeNode>.Of(Read_type(ref reader));
                     break;
                 case "pos":
-                    Seen(ref seen, 65536UL);
+                    Seen(ref seen, 1024UL);
                     field_pos = OptionalField<CirSourcePosition>.Of(Read_pos(ref reader));
                     break;
                 default: throw new FormatException();
@@ -1191,65 +1161,27 @@ public static class CirMessagePack
         }
         if ((seen & 3UL) != 3UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirProperty { Name = field_name, Type = field_type, Get = field_get, GetSig = field_getSig, GetRet = field_getRet, GetMethodArity = field_getMethodArity, Set = field_set, SetSig = field_setSig, SetRet = field_setRet, SetMethodArity = field_setMethodArity, Attrs = field_attrs, NullableFlags = field_nullableFlags, SuspendFnType = field_suspendFnType, Mods = field_mods, Vis = field_vis, Recv = field_recv, Pos = field_pos };
+        var value = new CirProperty { Name = field_name, Type = field_type, GetSlot = field_getSlot, SetSlot = field_setSlot, Attrs = field_attrs, NullableFlags = field_nullableFlags, SuspendFnType = field_suspendFnType, Mods = field_mods, Vis = field_vis, Recv = field_recv, Pos = field_pos };
         return value;
     }
 
     private static void Write_cirProperty(ref MessagePackWriter writer, CirProperty node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(2 + (node.Get.IsPresent ? 1 : 0) + (node.GetSig.IsPresent ? 1 : 0) + (node.GetRet.IsPresent ? 1 : 0) + (node.GetMethodArity.IsPresent ? 1 : 0) + (node.Set.IsPresent ? 1 : 0) + (node.SetSig.IsPresent ? 1 : 0) + (node.SetRet.IsPresent ? 1 : 0) + (node.SetMethodArity.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.NullableFlags.IsPresent ? 1 : 0) + (node.SuspendFnType.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Vis.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(2 + (node.GetSlot.IsPresent ? 1 : 0) + (node.SetSlot.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.NullableFlags.IsPresent ? 1 : 0) + (node.SuspendFnType.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Vis.IsPresent ? 1 : 0) + (node.Recv.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0));
         writer.Write("name");
         Write_value1(ref writer, node.Name, depth + 1);
         writer.Write("type");
         Write_type(ref writer, node.Type, depth + 1);
-        if (node.Get.IsPresent)
+        if (node.GetSlot.IsPresent)
         {
-            writer.Write("get");
-            if (node.Get.IsNull) writer.WriteNil();
-            else
-            {
-                Write_value1(ref writer, node.Get.Value, depth + 1);
-            }
+            writer.Write("getSlot");
+            Write_value28(ref writer, node.GetSlot.Value, depth + 1);
         }
-        if (node.GetSig.IsPresent)
+        if (node.SetSlot.IsPresent)
         {
-            writer.Write("getSig");
-            Write_value33(ref writer, node.GetSig.Value, depth + 1);
-        }
-        if (node.GetRet.IsPresent)
-        {
-            writer.Write("getRet");
-            Write_type(ref writer, node.GetRet.Value, depth + 1);
-        }
-        if (node.GetMethodArity.IsPresent)
-        {
-            writer.Write("getMethodArity");
-            Write_value28(ref writer, node.GetMethodArity.Value, depth + 1);
-        }
-        if (node.Set.IsPresent)
-        {
-            writer.Write("set");
-            if (node.Set.IsNull) writer.WriteNil();
-            else
-            {
-                Write_value1(ref writer, node.Set.Value, depth + 1);
-            }
-        }
-        if (node.SetSig.IsPresent)
-        {
-            writer.Write("setSig");
-            Write_value33(ref writer, node.SetSig.Value, depth + 1);
-        }
-        if (node.SetRet.IsPresent)
-        {
-            writer.Write("setRet");
-            Write_type(ref writer, node.SetRet.Value, depth + 1);
-        }
-        if (node.SetMethodArity.IsPresent)
-        {
-            writer.Write("setMethodArity");
-            Write_value28(ref writer, node.SetMethodArity.Value, depth + 1);
+            writer.Write("setSlot");
+            Write_value28(ref writer, node.SetSlot.Value, depth + 1);
         }
         if (node.Attrs.IsPresent)
         {

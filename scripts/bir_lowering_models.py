@@ -442,6 +442,8 @@ def outputs(root, definitions):
                       "    internal System.Reflection.MethodInfo? SelectedNativeInterface { get; set; }"]
         if name == "BirClrEventBacking":
             model += ["    internal LocalEventAccessors? SelectedEventAccessors { get; set; }"]
+        if name == "BirPropertyDeclaration":
+            model += ["    internal LocalPropertyAccessors? SelectedPropertyAccessors { get; set; }"]
         if name == "BirOverride":
             model += ["    internal (bool Selected, System.Reflection.MethodInfo? Method) ProjectedNativeBase { get; set; }"]
         if name == "BirCallStatic":
@@ -592,7 +594,7 @@ def outputs(root, definitions):
                     physical = "Interfaces"
                 elif field == "typeArgs":
                     physical = "GenericArgument"
-                elif field in physical_values or field in {"sig", "getSig", "setSig", "to"}:
+                elif field in physical_values or field in {"sig", "indexParameters", "to"}:
                     physical = "Value"
             elif field == "attrs":
                 physical = "Attributes"

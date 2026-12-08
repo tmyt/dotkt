@@ -581,10 +581,10 @@ because properties may be overloaded by context or extension receiver while shar
 it is limited to linking one Property record to its own accessors and is not a general declaration identity. kotc does
 not author CLR MethodDef names or Property getter/setter links.
 Property calls continue to use the bare Kotlin property name plus the existing `prop:get|set` role. bir2cir is the
-only layer that projects those facts to physical MethodDef/MethodRef names and exact Property links (physical name,
-method generic arity, parameter signature, and declared return type in `getRet` / `setRet`). The accessor return
-is taken from the selected MethodDef, not reconstructed from the Property row's type. ilemit consumes that descriptor
-one-to-one. An unconstrained accessor prefers `get_name` / `set_name`. Override and interface slots
+only layer that projects those facts to physical MethodDef/MethodRef names. CIR Property rows link to exact local
+MethodDef slots (`getSlot` / `setSlot`). ilemit attaches those MethodDefs without a name or signature search, and
+uses their declared index parameter signatures when emitting the Property row. An unconstrained accessor prefers
+`get_name` / `set_name`. Override and interface slots
 use their selected CLR declarations; explicit names reserve their physical signature. A colliding
 freely named declaration can instead receive a distinct physical name. Spelling is one-way output: no pass may parse it to
 recover Kotlin meaning. External CLR properties are read through Property/MethodSemantics metadata. The four BIR-only

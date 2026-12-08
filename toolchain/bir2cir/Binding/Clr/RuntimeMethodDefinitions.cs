@@ -7,6 +7,7 @@ using DotKt.Cir;
 // or an eventual metadata table row number.
 internal sealed class MethodDefinitionIdentity;
 internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);
+internal sealed record LocalPropertyAccessors(MethodDefinitionIdentity Get, MethodDefinitionIdentity Set);
 
 static class RuntimeMethodDefinitions
 {
@@ -68,25 +69,32 @@ static class RuntimeMethodDefinitions
         var result = (T)source.DeepClone();
         var owned = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
         var events = new List<BirClrEventBacking>();
+        var properties = new List<BirPropertyDeclaration>();
         result.Visit(node => {
             if (node is BirClrEventBacking { SelectedEventAccessors: not null } declaration) events.Add(declaration);
+            if (node is BirPropertyDeclaration { SelectedPropertyAccessors: not null } property) properties.Add(property);
             if (node is not BirFunctionDeclaration method) return;
             if (method.LocalMethodDefinition is { } identity) owned.Add(identity, method);
             method.LocalMethodDefinition = null;
             method.LocalMethodDefinitionSlot = default;
         });
-        // An EventDef in the new type owns the accessors emitted with that
+        // An EventDef or PropertyDef in the new type owns the accessors emitted with that
         // type, unlike a copied body that still calls its original targets.
         foreach (var declaration in events)
         {
             var accessors = declaration.SelectedEventAccessors;
             declaration.SelectedEventAccessors = new(Map(accessors.Add), Map(accessors.Remove), Map(accessors.Raise));
         }
+        foreach (var property in properties)
+        {
+            var accessors = property.SelectedPropertyAccessors;
+            property.SelectedPropertyAccessors = new(Map(accessors.Get), Map(accessors.Set));
+        }
         return result;
 
         MethodDefinitionIdentity Map(MethodDefinitionIdentity identity) => identity == null ? null
             : owned.TryGetValue(identity, out var selected) ? IdentityOf(selected)
-                : throw new InvalidOperationException("bir2cir: a copied event lost its owned accessor");
+                : throw new InvalidOperationException("bir2cir: a copied metadata declaration lost its owned accessor");
     }
 
     internal static BirMethodDefinition SelectLocal(BirFunctionDeclaration method, ReferenceMetadataIndex refs)
@@ -112,6 +120,7 @@ static class RuntimeMethodDefinitions
         var declarations = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
         var operands = new List<BirGraphValue>();
         var events = new List<BirClrEventBacking>();
+        var properties = new List<BirPropertyDeclaration>();
         foreach (var root in roots) Walk(root);
 
         var slots = new Dictionary<MethodDefinitionIdentity, int>();
@@ -141,10 +150,20 @@ static class RuntimeMethodDefinitions
             declaration.RemoveSlot = SlotFor(accessors.Remove);
             if (accessors.Raise != null) declaration.RaiseSlot = SlotFor(accessors.Raise);
         }
+        foreach (var property in properties)
+        {
+            var accessors = property.SelectedPropertyAccessors;
+            if (accessors == null || (accessors.Get == null && accessors.Set == null))
+                throw new InvalidOperationException($"bir2cir: emitted property '{property.Name.OrDefault()}' has no selected accessors");
+            if (accessors.Get != null) property.GetSlot = SlotFor(accessors.Get);
+            if (accessors.Set != null) property.SetSlot = SlotFor(accessors.Set);
+            property.IndexParameters = default;
+        }
 
         void Walk(BirGraphValue node)
         {
             if (node is BirClrEventBacking { K.HasValue: true, K.Value: "clrEventDecl" } declaration) events.Add(declaration);
+            if (node is BirPropertyDeclaration property) properties.Add(property);
             if (node.LocalMethodDefinition is { } selection)
             {
                 if (node is BirMethodDefinition or BirMethodImpl) operands.Add(node);

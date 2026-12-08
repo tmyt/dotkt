@@ -419,20 +419,14 @@ sealed partial class TypedCirProjection
 
     internal CirProperty ProjectCirProperty(BirPropertyDeclaration value)
     {
-        if (value.KotlinAccessors.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.NullableGeneric.IsPresent || value.Overrides.IsPresent || value.PropertyAssociation.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
+        if (value.IndexParameters.IsPresent || value.KotlinAccessors.IsPresent || value.KotlinStatic.IsPresent || value.KotlinType.IsPresent || value.NullableGeneric.IsPresent || value.Overrides.IsPresent || value.PropertyAssociation.IsPresent || value.RoundtripMetadataPending.IsPresent || value.RoundtripSlot.IsPresent || value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirPropertyDeclaration");
         return new CirProperty
         {
             Name = Require(value.Name),
             Type = Require(value.Type),
-            Get = ProjectOptional(value.Get, item => item, allowNull: true),
-            GetSig = ProjectOptional(value.GetSig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
-            GetRet = ProjectOptional(value.GetRet, item => item, allowNull: false),
-            GetMethodArity = ProjectOptional(value.GetMethodArity, item => item, allowNull: false),
-            Set = ProjectOptional(value.Set, item => item, allowNull: true),
-            SetSig = ProjectOptional(value.SetSig, item => item.Select(item0 => item0).ToArray(), allowNull: false),
-            SetRet = ProjectOptional(value.SetRet, item => item, allowNull: false),
-            SetMethodArity = ProjectOptional(value.SetMethodArity, item => item, allowNull: false),
+            GetSlot = ProjectOptional(value.GetSlot, item => item, allowNull: false),
+            SetSlot = ProjectOptional(value.SetSlot, item => item, allowNull: false),
             Attrs = ProjectOptional(value.Attrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             NullableFlags = ProjectOptional(value.NullableFlags, item => item.Select(item0 => item0).ToArray(), allowNull: false),
             SuspendFnType = ProjectOptional(value.SuspendFnType, item => item, allowNull: false),

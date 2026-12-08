@@ -1,5 +1,5 @@
 # Removing only an inherited default setter must keep the still-abstract getter and update the Property association.
 +"name":"Derived"
 +"name":"get_x","static":false,"override":false,"virtual":true,"abstract":true
-+"properties":[{"name":"x","type":{"t":"fqn","name":"System.Int32"},"get":"get_x","getSig":[],"getRet":{"t":"fqn","name":"System.Int32"},"getMethodArity":0,"set":null
+?any(.. | objects | select(.properties? != null); . as $owner | any(.properties[]; .name == "x" and .type.name == "System.Int32" and (.setSlot == null) and (.getSlot as $slot | $slot != null and any($owner.methods[]?; .localMethodDefinitionSlot == $slot and .name == "get_x"))))
 -"name":"set_x","static":false,"override":false,"virtual":true,"abstract":true

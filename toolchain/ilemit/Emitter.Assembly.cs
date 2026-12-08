@@ -595,23 +595,20 @@ sealed partial class Emitter
     {
         foreach (var p in ti.Def.DeclaredProperties)
         {
-            MethodBuilder gm = null;
-            MethodBuilder sm = null;
-            if (p.Get.HasValue)
-                gm = ResolvePropertyAccessor(ti, p.Get.Value, p.GetSig, p.GetRet, p.GetMethodArity.OrDefault());
-            if (p.Set.HasValue)
-                sm = ResolvePropertyAccessor(ti, p.Set.Value, p.SetSig, p.SetRet, p.SetMethodArity.OrDefault());
+            var gm = p.GetSlot.HasValue ? RequiredMetadataAccessor(ti, p.GetSlot.Value, "property get").Builder : null;
+            var sm = p.SetSlot.HasValue ? RequiredMetadataAccessor(ti, p.SetSlot.Value, "property set").Builder : null;
+            var accessor = gm ?? sm ?? throw new InvalidOperationException($"ilemit: property '{ti.TB.Name}.{p.Name}' has no selected accessor");
             // ECMA-335 requires the Property signature to describe the accessor's index parameters. Most Kotlin
             // properties have none, but a context/extension property's getter physically receives those arguments.
             // A setter's final parameter is the value, not an index parameter.
-            var propertySlots = gm != null
-                ? p.GetSig.Value.Select(MapSignatureSlot).ToArray()
-                : sm != null ? p.SetSig.Value.SkipLast(1).Select(MapSignatureSlot).ToArray()
-                : Array.Empty<DeclaredSignatureSlot>();
+            var accessorSlots = _declaredMethodSignatures.TryGetValue(accessor, out var signature)
+                ? signature.Parameters
+                : _mparams[accessor].Select(type => new DeclaredSignatureSlot(type, [], [])).ToArray();
+            var propertySlots = gm != null ? accessorSlots : accessorSlots[..^1];
             var propertyType = MapSignatureSlot(p.Type);
             // The Property signature must carry the same instance/static convention as its linked accessor.
             // Omitting HASTHIS makes an instance override's signature differ from its inherited Property row.
-            var convention = (gm ?? sm).IsStatic
+            var convention = accessor.IsStatic
                 ? CallingConventions.Standard
                 : CallingConventions.Standard | CallingConventions.HasThis;
             var pb = ti.TB.DefineProperty(
@@ -625,19 +622,6 @@ sealed partial class Emitter
             if (sm != null) pb.SetSetMethod(sm);
             StampMemberAttrs(pb.SetCustomAttribute, p.Attrs);   // [KotlinSuspendFunctionType]/… (bir2cir-generated)
         }
-    }
-
-    MethodBuilder ResolvePropertyAccessor(TypeInfo ti, string name, OptionalField<DotKt.Bir.TypeNode[]> signature,
-        OptionalField<DotKt.Bir.TypeNode> returnType, int methodArity)
-    {
-        if (!signature.HasValue)
-            throw new InvalidOperationException(
-                $"ilemit: Property accessor {ti.TB.FullName}.{name} has no resolved signature descriptor");
-        var parameterTypes = signature.Value;
-        if (ti.MethodsBySig.TryGetValue(DefinitionSigKey(name, methodArity, parameterTypes, returnType.Value), out var exact))
-            return exact;
-        throw new InvalidOperationException(
-            $"ilemit: resolved Property accessor descriptor {ti.TB.FullName}.{DefinitionSigKey(name, methodArity, parameterTypes)} does not link exactly");
     }
 
     // Method-level generic params, keyed by MethodInfo, so call sites can MakeGenericMethod.

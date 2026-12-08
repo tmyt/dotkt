@@ -64,7 +64,7 @@ sealed partial class GenericRepresentationPolicy
                 && !policy._sourceNativeStorage.Contains(fields[1]) && !policy.IsNativeField(fields[2]),
                 "physical refresh changed original eligibility or missed its later address use");
             KotlinPropertyAccessors.AllocateDeclarationsAndProperties(roots);
-            Need(properties.All(property => property.GetSig.HasValue && property.GetSig.Value.Length == 0)
+            Need(properties.All(property => property.IndexParameters.HasValue && property.IndexParameters.Value.Length == 0)
                 && getters.All(getter => getter.Name.Value == KotlinPropertyAccessors.PhysicalName(getter.PropertyName.Value, "get")),
                 "fixture did not pass through actual accessor/property allocation");
             var reports = BackingFieldRename.ApplyAll(roots);

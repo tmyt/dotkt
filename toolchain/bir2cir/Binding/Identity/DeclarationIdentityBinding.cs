@@ -78,9 +78,8 @@ static partial class DeclarationIdentityBinding
             foreach (var property in rows)
                 if (property.Name.HasValue)
                 {
-                    var indexes = property.GetSig.HasValue ? property.GetSig.Value
-                        : property.SetSig.HasValue ? property.SetSig.Value.Take(Math.Max(0, property.SetSig.Value.Length - 1))
-                        : throw new InvalidOperationException("bir2cir: final PropertyDef has no accessor signature");
+                    var indexes = property.IndexParameters.OrDefault()
+                        ?? throw new InvalidOperationException("bir2cir: final PropertyDef has no index signature");
                     properties.Add((owner, property.Name.Value, PhysicalPropertySignature(property.Type.OrDefault(), indexes, refs)));
                 }
         }
@@ -183,7 +182,7 @@ static partial class DeclarationIdentityBinding
         var integer = new TypeNode.Fqn("System.Int32");
         var method = new BirFunctionDeclaration { Name = "probe", Ret = integer,
             Params = new[] { new BirParameter { Name = "value", Type = integer } } };
-        var property = new BirPropertyDeclaration { Name = "Item", Type = integer, GetSig = new TypeNode[] { integer } };
+        var property = new BirPropertyDeclaration { Name = "Item", Type = integer, IndexParameters = new TypeNode[] { integer } };
         string Failure(Action action)
         {
             try { action(); return null; }

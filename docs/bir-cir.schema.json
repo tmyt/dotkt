@@ -185,7 +185,7 @@
       "type": "object", "x-dotkt-model": { "name": "BirFileDeclaration", "domain": "birCoreValues", "physicalProjection": {
         "$comment": "The existing physical type owner's exact field domain. Unlisted structured TypeNode fields retain structural traversal, not blanket type lowering. Encoded codecs/facts remain opaque. params is a value vector only when the maintained field is TypeNode[]; declaration parameter records remain children. memberSignature is the exact constructor declaration vector, not a source-name inference.",
         "valueFields": ["type", "ownerType", "calleeOwner", "ret", "suspendRet", "base", "interfaces", "argTypes", "delegationSig", "memberSignature", "calleeParams", "functionSignatureType", "dynRet", "funcType", "typeArgs", "constraints", "recvType", "iface", "excType", "_capturedGenericResult", "iterType", "accessOwner", "accessorOwner", "elem", "samType", "closureType", "resolvedMemberParams", "elemType", "accType", "clrType", "tupleType", "parameterTypes", "delegateType", "params"],
-        "returnFields": ["ret", "dynRet", "suspendRet", "getRet", "setRet"],
+        "returnFields": ["ret", "dynRet", "suspendRet"],
         "consumedFields": ["kotlinSourceMember", "dotktValueReturn", "functionValueRestoration", "overrides", "fakeOverride", "inheritedImplementation", "inheritedDefaultAccessors", "inheritedDefaultMethods", "inheritedClassMethods", "suspendSourceParams", "suspendSourceRet", "suspendTaskResult", "existentialSourceMember", "sty", "suspendFnTypePre", "retSuspendFnTypePre"]
       }, "loweringProperties": {
         "roundtripMetadataPending": { "type": "boolean" },
@@ -828,6 +828,7 @@
     },
     "birPropertyDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "BirPropertyDeclaration", "domain": "birCoreValues", "loweringProperties": { "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true },
+        "indexParameters": { "type": "array", "items": { "$ref": "#/$defs/type" } },
         "roundtripMetadataPending": { "type": "boolean" },
         "roundtripSlot": { "$ref": "#/$defs/birPendingSlotMetadata", "x-dotkt-frame-role": "FrozenSourceFact" },
         "kotlinType": { "x-dotkt-frame-role": "StorageSourceType", "type": "string", "x-dotkt-kotlin-json-type": true },
@@ -1918,14 +1919,11 @@
       "type": "object", "x-dotkt-model": { "name": "CirProperty", "domain": "cirDeclarations" },
       "properties": {
         "name": { "type": "string" }, "type": { "x-dotkt-representation-role": "ValueType", "$ref": "#/$defs/type" },
-        "get": { "oneOf": [{ "type": "string" }, { "type": "null" }] }, "getSig": { "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "getRet": { "$ref": "#/$defs/type" }, "getMethodArity": { "type": "integer" },
-        "set": { "oneOf": [{ "type": "string" }, { "type": "null" }] }, "setSig": { "type": "array", "items": { "$ref": "#/$defs/type" } },
-        "setRet": { "$ref": "#/$defs/type" }, "setMethodArity": { "type": "integer" },
+        "getSlot": { "type": "integer" }, "setSlot": { "type": "integer" },
         "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/cirAttributeApplication" } },
         "nullableFlags": { "type": "array", "items": { "type": "integer" } }, "suspendFnType": { "$ref": "#/$defs/type" },
         "mods": { "$ref": "#/$defs/mods" }, "vis": { "type": "string" }, "recv": { "$ref": "#/$defs/type" }, "pos": { "$ref": "#/$defs/pos" }
-      }, "required": ["name", "type"], "additionalProperties": false
+      }, "required": ["name", "type"], "anyOf": [{ "required": ["getSlot"] }, { "required": ["setSlot"] }], "additionalProperties": false
     },
     "cirEnumEntry": {
       "type": "object", "x-dotkt-model": { "name": "CirEnumEntry", "domain": "cirDeclarations" },
@@ -3071,14 +3069,7 @@
         "name": { "type": "string" }, "type": { "$ref": "#/$defs/type" },
         "mods": { "$ref": "#/$defs/mods" }, "vis": { "$ref": "#/$defs/vis" },
         "recv": { "$ref": "#/$defs/type", "description": "extension receiver (ext property)" },
-        "get":  { "type": ["string", "null"] }, "set": { "type": ["string", "null"] },
-        "getRet": { "$ref": "#/$defs/type", "$comment": "CIR-only exact getter MethodDef return type, in its declaration frame." },
-        "setRet": { "$ref": "#/$defs/type", "$comment": "CIR-only exact setter MethodDef return type, in its declaration frame." },
-        "getSig": { "type": "array", "items": { "$ref": "#/$defs/type" }, "$comment": "CIR-only bir2cir-resolved CLR getter parameter signature. ilemit uses it with get/getMethodArity/getRet as an exact MethodDef link rather than selecting by name." },
-        "setSig": { "type": "array", "items": { "$ref": "#/$defs/type" }, "$comment": "CIR-only bir2cir-resolved CLR setter parameter signature, including the value parameter." },
-        "getMethodArity": { "type": "integer", "minimum": 0 },
-        "setMethodArity": { "type": "integer", "minimum": 0 },
-        "kotlinAccessors": { "type": "array", "items": { "enum": ["get", "set"] }, "$comment": "#397 BIR-only accessor-presence facts for a Kotlin Property declaration. bir2cir consumes them into physical get/set MethodDef links; kotc does not choose those CLR names." },
+        "kotlinAccessors": { "type": "array", "items": { "enum": ["get", "set"] }, "$comment": "#397 BIR-only accessor roles. bir2cir consumes the association into selected MethodDef slots." },
         "propertyAssociation": { "type": "string", "$comment": "#397 BIR-only exact association with this Property record's accessor declarations. Required whenever kotlinAccessors is present and removed at the CIR boundary." },
         "kotlinStatic": { "type": "boolean", "$comment": "BIR-only frontend fact identifying a Kotlin 2.4 companion-block property. GenericStaticOwnerBinding consumes it when moving the property and its accessors to a non-generic physical carrier." },
         "nullableFlags": { "type": "array", "items": { "type": "integer", "enum": [0, 1, 2] }, "$comment": "#48: bir2cir-derived flattened NullableAttribute bytes for the slot's reference-nullable positions (replaces the retired scalar `nullable` flag)." }

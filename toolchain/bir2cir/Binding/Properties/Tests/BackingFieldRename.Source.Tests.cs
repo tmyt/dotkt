@@ -8,7 +8,7 @@ static partial class BackingFieldRename
     {
         var any = new TypeNode.Fqn("object");
         BirFieldDeclaration Field(string name, bool isStatic = false) => new() { Name = name, Type = any, Static = isStatic };
-        BirPropertyDeclaration Property(string name) => new() { Name = name, Type = any, GetSig = Array.Empty<TypeNode>() };
+        BirPropertyDeclaration Property(string name) => new() { Name = name, Type = any, IndexParameters = Array.Empty<TypeNode>() };
         BirFieldGet Read(string owner, string name) => new() { OwnerType = new TypeNode.Fqn(owner), Name = name, Ret = any };
         BirExpressionStatement Evaluate(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
         var marker = new BirAttribute { Attr = new TypeNode.Fqn("Marker") };
@@ -23,8 +23,8 @@ static partial class BackingFieldRename
         var baseType = new BirClassDefinition { Kind = "class", Name = "Storage`1", TypeParams = frame,
             Fields = new[] { storage, singleton, staticStorage, plain, getterPriority, setterOnly },
             Properties = new[] { Property("value"), Property("shared"),
-                new BirPropertyDeclaration { Name = "indexed", GetSig = new[] { any }, SetSig = new[] { any } },
-                new BirPropertyDeclaration { Name = "writeOnly", GetSig = OptionalField<TypeNode[]>.Null, SetSig = new[] { any } } } };
+                new BirPropertyDeclaration { Name = "indexed", IndexParameters = new[] { any } },
+                new BirPropertyDeclaration { Name = "writeOnly", IndexParameters = Array.Empty<TypeNode>() } } };
         var derived = new BirClassDefinition { Kind = "class", Name = "Derived", Base = new TypeNode.Fqn("Storage`1", new TypeNode[] { any }),
             Fields = new[] { Field("value") } };
         var leaf = new BirClassDefinition { Kind = "class", Name = "Leaf", Base = new TypeNode.Fqn("Storage`1", new TypeNode[] { any }) };

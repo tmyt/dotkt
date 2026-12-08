@@ -413,8 +413,10 @@ static partial class RoundtripMetadata
                 Name = "value", Kind = "get", Association = "value-source",
             },
         };
-        var property = new BirPropertyDeclaration { Name = "value", Get = "Read", GetSig = Array.Empty<TypeNode>(), GetRet = text };
-        var file = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { method }, Properties = new[] { property } };
+        var namesake = new BirFunctionDeclaration { Name = "Read", Ret = text };
+        var property = new BirPropertyDeclaration { Name = "value",
+            SelectedPropertyAccessors = new(RuntimeMethodDefinitions.IdentityOf(method), null) };
+        var file = new BirFileDeclaration { FileClass = "Probe", Methods = new[] { namesake, method }, Properties = new[] { property } };
         var roots = new[] { file };
         if (!ShortenedPropertyAccessors(roots).TryGetValue(method, out var plain) || plain is not null)
             throw new InvalidOperationException("Exact native-only accessor should not carry metadata");
@@ -428,9 +430,9 @@ static partial class RoundtripMetadata
         if (ShortenedPropertyAccessors(roots)[method] != new MemberPropertyAccessor(Association: "value-source"))
             throw new InvalidOperationException("An interface MethodImpl must retain its selected source accessor association");
         method.ClrInterfaceImpls = default;
-        property.GetRet = new TypeNode.Fqn("System.Object");
+        property.SelectedPropertyAccessors = new(RuntimeMethodDefinitions.IdentityOf(namesake), null);
         if (ShortenedPropertyAccessors(roots).ContainsKey(method))
-            throw new InvalidOperationException("A differently typed accessor link cannot authorize metadata omission");
+            throw new InvalidOperationException("A different declaration with the same signature cannot authorize metadata omission");
     }
 
     static string AttributeName(BirAttribute attribute) => ((TypeNode.Fqn)attribute.Attr.Value).Name;

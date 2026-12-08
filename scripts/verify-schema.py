@@ -1156,7 +1156,7 @@ class V:
             if f.endswith(".cir.json") and o.get("k") in loop_kinds and "loopId" not in o:
                 self.err(f, path, "CIR loop and loop transfer must state their physical loopId")
             if f.endswith(".bir.json"):
-                for property_descriptor in ("getSig", "setSig", "getMethodArity", "setMethodArity"):
+                for property_descriptor in ("indexParameters", "getSlot", "setSlot"):
                     if property_descriptor in o:
                         self.err(
                             f, path,
@@ -1388,8 +1388,6 @@ class V:
                     child_role = "property"
                 elif key == "fields" and (path == "" or is_type_decl):
                     child_role = "field"
-                elif role == "property" and key in ("getSig", "setSig"):
-                    child_role = "signature"
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
                     # The delegate TypeDef carries its Invoke MethodDef signature here.
                     child_role = "parameter" if key == "params" else "signature"

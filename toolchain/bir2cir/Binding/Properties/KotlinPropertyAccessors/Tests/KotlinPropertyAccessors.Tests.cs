@@ -16,12 +16,10 @@ static partial class KotlinPropertyAccessors
             Params = new[] { new BirParameter { Name = "value", Type = physical } }, Ret = new TypeNode.Fqn("void") };
         var root = new BirFileDeclaration { FileClass = "PropertyTests", Methods = new[] { getter, setter }, Properties = new[] { property } };
         AllocateDeclarationsAndProperties(new[] { root });
-        if (!TypeNodeDataEquality.Equal(property.GetRet.Value, getter.Ret.Value)
-            || !TypeNodeDataEquality.Equal(property.SetRet.Value, setter.Ret.Value)
-            || TypeNodeDataEquality.Equal(property.GetRet.Value, property.Type.Value)
-            || property.Get.Value != PhysicalName("value", "get") || property.Set.Value != "narrow-write"
+        if (property.IndexParameters.Value.Length != 0 || property.SelectedPropertyAccessors != null
+            || getter.Name.Value != PhysicalName("value", "get") || setter.Name.Value != "narrow-write"
             || getter.DeclarationId.Value != "read-id" || getter.PropertyAssociation.Value != "p")
-            throw new InvalidOperationException("Property accessor links lost their selected MethodDef identities or return types");
+            throw new InvalidOperationException("Initial property allocation changed accessor identity, name or index shape");
         var genericProperty = new BirPropertyDeclaration { Name = "generic", Type = logical, PropertyAssociation = "gp", KotlinAccessors = new[] { "get" } };
         var generic = new BirFunctionDeclaration { Name = "generic", PropertyName = "generic", PropertyAssociation = "gp", PropertyAccessor = "get",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Params = Array.Empty<BirParameter>(), Ret = logical,
@@ -32,7 +30,7 @@ static partial class KotlinPropertyAccessors
         var carrier = generic.KotlinPropertyAccessorCarrier.Value;
         if (carrier.Name.Value != "generic" || carrier.Kind.Value != "get" || carrier.Association.Value != "gp"
             || carrier.SourceAssociation.Value != "source" || carrier.Event.Value != "native-event" || !carrier.Inherited.Value
-            || genericProperty.GetMethodArity.Value != 1 || !genericProperty.Set.IsNull || genericProperty.SetSig.IsPresent
+            || genericProperty.IndexParameters.Value.Length != 0 || genericProperty.KotlinAccessors.Value.Single() != "get"
             || nested.Properties.Value.Length != 1)
             throw new InvalidOperationException("Initial property placement lost its generic or bridge carrier before late allocation");
         var function = new TypeNode.Fn(false, physical, Array.Empty<TypeNode>());
@@ -56,8 +54,8 @@ static partial class KotlinPropertyAccessors
         AllocateDeclarationsAndProperties(new[] { root });
         if (!ReferenceEquals(root.Methods.Value, methods) || !ReferenceEquals(root.Properties.Value, properties)
             || !ReferenceEquals(root.Methods.Value[^1], lateGetter) || !ReferenceEquals(root.Properties.Value[^1], lateProperty)
-            || lateGetter.Name.Value != PhysicalName("late", "get") || lateProperty.Get.Value != lateGetter.Name.Value
-            || !lateProperty.Set.IsNull || lateProperty.SetSig.IsPresent || !lateProperty.KotlinAccessors.HasValue
+            || lateGetter.Name.Value != PhysicalName("late", "get") || lateProperty.IndexParameters.Value.Length != 0
+            || lateProperty.SelectedPropertyAccessors != null || !lateProperty.KotlinAccessors.HasValue
             || lateProperty.PropertyAssociation.Value != "late-p" || untouchedCall.Method.Value != "late" || untouchedCall.Prop.Value != "get"
             || !ReferenceEquals(lateGetter.InlineBir.Value, saved) || nested.Properties.Value.Length != 1)
             throw new InvalidOperationException("Late property declaration allocation changed graph ownership, call binding or descriptor lifetime");
