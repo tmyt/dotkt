@@ -11,7 +11,8 @@ static partial class NullableTvErasureCallRealign
         if (!call.Method.HasValue) { SourceRealignArguments(call, null, null, null, null, context); return call; }
         var declared = call.OwnerType.OrDefault() as TypeNode.Fqn;
         var flowed = receiver is TypeNode.Fqn { Name: "object", Args: null } ? null : receiver as TypeNode.Fqn;
-        var owner = flowed != null && (declared == null || flowed.Name == declared.Name) ? flowed : declared;
+        var owner = flowed != null && (declared == null || flowed.Name == declared.Name
+            && flowed.DeclarationAssembly == declared.DeclarationAssembly) ? flowed : declared;
         if (owner == null) { SourceRealignArguments(call, null, null, null, null, context); return call; }
         if (declared != null && !owner.Equals(declared) && IsObjectErasureOf(owner, declared))
             call.OwnerType = BirGraphValue.CopyType(owner);
@@ -27,7 +28,7 @@ static partial class NullableTvErasureCallRealign
             context, selected.ExactProperty);
         if (declaration?.Ret == null) return call;
         var erased = NullableGenericErasure.EraseNullableTv(declaration.Ret, _isValue);
-        var derived = Subst(erased, OwnerArguments(owner), arguments);
+        var derived = Subst(erased, selected.OwnerArguments, arguments);
         return SourceDerivedCall(call, derived, result, !erased.Equals(declaration.Ret),
             declaration.NullableErasureOwnershipKnown, context.IsNullableCompanion(derived), out result);
     }

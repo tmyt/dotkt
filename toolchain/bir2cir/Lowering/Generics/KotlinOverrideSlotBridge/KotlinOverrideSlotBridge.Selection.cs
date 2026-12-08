@@ -507,8 +507,13 @@ static partial class KotlinOverrideSlotBridge
                 }
                 else
                 {
+                    var selectedId = o.PhysicalDeclarationId ?? o.DeclarationId;
                     var foundSlot = accessorKind != null
-                        ? refs.TryNullableGenericPropertySlot(selectedSpec.Name, member, accessorKind, isStatic: false,
+                        ? selectedId != null
+                            ? refs.TryNullableSlotsOfSelectedDeclaration(selectedSpec, selectedId, accessorKind, isStatic: false,
+                                ps.Length, methodArity, implementationSignature,
+                                out slotRet0, out slotParams0, out refused, includeClosedPropertyReturn: true)
+                            : refs.TryNullableGenericPropertySlot(selectedSpec.Name, member, accessorKind, isStatic: false,
                             ps.Length, methodArity, implementationSignature, selectedArgs,
                             out slotRet0, out slotParams0, out refused, includeUnchanged: true)
                         : refs.TrySelectedNullableGenericSlotByShape(selectedSlotSpec.Name, member, isStatic: false, ps.Length, methodArity,
@@ -523,7 +528,7 @@ static partial class KotlinOverrideSlotBridge
                             // Suspend lowering supplied the physical MethodDef and preserved the unchanged source
                             // override marker. Match its cold/Task projection exactly, as the local-slot arm does;
                             // a cold entry is not another Kotlin method with the marker's source name.
-                            physicalProjection, o.PhysicalDeclarationId ?? o.DeclarationId);
+                            physicalProjection, selectedId);
                     if (!foundSlot) continue;
                 }
                 if (slotParams0 == null || slotParams0.Length != ps.Length) continue;

@@ -92,8 +92,42 @@ static partial class NullableTvErasureCallRealign
         SourceUseSuspendBodySelfTest();
         SourceUseVisibilitySelfTest();
         SourceUseReferencedOwnerSelfTest();
+        SourceUseSelectedPropertySelfTest();
         SourceUseMaterializedSelfTest();
         Console.WriteLine("[typed nullable source uses] self-test OK (two-phase arguments, current frames, constructors, result projections, slots, loop flow and visibility clock)");
+    }
+
+    static void SourceUseSelectedPropertySelfTest()
+    {
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var variable = new TypeNode.Tv("type", 0);
+        var nullable = new TypeNode.Nullable(integer);
+        var erased = new TypeNode.Fqn("object");
+        var owner = new TypeNode.Fqn("Holder", new TypeNode[] { integer });
+        BirFunctionDeclaration Accessor(string id, TypeNode result) => new() {
+            Name = "get_value", PropertyName = "value", PropertyAccessor = "get", DeclarationId = id,
+            Params = Array.Empty<BirParameter>(), Ret = result,
+        };
+        var getter = Accessor("selected-getter", new TypeNode.Nullable(variable));
+        var namesake = Accessor("other-getter", variable);
+        foreach (var methods in new[] { new[] { getter }, new[] { namesake, getter }, new[] { getter, namesake }, new[] { namesake } })
+        {
+            var call = new BirCallInstance { OwnerType = owner, Method = "get_value", PropertyName = "value",
+                PropertyAccessor = "get", DeclarationId = "selected-getter", Recv = new BirLocal { Name = "holder", Sty = owner },
+                Args = Array.Empty<IBirExpression>(), Ret = nullable, Sty = nullable };
+            var holder = new BirClassDefinition { Name = owner.Name, Kind = "class", Methods = methods,
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
+            var use = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("void"),
+                Params = new[] { new BirParameter { Name = "holder", Type = owner } },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
+            var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use },
+                Types = new IBirTypeDeclaration[] { holder } };
+            var index = CollectDeclaredMemberRets(new[] { file });
+            ApplySourceUses(file, index, t => t.Name == integer.Name, null);
+            TypeNode expected = methods.Contains(getter) ? erased : nullable;
+            if (call.Ret.Value != expected || call.Sty.Value != expected || call.DeclarationId.Value != "selected-getter")
+                throw new InvalidOperationException("Nullable property flow did not use the selected getter independently of namesakes");
+        }
     }
 
     static void SourceUseReferencedOwnerSelfTest()

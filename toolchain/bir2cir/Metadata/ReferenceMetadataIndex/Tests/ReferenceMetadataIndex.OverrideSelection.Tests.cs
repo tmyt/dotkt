@@ -123,6 +123,23 @@ sealed partial class ReferenceMetadataIndex
                 out _, out _, out _, out _, out _, out _, out _, semanticConstraints: true,
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected"))
             throw new InvalidOperationException("Typed nullable slot selection bypassed selected constraints or changed the referenced declaration frame");
+        var carrier = new TypeNode.Nullable(ownerVariable);
+        index._declarationById["shape-selected"] = binding with { NullableGenericRet = carrier, KotlinReturnType = carrier };
+        var names = index._membersByOwner["ShapeOwner"];
+        foreach (var candidates in new[] { names, names.AsEnumerable().Reverse().ToList(), new List<MemberBinding> { names[1] } })
+        {
+            index._membersByOwner["ShapeOwner"] = candidates;
+            if (!index.TryNullableSlotsOfSelectedDeclaration(selectedOwner, "shape-selected", "get", false, 0, 1,
+                    null, out var nullableReturn, out _, out _) || nullableReturn != carrier)
+                throw new InvalidOperationException($"Selected referenced getter returned '{nullableReturn}', expected '{carrier}'");
+            if (index.TryNullableSlotsOfSelectedDeclaration(selectedOwner, "shape-selected", "set", false, 0, 1,
+                    null, out _, out _, out _))
+                throw new InvalidOperationException("A selected referenced getter supplied setter facts");
+            if (index.TryNullableSlotsOfSelectedDeclaration(new TypeNode.Fqn("Other"), "shape-selected", "get", false, 0, 1,
+                    null, out _, out _, out _))
+                throw new InvalidOperationException("A selected referenced getter supplied facts in a different declaring frame");
+        }
+        index._membersByOwner["ShapeOwner"] = names;
         parameters[0].Constraints.Value[0] = result;
         if (declaration.TypeParams[0].Constraints.Value[0] != ownerVariable
             || metadataParameters[0].Constraints.Value[0] != ownerVariable)

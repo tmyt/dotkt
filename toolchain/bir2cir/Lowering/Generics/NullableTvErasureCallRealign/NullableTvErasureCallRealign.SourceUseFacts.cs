@@ -41,23 +41,29 @@ static partial class NullableTvErasureCallRealign
         int argumentCount, int methodArity, bool isStatic, DeclIndex index)
     {
         if (method == null) return default;
-        if (!isStatic || owner != null && !index.FileClasses.Contains(owner.Name))
+        if (selection.Identity is { } identity)
         {
-            var property = LookupPropertyDecl(selection, owner, argumentCount, methodArity, isStatic, index);
-            var declaration = selection.Property ? property
-                : LookupDeclarationIdentity(selection.Identity, owner, index)
-                    ?? LookupDecl(owner, method, argumentCount, methodArity, isStatic, index, selection);
-            return new(declaration, property != null, OwnerArguments(owner));
+            // A selected use may arrive before its declaring application is
+            // available. Wait for owner binding instead of using a namesake.
+            var local = LookupDeclarationIdentity(identity, owner, index);
+            var localOwner = owner is { DeclarationAssembly: null }
+                && (index.ByOwner.ContainsKey(owner.Name) || index.FileClasses.Contains(owner.Name));
+            var declaration = local ?? (localOwner ? null
+                : LookupReferencedDeclaration(selection, owner, isStatic, argumentCount, methodArity));
+            return new(declaration, selection.Property && declaration != null, OwnerArguments(owner));
         }
-        var localProperty = LookupLocalPropertyDecl(selection, null, argumentCount, methodArity, true, index);
-        var local = localProperty;
-        if (!selection.Property && local == null)
+        if (!isStatic || owner != null && (owner.DeclarationAssembly != null || !index.FileClasses.Contains(owner.Name)))
         {
-            local = LookupDeclarationIdentity(selection.Identity, owner, index);
-            if (local == null && selection.Identity == null)
-                index.TopLevel.TryGetValue(method + "|" + argumentCount, out local);
+            var declaration = selection.Property ? LookupPropertyDecl(selection, owner, argumentCount, methodArity, isStatic, index)
+                : LookupDecl(owner, method, argumentCount, methodArity, isStatic, index, selection);
+            return new(declaration, selection.Property && declaration != null, OwnerArguments(owner));
         }
-        return new(local, localProperty != null, null);
+        if (selection.Property)
+        {
+            var property = LookupLocalPropertyDecl(selection, owner, argumentCount, methodArity, true, index);
+            return new(property, property != null, null);
+        }
+        return new(index.TopLevel.GetValueOrDefault(method + "|" + argumentCount), false, null);
     }
 
     static bool TryVisibleConstructors(string owner, DeclIndex index,
