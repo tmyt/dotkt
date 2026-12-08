@@ -81,7 +81,9 @@ static partial class BirTypeLowering
 
         var suspend = new TypeNode.Fn(true, unit, Array.Empty<TypeNode>());
         var explicitValue = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Func");
+        var nominalUnit = unit with { Assembly = "NativeNames" };
         Require(LowerSlot(unit, actual, PhysicalSlotRole.Return) == Named("void")
+            && LowerSlot(nominalUnit, actual, PhysicalSlotRole.Return) == nominalUnit
             && LowerSlot(unit, actual, PhysicalSlotRole.Value) == unit
             && LowerSlot(suspend, actual, PhysicalSlotRole.Value) == Named("object")
             && LowerSlot(suspend, actual, PhysicalSlotRole.Delegate) is TypeNode.Fn {

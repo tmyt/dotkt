@@ -33,11 +33,14 @@ static class TypedCharSequenceIdentity
         foreach (var root in roots) Walk(root);
     }
 
-    static bool IsKotlinCharSequence(TypeNode.Fqn type) =>
-        type.Name == "kotlin.CharSequence" && type.Assembly == null
-        && (type.KotlinAssembly == null
-            || ManagedReferenceCatalog.PhysicalAssemblyName(type.KotlinAssembly)
-                == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
+    internal static bool IsKotlinCharSequence(TypeNode.Fqn type) =>
+        type.Name == "kotlin.CharSequence" && type.Assembly == null && IsStdlibScope(type.KotlinAssembly);
+
+    internal static bool IsPhysicalCharSequence(TypeNode.Fqn type) =>
+        type.Name == SharedSyntheticSynthesis.CharSeq && IsStdlibScope(type.DeclarationAssembly);
+
+    static bool IsStdlibScope(string scope) => scope == null || ManagedReferenceCatalog.PhysicalAssemblyName(scope)
+        == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false);
 
     internal static TypeNode RewriteType(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
         value => IsKotlinCharSequence(value) ? value with {

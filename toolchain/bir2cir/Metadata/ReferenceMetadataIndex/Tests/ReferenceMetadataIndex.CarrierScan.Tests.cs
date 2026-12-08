@@ -187,6 +187,14 @@ sealed partial class ReferenceMetadataIndex
                 if (twins.SourceOwnerParameters(unscoped with { Assembly = "DotKt.Stdlib" }).Rows.Single().Variance.OrDefault() != "out"
                     || twins.SourceOwnerParameters(unscoped with { Assembly = "DotKt.Private.Stdlib" }).Rows.Single().Variance.OrDefault() != null)
                     throw new InvalidOperationException("Selected CLR variance did not come from the named stdlib TypeDef");
+            using (var privateOnly = Build([typeof(object).Assembly.Location, surface], metadataBuild: true))
+            {
+                var selected = unscoped with { KotlinAssembly = "DotKt.Stdlib" };
+                var context = new BirTypeLowering.PhysicalTypeContext(privateOnly, refBuild: true);
+                if (BirTypeLowering.LowerPhysicalType(selected, context, typeArg: false)
+                    != unscoped with { Assembly = "DotKt.Private.Stdlib" })
+                    throw new InvalidOperationException("Reference projection linked an absent runtime stdlib instead of the selected twin");
+            }
 
             var declarations = new Dictionary<string, ClrVarianceFacts.Declaration> {
                 [owner] = new("interface", 0, ["out"], [new(variable, -1)]),

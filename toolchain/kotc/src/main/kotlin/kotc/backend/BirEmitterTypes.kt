@@ -307,8 +307,10 @@ private val scalarVocabulary = setOf(
 	"kotlin.UInt", "kotlin.ULong", "kotlin.UByte", "kotlin.UShort",
 )
 
-internal fun BirEmitter.classifierHead(klass: IrClass): TypeNode.Fqn =
-	importedTypeHead(klass) ?: sourceClassifierType(klass)
+internal fun BirEmitter.classifierHead(klass: IrClass): TypeNode.Fqn = classifierApplication(klass, null)
+
+private fun BirEmitter.classifierApplication(klass: IrClass, arguments: List<TypeNode>?): TypeNode.Fqn =
+	importedTypeHead(klass)?.copy(args = arguments) ?: sourceClassifierType(klass, arguments)
 
 private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>? = null): TypeNode.Fqn {
 	val name = typeName(klass)
@@ -558,17 +560,17 @@ internal fun BirEmitter.ownerSpec(klass: IrClass?, recvType: IrType?): TypeNode 
 	val recvArgs = projectedArgs(selectedRecvType)
 	if (klass.isInner) {
 		val all = innerTypeArguments(klass, recvArgs.orEmpty()) + liftedCaps
-		return sourceClassifierType(klass, all.takeIf { it.isNotEmpty() })
+		return classifierApplication(klass, all.takeIf { it.isNotEmpty() })
 	}
 	if (klass.typeParameters.isEmpty()) {
 		val head = liftedCaps
-		return sourceClassifierType(klass, head.takeIf { it.isNotEmpty() })
+		return classifierApplication(klass, head.takeIf { it.isNotEmpty() })
 	}
 	// A type-parameter argument keeps its `tv` form (resolvable in the enclosing generic context), NOT the open type.
 	// A `Unit` TYPE-ARG stays the real Unit identity; a STAR projection stays `star` for bir2cir.
 	val args = recvArgs ?: klass.typeParameters.map { tvOf(it) }
 	val all = if (liftedCaps.isEmpty()) args else args.take(klass.typeParameters.size) + liftedCaps
-	return sourceClassifierType(klass, all.takeIf { it.isNotEmpty() })
+	return classifierApplication(klass, all.takeIf { it.isNotEmpty() })
 }
 
 /** The CLR owner projected by dll2klib onto a reference declaration. */

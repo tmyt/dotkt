@@ -1778,7 +1778,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     string SelectedMetadataName(TypeNode.Fqn source) => source.KotlinAssembly is { } scope
         ? KotlinMetadataName(ScopedOwnerMetadata(scope), source) : source.Name;
 
-    Type FindSelectedType(TypeNode.Fqn source) => source.DeclarationAssembly is { } scope
+    internal Type FindSelectedType(TypeNode.Fqn source) => source.DeclarationAssembly is { } scope
         && SelectedMetadataName(source) is { } name ? ResolveRefTypeIn(name, scope) : null;
 
     internal bool ScopeDenotes(TypeNode.Fqn owner, Type definition) =>
@@ -1836,6 +1836,20 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal static TypeNode.Fqn ClrDefinitionType(Type definition) =>
         new(ExactPhysicalMetadataName(definition)) { Assembly = definition.Assembly.GetName().Name };
+
+    // The selected Kotlin declaration's binding gives the CLR name. This is
+    // the initial lookup of that target, not a search for another source type.
+    // Once selected, the physical declaration travels with its application.
+    internal TypeNode.Fqn BindAliasTarget(TypeNode.Fqn target)
+    {
+        var arity = target.Args?.Length ?? 0;
+        if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(target.Name)) return target;
+        var name = arity == 0 || HasExactOwnerPunctuation(target.Name) ? target.Name : $"{target.Name}`{arity}";
+        var definition = _universe.ResolveExactType(name);
+        if (definition == null || definition.GetGenericArguments().Length != arity)
+            throw new InvalidOperationException($"The CLR alias target '{name}' has no definition with {arity} type arguments");
+        return ClrDefinitionType(definition) with { Assembly = LinkAssemblyName(definition.Assembly.GetName().Name), Args = target.Args };
+    }
 
     internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source) =>
         ClrDefinitionType(ResolveSelectedType(source)) with { Classifier = source.Classifier };

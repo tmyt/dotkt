@@ -19,7 +19,7 @@ static partial class CharSeqStringLowering
     static int _nullableSnapshotTmp;
 
     static bool IsCharSeqT(TypeNode type) => type switch {
-        TypeNode.Fqn value => value.Name == CharSeq,
+        TypeNode.Fqn value => TypedCharSequenceIdentity.IsPhysicalCharSequence(value),
         TypeNode.Nullable value => IsCharSeqT(value.Of),
         TypeNode.Array value => IsCharSeqT(value.Elem),
         _ => false,

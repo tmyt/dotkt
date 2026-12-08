@@ -67,5 +67,11 @@ static class TypedCharSequenceIdentityTests
         if (!TypeNodeDataEquality.Equal(TypedCharSequenceIdentity.RewriteType(reference), physical with { KotlinAssembly = reference.KotlinAssembly })
             || !TypeNodeDataEquality.Equal(TypedCharSequenceIdentity.RewriteType(kotlinNamesake), kotlinNamesake))
             throw new InvalidOperationException("CharSequence identity did not distinguish the stdlib reference twin from a Kotlin namesake");
+        if (!StringCharSequenceBridge.IsGenericCharSequenceBound(reference)
+            || !StringCharSequenceBridge.IsGenericCharSequenceBound(physical with { Assembly = "DotKt.Stdlib" })
+            || StringCharSequenceBridge.IsGenericCharSequenceBound(namesake)
+            || StringCharSequenceBridge.IsGenericCharSequenceBound(kotlinNamesake)
+            || StringCharSequenceBridge.IsGenericCharSequenceBound(physical with { Assembly = "OtherAssembly" }))
+            throw new InvalidOperationException("CharSequence bound erasure admitted a namesake or excluded the selected bridge");
     }
 }

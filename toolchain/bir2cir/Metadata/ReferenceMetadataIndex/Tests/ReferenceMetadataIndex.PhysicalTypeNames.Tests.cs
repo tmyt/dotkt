@@ -95,12 +95,15 @@ sealed partial class ReferenceMetadataIndex
         ReferenceAssembly[] sources = [new("first.dll", "first", "1", first), new("second.dll", "second", "1", second)];
         foreach (var order in new[] { sources, sources.Reverse().ToArray() })
         {
-            using var producers = new ReferenceMetadataIndex(order.ToList(), ManagedReferenceCatalog.Create([], "bir2cir"));
+            using var producers = new ReferenceMetadataIndex(order.ToList(),
+                ManagedReferenceCatalog.Create([typeof(List<>).Assembly.Location], "bir2cir"));
             var projection = new BirTypeLowering.PhysicalTypeContext(producers, isValue: _ => false);
             TypeNode Project(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, projection, typeArg: false);
             var annotations = BirTypeLowering.AnnotationArguments(aliased,
                 new BirTypeLowering.PhysicalTypeContext(producers, isValue: _ => false, includeFrames: false));
-            if (Project(aliased) != new TypeNode.Fqn("System.Collections.Generic.List", [argument])
+            if (Project(aliased) != new TypeNode.Fqn("System.Collections.Generic.List`1", [argument]) {
+                    Assembly = typeof(List<>).Assembly.GetName().Name,
+                }
                 || Project(ordinary) != new TypeNode.Fqn(secondExact, application.Args) { Assembly = "second" }
                 || !ReferenceEquals(producers.OwnerRepresentationFrame(aliased), first.NullableFrames[firstExact])
                 || producers.OwnerRepresentationFrame(ordinary) != null

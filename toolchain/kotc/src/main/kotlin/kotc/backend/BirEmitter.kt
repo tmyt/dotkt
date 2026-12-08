@@ -129,10 +129,13 @@ internal val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
 
 class BirEmitter(internal val messageCollector: MessageCollector? = null, internal val irBuiltIns: IrBuiltIns? = null,
 	private val sourceFragments: Set<IrPackageFragment> = emptySet(),
-	private val declarationModule: String? = null) {
+	private val declarationModule: String? = null, private val compilerStdlibSource: Boolean = false) {
 
 	internal var constructedOverrides: kotc.frontend.FirOverrideConstructions? = null
 	internal var classifierIds: kotc.pipeline.ClrFirClassifierIds? = null
+	internal fun compilerStdlibType(name: String, args: List<TypeNode>): TypeNode.Fqn =
+		TypeNode.Fqn(name, args,
+			kotlinAssembly = if (compilerStdlibSource) null else kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY)
 
 	/** Frontend-authoritative callable identity. The JVM-oriented FIR2IR pipeline does not populate IdSignature for
 	 * every source declaration, so kotc authors an equivalent stable fingerprint from the PRE-CLR Kotlin declaration

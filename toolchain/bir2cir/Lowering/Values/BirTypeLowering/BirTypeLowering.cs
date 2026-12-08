@@ -242,7 +242,7 @@ static partial class BirTypeLowering
     ///
     /// `bcl` is the type's @ClrTypeAlias target, or null when it has none; `loweredArgs` is null for a leaf.
     /// </remarks>
-    internal static TypeNode PhysicalHead(string kotlinFqn, string bcl, TypeNode[] loweredArgs,
+    internal static TypeNode.Fqn PhysicalHead(string kotlinFqn, string bcl, TypeNode[] loweredArgs,
         IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
         IReadOnlyDictionary<string, string> physicalNames = null, IReadOnlySet<string> localTypes = null,
         NullableRepresentationFrame selectedFrame = null)
@@ -393,9 +393,11 @@ static partial class BirTypeLowering
                 var arguments = selected.Args?.Select(a => LowerType(a, context, force, typeArg: isStorage)).ToArray();
                 if (reference || representation.Alias == null)
                     return new TypeNode.Fqn(representation.MetadataName, arguments) {
-                        Assembly = reference ? origin : DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin),
+                        Assembly = reference ? context.References.LinkAssemblyName(origin)
+                            : DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin),
                     };
-                return PhysicalHead(selected.Name, representation.Alias, arguments, selectedFrame: representation.Frame);
+                return context.References.BindAliasTarget(
+                    PhysicalHead(selected.Name, representation.Alias, arguments, selectedFrame: representation.Frame));
             case TypeNode.Fqn f:
                 {
                     if (TryLowerNativeSignature(f, context, force, typeArg, out var native)) return native;

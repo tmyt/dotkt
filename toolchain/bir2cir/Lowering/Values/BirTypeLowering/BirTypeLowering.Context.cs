@@ -58,6 +58,11 @@ static partial class BirTypeLowering
 
     internal enum PhysicalSlotRole { Value, Return, Owner, Delegate, GenericArgument }
 
+    static bool IsKotlinUnitToken(TypeNode type) =>
+        type is TypeNode.Fqn { Name: "kotlin.Unit", Args: null, Assembly: null } unit
+        && (unit.KotlinAssembly == null || DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(unit.KotlinAssembly)
+            == DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
+
     internal static TypeNode LowerSlot(TypeNode type, PhysicalTypeContext context, PhysicalSlotRole role,
         bool force = false)
     {
@@ -65,7 +70,7 @@ static partial class BirTypeLowering
         // These are positional entry rules into one recursion, not alternate
         // alias/head/native/delegate implementations. Value-returning ret slots
         // explicitly choose Value instead of acquiring Kotlin's Unit convention.
-        if (role == PhysicalSlotRole.Return && type is TypeNode.Fqn { Name: "kotlin.Unit", Args: null })
+        if (role == PhysicalSlotRole.Return && IsKotlinUnitToken(type))
             return VoidType;
         if (role == PhysicalSlotRole.Owner && type is TypeNode.Fqn { Args: null } owner
             && PrimArrayElem.ContainsKey(owner.Name)) return owner;

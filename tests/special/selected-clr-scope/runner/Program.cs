@@ -58,7 +58,14 @@ using (var pe = new PEReader(File.OpenRead(args[0])))
 }
 
 var loader = AssemblyLoadContext.Default;
-foreach (var dependency in args.Skip(1))
+foreach (var dependency in args[1..^1])
     loader.LoadFromAssemblyPath(dependency);
-var main = loader.LoadFromAssemblyPath(args[0]).EntryPoint!;
+var consumer = loader.LoadFromAssemblyPath(args[0]);
+var builder = new System.Text.StringBuilder("selected");
+var alias = loader.LoadFromAssemblyPath(args[^1]);
+var relayBuilder = alias.GetType("System.Text.BuilderNamesakeKt", throwOnError: true)!.GetMethod("selectedBuilder")!;
+if (alias.GetType("System.Text.StringBuilder", throwOnError: true) == builder.GetType()
+    || relayBuilder.ReturnType != builder.GetType() || !ReferenceEquals(relayBuilder.Invoke(null, [builder]), builder))
+    throw new InvalidOperationException("The selected stdlib alias signature linked the local CLR namesake");
+var main = consumer.EntryPoint!;
 main.Invoke(null, main.GetParameters().Length == 0 ? null : [Array.Empty<string>()]);

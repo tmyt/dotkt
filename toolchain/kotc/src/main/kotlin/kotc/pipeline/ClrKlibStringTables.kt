@@ -46,6 +46,7 @@ import org.jetbrains.kotlin.protobuf.GeneratedMessageLite
 import org.jetbrains.kotlin.resolve.CommonCompilerDeserializationConfiguration
 import org.jetbrains.kotlin.serialization.deserialization.getClassId
 import org.jetbrains.kotlin.util.toMetadataVersion
+import java.nio.file.Files
 import java.util.Base64
 
 private const val STRING_TABLE_CODEC = "dotkt_string_table_codec"
@@ -141,7 +142,31 @@ private class ClrKlibSymbolProvider(
     private val annotationDeserializer = KlibBasedAnnotationDeserializer(session)
     private val flexibleTypes = FirTypeDeserializer.FlexibleTypeFactory.Default
     private val configuration = CommonCompilerDeserializationConfiguration(session.languageVersionSettings)
-    private val headers = libraries.associateWith { parseModuleHeader(it.metadata.moduleHeaderData) }
+    private val headers = distinctProjectedArchives(libraries).associateWith { parseModuleHeader(it.metadata.moduleHeaderData) }
+
+    // An exact packed copy is not a second declaration. The manifest name
+    // only limits which files to compare; it cannot establish equality.
+    private fun distinctProjectedArchives(libraries: List<KotlinLibrary>): List<KotlinLibrary> {
+        val accepted = mutableListOf<KotlinLibrary>()
+        val positions = mutableMapOf<String, MutableList<Int>>()
+        for (library in libraries) {
+            val module = moduleDataProvider.getModuleData(library.path) ?: continue
+            val manifest = library.manifestProperties
+            val name = manifest.getProperty("unique_name")?.takeIf {
+                manifest.getProperty(ClrKlibScopeCodec.MANIFEST_KEY) == "true" && Files.isRegularFile(library.path)
+            }
+            val peers = name?.let { positions.getOrPut(it) { mutableListOf() } }
+            val copy = peers?.firstOrNull { Files.mismatch(accepted[it].path, library.path) == -1L }
+            if (copy == null) {
+                peers?.add(accepted.size)
+                accepted.add(library)
+            } else if (module !== moduleDataProvider.regularDependenciesModuleData &&
+                moduleDataProvider.getModuleData(accepted[copy].path) === moduleDataProvider.regularDependenciesModuleData) {
+                accepted[copy] = library
+            }
+        }
+        return accepted
+    }
     private val librariesByPackage = buildMap<String, MutableList<KotlinLibrary>> {
         for ((library, header) in headers)
             for (name in header.packageFragmentNameList) getOrPut(name) { mutableListOf() }.add(library)

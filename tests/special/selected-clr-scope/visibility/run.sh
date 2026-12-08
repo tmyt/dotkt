@@ -107,6 +107,11 @@ done
 for order in ordinary-first selected-first; do
     cmp "$output/classifiers/selected-only/Consumer.bir.json" "$output/classifiers/$order/Consumer.bir.json"
 done
+cp "$output/classifiers/selected.klib" "$output/classifiers/copied.klib"
+"$KOTC" "$classifiers/Consumer.kt" -no-stdlib \
+    -classpath "$FE_KLIB:$output/classifiers/selected.klib:$output/classifiers/copied.klib" \
+    -d "$output/classifiers/selected-copy" -P plugin:dotkt:bir-format=json
+cmp "$output/classifiers/selected-only/Consumer.bir.json" "$output/classifiers/selected-copy/Consumer.bir.json"
 
 # Local declarations win unqualified source lookup, but cannot rebind a
 # projected function's already-selected return classifier or typealias.
