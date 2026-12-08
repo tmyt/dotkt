@@ -315,11 +315,19 @@ sealed partial class ReferenceMetadataIndex
                 StarProjectionBoundLowering.ScopedReferenceBoundSelfTest(metadata,
                     kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
             }
-            using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile]);
+            using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile, objectPath]);
             const string target = "System.Collections.Generic.List";
             aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = target;
             aliasIndex._ownerAlias[BareOwnerFqn(owner)] = target;
             var aliasBound = kotlin with { Args = [new TypeNode.Star()] };
+            var capturedAlias = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
+            aliasIndex._declarationById.Add("opaque-alias", new MemberBinding("CapturedAlias", "apply", 1, null, false, true,
+                KotlinParameterTypes: [capturedAlias]));
+            var opaque = aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single();
+            var foreignObject = new TypeNode.Fqn("System.Object") { Assembly = objectScope };
+            if (!opaque.StorageOnly || opaque.Construction is not TypeNode.Fqn { Args.Length: 1 }
+                || aliasIndex.CapturedParameterWitnesses("opaque-alias", [foreignObject]).Single() != (foreignObject, false))
+                throw new InvalidOperationException("Opaque parameter witness admitted a different Object TypeDef");
             var nativeBound = @class with { Args = aliasBound.Args };
             var nominalBound = aliasBound with { KotlinAssembly = constrainedProducer };
             var boundRows = new[] { aliasBound, nativeBound, nominalBound }
@@ -546,6 +554,20 @@ sealed partial class ReferenceMetadataIndex
                 var right = left with { KotlinAssembly = "CarrierRight" };
                 FBoundStarProjectionErasure.ScopedCarrierNormalizationSelfTest(refs, left, right,
                     left with { KotlinAssembly = null, Assembly = "DotKt.Stdlib" });
+                var source = left with { Args = [new TypeNode.Tv("method", 0)] };
+                var carrier = new TypeNode.Fqn("CarrierScope.Box$star") { Assembly = "CarrierLeft" };
+                var foreignCarrier = carrier with { Assembly = "CarrierRight" };
+                foreach (var written in new[] { source, source with { KotlinAssembly = null } })
+                {
+                    refs._declarationById["captured-box"] = new MemberBinding(name, "apply", 1, null, false, true,
+                        MethodArity: 1, KotlinParameterTypes: [written], NullableFrame: new(1, [])) {
+                        DeclaringReference = DeclaringReference.Of(refs.ResolveSelectedType(left)),
+                    };
+                    var correct = refs.CapturedParameterWitnesses("captured-box", [carrier]).Single();
+                    if (correct.StorageOnly || correct.Construction != source with { KotlinAssembly = null, Assembly = "CarrierLeft" }
+                        || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
+                        throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
+                }
             }
         }
         finally { directory.Delete(recursive: true); }
