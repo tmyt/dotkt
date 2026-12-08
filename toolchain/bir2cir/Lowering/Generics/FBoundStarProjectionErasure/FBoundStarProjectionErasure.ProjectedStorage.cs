@@ -288,9 +288,13 @@ static partial class FBoundStarProjectionErasure
                     && Place(machine.Name) is { } projectedMachine)
                 {
                     foreach (var statement in method.Body.OrEmpty())
-                        ((BirGraphValue)statement).Visit(n => n.RewriteOwnTypeFieldsInPlace((_, role, t) =>
-                            role == BirGenericFrameRole.Lexical ? SourceDeclarationSignature.RewriteType(t, f =>
-                                f.Name == machine.Name && OwnPrefix(f.Args) ? new TypeNode.Fqn(projectedMachine, Extend(f.Args)) : f) : t));
+                        ((BirGraphValue)statement).Visit(n => n.RewriteOwnTypeFieldsInPlace((field, role, type) => {
+                            if (role != BirGenericFrameRole.Lexical) return type;
+                            var rewritten = SourceDeclarationSignature.RewriteType(type, f =>
+                                f.Name == machine.Name && OwnPrefix(f.Args)
+                                    ? new TypeNode.Fqn(projectedMachine, Extend(f.Args)) : f);
+                            return Retarget(n, field, type, rewritten);
+                        }));
                     method.ColdEntryMachine = (projectedMachine, machine.OwnerArity + width);
                 }
                 var target = node switch { BirNewClosure c => c.ClosureType.OrDefault() as TypeNode.Fqn,
