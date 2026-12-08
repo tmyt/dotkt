@@ -30,6 +30,9 @@ static partial class FBoundStarProjectionErasure
         internal DeclarationBinding SlotBinding { get; init; }
     }
 
+    internal sealed record ProjectedInnerEntry(TypeNode.Fqn Owner, string Name, int Arity,
+        TypeNode[] Parameters, TypeNode Result, string Invoke = null);
+
     internal sealed record SourceInnerFactory(Owner Outer, Owner Inner, DeclarationBinding Constructor,
         BirFunctionDeclaration Slot, BirFunctionDeclaration Bridge, int[] TypeArgs)
     {
@@ -42,7 +45,7 @@ static partial class FBoundStarProjectionErasure
     {
         internal Dictionary<string, (string Owner, string Member, TypeNode[] Parameters)> ConstructedDispatch { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, (string Owner, string Name, ProjectedConstructorPlan Plan)> ProjectedConstructors { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, (string Owner, string Name, int Arity, TypeNode[] Parameters, TypeNode Result)> ProjectedInnerFactories { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, ProjectedInnerEntry> ProjectedInnerFactories { get; } = new(StringComparer.Ordinal);
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceSlot>> slots = new();
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceInnerFactory>> factories = new();
         internal Dictionary<string, string> PhysicalDeclarationSources { get; } = new(StringComparer.Ordinal);
@@ -145,6 +148,15 @@ static partial class FBoundStarProjectionErasure
             // The generated sibling is no longer a member of the source's declaring
             // class. Preserve access for its assembly and for external subclasses.
             return visibility switch { "private" => "internal", "protected" or "protectedInternal" => "public", _ => visibility };
+        }
+
+        internal (string Scope, string Visibility) ExistentialPlacement(BirFileDeclaration root, IBirTypeDeclaration source)
+        {
+            // A function-local carrier remains in the declaring access scope.
+            if (source is BirClassDefinition { LocalClassifierName.HasValue: true })
+                return (source.NestedIn.OrDefault() ?? source.SemanticOwner.OrDefault(), "internal");
+            var scope = ErasedEnclosingScope(root, source);
+            return (scope, VisibilityInScope(source, scope));
         }
 
         internal void AttachMethod(IBirTypeDeclaration owner, BirFunctionDeclaration method,

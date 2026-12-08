@@ -1231,8 +1231,11 @@ static class ReferenceMetadataReader
         return plan;
     }
 
+    internal static bool IsProjectedConstructorEntry(MethodBase method) =>
+        MemberFacts(method)?.InvocationPlan is MemberInvocationPlan.Factory;
+
     internal static ProjectedConstructorPlan ReadConstructorPlan(MethodBase declaration, MethodBase factory,
-        Func<TypeNode, TypeNode> physical, bool nativeNames)
+        ReferenceMetadataIndex references, bool nativeNames)
     {
         if (MemberFacts(declaration)?.InvocationPlan is not MemberInvocationPlan.Factory payload)
             throw new InvalidDataException($"Missing constructor plan on {factory}");
@@ -1240,14 +1243,22 @@ static class ReferenceMetadataReader
         var formals = factory.GetGenericArguments();
         if (!factory.IsStatic || primary + payload.Facets.Length != formals.Length)
             throw new InvalidDataException($"Invalid constructor frame on {factory}");
+        TypeNode SelectedConstraint(Type constraint, bool native) =>
+            DeclarationTypeNode(constraint, nominalDelegates: native, preserveNestedIdentity: true,
+                nativeNames: native, references: references);
+        // Unqualified names in the producer's proof denote its own types, not a
+        // lookup in the consumer's reference set. Signature primitives need no TypeDef.
+        var producer = declaration.DeclaringType.Assembly.GetName().Name;
+        TypeNode InProducer(TypeNode bound) => SourceDeclarationSignature.RewriteType(bound, type =>
+            type.DeclarationAssembly != null || BirTypeLowering.CanonicalPhysicalSlotType(type) is TypeNode.Fqn { Args: null } physical
+            && ExactReferenceTypeName.IsPrimitiveName(physical.Name) ? type : type with { KotlinAssembly = producer });
         var facets = payload.Facets.Select((row, i) =>
-            ProjectedConstructorPlan.BindFacet(row.PrimaryIndex, row.Bound, row.NativeArgument,
-                formals[primary + i].GetGenericParameterConstraints().Select(c => {
-                    var native = GenericConstraintType(c, true);
-                    return (native, nativeNames ? native : GenericConstraintType(c, false));
-                }), physical)).ToArray();
+            ProjectedConstructorPlan.BindFacet(row.PrimaryIndex, InProducer(row.Bound), row.NativeArgument,
+                // Both the published proof and the MethodDef constraint have a selected scope.
+                formals[primary + i].GetGenericParameterConstraints().Select(c =>
+                    (SelectedConstraint(c, true), SelectedConstraint(c, nativeNames))), references.WitnessConstraintKey)).ToArray();
         BirTypeParameter[] Frame(bool native) => formals.Take(primary).Select(p => CapturedGenericInvocation.CloneParameter(
-            GenericParamDeclaration(p, native), t => CapturedGenericInvocation.Map(t,
+            GenericParamDeclaration(p, native, c => SelectedConstraint(c, native)), t => CapturedGenericInvocation.Map(t,
                 tv => tv.Scope == "method" ? new TypeNode.Tv("type", tv.I) : tv))).ToArray();
         var plan = ProjectedConstructorPlan.Bind(Frame(nativeNames), payload.Captured, facets);
         return nativeNames ? plan : plan with { PrimaryParameters = Frame(true) };

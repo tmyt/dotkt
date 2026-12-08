@@ -31,7 +31,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode result;
         TypeNode[] typeArguments;
         SourceReferenceContract reference = null;
-        TypeNode.Fqn referenceOwner = null;
+        TypeNode.Fqn referenceApplication = null;
         if (local)
         {
             var declaredOuter = innerDefinition.SemanticOwner.OrDefault();
@@ -58,22 +58,24 @@ static partial class FBoundStarProjectionErasure
             typeArguments = InnerFactoryCallTypeArgumentsSource(factory, innerType.Args ?? Array.Empty<TypeNode>());
             reference = factory.ReferenceContract;
             if (reference != null)
-                referenceOwner = (TypeNode.Fqn)SubstituteDeclarationTypeArguments(reference.Owner,
-                    innerType.Args.Take(inner.OuterCount).ToArray(), Array.Empty<TypeNode>());
+                referenceApplication = new TypeNode.Fqn(outer.Name, innerType.Args.Take(inner.OuterCount).ToArray());
         }
         else
         {
-            if (!state.References.TryExistentialInnerConstructorFactory(referencedOuter, innerType,
+            if (!state.References.TryExistentialInnerConstructorFactory(selectedOuter, innerType,
                 construction.ConstructorDeclarationId.OrDefault(), out physicalOwner, out physicalMethod, out parameters,
-                out result, out typeArguments, out referenceOwner, out var invoke))
+                out result, out typeArguments, out var referenceOwner, out var invoke, out var capturedArity))
                 throw new InvalidOperationException($"bir2cir: referenced inner construction '{innerType.Name}' through star-projected outer "
                     + $"'{referencedOuter}<*>' has no exact existential constructor factory");
             if (referenceOwner != null)
+            {
                 reference = new SourceReferenceContract(referenceOwner, new BirFunctionDeclaration {
                     Name = physicalMethod, Params = parameters.Select((type, index) => new BirParameter {
                         Name = "p" + index, Type = BirGraphValue.CopyType(type),
                     }).ToArray(), Ret = BirGraphValue.CopyType(result),
                 }, invoke);
+                referenceApplication = selectedOuter with { Args = innerType.Args.Take(capturedArity).ToArray() };
+            }
         }
         var replacement = new BirCallInstance {
             OwnerType = new TypeNode.Fqn(physicalOwner), Virtual = true,
@@ -87,8 +89,8 @@ static partial class FBoundStarProjectionErasure
             replacement._innerFactoryArguments = true;
         }
         if (declarationParameters != null) replacement.CalleeParams = declarationParameters;
-        return reference != null ? (BirGraphValue)BindReferenceContractSource(replacement, reference, Array.Empty<TypeNode>(),
-            false, null, null, referenceOwner) : replacement;
+        return reference != null ? (BirGraphValue)BindReferenceContractSource(replacement, reference,
+            state.ReferenceArguments(referenceApplication, arguments[0] as BirGraphValue), false, null, null) : replacement;
     }
 
     static bool LocalDeclarationReachesSource(string from, string target, SourceRewriteState state)
@@ -135,38 +137,52 @@ static partial class FBoundStarProjectionErasure
         {
             // Binding clears the source ctor ID before physical method/class clones
             // exist. Keep its producer-selected factory for calls forwarding a TV.
-            if (owner.Args.Any(a => a is TypeNode.Tv) && construction.ConstructorDeclarationId.OrDefault() is string ctor &&
-                state.References.TryDeclarationIdentity(StorageFactoryId(ctor), out _, out _, out _, out _))
-                construction.ReferencedProjectedFactoryId = StorageFactoryId(ctor);
+            if (owner.Args.Any(a => a is TypeNode.Tv) && construction.ConstructorDeclarationId.OrDefault() is string ctor)
+                construction.ReferencedProjectedFactory = state.References.SelectProjectedConstructor(owner, StorageFactoryId(ctor));
             return BindOuter();
         }
         var signature = construction.MemberSignature.Value;
         var id = construction.ConstructorDeclarationId.OrDefault();
         var factoryId = id == null ? null : StorageFactoryId(id);
-        var factory = factoryId == null ? default : state.Declarations.ProjectedConstructors.GetValueOrDefault(factoryId);
-        if (factoryId != null && factory.Plan == null &&
-            state.References.TryDeclarationIdentity(factoryId, out var name, out var carrier, out _, out _))
-            factory = (carrier, name, state.References.ConstructorPlan(factoryId, nativeNames: false));
+        var factory = factoryId == null || owner.DeclarationAssembly != null ? default
+            : state.Declarations.ProjectedConstructors.GetValueOrDefault(factoryId);
+        var referencedFactory = factory.Plan == null ? state.References.SelectProjectedConstructor(owner, factoryId) : null;
+        var plan = factory.Plan ?? state.References.ConstructorPlan(referencedFactory, nativeNames: false);
         if (id != null && state.Projection.ProjectedConstructorArguments(
-            state.Projection.SelectPhysicalClassApplication(owner), factory.Plan) is { } physicalArguments)
+            state.Projection.SelectPhysicalClassApplication(owner), plan) is { } physicalArguments)
         {
             var innerFactoryId = ProjectedInnerFactoryId(id);
-            if (state.Declarations.ProjectedInnerFactories.TryGetValue(innerFactoryId, out var innerFactory) ||
-                state.References.TryPhysicalInstanceFactory(innerFactoryId, out innerFactory))
+            if (plan.Captured > 0 && signature[0] is TypeNode.Fqn selectedOuter &&
+                (owner.DeclarationAssembly == null
+                    ? state.Declarations.ProjectedInnerFactories.TryGetValue(innerFactoryId, out var innerFactory)
+                    : state.References.TryPhysicalInstanceFactory(selectedOuter, innerFactoryId, out innerFactory)))
             {
-                var methodArgsOnly = factory.Plan.InnerSlots()
+                var methodArgsOnly = plan.InnerSlots()
                     .Select(i => physicalArguments[i]).ToArray();
                 var virtualCall = new BirCallInstance {
-                    OwnerType = new TypeNode.Fqn(innerFactory.Owner), Method = innerFactory.Name, DeclarationId = innerFactoryId,
+                    OwnerType = BirGraphValue.CopyType(innerFactory.Owner), Method = innerFactory.Name, DeclarationId = innerFactoryId,
                     Virtual = true, Sig = innerFactory.Parameters.Select(BirGraphValue.CopyType).ToArray(),
                     Recv = OptionalField<IBirExpression>.Of(construction.Args.Value[0]), Args = construction.Args.Value[1..],
                     TypeArgs = methodArgsOnly, Ret = innerFactory.Result,
                 };
-                state.MethodWitnesses.Add(virtualCall, methodArgsOnly.Select((type, index) => (type, index)).ToDictionary(row => row.index, row => row.type));
-                return virtualCall;
+                BirGraphValue innerCall = virtualCall;
+                if (innerFactory.Invoke != null)
+                {
+                    var contract = new SourceReferenceContract(innerFactory.Owner, new BirFunctionDeclaration {
+                        Name = innerFactory.Name, Params = innerFactory.Parameters.Select(type => new BirParameter { Type = type }).ToArray(),
+                        Ret = innerFactory.Result,
+                    }, innerFactory.Invoke);
+                    var outer = selectedOuter with { Args = owner.Args[..plan.Captured] };
+                    innerCall = (BirGraphValue)BindReferenceContractSource(virtualCall, contract,
+                        state.ReferenceArguments(outer, construction.Args.Value[0] as BirGraphValue), false, null, null);
+                }
+                state.MethodWitnesses.Add(innerCall, methodArgsOnly.Select((type, index) => (type, index)).ToDictionary(row => row.index, row => row.type));
+                return innerCall;
             }
             var methodArgs = Enumerable.Range(0, physicalArguments.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
-            var call = new BirCallStatic {
+            var call = referencedFactory != null
+                ? ProjectedCallableEntries.CallReferencedFactory(construction, referencedFactory, physicalArguments, state.References)
+                : new BirCallStatic {
                 Owner = new TypeNode.Fqn(factory.Owner), Method = factory.Name, DeclarationId = factoryId,
                 Sig = signature.Select(type => SupertypeGraph.SubstOwnerTvs(type, methodArgs)).ToArray(),
                 Args = construction.Args, TypeArgs = physicalArguments, Ret = new TypeNode.Fqn(factory.Owner),

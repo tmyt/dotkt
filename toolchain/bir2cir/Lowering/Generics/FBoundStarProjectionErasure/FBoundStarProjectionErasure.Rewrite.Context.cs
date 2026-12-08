@@ -48,6 +48,22 @@ static partial class FBoundStarProjectionErasure
             : Demand.Preparation.Bindings.SourceDefinitions.TryGetValue(name, out var binding) ? (IBirTypeDeclaration)binding.Source : null;
         internal IReadOnlyList<TypeNode> ProjectArguments(TypeNode.Fqn source, TypeNode.Fqn target)
             => ProjectConstructedArguments(source, target, types);
+        internal TypeNode[] ReferenceArguments(TypeNode.Fqn declaration, BirGraphValue value)
+        {
+            var receiver = ProjectedType(value) ?? StripSourceNullability(SourceCarrierExpressionType(value)) as TypeNode.Fqn;
+            // An erased value or a parameter bounded by the selected owner
+            // does not carry a separate nominal receiver application.
+            if (receiver == null || IsExistentialPhysicalCarrier(receiver, Owners, References))
+                return Projection.ReferencePrimaryArguments(declaration);
+
+            // Close the receiver once. An inherited contract gets those CLR
+            // arguments through the selected base edge, not a second witness
+            // chosen under the declaring type's weaker constraints.
+            var closed = receiver.Args == null ? receiver
+                : receiver with { Args = Projection.ReferencePrimaryArguments(receiver) };
+            return ProjectArguments(closed, declaration)?.ToArray()
+                ?? throw new InvalidOperationException($"Managed-reference receiver '{receiver.Name}' does not carry the selected declaration '{declaration.Name}'");
+        }
         internal bool ClrVariance(TypeNode.Fqn target, IReadOnlyList<TypeNode> arguments, bool physical = false)
             => CanUseClrVariance(target, arguments, types, physical);
         internal bool Assignable(TypeNode source, TypeNode target, bool physical = false, bool allowBoxing = false)

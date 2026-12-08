@@ -436,7 +436,7 @@ def outputs(root, definitions):
         if name == "BirIsInstance":
             model += ["    internal bool ExactDispatchOwner { get; set; }"]
         if name == "BirNew":
-            model += ["    internal string? ReferencedProjectedFactoryId { get; set; }"]
+            model += ["    internal ReferenceMetadataIndex.ProjectedConstructorFactory? ReferencedProjectedFactory { get; set; }"]
         if name == "BirMethodImpl":
             model += ["    internal string? LocalOverrideTarget { get; set; }",
                       "    internal System.Reflection.MethodInfo? SelectedNativeInterface { get; set; }"]

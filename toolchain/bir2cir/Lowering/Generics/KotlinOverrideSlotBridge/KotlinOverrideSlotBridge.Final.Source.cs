@@ -398,19 +398,15 @@ static partial class KotlinOverrideSlotBridge
             {
                 var name = $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}";
                 bridge = selectedBody == null
-                    ? BuildBridgeSource(declaration,implementation.Source,slot.Parameters,slot.Return,name,isValue,refs,
+                    ? BuildBridgeSource(declaration,implementation.Source,slot.Signature ?? slot.Parameters,slot.Return,name,isValue,refs,
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration))
-                    : BuildBridgeSource(declaration,selectedBody,slot.Parameters,slot.Return,name,isValue,refs,
+                    : BuildBridgeSource(declaration,selectedBody,slot.Signature ?? slot.Parameters,slot.Return,name,isValue,refs,
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration));
                 // The MethodImpl body implements the selected CLR slot, not
                 // the source snapshot of the method it forwards to. In
                 // particular, that snapshot precedes ref-like admission.
                 if (nativeMethodFrame != null)
                     bridge.TypeParams = nativeMethodFrame.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-                if (slot.Signature != null)
-                    for (var i=0;i<slot.Signature.Length;i++)
-                        if (slot.Signature[i] is TypeNode.Mod { Req:false } signature)
-                            bridge.Params.Value[i].FunctionSignatureType = BirGraphValue.CopyType(signature.M);
                 if (slot.PropertyAccessor == null)
                 {
                     RoundtripMetadata.AddSourceMethodIdentity(bridge,slot.IdentityName,implementation.DeclarationId);

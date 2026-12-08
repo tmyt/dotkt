@@ -132,7 +132,7 @@ private fun typeParameterDependencies(types: List<IrType>, frame: DefaultTypeFra
  * lift may already have rebound the source parameter into its own class/method frame; bypassing that substitution
  * resurrects the old lexical token and leaves the construction naming a generic parameter that is no longer in scope. */
 internal fun BirEmitter.liftedTypeArguments(parameters: List<IrTypeParameter>): List<TypeNode>? =
-	parameters.takeIf { it.isNotEmpty() }?.map { typeArgSubst[it] ?: tvOf(it) }
+	parameters.takeIf { it.isNotEmpty() }?.map { currentTypeParameter(it) }
 
 /** Render a synthetic METHOD declaration in the fresh dense generic frame that declaration owns. The construction
  * edge is rendered before entering this helper via [liftedTypeArguments]; definition-side signatures, bodies, and
@@ -142,7 +142,7 @@ private inline fun <T> BirEmitter.withLiftedMethodFrame(
 	block: () -> T,
 ): T {
 	val saved = parameters.associateWith { typeArgSubst[it] }
-	val origins = parameters.map { it.parent to it.index }
+	val origins = parameters.map { it.declaringSlot() }
 	require(origins.distinct().size == origins.size) {
 		"lifted method generic frame contains duplicate lexical type-parameter identities"
 	}
@@ -616,101 +616,74 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	// delegate (delegates can't bind a ctor directly). `Func<…,UserType>` now resolves via DelegateCtor.
 	(node.symbol.owner as? IrConstructor)?.let { ctor ->
 		val klass = ctor.parent as? IrClass
-		if (klass != null && !isExternalNetType(klass)) {
-			val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
-			val constructorIdentity = declarationIdForPhysicalAllocation(ctor)
-			// A lifted local class constructor has hidden leading capture arguments. A delegate cannot target that
-			// constructor (or a same-arity static factory) directly: bind the captures into an ordinary closure whose
-			// invoke parameters remain exactly the Kotlin constructor-reference signature.
-			localClassCaptures[klass]?.takeIf { it.isNotEmpty() }?.let { captures ->
-				val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
-				val capPairs = uniqueCaptureNames(captures)
-				val fields = capPairs.map { (decl, fname) ->
-					BirCaptureDescriptor(fname, captureFieldType(decl))
-				}
-				val ctorArgs = (capPairs.map { (_, fname) ->
-					kotc.bir.BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = kotc.bir.BirThis(), name = fname)
-				} + ps.map { BirLocal(it.name.asString()) })
-				val ctorArgTypes = capPairs.map { (decl, _) -> captureFieldType(decl) } + ps.map { birType(it.type) }
-				val retT = birType(ctor.returnType)
-				val newE = kotc.bir.BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = ctorArgTypes, args = ctorArgs,
-					constructorDeclarationId = constructorIdentity)
-				val freeTps = freeTypeParams(
-					captures.map { it.type } + ps.map { it.type } + listOf(ctor.returnType))
-				val synthClass = BirClosureDefinition(cname, fields, lambdaParameters(ps), retT, listOf(BirReturn(newE)),
-					typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
-				val capExprs = captures.map { capValueExpr(it) }
-				val typeArgs = liftedTypeArguments(freeTps)
-				return BirNewClosure(TypeNode.Fqn(cname), capExprs, "invoke", TypeNode.Fn(false, retT, ps.map { birTypeDeleg(it.type) }),
-					synthClass, typeArgs = typeArgs)
-			}
-			val lift = allocateLiftedCallable("ctorref")
-			val retT = birType(ctor.returnType)
-			val freeTps = freeTypeParams(ps.map { it.type } + listOf(ctor.returnType))
-			val typeArgs = liftedTypeArguments(freeTps)
-			val declaration = withLiftedMethodFrame(freeTps) {
-				val parameters = ps.map { BirParameter(it.name.asString(), birType(it.type)) }
-				val arguments = ps.map { BirLocal(it.name.asString()) }
-				val argTypes = ps.map { birType(it.type) }
-				val liftedRet = birType(ctor.returnType)
-				val newE = BirNew(type = ownerSpec(klass, ctor.returnType), argTypes = argTypes, args = arguments,
-					constructorDeclarationId = constructorIdentity)
-				liftedFunction(lift, freeTps, parameters, liftedRet, listOf(BirReturn(newE)))
-			}
-			liftedMethods.add(declaration)
-			return liftedDelegate(lift, TypeNode.Fn(false, retT, ps.map { birTypeDeleg(it.type) }), typeArgs)
+			?: return unsupported(node, "this constructor reference", "the constructor's class could not be resolved")
+		val external = isExternalNetType(klass)
+		// Keep the caller's constructed owner separate from the constructor's open declaration signature.
+		val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
+		val result = ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
+		val function = birType(node.type) as? TypeNode.Fn
+		val outerIndex = if (klass.isInner) ctor.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver } else -1
+		val outer = node.arguments.getOrNull(outerIndex)
+		val unboundOuter = klass.isInner && outer == null
+		val outerName = if (unboundOuter) generateSequence("__ctorOuter") { "${it}_" }
+			.first { name -> ps.none { it.name.asString() == name } } else null
+		val parameterNames = listOfNotNull(outerName) + ps.map { it.name.asString() }
+		if (result == null || result.classifierOrNull?.owner !== klass || function == null
+			|| external && birType(result.makeNotNull()) !is TypeNode.Fqn
+			|| function.recv != null || function.params.size != parameterNames.size || (klass.isInner && outerIndex < 0)
+			|| node.arguments.withIndex().any { (index, value) -> value != null && index != outerIndex })
+			return unsupported(node, "this constructor reference",
+				"the caller's constructed owner or parameter frame could not be resolved")
+		val captures = if (external) emptyList() else localClassCaptures[klass].orEmpty()
+		val ownerCaptures = if (external) emptyList() else liftedTypeArgParams[klass].orEmpty().map { it.symbol.defaultType }
+		val openSignature = inMemberDeclarationFrame(ctor) {
+			listOfNotNull(ctor.parameters.getOrNull(outerIndex)?.let { birType(it.type) }) +
+				captures.map(::captureFieldType) + ps.map { birType(it.type) }
 		}
-		// A reference's use-site function type closes the constructor owner's type parameters.
-		// Keep that application distinct from the selected constructor's open declaration signature.
-		if (klass != null) {
-			val ps = ctor.parameters.filter { it.kind == IrParameterKind.Regular }
-			val result = ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
-			val function = birType(node.type) as? TypeNode.Fn
-			val outerIndex = if (klass.isInner) ctor.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver } else -1
-			val outer = node.arguments.getOrNull(outerIndex)
-			if (result == null || result.classifierOrNull?.owner !== klass || function == null
-				|| birType(result.makeNotNull()) !is TypeNode.Fqn
-				|| function.recv != null || function.params.size != ps.size || (klass.isInner && outer == null)
-				|| node.arguments.withIndex().any { (index, value) -> value != null && index != outerIndex })
-				return unsupported(node, "this external constructor reference",
-					"the caller's constructed owner or parameter frame could not be resolved")
-			val openSignature = inMemberDeclarationFrame(ctor) {
-				listOfNotNull(ctor.parameters.getOrNull(outerIndex)?.let { birType(it.type) }) + ps.map { birType(it.type) }
-			}
-			val identity = declarationIdForPhysicalAllocation(ctor)
-			val nativeKey = nativeConstructorKey(ctor)
-			val freeTps = freeTypeParams(listOf(node.type))
-			val typeArgs = liftedTypeArguments(freeTps)
-			val delegateType = function.copy(reflective = null)
-			if (outer != null) {
+		val identity = declarationIdForPhysicalAllocation(ctor)
+		val nativeKey = if (external) nativeConstructorKey(ctor) else null
+		fun construct(argTypes: List<TypeNode>, args: List<BirExpression>) = BirNew(
+			type = if (external) birType(result.makeNotNull()) else ownerSpec(klass, result),
+			argTypes = argTypes, args = args, memberSignature = openSignature,
+			constructorDeclarationId = identity, constructorNativeKey = nativeKey,
+		)
+		val freeTps = freeTypeParams(listOf(node.type) + captures.map { it.type } + ownerCaptures)
+		val typeArgs = liftedTypeArguments(freeTps)
+		val delegateType = function.copy(reflective = null)
+		val badOuter = "the enclosing type application is incomplete"
+		if (outer != null || captures.isNotEmpty()) {
+			// Bind the outer and the local-class captures once without changing Kotlin's invocation signature.
+			val outerSlot = if (klass.isInner) constructedInnerOuterSlot(klass, result)
+				?: return unsupported(node, "this inner constructor reference", badOuter) else null
+			val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
+			val outerField = "__ctorOuter"
+			val fields = listOfNotNull(outerSlot?.takeIf { outer != null }?.let { BirCaptureDescriptor(outerField, it) }) +
+				uniqueCaptureNames(captures, hashSetOf(outerField)).map { (decl, name) -> BirCaptureDescriptor(name, captureFieldType(decl)) }
+			val reads = fields.map { BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = BirThis(), name = it.name, sty = it.type) }
+			val unboundSlot = outerSlot?.takeIf { unboundOuter }
+			val arity = if (unboundOuter) 1 else 0
+			val call = construct(listOfNotNull(unboundSlot) + fields.map { it.type } + function.params.drop(arity),
+				listOfNotNull(outerName?.let(::BirLocal)) + reads + ps.map { BirLocal(it.name.asString()) })
+			val parameters = parameterNames.zip(function.params).map { (name, type) -> BirLambdaParameter(name, type) }
+			val closure = BirClosureDefinition(cname, fields, parameters, function.ret, listOf(BirReturn(call)),
+				typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
+			return BirNewClosure(TypeNode.Fqn(cname), listOfNotNull(outer?.let(::expr)) + captures.map { capValueExpr(it) },
+				"invoke", delegateType, closure, typeArgs = typeArgs)
+		}
+		val lift = allocateLiftedCallable("ctorref")
+		val declaration = withLiftedMethodFrame(freeTps) {
+			val lifted = birType(node.type) as TypeNode.Fn
+			val parameters = parameterNames.zip(lifted.params).map { (name, type) -> BirParameter(name, type) }
+			val argTypes = if (unboundOuter) {
 				val slot = constructedInnerOuterSlot(klass, result)
-					?: return unsupported(node, "this external inner constructor reference", "the enclosing type application is incomplete")
-				// Bind the selected outer value once, in the enclosing frame. The
-				// closure supplies it to the constructor but not to delegate Invoke.
-				val cname = "dotkt\$${synthScope}\$Closure${closureCounter++}"
-				val capture = BirCaptureDescriptor("__ctorOuter", slot)
-				val read = BirFieldGet(ownerType = TypeNode.Fqn(cname), recv = BirThis(), name = capture.name, sty = slot)
-				val args = listOf(read) + ps.map { BirLocal(it.name.asString()) }
-				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = listOf(slot) + function.params, args = args,
-					memberSignature = openSignature, constructorDeclarationId = identity, constructorNativeKey = nativeKey)
-				val invokeParams = ps.zip(function.params).map { (parameter, type) -> BirLambdaParameter(parameter.name.asString(), type) }
-				val declaration = BirClosureDefinition(cname, listOf(capture), invokeParams, function.ret, listOf(BirReturn(newE)),
-					typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
-				return BirNewClosure(TypeNode.Fqn(cname), listOf(expr(outer)), "invoke", delegateType, declaration, typeArgs = typeArgs)
-			}
-			val lift = allocateLiftedCallable("ctorref")
-			val declaration = withLiftedMethodFrame(freeTps) {
-				val lifted = birType(node.type) as TypeNode.Fn
-				val parameters = ps.zip(lifted.params).map { (parameter, type) -> BirParameter(parameter.name.asString(), type) }
-				val arguments = ps.map { BirLocal(it.name.asString()) }
-				val newE = BirNew(type = birType(result.makeNotNull()), argTypes = lifted.params, args = arguments,
-					memberSignature = openSignature, constructorDeclarationId = identity, constructorNativeKey = nativeKey)
-				liftedFunction(lift, freeTps, parameters, lifted.ret, listOf(BirReturn(newE)))
-			}
-			liftedMethods.add(declaration)
-			return liftedDelegate(lift, delegateType, typeArgs)
+					?: return unsupported(node, "this inner constructor reference", badOuter)
+				listOf(slot) + lifted.params.drop(1)
+			} else lifted.params
+			val call = construct(argTypes, parameterNames.map(::BirLocal))
+			liftedFunction(lift, freeTps, parameters, lifted.ret, listOf(BirReturn(call)))
 		}
-		return unsupported(node, "this constructor reference", "the constructor's class could not be resolved")
+		liftedMethods.add(declaration)
+		return liftedDelegate(lift, delegateType, typeArgs)
 	}
 	val fn = node.symbol.owner as? IrSimpleFunction
 		?: return unsupported(node, "this function reference", "only references to plain (simple) functions are supported")

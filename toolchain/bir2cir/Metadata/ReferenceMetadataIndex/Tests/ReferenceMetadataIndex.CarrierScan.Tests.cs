@@ -661,7 +661,8 @@ sealed partial class ReferenceMetadataIndex
                 var owner = new TypeNode.Fqn("SemanticOwner", [new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Star(), new TypeNode.Fqn("System.String")]);
                 if (!index.TryManagedReferenceContract(owner, "Access", null, 0, [new TypeNode.ByRef(new TypeNode.Tv("type", 0))],
                         1, null, out var carrier, out var slot, out var invoke) ||
-                    carrier.Args?.Single() != owner.Args[3] || slot.Name != "ReadSlot" || invoke != "Read")
+                    carrier.Args?.Single() is not TypeNode.Tv { Scope: "type", I: 3 }
+                    || slot.Name != "ReadSlot" || invoke != "Read")
                     throw new InvalidOperationException("Identity-less managed-reference contract did not bind its exact slot and owner argument");
             }
             Reject(contract, generatedInterface with { Variance = GenericParameterAttributes.Covariant });

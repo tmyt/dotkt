@@ -338,6 +338,8 @@ consumer_classpath="$FE_KLIB"
 for consumer_klib in "$OUT/consumer-klib"/*.klib; do
 	consumer_classpath+="$KLIB_CP_SEP$consumer_klib"
 done
+source "$ROOT/tests/special/dll2klib-e2e/scoped-constructors/run.sh"
+verify_scoped_constructors "$OUT/scoped-constructors" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
 
 "$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
 	"$ROOT/tests/special/dll2klib-e2e/invalid-open-structural-iterator.kt" \

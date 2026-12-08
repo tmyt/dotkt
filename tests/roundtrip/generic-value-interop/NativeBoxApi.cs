@@ -113,7 +113,24 @@ public interface INestedMarkedSlot<C, M, U>
 {
     C Echo<X>(C value, X marker) where X : M;
 }
+public interface IReadOnlyMarkedSlot<C, M, U> where C : System.IO.MemoryStream where M : IProjectedMark
+{
+    C Read(C value, ref M target, in M marker);
+}
 public interface IPrimaryMarkedSlot<C> where C : System.IO.MemoryStream { C Shared(C value); }
+public class NativeWitnessRoot<T> { }
+public sealed class PrimaryPair<C, M> : NativeWitnessRoot<C>
+    where C : System.IO.MemoryStream where M : IProjectedMark { }
+public sealed class MaterialPair<C, M> : NativeWitnessRoot<M>
+    where C : System.IO.MemoryStream where M : IProjectedMark { }
+public interface IRelatedWitnesses<C, M, U>
+    where C : System.IO.MemoryStream where M : IProjectedMark where U : NativeWitnessRoot<C> { }
+public interface IIndependentWitness { }
+public interface IRelatedWithIndependentWitness<C, M, U, W>
+    where C : System.IO.MemoryStream where M : C, IProjectedMark where U : NativeWitnessRoot<C> where W : IIndependentWitness
+{
+    C Choose(C primary, W independent);
+}
 public interface IMaterialMarkedSlot<M> where M : IProjectedMark { M Shared(M value); }
 public sealed class TwoMarkedTags : IMarkedTag<int>, IMarkedTag<string> { }
 public sealed class ForeignFirstSelector : roundtrip.constrainedbound.MarkedSelector
@@ -273,6 +290,9 @@ public static class NativeBoxApi
         return record.Read();
     }
     public static bool HasRecordTag<T>(object record) where T : IProjectedMark => record is IMarkedRecordTag<T>;
+    public static bool DispatchReadOnly<T, U>(IReadOnlyMarkedSlot<T, T, U> record, T value, T marker)
+        where T : System.IO.MemoryStream, IProjectedMark =>
+        ReferenceEquals(record.Read(value, ref marker, in marker), value) && ReferenceEquals(marker, value);
     public static bool DispatchNestedRecord<T>(object record) where T : IProjectedMark
     {
         var box = new NativeConstraintBox<System.IO.MemoryStream>();
@@ -287,6 +307,12 @@ public static class NativeBoxApi
             && ReferenceEquals(slot.Echo(value, marker), value)
             && ReferenceEquals(primary.Shared(value), value) && ReferenceEquals(material.Shared(marker), marker);
     public static string InterfaceWitness<T>() where T : IProjectedMark => typeof(T).Name;
+    public static bool HasIndependentWitnesses<T>(object record) where T : IProjectedMark =>
+        record is IRelatedWitnesses<System.IO.MemoryStream, T, PrimaryPair<System.IO.MemoryStream, T>>;
+    public static bool DispatchJointWitness<T, W>(object record, T primary, W independent)
+        where T : System.IO.MemoryStream, IProjectedMark where W : IIndependentWitness =>
+        typeof(T) != typeof(W) && record is IRelatedWithIndependentWitness<T, T, MaterialPair<T, T>, W> selected
+        && ReferenceEquals(selected.Choose(primary, independent), primary);
     public static string JointInterfaceWitness<T>() where T : ILeftMark, IRightMark => typeof(T).Name;
     public static T LastMarked<T>(T first, T second) where T : IProjectedMark => second;
     public static B SecondMarkedStream<A, B>(A first, B second)

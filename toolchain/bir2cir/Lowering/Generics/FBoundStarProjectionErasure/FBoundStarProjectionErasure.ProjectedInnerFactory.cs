@@ -22,8 +22,12 @@ static partial class FBoundStarProjectionErasure
         var capturedSlots = Enumerable.Range(0, full.Length).Except(indices).ToHashSet();
         if (indices.Any(i => full[i].Constraints.OrEmpty().Any(c =>
                 ContainsInnerDependency(c, captured, capturedSlots)))) return;
-        TypeNode ForSlot(TypeNode t) => EraseOwnerTv(CapturedGenericInvocation.Map(t, tv => tv.Scope == "type" &&
-            Array.IndexOf(indices, tv.I) is var i && i >= 0 ? new TypeNode.Tv("method", i) : tv), context.Owners, context.References);
+        TypeNode ForSlot(TypeNode t)
+        {
+            var exact = CapturedGenericInvocation.Map(t, tv => tv.Scope == "type" &&
+                Array.IndexOf(indices, tv.I) is var i && i >= 0 ? new TypeNode.Tv("method", i) : tv);
+            return SignatureValueTypes.Of(t) is TypeNode.ByRef ? exact : EraseOwnerTv(exact, context.Owners, context.References);
+        }
         var frame = indices.Select(i => CapturedGenericInvocation.CloneParameter(full[i], ForSlot)).ToArray();
         var parameters = ctor.Params.OrEmpty().Skip(1).Select(p => {
             var copy = (BirParameter)p.DeepClone();
@@ -38,26 +42,28 @@ static partial class FBoundStarProjectionErasure
             Body = Array.Empty<IBirStatement>(), Attrs = Array.Empty<BirAttribute>(),
         };
         while (!used.Add(SourceMethodKey(slot))) { slot.Name = slot.Name.Value + "$"; slot.DeclarationSourceName = slot.Name; }
-        methods.Add(slot);
-        context.Declarations.ProjectedInnerFactories.Add(id, (outer.ErasedName, slot.Name.Value, frame.Length,
-            parameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), slot.Ret.Value));
+        var reference = CreateReferenceContractSource(outer, parameters, id, slot, context);
+        if (reference == null) methods.Add(slot);
+        context.Declarations.ProjectedInnerFactories.Add(id, new(reference?.Owner ?? new TypeNode.Fqn(outer.ErasedName),
+            slot.Name.Value, frame.Length, slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            slot.Ret.Value, reference?.Invoke));
     }
 
-    static void MaterializeProjectedInnerFactory(IBirTypeDeclaration outer, IBirTypeDeclaration outerCarrier,
-        string ctorId, BirFunctionDeclaration factory, ProjectedStorageOwner inner, int prefix, int original,
+    static void MaterializeProjectedInnerFactory(IBirTypeDeclaration outer, BirFunctionDeclaration slot, TypeNode.Fqn slotOwner,
+        BirFunctionDeclaration factory, ProjectedStorageOwner inner, int prefix, int original,
         ProjectedStorageOwner projectedOuter, bool referenceBuild)
     {
-        var id = ProjectedInnerFactoryId(ctorId);
-        var slot = outerCarrier.Methods.Value.Single(m => m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
         var bridge = RuntimeMethodDefinitions.CloneForNewDefinitions(slot);
+        if (slotOwner.Args is { } ownerArguments)
+            bridge.RewriteTypeFieldsInPlace(type => SupertypeGraph.SubstOwnerTvs(type, ownerArguments));
         bridge.RoundtripDeclarationIdentity = default;
         bridge.Abstract = false;
         bridge.Vis = "private";
-        var parameters = slot.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
-        var frame = slot.TypeParams.OrEmpty();
+        var parameters = bridge.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        var frame = bridge.TypeParams.OrEmpty();
         bridge.ClrInterfaceImpls = new[] { new BirMethodImpl {
             LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
-            Owner = new TypeNode.Fqn(outerCarrier.Name.Value), Member = slot.Name, Arity = frame.Length,
+            Owner = BirGraphValue.CopyType(slotOwner), Member = slot.Name, Arity = frame.Length,
             TypeParams = frame.Select(p => (BirTypeParameter)p.DeepClone()).ToArray(), Params = parameters, Ret = slot.Ret,
         } };
         if (!referenceBuild)
@@ -78,6 +84,8 @@ static partial class FBoundStarProjectionErasure
             {
                 IBirExpression arg = new BirLocal { Name = slot.Params.Value[i].Name, Sty = parameters[i] };
                 var destination = SubstituteDeclarationTypeArguments(signature[i+1], Array.Empty<TypeNode>(), types);
+                if (destination is TypeNode.ByRef && parameters[i] != destination)
+                    throw new InvalidOperationException("Projected inner factory does not have the selected constructor reference slot");
                 args.Add(parameters[i].Equals(destination) ? arg : CapturedGenericInvocation.Cast(destination, arg));
             }
             bridge.Body = new IBirStatement[] { new BirReturn { Value = new BirCallStatic {

@@ -6,10 +6,10 @@ static partial class FBoundStarProjectionErasure
 {
     internal static IBirExpression BindReferenceContractSource(IBirExpression call, SourceReferenceContract contract,
         IReadOnlyList<TypeNode> arguments, bool propertyCall, string sourcePropertyName, string accessorKind,
-        TypeNode.Fqn constructedOwner = null)
+        Action<BirGraphValue> retainMethodSelection = null)
     {
         if (arguments == null) throw new InvalidOperationException("Managed-reference call has no selected owner frame");
-        var owner = constructedOwner ?? (TypeNode.Fqn)SubstituteDeclarationTypeArguments(
+        var owner = (TypeNode.Fqn)SubstituteDeclarationTypeArguments(
             contract.Owner, arguments, Array.Empty<TypeNode>());
         if (call is BirCallInstance instance)
         {
@@ -25,6 +25,7 @@ static partial class FBoundStarProjectionErasure
             replacement.Args = values;
             replacement.Sig = signature;
             replacement.CalleeParams = signature.Select(BirGraphValue.CopyType).ToArray();
+            retainMethodSelection?.Invoke(replacement);
             return AlignCallResultSource(replacement, SubstituteMethodTypeArguments(contract.Slot.Ret.OrDefault(),
                 replacement.TypeArgs.OrEmpty()), protectExactCast: true);
         }
@@ -43,6 +44,7 @@ static partial class FBoundStarProjectionErasure
             bound.MemberVisibility = default;
             MarkPhysicalPropertyCallSource(bound, propertyCall, sourcePropertyName, accessorKind, contract.Slot.DeclarationId.OrDefault());
             bound.CalleeOwner = BirGraphValue.CopyType(owner);
+            retainMethodSelection?.Invoke(bound);
             return bound;
         }
         throw new InvalidOperationException("Reference contract binding requires an owning invocation or bound delegate");

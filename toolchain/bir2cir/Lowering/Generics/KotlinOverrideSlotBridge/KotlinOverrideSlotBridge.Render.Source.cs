@@ -52,13 +52,16 @@ static partial class KotlinOverrideSlotBridge
             var parameterName = parameter.Name.OrDefault() ?? "p" + index;
             var physical = parameter.Type.OrDefault();
             var bridge = new BirParameter { Name = parameterName, Type = BirGraphValue.CopyType(parameters[index]) };
+            // The selected slot owns the emitted signature. Its custom modifiers
+            // do not change the value (or managed-reference location) forwarded.
+            var incoming = SignatureValueTypes.Of(parameters[index]);
             IBirExpression argument = new BirLocal { Name = parameterName };
-            if (physical != null && !physical.Equals(parameters[index]))
+            if (physical != null && !SignatureValueTypes.Of(physical).Equals(incoming))
             {
                 bridge.NullableGeneric = BirGraphValue.CopyType(physical);
-                var shape = physical is TypeNode.Nullable ? new TypeNode.Nullable(parameters[index]) : parameters[index];
+                var shape = physical is TypeNode.Nullable ? new TypeNode.Nullable(incoming) : incoming;
                 if (NullableFlags.ComputeValues(shape, isValue) is { } flags) bridge.NullableFlags = flags;
-                argument = IsNullableValueSlot(parameters[index], physical, refs, isValue, returnPosition: false)
+                argument = IsNullableValueSlot(incoming, physical, refs, isValue, returnPosition: false)
                     && physical is TypeNode.Nullable nullable
                     ? new BirNullableWrap { Elem = BirGraphValue.CopyType(nullable.Of), E = OptionalField<IBirExpression>.Of(argument),
                         _physicalDeclarationSignature = physicalImplementation }

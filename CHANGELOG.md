@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the CLR generic constraints and interface dispatch of star-projected Kotlin implementations when native type arguments must share a representation (#2340).
+- Preserve CLR `in` signatures and their managed-reference locations on projected override bridges (#2342).
+- Preserve managed-reference locations through projected member calls and generated inner-constructor bridges (#2396, #2399).
 - Keep selected enum operations and their defining assembly across Kotlin and CLR references (#2368).
 - Preserve the selected range factory when optimizing Kotlin membership expressions (#2355).
 - Keep selected delegate targets and their physical signatures when another assembly defines a namesake (#2299).
@@ -24,6 +27,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Keep nested lambdas in a generic class's static companion block independent of the class's type arguments (#2315).
 - Preserve the constructed type and selected overload of constructor references imported from another assembly (#2255).
 - Support bound references to imported Kotlin inner constructors without losing the selected constructor or enclosing instance (#2260).
+- Preserve the selected imported Kotlin inner constructor when its enclosing instance is supplied later (#2296).
+- Keep the selected local constructor and its constructed generic frame in bound and unbound references (#2258).
 - Keep imported data-class copy defaults on the selected getter when another referenced DLL has a same-named type (#2282).
 - Require each external call or delegate target to link its own selected CLR declaration (#2262).
 - Keep Kotlin suspend result metadata on its declaring method when a referenced DLL has a same-named CLR type (#2280).

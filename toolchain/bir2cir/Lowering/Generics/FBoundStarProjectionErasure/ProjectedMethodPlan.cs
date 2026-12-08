@@ -32,7 +32,8 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
     // e.g. an inner nominally constrained slot keeps its class witness even if
     // the outer container is invariant.
     internal static TypeNode NativeUses(TypeNode type, ReferenceMetadataIndex references,
-        Func<TypeNode.Tv, BirTypeParameter, TypeNode[], bool, TypeNode> variable) =>
+        Func<TypeNode.Tv, BirTypeParameter, TypeNode[], bool, TypeNode> variable,
+        Func<TypeNode.Fqn, TypeNode.Fqn> construction = null) =>
         SourceDeclarationSignature.RewriteType(type, owner => {
             if (owner.Args is not { Length: > 0 } args || references?.ResolveForeignProjectionType(owner, args)
                 is not { IsGenericTypeDefinition: true } foreign) return owner;
@@ -46,10 +47,13 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
                 return variable(v, row, args, (rows[i].GenericParameterAttributes &
                     System.Reflection.GenericParameterAttributes.VarianceMask) == 0) ?? arg;
             }).ToArray() };
-        });
+        }, construction);
 
-    internal TypeNode NativeUse(TypeNode type, ReferenceMetadataIndex references) =>
-        type == null || NativeIndices.Length == 0 ? type : NativeUses(type, references, (v, _, _, _) => NativeArgument(v));
+    internal TypeNode NativeUse(TypeNode type, ReferenceMetadataIndex references,
+        IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy) =>
+        type == null || NativeIndices.Length == 0 ? type : NativeUses(type, references, (v, _, _, _) => NativeArgument(v),
+            application => FBoundStarProjectionErasure.SelectRelatedNativeApplication(application, references, hierarchy,
+                tv => NativeArgument(tv) is TypeNode.Tv native && native != tv ? native : null));
 
     internal static bool HasMethodLocation(BirParameter parameter, ReferenceMetadataIndex references)
     {
@@ -68,7 +72,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
 
     internal static ProjectedMethodPlan Declare(ProjectedClassStorageFrame frame, BirParameter[] operands,
         ReferenceMetadataIndex references, NullableRepresentationFrame representations, TypeNode result, Func<BirTypeParameter, bool> nominal,
-        GenericRepresentationPolicy values, IEnumerable<int> independent)
+        GenericRepresentationPolicy values, IEnumerable<int> independent, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
     {
         var formals = frame.Declare().ToList();
         // Only the projected entry separates the nominal class witness from the
@@ -158,6 +162,16 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
         // Their constraints belong to the CLR constructions that use them.
         var firstNative = formals.Count;
         var indices = native.ToArray();
+        foreach (var type in MaterialSignature(operands, result))
+            SourceDeclarationSignature.RewriteType(type, f => f, application =>
+                FBoundStarProjectionErasure.SelectRelatedNativeApplication(application, references, hierarchy,
+                    tv => tv.Scope == "method" && Array.IndexOf(indices, tv.I) is var i && i >= 0
+                        ? new TypeNode.Tv("method", firstNative + i) : null,
+                    (tv, bounds) => {
+                        if (tv.Scope != "method" || bounds.Length == 0) return;
+                        var row = formals[tv.I];
+                        row.Constraints = row.Constraints.OrEmpty().Concat(bounds).Where(bound => bound != tv).Distinct().ToArray();
+                    }));
         TypeNode InNativeFrame(TypeNode arg) => TypedExecutableFrames.RewriteType(arg, v =>
             v.Scope == "method" && Array.IndexOf(indices, v.I) is var i && i >= 0
                 ? new TypeNode.Tv("method", firstNative + i) : null);
@@ -209,9 +223,10 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
 
     TypeNode AddressFormal(int i) => new TypeNode.ByRef(new TypeNode.Tv("method", PrimaryArity + Facets.Length + NativeIndices.Length + i));
 
-    internal TypeNode[] SelectedSignature(TypeNode[] exact, ReferenceMetadataIndex references)
+    internal TypeNode[] SelectedSignature(TypeNode[] exact, ReferenceMetadataIndex references,
+        IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
     {
-        var selected = exact.Select(t => NativeUse(t, references)).ToArray();
+        var selected = exact.Select(t => NativeUse(t, references, hierarchy)).ToArray();
         for (int i = 0; i < AddressOperands.Length; i++) selected[AddressOperands[i]] = AddressFormal(i);
         return selected;
     }
