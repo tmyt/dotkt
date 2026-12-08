@@ -108,6 +108,7 @@ static partial class FaithfulHintRecognition
                 }
                 else if (preference is not BirCallStatic { Method.Value: "clrMapViewPreference", TypeArgs.Value.Length: 0, Args.Value.Length: 4 } selected
                     || selected.Owner.OrDefault() is not TypeNode.Fqn { Name: "kotlin.collections.ClrNativeMapAccessKt" }
+                    || selected.RuntimeStaticSlot is not { RequireLocal: false }
                     || !Token(selected.Args.Value[0], key) || !Token(selected.Args.Value[2], value)
                     || selected.Args.Value[1] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral keyFlag } || keyFlag.Value != keyVariance
                     || selected.Args.Value[3] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral valueFlag } || valueFlag.Value != valueVariance)

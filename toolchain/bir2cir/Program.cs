@@ -711,8 +711,6 @@ sealed class Pipeline
         // mutates declarations shared by the module's prepared authorities.
         // Preserve the original per-file alias -> selected ID -> override order.
         var charSeqReturnViews = new CharSeqStringLowering.CharSeqRetLambdas[captured.Length];
-        var externalCollectionRuntime = !captured.Any(source =>
-            source.FileClass.OrDefault() == KotlinCollectionClassifierLowering.RuntimeOwner);
         var charSeqResults = !referenceBuild && appBuild && !inventory.HasUserCharSeqImplementation
             ? new CharSeqStringLowering.MemberSlots() : null;
         for (var index = 0; index < captured.Length; index++)
@@ -731,7 +729,8 @@ sealed class Pipeline
             if (!referenceBuild)
             {
                 KotlinRuntimeTypeWitness.LowerOperations(source, refs);
-                KotlinCollectionClassifierLowering.Apply(source, refs, externalCollectionRuntime);
+                KotlinCollectionClassifierLowering.Apply(source, refs,
+                    externalRuntime: !refs.OwnsStdlibRuntimeDeclaration(KotlinCollectionClassifierLowering.RuntimeOwner));
             }
             if (appBuild) StarProjectionLowering.Apply(source, refs);
             // Event reads become ordinary handle constructions and callbacks.

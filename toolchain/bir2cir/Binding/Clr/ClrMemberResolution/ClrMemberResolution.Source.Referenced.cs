@@ -18,6 +18,11 @@ static partial class ClrMemberResolution
             var childContext = ReferencedSourceDeclarationContext(node, context);
             node.VisitOwnChildSlots((_, _, slot) => Walk(slot.Value, childContext));
             if (node.LocalMethodDefinition != null) return;
+            if (node is BirCallStatic { RuntimeStaticSlot: not null } runtime)
+            {
+                LocalRuntimeStaticCalls.BindReferenceIfExternal(runtime, refs);
+                return;
+            }
             var input = ReadSourceReferencedCall(node, readSourceSignature);
             if (input != null)
                 WriteSourceReferencedCall(localTypes, refs, node, PlanReferencedCall(input, context, refs,

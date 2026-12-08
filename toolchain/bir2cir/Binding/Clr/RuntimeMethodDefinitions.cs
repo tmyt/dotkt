@@ -111,7 +111,7 @@ static class RuntimeMethodDefinitions
                     !ReferenceEquals(declarations[selection].Method, method))
                     throw new InvalidOperationException("bir2cir: a runtime method shares a different MethodDef's identity");
             });
-            operands.AddRange(runtimeCalls);
+            operands.AddRange(runtimeCalls.Where(call => call.LocalMethodDefinition != null));
         }
 
         var slots = new Dictionary<MethodDefinitionIdentity, int>();

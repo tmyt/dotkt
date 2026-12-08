@@ -90,7 +90,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 publishMethods(root, type, appended);
             }
         if (adapterHost == null) return Array.Empty<BirClassDefinition>();
-        var externalFunctionRuntime = !FunctionValueRepresentation.HasLocalRuntime(roots);
+        var externalFunctionRuntime = !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime);
         var adapter = AdapterSource(AdapterName, iteratorProtocol.Value, externalFunctionRuntime);
         adapterHost.Types = adapterHost.Types.OrEmpty().Append<IBirTypeDeclaration>(adapter).ToArray();
         publishTypes(adapterHost, new IBirTypeDeclaration[] { adapter });

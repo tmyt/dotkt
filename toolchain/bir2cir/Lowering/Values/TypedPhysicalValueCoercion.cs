@@ -28,8 +28,8 @@ static partial class TypedPhysicalValueCoercion
             IsNativeReference = isNativeReference ?? (_ => false),
             ReferencedCarrier = referencedCarrier, References = references, LocalCarriers = localCarriers,
             DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations),
-            LocalFunctionRuntime = FunctionValueRepresentation.HasLocalRuntime(roots),
-            LocalArrayRuntime = roots.Any(root => root.FileClass.OrDefault() == ArrayRuntime),
+            LocalFunctionRuntime = references?.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime) == true,
+            LocalArrayRuntime = references?.OwnsStdlibRuntimeDeclaration(ArrayRuntime) == true,
             LocalCollectionCopyRuntime = roots.Any(root => root.FileClass.OrDefault() == "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt"),
         };
         if (localCarriers != null)

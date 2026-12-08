@@ -9,9 +9,6 @@ static partial class FunctionValueRepresentation
     const string CreateView = "dotktCreateFunctionView";
     static readonly TypeNode Int = new TypeNode.Fqn("kotlin.Int");
 
-    internal static bool HasLocalRuntime(IEnumerable<BirFileDeclaration> roots)
-        => roots.Any(root => root.FileClass.OrDefault() == FunctionRuntime);
-
     internal static BirCallStatic RuntimeViewCall(IBirExpression boxed, int? arity, bool bindExternal)
     {
         var method = arity.HasValue ? "kotlinFunctionView" : "kotlinFunctionObject";

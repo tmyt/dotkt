@@ -892,6 +892,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool IsLocalEmittedType(string fqn) =>
         _localEmittedTypes.Contains(DottedFqn(BareOwnerFqn(fqn)));
 
+    // A same-named application file class is not the compiler runtime.
+    internal bool OwnsStdlibRuntimeDeclaration(string owner) =>
+        (_runtimeStdlibBuild || _metadataBuild) && IsLocalEmittedType(owner);
+    internal bool EmitsReferenceStdlib => _metadataBuild;
+
     // Foundational REFERENCE-type aliases known to bir2cir directly (the same principle as the foundational
     // kotlin.* -> CLR type map already hardcoded in this file). Listed here so member-call / construction
     // substitution works even before kotc preserves the class @ClrTypeAlias attribute on the ref.dll. Only the

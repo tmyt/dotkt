@@ -101,7 +101,7 @@ sealed class TypedPhysicalDelegateAdapter
         {
             if (!nativeExport || assignable && !plan.PublishReturn)
                 return assignable ? new BirCast { Type = slot, E = Read() } : adapted;
-            bool external = !localTypes.Contains(TypedGenericArrayStorageLowering.RuntimeOwner);
+            bool external = !references.OwnsStdlibRuntimeDeclaration(TypedGenericArrayStorageLowering.RuntimeOwner);
             var cached = declarations.FreshValueTemporary();
             var lookup = TypedGenericArrayStorageLowering.Runtime(assignable ? "existingNativeResultView" : "cachedNativeDelegateView", obj, [obj, new TypeNode.Fqn("System.Type")],
                 external, Read(), new BirClassReference { Type = slot });
@@ -155,7 +155,7 @@ sealed class TypedPhysicalDelegateAdapter
             (value, result) => AdaptFunctionView(document,
                 result.Source != null ? value : FunctionValueRepresentation.RuntimeViewCall(
                     new BirCast { Type = new TypeNode.Fqn("System.Object"), E = OptionalField<IBirExpression>.Of(value) },
-                    result.Selected.DelegateParams.Length, localTypes?.Contains(FunctionValueRepresentation.FunctionRuntime) != true),
+                    result.Selected.DelegateParams.Length, !references.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime)),
                 result.Selected, result.Slot, result.Source, result.NativeSource));
         document.Types = document.Types.OrEmpty().Append(declaration).ToArray();
         adapters[key] = declaration;
