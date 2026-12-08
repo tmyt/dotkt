@@ -133,6 +133,19 @@ static partial class ClrEventImplBinding
             if (!locals.TryGetSource(new TypeNode.Fqn("LocalBase"), "Changed", out var recipe)
                 || recipe.Add.Params.Value[0].Type.Value is not TypeNode.Fn { Params: [TypeNode.Tv] })
                 throw new InvalidOperationException("Typed event binding recaptured a changed or detached source accessor");
+
+            // There is another method with the emitted add name, but it has
+            // no EventDef association. Reorder the methods after binding.
+            forwarding.Methods = new[] { forwardRemove, forwardAdd, unrelated with { Name = forwardAdd.Name } };
+            var copied = RuntimeMethodDefinitions.CloneForNewDefinitions(forwarding);
+            RuntimeMethodDefinitions.BindLocalSlots([file, new BirFileDeclaration { Types = new IBirTypeDeclaration[] { copied } }]);
+            var forwarded = forwarding.ClrEvents.Value.Single();
+            var copiedEvent = copied.ClrEvents.Value.Single();
+            if (forwarded.AddSlot != forwardAdd.LocalMethodDefinitionSlot
+                || forwarded.RemoveSlot != forwardRemove.LocalMethodDefinitionSlot || forwarded.RaiseSlot.IsPresent
+                || declaration.RaiseSlot != localDerived.Methods.Value[2].LocalMethodDefinitionSlot
+                || copiedEvent.AddSlot != copied.Methods.Value[1].LocalMethodDefinitionSlot || copiedEvent.AddSlot == forwarded.AddSlot)
+                throw new InvalidOperationException("Event metadata did not preserve the selected accessor occurrences");
         }
         finally { refs.Dispose(); }
         Console.WriteLine("[typed event implementations] self-test OK (continuing owners, local/native frames, static/final slots, exact forwarding, pre-strip authority)");

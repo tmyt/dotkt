@@ -90,11 +90,20 @@ static partial class ClrMemberResolution
             var parent = new BirClassDefinition { Kind = "class", Name = "Parent", Ctors = new[] { parentCtor } };
             var inner = Construct(new TypeNode.Fqn("Leaf"), Array.Empty<TypeNode>());
             var outer = Construct(new TypeNode.Fqn("Parent"), new TypeNode[] { new TypeNode.Fqn("Leaf") }, inner);
+            var attributeType = new BirClassDefinition { Kind = "class", Name = "Label",
+                Ctors = new[] { Constructor("first-label", integer), Constructor("selected-label", integer) } };
+            var label = new BirAttribute { Attr = new TypeNode.Fqn("Label"), ConstructorDeclarationId = "selected-label",
+                ArgTypes = new TypeNode[] { integer }, Args = new IBirAttributeValue[] {
+                    new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(42) },
+                } };
+            var importedLabel = (BirAttribute)label.DeepClone();
+            importedLabel.Attr = new TypeNode.Fqn("Label") { KotlinAssembly = "Foreign" };
             var body = new IBirStatement[] { Evaluate(selected), Evaluate(byIdentity), Evaluate(useSite), Evaluate(byFunction),
                 Evaluate(view), Evaluate(callbackConstruction), Evaluate(outer) };
             var method = new BirFunctionDeclaration { Name = "Use", Params = Array.Empty<BirParameter>(), Ret = unit, Body = body };
             var first = new BirFileDeclaration { FileClass = "Fixture", Methods = new[] { method },
-                Types = new IBirTypeDeclaration[] { box, functions, baseType, derived, listType, callbacks, leaf, parent } };
+                AssemblyAttrs = new[] { label, importedLabel },
+                Types = new IBirTypeDeclaration[] { box, functions, baseType, derived, listType, callbacks, leaf, parent, attributeType } };
             // Genuine shared declaration copies have identical ordered ctor
             // vectors. Pin which actual record supplies the first-wins index.
             var second = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { (BirClassDefinition)box.DeepClone() } };
@@ -102,6 +111,9 @@ static partial class ClrMemberResolution
             Need(ReferenceEquals(LocalConstructorDefinitions(roots)["Box"], box), "shared type index is not first-wins");
             var types = first.Types.Value; var constructors = box.Ctors.Value; var methods = first.Methods.Value;
             ResolveLocalConstructors(localTypes, references, roots);
+            Need(label.LocalCtorIndex.Value == 1 && !label.ConstructorDeclarationId.IsPresent
+                && !importedLabel.LocalCtorIndex.IsPresent && importedLabel.ConstructorDeclarationId.Value == "selected-label",
+                "attribute binding chose a same-shape constructor or replaced a scoped namesake");
             Need(selected.LocalCtorIndex.Value == 1 && byIdentity.LocalCtorIndex.Value == 1 && useSite.LocalCtorIndex.Value == 1
                 && selected.ArgTypes.Value.Single() == integer && useSite.ArgTypes.Value.Single() == text
                 && !selected.MemberSignature.IsPresent && !byIdentity.ConstructorDeclarationId.IsPresent,

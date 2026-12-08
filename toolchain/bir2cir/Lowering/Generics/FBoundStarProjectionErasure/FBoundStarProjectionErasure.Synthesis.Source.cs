@@ -50,9 +50,7 @@ static partial class FBoundStarProjectionErasure
                     row.ReferenceContract = reference; row.EmittedSlot = slot;
                     row.EmittedBinding = reference.SlotBinding;
                     context.NativeProofs.TransferIndependentMethodProofs(method, slot);
-                    var bridge = BridgeMethodSource(owner, method, context, slotTypeParams: slot.TypeParams.OrDefault(),
-                        referenceContract: reference);
-                    DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, slot);
+                    var bridge = BridgeMethodSource(owner, method, slot, context, referenceContract: reference);
                     context.AttachMethod(definition, bridge, method);
                     continue;
                 }
@@ -61,18 +59,15 @@ static partial class FBoundStarProjectionErasure
                 row.EmittedSlot = slot;
                 if (requiresBridge)
                 {
-                    var bridge = BridgeMethodSource(owner, method, context, slotTypeParams: slot.TypeParams.OrDefault());
+                    var bridge = BridgeMethodSource(owner, method, slot, context);
                     row.InterfaceForwarder = bridge;
-                    DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, slot);
                     context.AttachMethod(definition, bridge, method);
                 }
                 else if (definition.Kind.OrDefault() == "interface")
                 {
-                    var bridge = BridgeMethodSource(owner, method, context, StarMethodNameSource(definition, method),
-                        slotMemberName: slot.ExplicitClrName.OrDefault() ?? slot.Name.OrDefault(),
-                        slotTypeParams: slot.TypeParams.OrDefault());
+                    var bridge = BridgeMethodSource(owner, method, slot, context, StarMethodNameSource(definition, method),
+                        slotMemberName: slot.ExplicitClrName.OrDefault() ?? slot.Name.OrDefault());
                     row.InterfaceForwarder = bridge;
-                    DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, slot);
                     context.AttachMethod(definition, bridge, method);
                 }
                 else
@@ -94,9 +89,7 @@ static partial class FBoundStarProjectionErasure
                 if (key == null || !seen.Add(key)) continue;
                 methods.Add(slot);
                 methodProofSources.Add(slot, method);
-                var bridge = BridgeMethodSource(owner, method, context, bridgeName,
-                    new TypeNode.Fqn(declaringName), slotTypeParams: slot.TypeParams.OrDefault());
-                DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, slot);
+                var bridge = BridgeMethodSource(owner, method, slot, context, bridgeName, new TypeNode.Fqn(declaringName));
                 context.AttachMethod(definition, bridge, method);
             }
             foreach (var inner in context.Owners.Values.Where(candidate => candidate.Needed

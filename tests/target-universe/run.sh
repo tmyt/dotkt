@@ -148,5 +148,33 @@ dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEW
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
+# A dangling or cross-owner MethodDef link must not pick a same-shaped accessor.
+for fault in missing wrong-owner; do
+    if [[ $fault == missing ]]; then
+        jq 'del(.properties[0].getSlot)' "$OUT/signatures.cir.json" > "$OUT/property-$fault.cir.json"
+        expected="has no selected accessor"
+    else
+        jq '.properties[0].getSlot = (.types[] | select(.name=="DeclarationSlots") | .methods[0].localMethodDefinitionSlot)' \
+            "$OUT/signatures.cir.json" > "$OUT/property-$fault.cir.json"
+        expected="has no selected property get accessor"
+    fi
+    if dotnet "$ILEMIT_DLL" "$OUT/property-$fault" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+        "$OUT/property-$fault.cir.json" > "$OUT/property-$fault.log" 2>&1; then
+        die "ilemit accepted a $fault property accessor link"
+    fi
+    grep -Fq "$expected" "$OUT/property-$fault.log" || { tail -8 "$OUT/property-$fault.log"; exit 1; }
+done
+for fault in missing wrong-owner; do
+    if [[ $fault == missing ]]; then
+        jq 'del(.assemblyAttrs[0].localCtorIndex)' "$OUT/signatures.cir.json" > "$OUT/attribute-$fault.cir.json"
+    else
+        jq '.assemblyAttrs[0].attr.assembly = "UnrelatedAssembly"' "$OUT/signatures.cir.json" > "$OUT/attribute-$fault.cir.json"
+    fi
+    if dotnet "$ILEMIT_DLL" "$OUT/attribute-$fault" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+        "$OUT/attribute-$fault.cir.json" > "$OUT/attribute-$fault.log" 2>&1; then
+        die "ilemit accepted a $fault attribute constructor link"
+    fi
+    grep -Fq "has no selected local constructor" "$OUT/attribute-$fault.log" || { tail -8 "$OUT/attribute-$fault.log"; exit 1; }
+done
 bash "$ROOT/tests/special/selected-clr-scope/run.sh"
 bash "$ROOT/tests/special/scoped-physical-signatures/run.sh"

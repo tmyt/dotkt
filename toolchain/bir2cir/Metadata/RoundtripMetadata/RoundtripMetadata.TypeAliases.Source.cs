@@ -13,14 +13,7 @@ static partial class RoundtripMetadata
         if (aliases.Length != 0 || callables.Length != 0 || annotations.Length != 0)
         {
             var attributes = file.AssemblyAttrs.OrEmpty().ToList();
-            void Add(string name, byte[] payload) => attributes.Add(new BirAttribute {
-                    Attr = new TypeNode.Fqn(name),
-                    ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
-                    Args = new IBirAttributeValue[] {
-                        new BirAttributeLiteral { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(BirCarrier.MessagePackV1) },
-                        new BirOpaqueBytes { Bytes = payload },
-                    },
-                });
+            void Add(string name, byte[] payload) => attributes.Add(PlacementCarrier(name, payload));
             foreach (var alias in aliases)
                 Add(AKTypeAlias, BirCarrier.EncodeBody(BirCarrier.MessagePackV1, alias,
                     SourceMetadataJson.Write, SourceMetadataMessagePack.Write));

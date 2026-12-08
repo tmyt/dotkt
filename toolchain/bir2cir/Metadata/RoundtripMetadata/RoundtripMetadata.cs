@@ -117,6 +117,9 @@ static partial class RoundtripMetadata
     // NO name (a named ctor param would mint Param rows the embedded attrs never had); the empty body chains to
     // Attribute()'s protected ctor.
     // ---------------------------------------------------------------------------------------------------------------
+    // The catalog emits each carrier with exactly its one authored constructor.
+    internal const int CompilerCarrierConstructorIndex = 0;
+
     public static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool runtimeOnly = false)
     {
         // Resolve the shared base delegation BEFORE any ctor is built, so every synthesized class states the

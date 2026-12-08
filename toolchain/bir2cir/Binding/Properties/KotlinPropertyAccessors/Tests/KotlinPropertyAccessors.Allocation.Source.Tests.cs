@@ -84,11 +84,11 @@ static partial class KotlinPropertyAccessors
         Need(ReferenceEquals(root.Methods.Value, methods) && ReferenceEquals(root.Properties.Value.Single(), kept)
             && owner.Properties.Value.Length == 0 && retired.Count == 2 && ReferenceEquals(retired[0], fileProperty)
             && ReferenceEquals(retired[1], typeProperty) && getter.Name.Value == PhysicalName("item", "get")
-            && setter.Name.Value == "already-narrow" && kept.Get.Value == getter.Name.Value && kept.Set.Value == setter.Name.Value,
+            && setter.Name.Value == "already-narrow" && kept.IndexParameters.Value.Length == 0,
             "declarations were copied, a narrowed name was lost, or exact generic-property removals changed");
         Need(fileGeneric.KotlinPropertyAccessorCarrier.Value.Association.Value == "file-association"
             && typeGeneric.KotlinPropertyAccessorCarrier.Value.Name.Value == "type"
-            && fileProperty.GetMethodArity.Value == 1 && fileProperty.Set.IsNull && !fileProperty.SetSig.IsPresent
+            && fileProperty.IndexParameters.Value.Length == 0 && fileProperty.SelectedPropertyAccessors == null
             && fileProperty.PropertyAssociation.Value == "file-association" && fileProperty.KotlinAccessors.Value.Single() == "get",
             "unrepresentable generic accessor metadata or explicit absent accessor state was lost");
         var keptVector = root.Properties.Value;

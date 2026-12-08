@@ -386,15 +386,6 @@ sealed partial class Emitter
     static HashSet<string> TypeParameterSpecialConstraints(CirTypeParameter parameter)
         => parameter.SpecialConstraints.OrEmpty().ToHashSet(StringComparer.Ordinal);
 
-    // The METHOD GENERIC ARITY a MethodImpl descriptor states. Part of the CLI signature (ECMA-335 I.8.6.1.6), so
-    // part of the identity a directive is matched by. CIR is internal ABI: an incomplete descriptor is malformed,
-    // not an arity-0 compatibility spelling.
-    static int DescribedArity(CirMethodImpl impl) => impl.Arity;
-
-    // The base-class slot a `clrBaseImpls` descriptor names when its owner lives in a REFERENCED assembly. The
-    // owner is a real reflection Type, so the slot is a real MethodInfo: match by name, method generic arity and the
-    // descriptor's own (already-constructed) parameter vector. Resolution only — the descriptor decided the slot.
-
 
     MethodInfo ApplyTypeArgs(MethodInfo m, DotKt.Bir.TypeNode[] typeArguments, out Type retType, out Type[] paramTypes)
     {

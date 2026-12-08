@@ -373,6 +373,7 @@ var phaseFacts = new BirFileDeclaration {
     Types = new IBirTypeDeclaration[] { new BirClassDefinition {
         Kind = "class", ClrEvents = new[] { new BirClrEventBacking {
             K = "clrEventDecl", Name = "Changed", DelegateType = new TypeNode.Fqn("System.Action"),
+            AddSlot = 0, RemoveSlot = 1,
         } },
     } },
 };

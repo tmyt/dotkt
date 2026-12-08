@@ -121,6 +121,7 @@ static partial class SuspendColdLowering
 
         void FinishBridgeDeclaration(BirFunctionDeclaration method, TypeNode.Fqn taskReturn)
         {
+            method.LocalMethodDefinition = _m.LocalMethodDefinition;
             if (_typeParams.Count > 0) method.TypeParams = _methodTypeParamDecls.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
             if (_generated) method.Generated = true;
             if (!_generated && _m.SlotSourceOrigin is { Slot.ParameterIndex: null } result)

@@ -534,13 +534,6 @@ static partial class BirTypeLowering
             || Equal(unit, VoidType, value: true))
             throw new InvalidOperationException("Slot comparison lost the distinction between Unit values and void returns");
         Console.WriteLine("[slot returns] self-test OK (source Unit, nullable Unit, physical Unit value)");
-        var accessor = new BirPropertyDeclaration {
-            GetRet = new TypeNode.Fqn("kotlin.Int"), SetRet = unit,
-        };
-        Apply(new BirFileDeclaration { Properties = new[] { accessor } }, new PhysicalTypeContext(null,
-            aliases: new Dictionary<string, string> { ["kotlin.Int"] = "System.Int32" }));
-        if (accessor.GetRet.Value != new TypeNode.Fqn("System.Int32") || accessor.SetRet.Value != VoidType)
-            throw new InvalidOperationException("Accessor return descriptors did not follow CLR return lowering");
         var owner = new TypeNode.Fqn("Box", new TypeNode[]
         {
             new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), Array.Empty<TypeNode>()),

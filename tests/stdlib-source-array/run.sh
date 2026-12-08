@@ -42,7 +42,7 @@ dotnet "$BIR2CIR_DLL" "$OUT/cir" --compile-refs "$bir_refs" "$OUT/bir/SourceArra
     > "$OUT/bir2cir.log" 2>&1
 dotnet "$ILEMIT_DLL" "$OUT/dll" SourceArrayProbe --compile-refs "$emit_refs" \
     --runtime-refs "$STDLIB_RT_DLL" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
-    "$OUT/cir/SourceArrayProbe.cir.json" > "$OUT/ilemit.log" 2>&1
+    "$OUT/cir/"*.cir.json > "$OUT/ilemit.log" 2>&1
 cp "$STDLIB_RT_DLL" "$OUT/dll/"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/dll/SourceArrayProbe.dll"
 dotnet build "$ROOT/tests/stdlib-source-array/RuntimeProbe.csproj" -c Release -o "$OUT/runner" \
@@ -67,7 +67,7 @@ jq -e 'any(.types[].methods[]?; .name == "Clone" and .ret.name == "kotlin.Any") 
     "$OUT/metadata-cir/NativeMetadataSlots.cir.json" >/dev/null
 dotnet "$ILEMIT_DLL" "$OUT/metadata-dll" NativeMetadataSlots --compile-refs "$metadata_refs" \
     --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=metadata \
-    "$OUT/metadata-cir/NativeMetadataSlots.cir.json" > "$OUT/metadata-ilemit.log" 2>&1
+    "$OUT/metadata-cir/"*.cir.json > "$OUT/metadata-ilemit.log" 2>&1
 cp "$STDLIB_REF_DLL" "$OUT/metadata-dll/"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/metadata-dll/NativeMetadataSlots.dll"
 
@@ -81,7 +81,7 @@ jq -e '[.types[] | select(.base.name? == "kotlin.reflect.ClrPropertyStub`1") | .
     and .[0].declaringType.args[0].name == "kotlin.Int"' "$property_cir" >/dev/null
 dotnet "$ILEMIT_DLL" "$OUT/metadata-dll" MetadataPropertyReference --compile-refs "$metadata_refs" \
     --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=metadata \
-    "$property_cir" > "$OUT/property-ilemit.log" 2>&1
+    "$OUT/property-cir/"*.cir.json > "$OUT/property-ilemit.log" 2>&1
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/metadata-dll/MetadataPropertyReference.dll"
 
 # This tiny source-owned builtin exercises the same checker split without another

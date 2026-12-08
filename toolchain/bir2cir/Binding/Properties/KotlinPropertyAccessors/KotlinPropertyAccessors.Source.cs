@@ -13,6 +13,8 @@ static partial class KotlinPropertyAccessors
         string SourceAssociation, string Event, bool Inherited);
     sealed record AccessorPlan(int Index, string Role, bool StampCarrier);
     sealed record PropertyPlan(string Name, string Association, bool Representable, AccessorPlan[] Accessors);
+    readonly record struct AllocatedProperty(bool Representable, BirFunctionDeclaration Get, BirFunctionDeclaration Set,
+        bool GetterPrecedesSetter);
 
     static PropertyPlan PlanProperty(string name, string association, IReadOnlyList<string> roles, IReadOnlyList<AccessorFacts> methods)
     {
@@ -99,7 +101,7 @@ static partial class KotlinPropertyAccessors
             foreach (var method in methods)
                 if (TryIdentity(method, out var sourceName, out var kind) && method.Name.OrDefault() == sourceName)
                     SetPhysicalName(method, method.SelectedClrAccessorName ?? PhysicalName(sourceName, kind));
-            foreach (var property in properties) AllocateProperty(property, methods, stripIdentity: false);
+            foreach (var property in properties) AllocateProperty(property, methods);
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (role != BirGenericFrameRole.FrozenSourceFact) Walk(slot.Value);
             });
@@ -107,12 +109,13 @@ static partial class KotlinPropertyAccessors
         foreach (var root in roots) Walk(root);
     }
 
-    static bool AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods, bool stripIdentity)
+    static AllocatedProperty AllocateProperty(BirPropertyDeclaration property, IReadOnlyList<BirFunctionDeclaration> methods)
     {
-        if (!property.KotlinAccessors.HasValue) return true;
+        if (!property.KotlinAccessors.HasValue) return new(true, null, null, false);
         var facts = methods.Select(Facts).ToArray();
         var plan = PlanProperty(property.Name.OrDefault(), property.PropertyAssociation.OrDefault(), property.KotlinAccessors.Value, facts);
-        var get = false; var set = false;
+        BirFunctionDeclaration get = null, set = null;
+        int getterIndex = -1, setterIndex = -1;
         foreach (var item in plan.Accessors)
         {
             var method = methods[item.Index]; var fact = facts[item.Index];
@@ -122,17 +125,12 @@ static partial class KotlinPropertyAccessors
                 Event = fact.Event != null ? OptionalField<string>.Of(fact.Event) : default,
                 Inherited = fact.Inherited ? OptionalField<bool>.Of(true) : default,
             };
-            var result = BirGraphValue.CopyType(method.Ret.OrDefault() ?? throw new InvalidOperationException("Kotlin property accessor has no return type"));
-            var signature = method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
-            if (item.Role == "get") {
-                property.Get = fact.Name; property.GetSig = signature; property.GetRet = result; property.GetMethodArity = fact.Arity; get = true;
-            } else {
-                property.Set = fact.Name; property.SetSig = signature; property.SetRet = result; property.SetMethodArity = fact.Arity; set = true;
-            }
+            if (item.Role == "get") { get = method; getterIndex = item.Index; }
+            else { set = method; setterIndex = item.Index; }
         }
-        if (!get) { property.Get = OptionalField<string>.Null; property.GetSig = default; property.GetRet = default; property.GetMethodArity = default; }
-        if (!set) { property.Set = OptionalField<string>.Null; property.SetSig = default; property.SetRet = default; property.SetMethodArity = default; }
-        if (stripIdentity) { property.KotlinAccessors = default; property.PropertyAssociation = default; }
-        return plan.Representable;
+        var indexes = get != null ? get.Params.OrEmpty()
+            : set != null ? set.Params.OrEmpty().SkipLast(1) : Array.Empty<BirParameter>();
+        property.IndexParameters = indexes.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        return new(plan.Representable, get, set, getterIndex < setterIndex);
     }
 }

@@ -1156,7 +1156,7 @@ class V:
             if f.endswith(".cir.json") and o.get("k") in loop_kinds and "loopId" not in o:
                 self.err(f, path, "CIR loop and loop transfer must state their physical loopId")
             if f.endswith(".bir.json"):
-                for property_descriptor in ("getSig", "setSig", "getMethodArity", "setMethodArity"):
+                for property_descriptor in ("indexParameters", "getSlot", "setSlot"):
                     if property_descriptor in o:
                         self.err(
                             f, path,
@@ -1217,9 +1217,9 @@ class V:
                         self.err(f, descriptor_path, "MethodImpl descriptor must be an object")
                         continue
                     required = {"owner", "member", "arity", "params", "ret"}
-                    allowed = required | {"typeParams", "memberRef"}
+                    allowed = required | {"typeParams", "memberRef", "localMethodDefinitionSlot"}
                     if not required.issubset(descriptor) or not set(descriptor).issubset(allowed):
-                        self.err(f, descriptor_path, "MethodImpl descriptor must contain owner/member/arity/params/ret and optional typeParams/memberRef")
+                        self.err(f, descriptor_path, "MethodImpl descriptor has an incomplete or invalid shape")
                     if not isinstance(descriptor.get("owner"), dict) or descriptor["owner"].get("t") != "fqn":
                         self.err(f, descriptor_path, "MethodImpl descriptor owner must be an fqn Type node")
                     if not isinstance(descriptor.get("member"), str) or not descriptor["member"]:
@@ -1237,6 +1237,11 @@ class V:
                     if ("memberRef" in descriptor and (not isinstance(descriptor.get("memberRef"), dict)
                             or descriptor["memberRef"].get("kind") != "method")):
                         self.err(f, descriptor_path, "MethodImpl descriptor memberRef must name a method")
+                    has_local_slot = "localMethodDefinitionSlot" in descriptor
+                    if f.endswith(".cir.json") and has_local_slot == ("memberRef" in descriptor):
+                        self.err(f, descriptor_path, "MethodImpl must carry exactly one selected declaration")
+                    if has_local_slot and (type(slot := descriptor["localMethodDefinitionSlot"]) is not int or slot < 0):
+                        self.err(f, descriptor_path, "MethodImpl localMethodDefinitionSlot must be a non-negative integer")
             if o.get("k") == "newClrStaticDelegate" and f.endswith(".cir.json"):
                 if not isinstance(o.get("memberRef"), dict):
                     self.err(f, path, "newClrStaticDelegate must carry the resolved memberRef of the method it binds")
@@ -1256,6 +1261,8 @@ class V:
                 # looked complete.
                 if o.get("attrExternal") is True:
                     ref = o.get("memberRef")
+                    if "localCtorIndex" in o:
+                        self.err(f, path, "an applied attribute must not carry two constructor operands")
                     if not isinstance(ref, dict):
                         self.err(f, path, "an external applied attribute must carry the resolved memberRef of the constructor it invokes")
                     else:
@@ -1268,6 +1275,10 @@ class V:
                         declared = o.get("argTypes")
                         if isinstance(declared, list) and len(declared) != len(ref.get("parameterTypes") or []):
                             self.err(f, path, "an applied attribute's memberRef takes a different number of arguments than the application states")
+                elif "attr" in o and "argTypes" in o and "args" in o:
+                    index = o.get("localCtorIndex")
+                    if "memberRef" in o or type(index) is not int or index < 0:
+                        self.err(f, path, "a local applied attribute must carry its selected localCtorIndex")
             if f.endswith(".cir.json"):
                 if o.get("k") == "clrGenericInstance":
                     if o.get("receiverMode") not in ("address", "value"):
@@ -1383,8 +1394,6 @@ class V:
                     child_role = "property"
                 elif key == "fields" and (path == "" or is_type_decl):
                     child_role = "field"
-                elif role == "property" and key in ("getSig", "setSig"):
-                    child_role = "signature"
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
                     # The delegate TypeDef carries its Invoke MethodDef signature here.
                     child_role = "parameter" if key == "params" else "signature"

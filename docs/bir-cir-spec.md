@@ -431,8 +431,10 @@ Notes:
 
 ### Physical CIR attributes and parameter constants
 
-CIR attribute applications carry `attr`, the exact constructor `argTypes`, and `args`, with optional
-`attrExternal`, `attrAssembly`, resolved constructor `memberRef`, and `namedArgs`. Each named argument
+CIR attribute applications carry `attr`, the constructor argument types and values, and exactly one
+selected constructor: an external `memberRef` or a `localCtorIndex` in the emitted attribute TypeDef.
+The local constructor declaration supplies the physical types for its encoded arguments;
+the argument types never select another MethodDef. Each named argument
 states `kind` (`field` or `property`), `name`, physical `type`, and `value`. Applications occur on
 assemblies, file/type declarations, methods, constructors, return positions, parameters, fields,
 properties, and enum entries; delegate declarations also carry parameter and return metadata.
@@ -581,10 +583,10 @@ because properties may be overloaded by context or extension receiver while shar
 it is limited to linking one Property record to its own accessors and is not a general declaration identity. kotc does
 not author CLR MethodDef names or Property getter/setter links.
 Property calls continue to use the bare Kotlin property name plus the existing `prop:get|set` role. bir2cir is the
-only layer that projects those facts to physical MethodDef/MethodRef names and exact Property links (physical name,
-method generic arity, parameter signature, and declared return type in `getRet` / `setRet`). The accessor return
-is taken from the selected MethodDef, not reconstructed from the Property row's type. ilemit consumes that descriptor
-one-to-one. An unconstrained accessor prefers `get_name` / `set_name`. Override and interface slots
+only layer that projects those facts to physical MethodDef/MethodRef names. CIR Property rows link to exact local
+MethodDef slots (`getSlot` / `setSlot`). ilemit attaches those MethodDefs without a name or signature search, and
+uses their declared index parameter signatures when emitting the Property row. An unconstrained accessor prefers
+`get_name` / `set_name`. Override and interface slots
 use their selected CLR declarations; explicit names reserve their physical signature. A colliding
 freely named declaration can instead receive a distinct physical name. Spelling is one-way output: no pass may parse it to
 recover Kotlin meaning. External CLR properties are read through Property/MethodSemantics metadata. The four BIR-only
@@ -957,6 +959,10 @@ A `methodDefinition` operand reads the open MethodDef selected by bir2cir as a M
 method share a module-local `localMethodDefinitionSlot`. That slot is independent of CIR file merge order and
 metadata row numbers. ilemit emits the handle and the stated conversion. Runtime type arguments may close the
 selected definition but do not participate in declaration selection.
+A MethodImpl also carries exactly one selected declaration: the external
+`memberRef` or the emitted method's `localMethodDefinitionSlot`. The owner
+application closes that declaration only after it is selected. Equal closed
+signatures do not make distinct open MethodDefs interchangeable.
 An external `clrGenericInstance` additionally carries `receiverMode:"address"|"value"` and
 `dispatch:"call"|"callvirt"|"constrained"`, selected by bir2cir from that exact declaration and receiver type.
 ilemit consumes these physical edges without deciding value-type address-taking or virtual/base dispatch.

@@ -527,17 +527,19 @@ static partial class RoundtripMetadata
         void Collect(BirFileDeclaration file, BirFunctionDeclaration[] methods, BirPropertyDeclaration[] properties,
             BirConstructor[] constructors, bool inner, IBirTypeDeclaration declaring)
         {
+            var definitions = AccessorDefinitions(methods);
+            var propertyByGetter = properties.Select(property => (Property: property, Getter: AccessorFor(definitions, property, true)))
+                .Where(row => row.Getter != null).ToLookup(row => row.Getter, row => row.Property, ReferenceEqualityComparer.Instance);
             foreach (var method in methods)
             {
                 var attributes = method.Attrs.OrEmpty();
                 if (WantedIdentity(method.RoundtripDeclarationIdentity.OrDefault()) is not { } id) continue;
-                var matches = properties.Where(property => property.Get.OrDefault() == method.Name.OrDefault() &&
-                    ReferenceEquals(AccessorFor(methods, property, true), method)).Take(2).ToArray();
+                var matches = propertyByGetter[method].Take(2).ToArray();
                 var property = matches.Length == 1 ? matches[0] : null;
                 var accessor = matches.Length != 0 || method.PropertyAccessor.HasValue || method.EventProperty.HasValue ||
                     method.KotlinPropertyAccessorCarrier.HasValue;
                 Add(id, new(attributes, method.Params.OrEmpty(), method.TypeParams.OrEmpty(),
-                    property, property == null ? null : AccessorFor(methods, property, false), accessor,
+                    property, property == null ? null : AccessorFor(definitions, property, false), accessor,
                     // Extension cores keep the source getter identity but
                     // do not own a CLR Property row or its accessor marker.
                     Frame: frames?.GetValueOrDefault(method), Storage: storage[id].ToArray(),
@@ -547,23 +549,6 @@ static partial class RoundtripMetadata
                 if (WantedIdentity(constructor.RoundtripDeclarationIdentity.OrDefault()) is { } id)
                     Add(id, new(constructor.Attrs.OrEmpty(), constructor.Params.OrEmpty(), [], Inner: inner));
         }
-    }
-
-    static BirFunctionDeclaration AccessorFor(IEnumerable<BirFunctionDeclaration> methods, BirPropertyDeclaration property, bool get)
-    {
-        var name = (get ? property.Get : property.Set).OrDefault();
-        var signature = (get ? property.GetSig : property.SetSig).OrDefault();
-        if (name == null || signature == null) return null;
-        var arity = (get ? property.GetMethodArity : property.SetMethodArity).OrDefault();
-        var result = (get ? property.GetRet : property.SetRet).OrDefault();
-        // Compare the resolved CLR accessor descriptor, not the Kotlin name
-        // or an inferred get_/set_ convention.
-        var candidates = methods.Where(method => method.Name.OrDefault() == name &&
-            method.TypeParams.OrEmpty().Length == arity && TypeNodeDataEquality.Equal(method.Ret.OrDefault(), result) &&
-            method.Params.OrEmpty().Length == signature.Length &&
-            method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType)
-                .Zip(signature, (left, right) => TypeNodeDataEquality.Equal(left, right)).All(equal => equal)).Take(2).ToArray();
-        return candidates.Length == 1 ? candidates[0] : null;
     }
 
     static bool HasMarker(IEnumerable<BirAttribute> attrs, string name) =>

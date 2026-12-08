@@ -104,7 +104,7 @@ static partial class FBoundStarProjectionErasure
             var (file, type) = declarations[plan.Exact].Single();
             var carrier = declarations[plan.Carrier].Single().type;
             var exact = (BirClassDefinition)type;
-            var storage = (BirClassDefinition)exact.DeepClone();
+            var storage = RuntimeMethodDefinitions.CloneForNewDefinitions(exact);
             foreach (var body in storage.Methods.OrEmpty())
                 if (body.RoundtripInvocationPlan is { } planPlacement)
                     body.RoundtripInvocationPlan = planPlacement with { Publish = false };
@@ -295,7 +295,7 @@ static partial class FBoundStarProjectionErasure
             if (names.TryGetValue(name, out var projected)) return projected;
             projected = allocate("closure");
             names.Add(name, projected);
-            var closure = (BirClassDefinition)original.DeepClone();
+            var closure = RuntimeMethodDefinitions.CloneForNewDefinitions(original);
             closure.Name = projected;
             closure.NestedIn = projectedParent;
             closure.RoundtripTypeHeaderPending = default;

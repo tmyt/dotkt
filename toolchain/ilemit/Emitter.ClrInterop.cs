@@ -126,7 +126,7 @@ sealed partial class Emitter
         {
             if (!_localMethodDefinitions.TryGetValue(e.LocalMethodDefinitionSlot.Value, out var local))
                 throw new InvalidOperationException("ilemit: methodDefinition references an unknown local slot");
-            method = local;
+            method = local.Builder;
         }
         else
         {

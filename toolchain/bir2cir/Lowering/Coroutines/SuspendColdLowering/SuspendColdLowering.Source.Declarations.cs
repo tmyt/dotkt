@@ -88,6 +88,8 @@ static partial class SuspendColdLowering
 
         void FinishColdDeclaration(BirFunctionDeclaration method)
         {
+            if (_m.LocalMethodDefinition is { } selected)
+                method.LocalMethodDefinition = _module.ColdDefinitionOf(selected);
             if (_typeParams.Count > 0) method.TypeParams = _methodTypeParamDecls.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
             CarrySourceDeclaration(method);
             CarryOverrideMarkers(method, true);
@@ -204,8 +206,10 @@ static partial class SuspendColdLowering
                 {
                     if (coldEntry)
                     {
-                        if (descriptor.LocalOverrideTargets is { } targets)
-                            descriptor.LocalOverrideTargets = targets.Select(id => id + "|cold").ToArray();
+                        if (descriptor.LocalOverrideTarget is { } target)
+                            descriptor.LocalOverrideTarget = target + "|cold";
+                        if (descriptor.LocalMethodDefinition is { } selected)
+                            descriptor.LocalMethodDefinition = _module.ColdDefinitionOf(selected);
                         if (descriptor.SelectedNativeInterface is { } taskSlot)
                         {
                             // This is a different MethodDef in the same selected

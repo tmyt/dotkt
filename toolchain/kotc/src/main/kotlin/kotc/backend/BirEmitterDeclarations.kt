@@ -1848,6 +1848,7 @@ internal fun BirEmitter.sourceAttributes(anns: List<IrConstructorCall>): List<Bi
 		BirAttribute(attr = birType(ac.defaultType), attrClr = attrClr,
 			argTypes = types, args = args,
 			namedArgs = named.takeIf { it.isNotEmpty() }?.toList(),
+			constructorDeclarationId = declarationIdForPhysicalAllocation(ann.symbol.owner),
 			constructorNativeKey = nativeConstructorKey(ann.symbol.owner))
 	}
 }

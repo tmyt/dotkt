@@ -102,9 +102,6 @@ static partial class BackingFieldRename
         }
     }
 
-    // Getter descriptors take precedence, including an empty vector; only
-    // absence/null permits the setter's final value slot to prove ownership.
     static bool IsReceiverless(BirPropertyDeclaration property) =>
-        property.GetSig.HasValue ? property.GetSig.Value.Length == 0
-        : property.SetSig.HasValue && property.SetSig.Value.Length == 1;
+        property.IndexParameters.OrDefault() is { Length: 0 };
 }

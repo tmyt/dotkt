@@ -116,7 +116,7 @@ static partial class DeclarationSignatureIdentity
                         // method directly to a slot with a different return signature.
                         var existing = owner.Methods.OrEmpty().SelectMany(m => selectedInterface
                                 ? m.ClrInterfaceImpls.OrEmpty() : m.ClrBaseImpls.OrEmpty())
-                            .Where(edge => edge.LocalOverrideTargets?.Contains(id) == true).ToArray();
+                            .Where(edge => edge.LocalOverrideTarget == id).ToArray();
                         if (existing.Length != 0)
                         {
                             foreach (var edge in existing) edge.Member = name;
@@ -128,7 +128,7 @@ static partial class DeclarationSignatureIdentity
                     {
                         var arguments = selectedOwner.Args ?? Array.Empty<TypeNode>();
                         BindSlot(file, owner, method, new BirMethodImpl {
-                            LocalOverrideTargets = selected.Method == null ? null : new[] { id },
+                            LocalOverrideTarget = selected.Method == null ? null : id,
                             Owner = BirGraphValue.CopyType(selectedOwner), Member = name, Arity = arity,
                             Params = openParameters.Select(type => SupertypeGraph.SubstOwnerTvs(type, arguments)).ToArray(),
                             Ret = SupertypeGraph.SubstOwnerTvs(openReturn, arguments),
@@ -148,8 +148,9 @@ static partial class DeclarationSignatureIdentity
 
     static bool SameSlot(BirMethodImpl left, BirMethodImpl right) =>
         TypeNodeDataEquality.Equal(left.Owner.OrDefault(), right.Owner.OrDefault())
-        && left.Member.OrDefault() == right.Member.OrDefault()
-        && left.Arity.HasValue == right.Arity.HasValue && (!left.Arity.HasValue || left.Arity.Value == right.Arity.Value);
+        && (left.LocalOverrideTarget != null && right.LocalOverrideTarget != null
+            ? left.LocalOverrideTarget == right.LocalOverrideTarget
+            : left.Member.OrDefault() == right.Member.OrDefault() && left.Arity.Equals(right.Arity));
 
     // Preserve the old compact metadata-leaf hash input without constructing a
     // DOM expression/declaration or admitting the prototype into the program.

@@ -45,6 +45,7 @@ static class ConstructorAdapterCarrier
         HideSourceSpans(outgoing);
         return new BirAttribute {
             Attr = new TypeNode.Fqn(AttributeName),
+            LocalCtorIndex = RoundtripMetadata.CompilerCarrierConstructorIndex,
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("System.String"), new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
             Args = new IBirAttributeValue[] {
                 new BirAttributeLiteral { Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(Codec) },
