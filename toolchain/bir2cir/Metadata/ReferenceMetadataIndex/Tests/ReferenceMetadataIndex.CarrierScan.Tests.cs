@@ -153,17 +153,27 @@ sealed partial class ReferenceMetadataIndex
         var directory = Directory.CreateTempSubdirectory("dotkt-scoped-variance-");
         const string owner = "VarianceScope.Source`1";
         string Emit(string name, GenericParameterAttributes variance, bool isInterface = true, bool byRefLike = false,
-            string physicalName = owner)
+            string physicalName = owner, bool constrainedInterface = false)
         {
             var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-            var definition = assembly.DefineDynamicModule(name).DefineType(physicalName,
+            var module = assembly.DefineDynamicModule(name);
+            var definition = module.DefineType(physicalName,
                 TypeAttributes.Public | (isInterface ? TypeAttributes.Interface | TypeAttributes.Abstract : 0)
                     | (byRefLike ? TypeAttributes.Sealed : 0), byRefLike ? typeof(ValueType) : null);
             if (byRefLike)
                 definition.SetCustomAttribute(new CustomAttributeBuilder(
                     typeof(System.Runtime.CompilerServices.IsByRefLikeAttribute).GetConstructor(Type.EmptyTypes), []));
             if (physicalName == owner) definition.DefineGenericParameters("T")[0].SetGenericParameterAttributes(variance);
-            definition.CreateType();
+            var defined = definition.CreateType();
+            if (constrainedInterface)
+            {
+                var contract = module.DefineType("VarianceScope.RootContract`1",
+                    TypeAttributes.Public | TypeAttributes.Interface | TypeAttributes.Abstract);
+                var parameter = contract.DefineGenericParameters("T")[0];
+                parameter.SetBaseTypeConstraint(defined);
+                parameter.SetInterfaceConstraints(typeof(IDisposable));
+                contract.CreateType();
+            }
             var path = Path.Combine(directory.FullName, name + ".dll");
             assembly.Save(path);
             return path;
@@ -256,7 +266,8 @@ sealed partial class ReferenceMetadataIndex
             const string stackScope = "VarianceStack";
             var stackPath = Emit(stackScope, GenericParameterAttributes.None, isInterface: false, byRefLike: true);
             const string objectScope = "VarianceObjectNamesake";
-            var objectPath = Emit(objectScope, GenericParameterAttributes.None, isInterface: false, physicalName: "System.Object");
+            var objectPath = Emit(objectScope, GenericParameterAttributes.None, isInterface: false,
+                physicalName: "System.Object", constrainedInterface: true);
             var @class = unscoped with { Assembly = "VarianceClass" };
             foreach (var order in new[] { new[] { first, classPath }, new[] { classPath, first } })
             {

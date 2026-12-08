@@ -47,6 +47,28 @@ static partial class FBoundStarProjectionErasure
                     throw new InvalidOperationException("A selected namesake acquired CLR root assignability");
             }
         }
+        var disposable = ReferenceMetadataIndex.ClrDefinitionType(typeof(IDisposable));
+        var unrestricted = ReferenceMetadataIndex.ClrDefinitionType(typeof(object));
+        BirClassDefinition Constrained(string name, TypeNode bound) => new() {
+            Name = name, Kind = "class", TypeParams = new BirTypeParameter[] {
+                new() { Name = "T", Constraints = new TypeNode[] { bound, disposable } },
+            },
+        };
+        var split = Constrained("SplitClassBound", objectNamesake);
+        var retained = Constrained("RetainedNativeClassBound", objectNamesake);
+        retained.Interfaces = new TypeNode[] {
+            new TypeNode.Fqn("VarianceScope.RootContract`1", [new TypeNode.Tv("type", 0)]) { Assembly = objectNamesake.Assembly },
+        };
+        var coreRoot = Constrained("CoreRootBound", unrestricted);
+        var constraintProjection = SourceSynthesisTestContext(
+            new BirFileDeclaration { FileClass = "ScopedClassBounds", Types = new IBirTypeDeclaration[] { split, retained, coreRoot } },
+            refs).Projection;
+        if (constraintProjection.StorageFrame(split.Name.Value)?.Interfaces.Length != 1)
+            throw new InvalidOperationException("A scoped CLR class constraint was mistaken for the core root");
+        if (constraintProjection.StorageFrame(retained.Name.Value) != null)
+            throw new InvalidOperationException("A scoped native class bound did not keep interface proofs on the primary slot");
+        if (constraintProjection.StorageFrame(coreRoot.Name.Value) != null)
+            throw new InvalidOperationException("The actual core root introduced a class-bound storage facet");
     }
 
     internal static void ScopedCarrierNormalizationSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn left,
