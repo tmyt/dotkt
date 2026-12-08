@@ -292,6 +292,19 @@ sealed partial class ReferenceMetadataIndex
                 FBoundStarProjectionErasure.ScopedNativeProofSelfTest(metadata,
                     kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
             }
+            using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath]);
+            const string target = "System.Collections.Generic.List";
+            aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = target;
+            var applicationType = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
+            var expectedList = aliasIndex.ResolveRefType(target, 1).MakeGenericType(aliasIndex.ResolveRefType("System.String"));
+            foreach (var localTypes in new[] { new HashSet<string>(), new HashSet<string> { target, owner } })
+            {
+                aliasIndex.SetLocalEmittedTypes(localTypes);
+                if (FBoundStarProjectionErasure.ResolveClosedReferenceType(applicationType, aliasIndex) != expectedList)
+                    throw new InvalidOperationException("Selected alias assignability did not consume the bound CLR application");
+                if (aliasIndex.ResolveForeignProjectionType(applicationType) != expectedList.GetGenericTypeDefinition())
+                    throw new InvalidOperationException("Selected alias eligibility consulted the local spelling of its CLR target");
+            }
         }
         finally { directory.Delete(recursive: true); }
     }

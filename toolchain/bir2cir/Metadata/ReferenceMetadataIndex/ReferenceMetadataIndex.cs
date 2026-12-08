@@ -1880,7 +1880,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (BirTypeLowering.AliasHeadRequiresSourceIdentity(source, target)
             && !BirTypeLowering.ProjectedAliasHasReifiedGenericHead(source, target, arguments,
                 new BirTypeLowering.PhysicalTypeContext(this, includeFrames: false))) return null;
-        return ResolveNetType(target, arguments?.Count ?? 0);
+        // A declared binding names a CLR reference, not an unqualified source
+        // owner. Do not apply the source-local shadow rule to its target.
+        return ProbeNetType(target, arguments?.Count ?? 0);
     }
 
     // Resolve one exact public CLR member used through a Kotlin star-projected FOREIGN generic. There is no CLR

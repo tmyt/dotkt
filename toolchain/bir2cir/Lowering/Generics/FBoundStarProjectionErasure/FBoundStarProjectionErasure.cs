@@ -211,15 +211,22 @@ static partial class FBoundStarProjectionErasure
         bool allowBoxing = false)
         => IsClrAssignable(source, target, CarrierTypeContext.ForSource(defs, refs), physicalTypes, allowBoxing);
 
-    static Type ResolveOpenReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes)
+    static Type ResolveOpenReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes,
+        out TypeNode[] arguments)
     {
+        arguments = type.Args;
         if (physicalTypes) return refs.PhysicalTypeForProof(type);
         if (type.KotlinAssembly != null)
         {
             var selected = refs.DescribeSelectedType(type);
-            // The selected Kotlin declaration provides the binding. A collapsed
-            // alias still has a CLR value type even without a reified generic head.
-            return selected.ClrAlias is { } alias ? refs.ResolveNetType(alias, type.Args?.Length ?? 0) : selected.Definition;
+            if (selected.ClrAlias == null) return selected.Definition;
+            // Consume the same physical application as the CIR descriptor:
+            // neither an alias's implementation companions nor a local CLR
+            // namesake can supply its runtime type.
+            var target = (TypeNode.Fqn)BirTypeLowering.LowerPhysicalType(type,
+                new BirTypeLowering.PhysicalTypeContext(refs), typeArg: false);
+            arguments = target.Args;
+            return refs.CallerDefinition(target);
         }
         return type.Assembly != null ? refs.ResolveNetType(type)
             : refs.ResolveNetType(refs.Aliases.GetValueOrDefault(type.Name, type.Name), type.Args?.Length ?? 0);
@@ -227,17 +234,16 @@ static partial class FBoundStarProjectionErasure
 
     static bool IsReferenceRoot(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false) =>
         IsObjectish(type) && (type.DeclarationAssembly == null
-            || ResolveOpenReferenceType(type, refs, physicalTypes) is { FullName: "System.Object" } root
+            || ResolveOpenReferenceType(type, refs, physicalTypes, out _) is { FullName: "System.Object" } root
                 && refs.IsCoreSignaturePrimitive(root));
 
     internal static Type ResolveClosedReferenceType(TypeNode.Fqn type, ReferenceMetadataIndex refs, bool physicalTypes = false)
     {
-        var arity = type.Args?.Length ?? 0;
-        var open = ResolveOpenReferenceType(type, refs, physicalTypes);
+        var open = ResolveOpenReferenceType(type, refs, physicalTypes, out var applied);
         if (open == null) return null;
-        if (arity == 0) return open;
+        if (applied is not { Length: > 0 }) return open;
         if (!open.IsGenericTypeDefinition) return null;
-        var arguments = type.Args.Select(argument =>
+        var arguments = applied.Select(argument =>
             StripSourceNullability(argument) is TypeNode.Fqn f ? ResolveClosedReferenceType(f, refs, physicalTypes) : null).ToArray();
         if (arguments.Any(argument => argument == null)) return null;
         try { return open.MakeGenericType(arguments); }

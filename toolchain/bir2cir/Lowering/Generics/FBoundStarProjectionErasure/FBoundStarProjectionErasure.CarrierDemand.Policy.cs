@@ -139,7 +139,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Array or TypeNode.Fn => true,
         TypeNode.Fqn f when f.DeclarationAssembly == null && context.Definition(f.Name) is { } local =>
             local.Kind is not ("struct" or "enum"),
-        TypeNode.Fqn f => ResolveOpenReferenceType(f, context.References, physicalTypes) is Type reflected
+        TypeNode.Fqn f => ResolveOpenReferenceType(f, context.References, physicalTypes, out _) is Type reflected
             && !reflected.IsValueType,
         _ => false,
     };
