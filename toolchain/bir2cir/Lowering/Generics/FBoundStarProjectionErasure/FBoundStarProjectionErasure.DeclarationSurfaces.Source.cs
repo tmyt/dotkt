@@ -118,7 +118,9 @@ static partial class FBoundStarProjectionErasure
                 if (field == "typeParams" && slot.Value is BirTypeParameter parameter && parameter.Constraints.HasValue)
                     for (var index = 0; index < parameter.Constraints.Value.Length; index++)
                         if (StripSourceNullability(parameter.Constraints.Value[index]) is TypeNode.Fqn bound
-                            && ContainsUseSiteProjection(bound) && refs.TryResolveClrOwner(bound.Name, out _, out _))
+                            && ContainsUseSiteProjection(bound) && (bound.DeclarationAssembly != null
+                                ? refs.IsAliasedOwner(bound)
+                                : refs.TryResolveClrOwner(bound.Name, out _, out _)))
                             parameter.Constraints.Value[index] = new TypeNode.Fqn("kotlin.Any");
                 Walk(slot.Value);
             });

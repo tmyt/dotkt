@@ -292,9 +292,21 @@ sealed partial class ReferenceMetadataIndex
                 FBoundStarProjectionErasure.ScopedNativeProofSelfTest(metadata,
                     kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
             }
-            using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath]);
+            using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile]);
             const string target = "System.Collections.Generic.List";
             aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = target;
+            aliasIndex._ownerAlias[BareOwnerFqn(owner)] = target;
+            var aliasBound = kotlin with { Args = [new TypeNode.Star()] };
+            var nativeBound = @class with { Args = aliasBound.Args };
+            var nominalBound = aliasBound with { KotlinAssembly = constrainedProducer };
+            var boundRows = new[] { aliasBound, nativeBound, nominalBound }
+                .Select(bound => new BirTypeParameter { Constraints = new TypeNode[] { bound } }).ToArray();
+            FBoundStarProjectionErasure.EraseProjectedAliasConstraintsSource(
+                new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { TypeParams = boundRows } } }, aliasIndex);
+            if (boundRows[0].Constraints.Value.Single() != new TypeNode.Fqn("kotlin.Any")
+                || boundRows[1].Constraints.Value.Single() != nativeBound
+                || boundRows[2].Constraints.Value.Single() != nominalBound)
+                throw new InvalidOperationException("Alias constraint erasure did not follow the selected TypeDef");
             var applicationType = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
             var expectedList = aliasIndex.ResolveRefType(target, 1).MakeGenericType(aliasIndex.ResolveRefType("System.String"));
             foreach (var localTypes in new[] { new HashSet<string>(), new HashSet<string> { target, owner } })
