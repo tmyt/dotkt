@@ -18,6 +18,16 @@ static partial class NetInteropBinding
                     => LowerProjectedComparison(call, references, ++comparisonSite),
                 BirCallStatic call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
                 BirCallInstance call when !call.ClrAwaitBridge.OrDefault() => LowerCall(new(call), references),
+                BirFieldGet accessor when accessor.MemberRef.OrDefault()?.Kind.OrDefault() == "propertyAccessor" => new BirPropertyGet {
+                    Type = accessor.OwnerType, Static = false, Name = accessor.Name, Member = "accessor",
+                    Accessor = accessor.MemberRef.Value.Name, Dispatch = accessor.Dispatch, Recv = accessor.Recv,
+                    MemberRef = accessor.MemberRef, AccessorOwner = accessor.AccessorOwner, Volatile = accessor.Volatile,
+                    LocalAccessor = accessor.LocalAccessor,
+                    Sig = accessor.Sig, CalleeParams = accessor.CalleeParams,
+                    ResolvedMemberParams = accessor.ResolvedMemberParams, Ret = accessor.Ret, Sty = accessor.Sty,
+                    ResolvedMemberReturn = accessor.ResolvedMemberReturn.HasValue ? accessor.ResolvedMemberReturn
+                        : OptionalField<TypeNode>.Of(BirGraphValue.CopyType(accessor.MemberRef.Value.ReturnType.Value)),
+                },
                 BirFieldGet field when !field.MemberRef.HasValue => LowerField(field, field.OwnerType, field.Name, field.Recv, default,
                     field.CompanionCall.OrDefault(), field.MemberVisibility.OrDefault(), field.Sty, field.Ret, references),
                 BirStaticFieldGet field when !field.FieldRef.HasValue => LowerField(field, field.OwnerType, field.Name, default, default,
@@ -213,7 +223,8 @@ static partial class NetInteropBinding
         if (plan.EnumEntry is { } entry)
         {
             if (write) throw new InvalidOperationException("A rich enum entry is not writable");
-            return new BirStaticFieldGet { OwnerType = plan.Owner, Name = entry.Name, Sty = ValueOnly(sty), Ret = ValueOnly(ret),
+            return new BirStaticFieldGet { OwnerType = plan.Owner, Name = entry.Name, Sty = ValueOnly(sty),
+                Ret = ret.HasValue ? ret : BirGraphValue.CopyType(plan.Owner),
                 FieldRef = BirMemberReference.FromPhysical(refs.RichEnumFieldReference(entry)) };
         }
         if (plan.Restricted)

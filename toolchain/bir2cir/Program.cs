@@ -1119,12 +1119,12 @@ sealed class Pipeline
             BirTypeLowering.Apply(collisionSource, new BirTypeLowering.PhysicalTypeContext(false,
                 physicalPreparation.Declarations.CollisionAliases, isValueFqn, refs.PhysicalTypeNames,
                 physicalPreparation.EmittedLocalTypes, refs.NullableTypeFrames,
-                valueRepresentations.InterfaceMarkers, outputName));
+                valueRepresentations.InterfaceMarkers, outputName, refs));
             FunctionSignatureIdentity.Complete(collisionSource);
             declarationCollisionSources.Add(collisionSource);
             BirTypeLowering.Apply(source, new BirTypeLowering.PhysicalTypeContext(referenceBuild,
                 refs.Aliases, isValueFqn, refs.PhysicalTypeNames, physicalPreparation.EmittedLocalTypes,
-                refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, outputName));
+                refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, outputName, refs));
         }
 
         // Allocate one module-wide signature/name plan from the isolated runtime
@@ -1551,7 +1551,7 @@ sealed class Pipeline
             .Where(name => name != null).ToHashSet(StringComparer.Ordinal);
         var projectionContexts = pendingOutput.Select(file => new BirTypeLowering.PhysicalTypeContext(
             _options.RefBuild, refs.Aliases, isValueFqn, refs.PhysicalTypeNames, emittedLocalTypes,
-            refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, file.OutputName)).ToArray();
+            refs.NullableTypeFrames, valueRepresentations.InterfaceMarkers, file.OutputName, refs)).ToArray();
         var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
             new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
         for (var index = 0; index < pendingOutput.Count; index++)

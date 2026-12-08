@@ -1314,7 +1314,10 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 		val recv = dispatchReceiver(call)
 		val arg = regularArgs(call).firstOrNull()
 		val ec = recv?.type?.classifierOrNull?.owner as? IrClass
-		if (recv != null && arg != null && ec?.kind == ClassKind.ENUM_CLASS) {
+		val declaration = kotc.frontend.SelectedCallDeclarations.forCall(call, sourcePathOf(call))
+			?: (if (callee.isFakeOverride) callee.resolveFakeOverride() else callee)
+		val isEnumCompare = irBuiltIns != null && (declaration?.parent as? IrClass)?.symbol == irBuiltIns.enumClass
+		if (recv != null && arg != null && ec?.kind == ClassKind.ENUM_CLASS && isEnumCompare) {
 			val enumType = enumOperationType(ec)
 			fun ord(e: IrExpression): BirExpression = kotc.bir.BirEnumOrdinal(e = expr(e), type = enumType)
 			return kotc.bir.BirBinaryOperation(op = "-", lhs = ord(recv), rhs = ord(arg))
@@ -1415,9 +1418,9 @@ private fun BirEmitter.callWithoutDeclarationIdentity(call: IrCall): BirExpressi
 	// functions and properties must retain their declarations, regardless of their result's type arguments.
 	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return it }
 	// The top-level reified enum intrinsics `enumValues<T>()` / `enumValueOf<T>(name)` / `enumEntries<T>()`
-	// / `enumEntriesIntrinsic<T>()` are NOT recognized here: kotc emits the FAITHFUL top-level call
-	// `callStatic owner:null method:<the callee's bare name> typeArgs:[T] args:[…]` (the plain Kotlin fact) via the
-	// general call path. bir2cir's EnumIntrinsicLowering re-emits the same BIR vocabulary — a rich enum's synthesized static
+	// / `enumEntriesIntrinsic<T>()` are NOT recognized here: kotc emits the selected top-level declaration
+	// and its type arguments through the general call path. bir2cir classifies that selected stdlib declaration
+	// and re-emits the same BIR vocabulary — a rich enum's synthesized static
 	// `values()`/`valueOf()`, or the semantic `enumValues`/`enumParse` node for a basic/generic-param T — deriving
 	// rich-vs-basic from explicit producer facts (local `enumRich:true`, referenced trusted carrier). "This call is
 	// enumValues" is a Kotlin<->CLR relation, so it lives in bir2cir. (The `.name`/`.ordinal` handling below asks
@@ -2325,7 +2328,7 @@ internal fun BirEmitter.typeArguments(call: IrCall): List<TypeNode>? {
 	// TYPE_ARG entries. Gating on the wrapper declaration therefore silently dropped method instantiation facts.
 	val args = call.typeArguments
 	if (args.isEmpty() || args.any { it == null }) return null
-	return args.filterNotNull().map { enumUseType(it) ?: birType(it) }
+	return args.filterNotNull().map(::applicationType)
 }
 
 /** The `byref(x)` marker intrinsic wrapping an arg -> the inner lvalue `x`; else null. Matched by FULL name

@@ -426,8 +426,10 @@ static partial class BirTypeLowering
                     // DotKt TypeDef by its exact CLR metadata identity. This matters for nested types under generic owners:
                     // `Outer.Nested` physically lives at `Outer`1+Nested` even when Nested itself declares no arguments.
                     var origin = f.KotlinAssembly;
+                    string SelectedName() => context.References is { } refs
+                        ? ReferenceMetadataReader.ExactPhysicalMetadataName(refs.ResolveSelectedType(f)) : f.Name;
                     if (!force && context.RefBuild)
-                        return new TypeNode.Fqn(origin != null ? f.Name : PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),
+                        return new TypeNode.Fqn(origin != null ? SelectedName() : PhysicalName(f.Name, context.PhysicalNames, context.LocalNames),
                             f.Args?.Select(a => LowerType(a, context, force: false, typeArg: true)).ToArray()) {
                             Assembly = origin,
                         };
@@ -453,7 +455,7 @@ static partial class BirTypeLowering
                     // A Kotlin declaration can have a different CLR representation.
                     // Its origin is the link scope only when we retain that declaration.
                     return origin != null && alias == null && head is TypeNode.Fqn nominal && nominal.Name == f.Name
-                        ? nominal with { Assembly = DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin) }
+                        ? nominal with { Name = SelectedName(), Assembly = DotKt.Toolchain.ManagedReferenceCatalog.PhysicalAssemblyName(origin) }
                         : head;
                 }
             case TypeNode.Tv:

@@ -1125,7 +1125,7 @@ internal fun BirEmitter.functionReferenceTypeArgs(
 	if (fn.typeParameters.isEmpty()) return emptyList()
 	val args = fn.typeParameters.indices.map { node.typeArguments.getOrNull(it) }
 	if (args.any { it == null }) return null
-	return args.map { birType(it!!) }
+	return args.filterNotNull().map(::applicationType)
 }
 
 /**

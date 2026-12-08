@@ -7,6 +7,8 @@ import kotlin.enums.enumEntries
 enum class RichLocalState(val code: Int) {
     CURRENT(101), LATER(103);
 
+    fun compareTo(number: Int): Int = code + number
+
     companion object {
         fun valueOf(code: Int): Int = code + 1
     }
@@ -37,6 +39,8 @@ class PrivateRichEnumCollisionTests {
         assertEquals(RichLocalState.LATER, localValues()[1])
         assertEquals(RichLocalState.CURRENT, localParse("CURRENT"))
         assertEquals(103, RichLocalState.LATER.code)
+        assertEquals(110, RichLocalState.LATER.compareTo(7))
+        check(RichLocalState.LATER.compareTo(RichLocalState.CURRENT) > 0)
         assertEquals(listOf(RichLocalState.CURRENT, RichLocalState.LATER), RichLocalState.entries.toList())
         assertEquals(listOf(BasicLocalState.YES, BasicLocalState.NO), enumValues<BasicLocalState>().toList())
         assertEquals(BasicLocalState.NO, enumValueOf<BasicLocalState>("NO"))

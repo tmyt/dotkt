@@ -5,6 +5,7 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Keep selected enum operations and their defining assembly across Kotlin and CLR references (#2368).
 - Preserve the selected range factory when optimizing Kotlin membership expressions (#2355).
 - Keep selected delegate targets and their physical signatures when another assembly defines a namesake (#2299).
 - Preserve reified delegate targets when a same-assembly inline call is expanded into another file (#2293).

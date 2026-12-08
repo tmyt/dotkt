@@ -39,6 +39,7 @@ static partial class EnumValueLowering
                 if (entryOwner.DeclarationAssembly == null && localExplicitEnums.TryGetValue(entryOwner.Name, out var metadata)) Stamp(value, metadata);
                 else if (refs.KotlinRichEnumEntryField(entryOwner, value.Entry.Value) is { } field)
                     return new BirStaticFieldGet { OwnerType = BirGraphValue.CopyType(entryOwner), Name = field.Name,
+                        Ret = BirGraphValue.CopyType(entryOwner),
                         FieldRef = BirMemberReference.FromPhysical(refs.RichEnumFieldReference(field)) };
                 else if (refs.TryKotlinBasicEnum(entryOwner, out metadata)) Stamp(value, metadata);
                 else if (refs.ResolveNetEnumConstant(entryOwner, value.Entry.Value) is { } physical)

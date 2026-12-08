@@ -1798,11 +1798,23 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     internal Type ResolveSelectedType(TypeNode.Fqn source) =>
-        ResolveRefTypeIn(source.Name, source.DeclarationAssembly) ??
+        ResolveRefTypeIn(SelectedMetadataName(source), source.DeclarationAssembly) ??
         throw new InvalidOperationException($"Selected type '{source.Name}' has no definition in '{source.DeclarationAssembly}'");
 
     internal bool ScopeDenotes(TypeNode.Fqn owner, Type definition) =>
-        _universe.ScopeDenotes(definition, owner.Name, owner.DeclarationAssembly);
+        SelectedMetadataName(owner) is { } name && _universe.ScopeDenotes(definition, name, owner.DeclarationAssembly);
+
+    string SelectedMetadataName(TypeNode.Fqn source)
+    {
+        if (source.KotlinAssembly is not { } scope) return source.Name;
+        var metadata = ScopedOwnerMetadata(scope);
+        // The selected producer, not the global name map, translates Kotlin classifier names.
+        return metadata?.PhysicalTypeBySemanticName.GetValueOrDefault(source.Name)
+            ?? (metadata?.PhysicalTypeShapes.ContainsKey(source.Name) == true
+                ? source.Name
+                : metadata?.ExactPhysicalTypeByDottedName.GetValueOrDefault(
+                    OwnerIdentity(source.Name, source.Args?.Length ?? 0)));
+    }
 
     internal readonly record struct SelectedTypeFacts(Type Definition, bool KotlinAbi, string ClrAlias);
     readonly Dictionary<Type, SelectedTypeFacts> _selectedTypeFacts = new();
