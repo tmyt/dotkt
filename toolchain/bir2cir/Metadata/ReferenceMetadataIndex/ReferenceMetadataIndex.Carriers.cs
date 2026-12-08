@@ -39,6 +39,10 @@ sealed partial class ReferenceMetadataIndex
         && (type.DeclarationAssembly == null ? !IsLocalEmittedType(type.Name) : SameNominalTypeDefinition(selected, type))
             ? selected : null;
 
+    internal bool SelectsStdlibMember(string id, string owner) =>
+        SelectedReferenceMemberOwner(id) is { KotlinAssembly: { } scope } selected && selected.Name == owner
+        && string.Equals(scope, CompileStdlibName, System.StringComparison.OrdinalIgnoreCase);
+
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.
     string CarrierFactScope(TypeNode.Fqn owner)
