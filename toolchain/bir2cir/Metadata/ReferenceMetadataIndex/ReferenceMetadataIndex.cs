@@ -132,6 +132,18 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // allocation for a trusted accessor bridge. No hierarchy/default-body inference is performed here.
     readonly Dictionary<MethodDefOrigin, List<MethodImplBinding>> _methodImplsByBody = new();
     readonly Dictionary<string, MemberBinding> _declarationById = new(StringComparer.Ordinal);
+    readonly Dictionary<string, Dictionary<DeclaringReference, MemberBinding>> _publishedMethodById = new(StringComparer.Ordinal);
+
+    bool TryPublishedMethodDefinition(Type owner, string id, out MemberBinding binding)
+    {
+        binding = null;
+        return owner != null && id != null && _publishedMethodById.TryGetValue(id, out var definitions)
+            && definitions.TryGetValue(DeclaringReference.Of(ClrDeclarationMatching.SafeDef(owner)), out binding);
+    }
+
+    internal bool HasPublishedMethodDefinition(TypeNode.Fqn owner, string id) =>
+        owner?.DeclarationAssembly != null && _publishedMethodById.ContainsKey(id)
+            && TryPublishedMethodDefinition(CallerDefinition(owner), id, out _);
     readonly Dictionary<string, DeclaringReference> _constructorOwnerById = new(StringComparer.Ordinal);
     readonly HashSet<string> _conflictingConstructorOwners = new(StringComparer.Ordinal);
     readonly Dictionary<(string Owner, string SourceName, int MethodArity, bool IsStatic, int ParamCount), int>
@@ -580,7 +592,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         declaration = null;
         declaringOwner = null;
         failure = null;
-        if (id == null || !_declarationById.TryGetValue(id, out var binding))
+        if (id == null || (!_declarationById.TryGetValue(id, out var binding)
+            && !TryPublishedMethodDefinition(callOwner, id, out binding)))
         {
             failure = "has no trusted physical binding";
             return false;
@@ -1085,6 +1098,14 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     var family = DeclarationFamilyOf(m);
                     _declarationFamilyCounts[family] = _declarationFamilyCounts.TryGetValue(family, out var count)
                         ? count + 1 : 1;
+                }
+                if (m.PublishedPhysicalId is { } published && m.DeclaringReference is { } physicalDeclaring)
+                {
+                    if (!_publishedMethodById.TryGetValue(published, out var physicalDefinitions))
+                        _publishedMethodById.Add(published, physicalDefinitions = new());
+                    if (!physicalDefinitions.TryAdd(physicalDeclaring, m)
+                        && !SameDeclarationBinding(physicalDefinitions[physicalDeclaring], m))
+                        throw new InvalidOperationException($"Conflicting published MethodDef identity '{published}' on '{physicalDeclaring.MetadataName}'");
                 }
                 if (!_membersByOwner.TryGetValue(m.Owner, out var list))
                     _membersByOwner[m.Owner] = list = new List<MemberBinding>();
@@ -3390,7 +3411,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 && m.SourcePropertyName == selectedSourceMember && m.AccessorKind == selectedAccessorKind
                 && DescribesSelectedDeclaration(m)).ToList();
         }
-        else if (declarations[0].DeclarationId is string selectedIdentity)
+        else if ((declarations[0].DeclarationId ?? declarations[0].PublishedPhysicalId) is string selectedIdentity)
         {
             // The selected source and its allocated existential MethodDef share an authored edge, even when
             // intrinsic/indexer lowering gave them different names. A known declaration ID is never a name lookup.
@@ -3414,7 +3435,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         erasedOwner = BindingOwner(candidates[0]) ?? candidateOwner;
         erasedMember = candidates[0].Name;
         erasedSignature = candidates[0].SignatureParameters ?? candidates[0].ParamTypeNodes ?? Array.Empty<TypeNode>();
-        selection = (declarations[0].DeclarationId, candidates[0].DeclarationId);
+        selection = (declarations[0].DeclarationId ?? declarations[0].PublishedPhysicalId,
+            candidates[0].DeclarationId ?? candidates[0].PublishedPhysicalId);
         declarationResult = declarations[0].NullableGenericRet
             ?? declarations[0].SuspendReturnType
             ?? declarations[0].KotlinReturnType
@@ -6501,6 +6523,7 @@ sealed record MemberBinding(string Owner, string Name, int ParamCount, string In
     public DeclaringReference DeclaringReference { get; init; }
     public TypeNode[] SignatureParameters { get; init; }
     public string SourceMethodDeclaration { get; init; }
+    public string PublishedPhysicalId { get; init; }
     public int[] ReflectedWitnessIndices { get; init; }
     public string ValueAdapter { get; init; }
     public string ValueSlot { get; init; }

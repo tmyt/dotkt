@@ -653,6 +653,22 @@ sealed partial class ReferenceMetadataIndex
                 || method.Name != "ReadImplementation"
                 || method.ReturnType is not TypeNode.Array { Elem: TypeNode.Mod { Req: false } })
                 throw new InvalidOperationException("Method reference did not use the selected shipped MethodDef, owner and exact signature");
+            var unrelated = Emit("OtherProducer", "CarrierScanSubject", "ReadAlternate", []);
+            using var scoped = Build([typeof(object).Assembly.Location, reference, runtime, unrelated]);
+            TypeNode.Fqn scope = new("CarrierScanSubject");
+            const string physicalId = "selected-callable";
+            bool Selects(string assembly, string name)
+            {
+                var selected = scope with { Assembly = assembly };
+                return scoped.HasPublishedMethodDefinition(selected, physicalId)
+                    && scoped.TryDeclarationIdentityMethod(null, physicalId, 0, true, [],
+                        scoped.ResolveRefTypeIn(scope.Name, assembly), null, out _, out var definition, out _, out _)
+                    && definition.Name == name && definition.Module.Assembly.GetName().Name == assembly;
+            }
+            if (scoped.TryDeclarationIdentity(physicalId, out _, out _, out _, out _)
+                || scoped.HasPublishedMethodDefinition(scope, physicalId)
+                || !Selects("DotKt.Private.Stdlib", "Read") || !Selects("OtherProducer", "ReadAlternate"))
+                throw new InvalidOperationException("Published MethodDef identity entered the source index or lost its exact declaring scope");
             try
             {
                 ClrMemberReferences.FieldRefOf(index, null, owner.GetField("Literal"), owner, null);

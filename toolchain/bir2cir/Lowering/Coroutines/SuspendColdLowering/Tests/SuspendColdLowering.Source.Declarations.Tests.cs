@@ -127,16 +127,24 @@ static partial class SuspendColdLowering
             Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>(),
             Overrides = new[] { new BirOverride { DeclarationId = "selected-base" } },
         };
-        var inheritedOwner = new BirInterfaceDefinition { Name = "InheritedOwner", Methods = new[] { inherited } };
+        var inheritedId = DeclarationIdentityBinding.InheritedProjectionId("InheritedOwner", new[] { "selected-base" });
+        var carrierId = FBoundStarProjectionErasure.ExistentialSlotIdentity(inheritedId, "InheritedOwner");
+        var carrier = (BirFunctionDeclaration)inherited.DeepClone();
+        carrier.Name = "projectedVisit";
+        carrier.FakeOverride = false;
+        carrier.Overrides = default;
+        carrier.ExistentialCallable = ExistentialCallableRole.Slot;
+        RoundtripMetadata.PublishPhysicalMethodDefinition(carrier, carrierId);
+        RoundtripMetadata.AddSourceMethodIdentity(carrier, "visit", inheritedId);
+        var inheritedOwner = new BirInterfaceDefinition { Name = "InheritedOwner", Methods = new[] { inherited, carrier } };
         var inheritedFile = new BirFileDeclaration { FileClass = "InheritedFile", Types = new IBirTypeDeclaration[] { inheritedOwner } };
         ApplyNamedSource(new SuspendModuleContext(new[] { inheritedFile }, references, new HashSet<string>(), false,
             new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
             _ => false, null, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall));
         RoundtripMetadata.PrepareMetadata(inheritedFile, runtimeMode: false,
             (_, _, _, _) => throw new InvalidOperationException("An inherited projection acquired a source declaration ID"));
-        var inheritedId = DeclarationIdentityBinding.InheritedProjectionId("InheritedOwner", new[] { "selected-base" });
         Require(inheritedOwner.Methods.OrEmpty().Select(method => method.RoundtripDeclarationIdentity.Value.DeclarationId.Value)
-            .SequenceEqual(new[] { inheritedId + "|cold", inheritedId }),
+            .SequenceEqual(new[] { inheritedId + "|cold", inheritedId, carrierId + "|cold", carrierId }),
             "the selected inherited entries must have binary IDs without creating source declarations");
         RoundtripMetadata.FinalizeDeclarationRecords(inheritedFile, runtimeMode: false);
         Console.WriteLine("[typed suspend declarations] self-test OK (actual registry, cold/Task source identities, MethodImpls, order, explicit births and body moves)");
