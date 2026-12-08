@@ -20,7 +20,7 @@ static partial class FBoundStarProjectionErasure
         foreach (var row in rows)
         {
             var source = row.Declaration;
-            var slot = (BirFunctionDeclaration)row.EmittedSlot.DeepClone();
+            var slot = RuntimeMethodDefinitions.CloneForNewDefinitions(row.EmittedSlot);
             var id = source.DeclarationId.Value;
             slot.DeclarationId = ConstructionSlotId(id);
             methods.Add(slot);
@@ -28,6 +28,7 @@ static partial class FBoundStarProjectionErasure
             var bridge = row.InterfaceForwarder;
             var selected = (BirMethodImpl)bridge.ClrInterfaceImpls.Value.Single().DeepClone();
             selected.Owner = open;
+            selected.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot);
             context.Declarations.ConstructedDispatch.Add(id, (name, selected.Member.Value, source.Params.OrEmpty().Select(p => p.Type.Value).ToArray()));
             bridge.ClrInterfaceImpls = bridge.ClrInterfaceImpls.Value.Append(selected).ToArray();
             DeclarationSignatureIdentity.RecordSelectedImplementationSlot(bridge, slot);
