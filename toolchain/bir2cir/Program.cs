@@ -1177,7 +1177,7 @@ sealed class Pipeline
         foreach (var source in captured)
         {
             if (appBuild) StarProjectionCountLowering.Apply(source);
-            ReadOnlyCollectionViewInterfaces.Apply(source);
+            ReadOnlyCollectionViewInterfaces.Apply(source, refs);
         }
         if (referenceBuild)
             physicalPreparation.EmittedLocalTypes.Add(KotlinMapStorageSynthesis.EmitReferenceSurface(

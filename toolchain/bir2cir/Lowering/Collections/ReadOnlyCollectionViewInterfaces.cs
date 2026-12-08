@@ -29,8 +29,22 @@ using DotKt.Cir;
 // BCL-only slots from that same constructed interface closure before this pass runs.
 static partial class ReadOnlyCollectionViewInterfaces
 {
-    internal static void Apply(BirFileDeclaration root)
+    internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex references)
     {
+        TypeNode.Fqn ReadOnlyFace(TypeNode.Fqn face)
+        {
+            if (face.DeclarationAssembly == null) return CollectionViewFaces.ReadOnlySibling(face);
+            var open = ReferenceMetadataIndex.BareOwnerFqn(face.Name);
+            var sibling = CollectionViewFaces.ReadOnlySibling(new TypeNode.Fqn(open, face.Args));
+            if (sibling == null || references.CoreCollectionType(open + "`1") is not { } mutable
+                || references.CallerDefinition(face) != mutable) return null;
+            var selected = references.CoreCollectionType(sibling.Name + "`1")
+                ?? throw new InvalidOperationException($"The selected CLR collection '{face.Name}' has no read-only counterpart in the reference set");
+            return ReferenceMetadataIndex.ClrDefinitionType(selected) with {
+                Args = sibling.Args, Assembly = references.LinkAssemblyName(selected.Assembly.GetName().Name),
+            };
+        }
+
         foreach (var type in root.Types.OrEmpty())
         {
             if (!type.Interfaces.HasValue) continue;
@@ -38,9 +52,14 @@ static partial class ReadOnlyCollectionViewInterfaces
             var stated = interfaces.OfType<TypeNode.Fqn>().ToList();
             // Keep actual original edges first, followed by the first occurrence
             // of each owed sibling in original declaration order, including interfaces.
-            foreach (var sibling in stated.Select(CollectionViewFaces.ReadOnlySibling).OfType<TypeNode.Fqn>().ToArray())
+            foreach (var sibling in stated.Select(ReadOnlyFace).OfType<TypeNode.Fqn>().ToArray())
             {
                 if (stated.Contains(sibling)) continue;
+                if (sibling.DeclarationAssembly != null)
+                {
+                    var key = ClrMemberResolution.MethodImplComparisonType(sibling, references);
+                    if (stated.Any(face => ClrMemberResolution.MethodImplComparisonType(face, references) == key)) continue;
+                }
                 stated.Add(sibling);
                 interfaces.Add(sibling);
             }

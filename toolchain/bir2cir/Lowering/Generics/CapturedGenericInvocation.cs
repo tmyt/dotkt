@@ -42,9 +42,14 @@ static partial class CapturedGenericInvocation
             if (name.HasValue) locals[name.Value] = parameters.OrDefault();
         }
         IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null;
-        (string Name, string Scope) OwnerIdentity(TypeNode.Fqn type) => type.DeclarationAssembly != null
-            ? (type.Name, type.DeclarationAssembly)
-            : (locals.ContainsKey(type.Name) ? type.Name : refs?.RecordedPhysicalTypeName(type.Name) ?? type.Name, null);
+        // A source signature and a reconstructed source edge may carry
+        // different spellings of the same selected producer declaration.
+        // Canonicalize within that producer, without consulting namesakes.
+        (string Name, string Scope, bool Physical) OwnerIdentity(TypeNode.Fqn type) =>
+            type.KotlinAssembly is { } kotlin
+                ? (refs?.SelectedKotlinType(type).MetadataName ?? type.Name, kotlin, false)
+                : type.Assembly is { } clr ? (type.Name, clr, true)
+                : (locals.ContainsKey(type.Name) ? type.Name : refs?.RecordedPhysicalTypeName(type.Name) ?? type.Name, null, false);
         BirFileDeclaration currentFile = null;
         Dictionary<string, BirFunctionDeclaration> lexical = null;
         return roots.Select(root => {
@@ -108,7 +113,7 @@ static partial class CapturedGenericInvocation
         // A generic producer returning List<T> applies its invocation's T. It
         // does not discover T from the resulting list. Keep an existential
         // return (List<*>) and a call which itself recovered T as real evidence.
-        int[] AppliedPositions(IBirExpression operand, (string Name, string Scope) formalOwner, int[] positions)
+        int[] AppliedPositions(IBirExpression operand, (string Name, string Scope, bool Physical) formalOwner, int[] positions)
         {
             if (operand is BirThrowExpression) return positions; // no value reaches the call
             if (operand is BirValueBlock block)
@@ -182,14 +187,17 @@ static partial class CapturedGenericInvocation
                 t.I < typeArgs.Length && typeArgs[t.I] is not (TypeNode.Star or TypeNode.Projection) && !Recovered(t.I)).ToArray();
         }
 
-        TypeNode[] View(TypeNode.Fqn type, (string Name, string Scope) owner)
+        TypeNode[] View(TypeNode.Fqn type, (string Name, string Scope, bool Physical) owner)
         {
             if (OwnerIdentity(type) == owner) return type.Args;
             hierarchy ??= SupertypeGraph.CollectSource(roots);
             var seed = new SupertypeGraph.Def { Interfaces = new[] { type } };
             var views = SupertypeGraph.Reachable(seed, hierarchy, refs, sourceFrames: true)
                 .Where(edge => OwnerIdentity(edge.spec) == owner)
-                .Select(edge => new TypeNode.Fqn(owner.Name, edge.spec.Args) { Assembly = owner.Scope })
+                .Select(edge => new TypeNode.Fqn(owner.Name, edge.spec.Args) {
+                    Assembly = owner.Physical ? owner.Scope : null,
+                    KotlinAssembly = owner.Physical ? null : owner.Scope,
+                })
                 .DistinctBy(SupertypeGraph.TypeKey).Take(2).ToArray();
             return views.Length == 1 ? views[0].Args : null;
         }

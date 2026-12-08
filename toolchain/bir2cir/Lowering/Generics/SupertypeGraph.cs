@@ -103,12 +103,12 @@ static class SupertypeGraph
     // set keyed on the constructed spec, so cyclic or repeated metadata terminates.
     public static IEnumerable<(TypeNode.Fqn spec, bool isInterface)> Reachable(Def cls,
         IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames = false,
-        bool physicalSourceApplications = false)
+        bool physicalSourceApplications = false, bool linkedDefinitions = false)
     {
         var queue = new Queue<(TypeNode.Fqn, bool, bool)>();
         foreach (var i in cls.Interfaces) queue.Enqueue((i, true, physicalSourceApplications));
         if (cls.Base != null) queue.Enqueue((cls.Base, false, physicalSourceApplications));
-        foreach (var edge in Walk(queue, defs, refs, sourceFrames)) yield return edge;
+        foreach (var edge in Walk(queue, defs, refs, sourceFrames, linkedDefinitions)) yield return edge;
     }
 
     internal static TypeNode.Fqn[] SelectedOverrideOwners(Def owner, IReadOnlyDictionary<string, Def> hierarchy, ReferenceMetadataIndex refs,
@@ -142,7 +142,7 @@ static class SupertypeGraph
     }
 
     static IEnumerable<(TypeNode.Fqn spec, bool isInterface)> Walk(Queue<(TypeNode.Fqn, bool, bool)> queue,
-        IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames)
+        IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames, bool linkedDefinitions = false)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (queue.Count > 0)
@@ -177,7 +177,7 @@ static class SupertypeGraph
                 continue;
             }
             var refArgs = spec.Args ?? Array.Empty<TypeNode>();
-            foreach (var (parent, parentIsInterface) in refs.ReferencedSupertypes(spec))
+            foreach (var (parent, parentIsInterface) in refs.ReferencedSupertypes(spec, linkedDefinitions))
                 if (SubstOwnerTvs(parent, refArgs) is TypeNode.Fqn constructed)
                     queue.Enqueue((constructed, parentIsInterface, physicalApplication));
         }
@@ -199,12 +199,12 @@ static class SupertypeGraph
     // inherit `I<string>` through its base while directly re-listing only `I<int>`; matching names there would grant
     // the new declaration a MethodImpl for the wrong constructed slot.
     public static bool Reaches(TypeNode.Fqn from, TypeNode.Fqn owner,
-        IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs) =>
-        ReachesCore(from, owner, defs, refs, exactConstruction: true);
+        IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool linkedDefinitions = false) =>
+        ReachesCore(from, owner, defs, refs, exactConstruction: true, linkedDefinitions: linkedDefinitions);
 
     static bool ReachesCore(TypeNode.Fqn from, TypeNode.Fqn owner,
         IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool exactConstruction,
-        bool includeInterfaces = true)
+        bool includeInterfaces = true, bool linkedDefinitions = false)
     {
         var queue = new Queue<TypeNode.Fqn>();
         queue.Enqueue(from);
@@ -230,7 +230,7 @@ static class SupertypeGraph
             }
             if (refs == null) continue;
             var refArgs = spec.Args ?? Array.Empty<TypeNode>();
-            foreach (var (parent, isInterface) in refs.ReferencedSupertypes(spec))
+            foreach (var (parent, isInterface) in refs.ReferencedSupertypes(spec, linkedDefinitions))
                 if ((includeInterfaces || !isInterface) && SubstOwnerTvs(parent, refArgs) is TypeNode.Fqn constructed)
                     queue.Enqueue(constructed);
         }
