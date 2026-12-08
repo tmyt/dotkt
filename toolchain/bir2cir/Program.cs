@@ -107,6 +107,7 @@ static class Bir2Cir
                 TypedPhysicalDelegateAdapter.SelfTest();
                 ClrMemberResolution.SelfTestTypedDelegateSlots();
                 ClrMemberResolution.SelfTestTypedInterfaceSlots();
+                ProjectedCallableEntries.SelectedSlotRetirementSelfTest();
                 ClrMemberResolution.SelfTestTypedBaseConstructors();
                 ClrMemberResolution.TypedExactCallSelfTest();
                 ClrMemberResolution.DeclarationBindingsSelfTest();

@@ -40,12 +40,33 @@ sealed partial class ProjectedCallableEntries
     // Earlier slot synthesis may already have supplied a forwarder for the
     // selected declaration. Replace only that assignment; a bridge
     // shared with another interface or base slot still has work to do.
-    void RetireSlotForwarder(IBirTypeDeclaration owner, TypeNode.Fqn application, ReferencedDeclarationSlot slot, string id)
+    bool MatchesProjectedSlot(BirMethodImpl row, TypeNode.Fqn application, ReferencedDeclarationSlot slot,
+        string id, bool projected, Func<TypeNode, TypeNode> key)
     {
-        TypeNode Close(TypeNode t) => SupertypeGraph.SubstOwnerTvs(t, application.Args ?? []);
-        bool Matches(BirMethodImpl directive) => directive.Owner.OrDefault() == application &&
-            directive.Member.OrDefault() == slot.Name && directive.Arity.OrDefault() == slot.Arity &&
-            directive.Params.OrEmpty().SequenceEqual(slot.Parameters.Select(Close)) && directive.Ret.OrDefault() == Close(slot.Return);
+        if (row.Owner.OrDefault() is not TypeNode.Fqn owner || key(owner) != key(application)) return false;
+        var target = projected ? localSlots.GetValueOrDefault(id).Method : originalSlots.GetValueOrDefault(id).Method;
+        if (target != null)
+        {
+            // Different declarations on one constructed owner can have the
+            // same closed signature. An earlier MethodDef selection wins over
+            // the source ID that named it before physical binding.
+            if (row.LocalMethodDefinition is { } definition)
+                return ReferenceEquals(definition, target.LocalMethodDefinition);
+            return row.LocalOverrideTarget is { } source &&
+                (source == (projected ? EntryId(id) : id) || source == target.DeclarationId.OrDefault());
+        }
+        if (row.LocalMethodDefinition != null || row.LocalOverrideTarget != null) return false;
+        // Preserve the separate referenced descriptor path. A reference can
+        // never replace a current-module declaration with the same shape.
+        TypeNode Close(TypeNode t) => key(SupertypeGraph.SubstOwnerTvs(t, application.Args ?? []));
+        return row.Member.OrDefault() == slot.Name && row.Arity.OrDefault() == slot.Arity &&
+            row.Params.OrEmpty().Select(key).SequenceEqual(slot.Parameters.Select(Close)) && key(row.Ret.Value) == Close(slot.Return);
+    }
+
+    void RetireSlotForwarder(IBirTypeDeclaration owner, TypeNode.Fqn application, ReferencedDeclarationSlot slot,
+        string id, bool projected = false)
+    {
+        bool Matches(BirMethodImpl row) => MatchesProjectedSlot(row, application, slot, id, projected, static type => type);
         var dim = slot.IsInterface && owner.Kind.OrDefault() == "interface";
         foreach (var bridge in owner.Methods.OrEmpty().Where(m => m.Generated.OrDefault() &&
             (m.OverrideAdapterGroup != null || dim && m.ClrInterfaceSlotBridge.OrDefault())))
@@ -53,10 +74,7 @@ sealed partial class ProjectedCallableEntries
             var old = slot.IsInterface ? bridge.ClrInterfaceImpls.OrEmpty() : bridge.ClrBaseImpls.OrEmpty();
             if (bridge.OverrideAdapterGroup != null)
             {
-                foreach (var d in old.Where(d => d.Owner.OrDefault() == application))
-                    // Local overloads can acquire modifiers after adapter synthesis.
-                    if (d.LocalOverrideTarget is { } target ? target == id : Matches(d))
-                        replacedAdapterSlots.Add(d);
+                foreach (var row in old.Where(Matches)) replacedAdapterSlots.Add(row);
                 continue;
             }
             var active = old.Where(d => !Matches(d)).ToArray();
@@ -110,7 +128,7 @@ sealed partial class ProjectedCallableEntries
             throw new InvalidOperationException($"Selected override source arities disagree: {slot.Owner}.{slot.Name} ({selected.SourceArity}), {owner.Name.Value}.{target.Name.Value} ({destination.SourceArity})");
         var weakRows = contract?.CloneParameters() ?? rows.Select(p => CapturedGenericInvocation.CloneParameter(p, Close)).ToArray();
         if (projectedSlot != null) slot = projectedSlot;
-        RetireSlotForwarder(owner, selectedOwner, slot, projectedSlot == null ? id : EntryId(id));
+        RetireSlotForwarder(owner, selectedOwner, slot, id, projected: projectedSlot != null);
         int Position(int index, bool material = false)
         {
             var role = destination.PhysicalSlot(index);

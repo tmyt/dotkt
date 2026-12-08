@@ -67,7 +67,10 @@ public static class AttributeJson
                 case "attrAssembly": assembly = reader.GetString(); break;
                 case "memberRef": member = JsonSerializer.Deserialize<MemberRefNode>(ref reader, Options); break;
                 case "namedArgs": named = JsonSerializer.Deserialize<NamedAttributeArgument[]>(ref reader, Options); break;
-                case "localCtorIndex": localCtorIndex = reader.GetInt32(); break;
+                case "localCtorIndex":
+                    if (localCtorIndex.HasValue) throw new JsonException();
+                    localCtorIndex = reader.GetInt32();
+                    break;
                 default: throw new JsonException();
             }
         }

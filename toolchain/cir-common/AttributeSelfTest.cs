@@ -45,6 +45,13 @@ public static class AttributeSelfTest
             throw new Exception("Physical attribute MessagePack changed scalar bits, text, types, arrays or opaque bytes");
         if (binaryAttrs[1].LocalCtorIndex != 1 || binaryAttrs[1].MemberRef != null)
             throw new Exception("Physical attribute MessagePack lost the selected local constructor");
+        var localJson = JsonSerializer.Serialize(local, AttributeJson.Options);
+        try
+        {
+            _ = JsonSerializer.Deserialize<AttributeApplication>(localJson[..^1] + ",\"localCtorIndex\":0}", AttributeJson.Options);
+            throw new Exception("Duplicate constructor selection was accepted");
+        }
+        catch (JsonException) { }
         using var document = JsonDocument.Parse(first, BirJson.DocOptions);
         var parsed = document.RootElement.Deserialize<AttributeApplication>(AttributeJson.Options)!;
         var second = JsonSerializer.Serialize(parsed, AttributeJson.Options);
@@ -78,7 +85,7 @@ public static class AttributeSelfTest
         }
         var root = (JsonObject)JsonNode.Parse(first)!;
         Remember("AttributeApplication", root);
-        Remember("AttributeApplication", (JsonObject)JsonNode.Parse(JsonSerializer.Serialize(local, AttributeJson.Options))!);
+        Remember("AttributeApplication", (JsonObject)JsonNode.Parse(localJson)!);
         Remember("NamedAttributeArgument", (JsonObject)root["namedArgs"]![0]!);
         Walk(root);
         foreach (var (tag, fields) in AttributeWireContract.Properties)
