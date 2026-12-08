@@ -50,6 +50,24 @@ static partial class LocalRuntimeStaticCalls
         if (deferred.MemberRef.OrDefault()?.Assembly.OrDefault() != "DotKt.Stdlib" || deferred.LocalMethodDefinition != null)
             throw new InvalidOperationException("An application file class took ownership of a compiler runtime declaration");
 
+        var outcome = new TypeNode.Fqn("Runtime.Outcome");
+        var runtimeRelative = outcome with { ProducerRelative = true };
+        var supplied = outcome with { Assembly = "Other" };
+        var ownArray = new TypeNode.Array(outcome);
+        var consume = new BirFunctionDeclaration { Name = "consume", Static = true, Ret = outcome,
+            Params = new[] { new BirParameter { Name = "own", Type = ownArray }, new BirParameter { Name = "other", Type = supplied } } };
+        var shape = new TypeNode[] { new TypeNode.Array(runtimeRelative), supplied };
+        var localScoped = Call("Runtime", "consume", runtimeRelative, shape, false);
+        var externalScoped = Call("Runtime", "consume", runtimeRelative, shape, true);
+        host.Methods = new[] { consume, caller };
+        caller.Body = new[] { new BirExpressionStatement { Expr = localScoped } };
+        RuntimeMethodDefinitions.BindLocalSlots([host]);
+        if (!ReferenceEquals(consume.LocalMethodDefinition, localScoped.LocalMethodDefinition) ||
+            externalScoped.MemberRef.Value.ReturnType.Value != (outcome with { Assembly = "DotKt.Stdlib" }) ||
+            externalScoped.MemberRef.Value.ParameterTypes.Value[0] != new TypeNode.Array(outcome with { Assembly = "DotKt.Stdlib" }) ||
+            externalScoped.MemberRef.Value.ParameterTypes.Value[1] != supplied)
+            throw new InvalidOperationException("A runtime-owned signature leaf did not bind relative to its declaration");
+
         caller.Body = new[] { new BirExpressionStatement {
             Expr = Call("Runtime", "convert", count, [value], false, new BirLocal { Name = "arg" }),
         } };

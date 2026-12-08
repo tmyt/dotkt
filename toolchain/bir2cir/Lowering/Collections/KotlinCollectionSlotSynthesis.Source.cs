@@ -262,9 +262,8 @@ static partial class KotlinCollectionSlotSynthesis
     static IBirExpression SourceNullFits(TypeNode declared) => declared switch {
         TypeNode.Nullable or TypeNode.Oblivious => SourceBool(true),
         TypeNode.Projection projection => SourceNullFits(projection.Of),
-        TypeNode.Tv => new BirCallStatic { Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"),
-            Method = "starProjectionTypeAcceptsNull", Sig = new TypeNode[] { new TypeNode.Fqn("System.Type") },
-            Ret = new TypeNode.Fqn("kotlin.Boolean"), Args = new IBirExpression[] { new BirClassReference { Type = BirGraphValue.CopyType(declared) } } },
+        TypeNode.Tv => ForeignStarProjectionBinding.SourceCall("starProjectionTypeAcceptsNull", [new TypeNode.Fqn("System.Type")],
+            new TypeNode.Fqn("kotlin.Boolean"), new BirClassReference { Type = BirGraphValue.CopyType(declared) }),
         _ => SourceBool(false),
     };
 

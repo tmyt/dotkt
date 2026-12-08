@@ -33,9 +33,16 @@ static partial class LocalRuntimeStaticCalls
     {
         var slot = RequireUnbound(call);
         call.MemberRef = new BirMemberReference { Assembly = "DotKt.Stdlib", Kind = "method", DeclaringType = slot.Owner,
-            Name = slot.Name, GenericArity = 0, CallingConvention = "static", ParameterTypes = slot.Parameters, ReturnType = slot.Return };
+            Name = slot.Name, GenericArity = 0, CallingConvention = "static",
+            ParameterTypes = slot.Parameters.Select(type => BindSignatureScope(type, "DotKt.Stdlib")).ToArray(),
+            ReturnType = BindSignatureScope(slot.Return, "DotKt.Stdlib") };
         call.RuntimeStaticSlot = null;
     }
+
+    static TypeNode BindSignatureScope(TypeNode type, string assembly) =>
+        SourceDeclarationSignature.RewriteType(type, classifier => classifier.ProducerRelative == true
+            ? classifier with { ProducerRelative = null, Assembly = assembly }
+            : classifier);
 
     static LocalRuntimeStaticSlot RequireUnbound(BirCallStatic call)
     {
@@ -74,8 +81,9 @@ static partial class LocalRuntimeStaticCalls
             if (references?.OwnsStdlibRuntimeDeclaration(slot.Owner.Name) == false)
                 throw new InvalidOperationException($"bir2cir: local runtime method '{slot.Owner.Name}.{slot.Name}' is not owned by this build");
 
-            var binding = references?.EmitsReferenceStdlib == true && slot.ReferenceSignature is { } reference
+            var signature = references?.EmitsReferenceStdlib == true && slot.ReferenceSignature is { } reference
                 ? reference : new TypeNode.Fn(false, slot.Return, slot.Parameters);
+            var binding = (TypeNode.Fn)BindSignatureScope(signature, null);
             var key = (slot.Owner.Name, slot.Name, binding);
             if (!targets.TryGetValue(key, out var definition))
             {

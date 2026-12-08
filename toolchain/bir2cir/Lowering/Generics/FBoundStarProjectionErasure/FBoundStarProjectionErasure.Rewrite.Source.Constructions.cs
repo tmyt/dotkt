@@ -199,19 +199,14 @@ static partial class FBoundStarProjectionErasure
         var systemType = new TypeNode.Fqn("System.Type");
         var constructorType = new TypeNode.Fqn("System.Reflection.ConstructorInfo");
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
-        var invocation = new BirCallStatic {
-            Owner = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt"), Method = "starProjectionConstruct",
-            Sig = new TypeNode[] { constructorType, new TypeNode.Array(systemType), new TypeNode.Array(any) },
-            Ret = any,
-            Args = new IBirExpression[] {
+        var invocation = ForeignStarProjectionBinding.SourceCall("starProjectionConstruct",
+            [constructorType, new TypeNode.Array(systemType), new TypeNode.Array(any)], any,
                 definition,
                 new BirNewArray { Elem = systemType, Elems = owner.Args.Select((argument, index) => (IBirExpression)new BirClassReference {
                     Type = ProjectedConstructionFallback(SharedProjectedClassWitness(owner, index, state)
                         ?? argument, state.References, locals),
                 }).ToArray() },
-                new BirNewArray { Elem = any, Elems = construction.Args.Value.ToArray() },
-            },
-        };
+                new BirNewArray { Elem = any, Elems = construction.Args.Value.ToArray() });
         ForeignStarProjectionBinding.RequireRuntimeFallback();
         return IsObjectish(result) ? invocation : new BirCast {
             Type = BirGraphValue.CopyType(result), E = OptionalField<IBirExpression>.Of(invocation),
