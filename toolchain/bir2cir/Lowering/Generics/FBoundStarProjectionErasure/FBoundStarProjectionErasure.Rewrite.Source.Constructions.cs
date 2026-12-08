@@ -31,7 +31,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode result;
         TypeNode[] typeArguments;
         SourceReferenceContract reference = null;
-        TypeNode.Fqn referenceOwner = null;
+        TypeNode.Fqn referenceApplication = null;
         if (local)
         {
             var declaredOuter = innerDefinition.SemanticOwner.OrDefault();
@@ -58,22 +58,24 @@ static partial class FBoundStarProjectionErasure
             typeArguments = InnerFactoryCallTypeArgumentsSource(factory, innerType.Args ?? Array.Empty<TypeNode>());
             reference = factory.ReferenceContract;
             if (reference != null)
-                referenceOwner = (TypeNode.Fqn)SubstituteDeclarationTypeArguments(reference.Owner,
-                    innerType.Args.Take(inner.OuterCount).ToArray(), Array.Empty<TypeNode>());
+                referenceApplication = new TypeNode.Fqn(outer.Name, innerType.Args.Take(inner.OuterCount).ToArray());
         }
         else
         {
-            if (!state.References.TryExistentialInnerConstructorFactory(referencedOuter, innerType,
+            if (!state.References.TryExistentialInnerConstructorFactory(selectedOuter, innerType,
                 construction.ConstructorDeclarationId.OrDefault(), out physicalOwner, out physicalMethod, out parameters,
-                out result, out typeArguments, out referenceOwner, out var invoke))
+                out result, out typeArguments, out var referenceOwner, out var invoke, out var capturedArity))
                 throw new InvalidOperationException($"bir2cir: referenced inner construction '{innerType.Name}' through star-projected outer "
                     + $"'{referencedOuter}<*>' has no exact existential constructor factory");
             if (referenceOwner != null)
+            {
                 reference = new SourceReferenceContract(referenceOwner, new BirFunctionDeclaration {
                     Name = physicalMethod, Params = parameters.Select((type, index) => new BirParameter {
                         Name = "p" + index, Type = BirGraphValue.CopyType(type),
                     }).ToArray(), Ret = BirGraphValue.CopyType(result),
                 }, invoke);
+                referenceApplication = selectedOuter with { Args = innerType.Args.Take(capturedArity).ToArray() };
+            }
         }
         var replacement = new BirCallInstance {
             OwnerType = new TypeNode.Fqn(physicalOwner), Virtual = true,
@@ -87,8 +89,8 @@ static partial class FBoundStarProjectionErasure
             replacement._innerFactoryArguments = true;
         }
         if (declarationParameters != null) replacement.CalleeParams = declarationParameters;
-        return reference != null ? (BirGraphValue)BindReferenceContractSource(replacement, reference, Array.Empty<TypeNode>(),
-            false, null, null, referenceOwner) : replacement;
+        return reference != null ? (BirGraphValue)BindReferenceContractSource(replacement, reference,
+            state.Projection.ReferencePrimaryArguments(referenceApplication), false, null, null) : replacement;
     }
 
     static bool LocalDeclarationReachesSource(string from, string target, SourceRewriteState state)

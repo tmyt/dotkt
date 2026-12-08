@@ -5,11 +5,10 @@ using DotKt.Cir;
 static partial class FBoundStarProjectionErasure
 {
     internal static IBirExpression BindReferenceContractSource(IBirExpression call, SourceReferenceContract contract,
-        IReadOnlyList<TypeNode> arguments, bool propertyCall, string sourcePropertyName, string accessorKind,
-        TypeNode.Fqn constructedOwner = null)
+        IReadOnlyList<TypeNode> arguments, bool propertyCall, string sourcePropertyName, string accessorKind)
     {
         if (arguments == null) throw new InvalidOperationException("Managed-reference call has no selected owner frame");
-        var owner = constructedOwner ?? (TypeNode.Fqn)SubstituteDeclarationTypeArguments(
+        var owner = (TypeNode.Fqn)SubstituteDeclarationTypeArguments(
             contract.Owner, arguments, Array.Empty<TypeNode>());
         if (call is BirCallInstance instance)
         {

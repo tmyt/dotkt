@@ -34,6 +34,21 @@ class InnerReferenceParameterTests {
         }
         check(innerReferenceForward(outer, byref(first), replacement) === replacement)
         check(first === replacement)
+
+        val projected = ProjectedReferenceOwner<ProjectedReferenceItem<*>, ProjectedReferenceItem<*>>()
+        val projectedOuter = ProjectedReferenceOuter<ProjectedReferenceItem<*>>()
+        checkProjectedReferenceApplication(projected, projectedOuter, ProjectedReferenceItem<Int>(), ProjectedReferenceItem<String>())
+    }
+
+    private fun checkProjectedReferenceApplication(
+        owner: ProjectedReferenceOwner<ProjectedReferenceItem<*>, ProjectedReferenceItem<*>>,
+        outer: ProjectedReferenceOuter<ProjectedReferenceItem<*>>,
+        before: ProjectedReferenceItem<*>, after: ProjectedReferenceItem<*>,
+    ) {
+        var slot: ProjectedReferenceItem<*> = before
+        check(outer.Reader(byref(slot)).value === before)
+        check(owner.replace(byref(slot), byref(slot), after) && slot === after)
+        check(outer.Reader(byref(slot)).value === after)
     }
 
     @TestAttribute

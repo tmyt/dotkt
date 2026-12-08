@@ -1,6 +1,7 @@
 using static ReferenceMetadataReader;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
+using System.Reflection;
 
 sealed partial class ReferenceMetadataIndex
 {
@@ -11,6 +12,7 @@ sealed partial class ReferenceMetadataIndex
         && type.Args?.Any(arg => arg is TypeNode.Projection or TypeNode.Star) != true;
 
     readonly Dictionary<(string Id, bool NativeNames), ProjectedConstructorPlan> constructorPlans = new();
+    readonly Dictionary<System.Type, ProjectedConstructorPlan> ownerConstructorPlans = new();
     internal ProjectedMethodPlan ProjectedMethod(string id)
     {
         if (SelectedReferenceMethod(id) is not { } declaration) return null;
@@ -29,6 +31,37 @@ sealed partial class ReferenceMetadataIndex
         if (SelectedReferenceMethod(id) is not { } declaration) return null;
         var shipped = ShippedMethod(declaration) ?? throw new InvalidOperationException($"No shipped constructor factory '{id}'");
         return constructorPlans[(id, nativeNames)] = ReadConstructorPlan(declaration, shipped, WitnessConstraintKey, nativeNames);
+    }
+
+    internal ProjectedConstructorPlan OwnerConstructorPlan(TypeNode.Fqn owner)
+    {
+        if (!TryReferenceExistentialCarrier(owner, out var carrier) || ResolveRefType(carrier) is not { } definition)
+            return null;
+        if (ownerConstructorPlans.TryGetValue(definition, out var plan)) return plan;
+
+        // These entries belong to the selected carrier TypeDef. All constructor
+        // overloads share one storage frame; no constructor is being selected.
+        foreach (var method in definition.GetMethods(BindingFlags.Static | BindingFlags.Public
+            | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+        {
+            if (!IsProjectedConstructorEntry(method)) continue;
+            var next = ReadConstructorPlan(method, ShippedMethod(method) ?? method, WitnessConstraintKey, nativeNames: false);
+            if (plan != null && !SameFrame(plan, next))
+                throw new InvalidOperationException($"Projected constructor entries for '{owner.Name}' disagree on their owner frame");
+            plan = next;
+        }
+        return ownerConstructorPlans[definition] = plan;
+
+        static bool SameFrame(ProjectedConstructorPlan left, ProjectedConstructorPlan right) =>
+            left.Captured == right.Captured && left.PrimaryArity == right.PrimaryArity
+            && left.PrimaryParameters.Zip(right.PrimaryParameters)
+                .All(p => p.First.StructurallyEquals(p.Second))
+            && left.WitnessParameters.Zip(right.WitnessParameters)
+                .All(p => p.First.StructurallyEquals(p.Second))
+            && left.Facets.Length == right.Facets.Length
+            && left.Facets.Zip(right.Facets).All(p => p.First.Primary == p.Second.Primary
+                && p.First.Bound == p.Second.Bound && p.First.NativeArgument == p.Second.NativeArgument
+                && p.First.Constraints.SequenceEqual(p.Second.Constraints));
     }
 
     // Unlike OwnerTypeParametersInPhysicalFrame, these rows are reflected from
