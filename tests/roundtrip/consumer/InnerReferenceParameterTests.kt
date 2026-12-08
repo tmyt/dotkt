@@ -52,6 +52,9 @@ class InnerReferenceParameterTests {
         val exact = ProjectedReferenceOwner<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
         check(exact.Writer(byref(slot), byref(slot), before).observed === before && slot === before)
         check(owner.Writer(byref(slot), byref(slot), after).observed === after && slot === after)
+        val inherited = InheritedReferenceDerived<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
+        check(inherited.replace(byref(slot), byref(slot), before) && slot === before)
+        check(sameModuleInheritedReference())
     }
 
     @TestAttribute

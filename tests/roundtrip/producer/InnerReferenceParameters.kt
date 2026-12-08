@@ -3,6 +3,7 @@ package roundtrip.clrrefparameters
 import kotlin.clr.ClrRef
 import kotlin.clr.byref
 import System.IO.MemoryStream
+import System.IO.Stream
 
 class InnerReferenceOwner<out Unrelated, T> {
     inner class Writer(first: ClrRef<ReferenceBox<T>>, second: ClrRef<ReferenceBox<T>>,
@@ -92,4 +93,21 @@ class ProjectedReferenceOuter<T : MemoryStream> {
     inner class Reader(slot: ClrRef<T>) {
         val value = slot.value
     }
+}
+
+open class InheritedReferenceBase<A : Stream, Other> where Other : MemoryStream, Other : ProjectedReferenceTag {
+    fun replace(first: ClrRef<A>, second: ClrRef<A>, replacement: A): Boolean {
+        first.value = replacement
+        return second.value === replacement
+    }
+}
+
+class InheritedReferenceDerived<A : MemoryStream, Other> : InheritedReferenceBase<A, Other>()
+    where Other : MemoryStream, Other : ProjectedReferenceTag
+
+fun sameModuleInheritedReference(): Boolean {
+    val receiver = InheritedReferenceDerived<ProjectedReferenceItem<*>, ProjectedReferenceItem<Int>>()
+    var slot: ProjectedReferenceItem<*> = ProjectedReferenceItem<Int>()
+    val next = ProjectedReferenceItem<String>()
+    return receiver.replace(byref(slot), byref(slot), next) && slot === next
 }

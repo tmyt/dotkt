@@ -111,7 +111,7 @@ static partial class FBoundStarProjectionErasure
             {
                 var application = new TypeNode.Fqn(declaring.Name, OwnerArguments(declaring.Name)?.ToArray());
                 return (BirGraphValue)BindReferenceContractSource((IBirExpression)node, row.ReferenceContract,
-                    state.Projection.ReferencePrimaryArguments(application), property, sourceProperty, accessor);
+                    state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor);
             }
             CloseResult(row.Declaration.Ret.OrDefault());
             call.BindOwner(declaring.ErasedName);
@@ -151,7 +151,7 @@ static partial class FBoundStarProjectionErasure
                         DeclarationId = member.DeclarationId == null ? OptionalField<string>.Null : member.DeclarationId };
                     return (BirGraphValue)BindReferenceContractSource((IBirExpression)node,
                         new SourceReferenceContract(referenceOwner, slot, invoke),
-                        state.Projection.ReferencePrimaryArguments(application), property, sourceProperty, accessor);
+                        state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor);
                 }
         if (refs.TryStarProjectionMember(owner, sourceMember, accessor, arity, authored, count, call.Identity,
             out var erasedOwner, out var erasedMethod, out var erasedSignature, out var declarationReturn, out var physicalReturn, out var selection))
