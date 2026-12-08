@@ -13,6 +13,36 @@ static partial class FBoundStarProjectionErasure
         return new(surface, CarrierProjectionContext.ForSource(surface.Demand, references), references);
     }
 
+    internal static void ScopedSynthesisBoundsSelfTest(ReferenceMetadataIndex refs, TypeNode.Fqn classNamesake)
+    {
+        var actualRoot = ReferenceMetadataIndex.ClrDefinitionType(typeof(object));
+        var constraintRows = new[] { actualRoot, classNamesake }.Select((bound, i) =>
+            new BirTypeParameter { Name = "Bound" + i, Constraints = new TypeNode[] { bound } }).ToArray();
+        var captured = new TypeNode.Tv("type", 0);
+        var method = new BirFunctionDeclaration { Name = "accept", DeclarationId = "scoped-accept",
+            Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(), TypeParams = constraintRows };
+        var outer = new BirClassDefinition { Name = "OuterBounds", Kind = "class",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { method } };
+        var ctor = new BirConstructor { DeclarationId = "scoped-inner", Params = new[] {
+            new BirParameter { Name = "outer", Outer = true, Type = new TypeNode.Fqn("OuterBounds", [captured]) },
+            new BirParameter { Name = "value", Type = new TypeNode.Tv("type", 2) },
+        }, Body = Array.Empty<IBirStatement>() };
+        var inner = new BirClassDefinition { Name = "OuterBounds.Inner", Kind = "class", SemanticOwner = "OuterBounds",
+            Mods = new BirModifiers { Inner = true }, OuterTypeParamCount = 1, Ctors = new[] { ctor },
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }
+                .Concat(constraintRows.Select(row => (BirTypeParameter)row.DeepClone())).ToArray() };
+        var context = SourceSynthesisTestContext(new BirFileDeclaration { FileClass = "BoundsTest",
+            Types = new IBirTypeDeclaration[] { outer, inner } }, refs);
+        var slot = InterfaceSlotSource(method, null, outer.Name.Value, context);
+        var factory = InnerConstructorFactorySource(context.Owners[outer.Name.Value], context.Owners[inner.Name.Value],
+            ctor, 0, context);
+        bool RetainsConstraint(BirFunctionDeclaration declaration) =>
+            declaration.TypeParams.Value[0].Constraints.OrEmpty().Length == 0
+            && declaration.TypeParams.Value[1].Constraints.OrEmpty().SequenceEqual(new TypeNode[] { classNamesake });
+        if (!RetainsConstraint(slot) || !RetainsConstraint(factory.Slot) || !RetainsConstraint(factory.Bridge))
+            throw new InvalidOperationException($"Synthesis altered selected class constraints (method={RetainsConstraint(slot)}, factory={RetainsConstraint(factory.Slot)})");
+    }
+
     internal static void SynthesisSourceSelfTest()
     {
         static void Require(bool value, string message)

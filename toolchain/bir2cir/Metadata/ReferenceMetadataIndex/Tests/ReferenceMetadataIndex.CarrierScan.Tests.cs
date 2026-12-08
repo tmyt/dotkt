@@ -300,9 +300,10 @@ sealed partial class ReferenceMetadataIndex
                 new[] { kotlinFile, classPath, stackPath }, new[] { stackPath, classPath, kotlinFile } })
             {
                 using var metadata = Build([typeof(object).Assembly.Location, .. paths, objectPath]);
+                var objectNamesake = new TypeNode.Fqn("System.Object") { Assembly = objectScope };
                 FBoundStarProjectionErasure.ScopedPhysicalProjectionSelfTest(metadata, @class,
-                    unscoped with { Assembly = stackScope }, paths.Contains(kotlinFile) ? kotlin : null,
-                    new TypeNode.Fqn("System.Object") { Assembly = objectScope });
+                    unscoped with { Assembly = stackScope }, paths.Contains(kotlinFile) ? kotlin : null, objectNamesake);
+                FBoundStarProjectionErasure.ScopedSynthesisBoundsSelfTest(metadata, objectNamesake);
                 ProjectedCallableEntries.ScopedReferenceBoundsSelfTest(metadata, objectScope);
             }
             foreach (var order in new[] { new[] { kotlinFile, constrainedFile }, new[] { constrainedFile, kotlinFile } })
