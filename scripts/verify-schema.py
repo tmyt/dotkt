@@ -452,7 +452,8 @@ class V:
             self.err(f, where, "richEnum must contain exactly entries/name/ordinal/values/valueOf")
         for key in ("name", "ordinal", "values", "valueOf"):
             if not isinstance(carrier.get(key), str) or not carrier[key]:
-                self.err(f, where + "/" + key, f"richEnum.{key} must be a non-empty physical member name")
+                role = "declaration ID" if key in ("values", "valueOf") else "physical field name"
+                self.err(f, where + "/" + key, f"richEnum.{key} must be a non-empty {role}")
         entries = carrier.get("entries")
         if not isinstance(entries, list):
             self.err(f, where + "/entries", "richEnum.entries must be an array")

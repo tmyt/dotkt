@@ -4,7 +4,8 @@ using DotKt.Cir;
 
 static partial class EnumIntrinsicLowering
 {
-    internal static void Apply(BirFileDeclaration file, ISet<string> richEnums, Func<string, SourceModuleIndex.Declaration?> select,
+    internal static void Apply(BirFileDeclaration file, IReadOnlyDictionary<string, LocalRichEnumApis> richEnums,
+        Func<string, SourceModuleIndex.Declaration?> select,
         ReferenceMetadataIndex refs, IReadOnlyDictionary<string, NullableRepresentationFrame> methodFrames)
     {
         Walk(file);
@@ -44,8 +45,8 @@ static partial class EnumIntrinsicLowering
                 var parse = node as BirEnumParse;
                 var argumentValue = parse?.Arg.OrDefault();
                 var operation = parse is null ? "values" : "valueOf";
-                if (semantic.DeclarationAssembly == null && richEnums.Contains(semantic.Name))
-                    return RichEnumCall(semantic, operation, argumentValue);
+                if (semantic.DeclarationAssembly == null && richEnums.TryGetValue(semantic.Name, out var local))
+                    return RichEnumCall(semantic, parse == null ? local.Values : local.Parse, argumentValue);
                 if (ReferencedRichEnumCall(semantic, operation, argumentValue, refs) is { } selected) return selected;
             }
             return node;
@@ -68,14 +69,14 @@ static partial class EnumIntrinsicLowering
                 ? arguments[frame.Variable(new TypeNode.Tv("method", 0), NullableRepresentationFrame.Role.Ordinary).I]
                 : null;
 
-    static BirCallStatic RichEnumCall(TypeNode owner, string method, IBirExpression valueOfArgument)
+    static BirCallStatic RichEnumCall(TypeNode owner, BirFunctionDeclaration method, IBirExpression valueOfArgument)
     {
-        var valueOf = valueOfArgument != null;
+        IBirExpression[] operands = valueOfArgument is null ? [] : [(IBirExpression)((BirGraphValue)valueOfArgument).DeepClone()];
         return new BirCallStatic {
-            Owner = BirGraphValue.CopyType(owner), Method = method,
-            Ret = valueOf ? BirGraphValue.CopyType(owner) : new TypeNode.Array(BirGraphValue.CopyType(owner)),
-            Args = valueOf ? new[] { (IBirExpression)((BirGraphValue)valueOfArgument).DeepClone() } : Array.Empty<IBirExpression>(),
-            Sig = valueOf ? new TypeNode[] { new TypeNode.Fqn("System.String") } : Array.Empty<TypeNode>(),
+            Owner = BirGraphValue.CopyType(owner), Method = method.Name, DeclarationId = method.DeclarationId,
+            Ret = BirGraphValue.CopyType(method.Ret.Value),
+            Args = operands,
+            Sig = method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).Select(BirGraphValue.CopyType).ToArray(),
         };
     }
 }

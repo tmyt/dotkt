@@ -612,7 +612,7 @@ sealed class Pipeline
                 representationMethodFrames);
             enumRuntimeLookup |= EnumValueLowering.Apply(source, refs, richEnumFields, basicEnums, explicitEnums, parseEnums);
         }
-        var enums = new EnumPreparation(richEnums, basicEnums, enumRuntimeLookup);
+        var enums = new EnumPreparation(richEnums.Keys.ToHashSet(StringComparer.Ordinal), basicEnums, enumRuntimeLookup);
         // Enum values now state their array type. Derive array elements and
         // realize constructors before any type erasure or suspend spill owner.
         foreach (var source in captured) ArrayConstructionLowering.Apply(source, refs);

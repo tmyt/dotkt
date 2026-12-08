@@ -33,16 +33,25 @@ static partial class EnumIntrinsicLowering
             _ => Operation.None,
         } : Operation.None;
 
-    // Collect the local RICH-enum type names (a `kind:"class"` decl carrying the faithful `enumRich:true` marker),
-    // across ALL input files (a cross-file `enumValues<E>()` may name an enum declared in another input).
-    public static HashSet<string> CollectRichEnums(IEnumerable<BirFileDeclaration> roots)
+    internal sealed record LocalRichEnumApis(BirFunctionDeclaration Values, BirFunctionDeclaration Parse);
+
+    internal static Dictionary<string, LocalRichEnumApis> CollectRichEnums(IEnumerable<BirFileDeclaration> roots)
     {
-        var set = new HashSet<string>(System.StringComparer.Ordinal);
+        var apis = new Dictionary<string, LocalRichEnumApis>(System.StringComparer.Ordinal);
         foreach (var root in roots)
             foreach (var type in root.Types.OrEmpty().OfType<BirClassDefinition>())
                 if (type.Kind.OrDefault() == "class" && type.EnumRich.OrDefault()
                     && type.Name.OrDefault() is string n)
-                    set.Add(n);
-        return set;
+                {
+                    var link = type.RichEnum.Value;
+                    apis.Add(n, new(RichEnumMethod(type, link.Values.Value), RichEnumMethod(type, link.ValueOf.Value)));
+                }
+        return apis;
     }
+
+    // An enum type owns the two selected source declarations. Read those same
+    // identities before or after declaration-metadata transfer, never by name.
+    internal static BirFunctionDeclaration RichEnumMethod(IBirTypeDeclaration owner, string id) =>
+        owner.Methods.OrEmpty().Single(method => method.DeclarationId.OrDefault() == id
+            || method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == id);
 }
