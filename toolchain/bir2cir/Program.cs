@@ -1171,7 +1171,7 @@ sealed class Pipeline
         var referencedValues = FBoundStarProjectionErasure.CarrierProjectionContext.ForReferencedValuesSource(
             carrierRealization, finalCarrierTypes, aliasTransitions);
         if (!referenceBuild)
-            CollectionBclSlotSynthesis.ApplyAll(captured, refs,
+            CollectionBclSlotSynthesis.ApplyAll(captured, refs, substituteStdlibBuild,
                 type => BirTypeLowering.LowerPhysicalType(type, scalarProjection, typeArg: true),
                 suspendTransitions.PublishMethods);
         foreach (var source in captured)

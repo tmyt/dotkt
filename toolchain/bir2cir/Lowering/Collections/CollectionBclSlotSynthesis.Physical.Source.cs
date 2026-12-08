@@ -1,10 +1,11 @@
+using System.Reflection;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 static partial class CollectionBclSlotSynthesis
 {
-    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+    internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, bool definesRuntimeSlots,
         Func<TypeNode, TypeNode> physicalType,
         Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> publishMethods)
     {
@@ -52,7 +53,7 @@ static partial class CollectionBclSlotSynthesis
             if (collectionElement == null && listElement == null) continue;
             var methods = owner.Methods.OrEmpty().ToList();
             var appended = new List<BirFunctionDeclaration>();
-            void AddSlot(BirFunctionDeclaration slot, string slotOwner, TypeNode element)
+            void AddSlot(BirFunctionDeclaration slot, string slotOwner, TypeNode element, Action selectBodyTarget = null)
             {
                 var name = slot.Name.Value;
                 static string Key(TypeNode type) => SupertypeGraph.TypeKey(BirTypeLowering.CanonicalPhysicalSlotType(type));
@@ -75,16 +76,25 @@ static partial class CollectionBclSlotSynthesis
                         Ret = BirGraphValue.CopyType(slot.Ret.Value),
                     } };
                 }
+                selectBodyTarget?.Invoke();
                 methods.Add(slot); appended.Add(slot);
+            }
+            void AddQuery(string name, TypeNode element, string result, string face, string provider, string role)
+            {
+                var target = QuerySlotTarget(result, provider, role);
+                var slot = SourceMethod(name, [new BirParameter { Name = "element", Type = BirGraphValue.CopyType(element) }],
+                    new TypeNode.Fqn(result), [new BirReturn { Value = target }]);
+                AddSlot(slot, face, element, () =>
+                    BindCollectionSlot(target, definesRuntimeSlots ? declarations[provider].Owner : null, refs));
             }
             if (collectionElement != null)
             {
-                AddSlot(QuerySlotForwardSource("Contains", collectionElement, "System.Boolean", "KotlinCollectionDefaultSlots", "dotktContains"), ICollection, collectionElement);
+                AddQuery("Contains", collectionElement, "System.Boolean", ICollection, KotlinCollectionSlotSynthesis.CollectionDefaultSlots, "dotktContains");
                 AddSlot(ConstBoolGetterSource("get_IsReadOnly"), ICollection, collectionElement);
                 AddSlot(CopyToSource(collectionElement), ICollection, collectionElement);
             }
             if (listElement != null)
-                AddSlot(QuerySlotForwardSource("IndexOf", listElement, "System.Int32", "KotlinListDefaultSlots", "dotktIndexOf"), IList, listElement);
+                AddQuery("IndexOf", listElement, "System.Int32", IList, KotlinCollectionSlotSynthesis.ListDefaultSlots, "dotktIndexOf");
             owner.Methods = methods.ToArray();
             if (appended.Count != 0) publishMethods(file, owner, appended);
         }
@@ -97,17 +107,44 @@ static partial class CollectionBclSlotSynthesis
 
     // The semantic query slot owns its ordinary/storage boundary and already
     // selected Kotlin override; do not reconstruct a lowercase target here.
-    static BirFunctionDeclaration QuerySlotForwardSource(string name, TypeNode element, string result, string slotOwner, string target)
-        => SourceMethod(name, new[] { new BirParameter { Name = "element", Type = BirGraphValue.CopyType(element) } },
-            new TypeNode.Fqn(result), new IBirStatement[] { new BirReturn {
-                Value = OptionalField<IBirExpression>.Of(new BirCallInstance {
-                    OwnerType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices." + slotOwner), Virtual = true,
-                    Recv = new BirThis(), Method = target, Sig = new TypeNode[] { new TypeNode.Fqn("System.Object") },
-                    Ret = new TypeNode.Fqn(result), Args = new IBirExpression[] { new BirCast {
-                        Type = new TypeNode.Fqn("System.Object"), E = new BirLocal { Name = "element" },
-                    } },
-                }),
-            } });
+    static BirCallInstance QuerySlotTarget(string result, string slotOwner, string role) => new() {
+        OwnerType = new TypeNode.Fqn(slotOwner), Virtual = true,
+        Recv = new BirThis(), Method = role, Sig = new TypeNode[] { new TypeNode.Fqn("System.Object") },
+        Ret = new TypeNode.Fqn(result), Args = new IBirExpression[] { new BirCast {
+            Type = new TypeNode.Fqn("System.Object"), E = new BirLocal { Name = "element" },
+        } },
+    };
+
+    // These syntheses are the original caller, not a later binder for a Kotlin
+    // call. Select the role on its canonical provider and keep the resulting
+    // declaration even when another physical method uses the source spelling.
+    internal static BirCallInstance BindCollectionSlot(BirCallInstance call, IBirTypeDeclaration local,
+        ReferenceMetadataIndex refs)
+    {
+        var owner = ((TypeNode.Fqn)call.OwnerType.Value).Name;
+        var role = call.Method.Value;
+        var parameterCount = call.Sig.Value.Length;
+        if (local != null)
+        {
+            var method = local.Methods.OrEmpty().Single(method => !method.Static.OrDefault()
+                && method.TypeParams.OrEmpty().Length == 0 && method.Params.OrEmpty().Length == parameterCount
+                && method.DeclarationSourceName.OrDefault() == role);
+            call.LocalMethodDefinition = RuntimeMethodDefinitions.LocalDefinition(method);
+            call.Method = method.Name.Value;
+            return call;
+        }
+        var declaration = refs.ResolveSelectedType(refs.SelectedStdlibKotlinType(owner, []));
+        var selected = declaration.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+            .Single(method => !method.IsGenericMethod && method.GetParameters().Length == parameterCount
+                && ReferenceMetadataReader.ReadMethodDefinitionId(method) is { } id
+                && refs.SelectedSourceMemberName(id, owner) == role);
+        var reference = ClrMemberReferences.MemberRefOf(refs, null, selected, MemberRefNode.Kinds.Method,
+            declaration, [], exactSignature: true);
+        call.MemberRef = BirMemberReference.FromPhysical(reference);
+        call.OwnerType = ((TypeNode.Fqn)reference.DeclaringType) with { Assembly = reference.Assembly };
+        call.Method = reference.Name;
+        return call;
+    }
 
     static BirFunctionDeclaration ConstBoolGetterSource(string name)
         => SourceMethod(name, Array.Empty<BirParameter>(), new TypeNode.Fqn("System.Boolean"),

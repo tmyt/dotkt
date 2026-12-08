@@ -30,7 +30,8 @@ static partial class KotlinMapStorageSynthesis
         // These are fresh declarations; publish only the attached records, in
         // the same carrier-then-enumerator order as the physical definitions.
         var iterator = iteratorProtocol.Value;
-        IBirTypeDeclaration[] appended = { CarrierSource(refs, projectReferencedValueType, iterator.Carrier),
+        IBirTypeDeclaration[] appended = { CarrierSource(refs, projectReferencedValueType,
+                declarations[KotlinCollectionSlotSynthesis.MapSlots], iterator.Carrier),
             ReverseEnumeratorBridgeSynthesis.AdapterSource(EnumeratorName, iterator) };
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();
         publishTypes(host, appended);
@@ -64,10 +65,8 @@ static partial class KotlinMapStorageSynthesis
         Recv = OptionalField<IBirExpression>.Of(receiver), Ret = SourceType(ret),
         Sig = signature.Select(SourceType).ToArray(), Args = args,
     };
-    static BirCallInstance SourceSlot(string member, TypeNode ret, params IBirExpression[] args) =>
-        SourceCall(F(KotlinCollectionSlotSynthesis.MapSlots), member, ret,
-            SourceCast(F(KotlinCollectionSlotSynthesis.MapSlots), SourceSelf()),
-            args.Select(_ => Any).ToArray(), args);
+    delegate BirCallInstance MapSlotCall(string member, TypeNode ret, params IBirExpression[] args);
+
     static BirIf SourceIf(IBirExpression condition, params IBirStatement[] body) => new() {
         Branches = new[] { new BirBranch { Cond = OptionalField<IBirExpression>.Of(condition), Body = body } },
     };
@@ -113,14 +112,19 @@ static partial class KotlinMapStorageSynthesis
     }
 
     static BirInterfaceDefinition CarrierSource(ReferenceMetadataIndex refs,
-        Func<TypeNode, TypeNode> projectReferencedValueType, TypeNode iteratorCarrier = null, bool declarationOnly = false)
+        Func<TypeNode, TypeNode> projectReferencedValueType, IBirTypeDeclaration slots = null,
+        TypeNode iteratorCarrier = null, bool declarationOnly = false)
     {
         var dictionary = F(Dictionary, K, V);
         var collection = F(Collection, Pair);
         var enumerable = F(Enumerable, Pair);
         var iterator = F("System.Collections.Generic.IEnumerator", Pair);
-        BirCallInstance Contains() => SourceSlot("dotktMapContainsKey", Bool, SourceCast(Any, SourceLocal("key")));
-        BirCast Get() => SourceCast(V, SourceSlot("dotktMapGet", Any, SourceCast(Any, SourceLocal("key"))));
+        BirCallInstance Slot(string member, TypeNode ret, params IBirExpression[] args) =>
+            CollectionBclSlotSynthesis.BindCollectionSlot(SourceCall(F(KotlinCollectionSlotSynthesis.MapSlots), member, ret,
+                SourceCast(F(KotlinCollectionSlotSynthesis.MapSlots), SourceSelf()),
+                args.Select(_ => Any).ToArray(), args), slots, refs);
+        BirCallInstance Contains() => Slot("dotktMapContainsKey", Bool, SourceCast(Any, SourceLocal("key")));
+        BirCast Get() => SourceCast(V, Slot("dotktMapGet", Any, SourceCast(Any, SourceLocal("key"))));
         BirCallStatic NativeHelper(string name, TypeNode ret, params IBirExpression[] args) => SourceHelper(refs, projectReferencedValueType, name, ret,
             Array.Empty<TypeNode>(), new[] { new TypeNode.Fqn("kotlin.Any") }
                 .Concat(args.Select(_ => (TypeNode)new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")))).ToArray(),
@@ -140,8 +144,8 @@ static partial class KotlinMapStorageSynthesis
             var eq = SourceCall(comparer, "Equals", Bool,
                 new BirCallStatic { Owner = SourceType(comparer), Method = "get_Default",
                     Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = SourceType(comparer) },
-                new[] { V, V }, SourceCast(V, SourceSlot("dotktMapGet", Any, SourceCast(Any, PairPart("Key", K)))), PairPart("Value", V));
-            return SourceCondition(SourceSlot("dotktMapContainsKey", Bool, SourceCast(Any, PairPart("Key", K))), eq, SourceBool(false));
+                new[] { V, V }, SourceCast(V, Slot("dotktMapGet", Any, SourceCast(Any, PairPart("Key", K)))), PairPart("Value", V));
+            return SourceCondition(Slot("dotktMapContainsKey", Bool, SourceCast(Any, PairPart("Key", K))), eq, SourceBool(false));
         }
         BirExpressionStatement Store(IBirExpression value) => SourceExpr(new BirByRefStore {
             Ptr = SourceLocal("value"), Elem = SourceType(V), Value = OptionalField<IBirExpression>.Of(value),
@@ -166,7 +170,7 @@ static partial class KotlinMapStorageSynthesis
             Define(dictionary, "TryGetValue", Bool, new[] { SourceParameter("key", K), SourceParameter("value", new TypeNode.ByRef(V)) },
                 () => new IBirStatement[] { SourceIf(Contains(), Store(Get()), SourceReturn(SourceBool(true))),
                     Store(new BirDefaultValue { Type = SourceType(V) }), SourceReturn(SourceBool(false)) }),
-            Define(collection, "get_Count", Int, Array.Empty<BirParameter>(), () => new IBirStatement[] { SourceReturn(SourceSlot("dotktMapSize", Int)) }),
+            Define(collection, "get_Count", Int, Array.Empty<BirParameter>(), () => new IBirStatement[] { SourceReturn(Slot("dotktMapSize", Int)) }),
             Define(collection, "get_IsReadOnly", Bool, Array.Empty<BirParameter>(), () => new IBirStatement[] {
                 SourceReturn(SourceNot(SourceIs(F(KotlinCollectionSlotSynthesis.MutableMapSlots), SourceSelf()))) }),
             Define(collection, "Add", Void, PairParams(), () => new IBirStatement[] {
@@ -181,28 +185,27 @@ static partial class KotlinMapStorageSynthesis
         foreach (var (member, slot, element) in new[] { ("get_Keys", "dotktMapKeys", K), ("get_Values", "dotktMapValues", V) })
             methods.Add(Define(dictionary, member, F(Collection, element), Array.Empty<BirParameter>(), () => new IBirStatement[] {
                 SourceReturn(SourceCast(F(Collection, element), SourceHelper(refs, projectReferencedValueType, "clrAuthoredMapCollection", Any, new[] { element },
-                    new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, SourceSlot(slot, Any)))) }));
+                    new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Slot(slot, Any)))) }));
         var copy = CollectionBclSlotSynthesis.CopyToSource(Pair);
-        var copyBody = new List<IBirStatement>(copy.Body.OrEmpty());
-        copyBody.Insert(0, SourceIf(SourceBinary(">", SourceSlot("dotktMapSize", Int), SourceBinary("-",
-            SourceCall(F("System.Array"), "get_Length", Int, SourceLocal("array"), Array.Empty<TypeNode>()), SourceLocal("arrayIndex"))),
-            SourceThrow("System.ArgumentException")));
-        copyBody.Insert(0, SourceIf(SourceBinary("<", SourceLocal("arrayIndex"), new BirConstant {
-            Type = SourceType(Int), Value = new BirLiteral.IntegerLiteral(0) }), SourceThrow("System.ArgumentOutOfRangeException")));
-        copyBody.Insert(0, SourceIf(SourceBinary("==", SourceCast(Any, SourceLocal("array")), new BirConstant {
-            Type = SourceType(Any), Value = new BirLiteral.NullLiteral() }), SourceThrow("System.ArgumentNullException")));
-        var copyParameters = copy.Params.OrEmpty();
-        copy.Params = default; copy.Body = default;
-        methods.Add(Define(collection, "CopyTo", Void, copyParameters, () => copyBody.ToArray()));
+        methods.Add(Define(collection, "CopyTo", Void, copy.Params.OrEmpty(), () => [
+            SourceIf(SourceBinary("==", SourceCast(Any, SourceLocal("array")), new BirConstant {
+                Type = SourceType(Any), Value = new BirLiteral.NullLiteral() }), SourceThrow("System.ArgumentNullException")),
+            SourceIf(SourceBinary("<", SourceLocal("arrayIndex"), new BirConstant {
+                Type = SourceType(Int), Value = new BirLiteral.IntegerLiteral(0) }), SourceThrow("System.ArgumentOutOfRangeException")),
+            SourceIf(SourceBinary(">", Slot("dotktMapSize", Int), SourceBinary("-",
+                SourceCall(F("System.Array"), "get_Length", Int, SourceLocal("array"), Array.Empty<TypeNode>()), SourceLocal("arrayIndex"))),
+                SourceThrow("System.ArgumentException")),
+            ..copy.Body.OrEmpty(),
+        ]));
         BirNew Enumerator() => new() { Type = F(EnumeratorName, Pair), LocalCtorIndex = 0,
             ArgTypes = new[] { SourceType(iteratorCarrier) },
             Args = new IBirExpression[] { SourceCast(iteratorCarrier, SourceHelper(refs, projectReferencedValueType,
                 "clrAuthoredMapIterator", Any, new[] { K, V }, new TypeNode[] { new TypeNode.Fqn("kotlin.Any") },
-                SourceSlot("dotktMapEntries", Any))) } };
+                Slot("dotktMapEntries", Any))) } };
         methods.Add(Define(enumerable, "GetEnumerator", iterator, Array.Empty<BirParameter>(), () => new IBirStatement[] { SourceReturn(Enumerator()) }));
         methods.Add(Define(F(RawEnumerable), "GetEnumerator", F("System.Collections.IEnumerator"),
             Array.Empty<BirParameter>(), () => new IBirStatement[] { SourceReturn(Enumerator()) }));
-        AppendNativeFacesSource(refs, projectReferencedValueType, declarationOnly, methods);
+        AppendNativeFacesSource(refs, projectReferencedValueType, declarationOnly, methods, Slot);
         return new() { Name = CarrierName, Kind = "interface", Vis = "public", Generated = true,
             TypeParams = new[] { new BirTypeParameter { Name = "K" }, new BirTypeParameter { Name = "V" } },
             Base = OptionalField<TypeNode>.Null, Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
