@@ -28,10 +28,12 @@ static partial class FBoundStarProjectionErasure
     internal sealed record SourceReferenceContract(TypeNode.Fqn Owner, BirFunctionDeclaration Slot, string Invoke)
     {
         internal DeclarationBinding SlotBinding { get; init; }
+        internal MethodDefinitionIdentity LocalInvoker { get; init; }
     }
 
     internal sealed record ProjectedInnerEntry(TypeNode.Fqn Owner, string Name, int Arity,
-        TypeNode[] Parameters, TypeNode Result, string Invoke = null);
+        TypeNode[] Parameters, TypeNode Result, string Invoke = null,
+        SourceReferenceContract LocalContract = null, MethodDefinitionIdentity LocalDefinition = null);
 
     internal sealed record SourceInnerFactory(Owner Outer, Owner Inner, DeclarationBinding Constructor,
         BirFunctionDeclaration Slot, BirFunctionDeclaration Bridge, int[] TypeArgs)
@@ -44,7 +46,7 @@ static partial class FBoundStarProjectionErasure
     internal sealed class SourceCarrierDeclarations
     {
         internal Dictionary<string, (string Owner, string Member, TypeNode[] Parameters)> ConstructedDispatch { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, (string Owner, string Name, ProjectedConstructorPlan Plan)> ProjectedConstructors { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, (string Owner, string Name, ProjectedConstructorPlan Plan, MethodDefinitionIdentity Definition)> ProjectedConstructors { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, ProjectedInnerEntry> ProjectedInnerFactories { get; } = new(StringComparer.Ordinal);
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceSlot>> slots = new();
         readonly Dictionary<Owner, Dictionary<DeclarationBinding, SourceInnerFactory>> factories = new();

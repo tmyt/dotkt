@@ -121,7 +121,33 @@ static partial class InheritedMemberOwnerBinding
 
         TestSuperAndOverrideClosure();
         TestInheritedDefault();
+        TestSelectedAbstractObligation();
         Console.WriteLine("[final inherited owner] self-test OK (physical selection, IDs, virtual/super, default carrier, ownership, opaque metadata)");
+
+        void TestSelectedAbstractObligation()
+        {
+            var localOwner = new TypeNode.Fqn("owner.Obligations", new TypeNode[] { text });
+            BirOverride Edge(TypeNode argument) => new() {
+                DeclarationId = "root-slot", Owner = new TypeNode.Fqn("owner.GenericContract", new[] { argument }),
+            };
+            var wanted = Method("physical_slot", tv);
+            wanted.Abstract = true; wanted.FakeOverride = true; wanted.Overrides = new[] { Edge(tv) };
+            var decoy = Method("read", any);
+            decoy.Abstract = true; decoy.FakeOverride = true; decoy.Overrides = new[] { Edge(any) };
+            var definition = new BirInterfaceDefinition { Name = localOwner.Name, Kind = "interface",
+                TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { decoy, wanted } };
+            var call = Call(localOwner, "read", any);
+            call.ClrOwnerResolved = true;
+            call.Overrides = new[] { Edge(text) };
+            var user = Method("use");
+            user.Body = new[] { Expr(call) };
+            var graph = new BirFileDeclaration { Methods = new[] { user }, Types = new IBirTypeDeclaration[] { definition } };
+            BindAbstractObligations(new[] { graph });
+            Require(call.OwnerType.Value == localOwner && call.Virtual.Value && call.LocalMethodDefinition != null
+                && ReferenceEquals(call.LocalMethodDefinition, wanted.LocalMethodDefinition)
+                && decoy.LocalMethodDefinition == null,
+                "an abstract obligation was not linked by its selected constructed ancestor slot");
+        }
 
         void TestSuperAndOverrideClosure()
         {

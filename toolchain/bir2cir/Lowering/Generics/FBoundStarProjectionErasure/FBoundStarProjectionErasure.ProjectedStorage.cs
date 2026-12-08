@@ -38,7 +38,6 @@ static partial class FBoundStarProjectionErasure
             string name;
             do name = "$projectedCtor$" + next++; while (!used.Add(name));
             ids.Add(id, factoryId);
-            context.Declarations.ProjectedConstructors.Add(factoryId, (owner.ErasedName, name, entry));
             var generic = frame.Declare();
             var methodFrame = Enumerable.Range(0, generic.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
             TypeNode InMethod(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, methodFrame);
@@ -52,6 +51,8 @@ static partial class FBoundStarProjectionErasure
                 // The implementation's constructor frame exists only after physical lowering.
                 Body = Array.Empty<IBirStatement>(),
             };
+            context.Declarations.ProjectedConstructors.Add(factoryId,
+                (owner.ErasedName, name, entry, RuntimeMethodDefinitions.IdentityOf(factory)));
             carrier.Methods = carrier.Methods.OrEmpty().Append(factory).ToArray();
         }
         var outer = owner.Inner && owner.SemanticOwner != null && context.Owners.TryGetValue(owner.SemanticOwner, out var enclosing)

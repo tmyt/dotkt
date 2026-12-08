@@ -110,7 +110,7 @@ static partial class FBoundStarProjectionErasure
                 && MatchesSourceMember(method, "authoredApply", null)
                 && !MatchesSourceMember(method, "apply", null)
                 && FindDeclaringSourceOwner(selected, "authoredApply", null, 2, 0,
-                    row.FrozenSignature, null, context.Demand, context.Declarations)?.Slot == row,
+                    row.FrozenSignature, null, null, context.Demand, context.Declarations)?.Slot == row,
                 "carrier selection and metadata must consume the retained Kotlin name after physical declaration renaming");
             var call = (BirCallInstance)((BirReturn)bridge.Body.Value.Single()).Value.Value;
             Require(bridge.Generated.Value && bridge.PhysicalSlotBridge.Value && bridge.Vis.Value == "private"

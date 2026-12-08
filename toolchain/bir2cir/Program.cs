@@ -708,6 +708,7 @@ sealed class Pipeline
             // before retiring the exact fake override occurrence.
             InheritedDefaultFakeOverrideElision.Apply(source, RetireDeclaration, PublishedKotlinDeclaration);
         }
+        if (!referenceBuild) InheritedMemberOwnerBinding.BindAbstractObligations(captured);
         // Finish every source-use pass before representation/name allocation
         // mutates declarations shared by the module's prepared authorities.
         // Preserve the original per-file alias -> selected ID -> override order.
