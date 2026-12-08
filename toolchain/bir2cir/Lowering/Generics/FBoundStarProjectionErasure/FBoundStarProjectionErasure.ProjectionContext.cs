@@ -469,20 +469,27 @@ static partial class FBoundStarProjectionErasure
                 if (parent?.Args == null || isInterface && (parent.DeclarationAssembly == null
                     ? Preparation.SourceSupertypes.ContainsKey(parent.Name) || References.HasDotKtOwner(parent.Name)
                     : !References.UsesNativeInterfaceSlots(parent))) continue;
+                if (isInterface)
+                {
+                    var hierarchy = Preparation.SourceSupertypes;
+                    var application = new NativeWitnessApplication(parent, References, Formals,
+                        type => StripSourceNullability(type) is TypeNode.Fqn b && !IsTrivialBound(b) && BoundKind(b) == "class",
+                        _ => true, type => SupertypeGraph.ReachableFromClass(type, hierarchy, References).Select(edge => edge.spec),
+                        (a, b) => SameNativeWitnessDeclaration(a, b, References, type => hierarchy.ContainsKey(type.Name)));
+                    application.VisitUses(Formals, (head, i, primary, bounds) => {
+                        if (!primary) nativeArguments.Add(i);
+                        else foreach (var bound in bounds.OfType<TypeNode.Fqn>()) required.Add(new(i, bound, head.Name));
+                    });
+                    continue;
+                }
                 BirGraphNameFields.VisitTypeNodes(parent, node => {
                     if (node is not TypeNode.Fqn { Args: { Length: > 0 } args } head) return;
-                    var formal = head.DeclarationAssembly == null ? ConstraintParameters(head.Name, nativeNames: true)
-                        : ReferencedConstraintParameters(head, nativeNames: true);
+                    var formal = Formals(head);
                     if (formal == null || formal.Length != args.Length) return;
                     for (int i = 0; i < args.Length; i++)
                     {
                         if (args[i] is not TypeNode.Tv { Scope: "type" } actual) continue;
                         var bounds = formal[i].Constraints.OrEmpty();
-                        if (isInterface && !bounds.OfType<TypeNode.Fqn>().Any(b => BoundKind(b) == "class"))
-                        {
-                            nativeArguments.Add(actual.I);
-                            continue;
-                        }
                         foreach (var constraint in bounds)
                             if (SupertypeGraph.SubstOwnerTvs(constraint, args) is TypeNode.Fqn bound)
                                 required.Add(new(actual.I, bound, head.Name));
@@ -490,6 +497,9 @@ static partial class FBoundStarProjectionErasure
                 });
             }
             return (required.Distinct().ToArray(), nativeArguments);
+
+            BirTypeParameter[] Formals(TypeNode.Fqn head) => head.DeclarationAssembly == null
+                ? ConstraintParameters(head.Name, nativeNames: true) : ReferencedConstraintParameters(head, nativeNames: true);
         }
 
         // Only rows on the physical primary must hold jointly. The semantic witness

@@ -67,6 +67,11 @@ import GenericValueInterop.IMaterialMarkedSlot
 import GenericValueInterop.IMarkedTag
 import GenericValueInterop.NativeConstraintBox
 import GenericValueInterop.NativeDependentBox
+import GenericValueInterop.IRelatedWitnesses
+import GenericValueInterop.IRelatedWithIndependentWitness
+import GenericValueInterop.IIndependentWitness
+import GenericValueInterop.PrimaryPair
+import GenericValueInterop.MaterialPair
 import GenericValueInterop.IMarkedRecord
 import GenericValueInterop.IMarkedRecordTag
 import GenericValueInterop.IRichProjectedMark
@@ -341,6 +346,14 @@ class ConstrainedNullableBoundTests {
             var location: A = value
             return View(byref(location)).read
         }
+    }
+    private class JointWitnessStream<T> : ExactStream(), IIndependentWitness
+    private class IndependentWitnessRecord<A> : IRelatedWitnesses<A, A, PrimaryPair<A, A>>
+        where A : MemoryStream, A : IProjectedMark
+    private class JointWitnessRecord<A> : IRelatedWithIndependentWitness<A, A, MaterialPair<A, A>, A>
+        where A : MemoryStream, A : IProjectedMark, A : IIndependentWitness
+    private class JointWitnessFactory<A> where A : MemoryStream, A : IProjectedMark, A : IIndependentWitness {
+        fun record() = JointWitnessRecord<A>()
     }
     private class JointTag<T> : GenericValueInterop.IJointTag<T>
         where T : MemoryStream, T : GenericValueInterop.ILeftMark, T : GenericValueInterop.IRightMark {
@@ -671,6 +684,8 @@ class ConstrainedNullableBoundTests {
         check(IndependentReferenceSlot<TaggedStream<*>, String>().isAvailable())
         val referenceItem = SharedBaseStream<Int>()
         check(ReferenceOuter<SharedBaseStream<*>>().construct(referenceItem) === referenceItem)
+        check(NativeBoxApi.HasIndependentWitnesses<MarkedStream<*>>(IndependentWitnessRecord<MarkedStream<*>>()))
+        check(NativeBoxApi.HasJointWitness<ExactStream>(JointWitnessFactory<JointWitnessStream<*>>().record()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(NativeTag<MarkedStream<Long>>()))
         check(NativeBoxApi.HasRecordTag<PartialStream<String,*>>(NativeTag<PartialStream<String,*>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(IndependentNativeTag<MarkedStream<Long>,MarkedStream<*>>()))
