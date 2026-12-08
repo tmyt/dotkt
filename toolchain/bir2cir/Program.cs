@@ -1152,8 +1152,6 @@ sealed class Pipeline
         listGetters.CompletePhysical();
         completeSourceInsert?.Invoke();
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
-        ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
-            localCarriers: localExistentialOwners);
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
@@ -1212,6 +1210,11 @@ sealed class Pipeline
                 OutputNameFor(inputsWithSources[index].Path));
         if (!referenceBuild)
             foreach (var source in captured) ExactExternalDeclarationIdentity.Apply(source, refs);
+
+        // Delegate construction consumes the selected physical target, including
+        // references that first bind at this clock in a stdlib build.
+        ClrMemberResolution.ResolvePhysicalLocalDelegateTargets(captured, refs,
+            localCarriers: localExistentialOwners);
 
         // Capture current raw-ID membership before metadata consumes it. Grant
         // only these actual declarations; later CGI helpers stay unmarked.

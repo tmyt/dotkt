@@ -143,6 +143,17 @@ static partial class ForInLowering
         RangeMembershipLowering.Apply(File(literal), SelectsMember, SelectsType);
         if (literal.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
             throw new InvalidOperationException("Stable range operands unnecessarily changed their fast-path form");
+        var declaredBounds = Bounds("rangeTo", integer, Integer(1), Integer(3));
+        var declaredMembership = Membership(declaredBounds, Integer(2), integer, IntRangeFqn);
+        var declaredStatement = new BirExpressionStatement { Expr = declaredMembership };
+        declaredBounds.DeclarationId = "different-selected-declaration";
+        RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
+        if (!ReferenceEquals(declaredStatement.Expr.Value, declaredMembership))
+            throw new InvalidOperationException("A different selected primitive rangeTo was treated as a stdlib member");
+        declaredBounds.DeclarationId = "stdlib-member:kotlin.Int";
+        RangeMembershipLowering.Apply(File(declaredStatement), SelectsMember, SelectsType);
+        if (declaredStatement.Expr.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<=" } })
+            throw new InvalidOperationException("A rangeTo with its stdlib source declaration ID did not expand");
         var until = new BirCallStatic { Owner = OptionalField<TypeNode>.Null, Method = "until",
             DeclarationId = "not-stdlib",
             Sig = new TypeNode[] { integer, integer }, Args = new IBirExpression[] { Integer(1), Integer(3) } };

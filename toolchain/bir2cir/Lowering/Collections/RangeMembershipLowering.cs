@@ -61,7 +61,7 @@ static class RangeMembershipLowering
 
     static Bounds? ExtractBounds(IBirExpression receiver, Func<string, string, bool> selectsStdlibMember)
     {
-        if (receiver is BirCallInstance member && RangeConstructionLowering.IntrinsicRange(member) != null
+        if (receiver is BirCallInstance member && RangeConstructionLowering.IntrinsicRange(member, selectsStdlibMember) != null
             && member.Recv.HasValue && member.Args.OrDefault() is { Length: 1 } args && args[0] != null)
             return new(member.Recv.Value, args[0], member.OwnerType.Value,
                 member.Sig.OrDefault() is { Length: > 0 } signature ? signature[0] : null,
