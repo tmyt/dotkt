@@ -255,12 +255,13 @@ static partial class CapturedGenericInvocation
                 return frame[i].SpecialConstraints.OrEmpty().Except(material.Formal.SpecialConstraints.OrEmpty())
                     .Any(s => s != "allowsRefStruct") || frame[i].Constraints.OrEmpty().Select(c =>
                     FBoundStarProjectionErasure.SubstituteDeclarationTypeArguments(c, ownerArgs, closed)).Any(c =>
-                        c != closed[i] && !FBoundStarProjectionErasure.IsObjectish(c) && !material.Formal.Constraints.OrEmpty().Contains(c));
+                        c != closed[i] && !FBoundStarProjectionErasure.IsReferenceRoot(c, refs, physicalTypes: true)
+                        && !material.Formal.Constraints.OrEmpty().Contains(c));
             });
         }
 
         internal bool NeedsNullableRecovery(BirGraphValue node, CallableWitnessScope owner, CallableWitnessScope method,
-            ReferenceMetadataIndex references)
+            ReferenceMetadataIndex references, Func<TypeNode.Fqn, bool> provesReference)
         {
             if (method.Representations == null && owner.CapturedNullable == null || !Invocation.Admits(node) ||
                 node.ApplicationTypeArguments.OrDefault() is not { Length: > 0 } actual ||
@@ -281,7 +282,8 @@ static partial class CapturedGenericInvocation
             {
                 var lost = CallableWitnessScope.LostNullableBounds(actual[i], owner, method);
                 if (LostDependencies(frame[i], ownerArgs, actual, lost).FirstOrDefault() is not { } nullable) continue;
-                var bounds = frame[i].Constraints.OrEmpty().Where(c => !FBoundStarProjectionErasure.IsObjectish(c)).ToArray();
+                var bounds = frame[i].Constraints.OrEmpty().Where(c =>
+                    !FBoundStarProjectionErasure.IsReferenceRoot(c, references, physicalTypes: true)).ToArray();
                 var operands = local != null ? local.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType)
                     : site.Member?.ParameterTypes.OrEmpty();
                 var result = local?.Ret.OrDefault() ?? site.Member?.ReturnType.OrDefault();
@@ -289,13 +291,11 @@ static partial class CapturedGenericInvocation
                 // constructed with the value representation of X. For a
                 // class-bounded source its own nullable witness is that same
                 // representation; a nullable witness of a supertype is not.
-                bool IsClass(TypeNode.Fqn b) => definitions.TryGetValue(b.Name, out var definition)
-                    ? definition.Type.Kind.OrDefault() == "class" : references.IsClassType(b);
                 // Only an erased, otherwise free argument can collapse onto the
                 // upper witness. An invariant operand can fix it independently.
                 if (bounds.Length != 1 || frame[i].SpecialConstraints.OrEmpty().Length != 0 || operands == null || result == null ||
                     operands.Any(t => ContainsCapturedSlot(t, [i])) ||
-                    ContainsCapturedSlot(result, [i]) && CallableWitnessScope.ReferenceValue(actual[i], owner, method, IsClass) != nullable ||
+                    ContainsCapturedSlot(result, [i]) && CallableWitnessScope.ReferenceValue(actual[i], owner, method, provesReference) != nullable ||
                     frame.Any(p => p.Constraints.OrEmpty().Any(t => ContainsCapturedSlot(t, [i]))))
                 {
                     needsRecovery = true;

@@ -873,7 +873,7 @@ sealed partial class ProjectedCallableEntries
                 ProjectClosureCreation(node, ownerScope, methodScope, allocate, generated);
             if (Bind(node, ownerScope, methodScope, locations != null)) return node;
             var dependency = invocations.BindMaterialArguments(node, ownerScope, methodScope, references);
-            dependency |= invocations.NeedsNullableRecovery(node, ownerScope, methodScope, references);
+            dependency |= invocations.NeedsNullableRecovery(node, ownerScope, methodScope, references, ProvesReference);
             if ((node.MethodWitnessFacts.HasValue || dependency) && CapturedGenericInvocation.Invocation.Admits(node) &&
                 invocations.FixedIntersection(new(node), owner?.Name.Value, owner == null ? [] : TypeParameterFrame.Declarations(owner).ToArray(),
                     references, null, generated, classScope: ownerScope, methodScope: methodScope,
