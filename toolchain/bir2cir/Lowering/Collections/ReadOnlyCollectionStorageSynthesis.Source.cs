@@ -6,7 +6,7 @@ static partial class ReadOnlyCollectionStorageSynthesis
 {
     internal static IReadOnlyList<string> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType,
-        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes)
+        Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes, CurrentDeclarationBindings currentDeclarations)
     {
         ArgumentNullException.ThrowIfNull(publishTypes);
         ArgumentNullException.ThrowIfNull(projectReferencedValueType);
@@ -35,6 +35,8 @@ static partial class ReadOnlyCollectionStorageSynthesis
         IBirTypeDeclaration[] appended = listUsed
             ? new IBirTypeDeclaration[] { CarrierSource(refs, projectReferencedValueType), ListCarrierSource(refs, projectReferencedValueType) }
             : new IBirTypeDeclaration[] { CarrierSource(refs, projectReferencedValueType) };
+        foreach (var declaration in appended)
+            currentDeclarations.LinkAuthoredStdlibCalls((BirGraphValue)declaration, refs.OwnsStdlibRuntimeDeclaration);
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();
         publishTypes(host, appended);
         return listUsed ? new[] { CarrierName, ListCarrierName } : new[] { CarrierName };

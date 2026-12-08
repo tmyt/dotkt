@@ -78,6 +78,7 @@ sealed partial class Emitter
 
     // Link an emitted method with its stated owner application. The return
     // type is substituted into that application for operand emission.
+    // member-lookup-residual: explicit CLR local accessor linkage only, pending exact operand slots.
     MethodInfo LinkLocalMethod(DotKt.Bir.TypeNode owner, string name, out Type retType,
         DotKt.Bir.TypeNode[] sig = null, int methodArity = 0, DotKt.Bir.TypeNode declarationReturn = null)
     {
@@ -90,9 +91,11 @@ sealed partial class Emitter
         // constructed frame (`Owner<string>.set(string)`). Link that exact descriptor after substituting the owner's
         // arguments. This is token construction, not overload resolution: owner, name, arity, and parameter vector
         // are all CIR facts, and a non-unique match is refused.
+        // member-lookup-residual: constructed CLR local accessor linkage.
         var mb = constructed != null
             ? FindDeclaredMethodOnConstructedOwner(open, constructed, name, sig, methodArity, declarationReturn)
             : null;
+        // member-lookup-residual: open CLR local accessor linkage.
         mb ??= FindMethod(open, name, sig, methodArity, declarationReturn);
         if (constructed == null)
         {
@@ -131,6 +134,7 @@ sealed partial class Emitter
         catch (ArgumentException) { return AnchorInheritedOnBase(constructed, mb, out retType) ?? mb; }
     }
 
+    // member-lookup-residual: CLR local accessor link on a constructed owner only.
     MethodInfo FindDeclaredMethodOnConstructedOwner(string open, Type constructed, string name,
         DotKt.Bir.TypeNode[] sig, int methodArity, DotKt.Bir.TypeNode declarationReturn)
     {
@@ -640,6 +644,7 @@ sealed partial class Emitter
         _ => t,
     };
 
+    // member-lookup-residual: CLR local accessor link on an open owner only.
     MethodInfo FindMethod(string typeName, string name, DotKt.Bir.TypeNode[] sig = null, int methodArity = 0,
         DotKt.Bir.TypeNode declarationReturn = null)
     {
@@ -675,22 +680,6 @@ sealed partial class Emitter
             if (im != null) return im;
         }
         throw new NotSupportedException($"ilemit: no local declaration for {typeName}.{name}; an external target requires its own resolved memberRef");
-    }
-
-    // Resolve an owner-less static call/delegate target ONLY through its producer-carried file-class identity.
-    // A missing/misspelled hint is a malformed CIR contract: never fall back to a module-wide first name match,
-    // which can silently bind a same-simple-name top-level function from another file/package (#204).
-    MethodInfo FindCalleeOwnedStatic(DotKt.Bir.TypeNode ownerNode, string kind, string name, DotKt.Bir.TypeNode[] sig = null,
-        int methodArity = 0, DotKt.Bir.TypeNode declarationReturn = null)
-    {
-        if (ownerNode == null || SlotName(ownerNode) is not string owner || owner.Length == 0)
-            throw new NotSupportedException($"{kind} target '{name}' is missing required calleeOwner");
-        // `calleeOwner` is a CIR TypeSpec, not just a declaration name. Preserve a carried construction such as
-        // `Owner<!0>` when a lifted local function has been restored to its nearest CLR type. Collapsing through
-        // SlotName/FindMethod resolves the member on the open `Owner`1` definition; the later generic-static fallback
-        // then canonicalizes it to `Owner<object>`, losing the caller's enclosing T and producing invalid IL.
-        // The local linker anchors the MethodBuilder directly on the exact owner construction.
-        return LinkLocalMethod(ownerNode, name, out _, sig, methodArity, declarationReturn);
     }
 
     bool MatchesDeclarationReturn(TypeInfo owner, MethodBuilder method, DotKt.Bir.TypeNode declarationReturn) =>

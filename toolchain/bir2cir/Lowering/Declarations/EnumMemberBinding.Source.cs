@@ -25,11 +25,9 @@ static partial class EnumMemberBinding
             if (owner == "kotlin.Enum" && call.Method.Value == "ordinal" && call.Prop.OrDefault() == "get")
                 // Bind before constrained-member selection: Enum<T>.ordinal is
                 // Kotlin declaration order, not a System.Enum.get_ordinal slot.
-                return new BirCallStatic {
-                    Owner = new TypeNode.Fqn(RuntimeOwner), Method = "kotlinEnumOrdinal",
-                    Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Ret = new TypeNode.Fqn("kotlin.Int"),
-                    Args = new[] { call.Recv.Value },
-                };
+                return LocalRuntimeStaticCalls.KotlinCall(RuntimeOwner, "kotlinEnumOrdinal",
+                    new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Int"), [new TypeNode.Fqn("kotlin.Any")]),
+                    new TypeNode.Fqn("System.Int32"), [new TypeNode.Fqn("System.Object")], call.Recv.Value);
             return owner != null && basicEnums.Contains(owner)
                 && AnySlotRebind.HasObjectSlotArity(call.Method.Value, call.Args.OrEmpty().Length)
                 ? AnySlotRebind.FromCall(call, consumeAnySlot: false) : call;

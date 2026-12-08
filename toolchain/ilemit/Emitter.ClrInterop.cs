@@ -388,6 +388,7 @@ sealed partial class Emitter
             var sig = target.Signature
                 ?? throw new InvalidOperationException(
                     $"ilemit: local accessor {type?.FullName}.{name} carries no exact signature");
+            // member-lookup-residual: explicit CLR local accessor signature linkage, not an ordinary method call.
             return LinkLocalMethod(target.LocalOwner.Value, name, out _, sig, 0);
         }
         throw new InvalidOperationException(

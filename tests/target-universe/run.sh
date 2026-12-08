@@ -148,6 +148,24 @@ dotnet "$ILEMIT_DLL" "$OUT/signatures" SignatureEmission --compile-refs "$FRAMEW
     "$OUT/signatures.cir.json"
 dotnet run --project "$signature_project" -c Release -- verify "$OUT/signatures/SignatureEmission.dll"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureEmission.dll"
+# A selected ordinary call cannot consult the still-present overload name
+# when its current CIR operand omits the declaration or states a different owner.
+for fault in missing wrong-owner; do
+    if [[ $fault == missing ]]; then
+        jq 'del(.methods[] | select(.name=="CallInt") | .body[0].value.localMethodDefinitionSlot)' \
+            "$OUT/signatures.cir.json" > "$OUT/static-$fault.cir.json"
+        expected="the selected callStatic method"
+    else
+        jq '(.methods[] | select(.name=="CallInt") | .body[0].value.owner.name) = "DeclarationSlots"' \
+            "$OUT/signatures.cir.json" > "$OUT/static-$fault.cir.json"
+        expected="callStatic application disagrees with its selected local MethodDef"
+    fi
+    if dotnet "$ILEMIT_DLL" "$OUT/static-$fault" SignatureEmission --compile-refs "$FRAMEWORK_COMPILE_REFS" \
+        "$OUT/static-$fault.cir.json" > "$OUT/static-$fault.log" 2>&1; then
+        die "ilemit accepted a $fault static call selection"
+    fi
+    grep -Fq "$expected" "$OUT/static-$fault.log" || { tail -8 "$OUT/static-$fault.log"; exit 1; }
+done
 # A dangling or cross-owner MethodDef link must not pick a same-shaped accessor.
 for fault in missing wrong-owner; do
     if [[ $fault == missing ]]; then

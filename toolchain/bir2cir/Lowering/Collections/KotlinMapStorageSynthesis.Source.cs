@@ -7,7 +7,7 @@ static partial class KotlinMapStorageSynthesis
     internal static IReadOnlyList<string> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, bool defineCarrier, Func<TypeNode, TypeNode> projectReferencedValueType,
         Action<BirFileDeclaration, IReadOnlyList<IBirTypeDeclaration>> publishTypes,
-        Lazy<KotlinIteratorPhysicalProtocol> iteratorProtocol)
+        Lazy<KotlinIteratorPhysicalProtocol> iteratorProtocol, CurrentDeclarationBindings declarationsByIdentity = null)
     {
         ArgumentNullException.ThrowIfNull(publishTypes);
         ArgumentNullException.ThrowIfNull(projectReferencedValueType);
@@ -30,8 +30,10 @@ static partial class KotlinMapStorageSynthesis
         // These are fresh declarations; publish only the attached records, in
         // the same carrier-then-enumerator order as the physical definitions.
         var iterator = iteratorProtocol.Value;
-        IBirTypeDeclaration[] appended = { CarrierSource(refs, projectReferencedValueType,
-                declarations[KotlinCollectionSlotSynthesis.MapSlots], iterator.Carrier),
+        var carrier = CarrierSource(refs, projectReferencedValueType,
+            declarations[KotlinCollectionSlotSynthesis.MapSlots], iterator.Carrier);
+        declarationsByIdentity.LinkAuthoredStdlibCalls(carrier, refs.OwnsStdlibRuntimeDeclaration);
+        IBirTypeDeclaration[] appended = { carrier,
             ReverseEnumeratorBridgeSynthesis.AdapterSource(EnumeratorName, iterator,
                 externalFunctionRuntime: !refs.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime)) };
         host.Types = host.Types.OrEmpty().Concat(appended).ToArray();

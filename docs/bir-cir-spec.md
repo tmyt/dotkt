@@ -360,7 +360,7 @@ Notes:
   exact local closure constructor. The function pointer names the synthesized
   method definition on the same applied type; ilemit does not resolve `invoke`
   by name.
-  Instance calls, constrained calls and delegate bindings carry exactly one
+  Static calls, instance calls, constrained calls and delegate bindings carry exactly one
   local `localMethodDefinitionSlot` or external `memberRef`. The receiver,
   constructed declaring type and method arguments are separate from that
   selection. Materialized local progression loops carry the exact getter

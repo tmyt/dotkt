@@ -183,6 +183,19 @@ static partial class CollectionHelperBinding
         operands.AddRange(operation.Args.OrEmpty().Select(Operand));
         if (plan.DefaultIndex)
             operands.Add(new BirConstant { Type = new TypeNode.Fqn("int"), Value = new BirLiteral.IntegerLiteral(0) });
+        if (phase == MemberCallSubstitution.CollectionOperationPhase.Physical && plan.Owner == "kotlin.collections.ClrIteratorBridgeKt")
+        {
+            // The producer's iterator bridge retains T at the call site, but
+            // the selected physical declaration uses object and the stdlib
+            // iterator carrier, not a signature reconstructed from the receiver.
+            var carrier = new TypeNode.Fqn("kotlin.collections.Iterator$star") { ProducerRelative = true };
+            var semanticTwin = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("kotlin.Any")]);
+            var physical = new TypeNode.Fn(false, carrier, [new TypeNode.Fqn("System.Object")]);
+            return plan.Element == null
+                ? LocalRuntimeStaticCalls.KotlinCall(plan.Owner, plan.Method, semanticTwin, carrier, physical.Params, operands.ToArray())
+                : LocalRuntimeStaticCalls.KotlinGenericCall(plan.Owner, plan.Method, semanticTwin, physical,
+                    [plan.Element], carrier with { ProducerRelative = null }, operands.ToArray());
+        }
         return new BirCallStatic {
             Owner = new TypeNode.Fqn(plan.Owner), Method = plan.Method, Sig = MemberCallSubstitution.CollectionOperationTypes(plan),
             TypeArgs = plan.Element == null ? Array.Empty<TypeNode>() : new[] { plan.Element }, Args = operands.ToArray(),

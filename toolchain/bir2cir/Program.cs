@@ -1192,10 +1192,10 @@ sealed class Pipeline
             var iteratorProtocol = KotlinIteratorPhysicalProtocol.Prepare(refs, captured,
                 substituteStdlibBuild ? localExistentialOwners : null);
             foreach (var name in KotlinMapStorageSynthesis.ApplyAll(captured, refs, substituteStdlibBuild,
-                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, iteratorProtocol))
+                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, iteratorProtocol, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var name in ReadOnlyCollectionStorageSynthesis.ApplyAll(captured, refs,
-                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes))
+                         type => referencedValues.Rewrite(type), suspendTransitions.PublishTypes, currentDeclarations))
                 physicalPreparation.EmittedLocalTypes.Add(name);
             foreach (var adapter in ReverseEnumeratorBridgeSynthesis.ApplyAll(captured, refs,
                          suspendTransitions.PublishMethods, suspendTransitions.PublishTypes, iteratorProtocol, iterationSlots))
@@ -1444,9 +1444,11 @@ sealed class Pipeline
             isNativeReference: owner => refs.ResolveNetType(owner)
                 is { IsValueType: false },
             referencedCarrier: refs.IsReferenceExistentialCarrierOf, references: refs);
+        var nativeViews = _options.StdlibMode == BuildStdlibMode.App
+            ? null : BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, firstMethodSlot: 0);
         foreach (var root in physicalDocuments)
         {
-            if (_options.StdlibMode != BuildStdlibMode.App) BottomCollectionNativeViews.BindOwnedCalls(root);
+            if (nativeViews != null) BottomCollectionNativeViews.BindOwnedCalls(root, nativeViews.ReferenceLinks);
             FunctionSignatureIdentity.Complete(root);
         }
 
@@ -1515,7 +1517,7 @@ sealed class Pipeline
         // and must not be fed back through those passes. The fixed synthetic file also makes the ownership visible in
         // captured CIR instead of letting ilemit manufacture an undeclared ABI from a build-mode switch.
         var physicalDefinitions = new List<CirFile>();
-        var nextLocalMethodSlot = 0;
+        var nextLocalMethodSlot = nativeViews?.NextMethodSlot ?? 0;
         if (_options.StdlibMode != BuildStdlibMode.App)
         {
             if (pendingOutput.Any(f => f.OutputName == CanonicalDelegateSynthesis.OutputName))
@@ -1528,11 +1530,11 @@ sealed class Pipeline
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
-            var nativeViews = BottomCollectionNativeViews.SynthDefsFile(refs, _options.Release, nextLocalMethodSlot++);
-            if (fixedMemberTable != null) nativeViews = nativeViews with {
+            var nativeViewFile = nativeViews.File;
+            if (fixedMemberTable != null) nativeViewFile = nativeViewFile with {
                 WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
             };
-            physicalDefinitions.Add(new CirFile(BottomCollectionNativeViews.OutputName, nativeViews));
+            physicalDefinitions.Add(new CirFile(BottomCollectionNativeViews.OutputName, nativeViewFile));
         }
 
         // Model the round-trip attribute-class candidates once per assembly in a synthetic CIR

@@ -11,7 +11,9 @@ static partial class TypedPhysicalValueCoercion
         var enumerable = new TypeNode.Fqn("System.Collections.Generic.IEnumerable", new TypeNode[] { element });
         var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
             System.Reflection.Assembly.Load("System.Runtime").Location });
-        var document = new BirFileDeclaration { FileClass = "CopyTests" };
+        // The application's namesake file class does not own the cursor helper.
+        var document = new BirFileDeclaration { FileClass = CollectionCopyRuntime };
+        references.SetLocalEmittedTypes(new HashSet<string> { CollectionCopyRuntime });
         var index = new Index(Array.Empty<BirFileDeclaration>(), () => throw new InvalidOperationException("Unexpected Unit")) {
             References = references, Document = document, Declarations = new PhysicalDelegateDeclarations(), ArrayNames = new BirTemporaryNames(document),
         };

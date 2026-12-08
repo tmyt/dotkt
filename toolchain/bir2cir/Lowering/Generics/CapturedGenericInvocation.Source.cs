@@ -682,22 +682,17 @@ static partial class CapturedGenericInvocation
 
         IBirExpression RuntimeCall(string name, IBirExpression[] arguments, bool unit, ReferenceMetadataIndex refs)
         {
-            var local = declarations.Values.SelectMany(bindings => bindings).Where(binding => binding.Owner == RuntimeOwner
-                && binding.Method.Name.OrDefault() == name && binding.Method.TypeParams.OrEmpty().Length == 0
-                && binding.Method.Params.HasValue && binding.Method.Params.Value.Length == RuntimeSignature.Length
-                && binding.Method.Params.Value.Select(parameter => BirTypeLowering.CanonicalPhysicalSlotType(parameter.Type.OrDefault()))
-                    .SequenceEqual(RuntimeSignature.Select(BirTypeLowering.CanonicalPhysicalSlotType))).ToArray();
-            if (local.Length > 1) throw new InvalidOperationException("Captured invocation runtime helper has ambiguous local declarations");
             var result = unit ? new TypeNode.Fqn("void") : Object;
-            if (local.Length == 1) return new BirCallStatic { Owner = new TypeNode.Fqn(RuntimeOwner), Method = name, Args = arguments, Ret = result,
-                Sig = local[0].Method.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.Value)).ToArray(), CalleeRet = BirGraphValue.CopyType(local[0].Method.Ret.Value) };
+            if (refs.OwnsStdlibRuntimeDeclaration(RuntimeOwner))
+                return LocalRuntimeStaticCalls.Call(RuntimeOwner, name, result, RuntimeSignature, false, arguments);
             // Select through the trusted reference twin's alias vocabulary;
             // the runtime twin's physical storage is not a new overload policy.
             var runtimeType = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
             var signature = new TypeNode[] { RuntimeMethodAlias,
                 new TypeNode.Array(runtimeType), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
                 new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))) };
-            if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner), name, 0, true, signature, out var declaration, out var declaringType))
+            if (!refs.TryResolveStaticMemberSignature(new TypeNode.Fqn(RuntimeOwner) { Assembly = refs.CompileStdlibName },
+                    name, 0, true, signature, out var declaration, out var declaringType))
                 throw new InvalidOperationException("Captured invocation runtime helper has no exact declaration");
             var member = BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, refs, declaration, "method", declaringType, null));
             return new BirNativeStatic { Type = new TypeNode.Fqn(RuntimeOwner), Method = name, Args = arguments, Ret = result,

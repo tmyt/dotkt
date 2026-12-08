@@ -220,21 +220,10 @@ sealed partial class Emitter
             case CirCallStatic e:
             {
                 var typeArgs = MethodTypeArguments(e.TypeArgs);
-                var name = e.Method;
-                var csig = CallSignature(e.CalleeParams, e.Sig);
-                // owner present -> a static method on that complete physical owner; else a file-class sibling.
-                // #199/#204 — `owner:null` remains the substitution/recognition axis, while mandatory `calleeOwner`
-                // is the exact dispatch axis. Never global-search by method name: a missing/scoped miss is malformed
-                // CIR and must fail loud instead of silently binding another file class's same-simple-name function.
-                // A call into a previously-compiled DotKt assembly is an external member like any other, and the
-                // exact external reference or local slot takes precedence over the descriptor.
-                var arity = typeArgs.Length;
                 var resolved = e.LocalMethodDefinitionSlot.IsPresent
                     ? LinkSelectedLocalMethod(e.LocalMethodDefinitionSlot, e.MemberRef,
-                        e.Owner.OrDefault() ?? e.CalleeOwner.OrDefault(), arity, isStatic: true, "callStatic")
-                    : e.MemberRef.IsPresent ? RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "method")
-                    : e.Owner.HasValue ? LinkLocalMethod(e.Owner.Value, name, out _, csig, arity, e.CalleeRet.OrDefault())
-                    : FindCalleeOwnedStatic(e.CalleeOwner.OrDefault(), "callStatic", name, csig, arity, e.CalleeRet.OrDefault());
+                        e.Owner.OrDefault() ?? e.CalleeOwner.OrDefault(), typeArgs.Length, isStatic: true, "callStatic")
+                    : RequiredRef<MethodInfo>(e.MemberRef.OrDefault(), "the selected callStatic method");
                 var mb = ApplyTypeArgs(resolved, typeArgs, out var srt, out var sps);
                 if (e.TypeArgs.IsPresent) EmitArgsTyped(e.Args, sps, mb);
                 else EmitCallArgs(e.Args, mb);

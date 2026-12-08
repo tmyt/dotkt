@@ -37,6 +37,11 @@ static partial class BottomCollectionNativeViews
     };
     static CirParameter Parameter(string name, TypeNode type) => new() { Name = name, Type = type };
 
+    static string ExportId(string role) => DeclarationIdentityBinding.PhysicalOnlyId(Runtime, "view-operation:" + role);
+
+    static bool IsRuntimeExport(MemberRefNode reference) =>
+        reference.Assembly == "DotKt.Stdlib" && reference.DeclaringType is TypeNode.Fqn { Name: Runtime, Args: null };
+
     internal static bool TryTarget(TypeNode target, out string helper, out TypeNode element)
     {
         while (target is TypeNode.Nullable or TypeNode.Oblivious)
@@ -57,7 +62,7 @@ static partial class BottomCollectionNativeViews
     // During the runtime twin build these definitions belong to this output,
     // even though selection used their reference-twin declarations. State that
     // ownership upstream; an external MemberRef cannot name this assembly.
-    internal static void BindOwnedCalls(BirFileDeclaration root)
+    internal static void BindOwnedCalls(BirFileDeclaration root, IReadOnlyDictionary<MemberRefNode, int> referenceLinks)
     {
         void Walk(BirGraphSlot slot)
         {
@@ -70,22 +75,40 @@ static partial class BottomCollectionNativeViews
                 BirGenericStatic call => call.MemberRef.OrDefault(),
                 _ => null,
             };
-            if (reference?.DeclaringType.OrDefault() is not TypeNode.Fqn { Name: Runtime }) return;
-            if (node is BirCallStatic local) { local.MemberRef = default; return; }
-            var (owner, method, args, typeArgs, result) = node switch {
-                BirNativeStatic call => (call.Type, call.Method, call.Args, call.TypeArgs, call.Ret),
-                BirGenericStatic call => (call.Type, call.Method, call.Args, call.TypeArgs, call.Ret),
+            if (reference == null) return;
+            var selected = TypedCirProjection.ProjectMemberReference(reference);
+            if (!IsRuntimeExport(selected)) return;
+            if (!referenceLinks.TryGetValue(selected, out var methodSlot))
+                throw new InvalidOperationException($"bir2cir: native collection view '{selected.Describe()}' has no paired local MethodDef");
+            var owner = Face(Runtime);
+            if (node is BirCallStatic local)
+            {
+                local.MemberRef = default;
+                local.Owner = owner;
+                local.LocalMethodDefinitionSlot = methodSlot;
+                return;
+            }
+            var (args, typeArgs, result) = node switch {
+                BirNativeStatic call => (call.Args, call.TypeArgs, call.Ret),
+                BirGenericStatic call => (call.Args, call.TypeArgs, call.Ret),
                 _ => throw new InvalidOperationException("Unaccounted native-view call"),
             };
-            slot.Replace(new BirCallStatic { Owner = owner, Method = method, Args = args, TypeArgs = typeArgs,
+            slot.Replace(new BirCallStatic { Owner = owner, Method = selected.Name, Args = args, TypeArgs = typeArgs,
+                LocalMethodDefinitionSlot = methodSlot,
                 Ret = result, Sig = reference.ParameterTypes, CalleeParams = reference.ParameterTypes,
                 CalleeRet = reference.ReturnType });
         }
         root.VisitChildSlots(Walk);
     }
 
-    internal static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, bool release, int sourceViewSlot)
+    internal sealed record Definitions(CirFileDeclaration File, IReadOnlyDictionary<MemberRefNode, int> ReferenceLinks, int NextMethodSlot);
+
+    internal static Definitions SynthDefsFile(ReferenceMetadataIndex refs, bool release, int firstMethodSlot)
     {
+        var sourceViewSlot = firstMethodSlot;
+        var recoverySlot = sourceViewSlot + 1;
+        var nextMethodSlot = recoverySlot + 1;
+        var links = new Dictionary<MemberRefNode, int>();
         var tv = new TypeNode.Tv("type", 0);
         MemberRefNode Bind(TypeNode.Fqn owner, string method, int parameterCount)
         {
@@ -103,6 +126,7 @@ static partial class BottomCollectionNativeViews
         };
         CirCallStatic Recover(ICirExpression value) => new() {
             Owner = Face(Runtime), Method = "Source", Ret = Obj, Sig = new[] { Obj }, Args = [value],
+            LocalMethodDefinitionSlot = recoverySlot,
         };
         CirMethod Method(string name, TypeNode result, CirParameter[] parameters, ICirStatement[] body,
             TypeNode.Fqn slot = null, string slotName = null)
@@ -249,12 +273,26 @@ static partial class BottomCollectionNativeViews
             ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T", SpecialConstraints = new[] { "struct", "new" },
                 Constraints = new TypeNode[] { Face("System.ValueType") } } } });
         }
+        CirMethod PublishExport(CirMethod method, int slot)
+        {
+            var id = ExportId(method.Name);
+            // The metadata twin is built first and may have no paired input.
+            // In the runtime build, a referenced use must find its exact twin
+            // in this table; it cannot fall back to matching an export name.
+            if (refs.SelectedStdlibPublishedMethod(Runtime, id) is { } referenced)
+            {
+                var reference = ClrMemberResolution.MemberRefOf(null, refs, referenced, "method", referenced.DeclaringType, null);
+                if (!IsRuntimeExport(reference))
+                    throw new InvalidOperationException($"bir2cir: collection-view identity '{id}' is not owned by the compiler stdlib");
+                links.Add(reference, slot);
+            }
+            return method with { LocalMethodDefinitionSlot = slot, Attrs = new[] { RoundtripMetadata.PhysicalDeclarationIdentity(id, release) } };
+        }
         types.Add(new CirTypeDeclaration { Name = Runtime, Kind = CirTypeKind.Class, Vis = "public", Generated = true,
             Abstract = true, Final = true, Base = Obj, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<CirField>(),
-            Ctors = Array.Empty<CirConstructor>(), Methods = exports.Select(method => method with {
-                Attrs = new[] { RoundtripMetadata.PhysicalDeclarationIdentity(
-                    DeclarationIdentityBinding.PhysicalOnlyId(Runtime, "view-operation:" + method.Name), release) },
-            }).ToArray() });
-        return new CirFileDeclaration { FileClass = "", Fields = [], Methods = [], Types = types.ToArray() };
+            Ctors = Array.Empty<CirConstructor>(), Methods = exports.Select((method, index) =>
+                PublishExport(method, index == 0 ? recoverySlot : nextMethodSlot++)).ToArray() });
+        return new(new CirFileDeclaration { FileClass = "", Fields = [], Methods = [], Types = types.ToArray() },
+            links, nextMethodSlot);
     }
 }

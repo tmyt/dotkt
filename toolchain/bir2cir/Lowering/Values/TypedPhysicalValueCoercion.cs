@@ -29,7 +29,6 @@ static partial class TypedPhysicalValueCoercion
             ReferencedCarrier = referencedCarrier, References = references, LocalCarriers = localCarriers,
             DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations),
             LocalFunctionRuntime = references?.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime) == true,
-            LocalCollectionCopyRuntime = roots.Any(root => root.FileClass.OrDefault() == "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt"),
         };
         if (localCarriers != null)
             foreach (var (owner, carrier) in localCarriers) index.CarrierClasses[carrier] = owner;
@@ -89,7 +88,6 @@ static partial class TypedPhysicalValueCoercion
         internal Func<TypeNode.Fqn, TypeNode.Fqn, bool> ReferencedCarrier;
         internal bool ReferenceBuild;
         internal bool LocalFunctionRuntime;
-        internal bool LocalCollectionCopyRuntime;
         internal ReferenceMetadataIndex References;
         BirMemberReference isValueType;
         internal BirNativeInstance IsValueType(TypeNode variable) =>

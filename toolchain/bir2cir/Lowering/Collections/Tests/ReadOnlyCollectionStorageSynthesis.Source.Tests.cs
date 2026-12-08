@@ -36,7 +36,8 @@ static partial class ReadOnlyCollectionStorageSynthesis
         var mapFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { mapOnly } };
         var vector = mapFile.Types.Value;
         Check(ApplyAll(new[] { mapFile }, refs, type => type,
-                (_, _) => throw new InvalidOperationException("Unselected read-only carrier was published")).Count == 0
+                (_, _) => throw new InvalidOperationException("Unselected read-only carrier was published"),
+                new CurrentDeclarationBindings(new[] { mapFile })).Count == 0
             && ReferenceEquals(mapFile.Types.Value, vector), "dictionary storage acquired a fabricated read-only Count carrier");
         var mutation = SourceMethod("set_Item", Void,
             new[] { SourceParameter("index", Int), SourceParameter("value", Element) }, UnsupportedSource(), CollectionViewFaces.IList);

@@ -40,7 +40,9 @@ class EmitterResidualTests(unittest.TestCase):
                    'type.GetField(node.GetProperty("name").GetString());',
                    'type.GetConstructor(parameters);',
                    'type.GetMethods().Single(m => m.Name == "Invoke");',
-                   'member.Name != "Invoke";']
+                   'member.Name != "Invoke";',
+                   'LinkLocalMethod(owner, name, out _);',
+                   'FindMethod(owner, name, signature);']
         for sample in samples:
             with self.subTest(sample=sample):
                 self.source.write_text(sample + "\n")

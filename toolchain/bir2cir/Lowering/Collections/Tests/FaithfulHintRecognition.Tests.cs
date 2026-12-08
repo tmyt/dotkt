@@ -71,8 +71,11 @@ static partial class FaithfulHintRecognition
         var print = (BirCallStatic)((BirExpressionStatement)actual.Body.Value[3]).Expr.Value;
         var starHelper = Description(print.Args.Value[0]);
         var printedCollection = Description(collectionPrint.Args.Value[0]);
-        var compareHelper = Helper(((BirExpressionStatement)actual.Body.Value[4]).Expr.Value, "kotlin.NumbersKt", "clrDoubleCompare",
-            new TypeNode[] { new TypeNode.Fqn("kotlin.Double"), new TypeNode.Fqn("kotlin.Double") });
+        var compareHelper = (BirCallStatic)((BirExpressionStatement)actual.Body.Value[4]).Expr.Value;
+        if (compareHelper.RuntimeStaticSlot is not { Owner.Name: "kotlin.NumbersKt", Name: "clrDoubleCompare",
+            Parameters: [TypeNode.Fqn { Name: "System.Double" }, TypeNode.Fqn { Name: "System.Double" }],
+            Return: TypeNode.Fqn { Name: "System.Int32" } } || compareHelper.DeclarationId.IsPresent)
+            throw new InvalidOperationException("Owning recognition did not retain the exact floating helper");
         if (!ReferenceEquals(collectionHelper.Args.Value[0], concatCollectionInput)
             || !ReferenceEquals(nullableHelper.Args.Value[0], nullableInput)
             || !ReferenceEquals(mapHelper.Args.Value[0], mapInput) || mapHelper.Args.Value.Length != 3

@@ -44,6 +44,10 @@ sealed partial class ReferenceMetadataIndex
         && string.Equals(source.AssemblyName, CompileStdlibName, StringComparison.OrdinalIgnoreCase)
             ? new(source.MetadataName, binding.DeclarationSourceName, binding.ParamCount, binding.IsStatic) : null;
 
+    internal MethodInfo SelectedStdlibPublishedMethod(string declaringType, string id) =>
+        TryPublishedMethodDefinition(ResolveRefTypeIn(declaringType, CompileStdlibName), id, out var selected)
+            ? SelectedReferenceMethod(selected) : null;
+
     // Carrier relations are facts of the selected Kotlin declaration. A
     // scope-bearing owner never consults another assembly's relation.
     string CarrierFactScope(TypeNode.Fqn owner)

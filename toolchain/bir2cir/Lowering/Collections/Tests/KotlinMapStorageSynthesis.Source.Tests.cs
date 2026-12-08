@@ -73,6 +73,22 @@ static partial class KotlinMapStorageSynthesis
             "generic dictionary/read-only out slot lost physical V frame");
         Check(ReferenceEquals(first.Types.Value[0], hidden) && ReferenceEquals(first.Types.Value[1], plain)
             && second.Types.Value.Length == 1, "reference publication disturbed existing owner occurrences");
+        BirFunctionDeclaration Helper(string id) => new() { Name = "helper", Static = true, DeclarationId = id,
+            Params = Array.Empty<BirParameter>(), Ret = Any };
+        var sibling = Helper("other");
+        var selected = Helper("from-twin");
+        var file = new BirFileDeclaration { FileClass = Helpers, Methods = new[] { sibling, selected } };
+        var bindings = new CurrentDeclarationBindings(new[] { file });
+        selected.DeclarationId = default;
+        selected.Name = "allocated";
+        var call = new BirCallStatic { Owner = F(Helpers), Method = "helper", DeclarationId = "from-twin",
+            Args = Array.Empty<IBirExpression>() };
+        bindings.LinkAuthoredStdlibCalls(call, _ => false);
+        Check(call.DeclarationId.HasValue && call.LocalMethodDefinition == null, "a namesake application took ownership of the helper");
+        bindings.LinkAuthoredStdlibCalls(call, owner => owner == Helpers);
+        Check(call.Method.Value == "allocated" && !call.DeclarationId.IsPresent
+            && ReferenceEquals(call.LocalMethodDefinition, selected.LocalMethodDefinition) && sibling.LocalMethodDefinition == null,
+            "post-allocation map storage call selected a namesake instead of the metadata twin's exact declaration");
         Console.WriteLine("[typed map storage] self-test OK (current physical faces, no app births, reference slots and attached publication)");
     }
 }

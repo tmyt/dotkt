@@ -324,6 +324,11 @@ if (args[0] == "generate")
     root["types"]!.AsArray().Add(new JsonObject {
         ["name"] = "ChooseSecond", ["kind"] = "class", ["base"] = baseType, ["methods"] = new JsonArray(bridge)
     });
+    // Emit the colliding overloads in the opposite order to their call-site
+    // MethodDef slots. Neither declaration order nor the name selects a body.
+    var methods = root["methods"]!.AsArray();
+    methods[0] = overloads[1]!.DeepClone();
+    methods[1] = overloads[0]!.DeepClone();
     File.WriteAllText(args[2], root.ToJsonString());
     return;
 }
