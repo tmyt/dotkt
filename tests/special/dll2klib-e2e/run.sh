@@ -512,7 +512,8 @@ for view in explicit-slot-il explicit-slot-ref; do
 		"$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib"
 done
 write_runtimeconfig "$OUT/explicit-slot-il" ExplicitSlotProbe
-jq -e 'any(.types[]; (.name | endswith(".DerivedProperty")) and any(.properties[]?; .name == "Value" and .get == "Value"))' \
+jq -e 'any(.types[]; . as $owner | (.name | endswith(".DerivedProperty")) and any(.properties[]?;
+    .getSlot as $slot | .name == "Value" and $slot != null and any($owner.methods[]?; .localMethodDefinitionSlot == $slot and .name == "Value")))' \
     "$OUT/explicit-slot-cir/explicit-slot-probe.cir.json" >/dev/null || die "override lost its selected native accessor name"
 cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$PROPERTY_SLOTS" "$STRUCTURAL_REF" "$OUT/explicit-slot-il/"
 explicit_slot_actual="$(dotnet "$OUT/explicit-slot-il/ExplicitSlotProbe.dll")"
