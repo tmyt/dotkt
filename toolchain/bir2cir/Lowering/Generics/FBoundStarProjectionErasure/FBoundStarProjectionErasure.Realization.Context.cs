@@ -147,6 +147,15 @@ static partial class FBoundStarProjectionErasure
             return visibility switch { "private" => "internal", "protected" or "protectedInternal" => "public", _ => visibility };
         }
 
+        internal (string Scope, string Visibility) ExistentialPlacement(BirFileDeclaration root, IBirTypeDeclaration source)
+        {
+            // A function-local carrier remains in the declaring access scope.
+            if (source is BirClassDefinition { LocalClassifierName.HasValue: true })
+                return (source.NestedIn.OrDefault() ?? source.SemanticOwner.OrDefault(), "internal");
+            var scope = ErasedEnclosingScope(root, source);
+            return (scope, VisibilityInScope(source, scope));
+        }
+
         internal void AttachMethod(IBirTypeDeclaration owner, BirFunctionDeclaration method,
             BirFunctionDeclaration proofSource = null)
         {

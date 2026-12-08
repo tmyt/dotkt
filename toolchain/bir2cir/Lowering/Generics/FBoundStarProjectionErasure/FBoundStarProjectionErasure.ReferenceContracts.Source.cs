@@ -47,11 +47,14 @@ static partial class FBoundStarProjectionErasure
             Methods = new[] { slot, ReferenceInvokerSource(allocated, indices.Length, slot) },
             Properties = Array.Empty<BirPropertyDeclaration>(), Attrs = Array.Empty<BirAttribute>(),
         };
-        if (PublishedApiTypeVisibilityLowering.ResolveVisibility(context.Definition(owner)) is { } visibility) definition.Vis = visibility;
-        context.AttachType(context.Root(owner), definition);
+        var source = context.Definition(owner);
+        var root = context.Root(owner);
+        var (scope, visibility) = context.ExistentialPlacement(root, source);
+        if (scope != null) definition.NestedIn = scope;
+        if (visibility != null) definition.Vis = visibility;
+        context.AttachType(root, definition);
         context.Bindings.GetSource(slot);
         var implemented = new TypeNode.Fqn(allocated, indices.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
-        var source = context.Definition(owner);
         source.Interfaces = source.Interfaces.OrEmpty().Append(BirGraphValue.CopyType(implemented)).ToArray();
         return new(implemented, slot, "$ref$invoke") { SlotBinding = context.Bindings.GetCapturedSource(slot) };
     }
