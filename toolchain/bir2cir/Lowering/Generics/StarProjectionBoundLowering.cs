@@ -81,7 +81,9 @@ static partial class StarProjectionBoundLowering
         return (owner, index) => {
             if (owner.DeclarationAssembly == null && localBounds.TryGetValue(owner.Name, out var local))
                 return index < local.Length ? local[index] : null;
-            if (refs.PhysicalTypeForProof(owner) is not { IsGenericTypeDefinition: true } definition) return null;
+            // This phase restores the selected declaration's bound, not evidence
+            // about another representation in its shipped implementation.
+            if (refs.ResolveRefType(owner) is not { IsGenericTypeDefinition: true } definition) return null;
             if (!referenced.TryGetValue(definition, out var rows))
                 referenced[definition] = rows = refs.SelectedPhysicalOwnerTypeParameters(definition)
                     .Select(row => row.Constraints.OrEmpty().FirstOrDefault(constraint =>

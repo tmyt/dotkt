@@ -342,6 +342,7 @@ sealed partial class ProjectedCallableEntries
 
     string BoundKind(TypeNode.Fqn bound)
     {
+        if (IsRootConstraint(bound)) return null;
         if (bound.DeclarationAssembly != null)
         {
             var selected = references.PhysicalTypeForProof(bound);
@@ -474,7 +475,7 @@ sealed partial class ProjectedCallableEntries
 
     bool IsRootConstraint(TypeNode bound) => FBoundStarProjectionErasure.IsReferenceRoot(bound, references, physicalTypes: true);
 
-    bool IsNominalClassBound(TypeNode.Fqn bound) => !IsRootConstraint(bound) && BoundKind(bound) == "class";
+    bool IsNominalClassBound(TypeNode.Fqn bound) => BoundKind(bound) == "class";
 
     bool Nominal(BirTypeParameter p) => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(IsNominalClassBound);
 

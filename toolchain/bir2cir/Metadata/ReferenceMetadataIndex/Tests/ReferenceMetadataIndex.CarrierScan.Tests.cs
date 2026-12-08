@@ -315,6 +315,14 @@ sealed partial class ReferenceMetadataIndex
                 StarProjectionBoundLowering.ScopedReferenceBoundSelfTest(metadata,
                     kotlin with { KotlinAssembly = constrainedProducer }, kotlin);
             }
+            var privateBoundSurface = Path.Combine(directory.FullName, "private-bound-surface.dll");
+            File.WriteAllBytes(privateBoundSurface, CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.MessagePackV1,
+                TypeMetadataCodec.Encode(new(KotlinTypeRole.Authored)), marked: true, generated: true,
+                typeMetadata: new(), genericSubject: true, subjectNamespace: "VarianceScope", subjectName: "Source",
+                subjectClassConstraint: "Exception"));
+            using (var referenceOnly = Build([typeof(object).Assembly.Location, kotlinFile, privateBoundSurface], metadataBuild: true))
+                StarProjectionBoundLowering.ScopedReferenceBoundSelfTest(referenceOnly,
+                    kotlin with { KotlinAssembly = "DotKt.Stdlib" }, kotlin);
             using var aliasIndex = Build([typeof(object).Assembly.Location, kotlinFile, classPath, constrainedFile, objectPath]);
             const string target = "System.Collections.Generic.List";
             aliasIndex.Assemblies.Single(assembly => assembly.Path == kotlinFile).DotKt.AliasesByTypeDef[owner] = target;
@@ -347,6 +355,9 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("Selected alias assignability did not consume the bound CLR application");
                 if (aliasIndex.ResolveForeignProjectionType(applicationType) != expectedList.GetGenericTypeDefinition())
                     throw new InvalidOperationException("Selected alias eligibility consulted the local spelling of its CLR target");
+                if (!AliasVarianceRepresentation.RequiresErasure(applicationType, aliasIndex)
+                    || !aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single().StorageOnly)
+                    throw new InvalidOperationException("Selected opaque alias consulted the local spelling of its CLR target");
             }
         }
         finally { directory.Delete(recursive: true); }

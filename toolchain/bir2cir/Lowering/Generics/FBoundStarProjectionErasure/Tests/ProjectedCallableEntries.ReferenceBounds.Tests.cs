@@ -5,7 +5,7 @@ sealed partial class ProjectedCallableEntries
 {
     internal static void ScopedReferenceBoundsSelfTest(ReferenceMetadataIndex refs, string assembly)
     {
-        var entries = new ProjectedCallableEntries([], refs, false, null, null, null, []);
+        var entries = new ProjectedCallableEntries([], refs, false, null, null, new(refs.Aliases, refs), []);
         var ordinary = new TypeNode.Tv("type", 0);
         var frame = new NullableRepresentationFrame(1, [0]);
         var nullable = frame.NullableVariable(ordinary);
@@ -23,6 +23,12 @@ sealed partial class ProjectedCallableEntries
                 throw new InvalidOperationException("A selected reference class namesake lost its argument proof: " + core);
         }
         var classNamesake = ReferenceMetadataIndex.ClrDefinitionType(typeof(object)) with { Assembly = assembly };
+        var iface = ReferenceMetadataIndex.ClrDefinitionType(typeof(IDisposable));
+        ProjectedClassStorageFrame Project(params TypeNode[] bounds) =>
+            entries.Frame([new BirTypeParameter { Name = "T", Constraints = bounds }]);
+        if (Project(iface) != null || Project(ReferenceMetadataIndex.ClrDefinitionType(typeof(object)), iface) != null
+            || Project(classNamesake, iface)?.Interfaces.Single().Bound != iface)
+            throw new InvalidOperationException("Projected callable frames did not distinguish the selected class from the CLR root");
         ScopedNullableRecovery(refs, classNamesake);
         ScopedMaterialRecovery(refs, classNamesake);
     }

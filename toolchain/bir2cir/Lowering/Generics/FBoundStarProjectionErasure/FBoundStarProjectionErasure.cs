@@ -271,10 +271,12 @@ static partial class FBoundStarProjectionErasure
 
     static void MarkNeededType(TypeNode type, IReadOnlyDictionary<string, Owner> owners, bool runtimeClassifier)
     {
+        Owner LocalOwner(TypeNode.Fqn application) => application.DeclarationAssembly == null
+            ? owners.GetValueOrDefault(application.Name) : null;
         switch (type)
         {
             case TypeNode.Fqn { Args: { } args } f:
-                if (owners.TryGetValue(f.Name, out var owner)
+                if (LocalOwner(f) is { } owner
                     && (runtimeClassifier || args.Any(IsExistentialArgument)
                         || owner.Kind is "class" or "interface"
                             && !owner.NamedLocal && (owner.SourceGeneric || owner.Inner && owner.OuterCount > 0)))
@@ -283,7 +285,7 @@ static partial class FBoundStarProjectionErasure
                 break;
             case TypeNode.Projection p:
                 if (StripProjectionShell(p.Of) is TypeNode.Fqn projected
-                    && owners.TryGetValue(projected.Name, out var projectedOwner))
+                    && LocalOwner(projected) is { } projectedOwner)
                     projectedOwner.Needed |= HasKotlinVariantParameter(
                         projected, projectedOwner.Variances);
                 MarkNeededType(p.Of, owners, false);
@@ -292,7 +294,7 @@ static partial class FBoundStarProjectionErasure
             case TypeNode.Oblivious o: MarkNeededType(o.Of, owners, runtimeClassifier); break;
             case TypeNode.Array a:
                 if (StripSourceNullability(a.Elem) is TypeNode.Fqn element
-                    && owners.TryGetValue(element.Name, out var arrayOwner) && arrayOwner.HasDefinition
+                    && LocalOwner(element) is { HasDefinition: true } arrayOwner
                     && HasKotlinVariantParameter(element, arrayOwner.Variances))
                     arrayOwner.Needed = true;
                 MarkNeededType(a.Elem, owners, runtimeClassifier);

@@ -1854,11 +1854,16 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         var arity = target.Args?.Length ?? 0;
         if (arity == 0 && ExactReferenceTypeName.IsPrimitiveName(target.Name)) return target;
-        var name = arity == 0 || HasExactOwnerPunctuation(target.Name) ? target.Name : $"{target.Name}`{arity}";
-        var definition = _universe.ResolveExactType(name);
-        if (definition == null || definition.GetGenericArguments().Length != arity)
-            throw new InvalidOperationException($"The CLR alias target '{name}' has no definition with {arity} type arguments");
+        var definition = ResolveDeclaredAliasTarget(target.Name, arity)
+            ?? throw new InvalidOperationException($"The CLR alias target '{target.Name}' has no definition with {arity} type arguments");
         return ClrDefinitionType(definition) with { Assembly = LinkAssemblyName(definition.Assembly.GetName().Name), Args = target.Args };
+    }
+
+    internal Type ResolveDeclaredAliasTarget(string target, int arity)
+    {
+        var name = arity == 0 || HasExactOwnerPunctuation(target) ? target : $"{target}`{arity}";
+        var definition = _universe.ResolveExactType(name);
+        return definition?.GetGenericArguments().Length == arity ? definition : null;
     }
 
     internal TypeNode.Fqn OpenNativeClassLiteral(TypeNode.Fqn source) =>
