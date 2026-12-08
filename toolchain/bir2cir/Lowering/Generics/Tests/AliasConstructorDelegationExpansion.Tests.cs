@@ -90,18 +90,17 @@ sealed partial class AliasConstructorDelegationExpansion
         foreach (var metadata in new[] { false, true })
         {
             var owner = new TypeNode.Fqn("Probe.MetadataAlias");
-            var alias = new BirClassDefinition { Name = owner.Name, Kind = "class", Ctors = Array.Empty<BirConstructor>(),
+            const string identity = "selected-alias-constructor";
+            var alias = new BirClassDefinition { Name = owner.Name, Kind = "class",
+                Ctors = new[] { new BirConstructor { DeclarationId = identity } },
                 Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias") } } };
             var construction = new BirNew { Type = owner, Args = Array.Empty<IBirExpression>(),
-                ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = "selected-alias-constructor" };
+                ArgTypes = Array.Empty<TypeNode>(), ConstructorDeclarationId = identity };
             var prologue = (BirNew)construction.DeepClone();
-            prologue.ConstructorDeclarationId = "selected-prologue-constructor";
             var initializer = (BirNew)construction.DeepClone();
-            initializer.ConstructorDeclarationId = "selected-field-constructor";
             var planned = (BirNew)construction.DeepClone();
-            planned.ConstructorDeclarationId = "selected-planned-constructor";
             var delegation = new BirConstructor { BaseArgs = Array.Empty<IBirExpression>(),
-                DelegationSig = Array.Empty<TypeNode>(), DelegationDeclarationId = "selected-alias-base",
+                DelegationSig = Array.Empty<TypeNode>(), DelegationDeclarationId = identity,
                 PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = prologue } },
                 DelegationBindings = new[] { new BirCallBinding { Id = "planned", Expr = planned, Type = owner,
                     Kind = "value", Phase = "arg", Stable = false } } };
@@ -113,18 +112,15 @@ sealed partial class AliasConstructorDelegationExpansion
             }, Methods = new[] { method }, Fields = new[] {
                 new BirFieldDeclaration { Name = "metadataValue", Type = owner, Static = true, Init = initializer },
             } };
-            _ = Collect(new[] { file }, refs, _ => false, carryForReference: metadata);
-            if (construction.ConstructorDeclarationId.HasValue != metadata || prologue.ConstructorDeclarationId.HasValue != metadata
-                || delegation.DelegationDeclarationId.HasValue != metadata
-                || initializer.ConstructorDeclarationId.HasValue != metadata
-                || planned.ConstructorDeclarationId.HasValue != metadata
-                || (metadata && (construction.ConstructorDeclarationId.Value != "selected-alias-constructor"
-                    || prologue.ConstructorDeclarationId.Value != "selected-prologue-constructor"
-                    || delegation.DelegationDeclarationId.Value != "selected-alias-base"
-                    || initializer.ConstructorDeclarationId.Value != "selected-field-constructor"
-                    || planned.ConstructorDeclarationId.Value != "selected-planned-constructor"))
-                || !ReferenceEquals(method.InlineBir.Value, opaque))
-                throw new InvalidOperationException("Alias constructor identity must reach metadata binding, without changing runtime consumption or opaque snapshots");
+            var expansion = Collect(new[] { file }, refs, _ => false, carryForReference: metadata);
+            var uses = new[] { construction, prologue, initializer, planned };
+            if (uses.Any(use => use.ConstructorDeclarationId.OrDefault() != identity)
+                || delegation.DelegationDeclarationId.OrDefault() != identity)
+                throw new InvalidOperationException("Alias collection discarded a selected constructor before expansion");
+            if (!metadata) expansion.Apply(file);
+            if (uses.Any(use => use.ConstructorDeclarationId.HasValue != metadata)
+                || delegation.DelegationDeclarationId.HasValue != metadata || !ReferenceEquals(method.InlineBir.Value, opaque))
+                throw new InvalidOperationException("Only alias materialization may consume the selected source identity");
         }
     }
 
@@ -165,15 +161,15 @@ sealed partial class AliasConstructorDelegationExpansion
             throw new InvalidOperationException("Metadata source lost its selected declaration or the copy fact before executable payload capture");
         var expansion = Collect(new[] { root }, references, _ => false, false);
         if (!copy.KotlinCollectionCopy.OrDefault() || ordinary.KotlinCollectionCopy.IsPresent || unselected.KotlinCollectionCopy.IsPresent
-            || copy.ConstructorDeclarationId.IsPresent || ordinary.ConstructorDeclarationId.IsPresent)
+            || copy.ConstructorDeclarationId.OrDefault() != "copy" || ordinary.ConstructorDeclarationId.OrDefault() != "native")
             throw new InvalidOperationException("Collection-copy admission did not use the selected source constructor contract");
         var later = Construction("copy");
         later.ArgTypes = new[] { (TypeNode)new TypeNode.Fqn("kotlin.collections.Collection", new[] { element }) };
         var admitted = expansion.ApplyMaterialized(later);
         if (!ReferenceEquals(admitted, later) || !later.KotlinCollectionCopy.OrDefault() || later.ConstructorDeclarationId.IsPresent)
             throw new InvalidOperationException("Materialized source default missed the same selected constructor admission");
-        var selected = expansion.SelectAdapter("CopyAlias", new[] {
-            (TypeNode)new TypeNode.Fqn("kotlin.collections.Collection", new[] { element }) }, new[] { element });
+        var selected = expansion.SelectAdapter(new TypeNode.Fqn("CopyAlias"), "copy",
+            new TypeNode[] { new TypeNode.Fqn("System.Object") }, new[] { element });
         if (!selected.TerminalCollectionCopy.OrDefault())
             throw new InvalidOperationException("Open terminal copy contract was lost during specialization");
         var fixedCollection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { new TypeNode.Fqn("System.String") });
@@ -183,7 +179,7 @@ sealed partial class AliasConstructorDelegationExpansion
             new BirParameter { Name = "source", Type = fixedCollection } }, Body = Array.Empty<IBirStatement>() } };
         var fixedExpansion = Collect(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { fixedAlias } } },
             references, _ => false, false);
-        if (fixedExpansion.SelectAdapter("FixedAlias", new TypeNode[] { fixedCollection },
+        if (fixedExpansion.SelectAdapter(new TypeNode.Fqn("FixedAlias"), "fixed", new TypeNode[] { fixedCollection },
                 new TypeNode[] { new TypeNode.Fqn("System.String") }).TerminalCollectionCopy.IsPresent)
             throw new InvalidOperationException("Coincidentally equal closed types invented an open copy-constructor contract");
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })

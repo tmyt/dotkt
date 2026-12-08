@@ -62,5 +62,10 @@ static class TypedCharSequenceIdentityTests
         var stable = root.DeepClone();
         TypedCharSequenceIdentity.ApplyAll(new[] { root });
         if (!root.StructurallyEquals(stable)) throw new InvalidOperationException("CharSequence identity selection was applied twice");
+        var reference = source with { KotlinAssembly = "DotKt.Private.Stdlib" };
+        var kotlinNamesake = source with { KotlinAssembly = "OtherKotlinAssembly" };
+        if (!TypeNodeDataEquality.Equal(TypedCharSequenceIdentity.RewriteType(reference), physical with { KotlinAssembly = reference.KotlinAssembly })
+            || !TypeNodeDataEquality.Equal(TypedCharSequenceIdentity.RewriteType(kotlinNamesake), kotlinNamesake))
+            throw new InvalidOperationException("CharSequence identity did not distinguish the stdlib reference twin from a Kotlin namesake");
     }
 }

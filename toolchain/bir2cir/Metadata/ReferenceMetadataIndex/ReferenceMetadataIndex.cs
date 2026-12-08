@@ -562,7 +562,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal TypeNode[] ReferencedKotlinConstructorSourceSlots(TypeNode.Fqn owner, string identity)
     {
-        if (identity == null || IsLocalEmittedType(owner.Name) || !HasDotKtOwner(owner.Name)) return null;
         return SelectedReferenceConstructor(owner, identity).GetParameters()
             .Select(p => SlotFacts(p)?.Exact
                 ?? ClrDeclarationMatching.MemberSigOf(this, p.ParameterType)).ToArray();
@@ -776,33 +775,15 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // ownerFqn -> declared parameter count -> the ctor declarations of that arity (#86 D1). A list, because a
     // same-arity overload set must be REFUSED rather than resolved by arity alone.
     readonly Dictionary<string, Dictionary<int, List<CtorBinding>>> _ctorsByOwner = new(StringComparer.Ordinal);
-    readonly Dictionary<string, List<BirConstructorAdapterPayload>> _aliasConstructorAdaptersByOwner =
-        new(StringComparer.Ordinal);
+    readonly Dictionary<(Module Module, int Token), BirConstructorAdapterPayload> _aliasConstructorAdapters = new();
 
-    public bool TryAliasConstructorAdapter(
-        string owner, TypeNode[] signature, TypeNode[] ownerArgs, out BirConstructorAdapterPayload adapter)
+    internal BirConstructorAdapterPayload SelectedAliasConstructorAdapter(TypeNode.Fqn owner, string identity)
     {
-        adapter = null;
-        owner = BareOwnerFqn(owner);
-        if (!_aliasConstructorAdaptersByOwner.TryGetValue(owner, out var declared)) return false;
-        var matches = declared
-            .Select(candidate => AliasConstructorDelegationExpansion.Specialize(candidate, ownerArgs))
-            .Where(candidate => SameTypeSequence(candidate.Signature.Value, signature))
-            .ToArray();
-        if (matches.Length > 1 && matches.Skip(1).Any(candidate => !ConstructorAdapterCarrier.Same(matches[0], candidate)))
-            throw new InvalidOperationException(
-                $"conflicting constructor-adapter metadata for alias '{owner}' signature "
-                + $"({string.Join(", ", signature.Select(TypeNode.ToJson))})");
-        if (matches.Length == 0) return false;
-        adapter = matches[0];
-        return true;
-    }
-
-    static bool SameTypeSequence(IReadOnlyList<TypeNode> left, IReadOnlyList<TypeNode> right)
-    {
-        if (left.Count != right.Count) return false;
-        for (var i = 0; i < left.Count; i++) if (left[i] != right[i]) return false;
-        return true;
+        var constructor = SelectedReferenceConstructor(owner, identity);
+        var row = (constructor.Module, constructor.MetadataToken);
+        if (!_aliasConstructorAdapters.TryGetValue(row, out var adapter))
+            _aliasConstructorAdapters.Add(row, adapter = ReferenceMetadataReader.AliasConstructorAdapterOf(constructor));
+        return adapter;
     }
 
     // Reference-owner hierarchy in BIR's dotted Kotlin vocabulary.  Calls retain their Kotlin
@@ -1111,13 +1092,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                         byArity[binding.ParamCount] = ctors = new List<CtorBinding>();
                     ctors.Add(binding);
                 }
-            }
-            foreach (var adapter in asm.DotKt.AliasConstructorAdapters)
-            {
-                var owner = BareOwnerFqn(adapter.Owner);
-                if (!_aliasConstructorAdaptersByOwner.TryGetValue(owner, out var adapters))
-                    _aliasConstructorAdaptersByOwner[owner] = adapters = new List<BirConstructorAdapterPayload>();
-                adapters.Add(adapter.Adapter);
             }
             foreach (var kv in asm.DotKt.TypeShapes) _referenceTypeShapes.TryAdd(kv.Key, kv.Value);
             foreach (var kv in asm.DotKt.PhysicalTypeShapes)
@@ -5638,7 +5612,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // @ClrTypeAlias owners are not CLR declaration owners: their calls must go through
     // MemberCallSubstitution (which also selects/renames the target member).  Late inherited
     // binding across this boundary would leave a Kotlin name on a BCL owner.
-    bool IsAliasedOwner(TypeNode.Fqn owner) => owner.Assembly == null &&
+    internal bool IsAliasedOwner(TypeNode.Fqn owner) => owner.Assembly == null &&
         (owner.KotlinAssembly == null ? IsAliasedOwner(owner.Name)
             : FindSelectedType(owner) is { } selected && SelectedKotlinType(selected).Alias != null);
 
@@ -6328,7 +6302,6 @@ sealed class ReferenceDotKtMetadata
     public readonly List<MemberBinding> MemberBindings = new();                           // per-member @ClrIntrinsic + shape
     public readonly List<MethodImplBinding> MethodImplBindings = new();                   // trusted exact accessor bridge -> CLR slot
     public readonly List<CtorBinding> CtorBindings = new();                               // per-ctor declaration shape (#86 D1)
-    public readonly List<ReferencedAliasConstructorAdapter> AliasConstructorAdapters = new();
     public readonly Dictionary<ReferenceMetadataReader.OwnerTypeIdentity, ReferenceTypeShape> TypeShapes = new();
     public readonly Dictionary<string, ReferenceTypeShape> PhysicalTypeShapes = new(StringComparer.Ordinal);
     public readonly Dictionary<ReferenceMetadataReader.OwnerTypeIdentity, string> ExactPhysicalTypeByDottedName = new();
@@ -6481,5 +6454,3 @@ sealed record CtorBinding(string Owner, string PhysicalOwner, int ParamCount, Ty
     public string DeclarationId { get; init; }
     public DeclaringReference DeclaringReference { get; init; }
 }
-
-sealed record ReferencedAliasConstructorAdapter(string Owner, BirConstructorAdapterPayload Adapter);

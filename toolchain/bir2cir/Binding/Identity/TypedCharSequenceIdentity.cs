@@ -36,7 +36,8 @@ static class TypedCharSequenceIdentity
     static bool IsKotlinCharSequence(TypeNode.Fqn type) =>
         type.Name == "kotlin.CharSequence" && type.Assembly == null
         && (type.KotlinAssembly == null
-            || type.KotlinAssembly == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
+            || ManagedReferenceCatalog.PhysicalAssemblyName(type.KotlinAssembly)
+                == ManagedReferenceCatalog.StdlibAssemblyName(metadataBuild: false));
 
     internal static TypeNode RewriteType(TypeNode type) => SourceDeclarationSignature.RewriteType(type,
         value => IsKotlinCharSequence(value) ? value with {

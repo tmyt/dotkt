@@ -849,8 +849,6 @@ static class ReferenceMetadataReader
                             if (exactPhysicalOwner != ownerFqn)
                                 AddKotlinDefaults(metadata, exactPhysicalOwner, CtorKeyName, ctor.GetParameters(), cdefaults);
                         }
-                        if (dotKtAuthored && AliasConstructorAdapterOf(ctor) is { } adapter)
-                            metadata.AliasConstructorAdapters.Add(new(DottedFqn(ownerFqn), adapter));
                         // #86 D1 — a `new`'s arguments fill the constructor's declaration slots, so the ctor's shape is
                         // indexed exactly as a method's is. `Cell<T>(x: T?)` erases to `.ctor(object)` and its carrier
                         // holds the pre-erasure `T?`.
@@ -1135,7 +1133,7 @@ static class ReferenceMetadataReader
     static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
 
-    static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
+    internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
     {
         var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, KotlinConstructorAdapterAttr);
         if (carrier == null) return null;
