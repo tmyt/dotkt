@@ -186,6 +186,9 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   with `G<String>` while retaining identity, without inventing an invariant `G<object>` pointee. Source managed-reference
   pointees also preserve declaration-variant carriers and opaque collection aliases; declaring a source `ClrRef` does
   not request a fully bound foreign CLR descriptor.
+  A projected owner must prove the bounds actually required by its managed-reference contract on the same CLR type
+  that supplies the location. Independent bounds can still use separate witnesses; a construction without a single
+  type for the required bounds is rejected at compile time.
 - **Declaration-site variance uses that same nominal existential value representation.**
   CLR classes are invariant, and CLR interface variance does not relate value-type instantiations. Kotlin permits
   both conversions, so every ordinary parameter, return,

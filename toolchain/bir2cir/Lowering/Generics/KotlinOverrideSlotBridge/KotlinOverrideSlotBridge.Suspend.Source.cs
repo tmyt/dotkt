@@ -153,17 +153,13 @@ static partial class KotlinOverrideSlotBridge
                 if (!bridges.TryGetValue(bridgeKey, out var bridge))
                 {
                     bridge = selectedBody == null
-                        ? BuildBridgeSource(declaration, implementation.Source, slot.Parameters, slot.Return,
+                        ? BuildBridgeSource(declaration, implementation.Source, slot.Signature ?? slot.Parameters, slot.Return,
                             $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}", isValue, refs,
                             unitValueReturn: slot.UnitValueReturn)
-                        : BuildBridgeSource(declaration, selectedBody, slot.Parameters, slot.Return,
+                        : BuildBridgeSource(declaration, selectedBody, slot.Signature ?? slot.Parameters, slot.Return,
                             $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}", isValue, refs,
                             callOwner: selectedBody.Owner, callMember: implementation.ExplicitClrName,
                             unitValueReturn: slot.UnitValueReturn);
-                    if (slot.Signature != null)
-                        for (var at = 0; at < slot.Signature.Length; at++)
-                            if (slot.Signature[at] is TypeNode.Mod { Req: false } signature)
-                                bridge.Params.Value[at].FunctionSignatureType = BirGraphValue.CopyType(signature.M);
                     if (!fit.Parameters.Contains(Fit.Bridge)) bridge.SuspendTaskOnlyBridge = true;
                     if (slot.PropertyAccessor == null)
                         RoundtripMetadata.AddSourceMethodIdentity(bridge, slot.IdentityName, implementation.DeclarationId);

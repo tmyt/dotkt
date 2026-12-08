@@ -122,8 +122,7 @@ static partial class FBoundStarProjectionErasure
         var localName = (definition as BirClassDefinition)?.LocalClassifierName.OrDefault();
         // A function-local view is not a downstream classifier. Keep it in the
         // original access scope, including any protected base interfaces.
-        var scope = localName != null ? definition.NestedIn.OrDefault() ?? definition.SemanticOwner.OrDefault()
-            : context.ErasedEnclosingScope(root, definition);
+        var (scope, visibility) = context.ExistentialPlacement(root, definition);
         var erased = new BirInterfaceDefinition {
             Name = owner.ErasedName, Kind = "interface", Generated = true,
             Base = OptionalField<TypeNode>.Null, Interfaces = inherited.ToArray(),
@@ -143,8 +142,7 @@ static partial class FBoundStarProjectionErasure
             RoundtripMetadata.PublishTypeDefinitionIdentity(erased, owner.Name, "stdlib-existential-carrier");
         RegisterProjectedStorage(owner, definition, erased, context);
         if (scope != null) erased.NestedIn = scope;
-        if (localName != null) erased.Vis = "internal";
-        else if (CarrierRealizationContext.VisibilityInScope(definition, scope) is { } visibility) erased.Vis = visibility;
+        if (visibility != null) erased.Vis = visibility;
         context.AttachType(root, erased);
         AddConstructedDispatchView(owner, definition, erased, context);
         foreach (var slot in methods)

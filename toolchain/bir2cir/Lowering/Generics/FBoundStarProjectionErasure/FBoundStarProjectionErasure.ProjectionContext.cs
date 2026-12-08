@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DeclarationBinding = CurrentDeclarationBindings.DeclarationBinding;
 
 static partial class FBoundStarProjectionErasure
 {
@@ -14,6 +15,7 @@ static partial class FBoundStarProjectionErasure
     {
         readonly Func<string, ProjectionDeclaration> declaration;
         readonly CurrentPhysicalTypeView currentPhysical;
+        readonly IReadOnlyDictionary<DeclarationBinding, (int Index, TypeNode.Fqn Bound)[]> referenceBounds;
         readonly Dictionary<(string Owner, string Assembly, bool NativeNames), BirTypeParameter[]> referencedWitnessParameters = new();
         readonly Dictionary<string, BirTypeParameter[]> referencedMethodWitnessParameters = new(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SupertypeGraph.Def> synthesizedHierarchy;
@@ -27,12 +29,14 @@ static partial class FBoundStarProjectionErasure
         CarrierProjectionContext(CurrentDeclarationPreparation preparation, IReadOnlyDictionary<string, Owner> owners,
             ReferenceMetadataIndex references, GenericRepresentationPolicy values, NativeProofPlan nativeProofs,
             IReadOnlyDictionary<string, string> aliases, Func<string, ProjectionDeclaration> declaration,
-            CurrentPhysicalTypeView currentPhysical = null)
+            CurrentPhysicalTypeView currentPhysical = null,
+            IReadOnlyDictionary<DeclarationBinding, (int Index, TypeNode.Fqn Bound)[]> referenceBounds = null)
         {
             Preparation = preparation; Owners = owners; References = references;
             Values = values; NativeProofs = nativeProofs; LocalClrAliases = aliases;
             this.declaration = declaration;
             this.currentPhysical = currentPhysical;
+            this.referenceBounds = referenceBounds;
         }
 
         internal static CarrierProjectionContext ForSource(CarrierDemandPlan demand, ReferenceMetadataIndex references,
@@ -46,7 +50,7 @@ static partial class FBoundStarProjectionErasure
                 return aliases != null && aliases.TryRetiredLogicalHeader(name, out var retired) ? ReadSource(retired) : null;
             }
             return new(preparation, demand.Owners, references, demand.Values, demand.NativeProofs,
-                preparation.LocalClrAliases, Read);
+                preparation.LocalClrAliases, Read, referenceBounds: demand.ReferenceBounds);
         }
 
 
@@ -61,7 +65,8 @@ static partial class FBoundStarProjectionErasure
                         current.Definitions[owner.Name].TypeParams.OrEmpty().Length, true)) { ErasedName = owner.ErasedName }
                     : new Owner { Name = owner.Name, ErasedName = owner.ErasedName, Needed = true }, StringComparer.Ordinal);
             return new(realization.Preparation, owners, realization.References, realization.Values,
-                realization.NativeProofs, current.LocalClrAliases, CurrentSourceDeclarations(realization, current, aliases), current);
+                realization.NativeProofs, current.LocalClrAliases, CurrentSourceDeclarations(realization, current, aliases), current,
+                realization.Demand.ReferenceBounds);
         }
 
         // Collection helper signatures project referenced values, not local
@@ -315,7 +320,7 @@ static partial class FBoundStarProjectionErasure
             return projected;
         }
 
-        internal sealed record FixedSupertypeConstraint(int Index, TypeNode.Fqn Bound, string Owner);
+        internal sealed record FixedPrimaryConstraint(int Index, TypeNode.Fqn Bound, string Owner);
 
         readonly Dictionary<string, ProjectedClassStorageFrame> constructorFrames = new(StringComparer.Ordinal);
 
@@ -324,7 +329,7 @@ static partial class FBoundStarProjectionErasure
             if (constructorFrames.TryGetValue(owner, out var cached)) return cached;
             // Discover only declarations reached by an actual forwarded constructor argument.
             // Close over the finite set of declared facets, not recursively expanded types.
-            var work = new Dictionary<string, List<(NativeProofPlan.ConstructorEdge Use, ProjectedConstructorPlan External, FixedSupertypeConstraint[] Fixed)>>();
+            var work = new Dictionary<string, List<(NativeProofPlan.ConstructorEdge Use, ProjectedConstructorPlan External, FixedPrimaryConstraint[] Fixed)>>();
             var pending = new Queue<string>();
             void Admit(string name)
             {
@@ -360,7 +365,7 @@ static partial class FBoundStarProjectionErasure
                         entry = References.ConstructorPlan(StorageFactoryId(use.Id), nativeNames: false);
                         if (entry == null && !Values.OwnsValueSlots(use.Application)) continue;
                     }
-                    calls.Add((use, entry, NativeSupertypeConstraints(use.Application, use.Application.Args.Length).Fixed));
+                    calls.Add((use, entry, StorageConstraintRequirements(use.Application, use.Application.Args.Length).Fixed));
                 }
             }
             bool changed;
@@ -428,8 +433,8 @@ static partial class FBoundStarProjectionErasure
                 (layout == null || layout.PhysicalSlot(index).Representation == NullableRepresentationFrame.Role.Ordinary) &&
                 parameters[index].Constraints.OrEmpty().All(b => b is TypeNode.Fqn f && BoundKind(f) == "interface"));
             if (frame == null) return null;
-            var (required, nativeArguments) = NativeSupertypeConstraints(new TypeNode.Fqn(owner), parameters.Length);
-            bool Required(ProjectedClassStorageFrame.InterfaceSlot slot, FixedSupertypeConstraint r) =>
+            var (required, nativeArguments) = StorageConstraintRequirements(new TypeNode.Fqn(owner), parameters.Length);
+            bool Required(ProjectedClassStorageFrame.InterfaceSlot slot, FixedPrimaryConstraint r) =>
                 r.Index == slot.OwnerIndex && ProjectedConstructorPlan.Proves(slot.Bound, r.Bound,
                     Preparation.SourceSupertypes, References);
             if (nativeArguments.Count != 0) frame = frame.WithNativeArguments(s => nativeArguments.Contains(s.OwnerIndex));
@@ -441,7 +446,7 @@ static partial class FBoundStarProjectionErasure
                 .Select(r => PrimaryConstraint(s, r.Bound)).Distinct().ToArray());
         }
 
-        (FixedSupertypeConstraint[] Fixed, HashSet<int> Native) NativeSupertypeConstraints(TypeNode.Fqn owner, int arity)
+        (FixedPrimaryConstraint[] Fixed, HashSet<int> Native) StorageConstraintRequirements(TypeNode.Fqn owner, int arity)
         {
             // A derived TypeDef must be legal for *all* its instantiations, even
             // if no one constructs its projected form. A constraint used by its
@@ -451,8 +456,13 @@ static partial class FBoundStarProjectionErasure
                 ? def.Interfaces.Select(f => (f, true)).Append((def.Base, false))
                 : References.ReferencedSupertypes(owner with { Args = Enumerable.Range(0, arity)
                     .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray() });
-            var required = new List<FixedSupertypeConstraint>();
+            var required = new List<FixedPrimaryConstraint>();
             var nativeArguments = new HashSet<int>();
+            if (owner.DeclarationAssembly == null
+                && Preparation.Bindings.SourceDefinitions.TryGetValue(owner.Name, out var declaration)
+                && referenceBounds?.TryGetValue(declaration, out var byRef) == true)
+                foreach (var (index, bound) in byRef)
+                    required.Add(new(index, bound, owner.Name));
             foreach (var (parent, isInterface) in parents)
             {
                 if (parent?.Args == null || isInterface && (parent.DeclarationAssembly == null
@@ -483,11 +493,11 @@ static partial class FBoundStarProjectionErasure
 
         // Only rows on the physical primary must hold jointly. The semantic witness
         // also contains the facets, which may legally be proven by different CLR types.
-        IEnumerable<FixedSupertypeConstraint> JointPrimaryConstraints(BirTypeParameter[] primary, string owner) =>
+        IEnumerable<FixedPrimaryConstraint> JointPrimaryConstraints(BirTypeParameter[] primary, string owner) =>
             (primary ?? []).SelectMany((p, i) => {
                 var bounds = p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().ToArray();
                 return bounds.Any(b => BoundKind(b) == "class")
-                    ? bounds.Where(b => BoundKind(b) == "interface").Select(b => new FixedSupertypeConstraint(i, b, owner))
+                    ? bounds.Where(b => BoundKind(b) == "interface").Select(b => new FixedPrimaryConstraint(i, b, owner))
                     : [];
             });
 
@@ -498,7 +508,7 @@ static partial class FBoundStarProjectionErasure
             // a captured inner type's exact declaration may have weakened constraints.
             if (plan != null) application = new(WitnessBinder.Owner, owner, null, null,
                 application.Layout, plan.WitnessParameters, application.Arguments);
-            var fixedSlots = NativeSupertypeConstraints(owner, application.Arguments.Length).Fixed.AsEnumerable()
+            var fixedSlots = StorageConstraintRequirements(owner, application.Arguments.Length).Fixed.AsEnumerable()
                 .Concat(plan != null ? JointPrimaryConstraints(plan.PrimaryParameters, owner.Name) : [])
                 .Where(r => BoundKind(r.Bound) == "interface").ToArray();
             if (plan == null && fixedSlots.Length == 0) return null;
@@ -580,7 +590,7 @@ static partial class FBoundStarProjectionErasure
             // Only a native obligation needs the carrier as the CLR primary
             // argument. Pure Kotlin bounds keep their established witness and
             // value slots; replacing a usable witness can erase a use-site bound.
-            var native = NativeSupertypeConstraints(owner, proposed.Length);
+            var native = StorageConstraintRequirements(owner, proposed.Length);
             if (!Enumerable.Range(0, proposed.Length).Any(i => proposed[i] != owner.Args[i]
                 && (NativeProofs.ExactTypeArgument(owner, i) || native.Native.Contains(i)
                     || native.Fixed.Any(row => row.Index == i)))) return null;
